@@ -58,7 +58,7 @@ export function useBehaviorEntries(selection: PropertyPanelSelection): {
   readonly nodeId: string | undefined;
   /** The single target's behavior comes from a component (an instance or a layer in one). */
   readonly fromComponent: boolean;
-  /** Top-level frames on the page — where a navigate entry can lead. */
+  /** Top-level frames on the page, where a navigate entry can lead. */
   readonly targetFrames: readonly BehaviorTargetFrame[];
   readonly warnings: ReadonlyMap<string, BehaviorWarning>;
   /** False once the layer holds the per-node maximum. */

@@ -274,7 +274,7 @@ describe('canonical affine and scene persistence invariants', () => {
   );
 });
 
-/** A scope of directly-selected members — nothing carried, so every frame is
+/** A scope of directly-selected members. Nothing carried, so every frame is
  *  the scope's own parent. */
 function membersOnlyScope(members: readonly TransformComponent[]): Scope {
   return {
@@ -294,7 +294,7 @@ function membersOnlyScope(members: readonly TransformComponent[]): Scope {
  * `applyScopeTransform` EXACTLY as it stood before frames existed: pre-multiply,
  * decompose, recover the box from its centre.
  *
- * A duplicate of the production body, deliberately — it is the oracle the
+ * A duplicate of the production body, deliberately. It is the oracle the
  * migration is measured against, and an oracle that reached for the function
  * under test would be measuring nothing. It is also the reason this file
  * compares whole PATCHES rather than a matrix identity: what has to be
@@ -336,8 +336,8 @@ function premultiplied(
  * `applyScopeTransform` stopped pre-multiplying (`M · L`) and started
  * CONJUGATING through each member's frame (`A⁻¹ · M · A · L`). Every member that
  * existed before the change is directly selected and therefore has `A = I`, so
- * every number the resize and rotate gestures produce — and every frozen golden
- * measured from them — must be untouched. "Must be untouched" here means
+ * every number the resize and rotate gestures produce, and every frozen golden
+ * measured from them, must be untouched. "Must be untouched" here means
  * bit-for-bit, not within a tolerance: a migration that shifted the last few
  * bits would make the goldens pass on rounding rather than on agreement, and the
  * next one would have nothing left to check against.
@@ -405,7 +405,7 @@ function nestedScope(
 }
 
 /** Where a box's corners sit in the scope's space, given the boxes it is nested
- *  inside, outermost first — the scene graph's own nesting rule. */
+ *  inside, outermost first: the scene graph's own nesting rule. */
 function cornersInScope(
   chain: readonly TransformComponent[],
   box: TransformComponent,
@@ -429,7 +429,7 @@ function cornersInScope(
  *
  * Two properties of the pipeline make it worth stating this way. A carried
  * member's own patch is expressed in its container's space, and its container
- * MOVED — so the only frame-free way to say whether it landed correctly is to
+ * MOVED, so the only frame-free way to say whether it landed correctly is to
  * put both the before and the after back into the scope's space and compare them
  * there. And the discriminating cases are precisely the ones no fixture written
  * by hand tends to include: a fixed point that is not the container's own
@@ -457,7 +457,7 @@ describe('a carried subtree lands exactly where the matrix sends it', () => {
       );
 
       // A composed matrix that decomposes onto the singular boundary cannot be
-      // rebuilt from box fields at all — the model refuses to store it. Such a
+      // rebuilt from box fields at all: the model refuses to store it. Such a
       // scope is out of scope for this law, not a counterexample to it.
       fc.pre(
         [containerBox, ...carriedBoxes].every(

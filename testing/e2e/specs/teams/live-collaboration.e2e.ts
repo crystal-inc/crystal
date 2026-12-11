@@ -20,7 +20,7 @@ import {
 } from '../../harness/teams/liveCollaboration.ts';
 
 describe('Live collaboration through real server and canvas', () => {
-  it('COLLAB-001 — peer paints held moves and Option duplicate before commit; settlement and author Undo preserve peer fill', async () => {
+  it('COLLAB-001: peer paints held moves and Option duplicate before commit; settlement and author Undo preserve peer fill', async () => {
     await withLiveCollaboration(
       async ({
         h,

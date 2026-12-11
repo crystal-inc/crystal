@@ -393,7 +393,7 @@ export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
       writeBound('vertical', 'min', value),
     setMaxHeight: (value: number | undefined) =>
       writeBound('vertical', 'max', value),
-    /** Min/max clamps of the selected nodes themselves, wherever they sit —
+    /** Min/max clamps of the selected nodes themselves, wherever they sit:
      *  an auto layout frame clamps its own size even outside a layout. */
     sizeLimits: reduceSizeLimitSelection(nodes),
     setSizeLimit: writeBound,

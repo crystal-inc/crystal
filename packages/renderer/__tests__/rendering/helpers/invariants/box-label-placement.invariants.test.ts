@@ -1,8 +1,8 @@
 /**
  * The generated half of the box-label placement contract.
  *
- * These assert INVARIANTS of the answer — finite, unit, outside, upright,
- * opposite, monotone — rather than recomputing the edge-selection formula as a
+ * These assert INVARIANTS of the answer (finite, unit, outside, upright,
+ * opposite, monotone) rather than recomputing the edge-selection formula as a
  * test oracle. The named angle matrix and the exact boundaries live in the
  * sibling `boxLabelPlacement.test.ts`; a case that fails here is meant to be
  * reduced to one of those before it is called fixed.
@@ -125,7 +125,7 @@ describe('box-label placement invariants', () => {
           gap - TOLERANCE,
         );
       }
-      // The AABB is exactly the quad's extent — the collision broad phase.
+      // The AABB is exactly the quad's extent: the collision broad phase.
       const xs = quad.map((p) => p.x);
       const ys = quad.map((p) => p.y);
       expect(aabb.x).toBeCloseTo(Math.min(...xs), 9);
@@ -150,7 +150,7 @@ describe('box-label placement invariants', () => {
   );
 
   it.prop([orientedLabelBox, visualSide, edgeAlign, gapPx])(
-    'returns a tangent the readability rule would leave alone — normalizing it again is a no-op',
+    'returns a tangent the readability rule would leave alone: normalizing it again is a no-op',
     (box, side, align, gap) => {
       const placement = resolveBoxLabelPlacement(box, {
         side,
@@ -185,7 +185,7 @@ describe('box-label placement invariants', () => {
       expect(
         name.normal.x * paired.normal.x + name.normal.y * paired.normal.y,
       ).toBeCloseTo(-1, 9);
-      // Both still read the same way up — the pair is turned, not mirrored.
+      // Both still read the same way up: the pair is turned, not mirrored.
       expect(
         name.tangent.x * paired.tangent.x + name.tangent.y * paired.tangent.y,
       ).toBeCloseTo(1, 9);
@@ -238,7 +238,7 @@ describe('box-label placement invariants', () => {
         scale: viewport.scale * 2,
       });
 
-      // The projected edge — the ellipsis budget — is the only length that zooms.
+      // The projected edge, the ellipsis budget, is the only length that zooms.
       expect(doubled.edgeLengthPx / screen.edgeLengthPx).toBeCloseTo(2, 6);
       expect(doubled.gapPx).toBe(screen.gapPx);
 
@@ -308,15 +308,15 @@ describe('box-label placement invariants', () => {
 
   /**
    * THE ANTI-CLAMP GUARANTEE. A label that runs past the edge of the viewport
-   * is CLIPPED there — the part still on the surface is drawn where it belongs
+   * is CLIPPED there: the part still on the surface is drawn where it belongs
    * and the rest is simply not seen. It is never nudged back into view, and it
    * never stops following the canvas once it leaves.
    *
    * That is a claim about a thing NOT happening, so the way to hold it is to
    * show the placement is pure translation under a pan: pan by any amount and
    * every corner of the painted quad moves by exactly that amount, its size
-   * unchanged. A clamp — any clamp, at the edge, at a margin, at some fraction
-   * of the label's width — would show up here as a corner that moved by less
+   * unchanged. A clamp (any clamp, at the edge, at a margin, at some fraction
+   * of the label's width) would show up here as a corner that moved by less
    * than the pan it was given.
    *
    * The pans deliberately include ones that carry the label hundreds of
@@ -372,7 +372,7 @@ describe('box-label placement invariants', () => {
       expect(after.aabb.width).toBeCloseTo(before.aabb.width, 6);
       expect(after.aabb.height).toBeCloseTo(before.aabb.height, 6);
 
-      // And when the pan was a far one, the label really has left the surface —
+      // And when the pan was a far one, the label really has left the surface,
       // so the exactness above is being asserted about a label no viewport can
       // show, not merely about one near the edge.
       if (

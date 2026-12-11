@@ -1,5 +1,5 @@
 /**
- * TransformInteraction — the ROTATION gesture, driven end-to-end through the
+ * TransformInteraction: the ROTATION gesture, driven end-to-end through the
  * selection-scope pipeline.
  *
  * A selection retains SCOPES for parent-local writes, but every scope turns
@@ -12,7 +12,7 @@
  *
  * PRECISION. A rect's transform write policy snaps `x`/`y` to whole pixels
  * (`transformWritePrecision: 'rounded'`), so a committed centre can only meet an
- * audit value to within half a pixel — the exact arithmetic is pinned at engine
+ * audit value to within half a pixel: the exact arithmetic is pinned at engine
  * level, and what these tests measure is that the GESTURE lands on it. `rotation`
  * is never rounded and is asserted tightly.
  */
@@ -55,7 +55,7 @@ import { rotationControlScreenPoint } from '../../src/interactions/helpers/chrom
 // Signs are already converted to our convention (positive = clockwise on a
 // y-down canvas), so the reference tool's +30 reads as -30 here.
 
-/** Probe R1: two squares under ONE parent — one scope, one rigid body. */
+/** Probe R1: two squares under ONE parent, one scope, one rigid body. */
 const R1 = {
   members: [
     { id: 'a', x: 100, y: 100, width: 100, height: 100 },
@@ -83,13 +83,13 @@ const R5 = {
 // ── Scaffolding ─────────────────────────────────────────────────────────────
 
 const RECT = { left: 0, top: 0 } as DOMRect;
-/** Viewport identity — screen coordinates ARE world coordinates in these tests. */
+/** Viewport identity: screen coordinates ARE world coordinates in these tests. */
 const VIEWPORT = { x: 0, y: 0, scale: 1 };
 
 /**
  * How far a DISTANCE between two committed centres may sit from the exact
  * answer. Four independently snapped coordinates, half a pixel each, is `√2` in
- * the worst case — a budget worth naming, because a rigid-body violation is
+ * the worst case: a budget worth naming, because a rigid-body violation is
  * measured in tens of units and must not be allowed to hide inside it.
  */
 const DISTANCE_SNAP_TOLERANCE = Math.SQRT2;
@@ -208,7 +208,7 @@ function addFrame(
  * centre the gesture measures its drag angle around.
  *
  * Both come from the SAME geometry the interaction hit-tests, so the gesture is
- * entered exactly the way a user enters it — grabbing the visible control rather
+ * entered exactly the way a user enters it, grabbing the visible control rather
  * than a coordinate the test guessed.
  */
 function rotationGrab(
@@ -218,7 +218,7 @@ function rotationGrab(
   scopeIndex = 0,
 ): { point: Point; centre: Point } {
   const geometry = hitGeometry(graph, ctx, selectedIds);
-  // One box per scope, four corners each — pick the requested box's.
+  // One box per scope, four corners each: pick the requested box's.
   const own = geometry.corners.filter((c) => c.scopeIndex === scopeIndex);
   const corner = own[0];
   if (!corner)
@@ -467,7 +467,7 @@ function turn(p: Point, deg: number): Point {
   return { x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos };
 }
 
-/** A member's four corners in parent space — rotation acts about its centre. */
+/** A member's four corners in parent space: rotation acts about its centre. */
 function cornersOf(m: MemberSpec): Point[] {
   const cx = m.x + m.width / 2;
   const cy = m.y + m.height / 2;
@@ -494,7 +494,7 @@ function boxCentre(points: readonly Point[]): Point {
 }
 
 /**
- * Centre of the union measured in the members' own frame — the pivot to NOT use.
+ * Centre of the union measured in the members' own frame: the pivot to NOT use.
  *
  * It was the rule until the reference tool was measured on a lopsided selection
  * sharing a rotation (see the header of
@@ -511,7 +511,7 @@ function orientedPivot(
 }
 
 /**
- * Centre of the axis-aligned hull in PARENT space — the box the USER SEES, and
+ * Centre of the axis-aligned hull in PARENT space: the box the USER SEES, and
  * the point a rotation turns about.
  */
 function axisAlignedPivot(members: readonly MemberSpec[]): Point {
@@ -520,10 +520,10 @@ function axisAlignedPivot(members: readonly MemberSpec[]): Point {
 
 // ── Tests ───────────────────────────────────────────────────────────────────
 
-describe('TransformInteraction rotate — one shared parent is one rigid body', () => {
+describe('TransformInteraction rotate: one shared parent is one rigid body', () => {
   /**
    * The commit writes each member's PARENT-LOCAL transform, but a presence
-   * override is read as the node's effective WORLD placement — that is what
+   * override is read as the node's effective WORLD placement. That is what
    * makes chrome and remote peers independent of which parent a node currently
    * sits under. A rotation's patches arrive in parent space, so they have to be
    * lifted before they are previewed, or the element would jump to the parent's
@@ -591,10 +591,10 @@ describe('TransformInteraction rotate — one shared parent is one rigid body', 
   });
 });
 
-describe('TransformInteraction rotate — a member of a ROTATED frame', () => {
+describe('TransformInteraction rotate: a member of a ROTATED frame', () => {
   /**
    * `rotation` on a node is LOCAL to its parent, and a rotation patch is written
-   * to the graph without conversion — so a child of a frame turned by 40 degrees
+   * to the graph without conversion, so a child of a frame turned by 40 degrees
    * must receive the drag angle and nothing else.
    *
    * The path this replaced measured every member in WORLD space and then wrote
@@ -627,7 +627,7 @@ describe('TransformInteraction rotate — a member of a ROTATED frame', () => {
     );
 
     // The frame turns about its own centre, so the child sits a long way from
-    // where its local coordinates would put it in world space — a patch that
+    // where its local coordinates would put it in world space: a patch that
     // took the world route and came back by subtracting the frame's origin
     // lands hundreds of units out.
     const worldBefore = getWorldTransform(graph, 'child');
@@ -656,12 +656,12 @@ describe('TransformInteraction rotate — a member of a ROTATED frame', () => {
   });
 });
 
-describe('TransformInteraction rotate — the selection is measured once, at the grab', () => {
+describe('TransformInteraction rotate: the selection is measured once, at the grab', () => {
   /**
    * The scopes are a SNAPSHOT taken when the handle is grabbed, and the gesture
    * measures every frame against it. Nothing the user does moves the committed
    * graph mid-drag (previews live on presence), so the only way it can change
-   * underneath is a write the gesture does not own — a collaborator's update, a
+   * underneath is a write the gesture does not own: a collaborator's update, a
    * projection stage. Re-reading then would move the pivot the drag turns about
    * while the drag is in flight, and one pointer position would give a different
    * answer on every frame.
@@ -700,7 +700,7 @@ describe('TransformInteraction rotate — the selection is measured once, at the
   });
 });
 
-describe('TransformInteraction rotate — one shared pivot across parents', () => {
+describe('TransformInteraction rotate: one shared pivot across parents', () => {
   it('rotates world centres as one rigid body and commits parent-local coordinates', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f1', { x: 500, y: 300 }, R5.scopeA);
@@ -752,7 +752,7 @@ describe('TransformInteraction rotate — one shared pivot across parents', () =
   });
 });
 
-describe('TransformInteraction rotate — the pivot is the box the chrome draws', () => {
+describe('TransformInteraction rotate: the pivot is the box the chrome draws', () => {
   // 37, not 45: at 45 a frame turned the wrong way lands on the SAME point, so a
   // sign mistake in the rejected candidate below would pass. And not 0, where
   // the two candidates coincide by definition.
@@ -765,12 +765,12 @@ describe('TransformInteraction rotate — the pivot is the box the chrome draws'
 
   /**
    * The selection box stays AXIS-ALIGNED even when every member shares a
-   * rotation — measured in the reference tool, see the header of
+   * rotation: measured in the reference tool, see the header of
    * `packages/engine/__tests__/selection/__goldens__/scopeTransforms.ts`. So the
    * pivot is the centre of the hull, which is also what `computeCombinedBounds`
    * hands the chrome: the gesture and the drawn box agree by construction.
    *
-   * The rejected candidate — the union measured in the members' own 37° frame —
+   * The rejected candidate, the union measured in the members' own 37° frame,
    * is computed here too, so the fixture proves the two are far apart rather
    * than assuming it.
    */
@@ -820,12 +820,12 @@ describe('TransformInteraction rotate — the pivot is the box the chrome draws'
   });
 });
 
-describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the delta', () => {
+describe('TransformInteraction rotate: Shift snaps the ORIENTATION, not the delta', () => {
   /**
    * Probe R3, on the SINGLE-element path. An element already sitting at 7° and
    * nudged by 6° must land on 15°: the snap pulls the resulting orientation onto
    * the grid. Snapping the bare delta instead rounds 6° to 0° and the element
-   * does not move at all — a dead zone the user feels as a frozen handle.
+   * does not move at all: a dead zone the user feels as a frozen handle.
    */
   it('a lone element at 7 degrees nudged by 6 with Shift lands on 15', async () => {
     const graph = createStandaloneSceneGraph();
@@ -866,7 +866,7 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
     const { ctx } = makeCtx(graph, selectedIds);
     await rotate(graph, ctx, selectedIds, 6, { shiftKey: true });
 
-    // 7 + 6 snaps to 15, a delta of 8 — which `other` receives verbatim.
+    // 7 + 6 snaps to 15, a delta of 8, which `other` receives verbatim.
     expect(graph.getNode('anchor')!.components.transform.rotation).toBeCloseTo(
       15,
       9,
@@ -878,7 +878,7 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
   });
 });
 
-describe('TransformInteraction rotate — selection-scoped pivot continuation', () => {
+describe('TransformInteraction rotate: selection-scoped pivot continuation', () => {
   const MEMBERS = [
     { id: 'left', x: 17, y: 29, width: 181, height: 53, rotation: 11 },
     {
@@ -1509,7 +1509,7 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
   });
 });
 
-describe('TransformInteraction rotate — dependent layout preview', () => {
+describe('TransformInteraction rotate: dependent layout preview', () => {
   it.each(['hug', 'component-set'] as const)(
     'updates the %s parent background while its Auto Layout child rotates',
     async (kind) => {

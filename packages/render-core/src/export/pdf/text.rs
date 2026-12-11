@@ -123,7 +123,7 @@ fn draw_embedded_run(
     let mut any_unconverted = false;
     for i in 0..run.glyphs.len() {
         let gid = run.glyphs[i];
-        // A `.notdef` (glyph 0) has no mapping/outline — skip + record, never a tofu.
+        // A `.notdef` (glyph 0) has no mapping/outline: skip + record, never a tofu.
         if gid == 0 {
             any_unconverted = true;
             continue;
@@ -155,7 +155,7 @@ fn draw_embedded_run(
         return any_unconverted;
     }
 
-    // The run baseline origin lands in `start` — krilla's y-DOWN surface space (it
+    // The run baseline origin lands in `start`: krilla's y-DOWN surface space (it
     // owns the flip to PDF text space). Putting the baseline here (not in a font-space
     // glyph offset) is what keeps the text on-page.
     surface.set_fill(Some(fill));
@@ -173,7 +173,7 @@ fn draw_embedded_run(
 
 /// Clamp a glyph's absolute utf8 cluster range `[g_start, g_end)` into the run's
 /// text slice (offsets relative to `run_start`, capped at `slice_len`). A degenerate
-/// range collapses to empty — never out of bounds.
+/// range collapses to empty, never out of bounds.
 fn clamp_range(
     g_start: usize,
     g_end: usize,

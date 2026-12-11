@@ -34,7 +34,7 @@ pub(super) fn box_centered_to_world(b: &ChromeBox, ox: f32, oy: f32) -> (f32, f3
 /// BEFORE projection (GATE 7's approach) so the outline is tight.
 ///
 /// The shear is the SAME factor the body's local matrix carries (the D10
-/// `R(rotation)·K(skew)` pair — see `render/transform.rs`): X stays
+/// `R(rotation)·K(skew)` pair; see `render/transform.rs`): X stays
 /// `(cos θ, sin θ)` and Y becomes `(cos(θ + 90° − s), sin(θ + 90° − s))`, both
 /// unit vectors, so `w`/`h` remain the parallelogram's SIDE LENGTHS. Applying
 /// the shear here rather than pre-baking corners on the wire is what keeps the
@@ -80,8 +80,8 @@ pub(super) fn stroke_corner_quad(canvas: &Canvas, corners: &[(f32, f32); 4], pai
 /// other, which is what the region the hit test measures does too.
 ///
 /// A segment is a cubic when either of its endpoints carries a handle, and a
-/// straight line otherwise. An absent handle stands at its own anchor — the
-/// same degenerate cubic the engine's contour walk uses — so the two agree
+/// straight line otherwise. An absent handle stands at its own anchor, the
+/// same degenerate cubic the engine's contour walk uses, so the two agree
 /// segment for segment. Control points are projected individually, which is
 /// exact: the projection is affine, and an affine maps a cubic to a cubic.
 ///

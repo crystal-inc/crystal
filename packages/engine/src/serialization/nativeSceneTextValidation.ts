@@ -353,6 +353,6 @@ function validatePmMarkValue(
   // Total by construction. The caller has already accepted `type` because it
   // exists in `textSchema.marks`, so reaching here means the schema grew a mark
   // this closed contract does not describe. Falling through would admit its
-  // value unvalidated — the snapshot must fail loudly instead.
+  // value unvalidated: the snapshot must fail loudly instead.
   throw new Error(`${label} has no validator for mark type "${type}"`);
 }

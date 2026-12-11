@@ -368,7 +368,7 @@ function worldBoxEdges(graph: SceneGraph, id: string): SceneImageExtent | null {
 
 /**
  * The share of the source a crop samples on each axis: the axis-aligned bounds of the box's unit
- * square under the crop affine, clamped to the image — exactly what render-core samples. `null`
+ * square under the crop affine, clamped to the image, exactly what render-core samples. `null`
  * when the transform is unusable (render-core then samples the whole image; keeping every pixel is
  * the safe answer either way).
  */
@@ -396,7 +396,7 @@ function cropShare(
 /**
  * True when nothing in `rootId`'s subtree can put a pixel down: every node is invisible, or has
  * no area AND no stroke reaching outside its box AND no effect reach AND no text. Such a root has
- * no export geometry in render-core — answered here from the model, so any OTHER missing geometry
+ * no export geometry in render-core: answered here from the model, so any OTHER missing geometry
  * stays a failure instead of being mistaken for "nothing to draw".
  */
 export function rootPaintsNothing(graph: SceneGraph, rootId: string): boolean {

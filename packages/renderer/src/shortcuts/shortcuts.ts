@@ -23,7 +23,7 @@ export interface KeyboardShortcut {
   ) => void | Promise<unknown>;
 }
 
-// Copy / paste are deliberately absent — they're handled by ClipboardHandler
+// Copy / paste are deliberately absent. They're handled by ClipboardHandler
 // listening to the native `copy` / `paste` DOM events. That model lets the
 // system clipboard arbitrate "newest wins" between internal node copy and
 // external content (SVG markup, images, …).

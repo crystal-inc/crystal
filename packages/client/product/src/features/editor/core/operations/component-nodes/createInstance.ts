@@ -29,17 +29,17 @@ import {
 import { insertAtWorldPoint } from '@repo/engine/operations';
 
 /**
- * Canonical createInstance — exported in TWO forms because the renderer's
+ * Canonical createInstance: exported in TWO forms because the renderer's
  * `CanvasStateProvider.createInstance` adapter (called from gesture handlers
  * inside a `state.commit` atomic context) needs the sync version, while the
  * surface contract (`WorkspaceActions.createInstance`) needs the async
  * atomic-wrapped version for plugins.
  *
- * Logic lives in `createInstanceSync` (which IS the internal logic — it's
+ * Logic lives in `createInstanceSync` (which IS the internal logic; it's
  * exported because the renderer adapter needs it). `createInstance` is a
  * thin async wrapper that adds the atomic boundary for plugin callers.
  *
- * No `_createInstance` underscore-internal helper — `createInstanceSync`
+ * No `_createInstance` underscore-internal helper: `createInstanceSync`
  * already plays that role, just exported with `Sync` suffix for adapter
  * discovery. This is the only op with this split; all others use the
  * standard `_op` (internal) + `op` (atomic wrapper) convention.
@@ -99,7 +99,7 @@ export function createInstanceSync(
     });
 
     // Instances must not parent into component sets, components, or anything
-    // descended from a component — would create a self-reference cycle.
+    // descended from a component: would create a self-reference cycle.
     instance.name = reservedName ?? setNode.name;
     if (reservedName !== undefined) {
       instance.components.instanceOverrides = {
@@ -170,7 +170,7 @@ function resolveSourceGraph(
 }
 
 /**
- * Canonical createInstance — typed surface input, OperationResult envelope.
+ * Canonical createInstance: typed surface input, OperationResult envelope.
  * Async to satisfy `WorkspaceActions`; delegates to the sync core since all
  * mutations are synchronous store writes.
  */

@@ -64,7 +64,7 @@ export interface CreateConfigMap {
 /** The create-config type for a given node kind. */
 export type CreateConfigFor<K extends NodeKind> = CreateConfigMap[K];
 
-/** Merge a user config over its type defaults — the payload a `create` op carries. */
+/** Merge a user config over its type defaults: the payload a `create` op carries. */
 export function resolveCreateConfig<K extends NodeKind>(
   kind: K,
   cfg: CreateConfigFor<K>,

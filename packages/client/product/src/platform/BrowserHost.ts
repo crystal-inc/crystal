@@ -233,7 +233,7 @@ export interface BrowserHost {
     readonly onCommandModifier?: (pressed: boolean) => void;
   }): BrowserSession;
   /**
-   * Captures a fresh, hidden load of a page — never the visible session. Present when the host
+   * Captures a fresh, hidden load of a page, never the visible session. Present when the host
    * can. Never rejects: every failure resolves `ok: false`, and `busy` when the host is
    * already running as many captures as it allows.
    */
@@ -262,7 +262,7 @@ export interface BrowserHost {
    */
   resolvePageHost?(url: string): Promise<PageHostLookup>;
   /**
-   * How many hidden capture sessions — page captures and prepared pages together — the host
+   * How many hidden capture sessions, page captures and prepared pages together, the host
    * runs at once; one more answers `busy`. Absent: the host makes no promise beyond one.
    */
   readonly maxCaptureSessions?: number;

@@ -103,7 +103,7 @@ const ALL: readonly GeometryQuantity[] = [
  * Ledger input labels. One label per named property a fact reports; a later
  * input under the same label supersedes (or, for in-place edits, joins) the
  * pending one. Labels are this ledger's own names for the engine's semantic
- * facts — never storage keys.
+ * facts, never storage keys.
  */
 const TEXT_BODY = 'text.body';
 const TEXT_CONTENT = 'text.content';
@@ -260,7 +260,7 @@ function factLabels(
 
 /**
  * Per node, the component properties whose stored value was replaced as a
- * whole in this batch — an explicit canonical write, as opposed to an edit
+ * whole in this batch: an explicit canonical write, as opposed to an edit
  * inside a nested value.
  */
 export function replacedComponentFields(
@@ -377,7 +377,7 @@ export class GeometryInputLedger {
     for (const quantity of kinds) {
       const inputKey = `${key}\0${quantity}`;
       // Only a partial edit joins the permits of the input it supersedes. A
-      // whole replacement — every write of a committed gesture — carries its
+      // whole replacement, every write of a committed gesture, carries its
       // own permit alone, and a commit of many nodes records one of these per
       // written field, so that case builds no intermediate collections.
       const previous = partial ? inputs.get(inputKey) : undefined;

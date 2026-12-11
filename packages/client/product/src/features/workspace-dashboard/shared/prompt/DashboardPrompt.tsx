@@ -56,7 +56,7 @@ export function DashboardPrompt({
 }: {
   /**
    * `home`: the dashboard's greeting, with the full mark above it. `compact`: the same prompt at
-   * the head of a collection page — no greeting, a smaller mark — so starting a file is one step
+   * the head of a collection page (no greeting, a smaller mark) so starting a file is one step
    * away everywhere without the home screen's ceremony.
    */
   readonly variant?: PromptVariant;

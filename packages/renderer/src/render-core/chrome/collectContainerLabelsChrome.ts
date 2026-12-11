@@ -4,8 +4,8 @@
  * pass for eligibility, anchors, canvas-measured ellipsis, collision ordering,
  * and the fits-an-ellipsis visibility gate.
  *
- * THE DECISION (locked): TS does the full label LAYOUT here — including
- * synchronous canvas `measureText` — and emits the final surviving labels with
+ * THE DECISION (locked): TS does the full label LAYOUT here, including
+ * synchronous canvas `measureText`, and emits the final surviving labels with
  * their already-ellipsized text, because the layout has to answer within the
  * frame that asks for it. The canvas-metrics-vs-Skia-metrics drift on ELLIPSIS
  * is one character at worst (labels are Inter-only, short, single-line), from an
@@ -14,11 +14,11 @@
  * The renderer's `measureLabel` readback is sometimes proposed as the way to
  * close that. It is not: it returns an ADVANCE WIDTH and no height, so it
  * answers neither the drift above nor the taller seam documented on
- * `boxLabelPlacement` — and it is not wired to anything in production.
+ * `boxLabelPlacement`, and it is not wired to anything in production.
  *
  * Each emitted record carries the RESOLVED PLACEMENT the shared layout produced
- * — the world anchor on the frame's visual top edge, the readable tangent, the
- * outward normal and the gap — so render-core projects and paints that, rather
+ * (the world anchor on the frame's visual top edge, the readable tangent, the
+ * outward normal and the gap) so render-core projects and paints that, rather
  * than finding a corner of the box for itself. That is what keeps the painted
  * name, the collision bounds and the click target one answer on a turned frame.
  * The COLOR is resolved TS-side (gray idle → label accent when
@@ -71,10 +71,10 @@ export interface CollectContainerLabelsChromeInputs {
 
 /**
  * Build a canvas-backed text measurer (the production `measure` callback). Uses
- * an offscreen 2D context with an Inter font string — the same family the labels
+ * an offscreen 2D context with an Inter font string: the same family the labels
  * render in. Height is approximated from the font ascent/descent so the
  * collision AABB has a real second axis. Returns null when no 2D canvas is
- * available (non-DOM host) — callers fall back to a font-size box.
+ * available (non-DOM host): callers fall back to a font-size box.
  */
 export function createCanvasLabelMeasurer():
   ((text: string, fontSize: number) => LabelMeasure) | null {
@@ -110,7 +110,7 @@ function labelColors(
 }
 
 /**
- * The same layout with only its selection and hover paint re-resolved — for a
+ * The same layout with only its selection and hover paint re-resolved, for a
  * frame on which collision priorities stayed the same.
  */
 export function restyledContainerLabels(
@@ -130,12 +130,12 @@ export function restyledContainerLabels(
 }
 
 /**
- * Run the shared container-label layout for the chrome inputs — the single pass
+ * Run the shared container-label layout for the chrome inputs: the single pass
  * behind BOTH the drawn labels (`collectContainerLabelsChrome`, below) and the
  * click-to-select hit test (`ChromeProducer.hitTestLabel`), so the two can't
  * drift. Returns the laid-out survivors, each
  * carrying its resolved world placement and the screen quad that placement
- * paints into — the hit test consumes that quad, so a name is clickable exactly
+ * paints into: the hit test consumes that quad, so a name is clickable exactly
  * where it is drawn, on a turned frame as much as on an upright one.
  */
 export function laidOutContainerLabels(
@@ -164,7 +164,7 @@ export function laidOutContainerLabels(
 }
 
 /**
- * The wire records for the laid-out survivors — the placement carried across
+ * The wire records for the laid-out survivors: the placement carried across
  * unchanged, the resolved fill flattened onto the record's one colour field.
  */
 export function collectContainerLabelsChrome(

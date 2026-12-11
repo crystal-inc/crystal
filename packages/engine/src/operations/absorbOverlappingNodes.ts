@@ -18,7 +18,7 @@ import {
 /**
  * Prepare sibling nodes that overlap the absorber's bounds by at least
  * `DROP_OVERLAP_THRESHOLD`. Uses the same geometric predicate
- * (`overlapsFrame`) as the frame drag-target detector — the criterion for
+ * (`overlapsFrame`) as the frame drag-target detector: the criterion for
  * "this element fits in this container" is uniform across gestures. Returns
  * final local transforms without mutating the graph, so callers may plan from
  * a preview graph and apply inside a later atomic transaction.
@@ -50,7 +50,7 @@ export function prepareSiblingAbsorption(
       continue;
 
     // Skip siblings larger than the container in either dimension. Absorb fires
-    // when the container is placed (not the child) — dropping an absorber onto
+    // when the container is placed (not the child): dropping an absorber onto
     // a bigger sibling is "I placed it over/under" not "I dropped it into".
     if (
       siblingBounds.width > absorberBounds.width ||
@@ -84,7 +84,7 @@ export function absorbOverlappingNodes(
 
 /**
  * Conditionally runs `absorbOverlappingNodes` if the node's type config opts
- * in via `parenting.absorbsSiblingsOnPlace`. Call after any placement —
+ * in via `parenting.absorbsSiblingsOnPlace`. Call after any placement:
  * creation (draw, paste, duplicate, programmatic insert), move (canvas
  * drag-end, layer-panel reparent). The helper is a no-op for nodes whose
  * type doesn't opt in (currently: everything except section).

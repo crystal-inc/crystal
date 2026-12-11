@@ -310,7 +310,7 @@ export function defineWorkspacePreviewRepositoryContract(
         });
         if (!first) throw new Error('Expected an active lease');
 
-        // Positional, including the absent one — a caller pairs results with the
+        // Positional, including the absent one: a caller pairs results with the
         // ids it asked for.
         const [leased, missing] = await previews.getManifests(
           [withPreview, withoutPreview],

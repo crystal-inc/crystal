@@ -101,7 +101,7 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): {
   };
   /**
    * Window blur, a page switch, entering or leaving path editing: the suggestion and any request
-   * in flight answer a state that is gone. What the user authored and dismissed stays — both are
+   * in flight answer a state that is gone. What the user authored and dismissed stays: both are
    * already keyed per page, and forgetting them would let a suggestion overwrite the user's edit.
    */
   const stop = () => {

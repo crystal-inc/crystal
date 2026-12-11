@@ -26,7 +26,7 @@ const measured: MeasuredPerfResult = {
   unavailable: false,
 };
 
-// A real entry from `UNAVAILABLE_METRICS` — a round-trip test that never exercises this
+// A real entry from `UNAVAILABLE_METRICS`: a round-trip test that never exercises this
 // arm has not actually tested the union.
 const unavailable: UnavailablePerfResult = {
   target: 'node-headless',
@@ -62,7 +62,7 @@ describe('baseline store', () => {
     expect(parseBaseline(serializeBaseline(record))).toEqual(record);
   });
 
-  it('round-trips an UNAVAILABLE result — value: null, unavailable: true, and reason all survive', () => {
+  it('round-trips an UNAVAILABLE result; value: null, unavailable: true, and reason all survive', () => {
     const record: BaselineRecord = {
       sha: 'abc123',
       harnessVersion: PERF_HARNESS_VERSION,
@@ -87,7 +87,7 @@ describe('baseline store', () => {
     expect(parseBaseline(serializeBaseline(record))).toEqual(record);
   });
 
-  it('serializes to stable, key-sorted JSON — object identity and key insertion order do not affect the output', () => {
+  it('serializes to stable, key-sorted JSON: object identity and key insertion order do not affect the output', () => {
     const record: BaselineRecord = {
       sha: 'abc123',
       harnessVersion: PERF_HARNESS_VERSION,
@@ -98,7 +98,7 @@ describe('baseline store', () => {
     expect(serializeBaseline({ ...record })).toBe(serializeBaseline(record));
 
     // The actual "key-sorted" claim: keys inserted in the OPPOSITE order must still produce
-    // BYTE-IDENTICAL output — a plain JSON.stringify would emit `results` before `sha` here.
+    // BYTE-IDENTICAL output; a plain JSON.stringify would emit `results` before `sha` here.
     const reordered: BaselineRecord = {
       results: record.results,
       harnessVersion: record.harnessVersion,
@@ -108,7 +108,7 @@ describe('baseline store', () => {
   });
 
   // The orphan branch keeps every baseline forever, so an ancestor walk can land on one
-  // written several schema versions ago — diffing across that is the thing the field exists
+  // written several schema versions ago: diffing across that is the thing the field exists
   // to prevent, and it only prevents it if the parser refuses.
   it('refuses a record written by a different harness version, naming both', () => {
     const stale = serializeBaseline({

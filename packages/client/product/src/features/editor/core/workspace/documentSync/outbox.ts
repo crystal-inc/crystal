@@ -339,7 +339,7 @@ export class DocumentSyncOutbox {
   /**
    * Whether any account has anything pending for the workspace: a seed or an update, under any
    * origin. Reads schedule metadata only. A cached copy of the document is never discarded while
-   * this holds — whatever recovery those bytes need, it should find the copy where it was.
+   * this holds: whatever recovery those bytes need, it should find the copy where it was.
    */
   hasPendingForWorkspace(workspaceId: string): Promise<boolean> {
     return this.transaction('readonly', (store, done) => {

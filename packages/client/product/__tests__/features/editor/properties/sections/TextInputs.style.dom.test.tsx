@@ -90,7 +90,7 @@ async function openCreateFromValue(user: User) {
   return editor;
 }
 
-describe('TextInputs — Typography style', () => {
+describe('TextInputs: Typography style', () => {
   it('the header Style slot binds a Typography Token; its fields show they come from it', async () => {
     const { user } = await renderText();
     expect(screen.queryByRole('button', { name: 'Text color' })).toBeNull();

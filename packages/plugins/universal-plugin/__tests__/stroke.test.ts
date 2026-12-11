@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { stroke, type Stroke, type StrokeSideWidths } from '../src/stroke';
 import { InvalidPaintError } from '../src/paint';
 
-describe('stroke() factory — per-side width validation', () => {
+describe('stroke() factory: per-side width validation', () => {
   it('accepts a valid per-side width (rect-only override alongside the uniform scalar)', () => {
     const perSideWidth: StrokeSideWidths = {
       top: 1,

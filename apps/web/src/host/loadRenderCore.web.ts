@@ -13,7 +13,7 @@ let nextWebResourceGeneration = 0;
  * GL init is JS-side: Rust does NOT create the WebGL2 context. We create the context
  * here, register it with Emscripten's GL manager, make it current, then call the
  * Rust `init_gl(width, height)` which wraps the ALREADY-CURRENT context into a Ganesh
- * Skia surface. `stencil: true` is REQUIRED — the surface is created with 8 stencil
+ * Skia surface. `stencil: true` is REQUIRED: the surface is created with 8 stencil
  * bits and init fails without a stencil buffer.
  */
 import {
@@ -65,7 +65,7 @@ export interface RenderCoreModule {
   /**
    * Returns the render-core-audit P0 #19 status code: `0` on success, `-1`..`-8`
    * a rejected buffer (see `@repo/renderer/render-core/delta/deltaApplyStatus`'s
-   * `DELTA_ERROR_CODE` for the mapping — mirrors Rust's `DeltaError::code()`),
+   * `DELTA_ERROR_CODE` for the mapping: mirrors Rust's `DeltaError::code()`),
    * `-9` if the core isn't initialized.
    */
   _apply_deltas: (ptr: number, len: number) => number;
@@ -98,11 +98,11 @@ export interface RenderCoreModule {
    * INTERACTION FAST-MODE override (B1). `on != 0` forces fast-mode (the tile
    * raster skips shadows/blur/AA during a gesture); `on == 0` forces it off. The
    * core ALSO self-drives fast-mode from its internal pan/zoom/presence motion
-   * detector, so this is OPTIONAL — used only when the shell prefers to pin the
+   * detector, so this is OPTIONAL: used only when the shell prefers to pin the
    * flag off its own gesture lifecycle (pointerdown→up).
    */
   _set_fast_mode: (on: number) => void;
-  /** Drop the explicit fast-mode override — return to the internal detector. */
+  /** Drop the explicit fast-mode override: return to the internal detector. */
   _clear_fast_mode: () => void;
   /** DEV-TOOLS: toggle the tile-boundary debug overlay (`on != 0`). */
   _set_debug_tiles: (on: number) => void;
@@ -136,7 +136,7 @@ export interface RenderCoreModule {
     r3: number,
   ) => void;
   _clean_modifiers: () => void;
-  // Image asset channel — bytes cross here, not in the scene delta
+  // Image asset channel: bytes cross here, not in the scene delta
   // (the serializer emits only the assetId). Register/unregister by interned id.
   _supports_animation_instance_transitions?: () => number;
   _supports_frame_growth?: () => number;
@@ -144,7 +144,7 @@ export interface RenderCoreModule {
   _register_animation_clip: (id: number, ptr: number, len: number) => void;
   _register_asset: (id: number, ptr: number, len: number) => void;
   // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
-  // UNPREMULTIPLIED, row-major) decoded in TS off the render thread — render-core
+  // UNPREMULTIPLIED, row-major) decoded in TS off the render thread; render-core
   // wraps them with NO `from_encoded` decode (`decodeUs` ≈ 0). Same channel id space.
   _register_asset_rgba: (
     id: number,
@@ -154,7 +154,7 @@ export interface RenderCoreModule {
     h: number,
   ) => void;
   _unregister_asset: (id: number) => void;
-  // Program channel — a definition's registration payload (its wire id is in
+  // Program channel: a definition's registration payload (its wire id is in
   // the payload); returns a `REGISTER_PROGRAM_*` status. Absent from a module
   // built before programs: that host draws no program usage.
   _register_program?: (ptr: number, len: number) => number;
@@ -163,7 +163,7 @@ export interface RenderCoreModule {
   // (`[{"wireId":n,"message":"…"}]`); length read straight after.
   _take_program_diagnostics?: () => number;
   _program_diagnostics_len?: () => number;
-  // Program pointer — the WORLD-space pointer programs read (`flags` bit 0
+  // Program pointer: the WORLD-space pointer programs read (`flags` bit 0
   // present, bit 1 pressed), and whether a pointer-reading program may be on
   // screen. Absent from a module built before them.
   _set_program_pointer?: (
@@ -172,10 +172,10 @@ export interface RenderCoreModule {
     flags: number,
   ) => void;
   _program_pointer_maybe_live?: () => number;
-  // Font channel — TTF bytes cross here, not in the scene
+  // Font channel: TTF bytes cross here, not in the scene
   // delta (the serializer emits only the per-span `fontId`). The core keys the
   // decoded face on the alias `{id}-{weight}-{style}` (`font_alias`), the SAME
-  // alias the wire span resolves to — so a run's face is found only when the
+  // alias the wire span resolves to, so a run's face is found only when the
   // push used the serializer's fontId for that `(family, weight, italic)` tuple.
   // `style`: 0 = normal, 1 = italic. `flags` bit 0 = fallback, bit 1 = emoji.
   _register_font: (
@@ -195,23 +195,23 @@ export interface RenderCoreModule {
    * Returns 0 on success. The caller must re-bulk-apply the scene afterwards.
    */
   _reinit_gl: (width: number, height: number) => number;
-  // PRODUCTION chrome channel (7a) — push a per-frame chrome buffer (marquee,
+  // PRODUCTION chrome channel (7a): push a per-frame chrome buffer (marquee,
   // snap lines, selection, hover, labels, cursors). Empty/zero-len push clears.
   _set_chrome: (ptr: number, len: number) => void;
-  // PRODUCTION canvas-background channel (9b.5) — push the document's canvas
+  // PRODUCTION canvas-background channel (9b.5); push the document's canvas
   // background: page color + dot/grid color (both 24-bit 0xRRGGBB) + pattern
   // (0 = dots, 1 = plain). Stored only; repainted every frame behind content.
   _set_background: (bgColor: number, dotColor: number, pattern: number) => void;
-  // Frame-metrics + VRAM read-back (8a.3) — returns a byte pointer to a static
+  // Frame-metrics + VRAM read-back (8a.3): returns a byte pointer to a static
   // FRAME_METRICS_BYTES buffer (the last render frame's FrameMetrics + the
   // current VramReport). Parsed by `parseFrameMetrics`.
   _read_frame_metrics: () => number;
-  // Eyedropper pixel read-back (9b.7) — read a w×h device-pixel rect at top-left
+  // Eyedropper pixel read-back (9b.7): read a w×h device-pixel rect at top-left
   // (x, y) off the painted surface; returns a byte pointer to a static buffer of
   // `_sample_pixels_len` bytes (tightly-packed unpremultiplied RGBA8888).
   _sample_pixels: (x: number, y: number, w: number, h: number) => number;
   _sample_pixels_len: () => number;
-  // Text-layout READ-BACK channel (9b.8 / C.2) — the editor caret/selection
+  // Text-layout READ-BACK channel (9b.8 / C.2): the editor caret/selection
   // geometry read these after the flip. `_text_layout_snapshot`
   // returns a byte pointer to a static glyph-complete snapshot buffer of
   // `_text_layout_snapshot_len` bytes; `_measure_label` returns a one-line
@@ -221,7 +221,7 @@ export interface RenderCoreModule {
   _measure_label: (ptr: number, len: number, fontSize: number) => number;
   // Current-payload text sizing. Unlike the read-backs above, this takes the
   // payload rather than a node id, so it answers for scene state that has not
-  // been rendered — which is the whole point. Returns a byte pointer to a static
+  // been rendered, which is the whole point. Returns a byte pointer to a static
   // `_text_layout_metrics_len`-byte record, or 0 when the payload was rejected.
   _text_layout_metrics: (
     ptr: number,
@@ -284,7 +284,7 @@ export interface RenderCoreModule {
   // Vector PDF export (`export_node_pdf`). Emits node `id`'s subtree as
   // a resolution-independent PDF via krilla (no scale/format/quality), stashes the
   // bytes in a static buffer, and returns its pointer; `_export_node_pdf_len`
-  // reports that buffer's length (call AFTER — same order contract as `_export_node`).
+  // reports that buffer's length (call AFTER: same order contract as `_export_node`).
   // A zero pointer / zero length signals a hard `PdfExportError` (unknown / hidden /
   // degenerate root).
   _export_node_pdf: (id: number, contentsOnly: number) => number;
@@ -347,9 +347,9 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   rasterExport: RenderCoreModule;
   /**
    * Copy a delta `ArrayBuffer` into the wasm heap and apply it to the Rust
-   * scene mirror (bulk or incremental — the header carries the BULK flag).
+   * scene mirror (bulk or incremental: the header carries the BULK flag).
    * Returns the render-core-audit P0 #19 status code (see `_apply_deltas`'s
-   * doc above) — `RenderCoreCanvasEngine` owns the recovery ladder.
+   * doc above): `RenderCoreCanvasEngine` owns the recovery ladder.
    */
   applyDeltas: (buf: ArrayBuffer) => number;
   /** Push the camera into the Rust core. */
@@ -387,7 +387,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
     flipHorizontal: boolean,
   ) => void;
   /**
-   * Set a per-node corner-radius override (interned id, `[tl, tr, br, bl]`) —
+   * Set a per-node corner-radius override (interned id, `[tl, tr, br, bl]`):
    * the corner-radius gesture in flight. REPLACES the committed radii.
    */
   setModifierCorner: (
@@ -401,13 +401,13 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   cleanModifiers: () => void;
   /**
    * INTERACTION FAST-MODE override (B1). Force fast-mode on (`true`) / off
-   * (`false`) — the tile raster skips shadows/blur/AA while on, restoring full
+   * (`false`): the tile raster skips shadows/blur/AA while on, restoring full
    * fidelity on the settle re-bake. The core self-drives fast-mode from pan/zoom/
    * presence motion too, so this is OPTIONAL: call it only to pin the flag off the
    * shell's own gesture lifecycle. `clearFastMode` returns to the internal detector.
    */
   setFastMode: (on: boolean) => void;
-  /** Drop the explicit fast-mode override — return to the internal motion detector. */
+  /** Drop the explicit fast-mode override: return to the internal motion detector. */
   clearFastMode: () => void;
   /** DEV-TOOLS: toggle the render-core tile-boundary debug overlay. */
   setDebugTiles: (on: boolean) => void;
@@ -415,7 +415,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   /** DEV-TOOLS: toggle the render-core phantom-pixel correctness probe. */
   setPhantomCheck: (on: boolean) => void;
   /**
-   * Register an image asset's ENCODED bytes (PNG/JPEG/…) under `assetId` — the
+   * Register an image asset's ENCODED bytes (PNG/JPEG/…) under `assetId`: the
    * separate asset channel (image bytes do NOT travel in the scene delta; the
    * serializer emits only the assetId). The core copies the bytes off the heap
    * and lazily decodes them at first paint. Re-registering an id replaces it.
@@ -423,8 +423,8 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   registerAnimationClip: (clipId: number, bytes: Uint8Array) => void;
   registerAsset: (assetId: number, bytes: Uint8Array) => void;
   /**
-   * Register an image asset's ALREADY-DECODED raw RGBA8888 pixels under `assetId`
-   * — the OFF-THREAD-DECODE web fast path that kills the C.5 render-thread
+   * Register an image asset's ALREADY-DECODED raw RGBA8888 pixels under `assetId`:
+   * the OFF-THREAD-DECODE web fast path that kills the C.5 render-thread
    * `from_encoded` stall. The shell decodes the encoded image OFF the render
    * thread (`createImageBitmap`) and passes the tightly-packed UNPREMULTIPLIED
    * RGBA (`width·height·4` bytes, row-major, top-left origin); render-core wraps
@@ -440,7 +440,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   unregisterAsset: (assetId: number) => void;
   /**
    * Register a font face's TTF bytes under the serializer's `fontId` (Task
-   * 9b.6) — the separate font channel (bytes do NOT travel in the scene delta;
+   * 9b.6): the separate font channel (bytes do NOT travel in the scene delta;
    * the serializer emits only the per-span fontId). The core keys the decoded
    * face on `{fontId}-{weight}-{style}` so a run carrying `fontId` resolves to
    * this face. `style`: 0 = normal, 1 = italic. Re-registering replaces + dirties
@@ -472,14 +472,14 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   setBackground: (bgColor: number, dotColor: number, pattern: number) => void;
   /**
    * Read the LAST `render` frame's per-frame metrics + the current VRAM report
-   * (8a.3). Poll this AFTER `render`. Robust to ALLOW_MEMORY_GROWTH — it parses
+   * (8a.3). Poll this AFTER `render`. Robust to ALLOW_MEMORY_GROWTH: it parses
    * a fresh `DataView` over the live heap each call.
    */
   readFrameMetrics: () => FrameMetricsSnapshot;
   /**
    * EYEDROPPER PIXEL READ-BACK (9b.7). The RGBA (0–1 channels) of a single
    * DEVICE pixel at top-left screen-space `(x, y)` off the painted GL/Skia
-   * surface — the only renderer→TS pixel channel besides the text snapshots.
+   * surface: the only renderer→TS pixel channel besides the text snapshots.
    * Skia returns top-left-origin pixels (it flips the GL bottom-left framebuffer
    * internally), so `(x, y)` is the SAME screen space the content was painted in.
    * Returns `null` on an out-of-bounds / failed read. Used by the eyedropper for
@@ -497,7 +497,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   ) => { r: number; g: number; b: number; a: number } | null;
   /**
    * Host-owned glyph-complete layout snapshot bytes of a text node
-   * BY ITS INTERNED numeric id — the wire the engine decodes via
+   * BY ITS INTERNED numeric id: the wire the engine decodes via
    * `decodeLayoutSnapshot` for the editor caret/selection geometry. A COPY off
    * the live heap; `null` on a cache miss (len 0 / zero pointer).
    */
@@ -517,7 +517,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   ) => Uint8Array | null;
   /**
    * FULL-FRAME READ-BACK (9c.1 shadow-SSIM harness). Read the ENTIRE painted
-   * surface — a `width × height` device-pixel rect at top-left (0, 0) — off the
+   * surface (a `width × height` device-pixel rect at top-left (0, 0)) off the
    * Skia/GL surface as tightly-packed RGBA8888 (top-left origin; Skia auto-flips
    * the bottom-left GL framebuffer, the same property the 9b.7 eyedropper proved).
    * Reuses the SAME `sample_pixels` export `samplePixel` uses (its bounds-guard
@@ -550,7 +550,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * `EXT_disjoint_timer_query_webgl2` timer query where the browser exposes one,
    * and with a submit-return → loop-entry BOUND where it does not.
    *
-   * A profiler PULLS from it — `takeFrameTiming()` yields finished samples, each
+   * A profiler PULLS from it: `takeFrameTiming()` yields finished samples, each
    * carrying the id of the frame it belongs to (a timer query answers a frame or
    * two late) and its own `kind`, `'measured'` or `'bound'`. It is OFF unless
    * this tab opted in (`?crystal.gpuTiming=1`) or something calls `setEnabled(true)`:
@@ -559,7 +559,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * say so.
    *
    * The frame loop is not ours, so `noteLoopEntry(nowMs)` is the one thing a
-   * caller must report for the fallback to be tight — see its doc comment.
+   * caller must report for the fallback to be tight; see its doc comment.
    */
   gpuTiming: GpuTimingProbe;
 }
@@ -567,7 +567,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
 /**
  * Callbacks the loader fires around a WebGL context-loss/restore cycle. The
  * loader owns the GL re-acquire + `reinit_gl`; the CALLER owns the scene
- * re-upload (it holds the serializer / doc) — so on restore the loader calls
+ * re-upload (it holds the serializer / doc), so on restore the loader calls
  * `onContextRestored`, and the caller must re-bulk-apply the scene, re-push the
  * viewport/chrome, re-register fonts+assets, and render one frame.
  */
@@ -584,7 +584,7 @@ function readLocationSearch(): string | null {
 }
 
 /**
- * This tab's `sessionStorage`, or `null` where touching it throws — a
+ * This tab's `sessionStorage`, or `null` where touching it throws: a
  * sandboxed iframe raises `SecurityError` on the PROPERTY access, before any
  * method the opt-in reader could guard.
  */
@@ -727,7 +727,7 @@ export async function loadRenderCore(
   }
 
   const GL_ATTRS: WebGLContextAttributes = {
-    stencil: true, // REQUIRED — Ganesh surface uses 8 stencil bits.
+    stencil: true, // REQUIRED: Ganesh surface uses 8 stencil bits.
     antialias: false,
     alpha: false,
     depth: false,
@@ -836,7 +836,7 @@ export async function loadRenderCore(
 
   /**
    * GPU timing over the live context (T5). Created disabled unless this TAB
-   * opted in — `sessionStorage`, deliberately, so a switch that costs the frame
+   * opted in: `sessionStorage`, deliberately, so a switch that costs the frame
    * something cannot outlive the tab that flipped it. It follows the context
    * across a loss/restore cycle: queries belong to the context that created
    * them, so the restore path hands it the fresh one and everything in flight
@@ -848,9 +848,9 @@ export async function loadRenderCore(
   });
 
   /**
-   * WebGL context-loss handler. `preventDefault()` is mandatory —
+   * WebGL context-loss handler. `preventDefault()` is mandatory:
    * without it the browser will NOT fire `webglcontextrestored`. We mark the
-   * core lost (the rAF loop owner skips `render()` while lost — no no-op spins)
+   * core lost (the rAF loop owner skips `render()` while lost: no no-op spins)
    * and notify the caller to pause.
    */
   const onContextLost = (e: Event): void => {
@@ -861,7 +861,7 @@ export async function loadRenderCore(
   };
 
   /**
-   * WebGL context-restored handler. The old `glContext` is dead — re-acquire a
+   * WebGL context-restored handler. The old `glContext` is dead: re-acquire a
    * fresh one + re-init the Rust core (drops the dead `RenderState`, builds a
    * fresh one). On success the caller's `onContextRestored` re-bulk-applies the
    * whole scene (the fresh core has empty pools). A failed re-init reports
@@ -869,7 +869,7 @@ export async function loadRenderCore(
    *
    * NOTE: Emscripten's GL manager may log a burst of `INVALID_OPERATION: delete:
    * object does not belong to this context` warnings here as it tears down the
-   * DEAD context's tracked GL objects against the NEW context. They are benign —
+   * DEAD context's tracked GL objects against the NEW context. They are benign:
    * the fresh context renders correctly (the `reinit_gl` rc-guard + the
    * subsequent re-apply prove it).
    */
@@ -890,7 +890,7 @@ export async function loadRenderCore(
 
   /**
    * Tab-backgrounding and bfcache recovery. A backgrounded or
-   * discarded tab is exactly when a mobile GPU kills the context — and the
+   * discarded tab is exactly when a mobile GPU kills the context, and the
    * browser may NOT have fired `webglcontextlost` for a silent kill. On return
    * to visibility (or a `pageshow` from bfcache), if the live context reports
    * lost, drive the restore path explicitly.
@@ -1082,7 +1082,7 @@ export async function loadRenderCore(
     },
     // The raster-export exports the engine builds its `ExportChannel` from (X2).
     // `module` satisfies `RenderCoreExportExports` structurally (`_export_node` /
-    // `_export_step` / `_export_take` / `HEAPU8`) — same object, different typed name.
+    // `_export_step` / `_export_take` / `HEAPU8`): same object, different typed name.
     rasterExport: module,
     resourceBudget,
     isContextLost: () => contextLost,
@@ -1106,7 +1106,7 @@ export async function loadRenderCore(
       // The GPU-timing bracket sits HERE and nowhere else: everything the GPU
       // is asked to do for this frame is issued inside `_render`, which ends at
       // `flush_and_submit()`. Disabled, both calls return after one boolean
-      // test. `finally` so a throwing render still closes the query — an open
+      // test. `finally` so a throwing render still closes the query: an open
       // TIME_ELAPSED target would reject every later frame's `beginQuery`.
       gpuTiming.beginFrame();
       try {
@@ -1175,7 +1175,7 @@ export async function loadRenderCore(
     registerAssetRgba: (assetId, rgba, width, height) => {
       // OFF-THREAD-DECODE web fast path: the shell decoded the image off the
       // render thread (`createImageBitmap`) and hands raw UNPREMULTIPLIED RGBA
-      // (w·h·4 bytes) — render-core wraps them with NO `from_encoded` decode
+      // (w·h·4 bytes); render-core wraps them with NO `from_encoded` decode
       // (`decodeUs` ≈ 0). Same heap dance: malloc → HEAPU8.set → register → free.
       const ptr = module._malloc(rgba.length);
       module.HEAPU8.set(rgba, ptr);
@@ -1203,7 +1203,7 @@ export async function loadRenderCore(
     readFrameMetrics: () => {
       const ptr = module._read_frame_metrics();
       // Copy the FRAME_METRICS_BYTES off the live heap into a standalone buffer
-      // before parsing — HEAPU8.buffer can detach/grow on a later wasm call, and
+      // before parsing: HEAPU8.buffer can detach/grow on a later wasm call, and
       // the static return buffer is overwritten by the next read_frame_metrics.
       const bytes = module.HEAPU8.slice(ptr, ptr + FRAME_METRICS_BYTES);
       return parseFrameMetrics(bytes.buffer);
@@ -1238,17 +1238,17 @@ export async function loadRenderCore(
     },
     // Host-owned text read-backs. These implement the wasm
     // reads `RenderCoreCanvasEngine.installTextLayoutSource` used to do against
-    // the raw wasm `_text_*` exports — the engine now interns the string node id
+    // the raw wasm `_text_*` exports: the engine now interns the string node id
     // and calls these, keeping the byte→LayoutResult parse engine-side.
     layoutSnapshot: (nodeId: number) => {
       // ORDER CONTRACT (`wasm_api.rs`): `_text_layout_snapshot(id)` SERIALIZES
       // into the static buffer and returns its pointer; `_len` returns the
-      // length of THAT serialize — it must be read AFTER the snapshot call (else
+      // length of THAT serialize. It must be read AFTER the snapshot call (else
       // it carries the previous snapshot's length and the slice runs off).
       const ptr = module._text_layout_snapshot(nodeId);
       const len = module._text_layout_snapshot_len(nodeId);
       if (len === 0 || ptr === 0) return null;
-      // Copy the bytes off the heap before returning — HEAPU8.buffer can be
+      // Copy the bytes off the heap before returning: HEAPU8.buffer can be
       // detached/grown by a later wasm call, and the static return buffer is
       // overwritten by the next snapshot call.
       return module.HEAPU8.slice(ptr, ptr + len);
@@ -1258,12 +1258,12 @@ export async function loadRenderCore(
     // only names which module they run against.
     //
     // KEEP THIS ON `_text_layout_metrics`. The same wasm artifact also exports a
-    // `_measure_*` trio — the surfaceless store the NATIVE shell measures with,
+    // `_measure_*` trio: the surfaceless store the NATIVE shell measures with,
     // because its painting core sits behind an async IPC boundary. Those read a
     // SEPARATE font store that this host never feeds (`registerFont` above
     // targets `_register_font`), so they would answer with the bundled Inter for
     // every family: plausible, finite and wrong. Web measures through the store
-    // its own fonts land in — the one that also paints.
+    // its own fonts land in: the one that also paints.
     textLayoutMetrics: createRenderCoreTextLayoutMetricsTransport(module),
     textLayoutSnapshot: createRenderCoreTextLayoutSnapshotTransport(module),
     textOutlines: createRenderCoreTextOutlinesTransport(module),
@@ -1273,7 +1273,7 @@ export async function loadRenderCore(
       const len = module._sample_pixels_len();
       const expected = width * height * 4;
       if (ptr === 0 || len < expected) return null;
-      // Copy off the live heap into a standalone Uint8ClampedArray — the static
+      // Copy off the live heap into a standalone Uint8ClampedArray: the static
       // wasm buffer is overwritten by the next sample_pixels, and HEAPU8.buffer
       // can detach on a later memory grow.
       const data = new Uint8ClampedArray(

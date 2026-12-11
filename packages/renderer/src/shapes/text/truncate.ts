@@ -13,9 +13,9 @@ const ELLIPSIS = '\u2026';
 /**
  * Apply textTruncation + maxLines + fixed-box fit-truncation. Behaviour:
  *
- * - `textTruncation === 'none'` — return lines unchanged. In fixed mode, lines
+ * - `textTruncation === 'none'`: return lines unchanged. In fixed mode, lines
  *   past `boxHeight` will render past the box (CSS overflow: visible).
- * - `textTruncation === 'ending'` — compute the visible line count as the min
+ * - `textTruncation === 'ending'`: compute the visible line count as the min
  *   of `maxLines` (if set) and `lines-that-fit-in-boxHeight` (only when
  *   autoResize === 'fixed'). Slice to that count and ellipsize the last
  *   visible line so the ellipsis fits within its available width.
@@ -54,7 +54,7 @@ function computeVisibleLineCount(
   if (options.autoResize !== 'fixed') {
     return Math.min(max, lines.length);
   }
-  // Fixed mode — also clip by what fits in boxHeight.
+  // Fixed mode: also clip by what fits in boxHeight.
   let used = 0;
   let count = 0;
   for (const line of lines) {
@@ -67,7 +67,7 @@ function computeVisibleLineCount(
 }
 
 /**
- * Mutable working-copy of a LayoutRun used during ellipsizing — tracks the
+ * Mutable working-copy of a LayoutRun used during ellipsizing: tracks the
  * GRAPHEME count kept off the source run rather than mutating `text` directly,
  * so we can recompute `glyphAdvances` / `graphemeToCodeUnit` /
  * `graphemeToSourceCodeUnit` / `sourceText` / `pmEnd` exactly once at the
@@ -87,7 +87,7 @@ interface PendingRun {
  *
  * After truncation, recomputes every dependent array on the surviving runs
  * (`glyphAdvances`, `graphemeToCodeUnit`, `graphemeToSourceCodeUnit`,
- * `sourceText`, `pmEnd`, `inlineSize`) against the FINAL text — including the
+ * `sourceText`, `pmEnd`, `inlineSize`) against the FINAL text, including the
  * trailing ellipsis on the last surviving run. The ellipsis grapheme has no
  * source counterpart; its `graphemeToSourceCodeUnit` entry points at the end
  * of the truncated source slice so caret positions near the ellipsis land at
@@ -138,7 +138,7 @@ function ellipsizeLine(
         // Ellipsis is measured against the last run's marks (its tail
         // becomes the ellipsis attachment point). When the run still has a
         // preceding kept grapheme, the ellipsis joins it with one extra
-        // letterSpacing gap — matching `rebuildRun`'s per-grapheme
+        // letterSpacing gap, matching `rebuildRun`'s per-grapheme
         // `cumWidth += segWidth + (g > 0 ? letterSpacing : 0)` for the
         // appended ellipsis. Omitting it under-measured the line by one
         // letterSpacing, so the fit-loop stopped a grapheme too early and the
@@ -168,7 +168,7 @@ function ellipsizeLine(
   }
 
   // Rebuild each surviving run from scratch against its kept grapheme count.
-  // Ellipsis lands on the LAST surviving run — its glyph map gets one extra
+  // Ellipsis lands on the LAST surviving run: its glyph map gets one extra
   // entry mapping to the end of the truncated source slice.
   const runs: LayoutRun[] = [];
   const lastPendingIdx = pending.length - 1;
@@ -195,11 +195,11 @@ function ellipsizeLine(
 }
 
 /**
- * Rebuild a LayoutRun from its source after truncation — recomputes the
+ * Rebuild a LayoutRun from its source after truncation: recomputes the
  * dependent arrays so caret geometry + hit-testing read accurate values for
  * the surviving glyphs. When `appendEllipsis` is true, appends the ellipsis
  * grapheme to the transformed text and adds a trailing entry to each glyph
- * map (with no source counterpart — points at the end of the truncated
+ * map (with no source counterpart: points at the end of the truncated
  * source slice).
  */
 function rebuildRun(
@@ -245,7 +245,7 @@ function rebuildRun(
 
   // graphemeToSourceCodeUnit for the kept graphemes: take a prefix of the
   // source run's map. The ellipsis grapheme (when present) has no source
-  // counterpart — map it to the end of the truncated source slice so caret
+  // counterpart: map it to the end of the truncated source slice so caret
   // positions adjacent to the ellipsis land at the last valid source offset.
   const graphemeToSourceCodeUnit = source.graphemeToSourceCodeUnit.slice(
     0,
@@ -263,7 +263,7 @@ function rebuildRun(
     graphemeToCodeUnit: graphemeStarts,
     sourceText,
     graphemeToSourceCodeUnit,
-    // Tighten pmEnd to the truncated source slice — the ellipsis itself has
+    // Tighten pmEnd to the truncated source slice: the ellipsis itself has
     // no PM counterpart and must NOT extend pmEnd past the surviving content.
     pmEnd: source.pmStart + sourceEnd,
   };

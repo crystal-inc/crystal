@@ -9,7 +9,7 @@ import {
 
 /**
  * Env is assigned by file name (the node project), not a `@vitest-environment`
- * directive — which the projects config does not honour for a `.test.ts`. So
+ * directive, which the projects config does not honour for a `.test.ts`. So
  * `window` is absent by default: stub a minimal in-memory `window.localStorage`
  * so the local-preferences seam has a backing store, matching `editorStorage.test.ts`.
  */

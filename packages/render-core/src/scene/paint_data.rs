@@ -1,14 +1,14 @@
 // Pure paint/section data mirrored from the v2 delta wire (written by the TS
-// `encodeSections.ts`). NO Skia imports — these are plain decoded values; the
+// `encodeSections.ts`). NO Skia imports: these are plain decoded values; the
 // render layer converts them into `skia_safe` constructs at paint time.
 //
-// All colors are packed `0xRRGGBBAA` u32 with STRAIGHT alpha — the alpha byte
+// All colors are packed `0xRRGGBBAA` u32 with STRAIGHT alpha: the alpha byte
 // is the color's own channel only; fill/stroke `opacity` travels as its own
 // f32 field and is never premultiplied here (unlike the legacy v1 packer).
 
 // Every wire enum byte (blend modes, effect types, stroke positions,
 // arrowheads, vertex types, fill rules, image fits) comes from the generated
-// layout — one schema (`delta-v2.json`) feeds both the TS writer and this
+// layout: one schema (`delta-v2.json`) feeds both the TS writer and this
 // reader, so the two sides can't drift.
 use crate::delta::generated_layout_v2::{
     AUTO_RESIZE_AUTO_BOTH, AUTO_RESIZE_AUTO_HEIGHT, AUTO_RESIZE_AUTO_WIDTH, AUTO_RESIZE_FIXED,
@@ -53,16 +53,16 @@ pub enum BlendMode {
     Saturation,
     Color,
     Luminosity,
-    /// Additive ("Plus lighter" / the mainstream tool's LINEAR_DODGE) — native Skia `Plus`.
+    /// Additive ("Plus lighter" / the mainstream tool's LINEAR_DODGE): native Skia `Plus`.
     LinearDodge,
-    /// Subtractive (LINEAR_BURN) — the darkening twin of `LinearDodge`. No native
+    /// Subtractive (LINEAR_BURN): the darkening twin of `LinearDodge`. No native
     /// Skia mode; applied via the custom `linear_burn_blender` (`render::blend`).
     LinearBurn,
 }
 
 impl BlendMode {
     /// Map a raw blend byte to a `BlendMode`, or `None` if unrecognised
-    /// (fail-fast upstream — never a silent default).
+    /// (fail-fast upstream: never a silent default).
     pub fn from_byte(value: u8) -> Option<Self> {
         match value {
             BLEND_PASS_THROUGH => Some(BlendMode::PassThrough),
@@ -88,7 +88,7 @@ impl BlendMode {
         }
     }
 
-    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    /// Inverse of `from_byte`: the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
             BlendMode::PassThrough => BLEND_PASS_THROUGH,
@@ -176,7 +176,7 @@ pub enum Paint {
 pub struct Fill {
     pub visible: bool,
     pub blend_mode: BlendMode,
-    /// Fill-level opacity in [0, 1] — multiplies the paint's own alpha.
+    /// Fill-level opacity in [0, 1]: multiplies the paint's own alpha.
     pub opacity: f32,
     pub paint: Paint,
 }
@@ -199,7 +199,7 @@ impl StrokePosition {
         }
     }
 
-    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    /// Inverse of `from_byte`: the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
             StrokePosition::Center => STROKE_POSITION_CENTER,
@@ -209,7 +209,7 @@ impl StrokePosition {
     }
 }
 
-/// Dash line-cap — how each dash segment's ends are shaped. Maps 1:1 to Skia's
+/// Dash line-cap: how each dash segment's ends are shaped. Maps 1:1 to Skia's
 /// `PaintCap` (`Butt` / `Round` / `Square`). Solid (un-dashed) strokes keep the
 /// default `Butt`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,7 +229,7 @@ impl StrokeCap {
         }
     }
 
-    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    /// Inverse of `from_byte`: the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
             StrokeCap::Butt => STROKE_CAP_BUTT,
@@ -250,13 +250,13 @@ pub struct Stroke {
     pub opacity: f32,
     /// World units.
     pub width: f32,
-    /// Dash pattern — alternating on/off arc-lengths (world units) along the
+    /// Dash pattern: alternating on/off arc-lengths (world units) along the
     /// nominal silhouette. Empty = a solid stroke.
     pub dash: Vec<f32>,
-    /// Dash phase — offset into the pattern at the contour start (Skia `phase`).
+    /// Dash phase: offset into the pattern at the contour start (Skia `phase`).
     pub dash_phase: f32,
     pub paint: Paint,
-    /// PER-SIDE stroke border contour (task 4.7). `None` for a UNIFORM stroke —
+    /// PER-SIDE stroke border contour (task 4.7). `None` for a UNIFORM stroke:
     /// the render pass Skia-strokes the silhouette at `width` exactly as before
     /// (byte-identical). `Some` for a per-side rectangle stroke: the engine
     /// transported its precomputed `[outer, inner]` even-odd contour (the SAME
@@ -284,7 +284,7 @@ impl EffectKind {
     /// Every kind, for the passes that must ask each one a question.
     ///
     /// Kept next to the enum and pinned by `all_covers_every_kind_the_wire_can_produce`,
-    /// which derives the true set from `from_byte` — the one door a kind must
+    /// which derives the true set from `from_byte`: the one door a kind must
     /// come through to exist in a scene at all. The compiler cannot check an
     /// array against an enum, so a list living anywhere else would compile
     /// happily while silently skipping a new kind in every pass that iterates
@@ -308,7 +308,7 @@ impl EffectKind {
         }
     }
 
-    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    /// Inverse of `from_byte`: the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
             EffectKind::DropShadow => EFFECT_DROP_SHADOW,
@@ -327,7 +327,7 @@ pub struct ProgramUse {
     pub knobs: Box<[f32]>,
     /// How far an EFFECT program's output may reach outside its node's box, in
     /// layer units: the registered definition's declared bleed. Not on the
-    /// wire — the renderer resolves it from the definition (0 until one is
+    /// wire: the renderer resolves it from the definition (0 until one is
     /// registered), so the node's painted reach can be read off the shape.
     pub bleed: f32,
 }
@@ -371,7 +371,7 @@ impl EndpointKind {
         }
     }
 
-    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    /// Inverse of `from_byte`: the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
             EndpointKind::None => ENDPOINT_NONE,
@@ -406,7 +406,7 @@ impl FillRule {
         }
     }
 
-    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    /// Inverse of `from_byte`: the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
             FillRule::NonZero => FILL_RULE_NONZERO,
@@ -435,7 +435,7 @@ impl VertexType {
         }
     }
 
-    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    /// Inverse of `from_byte`: the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
             VertexType::Straight => VERTEX_STRAIGHT,
@@ -463,10 +463,10 @@ pub struct PathVertex {
 /// Visvalingam-Whyatt effective-area (doubled-area units), index-aligned to
 /// `vertices`, computed ONCE on delta-apply by `apply_delta_v2` for high-vertex
 /// paths and consumed by the paint-time simplification filter
-/// (`scene::path_simplify`). It is render-core-INTERNAL — it never crosses back
+/// (`scene::path_simplify`). It is render-core-INTERNAL: it never crosses back
 /// into `@repo/engine`, and it does NOT mutate `vertices` (the stored path is
 /// the full path; simplification is a draw-time filter only). EMPTY when the path
-/// was below the simplify gate (`SIMPLIFY_MIN_VERTICES`) — the sentinel for "use
+/// was below the simplify gate (`SIMPLIFY_MIN_VERTICES`): the sentinel for "use
 /// the full vertex list, no LOD". Not part of wire equality semantics, but kept
 /// in `PartialEq` so a round-trip is exact.
 #[derive(Clone, Debug, PartialEq)]
@@ -478,7 +478,7 @@ pub struct SubPath {
 }
 
 impl SubPath {
-    /// A sub-path with NO simplification weights yet (`effective_areas` empty —
+    /// A sub-path with NO simplification weights yet (`effective_areas` empty:
     /// the "use the full vertex list" sentinel). The parser populates the weights
     /// separately for high-vertex paths (8c.3); every other construction site
     /// (small paths, tests, stroke/effect builders) goes through here.
@@ -501,7 +501,7 @@ pub struct PathData {
 // `crop` / `tile` fit bytes. The generated enum front-loads only
 // fill/contain/cover (0/1/2); the wire reserves 3/4 for crop/tile. Kept LOCAL
 // here (not in the generated layout) so this hand-written record never depends
-// on a schema regen — the values match what a front-loaded IMAGE_FIT_CROP/TILE
+// on a schema regen: the values match what a front-loaded IMAGE_FIT_CROP/TILE
 // would carry, so this reader and the TS writer's `imageFitByte` agree.
 const IMAGE_FIT_CROP: u8 = 3;
 const IMAGE_FIT_TILE: u8 = 4;
@@ -531,7 +531,7 @@ impl ImageFit {
         }
     }
 
-    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    /// Inverse of `from_byte`: the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
             ImageFit::Fill => IMAGE_FIT_FILL,
@@ -544,7 +544,7 @@ impl ImageFit {
 }
 
 /// Reference to an interned image asset. By design, image BYTES cross via the
-/// SEPARATE asset channel (`register_asset`), NOT the delta wire — only the
+/// SEPARATE asset channel (`register_asset`), NOT the delta wire: only the
 /// `asset_id` is in this wire record; the mirror resolves it against the
 /// asset store at paint time.
 ///
@@ -857,7 +857,7 @@ mod tests {
     fn all_covers_every_kind_the_wire_can_produce() {
         // The true set of kinds, derived rather than restated: a kind that no
         // byte decodes to cannot reach a scene, and one that decodes but is
-        // missing from `ALL` would be skipped by every pass that iterates it —
+        // missing from `ALL` would be skipped by every pass that iterates it;
         // silently, since neither the compiler nor a length check can see it.
         let mut from_wire: Vec<EffectKind> =
             (0..=u8::MAX).filter_map(EffectKind::from_byte).collect();

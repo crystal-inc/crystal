@@ -117,7 +117,7 @@ describe('CanvasStateProvider', () => {
     const state = createStateProvider();
 
     // `capture` validates each field and stores its own parsed snapshot, so the
-    // projection is compared by value — holding the caller's object would let a
+    // projection is compared by value: holding the caller's object would let a
     // later mutation reach session-sticky memory.
     expect(state.getCreationProperties('text')).toEqual(properties);
     expect(state.getCreationProperties('text')).not.toBe(properties);

@@ -1,5 +1,5 @@
 /**
- * `createUiHost` — the product implementation of the neutral `@crystal/universal-plugin`
+ * `createUiHost`: the product implementation of the neutral `@crystal/universal-plugin`
  * `PluginUI` contract (R4). It is the `ui` capability injected into the R3
  * `SessionBackend`: `pluginBackend.ts` injects this implementation for the
  * active plugin session, while headless/no-document hosts retain the SDK's
@@ -11,7 +11,7 @@
  *   - TRANSPORT (main↔UI messages) → `bridge` (`postToUI` / `onMessage`).
  *
  * Payloads are RAW / UNWRAPPED. The SDK façades own their envelopes (figma wraps
- * `{ pluginMessage }`, penpot passes through) — this host moves the payload
+ * `{ pluginMessage }`, penpot passes through). This host moves the payload
  * verbatim in both directions and never inspects or rewraps it.
  */
 

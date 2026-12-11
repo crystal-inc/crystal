@@ -11,7 +11,7 @@ import { create } from 'zustand';
  * the canvas layer) renders a visible, typed message. The document is never
  * touched, so the failure is a rendering outage, not data loss.
  *
- * Purely a per-tab signal — not persisted, not in the document.
+ * Purely a per-tab signal, not persisted, not in the document.
  */
 export type RendererStatus =
   { kind: 'pending' } | { kind: 'ready' } | { kind: 'fatal'; reason: string };
@@ -22,7 +22,7 @@ interface RendererStatusState {
    * Whether this canvas has painted the document since its renderer mounted:
    * the renderer reported the first frame whose tile schedule drained after
    * the page's scene was bound (`RenderCoreCanvasEngine.subscribeFirstFrame`).
-   * `ready` alone says only that the engine initialized — nothing is drawn yet.
+   * `ready` alone says only that the engine initialized. Nothing is drawn yet.
    * Reset whenever the status returns to `pending` (a remount).
    */
   firstFramePainted: boolean;

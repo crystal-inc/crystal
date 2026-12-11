@@ -44,7 +44,7 @@ export interface DuplicateForestRoot {
   readonly resultId: string;
   /**
    * The node the copy stands beside in its default parent: the source itself,
-   * or — for a variant duplicated as an instance — its Component Set. A caller
+   * or, for a variant duplicated as an instance, its Component Set. A caller
    * placing the copy "right after the original" places it after this node.
    */
   readonly anchorId: string;
@@ -75,7 +75,7 @@ export type PrepareDuplicateForestResult =
   | { readonly ok: true; readonly prepared: PreparedDuplicateForest }
   | { readonly ok: false; readonly error: DuplicateForestFailure };
 
-/** The outcome of one terminal act — projection or materialization. */
+/** The outcome of one terminal act: projection or materialization. */
 export type DuplicateForestApplyResult =
   | { readonly ok: true; readonly rootIds: readonly string[] }
   | { readonly ok: false; readonly error: DuplicateForestFailure };

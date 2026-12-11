@@ -1,6 +1,6 @@
 /**
- * `applyOps` — validate one client batch against the state at the server's
- * head and, if every op passes, apply all of it at `seq`. `replayBatch` —
+ * `applyOps`: validate one client batch against the state at the server's
+ * head and, if every op passes, apply all of it at `seq`. `replayBatch`:
  * apply an ALREADY-ACCEPTED batch without validation, by clock, so a replica
  * receiving sequenced batches in any order converges.
  *
@@ -432,13 +432,13 @@ function validateOp(
         view.stage(kind, op.id, key, value ?? ABSENT);
         return;
       }
-      // A TOMBSTONED entity may still have its owner reference rewritten — it
+      // A TOMBSTONED entity may still have its owner reference rewritten. It
       // stays deleted, but a later restore (a re-created id) can then land
       // under a live owner instead of the deleted one it left. Nothing else is
       // written into a deleted entity, and a live entity that inherits a
       // deletion (a node on a deleted page, a token of a deleted Set) cannot
-      // be moved out of it (delete wins). An orphan node — its parent node
-      // tombstoned — inherits nothing: it is live, so it takes writes.
+      // be moved out of it (delete wins). An orphan node, its parent node
+      // tombstoned, inherits nothing: it is live, so it takes writes.
       const tombstoned = view.get(kind, op.id, SYS_TOMBSTONE) === true;
       const relocation = tombstoned && OWNER_RULES[kind]?.key === key;
       if (tombstoned && !relocation)

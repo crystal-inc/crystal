@@ -60,7 +60,7 @@ async function pick(
   await user.click(within(picker).getByRole('button', { name: path }));
 }
 
-describe('TextInputs — Token slots', () => {
+describe('TextInputs: Token slots', () => {
   it('opens the compact Font family trigger by keyboard or pointer and binds its token', async () => {
     const { doc, user } = await renderText();
     const slot = screen.getByRole('button', {

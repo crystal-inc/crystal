@@ -4,7 +4,7 @@
  * program usage inside an instance override's value (an instance can override
  * a layer's fills or effects with a program the component itself does not use).
  *
- * The ONE answer to that question — the clipboard, the renderer's resource
+ * The ONE answer to that question: the clipboard, the renderer's resource
  * collector and the local agent's look all ask it. It reads plain node values
  * structurally, so a live scene node, a native snapshot node and a detached
  * clipboard clone all qualify.

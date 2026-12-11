@@ -1,6 +1,6 @@
 import { isLinearSegmentNode } from '../../selection/linearSegmentSelection';
 /**
- * Shared selection-chrome geometry — the SINGLE source of truth for the
+ * Shared selection-chrome geometry: the SINGLE source of truth for the
  * selection box corners, the 8 transform handles, and which handles a node
  * shows. The chrome pass (`ChromeStateBuilder` → world-space wire records) and
  * interaction hit-testing compute from these helpers so they cannot drift.
@@ -12,7 +12,7 @@ import { isLinearSegmentNode } from '../../selection/linearSegmentSelection';
  * back `chromeHitTest`.
  *
  * Handle-bit order MUST match the Rust `draw_handles` bit order
- * (`render/chrome.rs`): 0=nw 1=ne 2=se 3=sw 4=n 5=e 6=s 7=w — corners first
+ * (`render/chrome.rs`): 0=nw 1=ne 2=se 3=sw 4=n 5=e 6=s 7=w; corners first
  * (bits 0–3), then edge midpoints (bits 4–7).
  */
 import {
@@ -71,7 +71,7 @@ export function maskOverlappingCornerHandles(
 /**
  * A screen-space (or world-space) parallelogram: top-left, SIDE LENGTHS, and
  * both angles in degrees. `skew` tilts the Y axis off perpendicular exactly as
- * the engine's `TransformComponent.skew` does — a multi-selection resize shears
+ * the engine's `TransformComponent.skew` does: a multi-selection resize shears
  * its members, and a box that carried only `rotation` would put the handles off
  * the shape's own corners.
  */
@@ -136,7 +136,7 @@ export function screenBoxFromWorld(
  * the box centre.
  *
  * Delegates to the engine's `getRotatedCornersWorld`, which builds the ONE
- * canonical transform matrix — the box here is already projected, and the
+ * canonical transform matrix: the box here is already projected, and the
  * viewport is a uniform scale plus a translation, so projecting-then-mapping
  * and mapping-then-projecting give the same points. Re-deriving the corners
  * here instead would be a second copy of a formula whose shear convention has

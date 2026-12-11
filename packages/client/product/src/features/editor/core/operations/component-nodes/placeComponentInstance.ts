@@ -20,7 +20,7 @@ export type InstancePlacement =
 
 /**
  * Place an instance of a component set, centred on the placement point, on
- * the canvas's current page — the Components panel's double-click and drop.
+ * the canvas's current page: the Components panel's double-click and drop.
  *
  * Returns null when a pointer placement is not over the visible canvas (the
  * drop missed it), so the caller can treat it as a cancelled drag.

@@ -20,7 +20,7 @@ export interface WorkspacePreviewCheckpointSchedulerOptions {
    * Materialize the render payload for whatever state the document is in NOW.
    *
    * Owning this instead of accepting checkpoints from the caller is what keeps
-   * the expensive serialization off the observation path — and it makes feeding
+   * the expensive serialization off the observation path, and it makes feeding
    * one scheduler another document's state structurally impossible.
    */
   captureCheckpoint(): WorkspacePreviewCheckpoint;
@@ -33,7 +33,7 @@ export interface WorkspacePreviewCheckpointSchedulerOptions {
  *
  * Observations are cheap revision strings and never touch storage: the document
  * moves on every keystroke and every layout frame, so anything proportional to
- * the document — or any I/O — belongs behind the idle window, not here.
+ * the document, or any I/O, belongs behind the idle window, not here.
  */
 export class WorkspacePreviewCheckpointScheduler {
   private readonly options: WorkspacePreviewCheckpointSchedulerOptions;

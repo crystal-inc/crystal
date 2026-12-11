@@ -59,7 +59,7 @@ export class LocalWorkspacePreviewRepository implements WorkspacePreviewReposito
    * Reading is PURE: an expired lease is normalized in memory and never written
    * back. Persisting that normalization would make a collection screen issue a
    * readwrite transaction per card and publish a revision bump that invalidates
-   * the very query doing the reading. Nothing depends on the write either —
+   * the very query doing the reading. Nothing depends on the write either:
    * `beginGeneration` re-checks lease expiry inside its own transaction, so a
    * stale `generating` record on disk cannot block a capture.
    */

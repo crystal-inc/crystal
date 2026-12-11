@@ -47,7 +47,7 @@ function pointerReply(live: boolean): Uint8Array {
   return out;
 }
 
-describe('createTauriRenderCoreHost — out-of-order frame replies', () => {
+describe('createTauriRenderCoreHost: out-of-order frame replies', () => {
   it('takes pointer liveness from the newest frame, whichever reply lands last', async () => {
     const pending: Array<(live: boolean) => void> = [];
     const invoke = vi

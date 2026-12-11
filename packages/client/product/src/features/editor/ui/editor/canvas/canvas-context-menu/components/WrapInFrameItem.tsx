@@ -3,7 +3,7 @@ import { SHORTCUT_KEYS } from '@/features/editor/core/constants';
 import { MenuShortcutBadge } from '@/shared/app-shell/menu/ShortcutBadge';
 import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
 
-/** "Wrap in frame" item — rendered when `meta.canWrap` is true. */
+/** "Wrap in frame" item: rendered when `meta.canWrap` is true. */
 export function WrapInFrameItem() {
   const { actions, meta } = useCanvasContextMenu();
   if (!meta.canWrap) return null;

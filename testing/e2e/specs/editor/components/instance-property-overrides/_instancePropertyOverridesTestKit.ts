@@ -626,8 +626,8 @@ async function actionableMenuItem(
             );
         // One item at a time: a WebDriver session runs one command at a time
         // (W3C WebDriver §8 request queue, §15.6 note), WebKit's remote end
-        // does not enforce it — https://bugs.webkit.org/show_bug.cgi?id=323444
-        // — and this suite has measured two concurrent lookups coming back
+        // does not enforce it (https://bugs.webkit.org/show_bug.cgi?id=323444)
+        // and this suite has measured two concurrent lookups coming back
         // crossed. A crossed menu item here activates the wrong action.
         const described: {
           item: (typeof namedItems)[number];

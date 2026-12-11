@@ -16,7 +16,7 @@ export const TITLEBAR_LEADING_OFFSET = `calc(${TITLEBAR_LEADING_INSET}px + ${WIN
 export const TRAFFIC_LIGHT_RESERVE = `calc(${TITLEBAR_LEADING_INSET + 23}px + ${WINDOW_CONTROLS_RESERVE})`;
 export const TITLEBAR_CONTROLS_GAP = 6;
 
-/** Leading edge of the macOS traffic lights — mirrors `trafficLightPosition.x`
+/** Leading edge of the macOS traffic lights: mirrors `trafficLightPosition.x`
  *  in `apps/native/src-tauri/tauri.conf.json`. Change one and change the other. */
 export const TRAFFIC_LIGHT_INSET = 18;
 
@@ -25,7 +25,7 @@ export const TRAFFIC_LIGHT_INSET = 18;
  * line up with the window controls above them instead of sitting short of
  * them.
  *
- * The content root already places an item's text 16px in — 8px of its own
+ * The content root already places an item's text 16px in: 8px of its own
  * inset plus the 8px the item spends on its horizontal padding, which belongs
  * to the hover pill and is meant to start outside the text. This closes the
  * remaining gap to the traffic lights.
@@ -54,8 +54,8 @@ export const WORK_SPACE_MAX_WIDTH = 420;
 export const SIDEBAR_OFFSET = 0;
 export const RIGHT_PANEL_OFFSET = 12;
 /**
- * The gutter the work space keeps on its leading edge, so whatever it holds —
- * Tokens, a chat, anything later — sits off the shell's edge by the same amount
+ * The gutter the work space keeps on its leading edge, so whatever it holds
+ * (Tokens, a chat, anything later) sits off the shell's edge by the same amount
  * the right panel does. A property of the SLOT, not of its occupant.
  */
 export const WORK_SPACE_LEADING_INSET = RIGHT_PANEL_OFFSET;
@@ -74,7 +74,7 @@ export const WORK_SURFACE_GUTTER = 6;
 export const WORK_SURFACE_PANE_INSET = 6;
 
 /**
- * The editor work surface's OUTER corner radius — the tray around the panes.
+ * The editor work surface's OUTER corner radius: the tray around the panes.
  * The panes keep the standard work-surface radius, so overlay cards sit in a
  * pane the way they always have, and the tray grows by the inset around them,
  * so the two curves share a centre and read as one container inside another.
@@ -111,7 +111,7 @@ export const RIGHT_CONTROLS_TOP = APP_SHELL_BAR_HEIGHT + CONTROL_ROW_INSET;
 export const RIGHT_TRACK_CONTROLS_TOP = CONTROL_ROW_INSET;
 export const RIGHT_PANEL_TOP = APP_SHELL_BAR_HEIGHT * 2;
 
-/** A toolbar action's height — the shared Button's `h-7`. */
+/** A toolbar action's height: the shared Button's `h-7`. */
 export const TOOLBAR_ACTION_HEIGHT = 28;
 /** What a toolbar action leaves above itself inside its bar row. */
 export const TOOLBAR_ACTION_ROW_INSET =

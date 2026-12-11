@@ -21,7 +21,7 @@ export interface ProjectSummary {
 }
 
 /**
- * The open project as the bar shows it — its name, where new files go, and whether they may — or
+ * The open project as the bar shows it (its name, where new files go, and whether they may) or
  * `null` while it loads or when it cannot be read; the page itself reports why.
  */
 export function useProjectSummary(
@@ -31,7 +31,7 @@ export function useProjectSummary(
   const current = useCurrentProjectSummary(projectId, linkId);
   // A catalog refresh (a file was just created or imported) briefly reads no
   // project. The bar keeps what it last knew of THIS project meanwhile, so its
-  // controls — and an importer's run inside them — are not unmounted.
+  // controls, and an importer's run inside them, are not unmounted.
   const [last, setLast] = useState<ProjectSummary | null>(current);
   if (current && current !== last && !sameSummary(current, last))
     setLast(current);

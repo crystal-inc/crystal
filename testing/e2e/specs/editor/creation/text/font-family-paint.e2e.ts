@@ -23,7 +23,7 @@ import {
 const MAX_TARGET_DISTANCE = 0.45;
 
 describe('editor text font loading', () => {
-  it('TXT-FONT-001 — cold-loads and paints the selected family as real glyphs', async () => {
+  it('TXT-FONT-001: cold-loads and paints the selected family as real glyphs', async () => {
     const oracle = await loadFontOracle();
     const controlDistance = glyphMaskDistance(oracle.target, oracle.inter);
     expect(controlDistance).toBeGreaterThan(MAX_TARGET_DISTANCE);

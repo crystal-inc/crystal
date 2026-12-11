@@ -1,19 +1,19 @@
 /**
- * TransformInteraction — the SCALE gesture, driven end-to-end through the
+ * TransformInteraction: the SCALE gesture, driven end-to-end through the
  * selection-scope pipeline.
  *
  * A scale used to be a second transform implementation. It is now the resize
  * gesture with two inputs set: its axes are coupled, and its scopes CARRY each
- * member's subtree. Everything else — the matrix, the composition, the shear
- * and mirror read-back, the parent-local patch — is the one pipeline a resize
+ * member's subtree. Everything else (the matrix, the composition, the shear
+ * and mirror read-back, the parent-local patch) is the one pipeline a resize
  * already used.
  *
  * WHAT THE DEEP FIXTURE IS FOR. A carried member's patch is expressed in its own
  * container's space, and that container is being transformed in the same
  * gesture. Composing the matrix into the container's START frame on both sides
  * looks right, is right whenever the matrix's fixed point IS the container's own
- * origin — which is what a plain corner drag produces, and therefore what a
- * fixture written by hand tends to check — and counts the container's own
+ * origin (which is what a plain corner drag produces, and therefore what a
+ * fixture written by hand tends to check) and counts the container's own
  * displacement twice everywhere else. Alt anchors the CENTRE instead, so this
  * file holds a point the container's origin is not at, and it nests two levels
  * so the doubling would compound rather than cancel.
@@ -49,7 +49,7 @@ import {
 } from './_rotatedGroupScaleFixture';
 
 const RECT = { left: 0, top: 0 } as DOMRect;
-/** Viewport identity — screen coordinates ARE world coordinates in these tests. */
+/** Viewport identity: screen coordinates ARE world coordinates in these tests. */
 const VIEWPORT = { x: 0, y: 0, scale: 1 };
 
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
@@ -124,7 +124,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
   return { ctx, commits };
 }
 
-/** The world point of the handle the selection chrome ADVERTISES — entering the
+/** The world point of the handle the selection chrome ADVERTISES, entering the
  *  gesture anywhere else would compare a box the test invented. */
 function handlePoint(
   graph: Graph,
@@ -151,7 +151,7 @@ function handlePoint(
  * 40×30, holding a rect at local (5, 5) sized 20×10.
  *
  * Nothing here is square, nothing is centred inside anything else, and no two
- * boxes share an origin — a symmetric layout would collapse the candidate
+ * boxes share an origin: a symmetric layout would collapse the candidate
  * answers onto one another and let a misplaced descendant pass.
  */
 function nestedScene(): Graph {
@@ -221,7 +221,7 @@ function rotatedGroupScene(): Graph {
   return graph;
 }
 
-describe('TransformInteraction scale — the whole subtree rides on one factor', () => {
+describe('TransformInteraction scale: the whole subtree rides on one factor', () => {
   it('scales authored Auto Layout lengths while preserving modes and linked row gap', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
@@ -554,7 +554,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
    * sides: the box grows by 100 on a start width of 100, a factor of 2. Coupling
    * is uniform because this is a scale, so the untouched Y axis takes the same
    * factor rather than staying at 1. The fixed point is the group's centre
-   * (150, 90), which its origin (100, 50) is NOT at — and that gap is exactly
+   * (150, 90), which its origin (100, 50) is NOT at, and that gap is exactly
    * what a frozen frame would count twice.
    */
   it('scales a two-level subtree about the Alt anchor, in parent-local space', async () => {
@@ -601,7 +601,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       width: 80,
       height: 60,
     });
-    // The rect, two levels down — the doubling would compound here.
+    // The rect, two levels down: the doubling would compound here.
     expect(transformOf(graph, 'r')).toMatchObject({
       x: 10,
       y: 10,

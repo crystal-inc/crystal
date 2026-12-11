@@ -1,5 +1,5 @@
 /**
- * How much live memory a document alone holds — no editor, no canvas — per
+ * How much live memory a document alone holds (no editor, no canvas) per
  * backend. A measurement aid for the canvas performance work.
  *
  *   node --expose-gc --import tsx --import ./cli/rawSvgLoader.mjs \

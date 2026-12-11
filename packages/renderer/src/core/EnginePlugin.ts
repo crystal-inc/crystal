@@ -32,7 +32,7 @@ export interface EnginePlugin extends Disposable {
   readonly name: string;
   /**
    * Systems + interaction handlers init against the render-agnostic
-   * {@link SharedEngineContext} — the view of the engine every plugin reads.
+   * {@link SharedEngineContext}: the view of the engine every plugin reads.
    * Hit-testing goes through the engine `spatialIndex`; state / presence /
    * keyboard / dirty are all backend-neutral, so a plugin never reaches for the
    * concrete renderer.
@@ -57,7 +57,7 @@ export interface TextEditingShim {
 }
 
 /**
- * The engine context — every field a system or interaction handler reads.
+ * The engine context: every field a system or interaction handler reads.
  * Backend-neutral: hit-testing goes through the engine `spatialIndex`, and
  * state / presence / keyboard / dirty are all renderer-agnostic, so the SAME
  * systems + handlers register + run verbatim under the render-core engine.
@@ -84,7 +84,7 @@ export interface SharedEngineContext {
   dirtyTracker: {
     flush(): DirtyFlags;
     /**
-     * Whole-scene resync. `source` names the caller for wake attribution — a
+     * Whole-scene resync. `source` names the caller for wake attribution: a
      * `markAll` re-derives every node where a signal re-runs a diff, so the
      * profiler counts the two apart and needs to know which caller fired.
      */
@@ -111,7 +111,7 @@ export interface SharedEngineContext {
   /**
    * R-tree of node visual AABBs in world space, kept in step with the scene by
    * `SpatialIndexSystem`. Plugins query it for hit-test candidate filtering
-   * (SelectionHandler / NodeDragInteraction) — O(log n + k) instead of an
+   * (SelectionHandler / NodeDragInteraction): O(log n + k) instead of an
    * O(n) brute-force scan over every node.
    */
   spatialIndex: SpatialIndex;
@@ -126,7 +126,7 @@ export interface SharedEngineContext {
    * may no longer hold; null when unknown. Every other entry is still exact. */
   insertionIndexChanges?: () => ReadonlySet<string> | null;
   /**
-   * Ephemeral overlay scene. Always present — the engine constructs it on init().
+   * Ephemeral overlay scene. Always present: the engine constructs it on init().
    * Scene serialization reads the effective view through LocalScene's resolvers;
    * external consumers write to it from the host app. An empty LocalScene is a
    * pass-through (no ghosts, no overrides, no hides) so callers don't need to

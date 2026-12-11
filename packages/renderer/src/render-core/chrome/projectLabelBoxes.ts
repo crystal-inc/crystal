@@ -6,15 +6,15 @@
  * Container labels are chrome: screen-space text derived from the shared
  * `layoutContainerLabels` pass and rasterized by render-core's Skia `TextBlob`.
  * Their pixels can differ from an approved golden by a couple of pixels of glyph
- * placement or antialiasing, exactly like scene text runs — but a
+ * placement or antialiasing, exactly like scene text runs, but a
  * label region overlaps no node AABB, so the attributor saw `kinds: []` and the
  * classifier escalated it to a must-fix parity failure. Worse, the regions ROAM:
  * when surrounding pixels shift (e.g. a compose change), the same label diff
  * merges with a neighboring frame's region (`kinds: [frame]` → re-baseline) or
- * stands alone (`kinds: []` → must-fix) — a nondeterministic gate.
+ * stands alone (`kinds: []` → must-fix), a nondeterministic gate.
  *
- * The fix: hand the attributor one box per SURVIVING label — the screen AABB the
- * shared layout already derived for it — kind `text` with `reBaseline: true`. A
+ * The fix: hand the attributor one box per SURVIVING label, the screen AABB the
+ * shared layout already derived for it, kind `text` with `reBaseline: true`. A
  * label diff then classifies exactly like any other glyph-rasterizer
  * divergence: re-baseline class, surfaced for human sign-off, never a silent
  * pass and never a roaming must-fix.
@@ -29,7 +29,7 @@ import {
 import { createCanvasLabelMeasurer } from './collectContainerLabelsChrome';
 import type { ProjectedNodeBox } from '../instrumentation/parityAttribution';
 
-/** Margin (device px) padded around each label box — covers AA fringe + the
+/** Margin (device px) padded around each label box: covers AA fringe + the
  *  ≤2px glyph-placement difference between the two text rasterizers. */
 const LABEL_BOX_PAD_PX = 3;
 
@@ -40,14 +40,14 @@ export interface ProjectLabelBoxesInputs {
   viewport: ViewportState;
   /** Device-pixel ratio of the captures. */
   dpr: number;
-  /** Capture bounds in device px — boxes are clamped/culled to them. */
+  /** Capture bounds in device px: boxes are clamped/culled to them. */
   deviceWidth: number;
   deviceHeight: number;
 }
 
 /**
  * One attribution box per surviving container label, in capture device px.
- * Uses a canvas-2d measure (the collector's convention) — the box is padded,
+ * Uses a canvas-2d measure (the collector's convention): the box is padded,
  * so one-character ellipsis drift from the golden measure is immaterial.
  */
 export function projectLabelBoxes(
@@ -74,7 +74,7 @@ export function projectLabelBoxes(
     viewport,
     selectedIds: new Set(),
     hoveredId: null,
-    // Attribution only cares about geometry — colors are irrelevant here.
+    // Attribution only cares about geometry: colors are irrelevant here.
     colors: {
       ordinary: { idle: 0, active: 0 },
       component: { idle: 0, active: 0 },
@@ -86,7 +86,7 @@ export function projectLabelBoxes(
 
   const out: ProjectedNodeBox[] = [];
   for (const label of labels) {
-    // The label's own screen AABB — already the bounds of the oriented quad the
+    // The label's own screen AABB: already the bounds of the oriented quad the
     // name is painted into, so a turned frame's label is attributed where its
     // pixels actually are. Attribution is a broad phase, so the AABB (not the
     // quad) is the right shape here.

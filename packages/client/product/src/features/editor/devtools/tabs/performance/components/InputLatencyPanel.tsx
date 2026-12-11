@@ -4,7 +4,7 @@ import type { InputLatencyReadout } from '@repo/renderer';
 const SLOW_MS = 100;
 
 /**
- * Input→paint latency — the metric that IS the feeling.
+ * Input→paint latency: the metric that IS the feeling.
  *
  * Measured against PAINTED PIXELS, not frame boundaries. A frame boundary says
  * the renderer finished its work, which is a different claim from the user
@@ -12,7 +12,7 @@ const SLOW_MS = 100;
  * that repaints identical pixels it may never show anything at all.
  *
  * `unconfirmed` is reported beside the numbers rather than hidden, because the
- * reasons are not failures of the tool — they are the probe saying it could not
+ * reasons are not failures of the tool. They are the probe saying it could not
  * read the screen, or that the input produced no visible change. A window made
  * mostly of those is not a clean result, and the count is what says so.
  */
@@ -33,7 +33,7 @@ export function InputLatencyPanel({
   if (confirmedTotal === 0 && unconfirmedTotal === 0) {
     return (
       <div className='text-caption text-foreground-muted'>
-        no input measured — drag, pan or select on the canvas
+        no input measured: drag, pan or select on the canvas
       </div>
     );
   }

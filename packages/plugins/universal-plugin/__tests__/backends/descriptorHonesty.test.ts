@@ -19,19 +19,19 @@ import { createFakeCrystal, type RecordedNode } from './crystal/_fakeCrystal';
 
 /**
  * FIRST-PRINCIPLES adapter-honesty audit against the REAL adapters (real adapter +
- * shared engine over each host's in-memory fake) — NOT the permissive
+ * shared engine over each host's in-memory fake): NOT the permissive
  * `__tests__/_fakeBackend.ts`, whose `set-scalar` handler is `nd[op.prop] = value`
  * (sets ANY scalar, never validates). That leniency is exactly what masked the
  * `text.characters` write bug a reviewer caught.
  *
  * `node.blendMode` and `node.clipContent` are BOTH tier `core`, op `set-scalar`,
- * hosts all `map` — a REAL, achievable capability, NOT a lie: every host natively
+ * hosts all `map`; a REAL, achievable capability, NOT a lie: every host natively
  * exposes a settable blend mode (`MinimalBlendMixin.blendMode` / penpot
  * `ShapeBase.blendMode` / crystal `AppearanceComponent.blendMode`) and a settable
  * frame/board clip toggle (`BaseFrameMixin.clipsContent` / penpot `Board.clipContent`
  * / crystal `ChildrenComponent.clipContent`). These probes hold the descriptor
  * HONEST: the advertised write must actually SUCCEED on all three hosts and land
- * the value — and the container-only `clipContent` write must throw a typed
+ * the value, and the container-only `clipContent` write must throw a typed
  * `Unavailable` on a NON-container (never a silent no-op).
  */
 const last = <T>(arr: readonly T[]): T | undefined => arr[arr.length - 1];
@@ -102,7 +102,7 @@ const PROBES: readonly HostProbe[] = [
   },
 ];
 
-describe('HONEST capability — node.blendMode: advertised core/map AND the real write lands on every host', () => {
+describe('HONEST capability (node.blendMode): advertised core/map AND the real write lands on every host', () => {
   for (const { host, expectedBlend, build } of PROBES) {
     it(`[${host}] has('node.blendMode')===true + native, and createRectangle({blendMode}) lands the value`, async () => {
       const probe = build();
@@ -111,7 +111,7 @@ describe('HONEST capability — node.blendMode: advertised core/map AND the real
       expect(probe.backend.capabilities.fidelity(cap('node.blendMode'))).toBe(
         'native',
       );
-      // What the REAL adapter now does — the advertised write SUCCEEDS + lands:
+      // What the REAL adapter now does, the advertised write SUCCEEDS + lands:
       await createUniversal(probe.backend).createRectangle({
         blendMode: 'multiply',
       });
@@ -120,7 +120,7 @@ describe('HONEST capability — node.blendMode: advertised core/map AND the real
   }
 });
 
-describe('HONEST capability — node.clipContent: advertised core/map AND the real write lands on every host', () => {
+describe('HONEST capability (node.clipContent): advertised core/map AND the real write lands on every host', () => {
   for (const { host, build } of PROBES) {
     it(`[${host}] has('node.clipContent')===true + native, and createFrame({clipContent}) lands the value`, async () => {
       const probe = build();
@@ -152,13 +152,13 @@ describe('HONEST capability — node.clipContent: advertised core/map AND the re
 });
 
 /**
- * HONEST capability — node.solidStroke: the row now advertises `map` on all three
+ * HONEST capability (node.solidStroke): the row now advertises `map` on all three
  * hosts, so the advertised write must actually SUCCEED and land the stroke. crystal is
  * covered elsewhere; these probes hold figma + penpot honest against their REAL
  * adapters + in-memory fakes (the descriptor flip from `degrade`→`map` would be a lie
  * if the write didn't land).
  */
-describe('HONEST capability — node.solidStroke: advertised map AND the real write lands (figma + penpot)', () => {
+describe('HONEST capability (node.solidStroke): advertised map AND the real write lands (figma + penpot)', () => {
   it('[figma] has(node.solidStroke) native + createRectangle({strokes}) lands node-level strokes/weight', async () => {
     const f = createFakeFigma();
     const backend = createFigmaBackend(f.figma);
@@ -195,14 +195,14 @@ describe('HONEST capability — node.solidStroke: advertised map AND the real wr
 });
 
 /**
- * HONEST capability — node.dropShadow (+ the shared `effects` field): the row now
+ * HONEST capability (node.dropShadow (+ the shared `effects` field)): the row now
  * advertises core/map on all three hosts AND carries a set-effects op, so the
  * advertised write must actually SUCCEED and land the effect. Each host lands it on
  * its OWN effect surface (figma node.effects[], penpot shadows[], crystal the buffered
  * effects component), proving the ONE neutral `effects` field really fans out per
- * host — never an over-reported map.
+ * host, never an over-reported map.
  */
-describe('HONEST capability — node.dropShadow: advertised map AND the real effect write lands on every host', () => {
+describe('HONEST capability (node.dropShadow): advertised map AND the real effect write lands on every host', () => {
   const dropShadow = () =>
     effect({
       type: 'dropShadow',
@@ -261,10 +261,10 @@ describe('HONEST capability — node.dropShadow: advertised map AND the real eff
  * (set-component-property on a non-instance rect); penpot had no equivalent. A
  * `set-layout-grids` on a non-board shape is handle-FREE in pre-flight (the
  * converter is total on a valid grid), so its board-only rejection can only fire
- * at APPLY — AFTER the rect materialized on penpot's page. The shared engine's
+ * at APPLY: AFTER the rect materialized on penpot's page. The shared engine's
  * apply-loop rollback must remove the orphan.
  */
-describe('penpot real-adapter atomicity — a handle-dependent throw after a create leaves no orphan', () => {
+describe('penpot real-adapter atomicity: a handle-dependent throw after a create leaves no orphan', () => {
   it('set-layout-grids on a non-board rect throws at apply; rollback removes the just-created rect', async () => {
     const { penpot, page } = createFakePenpot();
     const backend = createPenpotBackend(penpot);
@@ -286,7 +286,7 @@ describe('penpot real-adapter atomicity — a handle-dependent throw after a cre
     await expect(backend.commit('grids on a rect', ops)).rejects.toThrow(
       Unavailable,
     );
-    // If rollback were absent, the rect would remain — a partial-commit orphan.
+    // If rollback were absent, the rect would remain: a partial-commit orphan.
     expect(page.children.length).toBe(0);
   });
 });
@@ -332,7 +332,7 @@ describe('penpot gradient shear loss surfaces a DegradeWarning through onDegrade
     expect(page.children[0]!.fills[0]!.fillColorGradient!.type).toBe('linear');
   });
 
-  it('a faithful (shear-free) gradient fires NO onDegrade — no false positive', async () => {
+  it('a faithful (shear-free) gradient fires NO onDegrade: no false positive', async () => {
     const { penpot } = createFakePenpot();
     const warnings: DegradeWarning[] = [];
     const universal = createUniversal(createPenpotBackend(penpot), {

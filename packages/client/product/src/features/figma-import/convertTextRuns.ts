@@ -15,7 +15,7 @@ import {
 
 /**
  * The text fields a `styleOverrideTable` entry can carry that we overlay onto
- * the base style to produce a run-specific source. An override is SPARSE — only
+ * the base style to produce a run-specific source. An override is SPARSE: only
  * the fields it sets differ from the base; every unset field falls back to the
  * node's base value. Keep this in lockstep with `TextStyleSource`.
  */
@@ -47,7 +47,7 @@ function mergeRunStyle(
   const merged: Record<string, unknown> = {};
   // `override` carries an index signature (`[key: string]: unknown`), so its
   // fields read as `unknown` directly; `base` reads through the `TextStyleSource`
-  // view (a narrowing cast — every field it shares matches by type), covering the
+  // view (a narrowing cast: every field it shares matches by type), covering the
   // decoration sub-fields base doesn't declare.
   const baseStyle = base as TextStyleSource;
   for (const field of RUN_STYLE_FIELDS) {
@@ -64,13 +64,13 @@ function mergeRunStyle(
  * (one styleID per UTF-16 code unit, `0` = the node's base style) + a sparse
  * `styleOverrideTable` keyed by styleID. This walks each hard-break line,
  * grouping consecutive code units with the SAME styleID into a run and
- * resolving that run's marks from base ⊕ its override — so a `.fig` text node
+ * resolving that run's marks from base ⊕ its override, so a `.fig` text node
  * with mixed inline styles imports as one PM run per contiguous style span
  * instead of one uniform mark set on every character.
  *
  * Backward-compatible: a node with no per-run data (no `characterStyleIDs` /
  * `styleOverrideTable`) collapses to one run per non-empty line carrying the
- * node's base marks — byte-identical to the pre-mixed-run output.
+ * node's base marks; byte-identical to the pre-mixed-run output.
  *
  * Never-silent (routes through the lossy-report `push`):
  *  - `characterStyleIDs.length !== characters.length` → fall back to base-only
@@ -110,11 +110,11 @@ export function buildStyledParagraphs(
   }
 
   // Length guard: a mismatched styleID array can't be aligned to characters, so
-  // per-run styling is untrustworthy — fall back to base-only + warn.
+  // per-run styling is untrustworthy; fall back to base-only + warn.
   if (styleIDs.length !== characters.length) {
     push?.(
       'Mixed text',
-      `per-run style-id array length (${styleIDs.length}) doesn't match character count (${characters.length}) — per-run styles dropped`,
+      `per-run style-id array length (${styleIDs.length}) doesn't match character count (${characters.length}): per-run styles dropped`,
     );
     return asPlainParagraphs();
   }
@@ -137,19 +137,19 @@ export function buildStyledParagraphs(
     if (typeof ov.styleID === 'number') overrideByStyleID.set(ov.styleID, ov);
   }
 
-  // Cache resolved marks per styleID — the same span style recurs across runs.
+  // Cache resolved marks per styleID: the same span style recurs across runs.
   const marksByStyleID = new Map<number, RunMark[]>();
   const resolveMarks = (styleID: number): RunMark[] => {
     const cached = marksByStyleID.get(styleID);
     if (cached) return cached;
     const override = styleID === 0 ? undefined : overrideByStyleID.get(styleID);
-    // A non-zero style id with no entry in the override table is dangling — the
+    // A non-zero style id with no entry in the override table is dangling: the
     // run silently falls back to the base style. Surface it (once per id, since
     // the result is cached below), matching the length-mismatch guard above.
     if (styleID !== 0 && !override) {
       push?.(
         'Mixed text',
-        `a text run references style id ${styleID} with no entry in the style table — its base style was used`,
+        `a text run references style id ${styleID} with no entry in the style table: its base style was used`,
       );
     }
     const marks = override

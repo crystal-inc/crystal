@@ -329,7 +329,7 @@ fn percentile(v: &[f64], p: f64) -> f64 {
 #[ignore = "measurement"]
 fn agent_stream_while_panning_frame_costs() {
     let Some(mut state) = make_state() else {
-        eprintln!("no Metal device — skipping");
+        eprintln!("no Metal device: skipping");
         return;
     };
     let clock = InstantClock(Instant::now());

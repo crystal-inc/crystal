@@ -1,26 +1,26 @@
 // Fuzz / property-based safety net over the v2 delta reader
-// (`src/scene/apply_delta_v2.rs`) — render-core-audit task A3/B
+// (`src/scene/apply_delta_v2.rs`): render-core-audit task A3/B
 // (docs/render-core-audit/00-podsumowanie-i-plan.md). Pins the FIXED
 // contract for P0 #12 (usize overflow in `parse_text` on wasm32) and #13
 // (parent-link cycles hang `ShapesPool::remove` / wedge the tile re-indexer):
 //
-//   1. `apply_delta_v2` never panics on ANY input — malformed input is always
+//   1. `apply_delta_v2` never panics on ANY input: malformed input is always
 //      `Err`, never a crash. (arbitrary bytes + mutated-valid-buffer fuzzing)
 //   2. Every successful apply leaves `ShapesPool` internally consistent
 //      (`by_parent` in lockstep with each node's `parent`).
-//   3. A cyclic parent-link UPSERT (self-parent, A→B→A — same-buffer OR
+//   3. A cyclic parent-link UPSERT (self-parent, A→B→A: same-buffer OR
 //      assembled across two separate buffers) is REJECTED at the wire
-//      boundary with `Err(DeltaError::ParentCycle)` — `would_create_parent_
+//      boundary with `Err(DeltaError::ParentCycle)`: `would_create_parent_
 //      cycle` in `ShapesPool`, checked before every UPSERT lands. This is the
 //      PRIMARY defense (P0 #13 fix a); `ShapesPool::remove`'s visited-set is
 //      a defense-in-depth backstop (fix b) exercised directly against a pool
-//      seeded via `ShapesPool::upsert` (bypassing the wire guard) — see the
+//      seeded via `ShapesPool::upsert` (bypassing the wire guard); see the
 //      watchdog section below, now GREEN.
 //
-// No production code changes here — tests + one dev-dependency (`proptest`,
+// No production code changes here: tests + one dev-dependency (`proptest`,
 // added to Cargo.toml) only.
 //
-// No `#[cfg(feature = "metal")]` anywhere in this file — pure CPU, runs on
+// No `#[cfg(feature = "metal")]` anywhere in this file: pure CPU, runs on
 // every platform (`cargo test --test delta_fuzz`, no `--features metal`
 // needed).
 
@@ -48,20 +48,20 @@ use render_core::delta::generated_layout_v2::{
 use render_core::scene::{apply_delta_v2, AppliedDelta, DeltaError, Kind, Shape, ShapesPool};
 
 // ============================================================================
-// Section 1 — v2 buffer builders.
+// Section 1: v2 buffer builders.
 //
 // `write_header` through `buffer_frame_three_children` below are copied
 // (not re-derived) from `src/scene/apply_delta_v2.rs`'s `#[cfg(test)] mod
 // tests` block (as of commit history around a4cdcb02). Those helpers are
 // private to that module, so an external `tests/*.rs` integration test can't
-// import them directly — this crate has no "test-support" subcrate to share
+// import them directly. This crate has no "test-support" subcrate to share
 // them from, so duplication is the least-bad option. Keep this section in
 // sync by hand if the wire format (schema/delta-v2.json) changes; a mismatch
 // will surface immediately as spurious `Err`s below since both sides are
 // exercised against the SAME `generated_layout_v2` constants.
 //
 // `text_section_one_span` at the end of this section has NO upstream
-// equivalent (the inline tests never build a TEXT section) — written fresh
+// equivalent (the inline tests never build a TEXT section): written fresh
 // from the `TEXT_*` offsets in `generated_layout_v2.rs` for the #12
 // regression case.
 // ============================================================================
@@ -309,7 +309,7 @@ fn buffer_frame_three_children() -> Vec<u8> {
     buf
 }
 
-/// A single UPSERT with every non-TEXT variable section populated — mirrors
+/// A single UPSERT with every non-TEXT variable section populated: mirrors
 /// `full_section_record_round_trips_all_fields` in the source test module,
 /// trimmed to FILLS + STROKES + EFFECTS + POINTS (skips PATH/IMAGE, covered
 /// by their own dedicated base buffers below).
@@ -406,7 +406,7 @@ fn buffer_image() -> Vec<u8> {
 }
 
 /// A REORDER-only buffer, meant to be applied AFTER `buffer_frame_three_children`
-/// (used by the sequential-apply property, not as a standalone base buffer —
+/// (used by the sequential-apply property, not as a standalone base buffer,
 /// on a fresh pool this correctly returns `Err(BadReorder)`, which is itself
 /// useful mutation-fuzz coverage of the REORDER path).
 fn buffer_reorder_frame_children() -> Vec<u8> {
@@ -444,15 +444,15 @@ fn buffer_text_normal() -> Vec<u8> {
 }
 
 // ============================================================================
-// Section 2 — shared helpers: pool invariants + hang watchdog.
+// Section 2 (shared helpers): pool invariants + hang watchdog.
 // ============================================================================
 
 /// Structural consistency check over `ShapesPool`'s PUBLIC surface only (no
-/// access to the private `by_parent` field — `ids()` / `get()` /
+/// access to the private `by_parent` field: `ids()` / `get()` /
 /// `children_of()` are all that's needed): every live id must appear in its
 /// own parent's child list exactly once. Forward references (a child whose
 /// parent id was never itself upserted) are legal per the documented
-/// contract and NOT flagged here — `children_of` on an unresolved parent id
+/// contract and NOT flagged here: `children_of` on an unresolved parent id
 /// still returns the child list (the `by_parent` entry is created eagerly on
 /// `upsert`, independent of whether the parent shape itself exists).
 fn assert_pool_invariants(pool: &ShapesPool) {
@@ -471,7 +471,7 @@ fn assert_pool_invariants(pool: &ShapesPool) {
 }
 
 /// Run `f` on a background thread and fail the test if it hasn't finished
-/// within `timeout` — the "does this call ever come back" contract for the
+/// within `timeout`: the "does this call ever come back" contract for the
 /// parent-link-cycle cases (P0 #13). Now a REGRESSION guard: `ShapesPool::
 /// remove`'s visited-set (the fix-b defense-in-depth backstop) makes every
 /// case below return promptly; this watchdog stays in place so a future
@@ -479,19 +479,19 @@ fn assert_pool_invariants(pool: &ShapesPool) {
 /// quietly regressing.
 ///
 /// Calibration note: empirically probed on this machine before picking a
-/// number (a throwaway `examples/hang_probe.rs`, since deleted) — the
+/// number (a throwaway `examples/hang_probe.rs`, since deleted); the
 /// self-parent `remove()` case was STILL RUNNING at every 500 ms sample up to
 /// 4 s pre-fix (never returned), and its background memory growth while
 /// leaked was ~17 MB/s. A short timeout is therefore both reliable (huge
 /// margin over the observed pre-fix non-termination) and safe to leave
 /// leaked in the background for the rest of THIS test binary's process
 /// lifetime (a few seconds of straggling growth is noise, not a real OOM
-/// risk) — no need for the task's suggested 5 s.
+/// risk): no need for the task's suggested 5 s.
 ///
-/// IMPORTANT: on timeout, the spawned thread is intentionally leaked — Rust
+/// IMPORTANT: on timeout, the spawned thread is intentionally leaked; Rust
 /// has no safe way to kill a thread. Keep the number of watchdog-guarded
 /// cases SMALL and deterministic (this file has exactly two, both plain
-/// `#[test]`s). Do NOT put this inside a `proptest!` property — that would
+/// `#[test]`s). Do NOT put this inside a `proptest!` property. That would
 /// re-invoke it per generated case and leak one runaway thread per case.
 fn assert_returns_within<F: FnOnce() + Send + 'static>(f: F, timeout: Duration, what: &str) {
     let (tx, rx) = mpsc::channel();
@@ -505,7 +505,7 @@ fn assert_returns_within<F: FnOnce() + Send + 'static>(f: F, timeout: Duration, 
         Ok(()) => {}
         Err(mpsc::RecvTimeoutError::Timeout) => {
             panic!(
-                "HANG DETECTED (regression — P0 #13, ShapesPool::remove's \
+                "HANG DETECTED (regression: P0 #13, ShapesPool::remove's \
                  visited-set guard over a cyclic parent-link): {what} did not \
                  return within {timeout:?}. This was fixed by a visited-set in \
                  `remove`; something reintroduced the unguarded DFS."
@@ -520,7 +520,7 @@ fn assert_returns_within<F: FnOnce() + Send + 'static>(f: F, timeout: Duration, 
 const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(2);
 
 // ============================================================================
-// Section 3(a) — arbitrary bytes never panic.
+// Section 3(a): arbitrary bytes never panic.
 // ============================================================================
 
 proptest! {
@@ -528,7 +528,7 @@ proptest! {
 
     /// Completely arbitrary bytes (0..4 KiB) fed straight into a fresh pool:
     /// the reader must always return `Ok` or `Err`, never panic. This is the
-    /// broadest, least-targeted net — most cases fail at the magic/version
+    /// broadest, least-targeted net: most cases fail at the magic/version
     /// check in the first 6 bytes, but proptest's shrinker will still home in
     /// on any byte pattern that DOES defeat bounds-checking somewhere deeper.
     #[test]
@@ -539,7 +539,7 @@ proptest! {
 }
 
 // ============================================================================
-// Section 3(b) — mutated valid buffers never panic.
+// Section 3(b): mutated valid buffers never panic.
 // ============================================================================
 
 /// A handful of independently-valid buffers, each exercising a different
@@ -579,7 +579,7 @@ enum Mutation {
     /// Overwrite 2 bytes at `offset % (len - 1)` with an extreme u16 (LE).
     OverwriteU16 { offset: usize, value: u16 },
     /// Overwrite 4 bytes at `offset % (len - 3)` with `buf.len() as u32 + 1`
-    /// (computed against the CURRENT buffer length at apply time) — the
+    /// (computed against the CURRENT buffer length at apply time): the
     /// "declared length is one past what's actually there" case the task
     /// calls out explicitly (`len+1`).
     OverwriteU32LenPlusOne { offset: usize },
@@ -607,7 +607,7 @@ fn mutation_strategy() -> impl Strategy<Value = Mutation> {
 }
 
 /// Apply one mutation in place. All offsets are taken modulo the CURRENT
-/// buffer length so any `usize` proptest throws at us is always in-bounds —
+/// buffer length so any `usize` proptest throws at us is always in-bounds:
 /// the mutation strategies themselves are not the thing under test, the
 /// reader is.
 fn apply_mutation(buf: &mut Vec<u8>, m: Mutation) {
@@ -652,12 +652,12 @@ proptest! {
     /// length-field-shaped field overwritten with an extreme value (u32::MAX,
     /// u32::MAX-1, 0, 1, i32::MAX, or exactly `len+1`) applied to an
     /// otherwise-valid buffer: the reader must still never panic. `result` is
-    /// intentionally unconstrained (`Ok` or `Err` both acceptable) — the
+    /// intentionally unconstrained (`Ok` or `Err` both acceptable): the
     /// property under test is solely "does not panic". Truncation in
     /// particular always resolves to `Ok` (if the cut lands exactly on a
     /// record boundary with a now-smaller-but-still-consistent `count`... in
     /// practice never, since `count` lives BEFORE the records and mutation
-    /// offsets are uniform over the whole buffer) or `Err` — see
+    /// offsets are uniform over the whole buffer) or `Err`; see
     /// `truncated_valid_buffer_is_err_or_ok_never_panics` below for the
     /// exhaustive per-offset version of this same claim.
     #[test]
@@ -673,9 +673,9 @@ proptest! {
 
 /// Exhaustive (not randomized) version of the truncation claim: EVERY
 /// truncation offset of EVERY base buffer must return without panicking, and
-/// — since a truncated valid buffer can only ever come up short, never
+/// (since a truncated valid buffer can only ever come up short, never
 /// magically re-align onto a valid shorter encoding of the SAME record
-/// stream — must resolve to `Err`, except at the exact original length
+/// stream) must resolve to `Err`, except at the exact original length
 /// (unchanged) or 0 (an empty buffer is just `Err(Truncated)` too, since it's
 /// short of `HEADER_SIZE`). A deterministic `#[test]`, not a `proptest!`
 /// property, so it runs unconditionally and its (nonexistent) failure would
@@ -694,7 +694,7 @@ fn truncated_valid_buffer_is_err_or_ok_never_panics() {
             );
         }
         // The untruncated buffer itself is still Ok (sanity that `at == len` was never
-        // silently wrong above — the loop stops at `base.len() - 1`).
+        // silently wrong above: the loop stops at `base.len() - 1`).
         let mut pool = ShapesPool::new();
         assert!(apply_delta_v2(&mut pool, &base).is_ok());
     }
@@ -703,7 +703,7 @@ fn truncated_valid_buffer_is_err_or_ok_never_panics() {
 /// Deterministic pin for the "length field set to an extreme u32" mutation
 /// class at a FIXED, known-meaningful offset (the header's `count` field, and
 /// each UPSERT record's `bodyLen` field) rather than proptest's
-/// modulo-scattered offsets — makes sure these two specific, semantically
+/// modulo-scattered offsets: makes sure these two specific, semantically
 /// load-bearing fields are covered even if the randomized property happens
 /// not to land on them in a given run.
 #[test]
@@ -731,28 +731,28 @@ fn length_field_set_to_u32_max_never_panics() {
 }
 
 // ============================================================================
-// Section 3(c) — parent-link cycles (P0 #13): wire-boundary rejection (fix a,
+// Section 3(c) (parent-link cycles (P0 #13)): wire-boundary rejection (fix a,
 // primary defense) + `ShapesPool::remove`'s defense-in-depth backstop (fix b).
 //
 // Two layers, tested independently:
 //
 //   (a) `apply_delta_v2` now REJECTS any UPSERT whose `parent` would close a
-//       parent-link cycle — self-parent, a same-buffer A→B→A, or a cycle
-//       assembled across TWO separate buffers — with
+//       parent-link cycle (self-parent, a same-buffer A→B→A, or a cycle
+//       assembled across TWO separate buffers) with
 //       `Err(DeltaError::ParentCycle)`, via `ShapesPool::
 //       would_create_parent_cycle` checked BEFORE the shape ever lands in the
 //       pool. This is the primary defense: a cycle can no longer be
 //       constructed through the public delta API at all.
 //
 //   (b) `ShapesPool::remove`'s stack-based DFS (src/scene/shapes_pool.rs) now
-//       carries a `visited` set, so even a pool that somehow ends up cyclic —
-//       unreachable via (a), but the two watchdog tests below construct one
+//       carries a `visited` set, so even a pool that somehow ends up cyclic
+//       (unreachable via (a), but the two watchdog tests below construct one
 //       directly via `ShapesPool::upsert` to verify `remove` defends itself
-//       independently of the wire guard — terminates promptly instead of
+//       independently of the wire guard) terminates promptly instead of
 //       hanging (pre-fix: confirmed >4s / ~17 MB/s growth, never returning).
 // ============================================================================
 
-/// Minimal RECT `Shape` for direct `ShapesPool::upsert` seeding — bypasses
+/// Minimal RECT `Shape` for direct `ShapesPool::upsert` seeding: bypasses
 /// `apply_delta_v2`'s wire-boundary guard entirely, the only way left to
 /// construct an actually-cyclic pool now that (a) rejects one via the public
 /// delta API.
@@ -772,7 +772,7 @@ fn remove_on_self_parented_node_terminates() {
     // `apply_delta_v2` would now reject this as `Err(ParentCycle)` (see
     // `upsert_self_parent_is_rejected_as_parent_cycle` below). The REMOVE
     // itself still goes through the real public API (`apply_delta_v2` + a
-    // wire-encoded OP_REMOVE record) — only the seed bypasses it, since
+    // wire-encoded OP_REMOVE record): only the seed bypasses it, since
     // OP_UPSERT is the only record kind the new wire guard touches.
     pool.upsert(cyclic_rect(1, 1));
     assert_eq!(
@@ -797,7 +797,7 @@ fn remove_on_self_parented_node_terminates() {
 #[test]
 fn remove_on_two_cycle_parent_link_terminates() {
     let mut pool = ShapesPool::new();
-    // A→B→A: node 1's parent is 2, node 2's parent is 1. Seeded directly —
+    // A→B→A: node 1's parent is 2, node 2's parent is 1. Seeded directly:
     // `apply_delta_v2` would now reject the second of these two links as
     // `Err(ParentCycle)` (see `upsert_two_cycle_in_same_buffer_is_rejected_
     // as_parent_cycle` below). The REMOVE itself still goes through the real
@@ -842,9 +842,9 @@ fn upsert_two_cycle_in_same_buffer_is_rejected_as_parent_cycle() {
     let mut pool = ShapesPool::new();
     let mut buf = Vec::new();
     write_header(&mut buf, 2, true);
-    // Record 1: id=1, parent=2 (2 doesn't exist yet — a legal forward
+    // Record 1: id=1, parent=2 (2 doesn't exist yet: a legal forward
     // reference, so this record itself applies fine). Record 2: id=2,
-    // parent=1 — closes the loop back to id 1, which is now IN the pool, so
+    // parent=1; closes the loop back to id 1, which is now IN the pool, so
     // this record must be rejected.
     write_upsert(&mut buf, &CoreSpec::new(1, 2, KIND_RECT), &[]);
     write_upsert(&mut buf, &CoreSpec::new(2, 1, KIND_RECT), &[]);
@@ -861,9 +861,9 @@ fn upsert_two_cycle_in_same_buffer_is_rejected_as_parent_cycle() {
 
 /// The explicitly-requested regression: a cycle assembled across TWO
 /// separate delta buffers, not just within one. Buffer 1 upserts id=1 with a
-/// forward-reference parent=2 (`Ok` — 2 doesn't exist yet, so no cycle is
+/// forward-reference parent=2 (`Ok`: 2 doesn't exist yet, so no cycle is
 /// visible YET). Buffer 2, applied to the SAME pool, upserts id=2 with
-/// parent=1 — by now id 1 IS in the pool with parent=2, so walking up from
+/// parent=1, by now id 1 IS in the pool with parent=2, so walking up from
 /// id 2's prospective parent (1) reaches id 2 itself: `Err(ParentCycle)`.
 /// This is the case a same-buffer-only check would miss entirely, since
 /// `would_create_parent_cycle` is validated against the pool's persisted
@@ -892,7 +892,7 @@ fn upsert_two_cycle_across_two_buffers_is_rejected_as_parent_cycle() {
 
     let mut second = Vec::new();
     write_header(&mut second, 1, false);
-    write_upsert(&mut second, &CoreSpec::new(2, 1, KIND_RECT), &[]); // B→A — closes the loop
+    write_upsert(&mut second, &CoreSpec::new(2, 1, KIND_RECT), &[]); // B→A: closes the loop
     assert_eq!(
         apply_delta_v2(&mut pool, &second),
         Err(DeltaError::ParentCycle)
@@ -903,7 +903,7 @@ fn upsert_two_cycle_across_two_buffers_is_rejected_as_parent_cycle() {
     assert_eq!(pool.get(1).map(|s| s.parent), Some(2));
     assert_pool_invariants(&pool);
 
-    // And — the point of this whole section — `remove` on the surviving,
+    // And, the point of this whole section, `remove` on the surviving,
     // NON-cyclic pool terminates immediately (no watchdog needed; this isn't
     // a hang scenario, just a sanity check that rejection left a usable pool).
     assert_returns_within(
@@ -916,17 +916,17 @@ fn upsert_two_cycle_across_two_buffers_is_rejected_as_parent_cycle() {
 }
 
 // ============================================================================
-// Section 3(d) — TEXT span `byteLen` near u32::MAX: regression for P0 #12.
+// Section 3(d), TEXT span `byteLen` near u32::MAX: regression for P0 #12.
 //
 // `parse_text`'s `need(off, n)` bounds check now computes `off.checked_add(n)`
 // instead of a bare `off + n`. On native 64-bit this could never overflow for
-// wire values bounded by u32 (max sum ~2^33, far under usize::MAX) — this
+// wire values bounded by u32 (max sum ~2^33, far under usize::MAX). This
 // test PINS that the check still does its job and returns `Err(Truncated)`
 // on this machine. On wasm32 (the render-core WASM target), `usize` is 32
 // bits: PRE-FIX, `off + n` wrapped around silently in a release build (no
 // overflow-checks), and the SAME byte pattern below drove `need`'s check to a
 // false negative, followed by a panic when the subsequent blob slice was
-// taken with a wrapped, inverted range (`start > end`) — aborting the whole
+// taken with a wrapped, inverted range (`start > end`), aborting the whole
 // WASM module. This test can't reproduce the wasm32 panic on native, but it
 // documents the native contract as a regression pin for the SAME code path;
 // `checked_add` fixes both targets identically (an overflowing add is now
@@ -956,7 +956,7 @@ fn text_span_byte_len_near_u32_max_is_truncated_not_a_panic_on_native() {
         write_header(&mut buf, 1, true);
         let mut spec = CoreSpec::new(1, 0, KIND_TEXT);
         spec.section_mask = SECTION_BIT_TEXT;
-        // The blob is empty/short — `declared_len` is the ONLY thing lying
+        // The blob is empty/short: `declared_len` is the ONLY thing lying
         // about how much text follows.
         let sections = text_section_one_span(declared_len, b"");
         write_upsert(&mut buf, &spec, &sections);
@@ -972,7 +972,7 @@ fn text_span_byte_len_near_u32_max_is_truncated_not_a_panic_on_native() {
 }
 
 // ============================================================================
-// Section 3(e) — post-apply pool invariants.
+// Section 3(e): post-apply pool invariants.
 // ============================================================================
 
 proptest! {
@@ -997,12 +997,12 @@ proptest! {
 
     /// Two-step sequence: seed a FRESH pool with a known-valid base buffer
     /// (always `Ok`), then apply a SECOND, independently mutated base buffer
-    /// on top of that already-populated pool — which may be `Ok` or `Err`.
+    /// on top of that already-populated pool, which may be `Ok` or `Err`.
     ///
     /// NOTE (finding #19 / partial-apply, documented on `apply_delta_v2`'s
     /// doc comment: "a RECORD-level failure mid-buffer leaves the records
     /// before it applied"): when the second call is `Err`, the pool may
-    /// legitimately differ from its pre-call state — some prefix of the
+    /// legitimately differ from its pre-call state; some prefix of the
     /// second buffer's records DID land. We deliberately do NOT assert "no
     /// mutation happened" on `Err`; we only assert that whatever state comes
     /// out (Ok or Err) is still internally self-consistent, since each
@@ -1024,7 +1024,7 @@ proptest! {
         apply_mutation(&mut second, m);
         let result = apply_delta_v2(&mut pool, &second);
 
-        // Consistency holds REGARDLESS of Ok/Err (see NOTE above) — this is
+        // Consistency holds REGARDLESS of Ok/Err (see NOTE above). This is
         // the load-bearing assertion, not the branch below it.
         assert_pool_invariants(&pool);
         if let Ok(applied) = result {
@@ -1036,7 +1036,7 @@ proptest! {
 }
 
 /// `buffer_reorder_frame_children` on a FRESH pool references ids that don't
-/// exist yet — a deterministic pin that this specific "REORDER before its
+/// exist yet: a deterministic pin that this specific "REORDER before its
 /// parent/children ever existed" shape is a clean `Err`, not a panic, outside
 /// of the randomized mutation sweep above.
 #[test]
@@ -1048,29 +1048,29 @@ fn reorder_before_children_exist_is_bad_reorder_not_a_panic() {
 }
 
 // ============================================================================
-// Section 5 — render-core-audit P0 #19: the partial-apply → BULK-resync
+// Section 5 (render-core-audit P0 #19): the partial-apply → BULK-resync
 // contract. `RenderState::apply_deltas` (render/engine/delta.rs, exercised
 // end-to-end only under `--features metal` since it needs a GPU `RenderState`)
 // documents that after a NEGATIVE status the only legal next delta is a BULK
 // buffer. This is the pool-level (no-GPU) proof of the two halves of that
 // contract:
 //   1. A body-level failure mid-INCREMENTAL-buffer leaves the records BEFORE
-//      the failing one already applied — `apply_delta_v2` is not transactional
+//      the failing one already applied: `apply_delta_v2` is not transactional
 //      (see its own doc comment + `DeltaError`'s).
 //   2. A subsequent BULK buffer unconditionally `pool.clear()`s first (see
 //      `apply_delta_v2`'s BULK branch), so it fully overwrites that partial
-//      state — no reconciliation needed, no leftover ids, pool invariants hold.
+//      state: no reconciliation needed, no leftover ids, pool invariants hold.
 // ============================================================================
 
-/// Record 1 = a VALID UPSERT (rect id=1). Record 2 = a bogus op byte (99) —
-/// neither UPSERT/REMOVE/REORDER — so `apply_delta_v2` fails on record 2 with
+/// Record 1 = a VALID UPSERT (rect id=1). Record 2 = a bogus op byte (99),
+/// neither UPSERT/REMOVE/REORDER, so `apply_delta_v2` fails on record 2 with
 /// `UnknownOp(99)` AFTER record 1's `pool.upsert` already ran (the cursor only
 /// reads record 2's op byte before erroring; nothing rewinds record 1).
 fn buffer_partial_then_bogus_op() -> Vec<u8> {
     let mut buf = Vec::new();
     write_header(&mut buf, 2, false); // 2 records, NOT bulk (incremental).
     write_upsert(&mut buf, &CoreSpec::new(1, 0, KIND_RECT), &[]);
-    write_tag(&mut buf, 99, 0); // bogus op, zero-length body — no further bytes needed.
+    write_tag(&mut buf, 99, 0); // bogus op, zero-length body: no further bytes needed.
     buf
 }
 
@@ -1083,7 +1083,7 @@ fn malformed_mid_buffer_leaves_a_partial_pool_then_a_fresh_bulk_yields_a_consist
     assert_eq!(result, Err(DeltaError::UnknownOp(99)));
 
     // PARTIAL APPLY, confirmed: record 1 (the rect) landed despite the `Err`
-    // on record 2 — this is exactly the documented contract, not a bug this
+    // on record 2. This is exactly the documented contract, not a bug this
     // test is chasing. A caller that stopped here (never re-BULKed) would have
     // a pool permanently out of step with the TS scene.
     assert!(
@@ -1093,9 +1093,9 @@ fn malformed_mid_buffer_leaves_a_partial_pool_then_a_fresh_bulk_yields_a_consist
     assert_eq!(pool.ids().count(), 1);
     assert_pool_invariants(&pool);
 
-    // ── Step 2: the ONLY legal recovery — a fresh BULK — fully replaces it. ─
+    // ── Step 2: the ONLY legal recovery, a fresh BULK, fully replaces it. ─
     // `buffer_frame_three_children` is a DIFFERENT scene (frame id=1 with
-    // three rect children 2..4) — if the BULK failed to clear the step-1
+    // three rect children 2..4). If the BULK failed to clear the step-1
     // partial state first, id=1 would still be the STALE rect from step 1
     // instead of becoming the frame this buffer upserts.
     let bulk = buffer_frame_three_children();
@@ -1121,7 +1121,7 @@ fn malformed_mid_buffer_leaves_a_partial_pool_then_a_fresh_bulk_yields_a_consist
 
 /// The SAME contract, but the failing incremental buffer is itself preceded by
 /// an already-successful BULK seed (a more realistic sequence: normal boot,
-/// then one bad incremental mid-session, then the TS-side re-BULK recovery) —
+/// then one bad incremental mid-session, then the TS-side re-BULK recovery):
 /// proves the partial-apply/resync story holds across a buffer boundary, not
 /// only from an empty pool.
 #[test]
@@ -1144,7 +1144,7 @@ fn partial_incremental_after_a_real_bulk_seed_also_resyncs_cleanly() {
     assert_eq!(result, Err(DeltaError::UnknownOp(99)));
 
     // Partial apply on top of the real scene: id=5 landed, everything from the
-    // seed is untouched (no `pool.clear()` — this was NOT a bulk buffer).
+    // seed is untouched (no `pool.clear()`: this was NOT a bulk buffer).
     assert!(pool.get(5).is_some());
     assert_eq!(pool.ids().count(), 5);
     assert_pool_invariants(&pool);

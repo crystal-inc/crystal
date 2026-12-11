@@ -81,11 +81,11 @@ pub(super) fn upload_shape(
 /// asset is `Skipped` until it is registered again.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum UploadOutcome {
-    /// Already resident at the target size + mode — no work, no budget spent.
+    /// Already resident at the target size + mode: no work, no budget spent.
     Skipped,
     /// A (re)upload was performed this call (decode may or may not have run).
     Uploaded,
-    /// A (re)upload was needed but the per-frame budget was exhausted — deferred.
+    /// A (re)upload was needed but the per-frame budget was exhausted: deferred.
     Deferred,
 }
 
@@ -100,7 +100,7 @@ pub(super) fn ensure_cpu_source(entry: &mut AssetEntry) -> bool {
     }
     crate::metrics::bump_image_decodes();
     let Some(decoded) = super::raster_prep::decode(&entry.registration) else {
-        return false; // malformed — retried next frame
+        return false; // malformed: retried next frame
     };
     entry.set_cpu_source(Some(decoded));
     true
@@ -207,7 +207,7 @@ pub(super) fn ensure_asset_uploaded(
             Target::Footprint(footprint),
         ) {
             Prepared::Pending => return UploadOutcome::Deferred,
-            Prepared::Failed => return UploadOutcome::Skipped, // malformed — placeholder until re-registered
+            Prepared::Failed => return UploadOutcome::Skipped, // malformed: placeholder until re-registered
             Prepared::Decoded(decoded) => {
                 crate::metrics::bump_image_decodes();
                 entry.set_cpu_source(Some(decoded));
@@ -241,12 +241,12 @@ pub(super) fn ensure_asset_uploaded(
         return UploadOutcome::Skipped;
     };
     let Some(((target_w, target_h), want_mip)) = upload_shape(footprint, native_w, native_h) else {
-        return UploadOutcome::Skipped; // degenerate 0px source — nothing to upload
+        return UploadOutcome::Skipped; // degenerate 0px source: nothing to upload
     };
     entry.target_px = (target_w, target_h);
 
     // A hot texture that already serves the target → nothing to do (the
-    // steady state: a pan never re-uploads; a settled zoom does — see
+    // steady state: a pan never re-uploads; a settled zoom does; see
     // `resident_texture_serves`). A texture drawn below its size needs a mip
     // chain to sample down cleanly, so the plain one an at-native draw
     // uploaded is replaced once the footprint shrinks.

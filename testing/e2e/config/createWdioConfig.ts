@@ -42,7 +42,7 @@ export { artifactPath, e2eRoot, repoRoot } from './paths.ts';
 
 /**
  * Opt-in native screen recording for retried/failing native attempts. Selected
- * by a CLI flag (the `:video` script variant appends it), NOT an env var — same
+ * by a CLI flag (the `:video` script variant appends it), NOT an env var: same
  * argv-flag channel as `--update-visual-baseline`, so "which run records video"
  * stays a script/config choice.
  */
@@ -134,8 +134,8 @@ function planSuitesForProfile(
  *
  * This is a HANG budget, not a performance target: a test that needs longer
  * than this is assumed stuck, and raising it can never turn a passing test into
- * a failing one. It lives here as one constant because the alternative — a
- * per-spec `this.timeout(...)` wherever a scenario outgrew the ceiling — spread
+ * a failing one. It lives here as one constant because the alternative (a
+ * per-spec `this.timeout(...)` wherever a scenario outgrew the ceiling) spread
  * the same decision across five places and silently disagreed with itself.
  *
  * Sized from measurement, not taste. The slowest maintained scenario runs ~84s
@@ -145,7 +145,7 @@ function planSuitesForProfile(
  * (`READINESS_TIMEOUT_MS` = 30s cold-build readiness), so it can never be used.
  *
  * Individual harness waits keep their own much shorter `waitforTimeout`, so a
- * genuinely stuck wait still reports in seconds with a specific message — this
+ * genuinely stuck wait still reports in seconds with a specific message. This
  * ceiling is only the backstop behind them.
  */
 export const E2E_TEST_TIMEOUT_MS = 240_000;
@@ -252,7 +252,7 @@ export function createWdioConfig(
     // test-build reset between independently reported `it(...)` cases.
     maxInstances: 1,
     // The default (no `--suite`) run stays the editor gate. Every other suite is
-    // reachable through `suites` below — WDIO's `--suite` REPLACES `specs`.
+    // reachable through `suites` below: WDIO's `--suite` REPLACES `specs`.
     specs:
       internalSpecs ??
       (explicitConcreteSpecs === undefined

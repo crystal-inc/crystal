@@ -2,7 +2,7 @@
  * Property-based coverage of the delta WRITER: a bulk buffer faithfully encodes
  * an arbitrary all-kinds graph.
  *
- * Invariant — for any forest of nodes (random kinds, transforms, paint
+ * Invariant, for any forest of nodes (random kinds, transforms, paint
  * sections, parents): `serializeBulk()` → decode the bytes (the TS mirror of
  * the Rust reader) yields a pool that equals a direct dump of the graph's
  * serializable nodes (interned ids, packed paints, f32 bits, parent links).
@@ -13,8 +13,8 @@
  * `@fast-check/vitest`'s `it.prop`, for the shrink and seed control the
  * cross-language corpus needs.
  *
- * The reason once given for that choice — that `@fast-check/vitest` pins
- * `vitest ^4` and throws at import here — is NOT true and never was: 0.3.x
+ * The reason once given for that choice (that `@fast-check/vitest` pins
+ * `vitest ^4` and throws at import here) is NOT true and never was: 0.3.x
  * declares its peer as `^1 || ^2 || ^3 || ^4`, and several suites in this same
  * package import `it.prop` and run. Corrected rather than deleted because a
  * plausible-sounding reason left lying around is how a whole package ends up
@@ -71,7 +71,7 @@ import {
 import { nodeForestV2Arb, buildGraphFromForestV2 } from './_arbitraries';
 
 // ---------------------------------------------------------------------------
-// v2 direct dump — an INDEPENDENT graph → canonical-dump computation
+// v2 direct dump: an INDEPENDENT graph → canonical-dump computation
 // ---------------------------------------------------------------------------
 
 /** Independent restatement of the writer's straight-alpha 0xRRGGBBAA packer. */
@@ -210,7 +210,7 @@ function effectToDecoded(effect: BuiltinEffect) {
 }
 
 /** Map a flattened text doc to the decoder's `DecodedTextV2` (wire-byte enums,
- *  raw numbers — the dump applies f32Bits). Mirror of the wire encode/decode so
+ *  raw numbers: the dump applies f32Bits). Mirror of the wire encode/decode so
  *  the expected dump matches the decoded bytes. */
 function flatToDecodedText(doc: FlatTextDoc): DecodedTextV2 {
   return {
@@ -271,7 +271,7 @@ function withWireZero<T>(value: T): T {
 
 /**
  * Build the expected v2 pool directly from the graph, using the serializer's
- * intern mapping for ids — independent of the decoder path. Every node type is
+ * intern mapping for ids: independent of the decoder path. Every node type is
  * serialized (text included since phase 5), so the equality with the decoded
  * pool covers text docs too.
  */
@@ -280,7 +280,7 @@ function directDumpV2(
   serializer: DeltaSerializerV2,
 ): string {
   const pool = new DecodedPoolV2();
-  // Asset ids intern in DFS encounter order, monotonic from 1 — the same
+  // Asset ids intern in DFS encounter order, monotonic from 1: the same
   // order the serializer writes UPSERT records.
   const assetIds = new Map<string, number>();
   const assetIdFor = (src: string): number => {
@@ -292,7 +292,7 @@ function directDumpV2(
   };
 
   // Font ids intern in DFS encounter order (matching the serializer's
-  // `fontIdFor`), monotonic from 1 — the order text spans are first seen.
+  // `fontIdFor`), monotonic from 1: the order text spans are first seen.
   const fontIds = new Map<string, number>();
   const fontIdFor = (
     family: string,
@@ -411,7 +411,7 @@ function directDumpV2(
           )
         : null;
 
-    // C.7 — an instance node serializes as kind=instance with its interned
+    // C.7: an instance node serializes as kind=instance with its interned
     // variant id in `_reserved` (null when the variant isn't a live serialized
     // node). Mirrors `DeltaSerializerV2.writeCore` so the expected dump matches.
     const instanceComp = node.components.instance;
@@ -491,7 +491,7 @@ describe('delta invariants (cross-language)', () => {
         applyDeltaV2ToPool(decoded, buf);
         const decodedJson = dumpPoolJsonV2(decoded);
 
-        // Direct dump of the graph (independent expected value) — every node
+        // Direct dump of the graph (independent expected value): every node
         // type, text docs included.
         const expectedJson = directDumpV2(graph, serializer);
 

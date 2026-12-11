@@ -1,5 +1,5 @@
 /**
- * Stage every image NODE's inline data-URL into a content-addressed asset store —
+ * Stage every image NODE's inline data-URL into a content-addressed asset store:
  * the shared asset-staging pass both bulk importers (figma + web) run before the
  * IR leaves their converter.
  *
@@ -15,7 +15,7 @@
  * surfaced as a typed `StageImageFailure` so each caller can decide how loud to
  * be (web-import maps them to node-located `ImportWarning`s; figma-import
  * reproduces its historical silent skip by ignoring them). A node with no
- * `image.src` at all is skipped silently (not a failure — most nodes aren't
+ * `image.src` at all is skipped silently (not a failure: most nodes aren't
  * images).
  */
 import type { BaseNode } from '../nodes/types';
@@ -57,7 +57,7 @@ export function stageImageNodeAssets(
 
   for (const node of nodes) {
     const src = node.components.image?.src;
-    if (!src) continue; // not an image node — skip silently
+    if (!src) continue; // not an image node: skip silently
     const hash = stageImageSource(src, node, assets, failures);
     if (hash !== null) imageNodeAssets.set(node.id, hash);
   }

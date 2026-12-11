@@ -1,7 +1,7 @@
 /**
  * Per-event interaction cost.
  *
- * The claim the renderer audit made about this path was a COUNT — that one idle
+ * The claim the renderer audit made about this path was a COUNT. That one idle
  * `pointermove` derives the effective scene graph three times. So the thing
  * under test is that the counters are per event and drain per event: a counter
  * that accumulated across events would report three derivations for three
@@ -59,7 +59,7 @@ describe('interaction cost counters', () => {
 
     noteInteractionOp('resolveSceneTarget');
 
-    // 1, not 2 — otherwise a drag would report a rising count that is really
+    // 1, not 2; otherwise a drag would report a rising count that is really
     // just the sum of every move before it.
     expect(drainInteractionOps()).toEqual({ resolveSceneTarget: 1 });
     beginInteractionOps();

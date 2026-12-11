@@ -27,7 +27,7 @@ export interface BackgroundCaptureLane {
    *
    * `yieldLane` is how a capture the user asks for takes the holder's session: it stops the
    * holder's work and closes its session, and the holder releases its lease once it has. It
-   * answers `false` to keep the lane — work someone already waits for is never taken from
+   * answers `false` to keep the lane: work someone already waits for is never taken from
    * under them.
    */
   acquire(
@@ -44,8 +44,8 @@ export interface BackgroundCaptureLane {
 }
 
 /**
- * A capture the user asked for, run through `lane`: a `busy` answer — background work, in this
- * tab or another of the host, holding the session it needed — preempts that work and tries once
+ * A capture the user asked for, run through `lane`: a `busy` answer (background work, in this
+ * tab or another of the host, holding the session it needed) preempts that work and tries once
  * more. A foreground capture always wins over background work.
  */
 export async function captureInForeground(
@@ -72,7 +72,7 @@ interface Holder {
  * The background captures a host runs, whichever browser tab asks.
  *
  * A host runs `maxCaptureSessions` hidden captures at once. Work nobody asked for yet may hold
- * all but one of them, so a capture the user asks for usually finds a session — with the native
+ * all but one of them, so a capture the user asks for usually finds a session, with the native
  * host's two, background work runs one at a time. When it does not (another tab's click holds
  * the other session), `preempt` takes the background one.
  */

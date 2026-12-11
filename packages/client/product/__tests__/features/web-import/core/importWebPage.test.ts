@@ -133,7 +133,7 @@ describe('importWebPage', () => {
     );
     expect(warnings).toEqual([]);
 
-    // Re-open the workspace the way the editor does on navigation — the import
+    // Re-open the workspace the way the editor does on navigation: the import
     // released its own handle; the pool coalesces this re-acquire. The forest
     // must be present.
     const doc = await WorkspaceDoc.open({

@@ -1,7 +1,7 @@
 //! Focused readers over the effect registry.
 //!
 //! Callers ask a question ("does this shape claim a bleed margin?") rather than
-//! naming kinds. Mirrors `@repo/engine`'s `typeConfig/accessors` — the point is
+//! naming kinds. Mirrors `@repo/engine`'s `typeConfig/accessors`: the point is
 //! that adding a kind changes the registry and nothing else.
 
 use crate::scene::paint_data::{Effect, EffectKind};
@@ -76,7 +76,7 @@ pub fn bakes_into_snapshot(effect: &Effect) -> bool {
 }
 
 /// Whether `effect` is drawn from an offscreen image of its node's subtree
-/// rather than from the canvas — the walk then draws the effect from that
+/// rather than from the canvas: the walk then draws the effect from that
 /// image instead of painting the subtree.
 pub fn reads_node_image(effect: &Effect) -> bool {
     matches!(definition_of(effect.kind).input, EffectInput::NodeImage)

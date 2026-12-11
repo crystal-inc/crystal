@@ -3,7 +3,7 @@ import { isInputOwnedEvent } from '@repo/shared';
 type KeyboardCallback = (e: KeyboardEvent) => void;
 
 /**
- * Centralised keyboard event hub — one `window` listener per event type,
+ * Centralised keyboard event hub: one `window` listener per event type,
  * handlers subscribe/unsubscribe freely without touching the DOM.
  */
 export class KeyboardEmitter {

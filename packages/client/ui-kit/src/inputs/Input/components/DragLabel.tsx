@@ -13,8 +13,8 @@ export function DragLabel({ children, htmlFor, cursor }: DragLabelProps) {
   // The cursor tracks whether a drag can DO anything, not merely whether one is
   // wired up: `Provider` refuses to start a scrub on a MIXED field (there is no
   // value to scrub from), so advertising `ew-resize` there would promise a
-  // gesture that silently does nothing. The refusal itself stays in `Provider` —
-  // this is the affordance following it, not a second copy of the rule.
+  // gesture that silently does nothing. The refusal itself stays in `Provider`.
+  // This is the affordance following it, not a second copy of the rule.
   const canScrub = !state.readOnly && !state.mixed;
   const props = {
     onPointerDown: state.readOnly ? undefined : actions.startScrub,

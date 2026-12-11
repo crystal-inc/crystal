@@ -62,7 +62,7 @@ export class ValueSourceIndex {
   }
 
   /** Owner key of the reverse lookup. Ids carry no NUL (entity keys rely on
-   * that too), so the separator is collision-free and costs no encoding — a
+   * that too), so the separator is collision-free and costs no encoding: a
    * cold page asks this of every node it holds. */
   private nodeKey(pageId: string, nodeId: string): string {
     return `${pageId}\u0000${nodeId}`;
@@ -137,7 +137,7 @@ export class ValueSourceIndex {
     this.consumerKeysByNode.clear();
   }
 
-  /** Full rebuild for a page — scan all nodes in the graph. */
+  /** Full rebuild for a page: scan all nodes in the graph. */
   rebuildPage(pageId: string, graph: SceneGraphLike): void {
     this.removePage(pageId);
     for (const [, node] of graph.getAllNodes()) {

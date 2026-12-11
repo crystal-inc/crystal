@@ -2,7 +2,7 @@
 //
 // `TimerQueryContext` is narrowed by hand so the disjoint case can be tested
 // against a double. That is only safe while a REAL `WebGL2RenderingContext`
-// still satisfies it — otherwise the host would not compile and the double
+// still satisfies it; otherwise the host would not compile and the double
 // would be testing a shape nothing implements. The compiler holds that here.
 import { describe, expectTypeOf, it } from 'vitest';
 import type { TimerQueryContext } from '../../../src/render-core/gpu/webglTimerQuery';

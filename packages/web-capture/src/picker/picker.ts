@@ -28,7 +28,7 @@ function pickable(el: unknown): Element | null {
 
 /**
  * The element the picker would pick under a pointer at viewport CSS px `(x, y)`, at the page's
- * current scroll — the deepest one, through open shadow roots as an event's path reaches it.
+ * current scroll: the deepest one, through open shadow roots as an event's path reaches it.
  */
 export function elementAtPoint(x: number, y: number): PickedElement | null {
   let el = document.elementFromPoint(x, y);

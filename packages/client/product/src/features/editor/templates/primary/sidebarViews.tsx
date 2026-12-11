@@ -3,7 +3,7 @@ import { File, Puzzle } from '@repo/ui-kit/icons';
 import { PluginsView } from '@/features/plugin-host/ui/PluginsView';
 import { SidebarHomeView } from './SidebarHomeView';
 
-/** File view — canvas actions and layers. */
+/** File view: canvas actions and layers. */
 function FileView() {
   return <SidebarHomeView />;
 }
@@ -11,7 +11,7 @@ function FileView() {
 /**
  * Single source of truth for the sidebar's views. The `SidebarView` union, the
  * sidebar's active-view lookup and the top bar's resource chips all derive from
- * this one array — adding a view is a single entry here, no three-site drift.
+ * this one array: adding a view is a single entry here, no three-site drift.
  */
 export const SIDEBAR_VIEWS = [
   { key: 'file', label: 'File', Icon: File, View: FileView },
@@ -48,7 +48,7 @@ export const PANEL_NAV_VIEWS = viewsInOrder(PANEL_NAV_VIEW_ORDER);
 
 /** Which views the top bar surfaces as resource chips, in display order.
  *  `file` is the panel's default view and has no chip. Labels and icons come
- *  from `SIDEBAR_VIEWS` — these arrays only decide presence and order, so the
+ *  from `SIDEBAR_VIEWS`. These arrays only decide presence and order, so the
  *  surfaces can't drift apart.
  *
  *  No resource chips are currently shown in the top bar. */
@@ -56,7 +56,7 @@ const TOP_BAR_VIEW_ORDER = [] as const satisfies readonly SidebarView[];
 
 export const TOP_BAR_VIEWS = viewsInOrder(TOP_BAR_VIEW_ORDER);
 
-/** DOM id of a view's tab button — links the tab to its panel via aria. */
+/** DOM id of a view's tab button: links the tab to its panel via aria. */
 export const sidebarTabId = (key: SidebarView) => `left-tab-${key}`;
 
 /** DOM id of the single shared tabpanel the active view renders into. */

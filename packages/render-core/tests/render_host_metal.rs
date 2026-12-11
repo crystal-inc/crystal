@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 const SIZE: i32 = 256;
 
 /// Mirror how `golden_metal`'s `render_state_native` module builds its Viewport
-/// (copied, not invented — the crate's `Viewport` fields are `surface_w` /
+/// (copied, not invented: the crate's `Viewport` fields are `surface_w` /
 /// `surface_h`, not `width` / `height`). Parameterized `(w, h)` so the host
 /// lifecycle tests can request their own surface size.
 fn viewport(w: f32, h: f32) -> Viewport {
@@ -32,7 +32,7 @@ fn viewport(w: f32, h: f32) -> Viewport {
 /// The shared BULK "tiny scene" delta (ONE visible amber rect at (10,10) 80×60).
 /// Promoted to `render_core::testing::tiny_scene_delta_v2` so the `metal_window`
 /// example and these tests share ONE builder; here we drop the rect id (the tests
-/// don't drive `set_modifier`). Its solid fill is inert to these tests — they
+/// don't drive `set_modifier`). Its solid fill is inert to these tests. They
 /// assert the buffer applies cleanly and sample the background, never the rect.
 fn tiny_scene_delta() -> Vec<u8> {
     render_core::testing::tiny_scene_delta_v2().0
@@ -46,7 +46,7 @@ fn render_to_full(state: &mut RenderState) {
 
 /// `swap_screen` replaces the held on-screen surface with a fresh SAME-SIZE target
 /// (the per-frame Metal drawable rotation) WITHOUT invalidating tiles/caches. The
-/// composition must repaint fully onto the new surface — the tile architecture
+/// composition must repaint fully onto the new surface: the tile architecture
 /// recomposes the screen every frame in `blit_visible`, so a fresh target is sound.
 #[test]
 fn swap_screen_keeps_composition() {
@@ -59,7 +59,7 @@ fn swap_screen_keeps_composition() {
     };
     // The context is a ref-counted skia-safe handle: clone it so `RenderState`
     // owns one reference while we keep one to mint a fresh surface on the SAME GPU
-    // context (surfaces are context-bound — a swap target must share the context).
+    // context (surfaces are context-bound: a swap target must share the context).
     let mut ctx = ctx;
     let mut state = RenderState::new(ctx.clone(), screen, viewport(SIZE as f32, SIZE as f32));
     render_core::testing::configure_test_background(&mut state);
@@ -104,7 +104,7 @@ fn swap_screen_keeps_composition() {
 /// !Send) and hands back everything the loop needs.
 fn spawn_offscreen_host() -> Option<RenderHost> {
     // Metal availability probe: if we can't even mint an offscreen pair here, the
-    // builder would return `None` on the thread and spawn would fail — skip.
+    // builder would return `None` on the thread and spawn would fail; skip.
     metal::offscreen_pair(64, 64)?;
     RenderHost::spawn(
         || {
@@ -255,7 +255,7 @@ fn host_retries_first_frame_after_a_missing_drawable() {
 #[test]
 fn spawn_failure_reports_error() {
     // A builder that always yields `None` (no target) must surface a spawn error,
-    // NOT a live host — this path is independent of Metal availability.
+    // NOT a live host. This path is independent of Metal availability.
     let err = RenderHost::spawn(
         || None,
         HostConfig {
@@ -305,7 +305,7 @@ fn host_export_parity_smoke() {
     host.clean_modifiers().unwrap();
 
     // ── font channel: garbage TTF bytes are TOLERATED (the decode fails and is
-    // dropped — never a panic), mirroring the wasm path. The host must stay live. ─
+    // dropped, never a panic), mirroring the wasm path. The host must stay live. ─
     host.register_font(7, 7, vec![0xAB; 32], 400, 0, 0).unwrap();
     assert!(
         host.is_alive(),
@@ -368,7 +368,7 @@ fn host_export_parity_smoke() {
     assert_eq!(host.pm_pos_at_point(missing, 1.0, 1.0).unwrap(), 0);
     assert!(host.text_layout_snapshot(missing).unwrap().is_empty());
     // A live-host `selection_rects_for` miss returns the 4-byte count-0 list
-    // (`[0,0,0,0]`), the same shape a hit produces (a length-prefixed rect list) —
+    // (`[0,0,0,0]`), the same shape a hit produces (a length-prefixed rect list):
     // NOT an empty Vec. (The empty-Vec miss is the wasm None-STATE path, which a
     // live host never hits.)
     assert_eq!(

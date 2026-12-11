@@ -28,7 +28,7 @@ describe('app-wide text selection', () => {
     }
   });
 
-  it('stays off for contenteditable="false" — markup that turns editing OFF', () => {
+  it('stays off for contenteditable="false": markup that turns editing OFF', () => {
     expect(
       getComputedStyle(mount('<div contenteditable="false">Read only</div>'))
         .userSelect,

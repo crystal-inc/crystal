@@ -1,5 +1,5 @@
 /**
- * TransformInteraction — the RESIZE gesture, driven end-to-end through the
+ * TransformInteraction: the RESIZE gesture, driven end-to-end through the
  * selection-scope pipeline.
  *
  * Two things change here and both are user-visible.
@@ -16,8 +16,8 @@
  *
  * Everything asserts the COMMITTED graph after `onPointerUp`, in each member's
  * own PARENT-LOCAL space, and the gesture is always entered by grabbing the
- * handle the selection chrome actually advertises — never a coordinate the test
- * guessed — so the box the handles ride and the box the resize measures are
+ * handle the selection chrome actually advertises, never a coordinate the test
+ * guessed, so the box the handles ride and the box the resize measures are
  * compared rather than assumed equal.
  *
  * PRECISION. A rect's transform write policy snaps `x`/`y`/`width`/`height` to
@@ -78,7 +78,7 @@ import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 // ── Scaffolding ─────────────────────────────────────────────────────────────
 
 const RECT = { left: 0, top: 0 } as DOMRect;
-/** Viewport identity — screen coordinates ARE world coordinates in these tests. */
+/** Viewport identity: screen coordinates ARE world coordinates in these tests. */
 const VIEWPORT = { x: 0, y: 0, scale: 1 };
 
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
@@ -244,7 +244,7 @@ function handlePoint(
   return { x: handle.screenX, y: handle.screenY };
 }
 
-/** Every world point at which the selection advertises `position` — one per
+/** Every world point at which the selection advertises `position`: one per
  *  scope box, in scope order. */
 function eachHandlePoint(
   graph: Graph,
@@ -527,7 +527,7 @@ function selectionCorners(
   return { corners, fixedAnchor };
 }
 
-describe('TransformInteraction resize — auto-fitting parent paint', () => {
+describe('TransformInteraction resize: auto-fitting parent paint', () => {
   it('resizes the Component Set background together with its wrapper before release', async () => {
     const graph = createStandaloneSceneGraph();
     const set = createNode('frame', {
@@ -578,7 +578,7 @@ describe('TransformInteraction resize — auto-fitting parent paint', () => {
   });
 });
 
-describe('TransformInteraction resize — parent-owned fill axes', () => {
+describe('TransformInteraction resize: parent-owned fill axes', () => {
   it.each([
     [
       'primary',
@@ -687,7 +687,7 @@ describe('TransformInteraction resize — parent-owned fill axes', () => {
   );
 });
 
-describe('TransformInteraction resize — Hug parent transitions', () => {
+describe('TransformInteraction resize: Hug parent transitions', () => {
   it('makes a dragged Hug axis Fixed in the current contract', async () => {
     const graph = createStandaloneSceneGraph();
     addAutoLayoutFrame(graph, 'parent', {
@@ -869,7 +869,7 @@ const itemSizingOf = (graph: Graph, id: string) =>
 const containerSizingOf = (graph: Graph, id: string) =>
   graph.getNode(id)?.components.children?.flexLayout?.sizing;
 
-describe('TransformInteraction resize — a child resized to its full available space fills', () => {
+describe('TransformInteraction resize: a child resized to its full available space fills', () => {
   it('turns the counter axis to Fill when the drag lands near the parent content height', async () => {
     const graph = createStandaloneSceneGraph();
     addPaddedAutoLayoutFrame(graph, 'parent', {
@@ -976,7 +976,7 @@ describe('TransformInteraction resize — a child resized to its full available 
   });
 });
 
-describe('TransformInteraction — double-clicking a handle sets sizing', () => {
+describe('TransformInteraction: double-clicking a handle sets sizing', () => {
   it('returns both axes of an auto-layout frame to Hug from a corner, in one edit', async () => {
     const graph = createStandaloneSceneGraph();
     addPaddedAutoLayoutFrame(graph, 'frame', {
@@ -1137,11 +1137,11 @@ describe('TransformInteraction — double-clicking a handle sets sizing', () => 
  * was an implementation limit, not a rule: whether a child moves is decided by
  * the parent's size change and the child's own constraint.
  *
- * The assertion is the EQUALITY of the two runs, not a particular number — the
+ * The assertion is the EQUALITY of the two runs, not a particular number: the
  * question is whether one frame behaves the same way twice. Whether the
  * constraint rule itself is right is pinned by `constraintReflow.test.ts`.
  */
-describe('TransformInteraction resize — a frame reflows its children the same way alone and in a selection', () => {
+describe('TransformInteraction resize: a frame reflows its children the same way alone and in a selection', () => {
   /** `f` is 200×200 at the root, its child pinned to the right edge with zero margin. */
   function seed(graph: Graph): void {
     addFrame(graph, 'f', { x: 0, y: 0, width: 200, height: 200 });
@@ -1174,7 +1174,7 @@ describe('TransformInteraction resize — a frame reflows its children the same 
 
     // ── Run B: the same frame inside a two-element selection. The hull spans
     // x ∈ [0, 450] (the frame plus `other` at 400..450), so a drag of +225 makes
-    // the factor (450 + 225) / 450 = 1.5 and takes the frame from 200 to 300 —
+    // the factor (450 + 225) / 450 = 1.5 and takes the frame from 200 to 300:
     // the SAME growth as run A, reached through the scope path.
     const multiGraph = createStandaloneSceneGraph();
     seed(multiGraph);
@@ -1201,11 +1201,11 @@ describe('TransformInteraction resize — a frame reflows its children the same 
  * Dragging a handle PAST its anchor mirrors the selection. The single-element
  * path used to reflect its box into positive extent instead and leave the node
  * un-mirrored, because its patch type carried no `flipHorizontal` to put the
- * reflection in — so the same gesture produced different content depending on
+ * reflection in, so the same gesture produced different content depending on
  * how many things were selected. Both paths now compose one affine and read the
  * reflection back off it.
  */
-describe('TransformInteraction resize — dragging past the anchor mirrors, whatever is selected', () => {
+describe('TransformInteraction resize: dragging past the anchor mirrors, whatever is selected', () => {
   it('mirrors a lone element exactly as it mirrors one of a pair', async () => {
     // ── Lone: a 100-wide box, east handle dragged 200 to the left. The factor is
     // −1 about the west edge at x = 0, so the box lands on −100..0, mirrored.
@@ -1231,7 +1231,7 @@ describe('TransformInteraction resize — dragging past the anchor mirrors, what
 
     // THE CLAIM: the same gesture on the same box, one answer. The pair's
     // numbers are pinned to the lone run rather than to literals of their own,
-    // so this comparison is the only thing holding them — restate them and the
+    // so this comparison is the only thing holding them: restate them and the
     // two runs could drift apart while every assertion stayed green.
     const pairBox = transformOf(pairGraph, 'a');
     expect({
@@ -1252,7 +1252,7 @@ describe('TransformInteraction resize — dragging past the anchor mirrors, what
 
 const DEG = Math.PI / 180;
 
-/** Rotate a vector about the origin — written out here so the expectation does
+/** Rotate a vector about the origin: written out here so the expectation does
  *  not restate the code under test. */
 function turn(v: Point, deg: number): Point {
   return {
@@ -1265,7 +1265,7 @@ function turn(v: Point, deg: number): Point {
  * CHARACTERISATION. A lone element's selection box is drawn turned with it, so
  * its east handle grows it along its OWN axis and leaves it a rectangle. That is
  * how the single-element path always behaved, and routing it through the scope
- * pipeline must not quietly move it into the parent's frame — where the same
+ * pipeline must not quietly move it into the parent's frame, where the same
  * drag would shear it.
  *
  * Hand-derived for a 100×100 square at 30° with its origin at the parent origin:
@@ -1279,7 +1279,7 @@ function turn(v: Point, deg: number): Point {
  *     so the box origin is that centre less half of the NEW 200×100 size
  *                                              = (−6.698730, 25)
  */
-describe('TransformInteraction resize — a lone turned element grows along its own axis', () => {
+describe('TransformInteraction resize: a lone turned element grows along its own axis', () => {
   const ANGLE = 30;
 
   it('keeps it a rectangle and grows it by exactly the drag', async () => {
@@ -1308,7 +1308,7 @@ describe('TransformInteraction resize — a lone turned element grows along its 
     expect(box.width).toBe(200);
     expect(box.height).toBe(100);
     expect(box.rotation).toBeCloseTo(ANGLE, 9);
-    // NOT sheared — the drag ran along an axis the element is aligned with.
+    // NOT sheared: the drag ran along an axis the element is aligned with.
     expect(box.skew ?? 0).toBeCloseTo(0, 9);
     expect(box.x).toBeCloseTo(-6.69873, 0);
     expect(box.y).toBeCloseTo(25, 0);
@@ -1318,7 +1318,7 @@ describe('TransformInteraction resize — a lone turned element grows along its 
 /**
  * A ROTATED ANCESTOR is the only case that can tell the drag's two spellings
  * apart. The gesture measures its drag in WORLD space and every scope works in
- * its parent's, and under an unrotated ancestor those differ by a translation —
+ * its parent's, and under an unrotated ancestor those differ by a translation,
  * which a direction vector cannot see, so every other case in this file passes
  * either way.
  *
@@ -1329,10 +1329,10 @@ describe('TransformInteraction resize — a lone turned element grows along its 
  *
  * Only the COMMIT is asserted. The live preview lifts a parent-local patch to
  * world with the parent's offset, which is exact only while the ancestors are
- * unrotated — a limitation every local partial in `TransformInteraction` shares
+ * unrotated: a limitation every local partial in `TransformInteraction` shares
  * and which is not this test's subject.
  */
-describe('TransformInteraction resize — an element inside a turned frame', () => {
+describe('TransformInteraction resize: an element inside a turned frame', () => {
   const FRAME_ROTATION = 40;
 
   it('grows by the whole drag measured along the box own axis', async () => {
@@ -1370,9 +1370,9 @@ describe('TransformInteraction resize — an element inside a turned frame', () 
   });
 
   /**
-   * A presence override's `rotation` is read as the node's WORLD angle — that is
+   * A presence override's `rotation` is read as the node's WORLD angle (that is
    * what makes chrome and remote peers independent of which parent a node sits
-   * under — while a scope patch carries the node's OWN. Under an unrotated
+   * under) while a scope patch carries the node's OWN. Under an unrotated
    * ancestor the two are the same number, so a patch written straight into the
    * slot is invisible everywhere except here.
    *
@@ -1503,7 +1503,7 @@ describe('TransformInteraction resize — an element inside a turned frame', () 
   });
 });
 
-describe('TransformInteraction resize — full-affine live geometry', () => {
+describe('TransformInteraction resize: full-affine live geometry', () => {
   it('projects an unchanged child through an ancestor-only live rotation', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'outer', { x: 85, y: -40, width: 900, height: 700 });
@@ -1893,7 +1893,7 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
  * A resize measured in the members' shared frame would leave each of them a
  * rectangle, which is how the two are told apart.
  *
- * The pair below is the audit's shape — a square and a long bar, both at 30°, so
+ * The pair below is the audit's shape: a square and a long bar, both at 30°, so
  * the layout is lopsided along the shared frame's own axis and the two candidate
  * boxes cannot coincide. Their union in parent space is hand-derived:
  *
@@ -1902,7 +1902,7 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
  *     union x ∈ [−18.301270, 193.660254] → width  211.961524
  *     union y ∈ [−18.301270, 284.903811] → height 303.205081
  */
-describe('TransformInteraction resize — a turned multi-selection is stretched along world axes', () => {
+describe('TransformInteraction resize: a turned multi-selection is stretched along world axes', () => {
   const ANGLE = 30;
   const ORIGIN = { x: 500, y: 300 };
   const HULL = {
@@ -1972,14 +1972,14 @@ describe('TransformInteraction resize — a turned multi-selection is stretched 
 
 /**
  * A selection spanning two frames is two scopes, and each of them grows from its
- * OWN anchor — the same split the rotation gesture was measured to make (probe
+ * OWN anchor: the same split the rotation gesture was measured to make (probe
  * R5). One rigid body over the world hull would lay both members out again
  * inside a shared box and give neither of them its own factor.
  *
  * The two scopes are given DIFFERENT widths on purpose: with equal boxes both
  * models produce the same factor and the case proves nothing.
  */
-describe('TransformInteraction resize — parent scopes share one world anchor', () => {
+describe('TransformInteraction resize: parent scopes share one world anchor', () => {
   it('resizes members in different parents with one shared factor', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
@@ -1990,7 +1990,7 @@ describe('TransformInteraction resize — parent scopes share one world anchor',
     const selectedIds = new Set(['a', 'd']);
     const { ctx, commits } = makeCtx(graph, selectedIds);
 
-    // TWO boxes, one per scope — the selection advertises an east handle on
+    // TWO boxes, one per scope: the selection advertises an east handle on
     // each, at that scope's own east edge (600..700 in `f1`, 1150..1350 in
     // `f2`). There is no hull box: nothing is drawn at x = 1350 spanning both.
     const eastHandles = eachHandlePoint(graph, ctx, selectedIds, 'e');
@@ -2016,7 +2016,7 @@ describe('TransformInteraction resize — parent scopes share one world anchor',
   /**
    * The box angle belongs to the SELECTION, not to a scope. Two turned elements
    * in two frames are two ONE-MEMBER scopes, and a rule keyed on a scope's own
-   * member count would hand each of them its own turned box — growing each along
+   * member count would hand each of them its own turned box, growing each along
    * its own axis and leaving both rectangles, while the box the user is dragging
    * is the axis-aligned hull drawn over the pair.
    *
@@ -2061,7 +2061,7 @@ describe('TransformInteraction resize — parent scopes share one world anchor',
       { id: 'a', f: (WIDTH_A + DRAG) / WIDTH_A, width: 100, height: 100 },
       { id: 'd', f: (WIDTH_D + DRAG) / WIDTH_D, width: 200, height: 100 },
     ];
-    // Different boxes, different factors — so this is not one factor twice.
+    // Different boxes, different factors, so this is not one factor twice.
     expect(cases[0]!.f).toBe(cases[1]!.f);
 
     for (const c of cases) {
@@ -2086,11 +2086,11 @@ describe('TransformInteraction resize — parent scopes share one world anchor',
  * `decodeCanonicalSkew` THROWS on a skew that cannot be persisted rather than
  * clamping it, and every scene write funnels through it. Dragging a handle right
  * onto its anchor asks for a singular matrix, which composed onto a turned member
- * decomposes to a skew of ±90° — exactly what that gate rejects. `resizeScope`
+ * decomposes to a skew of ±90°, exactly what that gate rejects. `resizeScope`
  * floors the factor for this reason, and this is the end-to-end proof that the
  * WIRED path cannot throw: the unit guard covers the matrix, not the commit.
  */
-describe('TransformInteraction resize — collapsing the selection onto its anchor commits', () => {
+describe('TransformInteraction resize: collapsing the selection onto its anchor commits', () => {
   it('survives a drag onto the anchor with a turned member in the selection', async () => {
     const graph = createStandaloneSceneGraph();
     // Mixed rotations: the scope reports no shared orientation, so the turned
@@ -2119,7 +2119,7 @@ describe('TransformInteraction resize — collapsing the selection onto its anch
     for (const id of selectedIds) {
       const box = transformOf(graph, id);
       // AND IT SURVIVES THE COLLAPSE. The gesture floors the scale factor, not
-      // the size, so a 400-wide box lands on 0.04 — which the rounded write
+      // the size, so a 400-wide box lands on 0.04, which the rounded write
       // policy would store as 0. A node with no extent advertises no handles
       // (`buildSelectionHitGeometry` returns EMPTY) and has no ratio to grow
       // back from (`axisFactor` answers 1 at extent 0), so a zero committed here
@@ -2132,7 +2132,7 @@ describe('TransformInteraction resize — collapsing the selection onto its anch
   });
 });
 
-describe('TransformInteraction resize — it consumes the box the chrome published', () => {
+describe('TransformInteraction resize: it consumes the box the chrome published', () => {
   it('keeps the visible west edge fixed when an asymmetric selection sits under a turned parent', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'turned', { x: 500, y: 300, width: 2000, height: 2000 });
@@ -2487,7 +2487,7 @@ function makeRoutedResizeHarness(): RoutedResizeHarness {
   };
 }
 
-describe('TransformInteraction resize — authorized modifier contract', () => {
+describe('TransformInteraction resize: authorized modifier contract', () => {
   it.each([
     ['none', []],
     ['shift', [['keydown', 'Shift', 'shift']]],
@@ -2560,7 +2560,7 @@ describe('TransformInteraction resize — authorized modifier contract', () => {
   });
 });
 
-describe('TransformInteraction — authored contour resize', () => {
+describe('TransformInteraction: authored contour resize', () => {
   it('resizes path anchors and relative Bezier handles in preview and commit', async () => {
     const graph = createStandaloneSceneGraph();
     const path = createNode('path', {
@@ -2658,7 +2658,7 @@ describe('TransformInteraction — authored contour resize', () => {
   });
 });
 
-describe('TransformInteraction — path resize lifecycle', () => {
+describe('TransformInteraction: path resize lifecycle', () => {
   it.each([
     { rotation: 0, mirrored: false, grouped: false },
     { rotation: 90, mirrored: false, grouped: false },
@@ -2840,7 +2840,7 @@ describe('TransformInteraction — path resize lifecycle', () => {
   );
 });
 
-describe('TransformInteraction — continuous proportional resize', () => {
+describe('TransformInteraction: continuous proportional resize', () => {
   it('keeps preview and commit continuous across opposing-axis dominance changes', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'frame', { x: -4701, y: 2774, width: 3555, height: 2472 });

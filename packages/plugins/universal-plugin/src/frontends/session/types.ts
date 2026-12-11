@@ -3,10 +3,10 @@
  * `selection → hydrate → record → run → commit`. A REAL plugin is long-lived and
  * async: it shows a UI, then reacts to UI messages + scene events over time, each
  * reaction its OWN labeled undo entry. These types are the neutral capability
- * surface a session façade (figma / penpot) closes over — the same seam the future
+ * surface a session façade (figma / penpot) closes over: the same seam the future
  * SES / rquickjs sandbox will wrap unchanged.
  *
- * NEUTRAL by construction — no `@repo/*` import. The host (apps/web) injects the
+ * NEUTRAL by construction: no `@repo/*` import. The host (apps/web) injects the
  * concrete ports; R3 ships the R5 ports (`ui` / `storage` / `notify` / `viewport`
  * / `image` / `fonts`) as NEVER-SILENT `Unimplemented` stubs (see
  * `unimplementedRuntimePorts`), so a session runs headless while R4 (ui) and R5
@@ -84,7 +84,7 @@ export interface PluginImage {
   /**
    * Register bytes → a content-addressed handle. ASYNC (unlike figma's sync
    * `createImage`) because the crystal doc image registry hashes + writes
-   * asynchronously — a figma plugin must `await figma.createImage(bytes)`.
+   * asynchronously: a figma plugin must `await figma.createImage(bytes)`.
    */
   create(bytes: Uint8Array): Promise<PluginImageHandle>;
   /** A lazy handle for a hash; `getBytesAsync()` resolves `null` if absent. */
@@ -98,7 +98,7 @@ export interface PluginFontName {
 export interface PluginFonts {
   load(font: PluginFontName): Promise<void>;
   list(): Promise<PluginFontName[]>;
-  /** Resolve once the host's font subsystem is ready (figma has no equivalent — loadFontAsync IS the wait). */
+  /** Resolve once the host's font subsystem is ready (figma has no equivalent: loadFontAsync IS the wait). */
   awaitReady(): Promise<void>;
 }
 
@@ -108,7 +108,7 @@ export interface PluginFonts {
 export type NeutralExportFormat = 'png' | 'jpg' | 'svg' | 'pdf';
 
 /**
- * The neutral export request — the SHARED axis figma `ExportSettings` and penpot
+ * The neutral export request: the SHARED axis figma `ExportSettings` and penpot
  * `Export` both reduce onto (format + scale + contentsOnly + quality). `svg`
  * ignores `scale`/`quality`; the raster formats honor `scale` (and `quality` for
  * `jpg`, though neither host exposes it today).
@@ -119,7 +119,7 @@ export interface ExportNodeOptions {
   scale?: number;
   /** Clip to the node box (`true`, the host defaults) vs the subtree's union bounds (`false`). */
   contentsOnly?: boolean;
-  /** JPG quality 0..1 (png/svg/pdf ignore it). Neither host surfaces it — reserved for the host X2 caller. */
+  /** JPG quality 0..1 (png/svg/pdf ignore it). Neither host surfaces it: reserved for the host X2 caller. */
   quality?: number;
 }
 
@@ -137,7 +137,7 @@ export interface PluginExport {
  * The neutral capability seam a session façade closes over. `events` is the R2
  * hub; the R5 ports (`ui` / `storage` / `notify` / `viewport` / `image` / `fonts` /
  * `export`) are host-injected. `export` is reached via the NODE (`node.exportAsync`
- * / `shape.export`) — the façade threads it onto every node proxy through the
+ * / `shape.export`): the façade threads it onto every node proxy through the
  * `FacadeContext`, so it isn't a root member of the session global.
  */
 export interface PluginRuntime {
@@ -170,7 +170,7 @@ export interface SessionBackend extends SnapshotRichReadBackend {
   export: PluginExport;
 }
 
-/** A live plugin session — the runtime seam plus a teardown handle. */
+/** A live plugin session: the runtime seam plus a teardown handle. */
 export interface PluginSession {
   runtime: PluginRuntime;
   /** Tear the session down: dispose the events hub + fire the session signal. Idempotent. */
@@ -182,10 +182,10 @@ export interface OpenPluginSessionOptions {
   /** An external signal that, when aborted, also tears the session down. */
   signal?: AbortSignal;
   /**
-   * A sink for runtime degrade warnings — a lossy-but-continue conversion fires
+   * A sink for runtime degrade warnings: a lossy-but-continue conversion fires
    * this AFTER the action commit that landed it (`main`, an event handler, or a
    * `commitUndo` boundary). Omit to discard (the default). The same sink shape as
-   * the one-shot `createUniversal` path — timing differs, shape does not.
+   * the one-shot `createUniversal` path: timing differs, shape does not.
    */
   onDegrade?: DegradeSink;
   /** Receives failures from detached event/UI-message actions. */
@@ -194,7 +194,7 @@ export interface OpenPluginSessionOptions {
 
 /**
  * The runnable plugin unit. Its `main` closes over the session-scoped host global
- * (the figma / penpot session façade) — trusted execution today, sandbox-wrapped
+ * (the figma / penpot session façade): trusted execution today, sandbox-wrapped
  * later without changing this shape.
  */
 export interface PluginModule {

@@ -58,14 +58,14 @@ const DASH_STYLE_OPTIONS = [
   { value: 'custom', label: 'Custom' },
 ];
 
-/** Canonical "Dashed" preset (butt-cap on/off) — the seed the preset applies. */
+/** Canonical "Dashed" preset (butt-cap on/off): the seed the preset applies. */
 const DASHED_PATTERN = [8, 4] as const;
 
 /**
  * Classify a stroke's dash for the dropdown. Derived purely from the data (no
  * local UI state): absent/empty = Solid, a `[0, gap]` round-cap array = Dotted,
  * any other array = Custom (its dash/gap/offset become editable). "Dashed" is a
- * one-click PRESET action, not a derived state — it seeds `[8, 4]`, which then
+ * one-click PRESET action, not a derived state. It seeds `[8, 4]`, which then
  * reads back as Custom so the user can tweak the exact numbers (mirrors common
  * design tools, whose stroke UI is ultimately dash + gap number fields).
  */
@@ -76,7 +76,7 @@ function dashStyleOf(stroke: Stroke): DashStyle {
   return 'custom';
 }
 
-// The stroke "+" seeds when collapsing a mixed selection — a black solid,
+// The stroke "+" seeds when collapsing a mixed selection: a black solid,
 // matching `useStroke`'s own `newStroke` paint.
 const DEFAULT_STROKE_PAINT: Paint = {
   type: 'solid',
@@ -149,7 +149,7 @@ export function StrokeInputs({
         ) : (
           <Properties.Stack gap='2'>
             <Properties.Stack gap='1'>
-              {/* Index key (deliberately NOT `referenceId ?? i`) — same reasoning
+              {/* Index key (deliberately NOT `referenceId ?? i`): same reasoning
                 as FillInputs: a stroke gains a `referenceId` mid-session on the
                 first bind / colour modifier from the OPEN picker, and a
                 referenceId-derived key would flip there → remount → close the
@@ -205,7 +205,7 @@ export function StrokeInputs({
 }
 
 /**
- * One stroke's paint in the list. With several strokes the row is selectable —
+ * One stroke's paint in the list. With several strokes the row is selectable:
  * pressing anywhere in it (its colour, its opacity) makes it the stroke the
  * settings below describe, and the chosen one is marked by a bar on its left.
  */
@@ -221,7 +221,7 @@ function StrokePaintRow({
   onToggleVisibility,
   onRemove,
 }: {
-  /** This stroke's position in `strokes[]` — passed to the write-back as
+  /** This stroke's position in `strokes[]`: passed to the write-back as
    * `itemIndex` so a commit targets THIS stroke even when several strokes are
    * still unstamped (see engine `ensureCollectionReferenceId`). */
   index: number;
@@ -282,7 +282,7 @@ function StrokePaintRow({
   );
 }
 
-/** A labelled column over a control — Position / Weight / Style / Blend. */
+/** A labelled column over a control: Position / Weight / Style / Blend. */
 function LabelledControl({
   label,
   children,

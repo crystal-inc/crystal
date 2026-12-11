@@ -11,7 +11,7 @@ import type { SceneGraphLike } from '../../src/scene/SceneGraphLike';
  * themselves written in terms of `getWorldTransform`. Deriving the expected
  * value from the same function would let a decomposition bug cancel against an
  * operation bug and read as green. `nodeWorldAffine` is the independent ground
- * truth — it is what render-core composes too.
+ * truth. It is what render-core composes too.
  */
 export function worldCorners(graph: SceneGraphLike, id: string): Point[] {
   const node = graph.getNode(id);
@@ -42,18 +42,18 @@ export function worldCentre(graph: SceneGraphLike, id: string): Point {
  *
  * The graph snaps stored `x`/`y` to whole units (`roundTransform`), and under a
  * rotated ancestor the position that exactly preserves a node's placement is
- * generally fractional — so each axis can round by up to half a unit, i.e. half
+ * generally fractional, so each axis can round by up to half a unit, i.e. half
  * a diagonal in the worst case. That is a floor imposed by pixel snapping, not
  * slack for the arithmetic.
  *
  * It stays a meaningful bound because the failure these tests exist to catch is
  * of a completely different magnitude: measuring a local offset along WORLD axes
  * instead of the parent's displaces a node by a whole rotated multiple of its
- * offset — hundreds of units in these fixtures, not fractions of one.
+ * offset; hundreds of units in these fixtures, not fractions of one.
  */
 export const PIXEL_SNAP_TOLERANCE = Math.SQRT2 / 2;
 
-/** Exact to floating-point noise — for placements that land on whole units. */
+/** Exact to floating-point noise, for placements that land on whole units. */
 export const EXACT_TOLERANCE = 1e-9;
 
 export function expectSamePoints(

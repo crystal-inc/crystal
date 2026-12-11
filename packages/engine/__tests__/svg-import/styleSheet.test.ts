@@ -49,7 +49,7 @@ describe('parseStyleSheet', () => {
 
   it('does NOT leak rules nested in an @media block (only top-level rules apply)', () => {
     // css-tree keeps a rule nested in `@media (…) { .a { … } }` inside the
-    // Atrule's block, so it never reaches the top-level walk — the media gate
+    // Atrule's block, so it never reaches the top-level walk: the media gate
     // the old regex tokeniser leaked is now honoured. The top-level `.a` wins
     // (`fill: red`) and the @media-nested `.a { fill: blue }` is dropped.
     const rules = parseStyleSheet(

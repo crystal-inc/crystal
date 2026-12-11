@@ -10,7 +10,7 @@ export {
   type StageImageResult,
 } from './stageImageNodeAssets';
 
-// The SVG round-trip fidelity matrix — the (feature × stage) evidence table the
+// The SVG round-trip fidelity matrix: the (feature × stage) evidence table the
 // Phase-5 gate records.
 export {
   FIDELITY_FEATURES,

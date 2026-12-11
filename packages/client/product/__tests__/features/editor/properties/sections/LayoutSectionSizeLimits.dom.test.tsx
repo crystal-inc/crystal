@@ -55,7 +55,7 @@ afterEach(() => {
   clearLiveTestScene();
 });
 
-describe('Layout section — min/max on an auto layout frame', () => {
+describe('Layout section: min/max on an auto layout frame', () => {
   it('exposes one size-limit control as a plain frame becomes an auto-layout child and owner', async () => {
     const { user, graph, readBounds } = await renderFrame({
       autoLayout: false,

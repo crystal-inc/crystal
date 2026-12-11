@@ -25,7 +25,7 @@ export interface ComponentItemProps extends ComponentItemActions {
   readonly entry: DocumentComponentEntry;
   /** How far the row sits in from the tree's edge, in CSS px. */
   readonly indent: number;
-  /** Selected on the canvas — the row takes the active page's capsule. */
+  /** Selected on the canvas: the row takes the active page's capsule. */
   readonly active: boolean;
   readonly renaming: boolean;
   onRenamingChange(renaming: boolean): void;
@@ -55,7 +55,7 @@ export function ComponentItem({
             role='button'
             tabIndex={0}
             aria-current={active || undefined}
-            title={`${entry.name} — click to go to it, drag onto the canvas to use it or onto a folder to file it`}
+            title={`${entry.name}: click to go to it, drag onto the canvas to use it or onto a folder to file it`}
             onPointerDown={renaming ? undefined : drag.onPointerDown}
             onClick={() => {
               if (!drag.consumeDrag() && !renaming) onReveal(entry);
@@ -177,7 +177,7 @@ function Thumbnail({ src }: { readonly src: string | null }) {
   );
 }
 
-/** Whether the element has been on screen once — previews are drawn lazily. */
+/** Whether the element has been on screen once: previews are drawn lazily. */
 function useOnScreen() {
   const ref = useRef<HTMLLIElement>(null);
   const [shown, setShown] = useState(false);

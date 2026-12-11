@@ -51,7 +51,7 @@ export function parseFontWeight(style: string | undefined): number {
  * Italic lives in the same `fontName.style` string as the weight (e.g.
  * "Bold Italic", "Medium Italic"). The engine carries it as a separate
  * `fontStyle` mark ('normal' | 'italic') which the doc scanners read to pick
- * the italic atlas slot — so a `.fig` italic run must set it explicitly or it
+ * the italic atlas slot, so a `.fig` italic run must set it explicitly or it
  * paints upright.
  */
 export function parseFontStyle(style: string | undefined): 'normal' | 'italic' {
@@ -290,7 +290,7 @@ export type RunMark = {
  * The subset of a text node's fields that drive a run's typography marks. The
  * node itself satisfies this (it carries the base style); a per-run
  * `styleOverrideTable` entry is merged onto the base to produce a run-specific
- * source (see `convertTextRuns`). Every field is optional — an absent field
+ * source (see `convertTextRuns`). Every field is optional: an absent field
  * falls through to the schema default in `buildRunMarks`.
  */
 export interface TextStyleSource {
@@ -337,7 +337,7 @@ export function buildRunMarks(
     canonicalizeTextFontSize(source.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
   // Resolve to a family we can actually load + render; a custom or unavailable
   // font (someone imported a file using a face we don't ship) maps to Inter.
-  // Under the lossy-import contract we surface the substitution — once per
+  // Under the lossy-import contract we surface the substitution. Once per
   // requested family per node (the dedupe set), so a mixed-run doc that reuses
   // the same substituted family across runs doesn't spam the report.
   const requestedFamily = source.fontName?.family;
@@ -403,7 +403,7 @@ export function buildRunMarks(
     });
   }
 
-  // Only push sub-decoration marks when they carry a real override — null is
+  // Only push sub-decoration marks when they carry a real override: null is
   // the schema default and PM does fine without explicit null marks.
   if (textDecorationStyle !== null) {
     marks.push({
@@ -465,7 +465,7 @@ export function paragraphAttrsFor(node: NodeChange): {
  * index back into `characterStyleIDs`.
  *
  * `.fig` stores hard line breaks as line-break characters inside `characters`.
- * The schema has no inline break node — the editor models each break as its own
+ * The schema has no inline break node: the editor models each break as its own
  * paragraph (Enter = new paragraph), and the layout only breaks BETWEEN
  * paragraphs. So one segment per line; `''` yields a single empty segment,
  * keeping the empty-text case as one empty paragraph (PM needs >= 1 block).
@@ -499,7 +499,7 @@ export function splitTextIntoLineSegments(
  * and handled defensively: extra lines default to plain, missing lines pad plain.
  *
  * `indentationLevel` is 0-based (0 = the outermost list level), matching the
- * renderer's `computeListInfo` nesting model — schema-confirmed against the
+ * renderer's `computeListInfo` nesting model: schema-confirmed against the
  * fig-kiwi `TextLineData`, pending validation against a real `.fig`.
  */
 function buildLineMetas(
@@ -517,7 +517,7 @@ function buildLineMetas(
   if (lines.length !== count) {
     push?.(
       'List',
-      `list line count (${lines.length}) doesn't match paragraph count (${count}) — some list formatting may be dropped`,
+      `list line count (${lines.length}) doesn't match paragraph count (${count}): some list formatting may be dropped`,
     );
   }
   const metas: LineMeta[] = [];
@@ -544,7 +544,7 @@ export function convertText(
 ): TextComponent {
   // One paragraph per hard-break line, each carrying its per-run marks (mixed
   // inline styles). A doc with no per-run style data collapses to one run per
-  // line with the node's base marks — identical to the pre-mixed-run behavior.
+  // line with the node's base marks: identical to the pre-mixed-run behavior.
   const paragraphs = buildStyledParagraphs(node, push, resolveImage);
 
   // List metadata routes the paragraphs through the list-aware builder; an

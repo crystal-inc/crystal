@@ -7,7 +7,7 @@ type SystemBrowser = (
 
 /**
  * A bearer carrier whose "Keychain" is one variable. It outlives the session built over it, so a
- * test can construct a second session over the same carrier — which is exactly what an app
+ * test can construct a second session over the same carrier, which is exactly what an app
  * restart is: fresh memory, the same host-kept refresh token.
  *
  * Its "system browser" is whatever the test installs with `useBrowser`; by default the user
@@ -42,7 +42,7 @@ export function createMemorySessionCarrier(initial: string | null = null) {
   return {
     carrier,
     stored: () => stored,
-    /** Every token ever written, in order — the rotation history. */
+    /** Every token ever written, in order: the rotation history. */
     saved,
     /** Every start URL handed to the system browser. */
     opened,

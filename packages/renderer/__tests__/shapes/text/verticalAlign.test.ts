@@ -14,7 +14,7 @@ const FIXED: LayoutOptions = {
   boxHeight: 100,
 };
 
-describe('layoutTextDoc — verticalAlign', () => {
+describe('layoutTextDoc: verticalAlign', () => {
   it('aligns a single line in a fixed box and leaves growing boxes at the top', () => {
     const fragment = makeFragmentFromParagraphs(['hi']);
     const [top] = layoutTextDoc(fragment, FIXED).lines;

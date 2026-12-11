@@ -1,9 +1,9 @@
 /**
  * Permanent architecture invariant: the text-body write boundary.
  *
- * A text node's rich-text body is reached through ONE capability —
+ * A text node's rich-text body is reached through ONE capability,
  * `SceneGraphLike.editTextBody` / `readTextBody` / `getTextBodyRevision` /
- * `textBodyFragment` — and every edit goes through the `TextBodyHandle` it
+ * `textBodyFragment`, and every edit goes through the `TextBodyHandle` it
  * hands out (or `editDetachedTextBody` for a body VALUE no graph owns). That
  * is what lets the storage behind a body change in one place: only the
  * modules allowlisted below know a body is a `Y.XmlFragment` they may write.
@@ -36,7 +36,7 @@ const SKIP_DIRS = new Set([
 /** `apps/server` is a symlink into the private `crystal-server` submodule. */
 const SKIP_APPS = new Set(['server']);
 
-/** Fragment write operations — the vocabulary behind `TextBodyHandle`. */
+/** Fragment write operations: the vocabulary behind `TextBodyHandle`. */
 const FRAGMENT_WRITE_OPS = [
   'applyMarkToYFragment',
   'applyParagraphAttrToYFragment',

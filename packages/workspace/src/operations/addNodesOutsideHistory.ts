@@ -1,7 +1,7 @@
 /**
  * Nodes that exist in the document but never in its undo history: real
  * content peers and agents see, edited like any other node, yet no write to
- * them — adding, the user's own moves or deletion, removing — enters an undo
+ * them (adding, the user's own moves or deletion, removing) enters an undo
  * entry, so undo and redo can neither take them back nor bring them back.
  * For stand-ins that only something running in the background owns (the
  * frame an import holds its place with).

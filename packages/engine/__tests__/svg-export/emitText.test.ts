@@ -41,7 +41,7 @@ function paths(svg: string): Element[] {
   return Array.from(document.querySelectorAll('path'));
 }
 
-describe('serializeNodeToSvg — text is drawn as its outlines', () => {
+describe('serializeNodeToSvg: text is drawn as its outlines', () => {
   it('draws each outline as a path in each of its Fill layers', () => {
     const { graph, node } = textScene();
     const provider: TextGeometryProvider = {

@@ -11,10 +11,10 @@
 pub enum PdfExportError {
     /// The requested export root id is not in the scene mirror.
     UnknownNode,
-    /// The export root is hidden (`visible == false`) — there is nothing to
+    /// The export root is hidden (`visible == false`). There is nothing to
     /// render; emitting a blank PDF would be a silent no-op.
     HiddenRoot,
-    /// The export bounds are degenerate (≤ 0 in either axis) — no page to draw.
+    /// The export bounds are degenerate (≤ 0 in either axis): no page to draw.
     EmptyBounds,
     /// The scene mirror contains a parent/child cycle. Emitting any bytes would
     /// risk a partial or repeated document, so the whole export is rejected.
@@ -26,7 +26,7 @@ pub enum PdfExportError {
     /// rejected before publishing bytes rather than returning a partial document.
     ResourceBytes,
     /// The subtree carries content the vector policy cannot represent
-    /// (reserved for future animated / dynamic / video / custom kinds — always a
+    /// (reserved for future animated / dynamic / video / custom kinds, always a
     /// hard error, never a silent skip).
     Unsupported(&'static str),
     /// krilla failed to serialize the document.
@@ -92,7 +92,7 @@ impl From<PdfExportError> for PdfExportFailure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DegradationCode {
     /// An angular (sweep) gradient fill/stroke was flattened to a representative
-    /// solid — krilla has no sweep shading in this emitter's v1 policy.
+    /// solid: krilla has no sweep shading in this emitter's v1 policy.
     AngularGradientFlattened,
     /// A diamond gradient fill/stroke was flattened to a representative solid.
     DiamondGradientFlattened,
@@ -104,7 +104,7 @@ pub enum DegradationCode {
     StrokeAlignmentApproximated,
     /// A stroke used a gradient paint; it was flattened to a representative solid.
     StrokeGradientFlattened,
-    /// An image node's asset bytes could not be resolved — the image was skipped.
+    /// An image node's asset bytes could not be resolved: the image was skipped.
     ImageAssetMissing,
     /// The asset exists, but its checked PDF working-set reservation was rejected.
     /// The image is omitted without falsely claiming that its bytes were missing.
@@ -115,7 +115,7 @@ pub enum DegradationCode {
     /// A component instance was preserved as a successfully baked raster island.
     InstanceRasterized,
     /// A text node had no laid-out layout available, so its glyphs could not be
-    /// embedded — the caller must provide the subtree's text layout. (Wire code
+    /// embedded: the caller must provide the subtree's text layout. (Wire code
     /// kept stable across the 5.3 outline → 5.4 embedded-font upgrade.)
     TextOutlinesDeferred,
     /// Some glyphs in a run had no mapping/outline (a `.notdef`) and were skipped
@@ -123,7 +123,7 @@ pub enum DegradationCode {
     UnconvertedGlyphs,
     /// A node carried a visible, non-vector-representable EFFECT (drop/inner
     /// shadow, layer blur), so its SMALLEST safe subtree was raster-isolated and
-    /// embedded as a PDF image — resolution-dependent, but never dropped. The
+    /// embedded as a PDF image: resolution-dependent, but never dropped. The
     /// island includes the effect's painted reach; the subtree is emitted ONCE as
     /// that image (its descendants are NOT also vector-emitted). Status:
     /// `Rasterized`.
@@ -144,19 +144,19 @@ pub enum DegradationCode {
     BlendModeUnsupported,
 }
 
-/// What became of a lossy conversion — the disposition a consumer/UI reads to tell
+/// What became of a lossy conversion: the disposition a consumer/UI reads to tell
 /// "the content survived (as a raster or a vector approximation)" from "it was
 /// dropped". Never-silent means every [`Degradation`] carries one of these; nothing
 /// is dropped without a record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DegradationStatus {
     /// Preserved, but re-expressed as an embedded RASTER image (resolution-
-    /// dependent) instead of vector operators — the effect-isolation path.
+    /// dependent) instead of vector operators: the effect-isolation path.
     Rasterized,
     /// Preserved as a lossy-but-still-VECTOR approximation (a flattened gradient, a
     /// centered stroke standing in for inside/outside alignment, …).
     Approximated,
-    /// Could not be represented and was OMITTED from the PDF — recorded here, never
+    /// Could not be represented and was OMITTED from the PDF: recorded here, never
     /// silently dropped.
     Omitted,
 }
@@ -195,7 +195,7 @@ impl DegradationCode {
         }
     }
 
-    /// The disposition of this degradation — whether the content survived (as a
+    /// The disposition of this degradation, whether the content survived (as a
     /// raster or a vector approximation) or was omitted. Single-sourced here so the
     /// never-silent contract stays legible per code.
     pub fn status(self) -> DegradationStatus {
@@ -249,7 +249,7 @@ impl ExportReport {
     ///
     /// JSON rather than a packed layout: an export is a rare, user-initiated
     /// action, so there is nothing to win by making the reader hold a copy of
-    /// the code table — and a stable kebab-case string is the one thing both
+    /// the code table, and a stable kebab-case string is the one thing both
     /// sides already agree on. Written by hand for the same reason the scene
     /// dump is: the crate carries no serializer, and this shape is four fields
     /// wide.

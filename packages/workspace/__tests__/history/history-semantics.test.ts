@@ -4,8 +4,8 @@
  * The differential property test proves the two produce the same document
  * everywhere else; these are the exceptions, each pinned in both worlds.
  *
- * Rule differences (the manager judges the store's STATE — "the store still
- * holds what this step left" — where Yjs judges item HISTORY), recognised by
+ * Rule differences (the manager judges the store's STATE, "the store still
+ * holds what this step left", where Yjs judges item HISTORY), recognised by
  * `runInBoth` predicting the manager's decision before the oracle acts:
  *  1. a peer wrote the same value we wrote;
  *  2. an undo had restored a peer's value, and a deeper undo meets it;
@@ -144,7 +144,7 @@ describe('HistoryManager: intended differences from Y.UndoManager', () => {
       expect(transform(yjs, 'n2')).toBeDefined();
       expect(transform(yjs, 'n2')?.x).toBeUndefined();
       // History restores the node as it was deleted. (The peer's write into a
-      // deleted node is lost either way — the compact store rejects it.)
+      // deleted node is lost either way: the compact store rejects it.)
       expect(transform(history, 'n2')?.x).toBe(5);
       expect(yjs.yjsDefect.current).toBe(
         'undo restored an entity a peer wrote into',

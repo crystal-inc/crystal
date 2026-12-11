@@ -23,7 +23,7 @@ function capture(doc: Y.Doc, mutate: () => void): Uint8Array {
 /**
  * A device whose local history the server never fully received: `live` holds
  * a prerequisite (three list items) the server lacks, and the queued update
- * deletes one of them — exactly what the server refuses as an update naming
+ * deletes one of them, exactly what the server refuses as an update naming
  * history it does not have.
  */
 function scenario() {

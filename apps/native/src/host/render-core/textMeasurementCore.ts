@@ -79,7 +79,7 @@ export interface NativeTextMeasurementCore {
   /**
    * Push a face into the measurement store. Safe to call before the module has
    * loaded: the push is buffered and replayed, in order, on arrival. Ordering
-   * is what makes the replay faithful — a re-registration REPLACES a face, so
+   * is what makes the replay faithful: a re-registration REPLACES a face, so
    * the last push for a key must stay last.
    */
   registerFont(
@@ -142,7 +142,7 @@ function adaptForSharedChannels(exports: RenderCoreTextMeasurementExports): {
           flags,
         ),
       // Present because the shared push channel's type names it; the
-      // measurement store has no unregister and never needs one — a face is
+      // measurement store has no unregister and never needs one: a face is
       // replaced by re-registering it.
       _unregister_font: () => {},
     },
@@ -317,8 +317,8 @@ export function createNativeTextMeasurementCore(
    * The bound is for a load that is STUCK, so it counts only time the event loop was free to
    * finish it. Opening a large document holds the main thread for seconds while this loads; a
    * wall-clock timer then fires the moment the thread frees, failing a load that was about to
-   * land. Each tick is credited at most two intervals, so a tick that arrives late — the thread
-   * was busy elsewhere — adds what a free loop would have, and the rest is reported, not charged.
+   * land. Each tick is credited at most two intervals, so a tick that arrives late (the thread
+   * was busy elsewhere) adds what a free loop would have, and the rest is reported, not charged.
    */
   function awaitLoadWithinBound(): Promise<void> {
     if (timeoutMs <= 0) return loaded.then(rethrowFailedLoad);
@@ -347,7 +347,7 @@ export function createNativeTextMeasurementCore(
                 : '') +
               '. Native text cannot be sized without it. Check that ' +
               '`packages/render-core/dist/render_core.{js,wasm}` exists and is ' +
-              'reachable from the webview — run `pnpm --filter native prepare:wasm`.',
+              'reachable from the webview: run `pnpm --filter native prepare:wasm`.',
           ),
         );
       };

@@ -7,13 +7,13 @@ packages:
   - "packages/plugins/*"
   - "packages/tooling/*"
 
-# Strict mode — `pnpm add` of a cataloged dependency writes `catalog:`, and
+# Strict mode: `pnpm add` of a cataloged dependency writes `catalog:`, and
 # fails for a version outside the catalog's range. Reference cataloged deps
 # via `catalog:` (or `catalog:<name>`); a literal of the same range still
 # installs (the private server package keeps its own literals).
 catalogMode: strict
 
-# Default catalog — shared deps that are NOT a strategic version island.
+# Default catalog: shared deps that are NOT a strategic version island.
 # Bumping these doesn't ripple through the rest of the toolchain.
 catalog:
   iconoir-react: ^7.12.2
@@ -25,7 +25,7 @@ catalog:
   "@t3-oss/env-core": ^0.13.11
   "@types/node": ^26.6.11
 
-# Named catalogs — strategic version islands. Each group bumps as a unit
+# Named catalogs: strategic version islands. Each group bumps as a unit
 # (e.g. moving to React 20 = renaming `react-19` and updating every
 # package.json reference). Tightly-coupled deps live together.
 catalogs:
@@ -91,7 +91,7 @@ catalogs:
     prosemirror-inputrules: ^1.7.0
     y-prosemirror: ^1.3.7
 
-  # oRPC — server contract/runtime + (Plan 2) the web's typed client. Version island:
+  # oRPC: server contract/runtime + (Plan 2) the web's typed client. Version island:
   # all @orpc/* bump together so contract, server, openapi, zod-converter, and client stay in sync.
   orpc:
     "@orpc/contract": ^1.17.3

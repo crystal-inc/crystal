@@ -29,13 +29,13 @@ export const UNAVAILABLE_METRICS: ReadonlyMap<PerfMetric, string> = new Map([
     'geometryPatches',
     'SceneGeometrySystem.takeFrameStats() is drained unconditionally on every ' +
       'rendered frame inside RenderCoreCanvasEngine.takeTsCounters(), whether or ' +
-      'not anything is listening — by the time this module regains control after ' +
+      'not anything is listening, by the time this module regains control after ' +
       'flushFrames(), the internal drain has already zeroed it. No public getter ' +
       'exposes the drained value afterward.',
   ],
   [
     'geometryPasses',
-    'Same drain as geometryPatches — SceneGeometrySystem.takeFrameStats() empties ' +
+    'Same drain as geometryPatches: SceneGeometrySystem.takeFrameStats() empties ' +
       'both counters together, unconditionally, every rendered frame.',
   ],
   [
@@ -61,7 +61,7 @@ export const UNAVAILABLE_METRICS: ReadonlyMap<PerfMetric, string> = new Map([
   ],
   [
     'programEffectBakes',
-    'Same source as programLiveVisible — a render-core frame counter reached only ' +
+    'Same source as programLiveVisible: a render-core frame counter reached only ' +
       'through readFrameMetrics, which the recording host does not implement.',
   ],
 ]);
@@ -123,7 +123,7 @@ function zeroPhaseTotals(): Record<PerfMetric, number> {
 /**
  * Wraps a `BootedEditor` so `flushFrames` also tallies callbacks run, without touching
  * `bootEditor.ts`. Every other field is the same reference; only `flushFrames` is intercepted,
- * so it's transparent to `runScript`. Stands in for "how many times was the renderer woken" —
+ * so it's transparent to `runScript`. Stands in for "how many times was the renderer woken":
  * `RenderCoreFrameDriver`'s own per-source `WakeAttribution` isn't reachable from here.
  */
 function withFrameTally(booted: BootedEditor): {
@@ -149,13 +149,13 @@ function withFrameTally(booted: BootedEditor): {
  * contributes nothing, and a phase named only by such a step is absent from the result rather
  * than reported as zero. The `UNAVAILABLE_METRICS` are emitted as `UnavailablePerfResult`
  * (`value: null`) instead of a measured `0`, which a comparator would otherwise read as
- * "genuinely untouched" forever — see that map for why each is unreadable.
+ * "genuinely untouched" forever; see that map for why each is unreadable.
  *
  * Calls `setInteractionCostRecording(true)` directly rather than through
  * `setFrameMetricsSink`: that path requires `DEV && sink !== null && core !== null`, and
  * `RenderCoreFrameDriver.emitMetrics` never reaches the sink here since `recordingHost.ts`
- * implements no `readFrameMetrics` — recording would silently stay off. Restored to its prior
- * value in a `finally`, never unconditionally disabled. `resolveSceneTarget` is a LOWER BOUND —
+ * implements no `readFrameMetrics`: recording would silently stay off. Restored to its prior
+ * value in a `finally`, never unconditionally disabled. `resolveSceneTarget` is a LOWER BOUND:
  * a call site that bypasses `countedResolveSceneTarget.ts` is invisible to it.
  */
 export async function runScenario(opts: {

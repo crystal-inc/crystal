@@ -16,7 +16,7 @@ import {
 
 /**
  * Tokens are flat entities: `tokens[tokenId] = { setId, path, type, value, … }`.
- * Set membership is a property, so a move is one property write — and two
+ * Set membership is a property, so a move is one property write, and two
  * concurrent moves of one token converge on one Set instead of leaving it in
  * two (`TokenLocationConflict`). Documents written in the legacy layout, with
  * tokens nested in `tokenSets[setId].tokens`, still open unchanged.
@@ -175,7 +175,7 @@ function observable(store: TokenStore) {
   };
 }
 
-describe('flat token layout — moves are property writes', () => {
+describe('flat token layout: moves are property writes', () => {
   it.each([false, true])(
     'concurrent moves of one token to two sets end in exactly one set (reverse merge: %s)',
     (reverse) => {
@@ -327,7 +327,7 @@ describe('flat token layout — moves are property writes', () => {
   });
 });
 
-describe('flat token layout — legacy nested documents', () => {
+describe('flat token layout: legacy nested documents', () => {
   it('a legacy nested document reads exactly like the same graph written flat', () => {
     const legacy = new Y.Doc();
     seedLegacyNested(legacy);
@@ -400,7 +400,7 @@ describe('flat token layout — legacy nested documents', () => {
   });
 });
 
-describe('flat token layout — codecs and set lifecycle', () => {
+describe('flat token layout: codecs and set lifecycle', () => {
   it.each(['legacy', 'flat'] as const)(
     'native and standard codecs round-trip a %s document unchanged',
     (layout) => {

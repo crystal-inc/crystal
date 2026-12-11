@@ -1,5 +1,5 @@
 /**
- * Integration test for the per-Set `useTokenPanelActions` hook — drives it
+ * Integration test for the per-Set `useTokenPanelActions` hook: drives it
  * through a tiny harness that exposes each handler as a button, then asserts
  * the resulting state in the WorkspaceDoc's token store (delete asks for
  * confirmation before removing, rename calls through).
@@ -145,11 +145,11 @@ describe('useTokenPanelActions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete brand' }));
 
-    // Confirmation dialog appears — nothing removed yet.
+    // Confirmation dialog appears: nothing removed yet.
     expect(screen.getByText(/Delete Token "color.brand"/)).toBeTruthy();
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeDefined();
 
-    // Confirm — the destructive button is labelled "Delete".
+    // Confirm: the destructive button is labelled "Delete".
     await user.click(screen.getByRole('button', { name: 'Delete' }));
 
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeUndefined();

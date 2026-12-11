@@ -9,7 +9,7 @@
  * the last one, shaping differs by hundredths of a pixel, and a substituted
  * font is wider outright. Filling that column made every such label wrap
  * ("Overvie / w"). Its width is the content's, so it is imported as
- * content-sized text — centred or not, when the column itself is
+ * content-sized text: centred or not, when the column itself is
  * shrink-to-fit. A centred or end-aligned line in a column something else
  * sizes, a column the line does NOT reach, and every multi-line paragraph keep
  * their fill width and wrap exactly as before.

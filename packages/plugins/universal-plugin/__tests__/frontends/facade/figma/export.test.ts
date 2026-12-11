@@ -19,7 +19,7 @@ import {
 } from '../../../session/_fakeSessionBackend';
 
 /**
- * Layer D — the figma EXPORT façade: `node.exportAsync(settings?)` maps onto the
+ * Layer D, the figma EXPORT façade: `node.exportAsync(settings?)` maps onto the
  * neutral `runtime.export.exportNode(id, mapFigmaExportSettings(settings))`. SVG →
  * STRING, PNG/JPG/PDF → BYTES. The session path observes the mapped options at
  * the host port, alongside the unsupported-settings and unavailable-bridge cases.

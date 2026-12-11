@@ -1,16 +1,16 @@
 /**
  * Invariant-based test suite for `@repo/workspace`'s `SceneGraph`.
  *
- * Philosophy — test the rules that must ALWAYS hold regardless of input
+ * Philosophy: test the rules that must ALWAYS hold regardless of input
  * order or size, not individual scenarios. Every test title reads as a
  * rule ("I-H4: frame.childrenIds equals getChildIds(frame.id)") so a
  * failure tells you exactly which invariant broke.
  *
  * Three tiers:
- *   1. Explicit invariant tests — each I-* rule in its own `it`.
- *   2. Property-based suites (fast-check) — random op sequences, idempotence,
+ *   1. Explicit invariant tests: each I-* rule in its own `it`.
+ *   2. Property-based suites (fast-check): random op sequences, idempotence,
  *      version monotonicity, undo roundtrip.
- *   3. Regression-labeled tests — one per historical bug described in the
+ *   3. Regression-labeled tests: one per historical bug described in the
  *      plan (`changedNodeIds` drain, moveNode shadow sync, `childrenIds`
  *      projection on add).
  *
@@ -19,7 +19,7 @@
  * assertions live in `_invariantChecks.ts`.
  */
 // NOTE: we intentionally use vanilla `fc.assert(fc.property(...))` instead of
-// `@fast-check/vitest`'s `test.prop([...])` helper — the installed version of
+// `@fast-check/vitest`'s `test.prop([...])` helper; the installed version of
 // `@fast-check/vitest` declares `vitest ^4.1.0` as a peer dep and imports
 // internals (`TestRunner`) that don't exist in the 3.x line this workspace
 // pins. Vanilla `fc` + vitest's `it` gives us the same property semantics
@@ -52,7 +52,7 @@ import {
 import { SceneGraph } from '../../../src/scene/SceneGraph';
 
 // ---------------------------------------------------------------------------
-// Explicit invariant tests — one `it` per rule, scenarios chosen to force the
+// Explicit invariant tests: one `it` per rule, scenarios chosen to force the
 // rule into a concrete observable state. No property-based randomness here;
 // that tier lives below.
 // ---------------------------------------------------------------------------
@@ -98,7 +98,7 @@ describe('Hierarchy invariants (I-H*)', () => {
     }
   });
 
-  // I-H4 (shadow `childrenIds` mirrors byParent) is gone — the shadow no
+  // I-H4 (shadow `childrenIds` mirrors byParent) is gone: the shadow no
   // longer projects a child list onto the parent's `children` component. The
   // parent-link index (`graph.getChildIds(id)`) is the single source of truth.
 
@@ -117,7 +117,7 @@ describe('Hierarchy invariants (I-H*)', () => {
     expect(roots).toEqual(byScan.sort());
   });
 
-  it('I-H6: removeNode(id) cascades — id and all descendants gone', () => {
+  it('I-H6: removeNode(id) cascades, id and all descendants gone', () => {
     const { graph } = freshGraph();
     graph.addNode(makeFrame('f'));
     graph.addNode(makeFrame('f2'), 'f');
@@ -209,7 +209,7 @@ describe('Ordering invariants (I-O*)', () => {
     const second = graph.getChildIds('f');
     expect(Object.is(first, second)).toBe(true);
 
-    // After a mutation the cache invalidates — new reference.
+    // After a mutation the cache invalidates: new reference.
     graph.addNode(makeRect('c'), 'f');
     const third = graph.getChildIds('f');
     expect(Object.is(first, third)).toBe(false);
@@ -261,7 +261,7 @@ describe('Observer / reactivity invariants (I-R*)', () => {
 
   it('I-R3: getRecentNodeChanges survives the observer batch (pending accumulator)', () => {
     // THE REGRESSION BUG. A consumer like DirtyTracker polls on the next rAF
-    // tick — AFTER the observer's `finally` clears `changedNodeIds`. The
+    // tick: AFTER the observer's `finally` clears `changedNodeIds`. The
     // pending accumulator must still carry the mutation ids.
     const { graph } = freshGraph();
     graph.addNode(makeRect('a'));
@@ -277,7 +277,7 @@ describe('Observer / reactivity invariants (I-R*)', () => {
   it('I-R3: pending ids accumulate across multiple observer batches until drained', () => {
     const { graph } = freshGraph();
     graph.addNode(makeRect('a'));
-    // Do NOT drain here — simulate a consumer that polls less often than
+    // Do NOT drain here: simulate a consumer that polls less often than
     // mutations happen.
     graph.addNode(makeRect('b'));
     graph.updateComponent('a', 'transform', { x: 1 });
@@ -297,7 +297,7 @@ describe('Observer / reactivity invariants (I-R*)', () => {
 
   it('I-R5: structure listener silent on component-only change; fires on add/remove', () => {
     // SceneGraph.fanOut only emits `{ added, removed }` when either array is
-    // non-empty. moveNode produces neither — it's a pure reparent — so
+    // non-empty. moveNode produces neither (it's a pure reparent) so
     // structure listeners are silent on move. Consumers that need move-aware
     // notifications subscribe to `subscribeChildren(parentId)` or
     // `subscribeStructure` is used ONLY for set-membership deltas.
@@ -313,7 +313,7 @@ describe('Observer / reactivity invariants (I-R*)', () => {
     expect(cb).toHaveBeenCalledTimes(1);
     expect(cb).toHaveBeenLastCalledWith({ added: ['f'], removed: [] });
 
-    // moveNode is a pure reparent — no add/remove — so structure stays silent.
+    // moveNode is a pure reparent, no add/remove, so structure stays silent.
     graph.moveNode('a', 'f');
     expect(cb).toHaveBeenCalledTimes(1);
 
@@ -324,7 +324,7 @@ describe('Observer / reactivity invariants (I-R*)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Property-based suites — random inputs, shrinking to a minimal failing case.
+// Property-based suites: random inputs, shrinking to a minimal failing case.
 // Each property checks an invariant that must hold for ALL inputs.
 // ---------------------------------------------------------------------------
 
@@ -345,7 +345,7 @@ describe('Property: fc.commands stateful driver asserts invariants after every s
     fc.assert(
       fc.property(fc.commands([arbCommand], { maxCommands: 50 }), (cmds) => {
         const setup = () => ({ model: freshModel(), real: freshGraph().graph });
-        // fc.modelRun wraps each command's `run` with pre/post glue — we
+        // fc.modelRun wraps each command's `run` with pre/post glue. We
         // re-assert invariants from within a custom wrapper command so any
         // violation surfaces at the earliest-offending step (the shrinker
         // then minimizes the sequence).
@@ -354,7 +354,7 @@ describe('Property: fc.commands stateful driver asserts invariants after every s
             check: (m: Parameters<typeof cmd.check>[0]) => cmd.check(m),
             run: (m: Parameters<typeof cmd.run>[0], r: SceneGraph) => {
               cmd.run(m, r);
-              // Assert after every step — fast fail with descriptive msgs.
+              // Assert after every step: fast fail with descriptive msgs.
               assertHierarchyInvariants(r);
               assertIdUniqueness(r);
               assertRequiredComponents(r);
@@ -399,9 +399,9 @@ describe('Property: reorderChildren is idempotent and preserves membership', () 
           graph.reorderChildren('p', shuffled);
           const afterSecond = [...graph.getChildIds('p')];
 
-          // Idempotent — two applications == one.
+          // Idempotent: two applications == one.
           expect(afterSecond).toEqual(afterFirst);
-          // Membership preserved — only order changed.
+          // Membership preserved: only order changed.
           expect(new Set(afterFirst)).toEqual(membershipBefore);
         },
       ),
@@ -431,7 +431,7 @@ describe('Property: undo() restores pre-mutation state (roundtrip)', () => {
   // SceneGraph observes, with TEST_ORIGIN as the tracked origin. Every
   // SceneGraph mutation goes through `transact(ydoc, TEST_ORIGIN, fn)` so
   // the manager records each one as its own stack item (captureTimeout
-  // default aggregates within 500ms — we call `stopCapturing()` explicitly
+  // default aggregates within 500ms; we call `stopCapturing()` explicitly
   // between ops to force a boundary).
   function snapshot(graph: SceneGraph): string {
     const entries: Array<[string, string | null, string]> = [];
@@ -524,7 +524,7 @@ describe('Property: undo() restores pre-mutation state (roundtrip)', () => {
           captureTimeout: 0,
         });
 
-        // Seed — give the graph enough live nodes that commands with hints
+        // Seed: give the graph enough live nodes that commands with hints
         // often find valid targets. Seeding is NOT tracked by undo (we
         // clear the manager right after).
         graph.addNode(makeFrame('seed-f'));
@@ -542,7 +542,7 @@ describe('Property: undo() restores pre-mutation state (roundtrip)', () => {
         model.parentOf.set('seed-b', null);
 
         // Some commands are no-ops on this state (e.g. Remove when empty).
-        // In those cases `check()` returns false and we just skip — nothing
+        // In those cases `check()` returns false and we just skip. Nothing
         // to undo, state unchanged, property trivially holds.
         if (!cmd.check(model)) {
           undo.destroy();
@@ -569,7 +569,7 @@ describe('Property: undo() restores pre-mutation state (roundtrip)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Regression-labeled tests — one per historical bug described in the plan.
+// Regression-labeled tests: one per historical bug described in the plan.
 // Kept example-based on purpose; they pin the exact scenario that broke
 // before. Property-based suites above catch GENERAL violations; these lock
 // the SPECIFIC repro.
@@ -578,7 +578,7 @@ describe('Property: undo() restores pre-mutation state (roundtrip)', () => {
 describe('Regression tests', () => {
   it('regression: getRecentNodeChanges survives observer clear (pending accumulator)', () => {
     // Bug: observer's `finally` cleared `changedNodeIds` before DirtyTracker
-    // (running on next rAF tick) could read it — the renderer never saw new
+    // (running on next rAF tick) could read it, the renderer never saw new
     // nodes. The pending journal survives the
     // finally clear.
     const { graph } = freshGraph();

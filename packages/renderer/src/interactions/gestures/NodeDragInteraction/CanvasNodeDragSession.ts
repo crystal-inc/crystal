@@ -109,7 +109,7 @@ import {
   resolveEffectiveWorldAffine,
 } from '../../../core/effectiveTransform';
 
-/** Why a drag ended without landing anything — the input layer's vocabulary. */
+/** Why a drag ended without landing anything: the input layer's vocabulary. */
 export type DragCancelCause = InteractionCancelReason;
 
 /**
@@ -124,7 +124,7 @@ export type DragFailureReason =
 
 /**
  * What a release meant. Nothing moves below the drag threshold, so only a
- * `click` still owes the selection a click's answer — see {@link releasedAsClick}.
+ * `click` still owes the selection a click's answer; see {@link releasedAsClick}.
  */
 export type NodeDragOutcome =
   | { readonly kind: 'click' }
@@ -148,7 +148,7 @@ export function releasedAsClick(outcome: NodeDragOutcome): boolean {
  */
 export interface DragSample {
   readonly pointerWorld: Point;
-  /** What the held keys MEAN — see `normalizeCanvasModifiers`. */
+  /** What the held keys MEAN; see `normalizeCanvasModifiers`. */
   readonly modifiers: CanvasModifiers;
 }
 
@@ -174,14 +174,14 @@ export interface CanvasNodeDragSession {
    * and every later call returns this same promise.
    */
   finish(): Promise<NodeDragOutcome>;
-  /** End the gesture by ABANDONING it — no graph write, everything released. */
+  /** End the gesture by ABANDONING it: no graph write, everything released. */
   cancel(cause: DragCancelCause): void;
 }
 
 /** Nothing is placed while the forest is only being previewed. */
 const NO_PLACEMENT: DuplicateForestPlacement = new Map();
 
-/** A Duplicate disqualifies no snap target — see the snap block in `applySample`. */
+/** A Duplicate disqualifies no snap target; see the snap block in `applySample`. */
 const NO_SNAP_EXCLUSIONS: readonly string[] = [];
 
 /** Target sibling order inside an auto-layout parent, replayed on commit. */
@@ -223,7 +223,7 @@ interface DuplicateFrame {
 interface DragActive {
   /** The live-edit session owns presence previews and the single atomic commit. */
   gesture: NodeLiveEditSession;
-  /** The session's own projection — the Move claims, never the copies. */
+  /** The session's own projection: the Move claims, never the copies. */
   readonly owner: OverlayOwner;
   overlay: OwnedLocalScene;
   /** The SOURCE element the press resolved to. Never swapped. */
@@ -259,7 +259,7 @@ interface DragActive {
    * reorder, published so they open a gap under the cursor. Empty otherwise.
    */
   siblingReflow: Map<string, Point>;
-  /** Pointer world position at pointerdown — the axis-lock delta origin. */
+  /** Pointer world position at pointerdown: the axis-lock delta origin. */
   cursorStartWorld: Point;
   /** The last applied sample, replayed when a dwell enters a new parent. */
   lastSample: DragSample | null;
@@ -754,7 +754,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       const moved = [...plan.worldTargets].some(([id, target]) => {
         const node = effectiveGraph.getNode(id);
         const transform = node?.components.transform;
-        if (!transform) return true; // node gone — let the commit path handle it
+        if (!transform) return true; // node gone: let the commit path handle it
         const world = placementFor(node.parentId).toWorld(transform, transform);
         // Preserve the original exact-world no-motion decision BEFORE applying
         // write normalization: authored fractional click positions are supported.
@@ -932,13 +932,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       : { mode: 'Move', rootIds: this.multiSelect.getAllDraggedIds() };
   }
 
-  /** The roots this gesture carries — the copies, else the dragged set. */
+  /** The roots this gesture carries: the copies, else the dragged set. */
   private carriedRootIds(): readonly string[] {
     return this.subject().rootIds;
   }
 
   /**
-   * Where each carried root stands — its effective parent and whether it may
+   * Where each carried root stands: its effective parent and whether it may
    * be reparented at all. Owner: this gesture. Valid while the carried set,
    * the committed graph and the overlay are the ones it was read from (each
    * compared on every read); one entry per carried root; released with the
@@ -1294,7 +1294,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     let hasFlowArrival = false;
     const carried = this.carriedPlacement(effectiveGraph);
     // A root already at page level has nowhere to leave to, so with no drop
-    // target under the pointer only the PARENTED roots are looked at — a drag
+    // target under the pointer only the PARENTED roots are looked at: a drag
     // of a hundred thousand page roots across empty canvas visits none.
     const candidates = targetParent ? carried.all : carried.parented;
     for (const { id, sourceId, current } of candidates) {
@@ -2301,7 +2301,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const carried = new Set(carriedIds);
     const reflow = new Map<string, Point>();
     for (const child of children) {
-      // The carried nodes float under the cursor — never pin them to a flow slot.
+      // The carried nodes float under the cursor, never pin them to a flow slot.
       if (carried.has(child.id)) continue;
       const position = resolution.items.get(child.id);
       if (!position) continue;
@@ -2529,7 +2529,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   }
 }
 
-/** The terminal write from the frozen plan — the only place the document changes. */
+/** The terminal write from the frozen plan: the only place the document changes. */
 function applyDragPlacementPlan(
   graph: SceneGraphLike,
   input: {
@@ -2571,7 +2571,7 @@ function applyDragPlacementPlan(
     state.updateComponent(id, 'transform', { x, y });
   }
   // 4. Apply the recorded auto-layout reorder (if the parent still holds exactly
-  //    the recorded sibling set — guards against a stale order).
+  //    the recorded sibling set: guards against a stale order).
   const reorder = plan.reorder;
   if (reorder) {
     const live = new Set(graph.getChildIdsLive(reorder.parentId));

@@ -28,7 +28,7 @@ const MAX_LINKS = 8192;
  * The order lives in a ring beside the map rather than in the map's own
  * insertion order: evicting through `map.keys().next()` walks every entry the
  * map has deleted since its last rehash, so a commit of a hundred thousand
- * writes — each one link in, one link out once the table is full — paid for
+ * writes (each one link in, one link out once the table is full) paid for
  * the whole backlog on every write.
  */
 class BoundedLinks {

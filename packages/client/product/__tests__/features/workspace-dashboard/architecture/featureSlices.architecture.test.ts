@@ -55,7 +55,7 @@ const ALLOWED_DEPENDENCIES = {
   ],
   shared: [],
   // The sidebar is the navigation between projects, so it also carries the
-  // way to make one — the create-project dialog lives with its feature.
+  // way to make one: the create-project dialog lives with its feature.
   shell: ['projects', 'shared'],
   'workspace-actions': ['shared', 'resource-transfer'],
   'workspace-collection': ['shell', 'workspace-actions'],

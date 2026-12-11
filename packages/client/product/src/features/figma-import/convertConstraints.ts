@@ -22,7 +22,7 @@ function mapAxis(
   if (mapped === undefined) {
     push?.(
       'Constraints',
-      `unsupported ${axis} constraint "${raw}" — fell back to ${axis === 'horizontal' ? 'left' : 'top'} (min)`,
+      `unsupported ${axis} constraint "${raw}": fell back to ${axis === 'horizontal' ? 'left' : 'top'} (min)`,
     );
     return 'min';
   }
@@ -31,7 +31,7 @@ function mapAxis(
 
 /**
  * Map a `.fig` node's constraints to the neutral `ConstraintsComponent`, or
- * `null` when both axes are the default `MIN` (the engine's `min/min` default —
+ * `null` when both axes are the default `MIN` (the engine's `min/min` default:
  * no component needed, keeping the imported doc lean). An unknown enum is never
  * silently dropped: it falls back to `min` and pushes a lossy-report entry.
  */

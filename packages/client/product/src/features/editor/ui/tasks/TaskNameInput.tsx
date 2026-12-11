@@ -1,6 +1,6 @@
 import { useDeferredAutoFocus, useDraftEditor } from '@repo/ui-kit/hooks';
 
-/** Inline rename for a task row — same draft/commit/cancel contract as the
+/** Inline rename for a task row: same draft/commit/cancel contract as the
  *  page tab's rename, so both lists behave identically under Enter / Escape /
  *  blur. */
 export function TaskNameInput({

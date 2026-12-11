@@ -20,12 +20,12 @@ uniform float highlights;
 uniform float shadows;
 
 half4 main(half4 color) {
-    // Skia hands a runtime colour filter a PREMULTIPLIED colour — unpremultiply,
+    // Skia hands a runtime colour filter a PREMULTIPLIED colour: unpremultiply,
     // adjust in straight-alpha space, then re-premultiply.
     half a = color.a;
     half3 c = a > 0.0 ? color.rgb / a : color.rgb;
 
-    // Exposure — symmetric gain around 1.0 (×2 at +1, ×0.5 at -1).
+    // Exposure: symmetric gain around 1.0 (×2 at +1, ×0.5 at -1).
     c *= exp2(exposure);
 
     // Temperature (warm ↔ cool) and tint (green ↔ magenta).
@@ -36,14 +36,14 @@ half4 main(half4 color) {
     // Contrast around mid-grey.
     c = (c - 0.5) * (1.0 + contrast) + 0.5;
 
-    // Highlights / shadows — lift the bright / dark tonal ranges by luminance.
+    // Highlights / shadows: lift the bright / dark tonal ranges by luminance.
     half luma = dot(c, half3(0.2126, 0.7152, 0.0722));
     half hi = smoothstep(0.5, 1.0, luma);
     half sh = 1.0 - smoothstep(0.0, 0.5, luma);
     c += highlights * 0.5 * hi;
     c += shadows * 0.5 * sh;
 
-    // Saturation — mix toward / away from luminance.
+    // Saturation: mix toward / away from luminance.
     half l2 = dot(c, half3(0.2126, 0.7152, 0.0722));
     c = mix(half3(l2), c, 1.0 + saturation);
 
@@ -53,7 +53,7 @@ half4 main(half4 color) {
 "#;
 
 thread_local! {
-    // Compiled once per thread; a compile error is a programmer error — panic
+    // Compiled once per thread; a compile error is a programmer error: panic
     // with the SkSL error string (matches the diamond-gradient effect pattern).
     static TONE_EFFECT: RuntimeEffect = RuntimeEffect::make_for_color_filter(TONE_SKSL, None)
         .unwrap_or_else(|e| panic!("image tone SkSL failed to compile: {e}"));

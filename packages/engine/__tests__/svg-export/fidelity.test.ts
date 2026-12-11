@@ -16,7 +16,7 @@ import type { ExportElementOutcome, ExportReport } from '../../src/export';
  * closed `ExportDegradation` reason (never-silent). Still-drawn approximations
  * the pure engine can't bake but CAN draw as a representative substitute
  * (inside/outside stroke as a centered stroke, corner-smoothing as a plain
- * rounded corner) are `approximated` outcomes — the element is DRAWN but the
+ * rounded corner) are `approximated` outcomes: the element is DRAWN but the
  * fidelity loss is REPORTED (never-silent), distinct from a faithful `vector`.
  */
 
@@ -43,7 +43,7 @@ const approximatedReasons = (report: ExportReport): string[] =>
     )
     .map((o) => o.reason.code);
 
-describe('SVG fidelity — faithful vector outcomes', () => {
+describe('SVG fidelity: faithful vector outcomes', () => {
   it('a plain solid-fill rect is a single vector outcome (no degradation)', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
@@ -98,7 +98,7 @@ describe('SVG fidelity — faithful vector outcomes', () => {
   });
 });
 
-describe('SVG fidelity — approximated (still-drawn but lossy) features', () => {
+describe('SVG fidelity: approximated (still-drawn but lossy) features', () => {
   it('an inside stroke is drawn as a centered stroke AND reported approximated + stroke-alignment-approximated', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
@@ -119,7 +119,7 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
     graph.addNode(rect);
     const code = 'stroke-alignment-approximated';
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
-    // still DRAWN — the centered stroke geometry is present…
+    // still DRAWN: the centered stroke geometry is present…
     expect(svg).toContain('stroke-width="2"');
     // …but the alignment loss is REPORTED (never-silent), as an approximated outcome.
     expect(report.outcomes).toEqual([
@@ -168,7 +168,7 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
     graph.addNode(rect);
     const code = 'squircle-approximated';
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
-    // still DRAWN — the rounded-rect geometry is present…
+    // still DRAWN: the rounded-rect geometry is present…
     expect(svg).toContain('rx="8"');
     // …but the squircle loss is REPORTED as an approximated outcome.
     expect(report.outcomes).toEqual([
@@ -182,7 +182,7 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
   });
 });
 
-describe('SVG fidelity — omitted (dropped) features', () => {
+describe('SVG fidelity: omitted (dropped) features', () => {
   it('an angular gradient fill is OMITTED (dropped, not flattened) + angular-gradient-flattened', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
@@ -208,7 +208,7 @@ describe('SVG fidelity — omitted (dropped) features', () => {
     graph.addNode(rect);
     const code = 'angular-gradient-flattened';
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
-    // dropped — no solid substitute, no gradient def
+    // dropped: no solid substitute, no gradient def
     expect(svg).toContain('fill="none"');
     expect(svg).not.toContain('url(');
     expect(report.outcomes).toEqual([
@@ -296,7 +296,7 @@ describe('SVG fidelity — omitted (dropped) features', () => {
   });
 });
 
-describe('SVG fidelity — text', () => {
+describe('SVG fidelity: text', () => {
   it('outlined text is faithful vector', () => {
     const graph = createStandaloneSceneGraph();
     const textNode = createNode('text', {
@@ -329,7 +329,7 @@ describe('SVG fidelity — text', () => {
   });
 });
 
-describe('SVG fidelity — scene-traversal order', () => {
+describe('SVG fidelity: scene-traversal order', () => {
   it('reports outcomes depth-first: parent, then children in order', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {

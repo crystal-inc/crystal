@@ -535,7 +535,7 @@ export function createNativeBrowserHost(
       let closed = false;
       /** The page went away on its own: its session closed, or stopped answering. */
       let gone = false;
-      // Calls run one at a time — the owner's element captures and the keep-alive alike — so a
+      // Calls run one at a time, the owner's element captures and the keep-alive alike, so a
       // keep-alive never lands in the middle of a capture's sequence of page calls.
       let calls: Promise<unknown> = Promise.resolve();
       const serially = <T>(work: () => Promise<T>): Promise<T> => {
@@ -554,8 +554,8 @@ export function createNativeBrowserHost(
         await close();
       };
       // Held pages stay open: native would close an idle session after 60 s. A keep-alive that
-      // fails means the page can no longer be captured from — its session closed, its web
-      // process ended, or it stopped answering — so the page is let go, and every later call
+      // fails means the page can no longer be captured from (its session closed, its web
+      // process ended, or it stopped answering) so the page is let go, and every later call
       // answers `expired`.
       const keepAlive = setInterval(() => {
         void serially(async () => {

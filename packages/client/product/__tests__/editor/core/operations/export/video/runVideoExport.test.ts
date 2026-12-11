@@ -596,7 +596,7 @@ describe('runVideoExport', () => {
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('video-too-large');
     expect(result.error?.message).toBe(
-      'Video is limited to 4K (3840×2160) — lower the scale.',
+      'Video is limited to 4K (3840×2160). Lower the scale.',
     );
     expect(exportNode).not.toHaveBeenCalled();
     expect(encoder.createEncoder).not.toHaveBeenCalled();
@@ -627,7 +627,7 @@ describe('runVideoExport', () => {
     });
     expect(result.error).toEqual({
       code: 'video-too-large',
-      message: 'Video is limited to 4K (3840×2160) — lower the scale.',
+      message: 'Video is limited to 4K (3840×2160). Lower the scale.',
     });
     expect(exportNode).not.toHaveBeenCalled();
   });

@@ -13,7 +13,7 @@ import { createPresetFrame } from '@/features/editor/core/operations/createPrese
 import { nodeSceneTarget } from '@repo/engine/scene';
 
 /**
- * Interactive "Add preset frame" — reads viewport for placement, delegates to
+ * Interactive "Add preset frame": reads viewport for placement, delegates to
  * the canonical `createPresetFrame` surface op, then selects the new frame.
  * Called from the properties panel preset grid.
  *
@@ -83,7 +83,7 @@ export async function createPresetFrameFromViewport(
       .select(nodeSceneTarget(result.data!.frameId));
     // Return to move so the inspector flips from the size list to the new
     // frame's properties. Without this the frame tool stays active and
-    // `useInspectorContent` — which now ranks the tool above selection —
+    // `useInspectorContent`, which now ranks the tool above selection,
     // would keep showing presets forever.
     useToolStore.getState().setTool('move');
   }

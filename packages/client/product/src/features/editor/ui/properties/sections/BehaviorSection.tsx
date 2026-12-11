@@ -17,7 +17,7 @@ import { BehaviorAggregateRow } from './BehaviorAggregateRow';
  * Behavior: a layer's own entries, editable, then everything its descendants
  * carry, aggregated like Selection colors. A multi-selection lists only the
  * aggregate; an instance lists its component's entries read-only. Look stays
- * in the other sections — behavior never carries colours.
+ * in the other sections: behavior never carries colours.
  */
 export function BehaviorSection({
   selection,
@@ -92,7 +92,7 @@ export function BehaviorSection({
               }
             />
           ))}
-          {empty && <Properties.EmptyState>—</Properties.EmptyState>}
+          {empty && <Properties.EmptyState>-</Properties.EmptyState>}
         </Properties.Stack>
       </Properties.Section>
     </PropertyDecisionBoundary>

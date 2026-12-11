@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
 import { makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
 
-describe('layoutTextDoc — paragraph and list spacing', () => {
+describe('layoutTextDoc: paragraph and list spacing', () => {
   it('applies spacing and indent once per paragraph and leaves omitted values at zero', () => {
     const fragment = makeFragmentFromSpec([
       {

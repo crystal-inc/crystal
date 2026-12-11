@@ -134,7 +134,7 @@ describe('editor selection transform contracts', () => {
           ? center(
               await (
                 await harness.editor.handle(
-                  `${MODIFIER_RESIZE_RECT} — top left resize handle`,
+                  `${MODIFIER_RESIZE_RECT}: top left resize handle`,
                 )
               ).bounds(),
             )
@@ -144,7 +144,7 @@ describe('editor selection transform contracts', () => {
 
       await (
         await harness.editor.handle(
-          `${MODIFIER_RESIZE_RECT} — bottom right resize handle`,
+          `${MODIFIER_RESIZE_RECT}: bottom right resize handle`,
         )
       ).dragBy(RESIZE_DELTA, { whileHolding: variant.keys });
       await waitForResizeState(harness, variant.state);
@@ -154,7 +154,7 @@ describe('editor selection transform contracts', () => {
           ? center(
               await (
                 await harness.editor.handle(
-                  `${MODIFIER_RESIZE_RECT} — top left resize handle`,
+                  `${MODIFIER_RESIZE_RECT}: top left resize handle`,
                 )
               ).bounds(),
             )
@@ -190,10 +190,10 @@ describe('editor selection transform contracts', () => {
     );
     const [topLeft, bottomRight] = await Promise.all([
       (
-        await harness.editor.handle('Selection — top left resize handle')
+        await harness.editor.handle('Selection: top left resize handle')
       ).bounds(),
       (
-        await harness.editor.handle('Selection — bottom right resize handle')
+        await harness.editor.handle('Selection: bottom right resize handle')
       ).bounds(),
     ]);
     expectPointClose(center(topLeft), { x: expectedBox.x, y: expectedBox.y });

@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { composeServerEnv } from '../../../services/authStack/serverEnv.ts';
 
-// A small, synthetic stand-in for apps/server/.env.example — enough shape to exercise the
+// A small, synthetic stand-in for apps/server/.env.example: enough shape to exercise the
 // parser (comments, blank lines, a single-quoted JSON value) and every override this module
 // makes, without coupling the test to the real file's full contents.
 const SYNTHETIC_ENV_EXAMPLE = `

@@ -69,7 +69,7 @@ async function openSetRowMenu(
 
 describe('the Token Set row menu', () => {
   /**
-   * The duplicate is the canonical command in both places — proven by the copy
+   * The duplicate is the canonical command in both places: proven by the copy
    * carrying the source's Tokens under fresh identities, which the inline
    * `structuredClone` this replaced could never produce.
    */
@@ -99,8 +99,8 @@ describe('the Token Set row menu', () => {
   });
 
   /**
-   * A document may hold zero Token Sets — the next authored Token recreates
-   * `Global` — so neither surface may refuse to delete the last one.
+   * A document may hold zero Token Sets, the next authored Token recreates
+   * `Global`, so neither surface may refuse to delete the last one.
    */
   it.each(SURFACES)(
     'lets the last Set be deleted on the $name',
@@ -128,7 +128,7 @@ describe('the Token Set row menu', () => {
 
   /**
    * Deleting a Set breaks every layer bound to a path it wins, so the
-   * confirmation states how many — counted per LAYER: a layer bound to two
+   * confirmation states how many; counted per LAYER: a layer bound to two
    * of the Set's Tokens is one layer.
    */
   it.each(SURFACES)(

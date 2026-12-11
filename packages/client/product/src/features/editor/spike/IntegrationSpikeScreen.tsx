@@ -15,11 +15,11 @@
  *   core.render(now, 16)
  *
  * Five driven scenarios (each an on-screen button + console NDJSON):
- *   (a) C1 — multi-select drag with an ACTIVE LocalScene preview (re-bulk every frame)
- *   (b) C3 — page switch (fresh serializer + bulk applyDeltas)
- *   (c) C2 — undo/redo of a structural reorder (full child-list REORDER, O(scene))
- *   (d) A1 — forced WebGL context loss mid-drag (observe the failure mode)
- *   (e) D1 — presence bridge resize/rotate/multi-id drag (never-run branches)
+ *   (a) C1 (multi-select drag with an ACTIVE LocalScene preview (re-bulk every frame)
+ *   (b) C3) page switch (fresh serializer + bulk applyDeltas)
+ *   (c) C2 (undo/redo of a structural reorder (full child-list REORDER, O(scene))
+ *   (d) A1) forced WebGL context loss mid-drag (observe the failure mode)
+ *   (e) D1: presence bridge resize/rotate/multi-id drag (never-run branches)
  *
  * Results land on `window.__INTEGRATION__` for the Playwright driver to read.
  */
@@ -144,7 +144,7 @@ function nextFrame(): Promise<number> {
 
 /**
  * Build a `transform` component override from an (optional) base transform +
- * a sparse patch — `NodeComponentOverride` now requires the FULL component,
+ * a sparse patch: `NodeComponentOverride` now requires the FULL component,
  * not a flat `{ x?, y?, ... }` shape. Missing base fields fall back to 0.
  */
 function txOverride(
@@ -248,7 +248,7 @@ export function IntegrationSpikeScreen() {
      */
     /**
      * The context-restore re-upload path. The fresh `RenderState`
-     * (built by `reinit_gl`) has empty pools — re-bulk-apply the whole scene,
+     * (built by `reinit_gl`) has empty pools: re-bulk-apply the whole scene,
      * re-push viewport + chrome, and render one frame. This is the SAME work a
      * page-switch does (serializeBulk → applyDeltas), reused for recovery.
      */
@@ -262,7 +262,7 @@ export function IntegrationSpikeScreen() {
 
     const renderFrame = (presence: GesturePresence | null): number => {
       // While the WebGL context is lost, `render()` is a silent no-op (NOT a
-      // throw) — skip the whole frame so the loop doesn't spin no-ops.
+      // throw): skip the whole frame so the loop doesn't spin no-ops.
       if (!core || !serializer || core.isContextLost()) return 0;
       const t0 = performance.now();
       core.applyDeltas(serializer.serializeIncremental());
@@ -294,7 +294,7 @@ export function IntegrationSpikeScreen() {
       };
     };
 
-    /** Pick the first N root ids — the multi-selection target. */
+    /** Pick the first N root ids: the multi-selection target. */
     const pickRoots = (n: number): string[] => {
       const g = graph;
       if (!g) return [];
@@ -302,7 +302,7 @@ export function IntegrationSpikeScreen() {
     };
 
     /**
-     * (a) C1 — multi-select drag with an ACTIVE LocalScene preview. A ghost is
+     * (a) C1: multi-select drag with an ACTIVE LocalScene preview. A ghost is
      * added to the LocalScene so `serializeIncremental` hits the overlay-active
      * branch (returns serializeBulk EVERY frame → re-serialize + re-bulk all
      * ~10k nodes). Drive a drag presence over a multi-selection for DRAG_FRAMES.
@@ -371,7 +371,7 @@ export function IntegrationSpikeScreen() {
     };
 
     /**
-     * (b) C3 — page switch. Construct a FRESH DeltaSerializerV2 against the
+     * (b) C3: page switch. Construct a FRESH DeltaSerializerV2 against the
      * second page's SceneGraph + a fresh LocalScene, emit a bulk applyDeltas,
      * and measure the switch cost (the bulk apply + first render).
      */
@@ -424,7 +424,7 @@ export function IntegrationSpikeScreen() {
     };
 
     /**
-     * (c) C2 — undo/redo of a structural reorder. Reorder a frame's child list
+     * (c) C2: undo/redo of a structural reorder. Reorder a frame's child list
      * (a card frame has 4 children: title/banner/chip/img), apply the resulting
      * incremental delta (a full child-list REORDER record), then undo. Measure
      * the apply+render frame after the reorder AND after the undo.
@@ -480,9 +480,9 @@ export function IntegrationSpikeScreen() {
       const afterUndo = measureApply();
       await nextFrame();
 
-      // Structural op #2: the O(scene) case — move the LAST root node to the
+      // Structural op #2: the O(scene) case; move the LAST root node to the
       // front of the root child list. The serializer's reconcileChildOrder(null)
-      // then emits a FULL root REORDER (~2000 ids on real-file) — the exact
+      // then emits a FULL root REORDER (~2000 ids on real-file): the exact
       // O(scene) cost 9b.2's moved-id records would shrink.
       const roots = g.getRootIds();
       const lastRoot = roots[roots.length - 1];
@@ -517,12 +517,12 @@ export function IntegrationSpikeScreen() {
         max: Number(worst.toFixed(3)),
         applyP50Us: afterReorder.applyUs,
         applyP95Us: worstApply,
-        note: `${verdict} — frameChild=${afterReorder.ms.toFixed(1)}ms undo=${afterUndo.ms.toFixed(1)}ms rootMove(O-scene)=${rootMs.toFixed(1)}ms`,
+        note: `${verdict}: frameChild=${afterReorder.ms.toFixed(1)}ms undo=${afterUndo.ms.toFixed(1)}ms rootMove(O-scene)=${rootMs.toFixed(1)}ms`,
       });
     };
 
     /**
-     * (d) A1 — forced WebGL context loss mid-drag. Grab
+     * (d) A1: forced WebGL context loss mid-drag. Grab
      * the WEBGL_lose_context extension, call loseContext() mid-drag, wait for the
      * browser to dispatch `webglcontextlost`, then confirm the loss was HANDLED:
      * the loader's `onContextLost` fired (`contextLostCount > 0`), the core
@@ -530,7 +530,7 @@ export function IntegrationSpikeScreen() {
      * spins, no throw) instead of silently painting black. The re-init path
      * (`reinit_gl` + bulk re-apply) is wired to `webglcontextrestored`; the
      * synthetic `restoreContext()` event is BROWSER-BLOCKED (the 9a finding), so
-     * full visual recovery can't be driven synthetically — the native
+     * full visual recovery can't be driven synthetically: the native
      * construct/drop/reconstruct test (`render_state_reinitializes_after_context_drop`)
      * is the executable proof the re-init logic itself is correct.
      */
@@ -595,7 +595,7 @@ export function IntegrationSpikeScreen() {
           overrides,
         };
         try {
-          // After loss, `renderFrame` returns 0 (skipped) — no no-op spin, no throw.
+          // After loss, `renderFrame` returns 0 (skipped): no no-op spin, no throw.
           ms.push(renderFrame(presence));
         } catch (e) {
           threw = true;
@@ -607,10 +607,10 @@ export function IntegrationSpikeScreen() {
 
       const handledLost = contextLostCount > lostBefore && core.isContextLost();
       const note = threw
-        ? `UNHANDLED — render threw post-loss: ${throwMsg}`
+        ? `UNHANDLED (render threw post-loss): ${throwMsg}`
         : handledLost
-          ? `HANDLED — webglcontextlost fired (count=${contextLostCount}); render loop PAUSED (isContextLost=${core.isContextLost()}); re-init path wired to webglcontextrestored (reinit_gl + bulk re-apply). Synthetic restoreContext is browser-blocked (9a). ${throwMsg}`
-          : `NOT-OBSERVED — webglcontextlost did not fire (lostCount=${contextLostCount}, isContextLost=${core.isContextLost()}); env may not dispatch the synthetic loss. ${throwMsg}`;
+          ? `HANDLED: webglcontextlost fired (count=${contextLostCount}); render loop PAUSED (isContextLost=${core.isContextLost()}); re-init path wired to webglcontextrestored (reinit_gl + bulk re-apply). Synthetic restoreContext is browser-blocked (9a). ${throwMsg}`
+          : `NOT-OBSERVED: webglcontextlost did not fire (lostCount=${contextLostCount}, isContextLost=${core.isContextLost()}); env may not dispatch the synthetic loss. ${throwMsg}`;
       record({
         name: 'A1 WebGL context-loss mid-drag',
         frames: ms.length,
@@ -627,24 +627,24 @@ export function IntegrationSpikeScreen() {
           ).toFixed(3),
         ),
         max: Number(Math.max(0, ...ms).toFixed(3)),
-        note: handledLost ? `HANDLED (9b.3) — ${note}` : `9b.3 — ${note}`,
+        note: handledLost ? `HANDLED (9b.3): ${note}` : `9b.3: ${note}`,
       });
       // Drive the restore handler so the rest of the page is usable again. (The
-      // browser blocks the synthetic `webglcontextrestored` event — the loader's
+      // browser blocks the synthetic `webglcontextrestored` event: the loader's
       // visibilitychange/pageshow fallback covers the real silent-kill case.)
       try {
         ext.restoreContext();
         await nextFrame();
         console.log(
-          `[integration] A1 restore attempted — restoredCount=${contextRestoredCount}, reinitOk=${lastReinitOk}`,
+          `[integration] A1 restore attempted: restoredCount=${contextRestoredCount}, reinitOk=${lastReinitOk}`,
         );
       } catch {
-        // ignore — observation only
+        // ignore: observation only
       }
     };
 
     /**
-     * (e) D1 — presence bridge resize/rotate/multi-select. Drive the bridge
+     * (e) D1: presence bridge resize/rotate/multi-select. Drive the bridge
      * with a resize presence then a rotate presence (overrides carry
      * width/height/rotation) plus a multi-id drag. CONFIRM the never-run
      * set_modifier_box / multi-id branches actually drive the right nodes.
@@ -740,8 +740,8 @@ export function IntegrationSpikeScreen() {
 
       const ok = resizeApplied && rotateApplied && multiApplied;
       const note = ok
-        ? `WORKS — resize(box)/rotate/multi-id all interned + applied; targetInterned=${internedBefore}`
-        : `wrong/no-op — resize=${resizeApplied} rotate=${rotateApplied} multi=${multiApplied}`;
+        ? `WORKS: resize(box)/rotate/multi-id all interned + applied; targetInterned=${internedBefore}`
+        : `wrong/no-op: resize=${resizeApplied} rotate=${rotateApplied} multi=${multiApplied}`;
       record(summarize('D1 presence bridge resize/rotate/multi', ms, note));
     };
 
@@ -766,14 +766,14 @@ export function IntegrationSpikeScreen() {
             onContextLost: () => {
               contextLostCount += 1;
               console.log(
-                '[integration] webglcontextlost — paused render loop (no no-op spins)',
+                '[integration] webglcontextlost: paused render loop (no no-op spins)',
               );
             },
             onContextRestored: (reinitOk) => {
               contextRestoredCount += 1;
               lastReinitOk = reinitOk;
               console.log(
-                `[integration] webglcontextrestored — reinit_gl ok=${reinitOk}; re-bulk-applying scene`,
+                `[integration] webglcontextrestored: reinit_gl ok=${reinitOk}; re-bulk-applying scene`,
               );
               if (reinitOk) reapplyScene();
             },
@@ -855,7 +855,7 @@ export function IntegrationSpikeScreen() {
         };
         global.ready = true;
         setStatus(
-          `ready — ${global.nodeCount} nodes (real-file), page2=${page2Id}`,
+          `ready: ${global.nodeCount} nodes (real-file), page2=${page2Id}`,
         );
       } catch (err) {
         if (cancelled) return;
@@ -909,7 +909,7 @@ export function IntegrationSpikeScreen() {
       }}
     >
       <h1 style={{ fontSize: 16 }}>
-        Integration spike (9a) — end-to-end live-doc GATE-ZERO
+        Integration spike (9a): end-to-end live-doc GATE-ZERO
       </h1>
       <p style={{ fontSize: 12, color: '#555' }}>
         render-core wired to a REAL SceneGraph + LocalScene + presence over{' '}
@@ -990,7 +990,7 @@ export function IntegrationSpikeScreen() {
         style={{ marginTop: 12, fontSize: 13, color: error ? '#c00' : '#080' }}
       >
         status: {status}
-        {error ? ` — ${error}` : ''}
+        {error ? `: ${error}` : ''}
       </div>
 
       {sorted.length > 0 && (
@@ -1042,10 +1042,10 @@ export function IntegrationSpikeScreen() {
                   {r.max}
                 </td>
                 <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
-                  {r.applyP50Us ?? '—'}
+                  {r.applyP50Us ?? '-'}
                 </td>
                 <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
-                  {r.applyP95Us ?? '—'}
+                  {r.applyP95Us ?? '-'}
                 </td>
                 <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
                   {r.note}

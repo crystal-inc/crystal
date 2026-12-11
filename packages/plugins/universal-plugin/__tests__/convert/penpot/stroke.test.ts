@@ -80,7 +80,7 @@ describe('penpotConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)',
     expect(rt(s)).toEqual<Stroke>(s);
   });
 
-  it('a solid (no-dash) stroke stays solid — no cap fields leak onto host or neutral', () => {
+  it('a solid (no-dash) stroke stays solid: no cap fields leak onto host or neutral', () => {
     const host = convertStrokeToPenpot(
       stroke({ color: '#ff0000', width: 1 }),
     ).value;
@@ -101,7 +101,7 @@ describe('penpotConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)',
   });
 });
 
-describe('penpotConverter stroke — never-silent degrade (dash loss reported via degrades, structure LOUD)', () => {
+describe('penpotConverter stroke: never-silent degrade (dash loss reported via degrades, structure LOUD)', () => {
   it('an arbitrary (non-preset) dash pattern degrades to the nearest strokeStyle and reports a strokeDash degrade', () => {
     const s = stroke({
       color: '#000000',
@@ -188,7 +188,7 @@ describe('penpotConverter stroke — never-silent degrade (dash loss reported vi
   });
 });
 
-describe('penpotConverter per-side stroke width — never-silent degrade (penpot has no individual widths)', () => {
+describe('penpotConverter per-side stroke width: never-silent degrade (penpot has no individual widths)', () => {
   it('a per-side stroke collapses to a uniform max width AND reports a perSideStrokeWidth degrade', () => {
     const s = stroke({
       color: '#000000',

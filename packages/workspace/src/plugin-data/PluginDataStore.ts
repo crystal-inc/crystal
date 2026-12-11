@@ -170,7 +170,7 @@ export class PluginDataStore {
   }
 
   removeTarget(targetId: string): void {
-    // Called for every removed node, from the scene graph's removal hook —
+    // Called for every removed node, from the scene graph's removal hook,
     // that is, while Yjs is still publishing the removing transaction. A
     // transaction opened there is queued and published recursively, so one
     // empty write per node overflowed the stack on a ~3k-node delete. Most

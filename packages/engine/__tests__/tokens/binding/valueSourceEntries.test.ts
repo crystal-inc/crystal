@@ -17,7 +17,7 @@ const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 
 /**
  * Seed initial fills via the node object passed to `addNode`. Seeded fills are
- * turned into LEGACY rows (no `referenceId`) — the documents whose first
+ * turned into LEGACY rows (no `referenceId`): the documents whose first
  * binding is also the moment an item is given the binding's key as its id.
  */
 function addRect(graph: SceneGraph, extras: { fills?: Fill[] } = {}) {

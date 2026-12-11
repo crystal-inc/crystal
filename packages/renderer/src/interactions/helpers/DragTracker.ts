@@ -1,5 +1,5 @@
 /**
- * Generic pointer drag tracker — start point, delta, distance, threshold detection.
+ * Generic pointer drag tracker: start point, delta, distance, threshold detection.
  *
  * Use it inside any pointer gesture that needs to answer: "how far has the
  * pointer moved since pointerdown?" or "has the user actually dragged, or

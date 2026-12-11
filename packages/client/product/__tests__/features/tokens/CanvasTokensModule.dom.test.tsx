@@ -9,7 +9,7 @@ import { renderWithDoc } from '../../_test-utils';
 import { addTestSet, setTestToken } from '../../_tokenTestUtils';
 
 /**
- * Three Sets, one per status, with `On` first in cascade order — so the active
+ * Three Sets, one per status, with `On` first in cascade order, so the active
  * Set nobody has chosen is `On`, and these cases read the module in its
  * arrived-on state.
  *

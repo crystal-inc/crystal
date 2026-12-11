@@ -6,7 +6,7 @@ const TILE_STYLE = { borderRadius: WORK_SURFACE_TRAY_RADIUS } as const;
 
 /**
  * One quick action on the dashboard: a grey row with a plus and what it starts. Quieter than a
- * file card — no shadow, no badge, a step darker than the surface — so the work stays the loudest
+ * file card (no shadow, no badge, a step darker than the surface) so the work stays the loudest
  * thing on the page. Its corners are the prompt's and the file cards', and it sits on their grid,
  * so the column keeps one shape and one set of edges.
  */

@@ -35,13 +35,13 @@ interface ResolvedParent {
 /**
  * Live, incrementally updated `CrystalDocument` over a `WorkspaceDoc`. Subscribes to
  * page list changes, each page's scene graph, and the token store, and keeps its own
- * `nodes` / `childOrder` maps in sync — a change batch touching k nodes costs
+ * `nodes` / `childOrder` maps in sync: a change batch touching k nodes costs
  * O(k + affected sibling lists), never a full re-projection.
  *
  * `current()` is a cached, immutable snapshot: cheap to call repeatedly between
  * changes, and rebuilt only the first time it's asked for after a change. Its maps
  * share structure with the previous snapshot, so publishing one costs the changes
- * since, not the document. Per-node print caching is deliberately out of scope here —
+ * since, not the document. Per-node print caching is deliberately out of scope here;
  * see stage 3.
  */
 export class CrystalProjection {
@@ -66,10 +66,10 @@ export class CrystalProjection {
   /**
    * A cross-page move (`applyPatch`'s `move` op) adds the whole subtree to the target
    * page's graph PARENTS-FIRST and removes it from the source graph only once every add
-   * has landed — so a moved id reaches this class as separate observer batches on TWO
+   * has landed, so a moved id reaches this class as separate observer batches on TWO
    * different `SceneGraph`s, and by the time the source's removal batch fires, this id's
    * `nodes` record already points at the new page. This map remembers, per moved id, the
-   * sibling-list key it used to sit under on the page it's LEAVING — resolved (with that
+   * sibling-list key it used to sit under on the page it's LEAVING: resolved (with that
    * page's own now-post-removal `getChildIds`) and cleared the moment the source graph
    * actually confirms the drop, never touched for an ordinary same-page move.
    */
@@ -250,8 +250,8 @@ export class CrystalProjection {
 
   /**
    * Drop `id` and its whole (locally tracked) subtree from `pageId`'s side of the
-   * projection. A node whose record already belongs to a DIFFERENT page — re-homed there
-   * by an earlier batch, e.g. mid cross-page move — is left untouched: its record and its
+   * projection. A node whose record already belongs to a DIFFERENT page (re-homed there
+   * by an earlier batch, e.g. mid cross-page move) is left untouched: its record and its
    * own children list are correct for that other page, and neither this call nor its
    * recursion into descendants owns them any more.
    */
@@ -318,7 +318,7 @@ export class CrystalProjection {
       if (node) {
         if (previous && previous.pageId !== pageId) {
           this.needsOwnershipCheck = true;
-          // Landed here from another page's graph — remember the sibling-list key it's
+          // Landed here from another page's graph: remember the sibling-list key it's
           // leaving behind so it gets a second, accurate refresh once that source graph
           // confirms the drop (its `getChildIds` is still pre-removal right now).
           this.pendingSourceCleanup.set(

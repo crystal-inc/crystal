@@ -8,11 +8,11 @@ import { SceneSchemaError } from './errors';
 /**
  * Decode + validate a persisted radial-shape record against the PERSISTED /
  * IMPORT model (point count a safe integer in `[3, 60]`, inner ratio absent or
- * finite in `[0, 1]`). Throws `SceneSchemaError` on any out-of-range value —
+ * finite in `[0, 1]`). Throws `SceneSchemaError` on any out-of-range value:
  * the engine NEVER silently clamps corrupt geometry. `innerRatio === undefined`
  * ⇒ polygon; a finite value ⇒ star.
  *
- * Mirrors `decodeCanonicalConstraints` — the single fail-closed decode gate
+ * Mirrors `decodeCanonicalConstraints`: the single fail-closed decode gate
  * shared by `SceneGraph.addNode` (up-front, before any Yjs write),
  * `writeComponentPartial` (merge-then-validate), and `rebuildShadow`.
  */

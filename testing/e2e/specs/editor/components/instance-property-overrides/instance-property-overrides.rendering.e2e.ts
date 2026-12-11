@@ -20,7 +20,7 @@ import {
  * Every other case in this suite reads the inspector, which describes the
  * MODEL. A renderer regression can leave the model, the accessibility mirror,
  * the selection outline and every inspector field perfectly correct while the
- * node's pixels are missing entirely — and the whole suite still passes. These
+ * node's pixels are missing entirely, and the whole suite still passes. These
  * cases are the ones that look at the canvas itself.
  *
  * They compare rendered nodes against EACH OTHER rather than against fixed
@@ -65,7 +65,7 @@ function expectDifferentColour(
 }
 
 /**
- * A node is actually drawn — its pixels differ from the bare canvas.
+ * A node is actually drawn: its pixels differ from the bare canvas.
  *
  * Deliberately NOT an alpha check. The canvas is opaque, so empty canvas reads
  * back as a fully opaque light grey: an alpha assertion passes just as happily
@@ -97,7 +97,7 @@ function pixelOf(harness: Harness, name: string): Promise<CanvasPixel> {
 const SHADOW_FALL = { padding: 16, at: { x: 0.97, y: 0.97 } };
 
 /**
- * Empty canvas, near the top-left of the UNOBSTRUCTED canvas rect — ahead of
+ * Empty canvas, near the top-left of the UNOBSTRUCTED canvas rect: ahead of
  * every fixture node, which start further down and to the right. `canvasPixel`
  * works inside that rect rather than the canvas element, which spans the whole
  * window underneath the panels.
@@ -105,7 +105,7 @@ const SHADOW_FALL = { padding: 16, at: { x: 0.97, y: 0.97 } };
  * The point steers the profiles that sample the renderer directly; the ones
  * that read a screenshot take the dominant colour of the rect and ignore it.
  * Both answer with the background here, which is the whole reason this spot is
- * empty — see `canvasPixel` for why the two paths differ.
+ * empty; see `canvasPixel` for why the two paths differ.
  */
 const BARE_CANVAS = { x: 0.02, y: 0.02 };
 
@@ -123,7 +123,7 @@ function bareCanvas(harness: Harness): Promise<CanvasPixel> {
 const CAPTION = { x: 0.06, y: 0.09, width: 0.74, height: 0.27 };
 const BARE_CARD = { x: 0.1, y: 0.55, width: 0.8, height: 0.35 };
 
-/** The darkest thing drawn in a region of a node — ink, or the fill under it. */
+/** The darkest thing drawn in a region of a node: ink, or the fill under it. */
 async function darkestIn(
   harness: Harness,
   name: string,
@@ -152,8 +152,8 @@ async function expectCaptionPainted(
   }
 }
 
-describe('editor component instance property overrides — rendering', () => {
-  it('CMP-OVR-R00 — components and instances render their resolved fills', async () => {
+describe('editor component instance property overrides: rendering', () => {
+  it('CMP-OVR-R00: components and instances render their resolved fills', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       expectRedDominant(
         await pixelOf(harness, MAIN),
@@ -166,7 +166,7 @@ describe('editor component instance property overrides — rendering', () => {
     });
   });
 
-  it('CMP-OVR-R01 — an inheriting instance renders what the main component renders', async () => {
+  it('CMP-OVR-R01: an inheriting instance renders what the main component renders', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       const empty = await bareCanvas(harness);
       const main = await pixelOf(harness, MAIN);
@@ -198,7 +198,7 @@ describe('editor component instance property overrides — rendering', () => {
     });
   });
 
-  it('CMP-OVR-R02 — the main component repaints when its own appearance changes', async () => {
+  it('CMP-OVR-R02: the main component repaints when its own appearance changes', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       const empty = await bareCanvas(harness);
       const before = await pixelOf(harness, MAIN);
@@ -214,7 +214,7 @@ describe('editor component instance property overrides — rendering', () => {
         before,
         'the main component shows its own new fill',
       );
-      // The inheriting instances must land on the SAME new appearance — the
+      // The inheriting instances must land on the SAME new appearance: the
       // failure this guards against is one of the two repainting and not the
       // other, which reads as "instances update but the component does not".
       expectSameColour(
@@ -225,7 +225,7 @@ describe('editor component instance property overrides — rendering', () => {
     });
   });
 
-  it('CMP-OVR-R03 — an instance keeps rendering under a background-blur override', async () => {
+  it('CMP-OVR-R03: an instance keeps rendering under a background-blur override', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       const empty = await bareCanvas(harness);
       const inherited = await pixelOf(harness, 'Instance A');
@@ -243,7 +243,7 @@ describe('editor component instance property overrides — rendering', () => {
       // Compared against the SAME node before the override, not against a
       // sibling: only Instance A and the main component are guaranteed to sit
       // inside the fixture's visible viewport, so a sibling is not a sound
-      // reference. An effects override changes effects — the body it renders
+      // reference. An effects override changes effects: the body it renders
       // must survive untouched.
       expectSameColour(
         frosted,
@@ -253,7 +253,7 @@ describe('editor component instance property overrides — rendering', () => {
     });
   });
 
-  it('CMP-OVR-R05 — a main-component effect change reaches the canvas', async () => {
+  it('CMP-OVR-R05: a main-component effect change reaches the canvas', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       const before = await harness.editor.canvas.nodePixel(MAIN, SHADOW_FALL);
 
@@ -274,11 +274,11 @@ describe('editor component instance property overrides — rendering', () => {
     });
   });
 
-  it('CMP-OVR-R06 — an inheriting instance renders the component effects that fall outside its box', async () => {
+  it('CMP-OVR-R06: an inheriting instance renders the component effects that fall outside its box', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       // Sampled outside each node's own box, where the inherited drop shadow
       // lands. Every other rendering case samples a node's CENTRE, which an
-      // opaque fill covers — so an instance that renders its fills and nothing
+      // opaque fill covers, so an instance that renders its fills and nothing
       // else passes all of them while showing no effects at all on screen.
       const instanceBefore = await harness.editor.canvas.nodePixel(
         'Instance A',
@@ -293,7 +293,7 @@ describe('editor component instance property overrides — rendering', () => {
       // A wide shadow and NOTHING else. The collection matters: an effect that
       // reads the backdrop takes the variant off the shared-snapshot path, so a
       // case carrying one would pass without ever exercising how the snapshot
-      // handles an effect that reaches outside the box — which is the whole
+      // handles an effect that reaches outside the box, which is the whole
       // subject here, and where three instances of one component land.
       await setEffects(harness, OVERRIDE_COLLECTIONS.mainWideShadowOnly);
 
@@ -313,7 +313,7 @@ describe('editor component instance property overrides — rendering', () => {
     });
   });
 
-  it('CMP-OVR-R04 — the main component keeps rendering when its effects include a background blur', async () => {
+  it('CMP-OVR-R04: the main component keeps rendering when its effects include a background blur', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       const empty = await bareCanvas(harness);
       const before = await pixelOf(harness, MAIN);
@@ -322,8 +322,8 @@ describe('editor component instance property overrides — rendering', () => {
       await selectMain(harness);
       // mainEffectsC carries a Background Blur. A renderer that paints such a
       // node outside the tiles takes its body out of the ordinary invalidation
-      // cycle, and the main component then stops repainting while its instances
-      // — painted as ordinary tile content — keep updating.
+      // cycle, and the main component then stops repainting while its instances,
+      // painted as ordinary tile content, keep updating.
       await setEffects(harness, OVERRIDE_COLLECTIONS.mainEffectsC);
 
       const after = await pixelOf(harness, MAIN);
@@ -341,9 +341,9 @@ describe('editor component instance property overrides — rendering', () => {
     });
   });
 
-  it('CMP-OVR-R07 — an instance renders the text inside the component', async () => {
+  it('CMP-OVR-R07: an instance renders the text inside the component', async () => {
     // Which path paints an instance depends on how many instances share the
-    // component, and only one of them used to draw text — so a component with a
+    // component, and only one of them used to draw text, so a component with a
     // caption showed it at one instance and lost it at the third. The fixture
     // has three, which is exactly the count that switches paths.
     await runInstancePropertyOverrideCase(async (harness) => {

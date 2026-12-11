@@ -3,9 +3,9 @@
  * stage S4 (a stored Yjs document becomes a `CompactDocumentState` when it is
  * loaded), shared by the client and the server.
  *
- * Hierarchy comes from each page's `SceneGraph` — the projected forest every
+ * Hierarchy comes from each page's `SceneGraph` (the projected forest every
  * engine read sees, so a cycle or a missing parent arrives already repaired
- * (and is reported) — and nodes are written parents first. A node's
+ * (and is reported)) and nodes are written parents first. A node's
  * properties come from the engine's node codec (`compactPropsOfYNode`, the
  * same one the compact scene graph builds new nodes with), so a body carrier
  * becomes the node's `text` updates byte for byte and a legacy nested body is

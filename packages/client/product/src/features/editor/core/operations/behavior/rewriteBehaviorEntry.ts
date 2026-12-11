@@ -36,7 +36,7 @@ export function behaviorRewriteMessage(
   ].join('\n');
 }
 
-/** The model the rewrite runs on — see `chooseAgentTaskModel`. */
+/** The model the rewrite runs on; see `chooseAgentTaskModel`. */
 export function chooseBehaviorRewriteModel(
   service: Pick<AgentSessionService, 'listModels' | 'listSessions'>,
   documentId: string,

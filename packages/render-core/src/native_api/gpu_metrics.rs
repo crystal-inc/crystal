@@ -1,4 +1,4 @@
-//! WHAT THE GPU SPENT ON THE FRAME — the one number the CPU-side instruments
+//! WHAT THE GPU SPENT ON THE FRAME: the one number the CPU-side instruments
 //! cannot reach.
 //!
 //! Every timer in [`present_metrics`](super::present_metrics) stops at the CPU:
@@ -8,8 +8,8 @@
 //! correct arithmetic and a useless answer.
 //!
 //! Metal closes that gap properly. `MTLCommandBuffer` carries `GPUStartTime` /
-//! `GPUEndTime` — host-clock instants recorded by the driver around the buffer's
-//! execution — so the number here is a REAL MEASUREMENT and not the upper bound
+//! `GPUEndTime`, host-clock instants recorded by the driver around the buffer's
+//! execution, so the number here is a REAL MEASUREMENT and not the upper bound
 //! the web path falls back to when `EXT_disjoint_timer_query_webgl2` is missing.
 //! It rides under the same name (`gpuMs` once decoded) so the two platforms are
 //! comparable at a glance; the TypeScript type keeps the distinction in its
@@ -30,14 +30,14 @@
 //!   millisecond frame, and T13 exists because that difference was once collapsed.
 //! * **The instrument costs something, so it is armed on demand.** Bracketing a
 //!   frame commits two extra command buffers. The recorder therefore only asks
-//!   for them while somebody is READING frame metrics — [`GpuRecorder::arm`] is
+//!   for them while somebody is READING frame metrics ([`GpuRecorder::arm`] is
 //!   called from the `read_frame_metrics` handler and lapses after
-//!   [`GPU_TIMING_ARM_MS`] — so a canvas with no profiler attached pays nothing
+//!   [`GPU_TIMING_ARM_MS`]) so a canvas with no profiler attached pays nothing
 //!   and needs no new command, setting or transport to say so.
 //!
 //! It is deliberately platform-free: the recorder consumes a `(seconds,
 //! frames_ago)` pair and knows nothing about Metal, command buffers or macOS. The
-//! Metal half — the two marker command buffers and the completion polling — lives
+//! Metal half, the two marker command buffers and the completion polling, lives
 //! in `platform::metal`, behind the [`FrameTarget`](super::FrameTarget) seam.
 //!
 //! # Wire
@@ -50,8 +50,8 @@
 //! ```
 //!
 //! A SIBLING block rather than more fields on `NPM1`, for two reasons. The blocks
-//! answer different questions — one is the render thread's own cycle, the other is
-//! what the GPU did with it — and this one can be entirely absent on a target that
+//! answer different questions (one is the render thread's own cycle, the other is
+//! what the GPU did with it) and this one can be entirely absent on a target that
 //! cannot measure it, which a widened struct would have to express as a status
 //! field anyway. It goes BEFORE the present block so that block stays the LAST
 //! thing in the reply, which is what its decoder's tail-recovery path relies on.
@@ -59,7 +59,7 @@
 /// Serialized size of the appended GPU block, in bytes.
 pub const NATIVE_GPU_METRICS_BYTES: usize = 28;
 
-/// Block marker — ASCII `NGP1`, little-endian. A reader that finds trailing bytes
+/// Block marker: ASCII `NGP1`, little-endian. A reader that finds trailing bytes
 /// but the wrong magic is looking at drift, not at this block, and must report
 /// "absent" rather than decode noise.
 pub const NATIVE_GPU_METRICS_MAGIC: u32 = u32::from_le_bytes(*b"NGP1");
@@ -90,7 +90,7 @@ pub struct GpuFrameSpan {
     pub gpu_seconds: f64,
     /// Frames the target has ended between the measured frame and this drain.
     /// `0` would mean the measurement was ready in the same frame it describes,
-    /// which a completion-based clock cannot do — expect 1–3.
+    /// which a completion-based clock cannot do: expect 1–3.
     pub frames_ago: u32,
 }
 
@@ -99,7 +99,7 @@ pub struct GpuFrameSpan {
 /// `newest` is the most recent COMPLETED measurement, not every completed one: a
 /// frame publishes one number, and a backlog that resolved together is worth its
 /// newest member rather than its oldest. `dropped` is carried alongside because a
-/// drain that found only unusable brackets still has something to report — and a
+/// drain that found only unusable brackets still has something to report, and a
 /// climbing count is the finding that this target cannot be timed this way.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct GpuTimingDrain {
@@ -109,7 +109,7 @@ pub struct GpuTimingDrain {
     pub dropped: u32,
 }
 
-/// The GPU channel's reportable state — the number plus everything needed to read
+/// The GPU channel's reportable state: the number plus everything needed to read
 /// it honestly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeGpuMetrics {
@@ -119,7 +119,7 @@ pub struct NativeGpuMetrics {
     /// GPU-side elapsed time for frame `frame_id`, in microseconds. Meaningless
     /// unless `state` is [`GPU_TIMING_MEASURED`].
     pub gpu_us: u32,
-    /// The presented-frame ordinal this measurement belongs to — the same counter
+    /// The presented-frame ordinal this measurement belongs to: the same counter
     /// as `NativePresentMetrics::presented_frames`, so a reader can join a GPU
     /// number to the cycle that produced it.
     pub frame_id: u32,
@@ -226,7 +226,7 @@ impl GpuRecorder {
         self.supported = supported;
     }
 
-    /// Somebody read frame metrics — keep measuring for a while.
+    /// Somebody read frame metrics: keep measuring for a while.
     pub(crate) fn arm(&mut self, now_ms: f64) {
         if now_ms.is_finite() {
             self.armed_until_ms = Some(now_ms + GPU_TIMING_ARM_MS);
@@ -369,8 +369,8 @@ mod tests {
         assert!(!recorder.is_armed(1_000.0 + GPU_TIMING_ARM_MS + 1.0));
     }
 
-    /// Arming a target that cannot measure anything must not start bracketing —
-    /// there is nothing to bracket with, and the cost would buy no number.
+    /// Arming a target that cannot measure anything must not start bracketing.
+    /// There is nothing to bracket with, and the cost would buy no number.
     #[test]
     fn an_unsupported_target_is_never_armed() {
         let mut recorder = GpuRecorder::new();

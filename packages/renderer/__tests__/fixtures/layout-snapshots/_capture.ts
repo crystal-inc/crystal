@@ -1,7 +1,7 @@
 /**
  * One-off baseline generator for the layout-snapshot golden corpus.
  *
- * Underscore-prefixed so vitest's test-discovery glob ignores it — this is
+ * Underscore-prefixed so vitest's test-discovery glob ignores it. This is
  * NOT a test, it's the script that produces the JSON baselines the test
  * later verifies against.
  *
@@ -11,7 +11,7 @@
  *
  * Re-running overwrites every `${id}.json` in this folder. Re-capture only
  * AFTER an intentional change to the layout pipeline AND human verification
- * that the new baselines reflect the desired output — the whole point of
+ * that the new baselines reflect the desired output: the whole point of
  * this corpus is to make accidental drift loud.
  *
  * The fixtures cover the deterministic TypeScript layout projection used to
@@ -49,7 +49,7 @@ const DEFAULT_OPTS: LayoutOptions = {
   maxLines: null,
 };
 
-// Helpers for fixture authoring — keep PM JSON literal-shaped so it's easy
+// Helpers for fixture authoring: keep PM JSON literal-shaped so it's easy
 // to read at the JSON level.
 const para = (
   content: unknown[],
@@ -81,7 +81,7 @@ const listItem = (paragraphs: unknown[]): Record<string, unknown> => ({
 const FIXTURES: FixtureSpec[] = [
   {
     id: '01-short-single-line',
-    description: 'Short single-line ASCII — baseline.',
+    description: 'Short single-line ASCII: baseline.',
     fragmentJson: {
       type: 'doc',
       content: [para([text('hello world')])],
@@ -91,7 +91,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '02-multi-paragraph',
     description:
-      'Two paragraphs — checks pm offset accounting across the structural close/open tokens.',
+      'Two paragraphs: checks pm offset accounting across the structural close/open tokens.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -104,7 +104,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '03-wrap-narrow',
     description:
-      'Long line forced to wrap by a narrow boxWidth — checks the wrap pass + per-line pm ranges.',
+      'Long line forced to wrap by a narrow boxWidth: checks the wrap pass + per-line pm ranges.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -120,7 +120,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '04-bold-mark',
     description:
-      'Bold mark on the middle run — three contiguous runs sharing a single paragraph.',
+      'Bold mark on the middle run: three contiguous runs sharing a single paragraph.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -201,7 +201,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '09-bullet-list',
     description:
-      'Three-item bullet list — checks listPrefix glyph + listIndent + per-item pm ranges.',
+      'Three-item bullet list: checks listPrefix glyph + listIndent + per-item pm ranges.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -221,7 +221,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '10-ordered-list',
     description:
-      'Three-item ordered list — checks "1." / "2." / "3." prefix generation.',
+      'Three-item ordered list: checks "1." / "2." / "3." prefix generation.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -241,7 +241,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '11-nested-list',
     description:
-      'Bullet list with a nested sub-list — checks two-deep listIndent + parent/child prefix glyphs.',
+      'Bullet list with a nested sub-list: checks two-deep listIndent + parent/child prefix glyphs.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -270,7 +270,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '12-text-align-center',
     description:
-      'Center-aligned single paragraph — alignment-offset goes into lineStartX, not into the line metrics.',
+      'Center-aligned single paragraph: alignment-offset goes into lineStartX, not into the line metrics.',
     fragmentJson: {
       type: 'doc',
       content: [para([text('Centered text')], { textAlign: 'center' })],
@@ -289,7 +289,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '14-text-align-justify',
     description:
-      'Justified paragraph forced to wrap — checks justifySlack on the non-last lines.',
+      'Justified paragraph forced to wrap: checks justifySlack on the non-last lines.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -307,7 +307,7 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '15-line-height-px',
-    description: 'Explicit px line-height — overrides the auto multiplier.',
+    description: 'Explicit px line-height: overrides the auto multiplier.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -323,7 +323,7 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '16-line-height-percent',
-    description: 'Percent line-height — resolves against the run fontSize.',
+    description: 'Percent line-height: resolves against the run fontSize.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -340,7 +340,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '17-font-size-mixed',
     description:
-      'Three runs at different fontSize — line.blockSize takes the max run blockSize.',
+      'Three runs at different fontSize: line.blockSize takes the max run blockSize.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -356,7 +356,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '18-font-family-mixed',
     description:
-      'Two runs with different fontFamily — checks per-run fontFamily threads through.',
+      'Two runs with different fontFamily: checks per-run fontFamily threads through.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -371,7 +371,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '19-empty-paragraph',
     description:
-      'Empty paragraph between two non-empty ones — checks the caret-tall empty-line height.',
+      'Empty paragraph between two non-empty ones: checks the caret-tall empty-line height.',
     fragmentJson: {
       type: 'doc',
       content: [para([text('before')]), para([]), para([text('after')])],
@@ -381,7 +381,7 @@ const FIXTURES: FixtureSpec[] = [
   {
     id: '20-letter-spacing',
     description:
-      'letterSpacing mark in px — checks tracking is folded into inlineSize.',
+      'letterSpacing mark in px: checks tracking is folded into inlineSize.',
     fragmentJson: {
       type: 'doc',
       content: [

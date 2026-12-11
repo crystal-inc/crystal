@@ -35,8 +35,8 @@ export function hexToRgba(hex: string, a?: number): RGBA {
 
 /**
  * Parse any CSS color string (hex, rgb/rgba, hsl, named colors, oklch, ...)
- * into RGBA. Returns undefined when the string isn't a recognised color
- * — use this when the caller needs to distinguish "not a color" from "opaque black".
+ * into RGBA. Returns undefined when the string isn't a recognised color:
+ * use this when the caller needs to distinguish "not a color" from "opaque black".
  */
 export function cssToRgba(css: string): RGBA | undefined {
   const parsed = rgb(parse(css));

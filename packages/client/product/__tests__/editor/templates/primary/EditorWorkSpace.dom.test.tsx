@@ -339,7 +339,7 @@ describe('editor work space', () => {
         sessionId: 's1',
         documentId: 'workspace-1',
         model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },
-        title: '[Account — Emails](crystal-node:a1) Review checkout',
+        title: '[Account: Emails](crystal-node:a1) Review checkout',
         lastTurn: null,
         createdAt: new Date(0).toISOString(),
       },
@@ -348,7 +348,7 @@ describe('editor work space', () => {
     await user.click(screen.getByRole('button', { name: 'Agents' }));
     const list = screen.getByRole('navigation', { name: 'Chats' });
     const row = await within(list).findByRole('button', {
-      name: /Account — Emails Review checkout/,
+      name: /Account: Emails Review checkout/,
     });
     await user.click(row);
     const chat = screen.getByRole('region', { name: 'Chat' });

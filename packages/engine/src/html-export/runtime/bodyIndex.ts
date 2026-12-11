@@ -3,7 +3,7 @@ export interface BodyIndex {
   /**
    * Active occurrence bodies (`.crystal-node > .crystal-body`) of a node, in document
    * order: those whose `data-crystal-id` names it, and those whose
-   * `data-crystal-behavior-owner` does — instance roots inheriting a variant's
+   * `data-crystal-behavior-owner` does; instance roots inheriting a variant's
    * behavior are occurrences of that variant for the behavior it runs. Retained
    * inactive variants are omitted from lookups and behavior binding.
    */

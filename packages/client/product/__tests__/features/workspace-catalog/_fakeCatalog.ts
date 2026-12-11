@@ -74,8 +74,8 @@ export function createFakeWorkspaceCatalog() {
     renameWorkspace: vi.fn(async () => undefined as never),
     moveWorkspace: vi.fn(async () => undefined as never),
     trashWorkspace: vi.fn(async () => undefined),
-    // Every one of these is awaited — and `recordVisit` / `destroy` have their
-    // rejection handled — so a fixture that returned `undefined` would report
+    // Every one of these is awaited (and `recordVisit` / `destroy` have their
+    // rejection handled) so a fixture that returned `undefined` would report
     // a shape the catalog contract does not allow.
     recordVisit: vi.fn(async () => undefined),
     subscribe: vi.fn(() => () => undefined),

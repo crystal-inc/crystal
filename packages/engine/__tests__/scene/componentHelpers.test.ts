@@ -197,7 +197,7 @@ describe('deepCloneSubtree', () => {
   it('points a copied component set at its OWN variant, not the original', () => {
     // A node's parent link is not its only reference. Copying a set while its
     // `defaultVariantId` still names the source's variant produces a duplicate
-    // that renders — and follows every later edit to — the original component,
+    // that renders, and follows every later edit to, the original component,
     // which reads as a copy that ignores everything done to it.
     const g = createStandaloneSceneGraph();
     const set = createNode('frame', {
@@ -259,7 +259,7 @@ describe('deepCloneSubtree', () => {
 
   it('keeps an instance pointing outside the subtree at the original component', () => {
     // Duplicating a lone instance must keep it an instance of the SAME
-    // component — the reference is not part of what was copied.
+    // component: the reference is not part of what was copied.
     const g = createStandaloneSceneGraph();
     const variant = createNode('frame', {
       transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
@@ -316,7 +316,7 @@ describe('deepCloneSubtree', () => {
     expect(clonedFrame.id).not.toBe(frame.id);
     expect(clonedChild1.id).not.toBe(child1.id);
 
-    // parentIds are remapped to new IDs — the child list is derived from
+    // parentIds are remapped to new IDs: the child list is derived from
     // these when the clones are added via addNode, nothing extra needed.
     expect(clonedChild1.parentId).toBe(clonedFrame.id);
     expect(clonedChild2.parentId).toBe(clonedFrame.id);

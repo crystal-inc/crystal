@@ -11,7 +11,7 @@ export function useViewport() {
   return { x, y, scale, setViewport, resetViewport };
 }
 
-/** Only viewport action functions — NEVER re-renders (stable refs, stable object). */
+/** Only viewport action functions: NEVER re-renders (stable refs, stable object). */
 export function useViewportActions() {
   return useViewportStore(
     useShallow((s) => ({

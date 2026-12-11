@@ -13,7 +13,7 @@ import { useWorkspaceCatalogResourceCache } from '../queries/useWorkspaceCatalog
  *
  * It is rendered under `RequireWorkspaceCatalog` rather than reading an
  * optional catalog itself, so the catalog arriving is what mounts it. On a cold
- * deep link to the editor — or a refresh inside it — the catalog lands well
+ * deep link to the editor, or a refresh inside it, the catalog lands well
  * after the document is open, and an editor that had captured the catalog at
  * its own mount would have captured nothing and never recorded the visit.
  *

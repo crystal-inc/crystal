@@ -741,8 +741,8 @@ pub(crate) fn receive_strategy(
 
 /// ONE turn of the render thread's cycle, timed end to end.
 ///
-/// Every frame this thread produces goes through here — the autonomous canvas
-/// loop, the read-back drain, and the explicit settle — so the canvas's own frame
+/// Every frame this thread produces goes through here (the autonomous canvas
+/// loop, the read-back drain, and the explicit settle) so the canvas's own frame
 /// rate is measured wherever a frame is actually produced rather than only on the
 /// path someone remembered to instrument.
 ///
@@ -757,7 +757,7 @@ pub(crate) fn receive_strategy(
 /// (see `FrameTarget`'s GPU seam) and the completed measurements are drained here,
 /// once per presented frame, so the two instruments stay one cycle apart at most.
 ///
-/// Returns `MissingDrawable` when nothing could show the frame — it was not
+/// Returns `MissingDrawable` when nothing could show the frame. It was not
 /// presented, and the caller keeps its work armed.
 trait FrameCycle {
     fn supports_gpu_timing(&self) -> bool {
@@ -994,8 +994,8 @@ pub(crate) fn run_thread(
     if render_drive == RenderDrivePolicy::Autonomous {
         // This loop renders on its own thread, back to back while tiles are owed,
         // independently of when the next viewport commit arrives. Its frames say
-        // nothing about the user pausing — under main-thread load commits arrive
-        // 50–100 ms apart — so a pause is measured in time, and the loop wakes for
+        // nothing about the user pausing, under main-thread load commits arrive
+        // 50–100 ms apart, so a pause is measured in time, and the loop wakes for
         // it rather than presenting frames to count it.
         state.set_settle_quiet_ms(AUTONOMOUS_SETTLE_QUIET_MS);
     }
@@ -1728,7 +1728,7 @@ fn handle(
         Msg::ReadFrameMetrics { reply } => {
             // THE READ IS THE SWITCH. Bracketing a frame's GPU work costs two extra
             // command buffers, so the instrument runs only while somebody is
-            // asking for its number — and the only way anybody asks is this
+            // asking for its number, and the only way anybody asks is this
             // message. No new command, setting or transport says it.
             gpu.arm(clock.now_ms());
             let metrics = crate::metrics::frame_metrics();
@@ -1738,7 +1738,7 @@ fn handle(
             // The shared block describes the last frame render-core COMPLETED; the
             // appended ones describe the cycle this thread ran to get it onto the
             // screen and what the GPU spent on it. They ride together because the
-            // reader wants them together and the transport already exists — the
+            // reader wants them together and the transport already exists: the
             // shared TypeScript decoder is length-tolerant and ignores what follows
             // its own layout.
             //

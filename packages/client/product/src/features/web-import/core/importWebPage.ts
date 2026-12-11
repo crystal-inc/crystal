@@ -66,14 +66,14 @@ export type WebLayersCapture = Pick<CaptureResult, 'layerTree'> & {
 export interface ImportWebPageResult {
   committed?: CommittedWorkspace;
   /** The new workspace to navigate to. Its doc is held WARM until the editor
-   *  opens it (see `createImportedWorkspace` — the handoff is deterministic). */
+   *  opens it (see `createImportedWorkspace`: the handoff is deterministic). */
   workspaceId: string;
   /** Always empty: the page arrives later, and its warnings go to analytics. */
   warnings: readonly never[];
   /** The page lands in its import job, which counts the success. */
   filledByJob: true;
   /** Release the held warm doc if the user ABANDONS the import (cancel/close
-   *  without opening the workspace). Skip it when navigating — the editor's open
+   *  without opening the workspace). Skip it when navigating: the editor's open
    *  releases via the handoff claim. Idempotent. */
   dispose: () => void;
 }

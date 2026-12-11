@@ -22,7 +22,7 @@ export interface CaptureResources {
 }
 
 /**
- * The test host's reader of responses the page already loaded — a port of the server's CDP
+ * The test host's reader of responses the page already loaded: a port of the server's CDP
  * observer (`capture-resources.ts`), so the Playwright test host answers `readLoadedAsset` and
  * `readStyleSheets` the way the production server host does. Attach before navigating.
  */

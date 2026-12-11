@@ -23,7 +23,7 @@ describe('configureTauriViewport', () => {
 
   it('does not derive an OS identity from the user agent', () => {
     // iPadOS reports `MacIntel` in desktop mode. Platform sniffing here would
-    // hand an iPad the macOS titlebar chrome it has no traffic lights for —
+    // hand an iPad the macOS titlebar chrome it has no traffic lights for:
     // the OS comes from the Rust `host_platform` command instead (see
     // `nativePlatformClass.ts`).
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');

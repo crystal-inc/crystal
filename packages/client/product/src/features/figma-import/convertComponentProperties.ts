@@ -11,7 +11,7 @@
  *
  * The real fig-kiwi field names are `componentPropDefs` / `componentPropRefs` /
  * `componentPropAssignments` (verified against the reverse-engineered kiwi
- * schema — NOT the plugin-API `componentPropertyDefinitions` names). Figma's
+ * schema: NOT the plugin-API `componentPropertyDefinitions` names). Figma's
  * typed `ComponentPropType` is `BOOL | TEXT | COLOR | INSTANCE_SWAP`; variant
  * axes use the separate explicit `componentSet.variantAxes` model established
  * by the import boundary. `ComponentPropNodeField` is `VISIBLE | TEXT_DATA |
@@ -27,7 +27,7 @@
  *
  * **Never-silent.** Unmappable kinds route through the shared `.fig` warning
  * collector: a `COLOR` def, an `INHERIT_FILL_STYLE_ID` ref field, an unresolved
- * instance-swap target — each records an `ImportWarning`, never a silent drop.
+ * instance-swap target; each records an `ImportWarning`, never a silent drop.
  */
 
 import type {
@@ -254,7 +254,7 @@ function makePreferredSwapResolver(
 }
 
 /**
- * Pass — map every child's `componentPropRefs` onto `componentPropertyRefs`.
+ * Pass: map every child's `componentPropRefs` onto `componentPropertyRefs`.
  * No guid resolution needed (a ref is `defID` + a field), so this is independent
  * of the other passes.
  */
@@ -274,7 +274,7 @@ export function applyComponentPropertyRefs(
 }
 
 /**
- * Pass — attach each componentSet's typed BOOL/TEXT/INSTANCE_SWAP definitions.
+ * Pass: attach each componentSet's typed BOOL/TEXT/INSTANCE_SWAP definitions.
  * Variant axes live in the explicit `componentSet.variantAxes` domain model.
  * Typed defs live on the SET's nc for a real set, or on the wrapped
  * component's nc for a synthetic set (a standalone COMPONENT wrapped by
@@ -320,13 +320,13 @@ export function applyComponentPropertyDefs(
 }
 
 /**
- * Pass — map every node's `componentPropAssignments` (an instance's per-property
+ * Pass: map every node's `componentPropAssignments` (an instance's per-property
  * values) onto `componentProperties.values` (`def id → value`). Instance-swap
  * values resolve their target guid to a componentSet id; an unresolved swap
  * warns + drops that value.
  *
  * Attached to any node carrying assignments, not only surviving `instance`
- * nodes — imported instances are usually FLATTENED to editable content (no
+ * nodes: imported instances are usually FLATTENED to editable content (no
  * `instance` marker), and this keeps the authored values as data the renderer
  * rework (Layer B) will later consume.
  */
@@ -350,7 +350,7 @@ export function applyComponentPropertyAssignments(
       const id = componentPropDefId(assignment.defID);
       if (!id) continue;
       // An unresolved swap is the only case `extractPropValue` returns null for a
-      // populated value (a swap guid that maps to no set) — warn on exactly that.
+      // populated value (a swap guid that maps to no set): warn on exactly that.
       const isSwap = assignment.value?.guidValue != null;
       const value = extractPropValue(assignment.value, resolveSwap);
       if (value === null) {

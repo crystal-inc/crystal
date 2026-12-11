@@ -42,7 +42,7 @@ describe('createExportPort', () => {
     );
 
     await expect(port.exportNode(node.id, { format: 'svg' })).rejects.toThrow(
-      'plugin export: svg failed — resource-limit (time)',
+      'plugin export: svg failed; resource-limit (time)',
     );
   });
 

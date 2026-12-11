@@ -8,8 +8,8 @@ import { createAuthenticatedRpcLink, rpcLink } from './rpcLink';
 
 /**
  * The ONE typed oRPC client for the whole backend. Derived from the FULL `apiContract`, so calls are
- * namespaced by feature — `apiClient.capture.renderWebLayers(...)`, future `apiClient.ai.*`,
- * `apiClient.documents.*` — and land on the matching `/rpc/<feature>/<proc>` route the server mounts
+ * namespaced by feature (`apiClient.capture.renderWebLayers(...)`, future `apiClient.ai.*`,
+ * `apiClient.documents.*`) and land on the matching `/rpc/<feature>/<proc>` route the server mounts
  * (server `main/router.ts`). Zero codegen: the type is inferred from the contract, so a contract
  * change surfaces at compile time across every caller.
  */

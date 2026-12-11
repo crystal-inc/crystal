@@ -27,7 +27,7 @@ import { PROPERTY_TARGET } from '../propertyTargets';
 
 /**
  * A labelled instance control: the name in a fixed column, the control filling
- * the rest — so a long property name truncates instead of squeezing the field.
+ * the rest, so a long property name truncates instead of squeezing the field.
  */
 function InstanceRow({
   label,
@@ -49,7 +49,7 @@ function InstanceRow({
   );
 }
 
-/** Per-instance TEXT property — draft + commit-on-Enter/blur (CP-D). */
+/** Per-instance TEXT property: draft + commit-on-Enter/blur (CP-D). */
 function TextPropertyInput({
   label,
   value,
@@ -74,7 +74,7 @@ function TextPropertyInput({
 }
 
 /**
- * Per-instance BOOLEAN property — the same small check as Clip content, in the
+ * Per-instance BOOLEAN property: the same small check as Clip content, in the
  * labelled row the other instance controls use, so it starts where they do.
  */
 function BooleanPropertyCheck({
@@ -102,7 +102,7 @@ function BooleanPropertyCheck({
 }
 
 /**
- * A component's variants as rows — the selected one marked — each a click away.
+ * A component's variants as rows, the selected one marked, each a click away.
  * One list for both sides of a component: the set and any of its variants.
  */
 function VariantList({
@@ -146,7 +146,7 @@ function VariantList({
 }
 
 /**
- * The "+" on the Component section header: everything a component can grow —
+ * The "+" on the Component section header: everything a component can grow;
  * another variant, or a typed property of each kind.
  */
 function ComponentAddMenu({
@@ -195,7 +195,7 @@ function nextPropertyName(taken: readonly { name: string }[]): string {
 }
 
 /**
- * The one Component section of a component — whether the set or one of its
+ * The one Component section of a component, whether the set or one of its
  * variants is selected: its variants, then its properties, all grown from the
  * header's "+". A property is created already named, like a Fill is added
  * already coloured, with its name focused for typing over.
@@ -399,7 +399,7 @@ export function ComponentSection({
               </InstanceRow>
             </PropertyDecisionBoundary>
           ))}
-          {/* "Apply instance-swap property" — on a NESTED instance being
+          {/* "Apply instance-swap property": on a NESTED instance being
               authored inside a component definition. */}
           {(data.applySwapDefs.length > 0 || data.mainComponentRef) && (
             <InstanceRow label='Instance swap'>
@@ -509,7 +509,7 @@ export function ComponentSection({
     );
   }
 
-  // A variant names its set unambiguously, so it shows — and edits — the same
+  // A variant names its set unambiguously, so it shows, and edits, the same
   // Component section the set does; only the set itself is reached via layers.
   if (!data.addVariant || !data.parentSetId) return null;
 

@@ -1,6 +1,6 @@
 import { geometryTestScene } from './_geometryTestScene';
 /**
- * SceneGeometrySystem — a frame whose only changes are a staged landing.
+ * SceneGeometrySystem: a frame whose only changes are a staged landing.
  *
  * Staging keeps a landing's members from the systems until its geometry turn
  * and says so in `DirtyFlags.stagedNodes`. A version change explained that way

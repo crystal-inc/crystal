@@ -6,14 +6,14 @@ import type { BaseNode } from '../nodes/types';
 /**
  * Public types for the engine → SVG serializer. The serializer reports per-ELEMENT
  * fidelity through the shared, source-independent `@repo/engine/export` contract
- * ({@link import('../export').ExportReport}) — NOT a bespoke SVG report. This file
+ * ({@link import('../export').ExportReport}): NOT a bespoke SVG report. This file
  * carries only the SVG-specific INPUT vocabulary (text outlines + the
  * serialize options); the outcome vocabulary lives in `../export`.
  */
 
 /**
- * One filled shape of a text node — a span's glyphs, a list marker or a
- * decoration — as an outline in NODE-LOCAL paint coordinates. SVG export draws
+ * One filled shape of a text node (a span's glyphs, a list marker or a
+ * decoration) as an outline in NODE-LOCAL paint coordinates. SVG export draws
  * text only as these, so the file shows the design without the reader having
  * its fonts.
  */

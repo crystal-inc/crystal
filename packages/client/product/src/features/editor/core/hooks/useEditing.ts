@@ -10,7 +10,7 @@ export function useEditingNodeId() {
   return useEditingStore((s) => s.nodeId);
 }
 
-/** Full editing state — re-renders on every cursor/selection/blink change. Use sparingly. */
+/** Full editing state: re-renders on every cursor/selection/blink change. Use sparingly. */
 export function useEditingState() {
   const nodeId = useEditingStore((s) => s.nodeId);
   const cursorPos = useEditingStore((s) => s.cursorPos);

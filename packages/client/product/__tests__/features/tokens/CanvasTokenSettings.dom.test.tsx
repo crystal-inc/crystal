@@ -4,7 +4,7 @@
  * The canvas-side Tokens module stands in for the Tokens panel while that panel
  * is closed, and its settings card lists the very same Token Sets. Clicking one
  * therefore has to mean what it means in the panel: THIS is the Set I am
- * authoring into. It used to mean nothing — the card held the choice in its own
+ * authoring into. It used to mean nothing: the card held the choice in its own
  * state, which nothing read and which the popover threw away on close, so the
  * Set's status control was the only thing on the surface that reached the
  * document and turning a Set off and on again was the only way to end up in it.
@@ -69,7 +69,7 @@ async function openSettings(
 }
 
 /**
- * The confirmation, once focus has moved into it — the point a person can
+ * The confirmation, once focus has moved into it: the point a person can
  * first answer it from the keyboard.
  */
 async function focusedConfirmation(name: string): Promise<HTMLElement> {
@@ -83,8 +83,8 @@ async function focusedConfirmation(name: string): Promise<HTMLElement> {
 describe('Token Sets beside the canvas', () => {
   afterEach(() => {
     cleanup();
-    // The chosen Set outlives a render by design — it is the editor's, not a
-    // component's — so each case states its own starting point.
+    // The chosen Set outlives a render by design (it is the editor's, not a
+    // component's) so each case states its own starting point.
     useActiveTokenSetStore.setState({ pickedSetId: null });
   });
 
@@ -128,7 +128,7 @@ describe('Token Sets beside the canvas', () => {
     const { user } = await renderModule();
 
     // Arrived-on: the first Set in cascade order, so its Token is the offer and
-    // the other Set's is not — even though both Sets are enabled.
+    // the other Set's is not, even though both Sets are enabled.
     expect(screen.getByRole('button', { name: /^primary/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^accent/ })).toBeNull();
 
@@ -159,7 +159,7 @@ describe('Token Sets beside the canvas', () => {
  * Two Sets that do not participate, and they are NOT the same case.
  *
  * A Reference Set is what the enabled Sets are built out of, so a designer
- * opens it to look a value up. Its Tokens are therefore listed and readable —
+ * opens it to look a value up. Its Tokens are therefore listed and readable,
  * and inert, because a layer may not take them. A disabled Set is ignored
  * completely, so there is nothing to read there either and the card says only
  * that.
@@ -168,7 +168,7 @@ describe('Token Sets beside the canvas', () => {
  * card: a blank card is indistinguishable from a broken one, and so is a chip
  * that accepts a click and silently does nothing.
  */
-describe('Token Sets beside the canvas — deleting a Set', () => {
+describe('Token Sets beside the canvas: deleting a Set', () => {
   afterEach(() => {
     cleanup();
     useActiveTokenSetStore.setState({ pickedSetId: null });
@@ -176,7 +176,7 @@ describe('Token Sets beside the canvas — deleting a Set', () => {
 
   /**
    * The confirmation is portalled outside the settings card, so a press in it
-   * is an outside press for the card — which must not put the card (and the
+   * is an outside press for the card, which must not put the card (and the
    * confirmation it owns) away before the answer lands.
    */
   it('deletes the Set once confirmed, keeping the card open', async () => {
@@ -217,7 +217,7 @@ describe('Token Sets beside the canvas — deleting a Set', () => {
   });
 });
 
-describe('Token Sets beside the canvas — a Set that cannot be applied', () => {
+describe('Token Sets beside the canvas: a Set that cannot be applied', () => {
   afterEach(() => {
     cleanup();
     useActiveTokenSetStore.setState({ pickedSetId: null });
@@ -239,7 +239,7 @@ describe('Token Sets beside the canvas — a Set that cannot be applied', () => 
     });
     // A pair of sizing Tokens, one per Set, so the applicable one and the
     // Reference one land on the SAME property of the same rect. Anything that
-    // separated them — different types, different targets — would let "nothing
+    // separated them (different types, different targets) would let "nothing
     // happened" be true for a reason other than the one under test.
     setTestToken(doc.tokenStore, 'core', 'size.card', {
       name: 'size.card',
@@ -283,12 +283,12 @@ describe('Token Sets beside the canvas — a Set that cannot be applied', () => 
     await screen.findByRole('button', { name: 'Token sets' });
     await user.click(screen.getByRole('button', { name: setName }));
     // The card closes with a click anywhere else, leaving the module's own
-    // list — which is what the assertions below are about.
+    // list, which is what the assertions below are about.
     await user.keyboard('{Escape}');
   }
 
   /**
-   * The end-to-end contract, and it holds for TWO independent reasons — worth
+   * The end-to-end contract, and it holds for TWO independent reasons; worth
    * knowing, because this case does not on its own prove the first:
    *
    *   1. the chip carries no click handler (this change), and
@@ -332,7 +332,7 @@ describe('Token Sets beside the canvas — a Set that cannot be applied', () => 
     // opening a Reference Set.
     const chip = await screen.findByRole('button', { name: /^base/ });
     // Inert, and said in the markup rather than only in the pixels. NOT the
-    // `disabled` attribute — the reader may still reach and read it.
+    // `disabled` attribute: the reader may still reach and read it.
     expect(chip.getAttribute('aria-disabled')).toBe('true');
     expect(chip.hasAttribute('disabled')).toBe(false);
 
@@ -344,7 +344,7 @@ describe('Token Sets beside the canvas — a Set that cannot be applied', () => 
     // reading the document straight after the click would report "unchanged"
     // for a write that simply had not landed yet. Top-level workspace actions
     // serialize per document, so awaiting one that completes proves any action
-    // the click started has already run — and there is nothing to see.
+    // the click started has already run, and there is nothing to see.
     await doc.atomic('test barrier', () => {});
 
     const after = page.sceneGraph.getNode(rect.id);
@@ -358,7 +358,7 @@ describe('Token Sets beside the canvas — a Set that cannot be applied', () => 
     const { user } = await renderNonParticipating();
     await chooseSet(user, 'Legacy');
 
-    // Named and reasoned — not a blank card.
+    // Named and reasoned: not a blank card.
     expect(await screen.findByText(/“Legacy” is disabled/)).toBeTruthy();
     // Ignored completely means there is nothing to read either, and the
     // previously-active Set's Tokens are no longer on offer.

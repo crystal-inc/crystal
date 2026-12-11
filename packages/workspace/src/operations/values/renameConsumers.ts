@@ -1,5 +1,5 @@
 /**
- * Rename a token and rewrite every consumer — other tokens'
+ * Rename a token and rewrite every consumer: other tokens'
  * `{ref}` / `$ref` / reference-kind values AND node `valueSources`
  * across all pages in the workspace.
  *

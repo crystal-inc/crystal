@@ -1,7 +1,7 @@
 import { setIdGenerator } from '@repo/shared';
 
 /** A fixed timestamp `Date.now()` resolves to while pinned. Arbitrary but
- *  stable — only ever compared byte-for-byte against another pinned run. */
+ *  stable: only ever compared byte-for-byte against another pinned run. */
 const PINNED_TIMESTAMP_MS = 1_700_000_000_000;
 
 /** Deterministic, syntactically-valid-looking UUID so any caller that
@@ -15,11 +15,11 @@ function fixedUuid(
 
 /**
  * Pins every non-clientId source of Yjs BYTE non-determinism, needed because the artifact
- * this protects — a raw Yjs update (`captureSnapshot()`) — embeds node ids, `sys:index`
+ * this protects (a raw Yjs update (`captureSnapshot()`)) embeds node ids, `sys:index`
  * bytes, the bootstrap page id, and timestamps directly (unlike the renderer's delta
  * protocol, which interns ids). Pinned: `generateId()`, `Math.random` (drives
  * `jittered-fractional-indexing`'s jitter), `crypto.randomUUID` (bootstrap page id), and
- * `Date.now` (`meta.createdAt`/`updatedAt` — not caught by a byte-LENGTH check).
+ * `Date.now` (`meta.createdAt`/`updatedAt`: not caught by a byte-LENGTH check).
  *
  * All four restored before returning: the first three to the exact function they were; the
  * id generator has no getter, so it's reset to a fresh default counter instead.
@@ -29,7 +29,7 @@ export async function withPinnedNonDeterminism<T>(
 ): Promise<T> {
   const originalRandom = Math.random;
   // NOT bound to `crypto`: every caller invokes it as `crypto.randomUUID()`, and a bound
-  // copy would be a NEW function identity — restoring it would leave a wrapper in place
+  // copy would be a NEW function identity: restoring it would leave a wrapper in place
   // instead of the original, accumulating on repeated pin/restore cycles.
   const originalRandomUUID = crypto.randomUUID;
   const originalDateNow = Date.now;

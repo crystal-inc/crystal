@@ -1,7 +1,7 @@
 /**
  * Instance occurrence text is measured while a delta is ENCODED, under one
  * 4 KiB admission ledger per wire batch. An agent writes a design as one
- * update — component sets plus many instances whose text is overridden — so a
+ * update (component sets plus many instances whose text is overridden) so a
  * single batch can carry far more than one budget of occurrence text. These
  * tests drive the serializer the way the engine's frame loop does and assert
  * that every instance ends up sized from its own text.
@@ -164,7 +164,7 @@ describe('instance occurrence text beyond one wire batch', () => {
       overrideFor: (index) =>
         index === 0
           ? `override ${'x'.repeat(10_000)}`
-          : `Card ${index} — ${'override '.repeat(15)}`,
+          : `Card ${index}: ${'override '.repeat(15)}`,
     });
     overrideProvider();
     const { box } = pushUntilSettled(graph);

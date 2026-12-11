@@ -71,7 +71,7 @@ pub(super) fn build_pm_range(para: &TextParagraph) -> ParagraphPmRange {
             // A 2-code-unit source char (astral) needs an interior boundary too;
             // map it to the same painted cursor (the transform operates per char,
             // so an astral source char's interior code unit has no distinct
-            // painted position — caret lands at the char start).
+            // painted position: caret lands at the char start).
             for _extra in 1..src_ch.len_utf16() {
                 map.push(painted_cursor);
             }
@@ -140,7 +140,7 @@ pub(super) fn run_source_to_painted_map(src: &str, case: TextCase) -> (String, V
         // Source code-unit boundary at the START of this source char.
         map.push(painted_cursor);
         // An astral source char's interior code unit maps to the same painted
-        // cursor (the transform operates per char — no distinct painted position).
+        // cursor (the transform operates per char: no distinct painted position).
         for _extra in 1..src_ch.len_utf16() {
             map.push(painted_cursor);
         }
@@ -171,7 +171,7 @@ fn map_transform(src: &str, f: impl Fn(char) -> String) -> (String, Vec<u32>) {
 }
 
 /// Title case: uppercase the first letter of each whitespace-delimited word,
-/// lowercase the rest — same source-index map mechanics as `map_transform`
+/// lowercase the rest; same source-index map mechanics as `map_transform`
 /// (one map entry per output char). Word boundary resets on any whitespace.
 fn title_case_with_map(src: &str) -> (String, Vec<u32>) {
     let mut out = String::new();

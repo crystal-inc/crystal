@@ -131,7 +131,7 @@ async function beginWidthScrub(
 }
 
 describe('Live collaboration for editor tools', () => {
-  it('COLLAB-002 — inspector width scrub paints two held values without canonical writes, commits once and cancels/noops cleanly', async () => {
+  it('COLLAB-002: inspector width scrub paints two held values without canonical writes, commits once and cancels/noops cleanly', async () => {
     await withLiveCollaboration(
       async ({ h, guest, workspaceId, linkId, start }) => {
         const canonical = () =>
@@ -246,7 +246,7 @@ describe('Live collaboration for editor tools', () => {
       },
     );
   });
-  it('COLLAB-003 — resize handle paints two held sizes and commits as one undoable edit', async () => {
+  it('COLLAB-003: resize handle paints two held sizes and commits as one undoable edit', async () => {
     await withLiveCollaboration(
       async ({ h, guest, workspaceId, linkId, start }) => {
         const canonical = () =>
@@ -309,14 +309,14 @@ describe('Live collaboration for editor tools', () => {
         await h.input.clickBounds(await namedControlBounds('Rectangle'));
         await browser
           .$(
-            '[role="button"][aria-label="Rectangle — bottom right resize handle"]',
+            '[role="button"][aria-label="Rectangle: bottom right resize handle"]',
           )
           .waitForExist({ timeout: TEAMS_TIMEOUT });
         // Read the public accessibility handle as plain geometry. Passing a WDIO
         // element proxy into BiDi execute serializes its functions and is invalid.
         const bounds = await browser.execute(() => {
           const handle = document.querySelector<HTMLElement>(
-            '[role="button"][aria-label="Rectangle — bottom right resize handle"]',
+            '[role="button"][aria-label="Rectangle: bottom right resize handle"]',
           );
           if (!handle)
             throw new Error('Selected rectangle must expose its resize handle');

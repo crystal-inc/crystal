@@ -78,7 +78,7 @@ function danglingNodeTokenThemeOverrides(
 /**
  * The ONE Token-store import preflight: the engine's store-level preparation
  * plus the workspace's scene-level check that a replace leaves no node Theme
- * override dangling. Pure — nothing is written. `importTokenStore` commits
+ * override dangling. Pure: nothing is written. `importTokenStore` commits
  * only what this accepts, and a preview built on it can therefore never offer
  * a mode the commit would refuse.
  */

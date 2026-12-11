@@ -3,8 +3,8 @@
 //! An animation pose is a function of time, and the time it should show is
 //! the moment its pixels are on screen. Sampled when the frame starts
 //! rendering instead, every frame's pose lands a different distance ahead of
-//! the display — the start varies with message handling, other work and the
-//! scheduler, the display does not — so motion advances unevenly even when no
+//! the display (the start varies with message handling, other work and the
+//! scheduler, the display does not) so motion advances unevenly even when no
 //! frame is dropped.
 //!
 //! This learns the display's refresh grid from the `presentedTime` of shown

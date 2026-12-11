@@ -38,7 +38,7 @@ async function renderForRect(section: ReactElement, radius?: number) {
 }
 
 /**
- * Appearance with corner radius wired the way the panel wires it — the same
+ * Appearance with corner radius wired the way the panel wires it: the same
  * selection for both, since a rect resolves its own radius. The panel-level
  * harness passes one prop, and the point of these cases is the second.
  */
@@ -166,7 +166,7 @@ describe('additive property sections and appearance', () => {
     expect(screen.getByLabelText('Corner radius bottom right')).toBeTruthy();
 
     // And smoothing arrives at the FOOT of the same gutter the expand control
-    // heads — one column, pinned at both ends.
+    // heads: one column, pinned at both ends.
     const smoothing = screen.getByRole('button', { name: 'Corner smoothing' });
     const modeButton = screen.getByRole('button', { name: 'Uniform radius' });
     const actionGroup = modeButton.parentElement;

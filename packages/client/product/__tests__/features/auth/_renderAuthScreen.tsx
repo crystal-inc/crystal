@@ -27,7 +27,7 @@ export function currentRoute(): unknown {
 
 /**
  * Renders one auth screen over a real `BrowserAuthSession` and a real `PasswordAuthApi`, both
- * talking to the fake server through `fetch` — the one I/O boundary the feature has.
+ * talking to the fake server through `fetch`: the one I/O boundary the feature has.
  */
 export function renderAuthScreen(
   ui: ReactElement,

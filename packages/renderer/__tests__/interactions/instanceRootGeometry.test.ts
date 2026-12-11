@@ -281,7 +281,7 @@ describe('effective instance-root geometry', () => {
    * The effective root is a BOX, not a rectangle of the world's axes. Turned 45°
    * its 220 × 60 spans the diamond (53.43, -68.99) (208.99, 86.57)
    * (166.57, 128.99) (11.01, -26.57), whose axis-aligned span still reaches
-   * x = 209 — so the broad-phase index lists (180, 30) as a candidate and the
+   * x = 209, so the broad-phase index lists (180, 30) as a candidate and the
    * exact test has to be the thing that refuses it. That is the division of
    * labour: the index is a PRE-FILTER, and being inside its rectangle is not
    * being on the instance.
@@ -325,7 +325,7 @@ describe('effective instance-root geometry', () => {
   /**
    * A stroke is part of the element; an effect is something the element casts.
    * The instance's box used to include its effect padding while no contoured
-   * element's ever did — the effective root's AABB, which is a BROAD-PHASE
+   * element's ever did: the effective root's AABB, which is a BROAD-PHASE
    * rectangle, was being used as the exact region too. It is now the same rule
    * as everything else: the index still widens by the shadow (a pre-filter must
    * be generous), and the exact test refuses it.

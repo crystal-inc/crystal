@@ -5,7 +5,7 @@
  * freezes the accumulator into the immutable `TokenStoreChange` handed to
  * subscribers.
  *
- * Stateless — the facade owns the listener set, the pending-change slot, the
+ * Stateless: the facade owns the listener set, the pending-change slot, the
  * batch depth, and the version counters, and calls these helpers to build and
  * finalize each notification.
  */

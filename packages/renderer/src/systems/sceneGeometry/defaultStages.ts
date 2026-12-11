@@ -141,8 +141,8 @@ function createVisibilityReader(
  * The caret's typing style for the ONE locally edited node, in the shape
  * `flattenTextDoc` synthesizes an empty paragraph's run from.
  *
- * Italic is absent from `TextCreationProperties` — the product's creation
- * memory carries family, weight, size, line height and tracking — so the
+ * Italic is absent from `TextCreationProperties` (the product's creation
+ * memory carries family, weight, size, line height and tracking) so the
  * synthesized run is upright. The first typed character materializes the real
  * marks and this stops being consulted.
  */
@@ -169,7 +169,7 @@ function caretParagraphStyle(
  *   one. `read` is the projection's patched view over the graph (and, in a
  *   live-edit projection, over the LocalScene overlay), so a gesture in flight
  *   supplies the live width and the paragraph wraps to the width the user is
- *   dragging — the same box render-core's `effective_layout_box` gives paint.
+ *   dragging: the same box render-core's `effective_layout_box` gives paint.
  *   Reading `baseRead` here would re-wrap to the committed width and text
  *   would reflow differently during a drag than after it.
  * - **No provider means no patch.** Never an estimated box and never a stale
@@ -179,7 +179,7 @@ function caretParagraphStyle(
  *
  *   `textBoxFromMetrics` ceils every axis a mode owns, so the transform this
  *   stage writes is already the smallest whole-pixel box that contains the
- *   measurement — never a fraction the storage boundary would otherwise round
+ *   measurement, never a fraction the storage boundary would otherwise round
  *   down and clip. See `textIntrinsicSize.ts#ceilContentExtent` for why that
  *   is also what makes a second projection over an unchanged node converge.
  */
@@ -226,8 +226,8 @@ function* textIntrinsicSteps(
     } catch (error) {
       // "The provider could not answer" is the ONE failure this stage
       // absorbs, and it absorbs it exactly the way it absorbs having no
-      // provider at all: leave the box alone this frame. Anything else — a
-      // measurement of the WRONG state above all — escapes, because a box
+      // provider at all: leave the box alone this frame. Anything else, a
+      // measurement of the WRONG state above all, escapes, because a box
       // written from it would be wrong in a way nothing downstream could
       // attribute, and a thrown frame is cheaper to find than that.
       if (error instanceof TextLayoutMetricsError) {

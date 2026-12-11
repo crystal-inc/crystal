@@ -58,8 +58,8 @@ fresh-session 100 × 100 click and a remembered preset after deselection.
 `creation`, `editor`, and `full` run seven cross-target shape/container specs,
 plus the held-frame capture journey, for eight shape/container spec files. That
 journey drives a real held pointer and samples canvas pixels, so it is
-registered for `web-chromium` and `macos-embedded` — the two profiles that
-observe the document itself — and not for `macos-mac2`, whose accessibility
+registered for `web-chromium` and `macos-embedded`, the two profiles that
+observe the document itself, and not for `macos-mac2`, whose accessibility
 bridge does not reliably report a web control's own geometry.
 
 `--suite` without a value opens the interactive nested checkbox selector:
@@ -115,15 +115,15 @@ sequentially against the same built application.
 The two are not two ways of doing the same thing. They differ in **what they can
 see** and in **what they can reach**, and those two facts decide everything:
 
-|                  | `macos-embedded`                                         | `macos-mac2`                                                                                                                         |
-| ---------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| what it observes | the **DOM**, exactly as the web target does              | the **native accessibility tree**                                                                                                    |
-| how it points    | the native pointer plugin — real events into the WebView | Appium `macos:` commands against the app                                                                                             |
-| can also do      | —                                                        | native menus, window management, native dialogs, the system clipboard, deep links, permission prompts, file import, image comparison |
+|                  | `macos-embedded`                                        | `macos-mac2`                                                                                                                         |
+| ---------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| what it observes | the **DOM**, exactly as the web target does             | the **native accessibility tree**                                                                                                    |
+| how it points    | the native pointer plugin: real events into the WebView | Appium `macos:` commands against the app                                                                                             |
+| can also do      | -                                                       | native menus, window management, native dialogs, the system clipboard, deep links, permission prompts, file import, image comparison |
 
 So, in order:
 
-1. **The subject is macOS integration** — a native menu, a window, a save panel,
+1. **The subject is macOS integration**: a native menu, a window, a save panel,
    the system clipboard, a deep link, a permission prompt → **mac2**, because
    nothing else can reach them.
 2. **The test compares images or imports a file** → **mac2**; `embedded`
@@ -131,7 +131,7 @@ So, in order:
    not merely untested.
 3. **Everything else** → **embedded**. Its observation is the document itself,
    so an assertion means the same thing it means on web, while its input is
-   genuinely native — which is the combination that tells you the product works
+   genuinely native, which is the combination that tells you the product works
    under real macOS input without also testing the accessibility bridge.
 
 That last point is not theoretical. The bridge does not always report a web
@@ -149,9 +149,9 @@ new descendant-editing component flow already follows the rule and runs on
 At the workspace level:
 
 - the suite exercises the shared product in `packages/client/product` through independent web and
-  native composition roots, and may also cover `apps/server` — which lives in the private
+  native composition roots, and may also cover `apps/server` (which lives in the private
   `crystal-server` submodule, with `apps/server` a symlink into `.private/crystal-server`, so
-  server-backed scenarios require access to that repository — rather than belonging to one app;
+  server-backed scenarios require access to that repository) rather than belonging to one app;
 - it is a test subsystem, not a deployable product application;
 - Appium, WebdriverIO, computer-vision, and artifact dependencies stay isolated;
 - pnpm and Turborepo can treat it as a real workspace and task-graph node;
@@ -166,7 +166,7 @@ its own Postgres, Redis, MinIO and Mailpit containers on random host ports (via
 `testcontainers`), and the real production API server process in front of them, bound to
 loopback only on `CRYSTAL_E2E_API_PORT` (default `3021`). This is why the target needs
 Docker running locally. The stack is never the shared `apps/server/docker-compose.yml`
-project — that one runs under a fixed name other worktrees keep live data in — and it is
+project (that one runs under a fixed name other worktrees keep live data in), and it is
 torn down in `onComplete`, pass or fail, so containers and the server process never outlive
 a run.
 
@@ -185,7 +185,7 @@ The run's test account is created the way a person creates one: `POST
 /auth/password/register` (email + display name, no password), a real confirmation mail
 collected from the stack's own Mailpit, then `POST /auth/password/confirm` with a token
 pulled from that mail and a freshly generated password. Nothing here is written to the
-repo — the account's email and password exist only in this run's processes.
+repo: the account's email and password exist only in this run's processes.
 Provisioning also completes optional onboarding through the real account API,
 then signs that provisioning session out. This is account preparation, not a
 local bypass: completion stays on the server across scene resets and app
@@ -195,7 +195,7 @@ its own account and database.
 The application page then signs **itself** in: `signInPage` drives the built page to call
 `fetch('/auth/password/sign-in', …)` and `fetch('/auth/session', …)` from the page's own
 origin, so the browser stores the real HttpOnly session cookie through its normal cookie
-jar before any spec runs. **There is no login bypass** — no flag, header, or route accepts
+jar before any spec runs. **There is no login bypass**: no flag, header, or route accepts
 anything other than this real session. A test-only shortcut would leave a code path in the
 shipped server that skips the same checks a stolen credential would skip, so the sign-in a
 spec observes has to be the one a real user gets.
@@ -214,7 +214,7 @@ there, so the macOS profiles sign in through the **product's own** sign-in inste
 build mounts an auth bridge beside the auth boundary (`E2EAuthBridge`, E2E builds only), and
 the harness fills its credentials field and presses its sign-in control through the native
 page runtime (`harness/core/lifecycle/productAuth.ts`). The same bridge refreshes and signs
-out, which is how a spec checks the session — through the product, never a raw request. The
+out, which is how a spec checks the session: through the product, never a raw request. The
 tauri configurations set no CSP (`csp: null`), so nothing in the webview blocks the requests
 to `http://localhost:3021` or the realtime websocket.
 
@@ -237,11 +237,11 @@ await harness.app.prepareScenario('empty');
 
 Preparation has three paths:
 
-- **cold** — open the single `E2E workspace`, wait for the expected renderer,
+- **cold**: open the single `E2E workspace`, wait for the expected renderer,
   and enter the editor;
-- **cheap** — keep the application and engine alive, clear mutable state, and
+- **cheap**: keep the application and engine alive, clear mutable state, and
   rebuild the requested scenario;
-- **recovery** — return through the visible launcher when a cheap reset can no
+- **recovery**: return through the visible launcher when a cheap reset can no
   longer be trusted.
 
 The cheap reset clears the scene, selection, transient editor state,
@@ -309,7 +309,7 @@ The controls are ordinary accessible buttons, so anything the harness can do is
 reachable by clicking.
 
 The mode matters and the flag has to reach Vite. `pnpm --filter web dev -- --mode
-e2e` does NOT pass it through — the app boots with `VITE_E2E` false and no
+e2e` does NOT pass it through: the app boots with `VITE_E2E` false and no
 scenario controls appear at all.
 
 Rendering behaviour additionally depends on a built WASM artifact, so a
@@ -340,7 +340,7 @@ to equal the usable application viewport.
 
 Every test and the product rule it holds is listed in
 [`specs/README.md`](specs/README.md), in plain language. A new `it(...)` gets a
-line there — the list is what makes the suite reviewable as logic rather than as
+line there: the list is what makes the suite reviewable as logic rather than as
 code.
 
 ## Authoring rules

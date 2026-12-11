@@ -19,7 +19,7 @@ export interface DistributeDelta {
  * mutate the graph. No-op (empty map) when fewer than 3 nodes are supplied
  * or when the total span is zero / negative (degenerate / overlapping).
  *
- * V1 assumes axis-aligned nodes — the world-space top-left from
+ * V1 assumes axis-aligned nodes: the world-space top-left from
  * `getNodeWorldBounds` equals `transform.x` / `transform.y`.
  */
 export function distributeNodes(

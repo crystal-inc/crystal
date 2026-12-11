@@ -2,7 +2,7 @@
  * Shared harness for the `SelectionHandler` tests: a minimal engine context, a
  * canvas, and a `pointermove`.
  *
- * Underscore-prefixed, so vitest's discovery glob never treats it as a suite —
+ * Underscore-prefixed, so vitest's discovery glob never treats it as a suite:
  * the repo's convention for test support code.
  *
  * Extracted when a second suite needed it: the F-064 re-measurement drives the
@@ -61,7 +61,7 @@ export function makeHarness(
     },
   };
 
-  // Real spatial index populated from the graph, matching production wiring —
+  // Real spatial index populated from the graph, matching production wiring:
   // the hover hit-test searches it for candidate filtering.
   const spatialIndex = new SpatialIndex();
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));

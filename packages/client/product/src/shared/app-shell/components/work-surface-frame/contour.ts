@@ -30,7 +30,7 @@ interface WorkSurfaceContourOptions {
   bottomInset: number;
   cornerRadius: number;
   /**
-   * The tab bump on the top edge. Omit it for the bare rounded rect — the shape
+   * The tab bump on the top edge. Omit it for the bare rounded rect: the shape
    * the shadow raster slices for every part of the frame the tab is not near.
    * Keeping that case here rather than transcribing a rectangle elsewhere is
    * what stops the two from drifting apart on a radius or an inset.

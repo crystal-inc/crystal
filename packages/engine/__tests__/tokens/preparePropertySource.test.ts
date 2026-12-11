@@ -870,8 +870,8 @@ describe('a no-op arithmetic term cannot step around a Property policy', () => {
 
   it('still lets a percentage compose with a length, and a length with a length', () => {
     // The rule is about the DIMENSION of the terms, not about refusing
-    // arithmetic. A percent multiplied by a length is a length — that is the
-    // whole reason a percent resolves as a ratio — and two lengths added are
+    // arithmetic. A percent multiplied by a length is a length (that is the
+    // whole reason a percent resolves as a ratio) and two lengths added are
     // still a length.
     expect(prepare(WIDTH, '50% * 20px')).toMatchObject({
       ok: true,

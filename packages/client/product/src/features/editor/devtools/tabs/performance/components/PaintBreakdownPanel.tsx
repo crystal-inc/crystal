@@ -7,12 +7,12 @@ import {
 
 /**
  * The paint-breakdown DRILL-DOWN: when the user clicks a sparkline bar (or a spike
- * row), this frozen-frame panel explains WHAT the paint pass drew that frame — the
+ * row), this frozen-frame panel explains WHAT the paint pass drew that frame; the
  * per-KIND shapes (rect / frame / text / …) and the per-OP draws (fills, strokes,
  * glyph runs, shadows, clips, blur layers), each summed for that one frame. It ties
  * the cost (tile_paint ms + render cost + walk nodes) to its CAUSE, so a spike has
  * an explanation, not just a magnitude. The full (incl. zero) data rides in every
- * recorded NDJSON frame (`snapshot.paint`) for AI / offline analysis — this is the
+ * recorded NDJSON frame (`snapshot.paint`) for AI / offline analysis. This is the
  * on-click UI view. Empty (all-zero) frames say "nothing painted" (a pure pan/blit).
  */
 export function PaintBreakdownPanel({
@@ -74,7 +74,7 @@ export function PaintBreakdownPanel({
 }
 
 /**
- * Per-PASS µs split of the selected frame — the "where did 100ms go when
+ * Per-PASS µs split of the selected frame: the "where did 100ms go when
  * tile_paint was 0.2ms" attribution (user-reported small-scene spikes). Every
  * pass the wasm frame times is listed when non-trivial, plus the residual
  * (`total − Σ passes`): a large residual means the cost sits in un-timed glue
@@ -95,7 +95,7 @@ function PassSplit({ s }: { s: ProfilerFrame['snapshot'] }) {
   ];
   const sum = passes.reduce((a, [, us]) => a + us, 0);
   const residual = Math.max(0, s.totalFrameUs - sum);
-  const shown = passes.filter(([, us]) => us >= 100); // ≥0.1ms — hide noise
+  const shown = passes.filter(([, us]) => us >= 100); // ≥0.1ms: hide noise
   return (
     <div className='mb-1'>
       <div className='mb-0.5 font-semibold text-foreground-muted'>
@@ -142,7 +142,7 @@ function PaintColumn({
         <span className='tabular-nums'>{total}</span>
       </div>
       <ul className='space-y-px'>
-        {rows.length === 0 && <li className='text-foreground-muted'>—</li>}
+        {rows.length === 0 && <li className='text-foreground-muted'>-</li>}
         {rows.map((r) => (
           <li
             key={r.label}

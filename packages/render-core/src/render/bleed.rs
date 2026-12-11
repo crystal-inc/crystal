@@ -2,7 +2,7 @@
 //
 // Node effects (blur / drop & inner shadow) are about to bake INTO the tile via
 // a shared scratch surface instead of a per-element snapshot cache. A blur that
-// touches a tile EDGE must sample real neighbor content past that edge — if it
+// touches a tile EDGE must sample real neighbor content past that edge. If it
 // sampled blank, the blurred fringe would stop dead at the tile boundary and a
 // visible seam would appear where two tiles meet. To avoid that, we paint the
 // tile PLUS a margin of surrounding content into an oversized scratch surface,
@@ -12,7 +12,7 @@
 // effects sample correctly.
 //
 // `EFFECT_BLEED_PX` is that per-side margin; `BLEED_SURFACE_PX` is the single
-// reused scratch dimension — one tile plus a bleed margin on each of the two
+// reused scratch dimension: one tile plus a bleed margin on each of the two
 // opposing sides (so `tile + 2 × bleed`).
 
 use crate::tiles::grid::TILE_SIZE;
@@ -21,7 +21,7 @@ use skia_safe::{
     Surface,
 };
 
-/// The historical fixed per-side bleed margin, in device pixels — now a common
+/// The historical fixed per-side bleed margin, in device pixels: now a common
 /// bucket of the adaptive ladder (see `bleed_bucket_for`). Kept as the default
 /// the correctness probes (phantom / unit tests) bake with.
 pub const EFFECT_BLEED_PX: i32 = 128;
@@ -32,8 +32,8 @@ pub const EFFECT_BLEED_PX: i32 = 128;
 pub const BLEED_SURFACE_PX: i32 = TILE_SIZE as i32 + 2 * EFFECT_BLEED_PX;
 
 /// ADAPTIVE BLEED (audit BLOK 4 / P1). Only the BLUR kinds actually sample the
-/// scratch's rendered pixels — a layer blur's `save_layer` wraps the painted
-/// subtree, and a background blur's backdrop filter reads what is beneath it —
+/// scratch's rendered pixels (a layer blur's `save_layer` wraps the painted
+/// subtree, and a background blur's backdrop filter reads what is beneath it)
 /// drop/inner shadows are GEOMETRIC image filters Skia evaluates from the
 /// path, so they land correctly however far the geometry sits outside the
 /// scratch (pinned by `far_reaching_shadow_tail_paints_past_the_tile_boundary`).
@@ -41,9 +41,9 @@ pub const BLEED_SURFACE_PX: i32 = TILE_SIZE as i32 + 2 * EFFECT_BLEED_PX;
 /// the visible 3σ tail plus the source's own 3σ access radius, or 6σ =
 /// 3·radius in device px, among the nodes whose subtree touches the tile:
 ///
-///   * `0` — no layer blur in reach → paint STRAIGHT into the tile surface
+///   * `0`: no layer blur in reach → paint STRAIGHT into the tile surface
 ///     (no scratch, no copy-back; the overwhelmingly common tile).
-///   * `64 / 128 / 256 / 512 / 1024` — the smallest bucket covering the need.
+///   * `64 / 128 / 256 / 512 / 1024`: the smallest bucket covering the need.
 ///     The first two are retained independently; wider margins share a single
 ///     replaceable scratch slot. Applying a wider margin to EVERY tile was
 ///     measured and rejected (dense-scene zoom Δp95 +61%); selecting it only
@@ -57,7 +57,7 @@ pub const BLEED_BUCKETS: [i32; 5] = [64, 128, 256, 512, 1024];
 /// bucket (clamped at 1024).
 ///
 /// SUB-DEVICE-PIXEL GATE: a need below one device pixel cannot produce a
-/// visible seam, and returning a bucket for it is actively harmful — the walk
+/// visible seam, and returning a bucket for it is actively harmful; the walk
 /// pad is `bucket / factor` WORLD units, so at deep zoom-out (factor 0.02) a
 /// 64-bucket pad balloons to thousands of world units and every tile's
 /// relevant set becomes the whole scene (a measured 7× tile-paint blow-up on
@@ -87,13 +87,13 @@ pub fn bleed_surface_px(bucket: i32) -> i32 {
 /// offset, nearest 1:1 copy).
 ///
 /// TRANSFORM OWNERSHIP (A3b): the helper owns ONLY the +EFFECT_BLEED_PX device
-/// translate (the bleed offset) and the clear — it does NOT apply the per-tile
+/// translate (the bleed offset) and the clear. It does NOT apply the per-tile
 /// `translate(-col·TILE_SIZE) ∘ scale(factor)` mapping. `paint_into` owns that: the
 /// production closure is `paint_tile`, which `save()`s and composes its own tile
 /// transform ON TOP of the bleed base (relative `translate`/`scale`, never
 /// `set_matrix`). So the net CTM the closure draws under is
-/// `T(+bleed) ∘ T(-col·TILE_SIZE, -row·TILE_SIZE) ∘ S(factor)` — the bleed-shifted
-/// twin of a direct tile bake — without the helper double-applying the tile
+/// `T(+bleed) ∘ T(-col·TILE_SIZE, -row·TILE_SIZE) ∘ S(factor)`, the bleed-shifted
+/// twin of a direct tile bake, without the helper double-applying the tile
 /// transform.
 pub fn bake_tile_with_bleed(
     scratch: &mut Surface,
@@ -138,7 +138,7 @@ pub(crate) fn prepare_region_with_bleed(scratch: &mut Surface, margin_px: i32, c
     if clear {
         canvas.clear(Color::TRANSPARENT);
     }
-    // ONLY the +margin device translate — the bleed base. Region painting
+    // ONLY the +margin device translate: the bleed base. Region painting
     // composes its own tile transform on top, so applying it here would map twice.
     canvas.translate((margin_px as f32, margin_px as f32));
 }
@@ -178,13 +178,13 @@ pub(crate) fn copy_region_with_bleed(
 /// painted bleed image. `Src` overwrites transparent pixels as well as color.
 pub fn copy_bleed_cell(image: &skia_safe::Image, src: Rect, tile_surface: &mut Surface) {
     let dst = Rect::from_xywh(0.0, 0.0, TILE_SIZE, TILE_SIZE);
-    // REPLACE the tile with the freshly-baked center — a `Src` blend overwrites
+    // REPLACE the tile with the freshly-baked center: a `Src` blend overwrites
     // EVERY destination pixel, INCLUDING the regions the new content leaves
     // transparent. The old direct `paint_tile` cleared the tile at the start of
     // every bake; routing the bake through the scratch (A3b) moved that clear to the
     // SCRATCH and lost it for the tile, so a REUSED tile surface (the cache-HIT
     // in-place re-bake a drag/pan does every frame) retained pixels from the
-    // previous bake under the now-transparent regions — the drag-trail ("ślad") bug.
+    // previous bake under the now-transparent regions: the drag-trail ("ślad") bug.
     // `Src` restores "the bake fully owns the tile" in ONE op (no separate clear +
     // source-over). On a FRESH/transparent tile (every golden + the byte-identical
     // test) `Src` and `SrcOver` produce identical pixels, so goldens are unchanged.
@@ -227,7 +227,7 @@ mod tests {
         bytes
     }
 
-    // Paint one solid opaque red rect in world space — non-effect content.
+    // Paint one solid opaque red rect in world space: non-effect content.
     fn paint_red_rect(canvas: &Canvas) {
         let mut paint = Paint::default();
         paint.set_color(Color::RED);
@@ -331,7 +331,7 @@ mod tests {
         assert_eq!(
             a, 0,
             "in-place re-bake left a trail: device (400,400) retained alpha={a} (r={r}) from \
-             the previous bake — `bake_tile_with_bleed` must clear the tile surface before \
+             the previous bake: `bake_tile_with_bleed` must clear the tile surface before \
              compositing the center extract (the clear the direct `paint_tile` path had)."
         );
     }

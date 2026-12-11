@@ -23,7 +23,7 @@ import type { SkipReportBuilder } from './skipReport';
  * Baseline → box-top offset as a fraction of font size. SVG `<text y>` is the
  * BASELINE; the engine text node's `transform.y` is the box top. A typical Latin
  * ascent is ~0.8em, so the box top sits `fontSize × this` above the baseline.
- * A coarse approximation (we don't measure the font here) — good enough to place
+ * A coarse approximation (we don't measure the font here): good enough to place
  * the box; the renderer re-measures + resizes at paint time.
  */
 export const SVG_TEXT_ASCENT_RATIO = 0.8;
@@ -62,8 +62,8 @@ interface RunSpec {
 
 /**
  * Convert an SVG `<text>` element into a native (ProseMirror / `Y.XmlFragment`)
- * engine text `BaseNode`. Reuses the shared style + resolved-paint path — no
- * parallel color parsing — and `buildTextDocFragment` for the doc, so the node
+ * engine text `BaseNode`. Reuses the shared style + resolved-paint path, no
+ * parallel color parsing, and `buildTextDocFragment` for the doc, so the node
  * flows through the normal walker output → source-IR path unchanged.
  *
  * Mapping (SVG → engine):
@@ -78,7 +78,7 @@ interface RunSpec {
  *     so the box top is `y − fontSize × SVG_TEXT_ASCENT_RATIO`)
  *
  * Unrepresentable features (`textLength`, per-glyph `rotate`, `<textPath>`,
- * text-on-path) are surfaced through `report` — never dropped silently.
+ * text-on-path) are surfaced through `report`, never dropped silently.
  * `<textPath>` (text-on-path) is deferred program-wide: reported, not rendered.
  *
  * Returns `null` when the element yields no renderable runs (e.g. only a
@@ -87,7 +87,7 @@ interface RunSpec {
  * KNOWN v1 LIMITATION: only the translate/scale part of the accumulated
  * transform is applied (the point is transformed, axis scales derived). A
  * rotation/skew in a `<text transform>` isn't decomposed into the node's
- * `rotation` — rare, and the box position stays approximately correct.
+ * `rotation`: rare, and the box position stays approximately correct.
  */
 export function convertTextElement(
   node: INode,
@@ -97,7 +97,7 @@ export function convertTextElement(
   defs: Map<string, INode>,
 ): BaseNode | null {
   // Report unrepresentable text features up front (never silent). The text
-  // itself still imports — only the named constraint is dropped.
+  // itself still imports: only the named constraint is dropped.
   if (node.attributes.textLength !== undefined)
     report.add('text-feature', 'textLength');
   if (node.attributes.rotate !== undefined)
@@ -121,7 +121,7 @@ export function convertTextElement(
     },
   ]);
 
-  // Placement — compute the box in LOCAL (pre-transform) coords, then map the
+  // Placement: compute the box in LOCAL (pre-transform) coords, then map the
   // top-left corner through the accumulated transform and scale the extents.
   const anchorX = numAttr(node.attributes.x, 0);
   const anchorY = numAttr(node.attributes.y, 0);
@@ -194,11 +194,11 @@ function collectRuns(
       continue;
     }
     if (child.name === 'textPath') {
-      // Text-on-path is deferred program-wide — report, never render.
+      // Text-on-path is deferred program-wide: report, never render.
       report.add('text-feature', 'textPath');
       continue;
     }
-    // Unknown inline element inside <text> — skip its content but keep walking.
+    // Unknown inline element inside <text>: skip its content but keep walking.
   }
 }
 

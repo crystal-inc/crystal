@@ -14,13 +14,13 @@ import { wireCanvasResourceBudget } from '../engine/hosts/wireCanvasResourceBudg
  * There is no fallback ladder. If render-core fails
  * to load/init, loses a WebGL context it can't restore, or (native) latches its
  * IPC host dead mid-session, the hook writes a VISIBLE typed fatal status
- * (`rendererStatus`) — `RendererFatalOverlay` renders it. The document is never
+ * (`rendererStatus`): `RendererFatalOverlay` renders it. The document is never
  * touched (render-core is read-only over the scene), so a failure is a rendering
  * outage the user can recover from by reloading, not data loss. Legitimate
- * render-core SELF-recovery (WebGL context-restore reapply) still runs — that is
+ * render-core SELF-recovery (WebGL context-restore reapply) still runs. That is
  * render-core resilience, not a fallback.
  *
- * Returns nothing — the engine takes over the DOM container on mount and
+ * Returns nothing: the engine takes over the DOM container on mount and
  * cleans up (engine, GL canvas, WASM, observer, subscriptions) on unmount.
  *
  * Mount ONCE at the editor's canvas root.
@@ -201,7 +201,7 @@ export function useCanvasEngine(
     // attempt to bring the backend up.
     state.rendererStatus.getState().setRendererStatus({ kind: 'pending' });
 
-    /** Surface a VISIBLE typed fatal state — there is no fallback backend. */
+    /** Surface a VISIBLE typed fatal state. There is no fallback backend. */
     function fatal(reason: string, err?: unknown): void {
       if (cancelled) return;
       if (!canPublish()) {
@@ -223,7 +223,7 @@ export function useCanvasEngine(
         .setRendererStatus({ kind: 'fatal', reason: `${reason}${detail}` });
     }
 
-    // Production state/presence — the SAME instances the backend receives, so
+    // Production state/presence: the SAME instances the backend receives, so
     // committing gestures (drag/resize/create/…) route through `doc.atomic`.
     const provider = session?.state ?? createStateProvider();
     const presence = session?.presence ?? getCurrentPresence();
@@ -281,10 +281,10 @@ export function useCanvasEngine(
     let sessionRendererRelease: (() => void) | null = null;
     let exportCapabilityRelease: (() => void) | null = null;
     let ancillaryTeardown: (() => void) | null = null;
-    // Render-core's loaded handle (GL context + WASM) — torn down on unmount /
+    // Render-core's loaded handle (GL context + WASM): torn down on unmount /
     // fatal. Null on the native path.
     let renderCore: LoadedRenderCore | null = null;
-    // The native (Tauri IPC) render-core host — torn down on unmount / fatal.
+    // The native (Tauri IPC) render-core host: torn down on unmount / fatal.
     // Null on the WASM path.
     let nativeHost: NativeRenderCoreHost | null = null;
     // Hides the native canvas layer again (set_canvas_active wiring).
@@ -292,7 +292,7 @@ export function useCanvasEngine(
     let nativeCanvasActiveDispose: (() => void) | null = null;
     let nativeCursorDispose: (() => void) | null = null;
     // The canvas render-core uses (the WASM path owns a WebGL surface on it; the
-    // native path uses it only for input sizing / geometry — no GL). Removed on
+    // native path uses it only for input sizing / geometry: no GL). Removed on
     // unmount / fatal.
     let glCanvas: HTMLCanvasElement | null = null;
     let profilerViewportRelease: (() => void) | null = null;
@@ -339,13 +339,13 @@ export function useCanvasEngine(
       );
 
       return () => {
-        // The published LocalScene is this engine's — drop it so a scrub after
+        // The published LocalScene is this engine's: drop it so a scrub after
         // teardown can't mirror onto a dead overlay.
         releaseLocalScene();
         offLocalScene?.();
         offProgramAnimation();
         // Dev-only: the render-core profiler handlers close over the engine, so
-        // clear them on teardown — otherwise toggling a profiler checkbox after
+        // clear them on teardown; otherwise toggling a profiler checkbox after
         // the engine is gone would call into a destroyed engine. (Whole block is
         // tree-shaken from production.)
         if (
@@ -360,7 +360,7 @@ export function useCanvasEngine(
     }
 
     /**
-     * Tear down whatever engine + backend resources are currently mounted — the
+     * Tear down whatever engine + backend resources are currently mounted: the
      * WASM GL handle, the native IPC host, the render-core canvas, the engine,
      * and the shared ancillary. Shared by the unmount cleanup and the fatal path.
      * Each `?.` is a no-op for the backend that doesn't own that resource.
@@ -595,7 +595,7 @@ export function useCanvasEngine(
         onContextRestored: (reinitOk) => {
           if (!canPublish()) return;
           if (reinitOk) {
-            // Legitimate render-core self-recovery — reapply the scene onto the
+            // Legitimate render-core self-recovery: reapply the scene onto the
             // re-acquired context, then publish the new export-host generation.
             // This is resilience, not a fallback.
             const restoredEngine = engine as RenderCoreCanvasEngine | null;
@@ -603,7 +603,7 @@ export function useCanvasEngine(
             if (restoredEngine) publishExportChannel(restoredEngine);
             if (renderCore) attachResourceBudget(renderCore);
           } else {
-            // The re-acquired context couldn't be wrapped — render-core can't
+            // The re-acquired context couldn't be wrapped: render-core can't
             // paint and there is no fallback backend.
             fatal('WebGL context restore failed');
           }
@@ -687,22 +687,22 @@ export function useCanvasEngine(
 
     /**
      * Build the native render-core engine over the Tauri IPC host. There is NO GL
-     * canvas here — the native Metal layer paints BENEATH the webview — but
+     * canvas here, the native Metal layer paints BENEATH the webview, but
      * `createRenderCoreEngine` still needs a DOM canvas for input sizing +
      * ResizeObserver geometry. So we create the SAME element the WASM path does,
      * MINUS `loadRenderCore`'s GL acquisition; it stays visually transparent, and
      * each native layer receives this view's CSS rect and device density.
      * If the Tauri host can't be constructed (IPC absent), its init throws, or the
-     * host dies mid-session (`onHostDead`), we surface the typed fatal state —
-     * there is no fallback rung to descend to.
+     * host dies mid-session (`onHostDead`), we surface the typed fatal state.
+     * There is no fallback rung to descend to.
      *
      * The engine is started only after `host.whenReady`, which is the same shape
      * the WASM path has always had (nothing is projected until `loadRenderCore`
      * resolves) and for the same reason: the native host also holds an
      * in-webview render-core, for text MEASUREMENT, and Scene Geometry writes no
      * text box at all while there is no measurement authority. A node created in
-     * that window would keep the size it was seeded with — `0 × 0` for a
-     * click-created text node — because nothing would mark it dirty again.
+     * that window would keep the size it was seeded with, `0 × 0` for a
+     * click-created text node, because nothing would mark it dirty again.
      */
     function mountNative(): void {
       if (cancelled) return;
@@ -738,7 +738,7 @@ export function useCanvasEngine(
           // Native IPC is asynchronous. Do not publish a ready renderer until
           // Rust has acknowledged the first complete scene delta.
           onReady: markReady,
-          // Mid-session native death (IPC hard-failure) is fatal — there is no
+          // Mid-session native death (IPC hard-failure) is fatal. There is no
           // lower rung. Surfaces the typed fatal state.
           onHostDead: (reason) => fatal(`native render host died (${reason})`),
         });

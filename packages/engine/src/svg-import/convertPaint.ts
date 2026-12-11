@@ -18,7 +18,7 @@ import { parseUrlRef } from './parseUrlRef';
  * stroke-opacity * element opacity for strokes) is multiplied into the
  * paint's alpha so downstream consumers don't need a separate channel.
  *
- * `elementBox` is the path's geometry bbox — only used when the paint
+ * `elementBox` is the path's geometry bbox: only used when the paint
  * resolves to a gradient with `gradientUnits="objectBoundingBox"`. Pass
  * `{ width: 0, height: 0 }` if the consumer never expects gradients
  * (e.g. text outlines).
@@ -31,7 +31,7 @@ export function resolvePaintValue(
   elementBox: { width: number; height: number },
 ): Paint | undefined {
   const v = value.trim();
-  // CSS keywords are case-insensitive — browsers accept `fill="NONE"` /
+  // CSS keywords are case-insensitive: browsers accept `fill="NONE"` /
   // `fill="CURRENTCOLOR"` and render them correctly. Lowercasing the raw
   // value for the keyword branches matches that behaviour without
   // affecting `url(...)` parsing (handled separately) or actual colour

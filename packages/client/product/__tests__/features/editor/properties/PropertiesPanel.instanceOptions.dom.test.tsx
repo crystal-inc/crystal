@@ -70,7 +70,7 @@ function renderPanelFor(selection: 'one' | 'two') {
   });
 }
 
-describe('PropertiesPanel — instance options', () => {
+describe('PropertiesPanel: instance options', () => {
   it('shows instance options only when the selection contains instances alone', async () => {
     await renderPanelFor('one');
     const options = { name: 'Instance options' };

@@ -1,5 +1,5 @@
 /**
- * Keyed-row write helpers — the write side of the "keyed internal rows, public
+ * Keyed-row write helpers: the write side of the "keyed internal rows, public
  * ordered array" storage used by `layoutGrids`, `exportSettings`, and
  * `componentPropertyDefs`. Each public array entry is stored as an independently
  * mergeable top-level Y.Map key (`<prefix><id>`) plus an order key
@@ -49,8 +49,8 @@ function keyedRowsForWrite<T extends object>(
 /**
  * A fresh row id needs to be unique among concurrent authors, so that two
  * peers adding the same row content at once keep both rows after the merge.
- * It is minted from a random 32-bit value — not from the store's client id,
- * because row identity must not depend on the CRDT backend — and keeps the
+ * It is minted from a random 32-bit value (not from the store's client id,
+ * because row identity must not depend on the CRDT backend) and keeps the
  * `new:<uint32>:<hash>` shape ids minted from the client id already have.
  */
 function randomUint32(): number {

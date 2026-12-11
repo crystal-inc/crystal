@@ -27,10 +27,10 @@
  *    `onCommit` and clear the draft; on error, we KEEP the draft so the
  *    user can fix the typo and surface `error` for the host to render.
  *  - On Escape, we discard the draft and clear any error WITHOUT
- *    committing — the input snaps back to `format(external)`.
+ *    committing: the input snaps back to `format(external)`.
  *  - Re-typing after an error clears the error indicator (the next
  *    commit will re-validate).
- *  - When the input is idle (no draft), `display === format(external)` —
+ *  - When the input is idle (no draft), `display === format(external)`:
  *    external value updates flow straight through.
  *
  * Why the ref dance: `cancel()` queues a setState (draft = null), then we
@@ -56,7 +56,7 @@ export interface DraftEditorConfig<TExternal, TParsed = string> {
   /** Parse the user's draft. Return `{ ok }` to commit or `{ error }` to
    *  surface a validation message and keep the draft.
    *
-   *  Defaults to identity — passes the string straight through. Useful for
+   *  Defaults to identity: passes the string straight through. Useful for
    *  plain text fields ("rename node", "rename page"). Supply a custom
    *  parser when the field expects a structured value (number, CSS shorthand). */
   parse?: (input: string) => ParseResult<TParsed>;
@@ -65,7 +65,7 @@ export interface DraftEditorConfig<TExternal, TParsed = string> {
   /**
    * Called when Escape abandons the edit.
    *
-   * Renaming needs nothing here — the field reverts and the row goes on showing
+   * Renaming needs nothing here: the field reverts and the row goes on showing
    * what it showed. CREATING does: there is no value to revert to, and the row
    * only exists for the edit, so whoever put it there has to take it away.
    */
@@ -80,7 +80,7 @@ export interface DraftEditorBindings {
 }
 
 export interface DraftEditorState {
-  /** What the input renders — draft while editing, formatted external otherwise. */
+  /** What the input renders: draft while editing, formatted external otherwise. */
   display: string;
   /** Parse error from the last commit attempt, or `null`. */
   error: string | null;
@@ -109,7 +109,7 @@ export function useDraftEditor<TExternal, TParsed = string>(
     if (draft === null) return;
     const result = parse
       ? parse(draft)
-      : // Default parser for the `TParsed = string` case — passes the draft through.
+      : // Default parser for the `TParsed = string` case: passes the draft through.
         ({
           ok: true,
           value: draft as unknown as TParsed,

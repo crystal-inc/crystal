@@ -5,7 +5,7 @@ import { useWorkspaceCommand } from './useWorkspaceOperation';
 
 /**
  * Run behavior edits through the panel's captured workspace command and keep
- * the last failure for the panel to show — a refused write is never silent.
+ * the last failure for the panel to show: a refused write is never silent.
  * A later success clears it.
  */
 export function useBehaviorCommand(

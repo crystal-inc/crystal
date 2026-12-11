@@ -335,7 +335,7 @@ describe('createFrozenSceneResourceSource', () => {
   });
 });
 
-describe('frozen scene resource source — program definitions', () => {
+describe('frozen scene resource source: program definitions', () => {
   it('lists the bundle programs without their content hash, as private copies', () => {
     const wave = {
       id: 'wave',

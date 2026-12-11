@@ -13,7 +13,7 @@ const AuthServicesContext = createContext<AuthServices | null>(null);
 
 /**
  * Hands the auth hooks the session the COMPOSITION chose, rather than letting them reach for the
- * module singleton — so a test, or a host with its own session, is what the hooks actually talk
+ * module singleton, so a test, or a host with its own session, is what the hooks actually talk
  * to. The API defaults to the product's own endpoints because it holds no state; a test passes
  * one over its own `fetch`.
  */

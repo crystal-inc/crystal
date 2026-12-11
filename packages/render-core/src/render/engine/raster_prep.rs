@@ -136,7 +136,7 @@ pub(super) enum Prepared {
     /// wants: keep it, the resample follows.
     Decoded(Image),
     /// `decoded` is the newly decoded source (when the request had none);
-    /// `raster` is what to upload — `None` meaning the source as it is;
+    /// `raster` is what to upload: `None` meaning the source as it is;
     /// `levels` the chain of the source's halvings the resample went
     /// through, to keep with it when longer than the one it has.
     /// `native` is the source's pixel size, also when the source itself is

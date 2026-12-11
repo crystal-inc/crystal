@@ -127,7 +127,7 @@ describe('CrystalProjection', () => {
       addRect('b', 'f1');
     });
     expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
-    // `doc.atomic` does not open one Yjs transaction around its body — each
+    // `doc.atomic` does not open one Yjs transaction around its body: each
     // `SceneGraph.addNode` call below runs (and commits) its own `transact()`. Landing
     // the first node on a fresh page also fires `WorkspacePage`'s one-time "empty
     // canvas intro" metadata reconcile, which is itself a page-list-only batch with no
@@ -223,7 +223,7 @@ describe('CrystalProjection', () => {
 
   // `applyPatch`'s cross-page `move` clones the whole subtree onto the target page's
   // graph PARENTS-FIRST, then removes it from the source graph only once every add has
-  // landed — so the move reaches the projection as separate observer batches on TWO
+  // landed, so the move reaches the projection as separate observer batches on TWO
   // different `SceneGraph`s, with the moved id's record already pointing at the new page
   // by the time the source graph's removal batch fires.
   describe('cross-page moves (applyPatch add-then-remove order)', () => {
@@ -324,7 +324,7 @@ describe('CrystalProjection', () => {
       expect(childrenOf(projection.current(), 'node:f')).toEqual(['c']);
     });
 
-    it('converges for the reverse order too — remove from the source graph first, then add to the target', async () => {
+    it('converges for the reverse order too: remove from the source graph first, then add to the target', async () => {
       doc = await WorkspaceTesting.open({ workspaceId: 'proj-move-3' });
       const home = doc.getPages()[0]!;
       doc.addPage('Two', { id: 'two' });

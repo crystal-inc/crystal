@@ -13,7 +13,7 @@ import { escapeMarkers } from './markers';
 export interface WindowView {
   /** The exact text sent to the model (markers escaped). */
   readonly text: string;
-  /** The raw printed window before marker escaping — spans are measured on this. */
+  /** The raw printed window before marker escaping: spans are measured on this. */
   readonly printed: string;
   /** What the model saw: the window text re-parsed, collapsed nodes childless. Diff against this. */
   readonly doc: CrystalDocument;

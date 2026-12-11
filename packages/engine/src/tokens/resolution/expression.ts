@@ -7,7 +7,7 @@ import {
 /**
  * Evaluate a math expression with Token references.
  *
- * - References: `{dot.path}` or `$dot.path` — resolved via `resolve` callback.
+ * - References: `{dot.path}` or `$dot.path`; resolved via `resolve` callback.
  * - Returns undefined on: empty input, syntax error, unresolved reference,
  *   unknown function (not in whitelist), division by zero, non-finite result.
  */
@@ -19,7 +19,7 @@ export function evaluateExpression(
   if (trimmed.length === 0) return undefined;
 
   // Replace each Token reference with a unique identifier expr-eval treats as
-  // one of ITS variables — `variables` below is expr-eval's evaluation scope,
+  // one of ITS variables: `variables` below is expr-eval's evaluation scope,
   // not this domain's word. Track placeholder→value in a map.
   const variables: Record<string, number> = {};
   let placeholderIdx = 0;

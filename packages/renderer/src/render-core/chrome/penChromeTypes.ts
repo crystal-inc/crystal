@@ -2,11 +2,11 @@ import type { Affine2D } from '@repo/engine/geometry';
 import type { PathVertex } from '@repo/engine/nodes';
 
 /**
- * Pen-creation chrome vocabulary — the live preview STATE the pen-creation handler
+ * Pen-creation chrome vocabulary: the live preview STATE the pen-creation handler
  * (`PenCreationHandler`, the `'pen-creation'` plugin) exposes, plus the tunable
  * proximity thresholds its affordances key off. Under render-core this state is
  * PULLED each frame by `collectPenCreationChrome` (via `ChromeProducer`) and
- * projected onto the chrome channel — there is no per-gesture renderer.
+ * projected onto the chrome channel. There is no per-gesture renderer.
  */
 
 /** Screen-pixel radius at which the pen shows a vertex-proximity hint ring. */

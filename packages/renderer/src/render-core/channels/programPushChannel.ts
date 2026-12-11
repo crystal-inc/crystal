@@ -9,7 +9,7 @@
 //
 // Ordering: `install()` runs when the binding binds a graph, before that
 // binding's first delta, and a registry change is pushed synchronously from
-// its listener — the delta re-encoding its users runs on a later frame. A
+// its listener; the delta re-encoding its users runs on a later frame. A
 // definition therefore always reaches render-core before (or in the same
 // frame as) the first delta that names its wire id.
 import type { ProgramDefinitionSource } from '../../types';
@@ -17,7 +17,7 @@ import type { WireProgramIds } from '../delta/wireProgramIds';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import { encodeProgramDefinition } from './programDefinitionCodec';
 
-/** The engine state the program push channel reads — all LIVE getters. */
+/** The engine state the program push channel reads: all LIVE getters. */
 export interface ProgramPushChannelDeps {
   /** The render-core handle (or `null` before init / after destroy). */
   getCore(): RenderCoreHost | null;
@@ -31,9 +31,9 @@ export interface ProgramPushChannelDeps {
 
 export interface ProgramPushChannel {
   /**
-   * Bring render-core's table to the bound document's definitions — push what
+   * Bring render-core's table to the bound document's definitions (push what
    * it lacks or holds differently, unregister what the document does not have
-   * (a previous document's) — then follow the document's changes. Returns a
+   * (a previous document's)) then follow the document's changes. Returns a
    * disposer detaching that listener.
    */
   install(): () => void;

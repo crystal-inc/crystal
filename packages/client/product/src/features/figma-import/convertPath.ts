@@ -24,14 +24,14 @@ type GeometryEntry = { commandsBlob?: number; windingRule?: string };
 /**
  * Which paint should fill the decoded geometry. `fillGeometry` is filled with
  * the node's `fillPaints`; a stroke-only vector (outline icon) has only
- * `strokeGeometry` — an already-outlined region — which we fill with the
+ * `strokeGeometry`, an already-outlined region, which we fill with the
  * `strokePaints` instead. `'none'` means no blob geometry was found.
  */
 export type VectorGeometrySource = 'fill' | 'stroke' | 'none';
 
 /**
  * Resolve a node's vector geometry. Modern `.fig` files don't store the vector
- * network inline — they reference flattened render paths whose `commandsBlob`
+ * network inline. They reference flattened render paths whose `commandsBlob`
  * indexes into the parsed `blobs` array. Resolution order:
  *   1. inline `vectorData` (legacy / synthetic nodes),
  *   2. `fillGeometry` (filled shapes, incl. pre-flattened boolean-op results),
@@ -84,7 +84,7 @@ function decodeGeometry(
 // v1 walker assumption: segments are authored in chain order, each subpath
 // starts at the first unwalked segment, and the next segment is found by
 // matching seg.end → next.start. Branching or reverse-order segments will
-// be chopped into separate subpaths — visually correct edges, possibly
+// be chopped into separate subpaths: visually correct edges, possibly
 // wrong closure.
 //
 // Figma semantics: tangentStart is the handle vector AT the start vertex
@@ -96,7 +96,7 @@ function buildSubPaths(vertices: Vertex[], segments: Segment[]): SubPath[] {
 
   // Drop segments that reference out-of-range vertex indices. Without this
   // guard, vertices[bad] is undefined and we'd push { x: undefined, y: undefined }
-  // into the engine model — downstream renderer would emit NaN paths.
+  // into the engine model: downstream renderer would emit NaN paths.
   const validSegments = segments.filter(
     (s) => vertices[s.start] !== undefined && vertices[s.end] !== undefined,
   );

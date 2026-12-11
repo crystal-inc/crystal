@@ -460,7 +460,7 @@ describe('SceneGraph MVP', () => {
       // Regression: `byParent` shadow + `sortedChildrenCache` are only
       // rebuilt at observer time, so within a single transaction
       // `computeIndexAt` used to see stale (empty) siblings for each
-      // consecutive moveNode and assign colliding sys:index values — the
+      // consecutive moveNode and assign colliding sys:index values; the
       // final child order was effectively random. The canonical caller is
       // `wrapInContainer`, which depends on the order of its input ids.
       const { graph } = freshGraph();
@@ -519,7 +519,7 @@ describe('SceneGraph MVP', () => {
   describe('getRecentNodeChanges', () => {
     it('publishes structure and batch-local dirty ids, then retains them for polling', () => {
       // The renderer's DirtyTracker polls getRecentNodeChanges() on the
-      // next rAF tick — AFTER the observer has fired. The set must still
+      // next rAF tick: AFTER the observer has fired. The set must still
       // carry the ids added during the batch; otherwise the renderer never
       // notices a new node and no shape is created.
       const { graph } = freshGraph();
@@ -685,7 +685,7 @@ describe('SceneGraph MVP', () => {
       expect(graph.getNode('a')?.components.constraints).toBeUndefined();
     });
 
-    it('constraints — rejects a malformed canonical record during shadow rebuild', () => {
+    it('constraints: rejects a malformed canonical record during shadow rebuild', () => {
       const ydoc = new Y.Doc();
       const yNodes = ydoc.getMap<Y.Map<unknown>>('nodes');
       const yNode = new Y.Map<unknown>();

@@ -2,7 +2,7 @@ import type { Point } from './types';
 import type { PathVertex } from '../nodes/types';
 
 /**
- * The ONE corner kernel — the only construction of a rounded or smoothed corner
+ * The ONE corner kernel: the only construction of a rounded or smoothed corner
  * in the product. A rectangle and a polygon dragged to the same corner
  * smoothing get the same corner out of here, because there is nowhere else for
  * either of them to get one.
@@ -15,7 +15,7 @@ import type { PathVertex } from '../nodes/types';
  * edge, and the arc between them sweeps exactly the turn `θ`.
  *
  * Smoothing spends part of that sweep on a pair of zero-curvature transitions
- * instead — the "Desperately seeking squircles" corner, whose curvature rises
+ * instead: the "Desperately seeking squircles" corner, whose curvature rises
  * from nothing at the straight edge rather than jumping to `1/r` the instant
  * the arc begins. `smoothing` is the fraction of the turn given away:
  * `arcMeasure = θ · (1 − smoothing)`, with the remainder split evenly into a
@@ -37,7 +37,7 @@ import type { PathVertex } from '../nodes/types';
  * A corner may consume at most its own share of each edge it sits on: the two
  * corners of an edge split it in proportion to what they ASK for, so a corner
  * that wants more than its share is reduced to it and the two meet at most
- * exactly. A radius past the budget is therefore genuinely reduced — a heavily
+ * exactly. A radius past the budget is therefore genuinely reduced: a heavily
  * rounded rectangle becomes a clean capsule, rather than drawing a corner that
  * runs past the edge it sits on.
  *
@@ -81,8 +81,8 @@ function asUnitInterval(value: number): number {
 
 /**
  * A length the construction can work with: finite, and long enough to be told
- * apart from zero. Anything else — including a NaN that fails every comparison
- * — leaves the corner sharp.
+ * apart from zero. Anything else, including a NaN that fails every comparison,
+ * leaves the corner sharp.
  */
 function isUsableLength(value: number): boolean {
   return Number.isFinite(value) && value > EPSILON;
@@ -104,8 +104,8 @@ function straightVertex(x: number, y: number): PathVertex {
 /**
  * The corner's local frame: unit directions back along each edge, their
  * lengths, and the interior angle they meet at. `null` when the corner is
- * degenerate — a zero-length edge, collinear neighbours, or a collapsed spike
- * whose two edges leave along one ray — because none of those has a corner to
+ * degenerate (a zero-length edge, collinear neighbours, or a collapsed spike
+ * whose two edges leave along one ray) because none of those has a corner to
  * round and all of them must stay sharp.
  */
 interface CornerFrame {
@@ -139,12 +139,12 @@ function cornerFrame(
   const cosine = Math.max(-1, Math.min(1, eIn.x * eOut.x + eIn.y * eOut.y));
   const alpha = Math.acos(cosine);
   // Collinear (nothing to turn through) or a collapsed spike (no width to
-  // turn in) — both stay sharp.
+  // turn in): both stay sharp.
   if (alpha < EPSILON || Math.PI - alpha < EPSILON) return null;
 
   // For a unit pair, `|cross|` IS `sin(alpha)` and the half-angle identity
   // `tan(alpha/2) = sin(alpha) / (1 + cos(alpha))` reaches `tan` without going
-  // through `acos` first — which is what keeps a right angle's setback exactly
+  // through `acos` first, which is what keeps a right angle's setback exactly
   // the radius instead of a few ulps off it.
   const sinAlpha = Math.abs(eIn.x * eOut.y - eIn.y * eOut.x);
   return {
@@ -292,8 +292,8 @@ export function roundedCornerVertices(spec: CornerSpec): PathVertex[] | null {
 /**
  * How ONE edge is divided between the two corners at its ends: the portion
  * belonging to the corner at the NEAR end. The two split the edge in proportion
- * to what they ASK for — so a corner whose neighbour asks nothing may take the
- * whole edge — and halve it when neither asks.
+ * to what they ASK for (so a corner whose neighbour asks nothing may take the
+ * whole edge) and halve it when neither asks.
  *
  * The far end's portion is deliberately left to the caller as the REMAINDER,
  * `length - shareOfEdge(length, near, far)`, rather than published as a second
@@ -310,7 +310,7 @@ export function roundedCornerVertices(spec: CornerSpec): PathVertex[] | null {
  * there instead would be a third policy, and a border would leave the edge its
  * own fill traces.
  *
- * `near` and `far` must be finite and non-negative — what a corner asks for,
+ * `near` and `far` must be finite and non-negative: what a corner asks for,
  * after the reading that turns a negative or non-finite request into `0`.
  */
 export function shareOfEdge(length: number, near: number, far: number): number {
@@ -377,7 +377,7 @@ function allocateContourEdges(
  * rule this kernel exists to state once. The renderer is that consumer: a box
  * without corner smoothing is painted as a Skia `RRect`, which carries
  * per-corner radii rather than a contour, and they have to be the radii this
- * ring rounds with — or the shape a click lands on and the shape drawn under it
+ * ring rounds with, or the shape a click lands on and the shape drawn under it
  * are two different rectangles.
  *
  * A corner's setback and its radius differ by `tan(α/2)`, which is why this is

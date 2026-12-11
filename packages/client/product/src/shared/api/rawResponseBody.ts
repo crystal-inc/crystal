@@ -1,7 +1,7 @@
 /**
  * Opt-in raw answers for RPC calls whose result is too large to decode on the
  * main thread. A call made with {@link rawResponseBodyContext} keeps the
- * whole transport — authentication, headers, interceptors, cancellation — and
+ * whole transport (authentication, headers, interceptors, cancellation) and
  * its error handling: a failed call still throws the typed `ORPCError`. Only a
  * successful JSON answer is taken as bytes instead of being parsed, so the
  * caller can decode it elsewhere (`decodeRpcResponseBody`, e.g. in a

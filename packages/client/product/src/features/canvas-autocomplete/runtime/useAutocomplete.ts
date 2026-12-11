@@ -20,7 +20,7 @@ const CAPTION_GAP = 6;
 /**
  * Mounts the autocomplete runtime for `doc` and reads its state. The caption position is in
  * canvas-surface px, and null while the ghost's anchor sits outside the canvas the chrome leaves
- * visible — a caption hanging over a panel would point at nothing.
+ * visible: a caption hanging over a panel would point at nothing.
  */
 export function useCanvasAutocomplete(doc: WorkspaceDoc): {
   state: SessionSnapshot;

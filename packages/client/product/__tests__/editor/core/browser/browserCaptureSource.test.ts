@@ -474,7 +474,7 @@ describe('the background lane', () => {
 
 /**
  * A host with `maxCaptureSessions` real sessions: a capture or a prepared page holds one until it
- * answers, is cancelled or is closed, and one more answers `busy` — as native does.
+ * answers, is cancelled or is closed, and one more answers `busy`, as native does.
  */
 function sessionHost() {
   let open = 0;

@@ -209,9 +209,9 @@ pub extern "C" fn set_program_pointer(world_x: f32, world_y: f32, flags: u32) {
     });
 }
 
-/// 1 when a pointer-reading program MAY be on screen — counted at the last
+/// 1 when a pointer-reading program MAY be on screen (counted at the last
 /// logical frame, or something that can change what is visible was applied
-/// since — else 0, when the host need not wake its loop for a pointer move.
+/// since) else 0, when the host need not wake its loop for a pointer move.
 /// The same predicate the native frame reply carries.
 #[no_mangle]
 pub extern "C" fn program_pointer_maybe_live() -> u32 {

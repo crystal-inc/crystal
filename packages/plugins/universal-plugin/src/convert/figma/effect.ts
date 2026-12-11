@@ -7,11 +7,11 @@ import { hexToFigmaRGB, figmaRGBToHex } from './color';
 /**
  * figma requires `blendMode` on every shadow effect; the neutral {@link NeutralEffect}
  * has no blend vocabulary, so an emitted shadow always uses figma's `NORMAL` default
- * (and the READ path rejects any OTHER blend — see {@link convertEffectToNeutral}).
+ * (and the READ path rejects any OTHER blend; see {@link convertEffectToNeutral}).
  */
 const NORMAL_BLEND: BlendMode = 'NORMAL';
 
-/** neutral shadow hex → figma `RGBA` (r/g/b/a all 0..1) — the shadow color incl. its alpha. */
+/** neutral shadow hex → figma `RGBA` (r/g/b/a all 0..1): the shadow color incl. its alpha. */
 function hexToFigmaRGBA(hex: Hex): RGBA {
   const { color, opacity } = hexToFigmaRGB(hex);
   return { r: color.r, g: color.g, b: color.b, a: opacity };
@@ -82,7 +82,7 @@ export function convertEffectToFigma(e: NeutralEffect): Effect {
  * folds to a `#rrggbb(aa)` hex; `offset` / `spread` carry through on shadows; blurs
  * read only `radius`.
  *
- * Loud degrades (never-silent — the neutral model can't hold this structure):
+ * Loud degrades (never-silent: the neutral model can't hold this structure):
  * - a shadow with a NON-`NORMAL` `blendMode` (the neutral effect carries no blend);
  * - a `PROGRESSIVE` blur (start/end radius + offsets the neutral model lacks);
  * - any figma effect kind outside the four (`NOISE` / `TEXTURE` / `GLASS` / `SHADER`).

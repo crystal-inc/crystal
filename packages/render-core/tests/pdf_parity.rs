@@ -1,13 +1,13 @@
-//! PDF PARITY ORACLE (Phase-5 Task 5.3b) — TEST-ONLY, never shipped.
+//! PDF PARITY ORACLE (Phase-5 Task 5.3b): TEST-ONLY, never shipped.
 //!
 //! The `export::pdf` emitter (Task 5.3) produces VECTOR PDFs. The emitter's own
 //! unit tests prove the output is STRUCTURALLY valid (right media box, a shading
 //! object for a gradient, a `W` clip operator, an image XObject, …). This file
-//! adds the missing VISUAL check: an INDEPENDENT, pure-Rust PDF renderer (`hayro`
-//! — krilla's author's sibling project, CPU-only, `#![forbid(unsafe_code)]`)
+//! adds the missing VISUAL check: an INDEPENDENT, pure-Rust PDF renderer (`hayro`:
+//! krilla's author's sibling project, CPU-only, `#![forbid(unsafe_code)]`)
 //! rasterizes the emitted PDF, and we pixel-compare it against render-core's OWN
 //! Skia raster of the SAME scene (the `paint_export_subtree` CPU path the offscreen
-//! export runs). That catches a whole class of bug the structural tests miss — a
+//! export runs). That catches a whole class of bug the structural tests miss: a
 //! transform/position/color/clip error that keeps the PDF well-formed but paints
 //! the wrong pixels.
 //!
@@ -17,7 +17,7 @@
 //! collapses immediately for a real structural error (wrong position, wrong color,
 //! a missing clip). The `oracle_has_teeth_*` tests are NEGATIVE controls: they feed
 //! the comparator a deliberately WRONG reference and assert SSIM drops far below the
-//! parity threshold — proving the oracle can actually fail.
+//! parity threshold: proving the oracle can actually fail.
 //!
 //! Why `hayro` is a `[dev-dependency]` and NOT in the shipping binary: dev-deps
 //! compile only for tests/benches/examples, never for `cargo build`/`cargo check`
@@ -64,8 +64,8 @@ const GREEN: u32 = 0x00CC00FF;
 const BLUE: u32 = 0x0000FFFF;
 
 /// The parity bound. Two INDEPENDENT rasterizers (Skia vs vello_cpu) never produce
-/// bit-identical edges — anti-aliasing coverage and gradient interpolation differ
-/// sub-pixel — so a correct render lands a hair below 1.0, dominated by thin AA
+/// bit-identical edges, anti-aliasing coverage and gradient interpolation differ
+/// sub-pixel, so a correct render lands a hair below 1.0, dominated by thin AA
 /// seams around shape edges. 0.90 is the justified floor: every correct golden
 /// scene here clears it with margin, while the negative-control scenes (wrong
 /// position / wrong color) fall FAR below it (< 0.75). Gradient scenes carry the
@@ -75,7 +75,7 @@ const BLUE: u32 = 0x0000FFFF;
 const PARITY_SSIM: f64 = 0.90;
 
 // ─── scene builders (all export roots at the WORLD ORIGIN, so the world→page /
-//     world→surface base is a pure scale — no origin offset to thread) ─────────
+//     world→surface base is a pure scale: no origin offset to thread) ─────────
 
 fn base_shape(id: u32, kind: Kind, x: f32, y: f32, w: f32, h: f32) -> Shape {
     Shape {
@@ -235,7 +235,7 @@ fn scene_clipped_subtree() -> Scene {
 }
 
 /// A non-clipping frame with three differently-shaped children at distinct
-/// positions — exercises multi-node placement, an ellipse, and a rounded rect on
+/// positions: exercises multi-node placement, an ellipse, and a rounded rect on
 /// one page (white gaps between them are page background in both renders).
 fn scene_multi_shape() -> Scene {
     let mut pool = ShapesPool::new();
@@ -348,7 +348,7 @@ fn pdf_raster(
     pdf_raster_fx(scene, scale, images, &NoEffects)
 }
 
-/// `pdf_raster` with an explicit effect rasterizer (Task 5.5) — the effect-isolation
+/// `pdf_raster` with an explicit effect rasterizer (Task 5.5): the effect-isolation
 /// scenes pass a `RasterizeEffects` that bakes each island through
 /// `paint_export_subtree`; every other scene keeps `&NoEffects`.
 fn pdf_raster_fx(
@@ -523,7 +523,7 @@ fn assert_parity(name: &str, s: f64) {
     eprintln!("[pdf-parity] {name}: SSIM = {s:.4}");
     assert!(
         s >= PARITY_SSIM,
-        "{name}: PDF↔raster SSIM {s:.4} below parity floor {PARITY_SSIM:.2} — the emitted \
+        "{name}: PDF↔raster SSIM {s:.4} below parity floor {PARITY_SSIM:.2}; the emitted \
          PDF renders to different pixels than render-core's own raster"
     );
 }
@@ -556,7 +556,7 @@ fn translucent_vector_rect_pdf_matches_raster() {
 
 #[test]
 fn rounded_rect_with_stroke_pdf_matches_raster() {
-    // A CENTER stroke needs no alignment approximation — a lossless degrade report.
+    // A CENTER stroke needs no alignment approximation: a lossless degrade report.
     let (s, report) = parity(&scene_rounded_rect_stroke(), 3.0);
     assert!(
         report.degradations.is_empty(),
@@ -1276,8 +1276,8 @@ fn large_translucent_custom_image_matches_every_rendered_pixel() {
 // ─── degraded-gradient parity (parity with the FLATTENED intent, honestly) ────
 
 /// An angular gradient the emitter flattens to its first stop (red). The PDF must
-/// render as that SOLID red — so it matches a solid-red REFERENCE scene, NOT the
-/// original sweep — and the flatten must be RECORDED (never silent).
+/// render as that SOLID red (so it matches a solid-red REFERENCE scene, NOT the
+/// original sweep) and the flatten must be RECORDED (never silent).
 #[test]
 fn angular_gradient_pdf_matches_the_flattened_solid_intent() {
     let angular = ScenePaint::Angular {
@@ -1341,7 +1341,7 @@ fn diamond_gradient_pdf_matches_the_flattened_solid_intent() {
 // raster-isolated: the emitter embeds the effect subtree as an image at its place.
 // The island is baked through the SAME `paint_export_subtree` the reference raster
 // runs, so the emitted PDF's shadow/blur must SSIM-match render-core's own raster
-// (the effect appears, correctly placed) — proving the isolation + placement, and
+// (the effect appears, correctly placed): proving the isolation + placement, and
 // that the effect is REPORTED (`effect-rasterized`), never dropped.
 
 /// A page-sized frame (no fill) holding a child rect that carries `effect`, inset so
@@ -1727,11 +1727,11 @@ fn background_blur_node_reports_backdrop_unsupported() {
     );
 }
 
-// ─── NEGATIVE CONTROLS — prove the oracle can fail ────────────────────────────
+// ─── NEGATIVE CONTROLS: prove the oracle can fail ────────────────────────────
 
 /// A POSITION bug: the PDF fills the LEFT half of the page; the reference fills the
 /// RIGHT half. The two rects share no pixels, so SSIM must fall FAR below the parity
-/// floor — if it didn't, the oracle would rubber-stamp a wrong-transform emit.
+/// floor. If it didn't, the oracle would rubber-stamp a wrong-transform emit.
 #[test]
 fn oracle_has_teeth_against_a_position_error() {
     let mut a = ShapesPool::new();
@@ -1763,7 +1763,7 @@ fn oracle_has_teeth_against_a_position_error() {
     assert!(
         s < 0.80,
         "a half-page position error must tank SSIM ({s:.4}) far below the parity floor \
-         {PARITY_SSIM:.2} — else the oracle has no teeth"
+         {PARITY_SSIM:.2}; else the oracle has no teeth"
     );
 }
 
@@ -1778,7 +1778,7 @@ fn oracle_has_teeth_against_a_color_error() {
     assert!(
         s < PARITY_SSIM,
         "a full-field color error must drop SSIM ({s:.4}) below the parity floor \
-         {PARITY_SSIM:.2} — else the oracle can't see color"
+         {PARITY_SSIM:.2}; else the oracle can't see color"
     );
 }
 
@@ -1830,7 +1830,7 @@ impl ImageProvider for LargeTranslucentImageProvider {
 }
 
 /// Reference-side provider: the same green wrapped as a raster Skia `Image`
-/// (mirrors the crate's `raster_from_rgba` recipe — unpremultiplied RGBA8888).
+/// (mirrors the crate's `raster_from_rgba` recipe: unpremultiplied RGBA8888).
 struct GreenImageProvider {
     image: Image,
 }
@@ -2258,7 +2258,7 @@ fn text_reference_raster(
         .to_vec()
 }
 
-/// The fraction of pixels that are non-white (ink) — a sanity gate that text was
+/// The fraction of pixels that are non-white (ink): a sanity gate that text was
 /// actually drawn (an un-embedded / dropped font would leave a blank page).
 fn ink_fraction(png: &[u8]) -> f64 {
     let (w, h, rgba) = decode(png);
@@ -2298,13 +2298,13 @@ fn embedded_text_pdf_matches_raster() {
     // The embedded glyphs render to the SAME shapes/positions as render-core's own
     // text raster. Two independent text rasterizers (Skia hinting/AA vs vello_cpu)
     // diverge more on thin glyph edges than on solid fills, so the text floor is a
-    // notch below the geometry floor — still far above the negative-control regime.
+    // notch below the geometry floor: still far above the negative-control regime.
     let s = ssim(&pdf_png, &ref_png);
     eprintln!("[pdf-text-parity] SSIM = {s:.4}");
     const TEXT_PARITY_SSIM: f64 = 0.80;
     assert!(
         s >= TEXT_PARITY_SSIM,
-        "embedded text↔raster SSIM {s:.4} below text floor {TEXT_PARITY_SSIM:.2} — the \
+        "embedded text↔raster SSIM {s:.4} below text floor {TEXT_PARITY_SSIM:.2}: the \
          embedded font renders to different pixels than render-core's own text raster"
     );
 }

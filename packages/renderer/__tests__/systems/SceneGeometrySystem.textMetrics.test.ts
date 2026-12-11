@@ -5,9 +5,9 @@ import { geometryTestScene } from './_geometryTestScene';
  *
  * Everything here goes through a {@link FixtureTextLayoutMetricsProvider}
  * installed at the same seam production installs render-core's provider at, so
- * these tests pin the POLICY — which measured number each resize mode is
+ * these tests pin the POLICY (which measured number each resize mode is
  * allowed to take, when a measurement is taken at all, and what happens when
- * the answer cannot be trusted — without pinning any particular font's advance.
+ * the answer cannot be trusted) without pinning any particular font's advance.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -190,7 +190,7 @@ function textGraph(
 }
 
 /**
- * The box the projection DECIDED on — the plan `SceneGeometryProjection`
+ * The box the projection DECIDED on: the plan `SceneGeometryProjection`
  * produces, before it is ever written to the graph.
  *
  * For an axis a mode OWNS this is already the value `textBoxFromMetrics`
@@ -198,8 +198,8 @@ function textGraph(
  * being read back off the plan, not just off final storage, or a test could
  * pass by accident when the two happen to agree. `SceneGraph` separately
  * snaps every stored transform to whole pixels for every node type but the
- * polylines (`normalizeTransformForWrite`) — the "existing transform/storage
- * boundary" invariant 12 exempts — but for a content-owned axis that boundary
+ * polylines (`normalizeTransformForWrite`), the "existing transform/storage
+ * boundary" invariant 12 exempts, but for a content-owned axis that boundary
  * now receives an integer and has nothing left to do.
  */
 function sizeAfter(
@@ -229,7 +229,7 @@ function sizeAfter(
   };
 }
 
-describe('text intrinsic sizing — resize-mode policy', () => {
+describe('text intrinsic sizing: resize-mode policy', () => {
   it('gives each mode exactly the measured numbers it owns', () => {
     const box = { width: 300, height: 80 };
     const measured = () =>
@@ -238,7 +238,7 @@ describe('text intrinsic sizing — resize-mode policy', () => {
         firstLine: CANONICAL.firstLine,
       });
 
-    // CANONICAL measures 129.25 x 121.5 — every axis a mode owns is ceiled
+    // CANONICAL measures 129.25 x 121.5: every axis a mode owns is ceiled
     // (130 x 122), never rounded to nearest or left fractional.
     expect(sizeAfter('auto-both', { ...box, provider: measured() })).toEqual({
       width: 130,
@@ -428,7 +428,7 @@ describe('text intrinsic sizing — resize-mode policy', () => {
   });
 });
 
-describe('text intrinsic sizing — convergence', () => {
+describe('text intrinsic sizing: convergence', () => {
   it('a second projection over an unchanged node emits no transform patch', () => {
     // Ceiling before storage makes repeated projections converge on the same
     // integer transform.
@@ -458,14 +458,14 @@ describe('text intrinsic sizing — convergence', () => {
       height: 122,
     });
 
-    // Nothing about the node changed since the first projection — same
-    // document, same mode, same box — so the second run must write nothing.
+    // Nothing about the node changed since the first projection (same
+    // document, same mode, same box) so the second run must write nothing.
     const second = projection.project(graphGeometryRead(graph));
     expect(second.patches.has(nodeId)).toBe(false);
   });
 });
 
-describe('text intrinsic sizing — the same-frame guarantee', () => {
+describe('text intrinsic sizing: the same-frame guarantee', () => {
   it('refuses metrics measured against another revision, writing nothing', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('text', {
@@ -600,7 +600,7 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
       writeContent(graph, node.id, paragraphJSON('a'.repeat(500)));
       nodeIds.push(node.id);
     }
-    // An interactive frame — the texts arrive after the scene was projected.
+    // An interactive frame: the texts arrive after the scene was projected.
     const { nodes, nodeTouches } = drainNodeChanges(graph);
     system.update({
       isEmpty: false,
@@ -778,7 +778,7 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
   });
 });
 
-describe('text intrinsic sizing — when a measurement is taken', () => {
+describe('text intrinsic sizing: when a measurement is taken', () => {
   const text = () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('text', {
@@ -863,7 +863,7 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     });
     expect(provider.requests.length).toBe(2);
 
-    // auto-both lays out UNBOUNDED — the width the fixpoint is growing toward
+    // auto-both lays out UNBOUNDED: the width the fixpoint is growing toward
     // cannot change the answer, so it must not force another layout.
     graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
     clearTextIntrinsicMetricsCache(provider);
@@ -882,8 +882,8 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
   });
 
   it('passes the box it was given as the wrap constraint', () => {
-    // The stage reads the EFFECTIVE transform — patched, overlaid, or mid
-    // ephemeral gesture — so whatever box it sees is the box the measurement
+    // The stage reads the EFFECTIVE transform (patched, overlaid, or mid
+    // ephemeral gesture) so whatever box it sees is the box the measurement
     // wraps to, matching what render-core's `effective_layout_box` gives paint.
     const { graph, node } = text();
     const provider = constantProvider({
@@ -907,7 +907,7 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
   });
 });
 
-describe('text intrinsic sizing — first-frame lifecycle', () => {
+describe('text intrinsic sizing: first-frame lifecycle', () => {
   /** One text node driven through a series of mutations by a real system. */
   function scenario(mode: AutoResize = 'auto-both') {
     const graph = createStandaloneSceneGraph();
@@ -923,7 +923,7 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
    * A provider that answers from a per-payload table, keyed by the exact bytes
    * it is handed. Every answer echoes the request's revision, so a test can
    * assert the box a node ended up with was measured against the payload that
-   * mutation produced — not the previous one.
+   * mutation produced, not the previous one.
    */
   function payloadProvider(
     sizeFor: (document: Uint8Array) => { width: number; height: number },
@@ -944,7 +944,7 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
     return { provider, requests };
   }
 
-  /** Size grows with the encoded payload's length — a stand-in for "the text changed". */
+  /** Size grows with the encoded payload's length: a stand-in for "the text changed". */
   const byLength = () =>
     payloadProvider((document) => ({
       width: document.byteLength,
@@ -977,7 +977,7 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
     ).toBe(answered.document.byteLength);
 
     // A second projection over the settled scene changes nothing and takes no
-    // new measurement — the payload is the same, so the answer must be too.
+    // new measurement: the payload is the same, so the answer must be too.
     const before = requests.length;
     system.update();
     expect(requests.length).toBe(before);
@@ -1104,12 +1104,12 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
   });
 });
 
-describe('text intrinsic sizing — a large remote update settles across frames', () => {
+describe('text intrinsic sizing: a large remote update settles across frames', () => {
   /**
    * The engine's frame loop, reduced to what Scene Geometry sees: each frame
    * drains the graph's coherent change journal, unions whatever a system
    * `markNode`-ed during the previous frame, and runs `update` only when that
-   * set is non-empty — an empty dirty set is a frame the engine sleeps through.
+   * set is non-empty; an empty dirty set is a frame the engine sleeps through.
    */
   function frameLoop(graph: ReturnType<typeof createStandaloneSceneGraph>) {
     const marked = new Set<string>();
@@ -1256,7 +1256,7 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     const ids = addTextNodes(graph, 200);
     // Every node but the last ten (in the order the stage visits them) is
     // already at its measured box, so the first frames admit text whose
-    // measurement writes nothing — nothing the graph echoes back as dirty.
+    // measurement writes nothing. Nothing the graph echoes back as dirty.
     const owed = [...ids]
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       .slice(-10);
@@ -1526,7 +1526,7 @@ describe('text intrinsic sizing — a large remote update settles across frames'
         .filter((details) => details.owedText > 0);
       expect(tailFrames.length).toBeGreaterThan(1);
       // Each tail frame reopens at most one slice of owed text (three text
-      // quantities per node) plus the boxes the previous frame wrote — a
+      // quantities per node) plus the boxes the previous frame wrote: a
       // bound independent of how long the remaining tail is (~3.6k before).
       for (const details of tailFrames)
         expect(details.invalidations).toBeLessThanOrEqual(3 * 128 + 64);

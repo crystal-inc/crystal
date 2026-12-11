@@ -23,7 +23,7 @@ import type { ViewportState } from '@repo/engine/geometry';
 
 /** A node the browser spec queries by role + accessible name and geometry-checks. */
 export interface SpatialTarget {
-  /** The node id — used to look the element up in the mirror and to compute its world AABB. */
+  /** The node id: used to look the element up in the mirror and to compute its world AABB. */
   id: string;
   /** Original scene semantic preserved through `aria-roledescription`. */
   role: AccessibleSceneRole;
@@ -43,7 +43,7 @@ export interface SpatialCaseResult {
    */
   domOrder?: readonly [beforeId: string, afterId: string];
   /**
-   * When present, asserts the container element has `overflow: hidden` — pins the
+   * When present, asserts the container element has `overflow: hidden`: pins the
    * Option-A clip contract (clipping is paint-only; child bounds stay canonical).
    */
   clipContainerId?: string;
@@ -133,7 +133,7 @@ export const SPATIAL_ACCESSIBILITY_CASES: readonly SpatialAccessibilityCase[] =
           rotation: 30,
         });
         // The child is upright in its OWN space; its world AABB only differs from
-        // the raw box because the parent rotation composes in — the nested-CSS ≡
+        // the raw box because the parent rotation composes in: the nested-CSS ≡
         // affine-composition contract.
         const child = addNode(
           graph,
@@ -155,9 +155,9 @@ export const SPATIAL_ACCESSIBILITY_CASES: readonly SpatialAccessibilityCase[] =
       build: (graph) => {
         // A shear is the one transform an axis-aligned mirror cannot fake: it
         // widens the world AABB by `height · sin(skew)` and shortens it by
-        // `height · (1 − cos(skew))`, so a mirror that dropped the skew — or that
+        // `height · (1 − cos(skew))`, so a mirror that dropped the skew (or that
         // sheared without cancelling the `sec(skew)` stretch CSS `skewX` adds to
-        // the Y axis — lands outside the tolerance rather than merely looking odd.
+        // the Y axis) lands outside the tolerance rather than merely looking odd.
         // Rotated as well, because a shear at `rotation: 0` alone cannot tell the
         // two apart.
         const parent = addNode(graph, 'frame', 'Sheared parent frame', {
@@ -192,7 +192,7 @@ export const SPATIAL_ACCESSIBILITY_CASES: readonly SpatialAccessibilityCase[] =
       build: (graph) => {
         // The parent is reflected across its own vertical centre. A child hugging
         // the parent's LEFT edge therefore ends up near the parent's RIGHT edge in
-        // world space — the projection check (vs the world-AABB oracle, which folds
+        // world space: the projection check (vs the world-AABB oracle, which folds
         // in the reflect) fails if the mirror drops the `scaleX(-1)`.
         const parent = addNode(graph, 'frame', 'Flipped parent frame', {
           x: 100,
@@ -222,7 +222,7 @@ export const SPATIAL_ACCESSIBILITY_CASES: readonly SpatialAccessibilityCase[] =
       build: (graph) => {
         // Frame clips (frame default `children.clipContent: true`). Child sits
         // fully inside; Option A means its reported bounds are its full canonical
-        // bounds regardless — and it stays reachable by name.
+        // bounds regardless, and it stays reachable by name.
         const frame = addNode(graph, 'frame', 'Clipping frame', {
           x: 100,
           y: 100,
@@ -249,7 +249,7 @@ export const SPATIAL_ACCESSIBILITY_CASES: readonly SpatialAccessibilityCase[] =
       build: (graph) => {
         // Child straddles the frame edge (local 100,100 → 200,200, past the 150
         // box). Option A: clipping is paint-only, so the reported bounds are the
-        // FULL, unclipped canonical bounds — never a clipped sliver.
+        // FULL, unclipped canonical bounds, never a clipped sliver.
         const frame = addNode(graph, 'frame', 'Straddle frame', {
           x: 100,
           y: 100,
@@ -321,7 +321,7 @@ export const SPATIAL_ACCESSIBILITY_CASES: readonly SpatialAccessibilityCase[] =
     {
       name: 'zero-width line',
       build: (graph) => {
-        // Degenerate 0-extent bound — the projection must stay finite (no NaN).
+        // Degenerate 0-extent bound: the projection must stay finite (no NaN).
         const id = addNode(graph, 'line', 'Zero width line', {
           x: 120,
           y: 100,

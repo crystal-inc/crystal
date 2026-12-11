@@ -236,7 +236,7 @@ describe('a bearer session behind the RPC link', () => {
     for (const session of sessions.splice(0)) session.invalidate();
   });
 
-  /** A signed-in packaged app whose access token has just expired — the laptop slept. */
+  /** A signed-in packaged app whose access token has just expired: the laptop slept. */
   async function wokenFromSleep() {
     const server = createFakeAuthServer({ origin: 'native' });
     server.addAccount('ada@example.com', PASSWORD);

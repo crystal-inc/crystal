@@ -20,7 +20,7 @@ import {
   walkSelectionSubtree,
 } from '../walkSelectionSubtree';
 
-/** One node — concrete or an instance layer — carrying one listed entry. */
+/** One node, concrete or an instance layer, carrying one listed entry. */
 export interface BehaviorOwner {
   readonly target: SceneTarget;
   readonly nodeId: string;
@@ -147,7 +147,7 @@ function* contributeInstanceLayers(
     );
   for (const layer of tree?.layers ?? []) {
     yield;
-    // Every set the resolved tree renders — an instance nested in the source
+    // Every set the resolved tree renders: an instance nested in the source
     // renders another set, whose own edits change these layers too.
     dependencies?.nodes.add(layer.sourceNode.id);
     recordComponentSource(
@@ -335,7 +335,7 @@ function* outermostRoots(
 
 /**
  * The same aggregation for one selected instance layer: its own entries, then
- * the layers inside it — all inherited from the component, so all read-only.
+ * the layers inside it; all inherited from the component, so all read-only.
  */
 interface InstanceLayerBehaviorScope {
   readonly pageId: string;

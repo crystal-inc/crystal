@@ -15,7 +15,7 @@ import {
 } from '@repo/engine/layout';
 import { materializeSceneGeometry } from '../../src/systems/SceneGeometryProjection';
 /**
- * SelectionHandler — the shift / Option / shift-drag state machine.
+ * SelectionHandler: the shift / Option / shift-drag state machine.
  *
  * Verifies the discrete behaviours wired into SelectionHandler:
  *   - shift-click on a hit node defers the toggle to pointerup, and a no-move
@@ -274,7 +274,7 @@ function addSelectionSceneNodes(graph: SceneGraph): void {
   });
   // A frame far from a/b for the label-drag tests. Its name label is painted
   // ABOVE the body, so a grab there (mocked via `opts.hitTestLabel`) never
-  // overlaps a/b — the body hit-test at the label point returns null.
+  // overlaps a/b: the body hit-test at the label point returns null.
   graph.addNode({
     ...createNode('frame', {
       transform: { x: 400, y: 400, width: 100, height: 100, rotation: 0 },
@@ -359,7 +359,7 @@ function setup(
   );
   const state = providerHarness.provider;
 
-  // Real spatial index populated from the graph, exactly as production does —
+  // Real spatial index populated from the graph, exactly as production does:
   // the handler's hit-test candidate filter searches it on every pointer event.
   const spatialIndex = new SpatialIndex();
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
@@ -631,7 +631,7 @@ function dragOrigin(
   };
 }
 
-describe('SelectionHandler — rotation session ownership', () => {
+describe('SelectionHandler: rotation session ownership', () => {
   it('keeps the rotate cursor after releasing at the same off-corner point', async () => {
     const t = setup(['a']);
     let cursor: string | null = null;
@@ -966,7 +966,7 @@ describe('SelectionHandler — rotation session ownership', () => {
   });
 });
 
-describe('SelectionHandler — async transform terminal serialization', () => {
+describe('SelectionHandler: async transform terminal serialization', () => {
   it.each(['pointerup', 'pointercancel'] as const)(
     'does not let a second %s stream replace a transform whose commit is pending',
     async (secondTerminal) => {
@@ -1280,7 +1280,7 @@ async function withColdShiftHandler(
   }
 }
 
-describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
+describe('SelectionHandler: shift/alt/shift-drag state machine', () => {
   it('shift-click selects on release and toggles only that member back out', async () => {
     const graph = createStandaloneSceneGraph();
     addSelectionSceneNodes(graph);
@@ -1396,7 +1396,7 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
             }),
             canvas,
           );
-          // Move past MIN_DRAG_THRESHOLD (1 world unit at viewport scale 1) — still
+          // Move past MIN_DRAG_THRESHOLD (1 world unit at viewport scale 1): still
           // inside node 'a' (40x40 movement keeps us at (90, 90), well inside the
           // 100x100 rect). MarqueeInteraction should activate.
           handler.onPointerMove(
@@ -1418,7 +1418,7 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
 
           // toggle was NOT fired (the marquee handoff cancels it)
           expect(state.toggleSelect).not.toHaveBeenCalled();
-          // Marquee called select() with the union — the previously-selected 'b'
+          // Marquee called select() with the union: the previously-selected 'b'
           // (preserved via MarqueeInteraction.previousSelection on shift) is still
           // there, plus 'a' which intersects the marquee rect (0,0)-(40,40).
           expect(state.select).toHaveBeenCalled();
@@ -1493,13 +1493,13 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
       canvas,
     );
 
-    // No toggle — this path goes through the interaction loop (NodeDrag, etc.)
+    // No toggle: this path goes through the interaction loop (NodeDrag, etc.)
     expect(state.toggleSelect).not.toHaveBeenCalled();
     handler.destroy();
   });
 });
 
-describe('SelectionHandler — container label is a grab surface', () => {
+describe('SelectionHandler: container label is a grab surface', () => {
   it('highlights the indicator frame without selecting it', () => {
     const point = { clientX: 410, clientY: 385 };
     const { handler, state, canvas } = setup([], {
@@ -1568,7 +1568,7 @@ describe('SelectionHandler — container label is a grab surface', () => {
   });
 });
 
-describe('SelectionHandler — Escape cancels visible gestures', () => {
+describe('SelectionHandler: Escape cancels visible gestures', () => {
   it('cancels an Alt-dragged rich-text duplicate without changing its source or undo history', async () => {
     const sourceId = 'source-text';
     const { graph, handler, state, selectedIds, canvas, ctx, ydoc, undo } =
@@ -2360,8 +2360,8 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
   it('points at a hairline inside an instance from exactly where it points at one outside', () => {
     // The user cannot see the boundary of a component instance while pointing,
     // so the boundary must not change what pointing costs. TWO identical
-    // hairlines, 80 × 1 — one a logical layer inside an instance, the other an
-    // ordinary node on open canvas — and the same near miss below each.
+    // hairlines, 80 × 1 (one a logical layer inside an instance, the other an
+    // ordinary node on open canvas) and the same near miss below each.
     const harness = setup(['component-instance']);
     const { graph, handler, state, canvas, ctx } = harness;
     const layerId = componentLayerId('hairline');
@@ -3741,7 +3741,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
  * Non-pointer cancellations (blur, page hide, document swap, reset) reach a
  * handler only through `onCancel`; these prove the cause reaches the drag.
  */
-describe('SelectionHandler — the layer abandons a drag with the cause it named', () => {
+describe('SelectionHandler: the layer abandons a drag with the cause it named', () => {
   interface CancellableDrag {
     cancel(reason: InteractionCancelReason): void;
   }
@@ -3775,7 +3775,7 @@ describe('SelectionHandler — the layer abandons a drag with the cause it named
       harness.canvas,
     );
 
-    // Precondition: the drag is in Duplicate mode — a preview-only copy is selected.
+    // Precondition: the drag is in Duplicate mode; a preview-only copy is selected.
     const copyIds = [...harness.selectedIds];
     expect(copyIds).toHaveLength(1);
     expect(copyIds[0]).not.toBe('a');

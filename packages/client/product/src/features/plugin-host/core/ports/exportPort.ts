@@ -69,7 +69,7 @@ export function createExportPort(
             result.error.kind === 'resource-limit'
               ? `resource-limit (${result.error.limit})`
               : result.error.kind;
-          throw new Error(`plugin export: svg failed — ${reason}`);
+          throw new Error(`plugin export: svg failed; ${reason}`);
         }
         return result.svg;
       }
@@ -103,12 +103,12 @@ export function createExportPort(
       });
       if (!result.ok) {
         // Never-silent: the bounded channel names WHY (unavailable / cancelled /
-        // resource-limit / failed) — surface it on the thrown plugin error.
+        // resource-limit / failed); surface it on the thrown plugin error.
         const reason =
           result.error.kind === 'resource-limit'
             ? `resource-limit (${result.error.limit})`
             : result.error.kind;
-        throw new Error(`plugin export: ${opts.format} failed — ${reason}`);
+        throw new Error(`plugin export: ${opts.format} failed; ${reason}`);
       }
       return result.bytes;
     },

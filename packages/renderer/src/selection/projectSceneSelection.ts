@@ -208,8 +208,8 @@ export function instanceAwareNodeBounds(
  * Broad-phase indexing and the marquee want an AABB and read the function above.
  * The hit test does not: an instance turned 45° is clickable where it is drawn,
  * and its AABB is a rectangle it shares only the middle of. So this hands over
- * the two halves of the box itself — the effective root's size and the affine
- * that places it — which is exactly the pair
+ * the two halves of the box itself, the effective root's size and the affine
+ * that places it, which is exactly the pair
  * `collectResolvedTargetChrome` draws the hover outline from.
  *
  * `null` for anything that is not an instance: its own transform is the truth,

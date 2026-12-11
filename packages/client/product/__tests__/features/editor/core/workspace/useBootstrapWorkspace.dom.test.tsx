@@ -25,7 +25,7 @@ const detachSceneGraph = vi.fn();
 class FakeDoc {
   readonly id: string;
   destroyed = false;
-  /** Minimal stub for `doc.undo` — `setCurrentDoc` toggles ySyncPluginKey
+  /** Minimal stub for `doc.undo`: `setCurrentDoc` toggles ySyncPluginKey
    *  on/off via `addTrackedOrigin` / `removeTrackedOrigin` when a doc is
    *  published / unpublished. The bootstrap tests don't drive PM edits so
    *  these can be no-ops, but the methods MUST exist. */
@@ -128,7 +128,7 @@ vi.mock('@/features/editor/core/workspace/selectionPruning', () => ({
 
 // The real bootstrap awaits `bootstrapBundledFonts` (which loads and registers
 // the bundled Inter faces with harfbuzzjs). None
-// of that matters for the StrictMode-race tests that live here — stub
+// of that matters for the StrictMode-race tests that live here: stub
 // it to a resolved no-op so the bootstrap completes synchronously.
 // `startDocumentFontLoad` also has to resolve (the bootstrap awaits its
 // local faces), and the observer attach + dispose are no-ops here.
@@ -153,7 +153,7 @@ vi.mock('@/features/product-analytics/core/observeMeaningfulWork', () => ({
 }));
 
 // `useBootstrapWorkspace` also indirectly references `attachPagesPruning` and
-// `attachActivePageGuard` — they live in the same file's helpers, so they
+// `attachActivePageGuard`. They live in the same file's helpers, so they
 // don't need mocking. (If a future refactor moves them to a separate module,
 // add corresponding mocks here.)
 
@@ -283,7 +283,7 @@ describe('useBootstrapWorkspace', () => {
     const hookA = renderHook(() => useBootstrapWorkspace('ws-race'));
     expect(openCalls.length).toBe(1);
 
-    // Unmount A before its bootstrap resolves — flips A's `cancelled` to true.
+    // Unmount A before its bootstrap resolves: flips A's `cancelled` to true.
     hookA.unmount();
 
     const hookB = renderHook(() => useBootstrapWorkspace('ws-race'));
@@ -301,7 +301,7 @@ describe('useBootstrapWorkspace', () => {
     });
 
     // After A's dispose has run, currentDoc must still be null (B hasn't
-    // resolved yet) — and crucially, A's dispose did NOT actively null
+    // resolved yet), and crucially, A's dispose did NOT actively null
     // something it didn't own.
     expect(getCurrentDoc()).toBeNull();
     expect(docA.destroyed).toBe(true);
@@ -357,7 +357,7 @@ describe('useBootstrapWorkspace', () => {
     };
 
     // Loser A resolves second. Its .then() runs with cancelled=true,
-    // calls A.dispose() — must NOT touch currentDoc.
+    // calls A.dispose(): must NOT touch currentDoc.
     await act(async () => {
       openCalls[0]!.resolve({ workspaceId: 'ws-race-rev', doc: docA });
       await flushMicrotasks();

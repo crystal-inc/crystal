@@ -2,7 +2,7 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 
 /**
  * DFS over the layer tree filtered to `ids`. Stable order regardless of how
- * the selection was built — multi-selection ops that need a deterministic
+ * the selection was built: multi-selection ops that need a deterministic
  * sequence (rename pattern, paste destination order, …) read order from
  * here so the result doesn't depend on click order or store insertion.
  */

@@ -18,7 +18,7 @@ const STAGED_COMPLETION =
 const harness = createHarness();
 
 describe('editor canvas autocomplete', () => {
-  it('AUTO-001 — a staged completion appears as a ghost and Tab commits it as a sibling', async () => {
+  it('AUTO-001: a staged completion appears as a ghost and Tab commits it as a sibling', async () => {
     await harness.app.prepareScenario('empty');
     await harness.autocomplete.stage(STAGED_COMPLETION);
     await harness.editor.selectTool('rectangle');
@@ -30,7 +30,7 @@ describe('editor canvas autocomplete', () => {
     await harness.input.keyboard.press('Tab');
     await harness.editor.waitForSelectedNames(['Ghost card']);
     // The layers panel lists the topmost sibling first, and an insert lands
-    // after the rectangle — so the accepted card is listed above it.
+    // after the rectangle, so the accepted card is listed above it.
     expect(
       await harness.editor.layerTreeOrder([['Rectangle 1'], ['Ghost card']]),
     ).toEqual(['Ghost card', 'Rectangle 1']);

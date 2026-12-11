@@ -89,7 +89,7 @@ export function TokenCellEditor({
   const summary = tokenTypeSummary(token.type);
   const selectField = column === 'value' && summary.authoring.kind === 'select';
 
-  // The cell's one control — an input, or a Select's trigger button (which
+  // The cell's one control: an input, or a Select's trigger button (which
   // takes no id, so it is found rather than addressed).
   const focusField = () =>
     wrapperRef.current?.querySelector<HTMLElement>('input, button')?.focus();

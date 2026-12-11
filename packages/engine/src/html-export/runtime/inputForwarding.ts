@@ -179,7 +179,7 @@ const OCCURRENCE_SELECTOR = '.crystal-node[data-crystal-key]';
 
 /**
  * The selection a primary-modifier press asks for: the nearest occurrence
- * under the pointer — the deepest layer, as the canvas's deep select picks —
+ * under the pointer (the deepest layer, as the canvas's deep select picks)
  * or null when there is none or its ids would not cross the bridge.
  */
 function selectMessage(event: Event): TwinToHostMessage | null {

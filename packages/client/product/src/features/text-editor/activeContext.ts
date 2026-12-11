@@ -3,7 +3,7 @@ import type { EditorState } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 
 /**
- * Active editing context — module-level singleton consumed by surfaces that
+ * Active editing context: module-level singleton consumed by surfaces that
  * route through the live PM EditorView (e.g. the property-panel alignment
  * button calling `setTextAlign`). Kept off the Zustand store because the
  * EditorView and Y.XmlFragment are non-serializable handles.
@@ -46,7 +46,7 @@ export function getActiveTextEditingContext(): ActiveTextEditingContext | null {
   return activeContext;
 }
 
-/** Set the singleton — called by `editMode.mount` after constructing the editor. */
+/** Set the singleton: called by `editMode.mount` after constructing the editor. */
 export function setActiveTextEditingContext(
   ctx: ActiveTextEditingContext,
 ): void {
@@ -54,7 +54,7 @@ export function setActiveTextEditingContext(
   publishActiveTextEditingContextChange();
 }
 
-/** Clear the singleton — called by `editMode.unmount`. */
+/** Clear the singleton: called by `editMode.unmount`. */
 export function clearActiveTextEditingContext(): void {
   if (activeContext === null) return;
   activeContext = null;

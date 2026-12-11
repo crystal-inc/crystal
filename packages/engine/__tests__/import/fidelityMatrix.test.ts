@@ -46,7 +46,7 @@ const codesOf = (report: ExportReport): string[] => degradationCodes(report);
 // Totality + structural invariants (the matrix is complete + well-formed).
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('round-trip fidelity matrix — totality', () => {
+describe('round-trip fidelity matrix: totality', () => {
   it('the feature list and the matrix keys are the same set (no orphan / missing rows)', () => {
     expect([...FIDELITY_FEATURES].sort()).toEqual(
       Object.keys(ROUND_TRIP_FIDELITY_MATRIX).sort(),
@@ -77,7 +77,7 @@ describe('round-trip fidelity matrix — totality', () => {
     const tally = summarizeFidelity();
     const total = tally.supported + tally.degraded + tally.unsupported;
     expect(total).toBe(FIDELITY_FEATURES.length * ROUND_TRIP_STAGES.length);
-    // sanity: the matrix is a mix — not all one status.
+    // sanity: the matrix is a mix, not all one status.
     expect(tally.supported).toBeGreaterThan(0);
     expect(tally.degraded).toBeGreaterThan(0);
     expect(tally.unsupported).toBeGreaterThan(0);
@@ -85,7 +85,7 @@ describe('round-trip fidelity matrix — totality', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Observation — supported cells have a passing round-trip / export fixture.
+// Observation: supported cells have a passing round-trip / export fixture.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Round-trip fixtures for features whose support is provable via an input SVG. */
@@ -152,7 +152,7 @@ const ROUND_TRIP_FIXTURES: Partial<Record<FidelityFeature, string>> = {
   'effect-layer-blur': `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><defs><filter id="b"><feGaussianBlur stdDeviation="3"/></filter></defs><rect x="10" y="10" width="50" height="50" fill="#ff0000" filter="url(#b)"/></svg>`,
 };
 
-describe('round-trip fidelity matrix — supported cells have a passing round-trip fixture', () => {
+describe('round-trip fidelity matrix: supported cells have a passing round-trip fixture', () => {
   for (const [feature, svg] of Object.entries(ROUND_TRIP_FIXTURES) as [
     FidelityFeature,
     string,
@@ -177,7 +177,7 @@ describe('round-trip fidelity matrix — supported cells have a passing round-tr
  * round trip can't exercise them): build the scene directly, export, assert the
  * node is a FAITHFUL vector outcome (no degradation attributed to it).
  */
-describe('round-trip fidelity matrix — export-only supported cells are faithful', () => {
+describe('round-trip fidelity matrix: export-only supported cells are faithful', () => {
   it('stroke-per-side exports faithfully (a border-region path, no degradation)', () => {
     expect(fidelityCell('stroke-per-side', 'svg-export').status).toBe(
       'supported',
@@ -283,7 +283,7 @@ describe('round-trip fidelity matrix — export-only supported cells are faithfu
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Observation — degraded/unsupported EXPORT cells match the exporter's OBSERVED
+// Observation: degraded/unsupported EXPORT cells match the exporter's OBSERVED
 // degradation code, and the matrix reason names that code. Identical fixtures
 // share the observed output with the focused witnesses in svg-export/.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -332,7 +332,7 @@ const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
   },
 };
 
-describe('round-trip fidelity matrix — export loss cells match the observed degradation code', () => {
+describe('round-trip fidelity matrix: export loss cells match the observed degradation code', () => {
   for (const [feature, loss] of Object.entries(EXPORT_LOSS) as [
     FidelityFeature,
     LossScene,

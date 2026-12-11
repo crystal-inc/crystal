@@ -9,7 +9,7 @@ import {
 /**
  * Implements `WithToStringMethod` so a counterexample prints the divergence
  * that produced it. Without it fast-check stringifies the whole `SceneGraph`
- * — Y.Doc, observers and all — which on a real failure was megabytes of text
+ * (Y.Doc, observers and all) which on a real failure was megabytes of text
  * that says nothing about which `kind` disagreed.
  */
 export interface DivergedInstance extends fc.WithToStringMethod {
@@ -30,8 +30,8 @@ interface Divergence {
  * Built FROM `COLLECTION_KEYS`, not from a hand-written list beside it.
  *
  * Spelling the collections out here once generated two of the three, leaving a
- * `COLLECTION_KEYS` entry that the branch's central invariant — what the menu
- * offers is what the code can undo — never once saw. Deriving the record makes
+ * `COLLECTION_KEYS` entry that the branch's central invariant (what the menu
+ * offers is what the code can undo) never once saw. Deriving the record makes
  * a fourth collection impossible to miss: it arrives generated.
  */
 const collectionFlags = fc.record(

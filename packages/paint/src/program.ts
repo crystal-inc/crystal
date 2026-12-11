@@ -253,8 +253,8 @@ const USAGE_KEYS = {
 } as const;
 
 /**
- * Checks one program USAGE — a program paint (`kind: 'paint'`) or a program effect
- * (`kind: 'effect'`) — as every boundary that admits one must: exactly its own keys, a
+ * Checks one program USAGE (a program paint (`kind: 'paint'`) or a program effect
+ * (`kind: 'effect'`)) as every boundary that admits one must: exactly its own keys, a
  * `programId` bounded like a definition id, at most `PROGRAM_LIMITS.inputs` inputs whose names
  * a definition could declare (`PROGRAM_INPUT_NAME_PATTERN`) and whose values are a finite
  * number, a boolean or 2..4 finite numbers. Which names a program actually has belongs to its

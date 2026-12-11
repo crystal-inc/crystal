@@ -347,7 +347,7 @@ describe('fontPersistence', () => {
   });
 
   it('upload entries never trigger LRU eviction even when many uploaded', async () => {
-    // Insert 200 upload entries — must all persist.
+    // Insert 200 upload entries: must all persist.
     for (let i = 0; i < 200; i++) {
       await persistFont(
         makeEntry({

@@ -265,8 +265,8 @@ export function createLocalResourceOwner(
     }
     const current = fonts.current(),
       used = current.filter((font) => match(font, usage));
-    // A font this device cannot get right now — a family the catalog does
-    // not know, or one that cannot be fetched (offline) — is not a storage
+    // A font this device cannot get right now (a family the catalog does
+    // not know, or one that cannot be fetched (offline)) is not a storage
     // failure. The text keeps its family and the renderer draws the fallback
     // face, so the usage finishes degraded and editing and saving go on; the
     // faces are stored the next time this text changes with them available.

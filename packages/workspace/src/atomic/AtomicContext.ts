@@ -125,7 +125,7 @@ export class AtomicContext {
     }));
     // Every cleanup step must run even if an earlier one throws, otherwise
     // the context leaves the doc with our origin still in trackedOrigins or
-    // the listener still attached — poisoning subsequent atomic actions.
+    // the listener still attached, poisoning subsequent atomic actions.
     // We collect errors and rethrow the first at the end.
     let firstError: unknown;
     const step = (fn: () => void) => {
@@ -139,8 +139,8 @@ export class AtomicContext {
     this.releaseGeometryOrigin = null;
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
     // Boundary AFTER the atomic too, not just before. History merges
-    // writes within the capture window (500ms) regardless of origin
-    // — without this, a typing burst that lands right after a labelled
+    // writes within the capture window (500ms) regardless of origin,
+    // without this, a typing burst that lands right after a labelled
     // atomic would coalesce into the same stack item as the atomic, so
     // cmd+z would revert "Enter editing + first few characters" together.
     // The pre-open `stopCapturing` (in `open()`) handles the inverse
@@ -193,7 +193,7 @@ export class AtomicContext {
     }));
     // Network capture stays active during undo() so inverse Yjs updates are
     // captured alongside the originals, then discarded together. Same
-    // collect-errors pattern as commit() — every cleanup step runs even on
+    // collect-errors pattern as commit(): every cleanup step runs even on
     // partial failure.
     const errors: unknown[] = [];
     const step = (fn: () => void) => {

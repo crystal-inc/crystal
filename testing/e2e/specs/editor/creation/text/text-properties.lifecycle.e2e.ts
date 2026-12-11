@@ -8,8 +8,8 @@ import {
   runTextCreationCase,
 } from './_textPropertiesTestKit.ts';
 
-describe('editor text creation properties — undo and redo lifecycle', () => {
-  it('TXT-DEF-018 — undo while text editing is active captures the restored style', async () => {
+describe('editor text creation properties: undo and redo lifecycle', () => {
+  it('TXT-DEF-018: undo while text editing is active captures the restored style', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.baseline);
@@ -27,7 +27,7 @@ describe('editor text creation properties — undo and redo lifecycle', () => {
     });
   });
 
-  it('TXT-DEF-018 — redo while text editing is active captures the redone style', async () => {
+  it('TXT-DEF-018: redo while text editing is active captures the redone style', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.baseline);
@@ -47,7 +47,7 @@ describe('editor text creation properties — undo and redo lifecycle', () => {
     });
   });
 
-  it('TXT-DEF-019 — undo after leaving text editing cannot rewind the captured snapshot', async () => {
+  it('TXT-DEF-019: undo after leaving text editing cannot rewind the captured snapshot', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.baseline);

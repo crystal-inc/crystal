@@ -1,7 +1,7 @@
 //! `CAMetalLayer` creation + injection UNDER the webview (macOS + iOS).
 //!
 //! **macOS:** the window's content view (reached through `raw-window-handle`)
-//! becomes layer-backed and the Metal layer goes in at sublayer index 0 — the
+//! becomes layer-backed and the Metal layer goes in at sublayer index 0: the
 //! `WKWebView` subview's layer composites ABOVE it, so the transparent webview
 //! shows the Metal content through wherever the page is see-through (the canvas
 //! hole).
@@ -24,8 +24,8 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use render_core::platform::metal::SendLayer;
 
-/// Build a bare `CAMetalLayer` configured for render-core. No device is set here
-/// — the render thread sets it inside the host builder so all three (layer, Skia
+/// Build a bare `CAMetalLayer` configured for render-core. No device is set here:
+/// the render thread sets it inside the host builder so all three (layer, Skia
 /// context, present queue) share one `MTLDevice`.
 fn make_metal_layer(drawable_size: (f64, f64)) -> Retained<CAMetalLayer> {
     let layer = CAMetalLayer::new();
@@ -47,11 +47,11 @@ fn make_metal_layer(drawable_size: (f64, f64)) -> Retained<CAMetalLayer> {
 ///
 /// `WidthSizable | HeightSizable` then keeps them congruent: identical fixed
 /// margins mean Core Animation resizes this layer as AppKit resizes the webview,
-/// in the same main-thread pass — no round trip through the webview, which is
+/// in the same main-thread pass; no round trip through the webview, which is
 /// what used to make window geometry arrive late.
 ///
 /// Rounding is left to AppKit's window mask; the canvas silhouette is the DOM
-/// masks' job. Starts hidden — visibility is lifecycle (`set_layer_active`), not
+/// masks' job. Starts hidden: visibility is lifecycle (`set_layer_active`), not
 /// geometry, so nothing paints behind non-editor routes.
 fn configure_injected_layer(layer: &CAMetalLayer, frame: CGRect, scale: f64) {
     layer.setFrame(frame);
@@ -77,7 +77,7 @@ fn split_layer_handles(layer: Retained<CAMetalLayer>) -> (SendLayer, SendLayer) 
     }
 }
 
-/// Show or hide the canvas layer — the editor mounting / unmounting.
+/// Show or hide the canvas layer: the editor mounting / unmounting.
 ///
 /// Actions are disabled so the layer snaps instead of fading: a standalone
 /// sublayer does not inherit AppKit's suppression of implicit animations.
@@ -102,7 +102,7 @@ pub fn set_layer_scale(layer: &CAMetalLayer, scale: f64) {
     }
 }
 
-/// The layer's current size in DEVICE pixels — what the render thread must
+/// The layer's current size in DEVICE pixels: what the render thread must
 /// rebuild its drawable and screen surface to.
 ///
 /// Read after AppKit has resized the window: the autoresizing mask has already
@@ -119,7 +119,7 @@ pub fn canvas_device_size(layer: &CAMetalLayer) -> Option<(i32, i32)> {
 
 /// Inject the Metal layer at sublayer index 0 of the window's content view (macOS).
 ///
-/// Returns `(render, main)` handles to the SAME underlying layer — the render
+/// Returns `(render, main)` handles to the SAME underlying layer: the render
 /// handle crosses to the render thread (only it draws the layer after spawn), the
 /// main handle stays here for `set_layer_active` updates driven from
 /// `run_on_main_thread` closures.
@@ -174,7 +174,7 @@ pub fn install_canvas_layer(
         _ => panic!("expected a UiKit window handle"),
     };
     let view = unsafe { view_ptr.as_ref().unwrap() };
-    // UIView always has a backing layer (unlike NSView — no setWantsLayer needed).
+    // UIView always has a backing layer (unlike NSView: no setWantsLayer needed).
     let root: Retained<CALayer> = view.layer();
 
     // On iOS `root` IS the webview's own layer, so its bounds are already the
@@ -184,11 +184,11 @@ pub fn install_canvas_layer(
     configure_injected_layer(&layer, frame, view.contentScaleFactor() as f64);
 
     // The webview must be see-through for the sublayer to show. The Tauri
-    // `transparent` window option may not reach the iOS webview, so force it —
+    // `transparent` window option may not reach the iOS webview, so force it:
     // two levels deep into the WKWebView's internal scroll view.
     make_webview_transparent(view);
 
-    // A canvas app must NOT scroll/bounce/pinch-zoom the PAGE — those gestures
+    // A canvas app must NOT scroll/bounce/pinch-zoom the PAGE. Those gestures
     // belong to the editor (pan/zoom the scene), not the WKWebView's own scroll
     // view. Disable them on the internal `UIScrollView`.
     harden_webview_scroll(view);
@@ -227,7 +227,7 @@ fn harden_webview_scroll(view: &objc2_ui_kit::UIView) {
     fn disable_page_gestures(scroll: &UIScrollView) {
         // No rubber-band overscroll at the page edges.
         scroll.setBounces(false);
-        // No page panning at all — the canvas owns pan.
+        // No page panning at all: the canvas owns pan.
         scroll.setScrollEnabled(false);
         // Pin the zoom range to 1× and kill zoom rubber-banding so double-tap /
         // pinch can never scale the PAGE (CSS `user-scalable=no` alone doesn't

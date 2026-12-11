@@ -143,7 +143,7 @@ describe('installTwinInspect', () => {
         hover: {
           key: '["inst",3]',
           nodeId: 'src-7',
-          // The painted body, lift included — not the node's own box.
+          // The painted body, lift included, not the node's own box.
           quad: [20, 15, 120, 15, 120, 55, 20, 55],
         },
         selection: [],

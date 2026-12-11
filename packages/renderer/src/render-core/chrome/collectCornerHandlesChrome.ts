@@ -13,7 +13,7 @@
  * Null in every other case.
  *
  * The wire record carries the node's PURE WORLD box (`x,y,w,h,rotation,skew`) + the
- * four effective corner radii — NOT the inset offsets. Render-core applies the
+ * four effective corner radii: NOT the inset offsets. Render-core applies the
  * 16px screen-floor + the 3.5px circle + the 1px stroke at draw time
  * (constant-px belongs render-side), projecting with the SAME viewport the tile
  * blit used so the handles can't swim.
@@ -31,7 +31,7 @@ export interface CollectCornerHandlesChromeInputs {
   selectedIds: ReadonlySet<string>;
   /** True while a transform gesture is live (handles hidden, matches the renderer). */
   transformActive: boolean;
-  /** Viewport scale — drives the ≥40px screen-size gate. */
+  /** Viewport scale: drives the ≥40px screen-size gate. */
   scale: number;
   graph: SceneGraphLike;
   presence: LocalPresenceReader;

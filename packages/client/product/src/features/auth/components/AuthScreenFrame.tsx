@@ -94,7 +94,7 @@ const SURFACE_CONTROL =
 
 /**
  * A large text field: the design shows its placeholder and no visible label, so the label is
- * kept for assistive technology only — wrapping the input in it still names the input.
+ * kept for assistive technology only, wrapping the input in it still names the input.
  */
 export function AuthField({
   ref,

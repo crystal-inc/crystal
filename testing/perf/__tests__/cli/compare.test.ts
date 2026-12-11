@@ -8,14 +8,14 @@ import { repoRoot, runAtCommit } from '../../src/cli/compare';
 /**
  * Gated by `CRYSTAL_LIVE_PERF_COMPARE=1` (this repo's convention for a test reaching outside
  * its own process). Ungated, this would run `git worktree add` + `pnpm install
- * --frozen-lockfile` against the ACTUAL repo on every `pnpm test` anywhere in the monorepo —
+ * --frozen-lockfile` against the ACTUAL repo on every `pnpm test` anywhere in the monorepo,
  * mutating the caller's real git worktree list, the one thing a machine-independent harness
  * cannot depend on. `describe.skipIf` (not a file-exclusion suffix) keeps the skip VISIBLE in
  * the default reporter output rather than invisible to a developer who never opts in.
  */
 const liveCompareEnabled = process.env.CRYSTAL_LIVE_PERF_COMPARE === '1';
 
-/** `crystal-perf-compare-*` dirs under the OS temp dir — a before/after snapshot proves
+/** `crystal-perf-compare-*` dirs under the OS temp dir: a before/after snapshot proves
  *  `runAtCommit` neither leaves one behind nor removes an unrelated one. */
 function compareTempDirs(): string[] {
   return readdirSync(tmpdir()).filter((name) =>
@@ -23,7 +23,7 @@ function compareTempDirs(): string[] {
   );
 }
 
-/** Registered `git` worktrees against `root` — a before/after snapshot proves `runAtCommit`'s
+/** Registered `git` worktrees against `root`: a before/after snapshot proves `runAtCommit`'s
  *  `finally` really removed the one it created, on either path (success or throw). */
 function worktreeCount(root: string): number {
   const out = execFileSync('git', ['worktree', 'list', '--porcelain'], {
@@ -33,10 +33,10 @@ function worktreeCount(root: string): number {
   return out.split(/\n\n+/).filter((block) => block.trim().length > 0).length;
 }
 
-describe('runAtCommit — missing CLI at ref (fast, repo-independent failure path)', () => {
+describe('runAtCommit: missing CLI at ref (fast, repo-independent failure path)', () => {
   it('throws naming the ref, and the worktree + temp directory are both gone afterward', async () => {
     // A throwaway repo without testing/perf/cli/main.ts, rather than a real historical commit
-    // of this repository — keeps the test fast (fails before install/scenario) and immune to
+    // of this repository: keeps the test fast (fails before install/scenario) and immune to
     // this branch's own history being rebased or squashed.
     const fixtureRepo = mkdtempSync(
       join(tmpdir(), 'crystal-perf-fixture-repo-'),
@@ -82,12 +82,12 @@ describe('runAtCommit — missing CLI at ref (fast, repo-independent failure pat
 });
 
 describe.skipIf(!liveCompareEnabled)(
-  'runAtCommit — real success path (one script, cheapest scene) [requires CRYSTAL_LIVE_PERF_COMPARE=1]',
+  'runAtCommit: real success path (one script, cheapest scene) [requires CRYSTAL_LIVE_PERF_COMPARE=1]',
   () => {
     it('runs the CLI at a real ref in an isolated worktree, and the worktree + temp directory are both gone afterward', async () => {
       // Deliberately kept to exactly ONE (script, scene) pair to stay well under a minute.
       // `compareAgainstRef` is not called here to avoid ALSO paying for its in-process "after"
-      // run — this test isolates `runAtCommit`'s own success-path cleanup. Its `120_000`
+      // run. This test isolates `runAtCommit`'s own success-path cleanup. Its `120_000`
       // override is deliberately above the package-wide default: real network/disk work no
       // other test here does.
       const root = repoRoot();

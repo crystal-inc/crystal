@@ -719,7 +719,7 @@ export function buildHtmlDocument(
       );
     for (const rule of behavior.rules()) append(rule, behaviorCss);
     // A live twin always carries its runtime and a manifest naming the twin
-    // host — with no entries when behavior is off — so it can take patches.
+    // host (with no entries when behavior is off) so it can take patches.
     const twin = behaviorOptions.host === 'twin';
     const runtime =
       reflows ||

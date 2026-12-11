@@ -110,7 +110,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
       hooks.beforeRollback ?? null,
     );
     // Phase 1: open. If this throws, no state was mutated and `activeAtomic`
-    // was never set — surface the error directly. rolledBack=false because
+    // was never set: surface the error directly. rolledBack=false because
     // there were no writes to revert.
     try {
       measureDevWork(
@@ -125,7 +125,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     }
     // Phase 2: run + commit-or-rollback. `activeAtomic` is set AFTER open
     // succeeds (so a failed open never leaves a stale reentrancy flag), and
-    // is cleared in `finally` to survive a rollback() that itself throws —
+    // is cleared in `finally` to survive a rollback() that itself throws:
     // both paths would otherwise leak `activeAtomic` and break all future
     // top-level atomic calls (they'd take the reentrant branch indefinitely).
     const disk = doc.persistenceDurability === 'disk';
@@ -212,7 +212,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   ): Promise<T> => {
     if (activeAtomic !== null) {
       devTrace('atomic.reentrant-bypass', () => ({ runtimeId, label }));
-      // Reentrant inner call — bypass queue, run fn directly so its writes
+      // Reentrant inner call: bypass queue, run fn directly so its writes
       // flow into the outer atomic. Promise.resolve wraps sync results so
       // the signature stays Promise<T>.
       assertLocalMutationAllowed(doc.ydoc);
@@ -232,7 +232,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
 
   // --- ephemeral (async, untracked) -----------------------------------------
   // The async counterpart of `doc.ephemeralLive`. SceneGraph mutations
-  // route through `transact(ydoc, workspaceDoc, …)` — i.e. the WorkspaceDoc
+  // route through `transact(ydoc, workspaceDoc, …)`, i.e. the WorkspaceDoc
   // instance is the (single) tracked origin. To make an entire ASYNC body
   // untracked we can't keep one Yjs transaction open across `await`s; instead
   // we drop the WorkspaceDoc from history's tracked origins for the
@@ -241,7 +241,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   // (ephemeral bypasses the ActionQueue, so concurrency is possible) from
   // re-tracking the origin while another is still in flight.
   let ephemeralDepth = 0;
-  // Surface the overlap hazard at most once per doc — a multi-tick gesture that
+  // Surface the overlap hazard at most once per doc: a multi-tick gesture that
   // overlaps an atomic would otherwise log on every pointermove.
   let warnedEphemeralOverlap = false;
 
@@ -252,13 +252,13 @@ export function attachAtomic(doc: WorkspaceDoc): void {
       // SAME WorkspaceDoc origin that ephemeral removes from trackedOrigins, so an
       // atomic write landing during this open ephemeral window silently misses the
       // undo stack. We don't throw (a stray overlap must not break a live edit)
-      // and don't serialize (that shares the reverted undo-queue hazard) — but in
+      // and don't serialize (that shares the reverted undo-queue hazard), but in
       // production this loss is otherwise INVISIBLE, so log it once so a real
       // overlap is diagnosable from a user report.
       if (activeAtomic !== null && !warnedEphemeralOverlap) {
         warnedEphemeralOverlap = true;
         console.error(
-          '[workspace] ephemeral() started while an atomic is in flight — its writes may be dropped from undo history',
+          '[workspace] ephemeral() started while an atomic is in flight: its writes may be dropped from undo history',
         );
       }
       doc.undo.removeTrackedOrigin(doc);

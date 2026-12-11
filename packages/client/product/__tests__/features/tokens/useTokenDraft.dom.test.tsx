@@ -1,5 +1,5 @@
 /**
- * Unit/DOM test for the `useTokenDraft` hook — the create/edit form logic
+ * Unit/DOM test for the `useTokenDraft` hook: the create/edit form logic
  * behind `TokenEditorPopover`. Covers concrete registry-type
  * selection, value reset on type switch, `save` persistence, and re-targeting
  * at mount. The editor's own DOM test suites remain the integration safety net
@@ -67,7 +67,7 @@ describe('useTokenDraft', () => {
   it('takes its type from the group that opened it, and falls back to the first', async () => {
     const { wrapper } = await setup();
 
-    // The type is not chosen in the form — it arrives with it, from the type
+    // The type is not chosen in the form. It arrives with it, from the type
     // group whose `+` was pressed.
     const seeded = renderDraft(wrapper, {
       editTokenId: null,
@@ -297,7 +297,7 @@ describe('useTokenDraft', () => {
   });
 
   // Re-targeting at runtime is a REMOUNT with a fresh init (the modal is keyed on
-  // its target — reset-with-key), so seeding is verified by MOUNTING with each
+  // its target: reset-with-key), so seeding is verified by MOUNTING with each
   // init, which is exactly the path a remount takes.
   it('seeds edit mode from an existing target at mount', async () => {
     const brandId = parseTokenId('var-brand-draft');
@@ -495,7 +495,7 @@ describe('useTokenDraft', () => {
   });
 });
 
-describe('useTokenDraft — create-mode type switching', () => {
+describe('useTokenDraft: create-mode type switching', () => {
   it('keeps a value when choosing its current type and resets it for a new type', async () => {
     const { wrapper } = await setup();
     const { result } = renderHook(

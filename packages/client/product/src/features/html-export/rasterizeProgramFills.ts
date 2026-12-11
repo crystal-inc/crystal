@@ -15,8 +15,8 @@ const STILL_SCALE = 2;
 const STILL_MAX_EDGE_PX = 4096;
 
 /**
- * Draw every visible program fill of the nodes under `rootIds` as a still —
- * its first frame (time 0, no pointer), over the node's box — for an HTML
+ * Draw every visible program fill of the nodes under `rootIds` as a still
+ * (its first frame (time 0, no pointer), over the node's box) for an HTML
  * export, which cannot run a program. Each fill is drawn alone, on a plain
  * rectangle of the node's size in a document of its own, as a detached render
  * (`renderDetached`, a look of it), so the canvas is never touched.

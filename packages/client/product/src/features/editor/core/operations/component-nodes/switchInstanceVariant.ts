@@ -8,7 +8,7 @@ import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdit
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
 /**
- * Switch an instance's active variant — the manual variant picker in the
+ * Switch an instance's active variant: the manual variant picker in the
  * component section. Writes `instance.variantId` so the renderer swaps the
  * snapshot. A labeled surface op (mirrors `renameComponentNode` /
  * `setInstanceProperty`) so the switch is ONE undo step rather than an unlabeled

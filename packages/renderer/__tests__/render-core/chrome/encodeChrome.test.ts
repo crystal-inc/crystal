@@ -66,8 +66,8 @@ function fullState(): FlatChromeState {
       { axis: 1, value: 42, from: 0, to: 500, contacts: [] },
     ],
     marquee: { x: 5, y: 6, w: 7, h: 8 },
-    // A hover CONTOUR of two rings — a curved outer one and a straight inner
-    // hole — so the vertex group, the handle flags and the ring boundary all
+    // A hover CONTOUR of two rings, a curved outer one and a straight inner
+    // hole, so the vertex group, the handle flags and the ring boundary all
     // ride the wire populated.
     hover: {
       contour: [
@@ -242,7 +242,7 @@ describe('encodeChrome', () => {
     expect(
       view.getUint16(CHROME_HEADER_OFFSETS.componentSetOutlineCount, true),
     ).toBe(1);
-    // The hover outline's LENGTH rides the header — it is a contour, so the
+    // The hover outline's LENGTH rides the header. It is a contour, so the
     // reader cannot know how far to walk from a flag alone.
     expect(view.getUint16(CHROME_HEADER_OFFSETS.hoverVertexCount, true)).toBe(
       3,
@@ -329,7 +329,7 @@ describe('encodeChrome', () => {
       off += CHROME_HOVER_VERTEX_RECORD_SIZE;
     }
 
-    // Label records — capture byteLens for the blob walk.
+    // Label records: capture byteLens for the blob walk.
     const labelByteLens: number[] = [];
     for (const label of state.labels) {
       const byteLen = view.getUint16(

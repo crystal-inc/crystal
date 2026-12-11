@@ -6,12 +6,12 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
  * A booted editor for one test: a fresh in-memory `WorkspaceDoc`, registered as
  * the CURRENT one, with the scene-store shim attached to its first page.
  *
- * That wiring is what the surface operations need — they resolve the document
- * through `getCurrentDoc` and write through the store — and every test of one
+ * That wiring is what the surface operations need (they resolve the document
+ * through `getCurrentDoc` and write through the store) and every test of one
  * of them was writing the same four lines out again. The `prefix` only names
  * the IndexedDB scope; a random suffix keeps concurrent tests isolated.
  *
- * At the test root, beside `_instanceScene` — which builds on it — rather than
+ * At the test root, beside `_instanceScene`, which builds on it, rather than
  * inside the component-node operations folder it started in. Shared support
  * reaching down into one feature's folder points the wrong way.
  *

@@ -11,8 +11,8 @@ import {
 /**
  * An on-canvas contextual control (a resize/rotation handle, connector endpoint,
  * or path vertex) exposed by the product's accessibility mirror as a `role=button`
- * with a deterministic accessible name (e.g. `Movable rectangle — bottom right
- * resize handle`). Its physical actions target the control's REPORTED bounds —
+ * with a deterministic accessible name (e.g. `Movable rectangle: bottom right
+ * resize handle`). Its physical actions target the control's REPORTED bounds:
  * the mirror element is `pointer-events: none`, so the pointer lands on the
  * underlying renderer control at those coordinates.
  */

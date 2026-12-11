@@ -1,14 +1,14 @@
 /**
  * A streamed page converges on the mirror one whole bulk gives.
  *
- * Invariant — for any forest, any focus (the nodes near the view) or none (the
+ * Invariant: for any forest, any focus (the nodes near the view) or none (the
  * plain committed incremental path), any frame budget and any batch of edits
  * per frame made while the page is still streaming in (moves, removals, new
- * roots, component writes — including a node moved out of a subtree that is
+ * roots, component writes, including a node moved out of a subtree that is
  * removed in the same frame, and zero written over a negative zero): decoding
  * the streamed bulk plus
- * every incremental until nothing is owed yields the same pool — the same
- * nodes, parents, sibling order and wire content — as one full bulk of the
+ * every incremental until nothing is owed yields the same pool (the same
+ * nodes, parents, sibling order and wire content) as one full bulk of the
  * final graph. Interned ids are assigned in a different order by the two, so
  * both dumps are rewritten to node ids before comparing.
  */
@@ -46,7 +46,7 @@ const editArb: fc.Arbitrary<Edit> = fc.oneof(
     pick: fc.nat(),
     under: fc.nat(),
   }),
-  // Move a node out of its parent, then remove that old parent — in one frame.
+  // Move a node out of its parent, then remove that old parent, in one frame.
   fc.record({
     kind: fc.constant('evacuate' as const),
     pick: fc.nat(),
@@ -103,7 +103,7 @@ describe('scene streaming', () => {
   it.prop(
     [
       forestArb,
-      // `null`: no streaming — the plain committed incremental path.
+      // `null`: no streaming, the plain committed incremental path.
       fc.option(fc.array(fc.nat(), { maxLength: 4 }), { nil: null }),
       fc.integer({ min: 1, max: 6 }),
       fc.array(fc.array(editArb, { maxLength: 4 }), { maxLength: 8 }),

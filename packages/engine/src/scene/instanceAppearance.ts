@@ -80,7 +80,7 @@ function resolveInstanceCollection<K extends CollectionKey>(
  *
  * Every appearance component stores its items under a field named after the
  * collection itself (`fills.fills`, `strokes.strokes`, `effects.effects`), so
- * that unwrapping is uniform — but only if it is written once. Left to callers
+ * that unwrapping is uniform, but only if it is written once. Left to callers
  * it becomes a per-collection switch at every site that needs the items, which
  * is how the same three-way branch ends up copied across the property hooks and
  * the value-source writer.

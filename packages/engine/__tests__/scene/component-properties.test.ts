@@ -26,7 +26,7 @@ function freshGraph() {
   return { ydoc, yNodes, graph };
 }
 
-/** A fresh SceneGraph over the SAME Y state — cold-rebuilds every shadow from
+/** A fresh SceneGraph over the SAME Y state: cold-rebuilds every shadow from
  *  raw Y.Maps (the constructor loops yNodes → rebuildShadow), so reading a node
  *  off it proves the data survives a persistence round-trip. */
 function reopen(ydoc: Y.Doc, yNodes: Y.Map<Y.Map<unknown>>): SceneGraph {
@@ -67,7 +67,7 @@ const DEFS: ComponentPropertyDef[] = [
   },
 ];
 
-// ── componentPropertyDefs — independently mergeable CRDT entries ────────
+// ── componentPropertyDefs: independently mergeable CRDT entries ────────
 
 describe('componentPropertyDefs (independently mergeable entries on the componentSet)', () => {
   it('adds and cold-rebuilds definitions, then replaces and removes the collection', () => {
@@ -211,7 +211,7 @@ describe('componentPropertyDefs (independently mergeable entries on the componen
   });
 });
 
-// ── componentPropertyRefs — 3 prefixed scalars on a child (precedent: endpoints) ──
+// ── componentPropertyRefs: 3 prefixed scalars on a child (precedent: endpoints) ──
 
 describe('componentPropertyRefs (scalars on a child node)', () => {
   it('adds, merges and removes the independent reference scalars', () => {
@@ -266,7 +266,7 @@ describe('componentPropertyRefs (scalars on a child node)', () => {
   });
 });
 
-// ── componentProperties — nested Y.Map on the instance (precedent: themeOverrides) ──
+// ── componentProperties: nested Y.Map on the instance (precedent: themeOverrides) ──
 
 describe('componentProperties (nested Y.Map on the instance)', () => {
   it('stores instance values in a nested Y.Map, rebuilds them and removes the map', () => {
@@ -303,7 +303,7 @@ describe('componentProperties (nested Y.Map on the instance)', () => {
     graph.updateComponent('inst', 'componentProperties', {
       values: { p2: true },
     });
-    // p1 is NOT clobbered by the p2 write — the reason this carrier is a Y.Map
+    // p1 is NOT clobbered by the p2 write: the reason this carrier is a Y.Map
     // (per-property merge), not a whole-value blob.
     expect(
       graph.getNode('inst')?.components.componentProperties?.values,

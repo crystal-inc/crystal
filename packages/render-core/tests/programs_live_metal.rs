@@ -536,8 +536,8 @@ fn program_compiles_metric_reports_compiles_since_the_previous_frame() {
 fn a_nested_promoted_variant_inside_an_off_screen_outer_source_animates() {
     // Inner variant 30 (off screen) paints the time program; it has three
     // instances, so its group is promoted to a cached snapshot. One of them
-    // (40) is on screen but only 20 px tall — below the live threshold, so it
-    // does not itself invalidate the snapshot — and is what gets the group
+    // (40) is on screen but only 20 px tall (below the live threshold, so it
+    // does not itself invalidate the snapshot) and is what gets the group
     // baked. Another (12) sits inside the OUTER variant 10's source, off
     // screen. A single visible outer instance (20) draws variant 10 inline and
     // reaches the inner snapshot through 12: that snapshot must follow `time`.

@@ -46,7 +46,7 @@ describe('ExportError', () => {
 });
 
 describe('ExportResult', () => {
-  it('is discriminated on ok — a failed result still exposes a report', () => {
+  it('is discriminated on ok: a failed result still exposes a report', () => {
     type Failed = Extract<ExportResult, { ok: false }>;
     expectTypeOf<Failed>().toHaveProperty('error');
     expectTypeOf<Failed>().toHaveProperty('report');

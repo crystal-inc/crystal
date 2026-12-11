@@ -67,7 +67,7 @@ function isProgramInputAdapterKey(
 
 /**
  * `held` marks a program whose still-depressed buttons and keys the TRANSPORT
- * releases — see {@link isNativeEmbeddedInputProgram}.
+ * releases; see {@link isNativeEmbeddedInputProgram}.
  */
 export function createInputProgramTransport(
   target: Readonly<E2ETarget>,

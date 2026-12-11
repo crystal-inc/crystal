@@ -14,7 +14,7 @@ import { _applyAutoLayout } from './applyAutoLayout';
 import { _removeAutoLayout } from './removeAutoLayout';
 
 /**
- * Internal logic for toggleAutoLayout — pure work, no atomic boundary.
+ * Internal logic for toggleAutoLayout: pure work, no atomic boundary.
  * Use `toggleAutoLayout` (without underscore) from external callers.
  */
 async function _toggleAutoLayout(

@@ -1,21 +1,21 @@
 /**
- * scanDocFonts — walks a scene for every (family, weight, italic) tuple
+ * scanDocFonts: walks a scene for every (family, weight, italic) tuple
  * actually used by text nodes, deduplicated.
  *
  * Drives the document pre-scan that fans out parallel font fetches at
  * workspace-open time, before the engine starts rendering text. Mirrors
- * how mature design tools warm fonts on document load — every family the
+ * how mature design tools warm fonts on document load: every family the
  * doc references is queued at boot, not on first render of the run that
  * uses it.
  *
  * The walker reads the PM JSON (the same shape the layout pipeline consumes)
- * rather than the live `Y.XmlFragment` directly — fewer Yjs API surface
+ * rather than the live `Y.XmlFragment` directly: fewer Yjs API surface
  * area to bind to, and it stays consistent with the layout pipeline's
  * view of the doc structure.
  *
  * Default-mark handling: marks ABSENT on a text run produce the engine
  * schema defaults (`DEFAULT_FONT_FAMILY` / `DEFAULT_FONT_WEIGHT` /
- * `DEFAULT_ITALIC` from `fontDefaults.ts` — the same constants the schema
+ * `DEFAULT_ITALIC` from `fontDefaults.ts`: the same constants the schema
  * declares its marks with). Without this, a freshly-created text node would
  * scan as zero fonts and the loader would never warm Inter (it's bundled,
  * but the scanner still needs to report the tuple so it's tracked in load
@@ -102,7 +102,7 @@ export function scanDocFontUsages(scene: SceneLike): UsedFontUsage[] {
   return fontUsages(scanFontUsage(scene));
 }
 
-/** Font tuples plus codepoints used by these nodes — a changed subset of a document. */
+/** Font tuples plus codepoints used by these nodes: a changed subset of a document. */
 export function scanNodesFontUsages(
   nodes: Iterable<BaseNode>,
 ): UsedFontUsage[] {
@@ -132,7 +132,7 @@ function scanFontUsageNodes(nodes: Iterable<BaseNode>): MutableFontUsage[] {
     try {
       json = yXmlFragmentToProsemirrorJSON(fragment) as PMBlock;
     } catch (err) {
-      // Malformed PM doc — skip silently. The text node will surface its
+      // Malformed PM doc: skip silently. The text node will surface its
       // own failure on render; the scan must not block bootstrap.
       console.warn(
         `[scanDocFonts] failed to parse PM doc for node ${node.id}`,
@@ -158,7 +158,7 @@ function walk(
 ): void {
   if (block.type === 'text') {
     // PM marks override the inherited values for THIS leaf (marks-absent runs
-    // keep the inherited value) — shared resolution, see resolveLeafFontTuple.
+    // keep the inherited value): shared resolution, see resolveLeafFontTuple.
     const { family, weight, italic } = resolveLeafFontTuple(
       block.marks,
       inheritedFamily,
@@ -177,7 +177,7 @@ function walk(
     }
     return;
   }
-  // Block-level nodes — PM marks at the block level aren't a thing in
+  // Block-level nodes: PM marks at the block level aren't a thing in
   // our schema (typography is run-level), but propagate inherited values
   // into every child so any default-mark-less runs are still counted.
   for (const child of block.content ?? []) {

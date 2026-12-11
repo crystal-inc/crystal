@@ -5,7 +5,7 @@
 // ── Constants; mirror config.ts discipline where applicable ────────────────
 /// Handle side length in CSS px. Constant regardless of zoom.
 pub(super) const HANDLE_PX: f32 = 8.0;
-/// Hairline stroke width in CSS px — a 1px line at any zoom.
+/// Hairline stroke width in CSS px: a 1px line at any zoom.
 pub(super) const HAIRLINE_PX: f32 = 1.0;
 /// Hover outline width in CSS px. Kept independent from the shared hairline so
 /// hover reads more clearly without thickening selection or other chrome.
@@ -14,19 +14,19 @@ pub(super) const HOVER_STROKE_PX: f32 = 1.5;
 pub(super) const AUTO_LAYOUT_CONTENT_DASH_STROKE_PX: f32 = 0.7;
 /// Snap-guide accent (skia ARGB), the pink-red `#FF3366` snap line.
 pub(super) const SNAP_GUIDE_RED: u32 = 0xFFFF3366;
-/// Live-measurement accent (skia ARGB) — distance red `#FF0000`. Used by
+/// Live-measurement accent (skia ARGB): distance red `#FF0000`. Used by
 /// the measurement dimension lines.
 pub(super) const SNAP_RED: u32 = 0xFFFF0000;
-/// Equal-distribution accent (skia ARGB) — equal-spacing magenta `#FF00FF`.
+/// Equal-distribution accent (skia ARGB), equal-spacing magenta `#FF00FF`.
 /// Equal-spacing markers (segment + `=` glyph) draw in this instead of `SNAP_RED`
 /// so they read distinctly from plain red distance measurements.
 pub(super) const MEASURE_MAGENTA: u32 = 0xFFFF00FF;
 /// Marquee fill alpha (over the selection color).
 pub(super) const MARQUEE_FILL_ALPHA: u8 = 0x1A; // ~0.1
-/// Drop-target outline stroke multiplier — reads thicker than a plain selection.
+/// Drop-target outline stroke multiplier: reads thicker than a plain selection.
 pub(super) const DROP_TARGET_STROKE_MUL: f32 = 2.0;
 /// Per-node outline alpha in a MULTI-selection (the non-primary, handle-less
-/// boxes), so the primary, handle-bearing box (or boxes — the producer draws one
+/// boxes), so the primary, handle-bearing box (or boxes: the producer draws one
 /// per transform scope) reads as the main chrome.
 pub(super) const SECONDARY_BOX_ALPHA: u8 = 0x80; // ~0.5
 /// Persistent Component Set wrapper style in world units. These values belong
@@ -49,7 +49,7 @@ pub(super) const TEXT_GAP_PX: f32 = 4.0;
 /// vertical insets around its text, and its corner radius. All three are CSS px
 /// multiplied by `dpr`, so the badge keeps its size at every zoom.
 ///
-/// These live here because they are PAINT — how a badge looks once it has been
+/// These live here because they are PAINT: how a badge looks once it has been
 /// told where to go. The two numbers that decide where it goes, its gap off the
 /// edge and its font size, deliberately do NOT: they arrive on the wire,
 /// because placement is resolved TypeScript-side and this pass never re-derives
@@ -58,7 +58,7 @@ pub(super) const TEXT_GAP_PX: f32 = 4.0;
 /// `CORNER_RADIUS_HANDLE_RADIUS`.
 pub(super) const CORNER_HANDLE_RADIUS_PX: f32 = 3.5;
 /// Minimum inset of a corner handle from its corner, in SCREEN/CSS px. Mirrors
-/// the TS `MIN_HANDLE_OFFSET` (16) — converted to world units via `/ scale`, so a
+/// the TS `MIN_HANDLE_OFFSET` (16): converted to world units via `/ scale`, so a
 /// near-zero-radius corner still shows a draggable handle a constant 16px inside.
 pub(super) const CORNER_HANDLE_MIN_OFFSET_PX: f32 = 16.0;
 /// Path-edit anchor square side in CSS px (× dpr). Mirrors the TS `VERTEX_SIZE`.
@@ -75,7 +75,7 @@ pub(super) const MEASURE_TICK_PX: f32 = 4.0;
 /// EQUAL_MARK_HALF_PX` long (CSS px × dpr), running ALONG the segment.
 pub(super) const EQUAL_MARK_HALF_PX: f32 = 3.0;
 /// Equal-spacing `=` marker: the perpendicular offset of each of the two ticks
-/// from the segment center (CSS px × dpr) — so the two ticks sit `2 *
+/// from the segment center (CSS px × dpr), so the two ticks sit `2 *
 /// EQUAL_MARK_GAP_PX` apart.
 pub(super) const EQUAL_MARK_GAP_PX: f32 = 2.0;
 /// Pen-creation rubber-band segment alpha (over the selection color).
@@ -89,7 +89,7 @@ pub(super) const PEN_HINT_RING_STROKE_PX: f32 = 2.0;
 pub(super) const PEN_CONNECT_CROSS_HALF_PX: f32 = 2.5;
 /// Pen-creation connect `×` stroke width in CSS px (× dpr).
 pub(super) const PEN_CONNECT_CROSS_STROKE_PX: f32 = 1.5;
-/// Pen-creation connect `×` accent (skia ARGB) — amber/orange close cue
+/// Pen-creation connect `×` accent (skia ARGB): amber/orange close cue
 /// `#F59E0B` at 0.8 alpha.
 pub(super) const PEN_CONNECT_AMBER: u32 = 0xCCF59E0B; // 0.8 alpha, #F59E0B
 

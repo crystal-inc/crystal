@@ -1,5 +1,5 @@
 /**
- * TransformInteraction — a FRAME's constrained children reflow LIVE (in presence)
+ * TransformInteraction: a FRAME's constrained children reflow LIVE (in presence)
  * during a resize drag.
  *
  * A frame is `constrainsChildren: true`, so a plain box-drag stays `mode = 'resize'`
@@ -15,7 +15,7 @@
  *
  * The frame is seeded at world (0,0) and resized via the E handle (left edge
  * fixed), so the parent world offset stays {0,0} and each child's WORLD override
- * equals its LOCAL constraint patch — assertions read directly.
+ * equals its LOCAL constraint patch: assertions read directly.
  *
  * Data-driven: eligibility reads `getParentingConfig(node).constrainsChildren`
  * + `hasAutoLayout(node)`, never `node.type ===`.
@@ -176,7 +176,7 @@ function emptyDirty(): DirtyFlags {
   };
 }
 
-describe('TransformInteraction — frame constraint children reflow LIVE during resize', () => {
+describe('TransformInteraction: frame constraint children reflow LIVE during resize', () => {
   it('commits the frame and constrained children in the same atomic and the system does not reapply them', async () => {
     const graph = createStandaloneSceneGraph();
     seedFrame(graph);
@@ -240,7 +240,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     resizeFrameWide(t);
 
     const p = getPresence()!;
-    // Frame stays a plain resize (NOT scale — it constrains its children).
+    // Frame stays a plain resize (NOT scale: it constrains its children).
     expect(p.kind).toBe('resize');
     // The frame's own box widened to 200.
     expect(p.overrides.get('f')!.transform!.width).toBe(200);
@@ -403,7 +403,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     t.onPointerMove(ptr('pointermove', 200, 200), { x: 200, y: 200 }, RECT);
 
     const p = getPresence()!;
-    // A group is forced to SCALE — the constraint path must never run for it.
+    // A group is forced to SCALE: the constraint path must never run for it.
     expect(p.kind).toBe('scale');
     // Its child is scaled (a width override is written, not the committed 50).
     const gc = p.overrides.get('gc');
@@ -473,7 +473,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
 });
 
 /**
- * Preview MUST equal commit for constraint children, bit-for-bit — including
+ * Preview MUST equal commit for constraint children, bit-for-bit, including
  * when `resolveConstraints` yields a FRACTIONAL size. Constraint children commit
  * through `SceneGeometrySystem` → `SceneGraph.updateComponent('transform', …)`,
  * which rounds x/y/width/height with the engine's `roundTransform` before
@@ -485,9 +485,9 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
  * A `scale` child under a 100→150 (×1.5) width resize is the clean case:
  * width 15 → 22.5 (fractional), which the engine stores as `Math.round(22.5) = 23`.
  * The frame sits at world (0,0), so the parent offset is 0 and the WORLD override
- * equals the (rounded) LOCAL patch — compared directly to the commit.
+ * equals the (rounded) LOCAL patch: compared directly to the commit.
  */
-describe('TransformInteraction — constraint reflow preview matches commit exactly (no sub-px snap)', () => {
+describe('TransformInteraction: constraint reflow preview matches commit exactly (no sub-px snap)', () => {
   it('a scale child with a fractional resolved size previews ROUNDED (matching the commit), not raw', () => {
     const graph = createStandaloneSceneGraph();
     seedFrame(graph);
@@ -507,8 +507,8 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     // Frame's own box: 150, unchanged behavior.
     expect(p.overrides.get('f')!.transform!.width).toBe(150);
 
-    // The raw resolver — the same pure function SceneGeometryProjection feeds the
-    // engine — yields a half-pixel width here.
+    // The raw resolver, the same pure function SceneGeometryProjection feeds the
+    // engine, yields a half-pixel width here.
     const raw = resolveConstraints(
       { width: 100, height: 100 },
       { width: 150, height: 100 },
@@ -523,9 +523,9 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     expect(raw.get('c')).toEqual({ x: 15, width: 22.5 });
 
     const override = p.overrides.get('c')!.transform!;
-    // x scaled to an integer already (10×1.5 = 15) — unchanged.
+    // x scaled to an integer already (10×1.5 = 15): unchanged.
     expect(override.x).toBe(15);
-    // width is ROUNDED to what the engine will actually store — NOT the raw 22.5.
+    // width is ROUNDED to what the engine will actually store: NOT the raw 22.5.
     expect(override.width).toBe(Math.round(22.5)); // 23
     expect(override.width).not.toBe(22.5);
   });
@@ -561,7 +561,7 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
       },
     } as never);
     system.update(emptyDirty()); // first sight → seed 100×100, no reflow
-    // Frame box commits ROUNDED (150) — exactly what the gesture's commit path writes.
+    // Frame box commits ROUNDED (150), exactly what the gesture's commit path writes.
     commitGraph.updateComponent('f', 'transform', { width: 150 });
     system.update(emptyDirty()); // reflow the child off the new box
 
@@ -589,7 +589,7 @@ function primaryPtr(
   } as PointerEvent;
 }
 
-describe('TransformInteraction — the primary modifier ignores constraints (Figma Cmd-resize)', () => {
+describe('TransformInteraction: the primary modifier ignores constraints (Figma Cmd-resize)', () => {
   it('resizes the frame alone and the system does not reflow the children afterwards', async () => {
     const graph = createStandaloneSceneGraph();
     seedFrame(graph);

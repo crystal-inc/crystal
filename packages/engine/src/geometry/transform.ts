@@ -5,7 +5,7 @@ import { getNodeWorldCorners } from './worldCorners';
 
 /**
  * Axis-aligned bounding box enclosing a set of points. Empty input yields a
- * zero-size box at the origin — callers that pass corner sets always supply
+ * zero-size box at the origin: callers that pass corner sets always supply
  * at least one point, so the guard only protects degenerate callers.
  */
 export function boundsFromPoints(points: readonly Point[]): Bounds {
@@ -49,7 +49,7 @@ export function boundsForTransformedBox(
  * The ancestor's own transform is intentionally excluded. Every intermediate
  * local matrix comes from `transformAffine`, the single source of truth, so
  * nested rotations / shears / flips move descendant translations exactly as
- * SVG nested groups do — and exactly as the renderer draws them.
+ * SVG nested groups do, and exactly as the renderer draws them.
  */
 export function getNodeBoundsRelativeToAncestor(
   graph: SceneGraphLike,
@@ -102,7 +102,7 @@ export function computeCombinedBounds(
  * The four corners of a box in world space, in the order top-left, top-right,
  * bottom-right, bottom-left of the box's own local frame.
  *
- * The matrix comes from `transformAffine`, the single source of truth — no
+ * The matrix comes from `transformAffine`, the single source of truth: no
  * trigonometry is done here, so the corners cannot drift from what the renderer
  * draws. Under a non-zero skew the result is a parallelogram, which is why the
  * corner order is defined in local terms rather than by compass direction.
@@ -114,7 +114,7 @@ export function computeCombinedBounds(
  * A default parameter is exactly what hides that from the compiler; without one
  * the arity check makes every future call site state its choice. The absence of
  * the default is pinned by `__tests__/geometry/transform.types.test.ts`, which
- * asserts the arity the compiler would enforce — the one half of the canonical-
+ * asserts the arity the compiler would enforce: the one half of the canonical-
  * transform rule the lint guard cannot express.
  */
 export function getRotatedCornersWorld(

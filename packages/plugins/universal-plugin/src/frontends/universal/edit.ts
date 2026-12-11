@@ -50,7 +50,7 @@ export async function runEdit<R extends EditReturn>(
     result = closure(rec.tx);
     if (isThenable(result)) {
       throw new Error(
-        'edit() closures must be synchronous — no `await` inside; do async work outside edit()',
+        'edit() closures must be synchronous: no `await` inside; do async work outside edit()',
       );
     }
   } finally {

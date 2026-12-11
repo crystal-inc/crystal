@@ -112,7 +112,7 @@ pub extern "C" fn text_layout_snapshot_len(_id: u32) -> usize {
 /// `ptr`/`len` are the TEXT delta section bytes; `box_w`/`box_h` the node's
 /// transform box; `revision` is echoed back so the caller can prove the metrics
 /// it received describe the state it asked about. Returns a pointer to a static
-/// buffer, or null when the payload could not be decoded — in which case
+/// buffer, or null when the payload could not be decoded, in which case
 /// `text_layout_metrics_len()` is 0 and the caller must report "no measurement"
 /// rather than substitute an estimate.
 #[no_mangle]
@@ -141,7 +141,7 @@ pub extern "C" fn text_layout_metrics(
     }
 }
 
-/// Byte length of the LAST `text_layout_metrics` result — 0 when that call
+/// Byte length of the LAST `text_layout_metrics` result: 0 when that call
 /// could not measure. Read it AFTER the call, never before.
 #[no_mangle]
 pub extern "C" fn text_layout_metrics_len() -> usize {

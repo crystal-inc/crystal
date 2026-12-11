@@ -19,8 +19,8 @@ interface WorkspaceCardProps {
 }
 
 /**
- * One file in a collection. Its container's layout decides the shape — a
- * preview card in a grid, a row in a list — while the link, the navigation and
+ * One file in a collection. Its container's layout decides the shape (a
+ * preview card in a grid, a row in a list) while the link, the navigation and
  * the actions menu are the same in both.
  */
 export function WorkspaceCard({

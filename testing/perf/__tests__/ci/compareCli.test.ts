@@ -24,7 +24,7 @@ const CWD = resolve(import.meta.dirname, '../..');
 
 /** Spawns the real CLI as a subprocess (plain node, no editor boot).
  *  `spawnSync` over `execFileSync` so a failing run's stderr is captured
- *  too — see `__tests__/cli/main.test.ts`'s identical note. */
+ *  too; see `__tests__/cli/main.test.ts`'s identical note. */
 function runCli(args: string[]): {
   status: number;
   stdout: string;
@@ -56,7 +56,7 @@ const rec = (over: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult => ({
 });
 
 /** The harness's own `--json` output shape (`src/cli/output.ts`), never a
- *  bare array — this is what R-5 requires `compare.ts` to actually read. */
+ *  bare array: this is what R-5 requires `compare.ts` to actually read. */
 function headOutput(results: PerfResult[]): unknown {
   return {
     target: 'node-headless',
@@ -78,7 +78,7 @@ function writeBaselineFixture(
   writeFileSync(path, serializeBaseline(record), 'utf8');
 }
 
-/** Each `it` gets its own tmp dir and removes it in a `finally` — no shared
+/** Each `it` gets its own tmp dir and removes it in a `finally`: no shared
  *  teardown hook needed. */
 function tmp(): string {
   return mkdtempSync(join(tmpdir(), 'perf-compare-cli-'));

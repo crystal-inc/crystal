@@ -43,7 +43,7 @@ export function parseSource(
   // Reference-free arithmetic ("25 + 3", "100 / 2", "1rem + 8px"): the
   // evaluator handles it (substituteReferences is a no-op with zero refs).
   // Literal is tried first above, so a WHOLE-string unit literal ("50%",
-  // "16px", "-5") never reaches this fallback — only a unit INSIDE arithmetic
+  // "16px", "-5") never reaches this fallback: only a unit INSIDE arithmetic
   // does, and `normalizeExpressionUnits` turns each one into its px value
   // before the evaluator sees it. That pre-pass is also what keeps `%`
   // unambiguous: a percent glued to a number is consumed as a unit, a spaced

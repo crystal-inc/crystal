@@ -29,7 +29,7 @@ const clampRatio = (v: number) =>
  * Reactive radial-shape bindings (`pointCount` + star `innerRatio`) for a
  * polygon/star selection.
  *
- * Read fields return `WithMixed<T> | undefined` — the same convention as
+ * Read fields return `WithMixed<T> | undefined`, the same convention as
  * `useAppearance` / `useCornerRadius`: `undefined` for an empty selection,
  * `MIXED` when values differ, else the common value.
  *

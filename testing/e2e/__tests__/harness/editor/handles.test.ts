@@ -15,7 +15,7 @@ import {
 } from '../core/input/_fakeInput.ts';
 import { webNameSelector } from '../core/accessibility/_fakeAccessibility.ts';
 
-const HANDLE_NAME = 'Movable rectangle — bottom right resize handle';
+const HANDLE_NAME = 'Movable rectangle: bottom right resize handle';
 const HANDLE_BOUNDS: Rect = { x: 300, y: 260, width: 8, height: 8 };
 
 function installBrowser(matches: readonly unknown[]): void {

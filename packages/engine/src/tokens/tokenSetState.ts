@@ -31,7 +31,7 @@ export interface TokenSetState {
  *
  * Tokens are the legacy nested ones (in their map's order) followed by the
  * flat records whose `setId` is this Set. One id held both nested here and as
- * a flat member of this same Set resolves to the flat record — the layout
+ * a flat member of this same Set resolves to the flat record: the layout
  * every write since the flat root lands in. (A nested copy in a DIFFERENT
  * Set is still a second location and surfaces as `TokenLocationConflict`.)
  */

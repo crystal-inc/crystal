@@ -10,7 +10,7 @@
 @source '../../../../packages/client/ui-kit/src';
 
 @theme {
-  /* ui-kit component tokens — mirrors the product theme (light). */
+  /* ui-kit component tokens: mirrors the product theme (light). */
   --color-primary: #3550e0;
   --color-foreground: #111318;
   --color-foreground-secondary: #111318;
@@ -29,7 +29,7 @@
   /* The closing chapters share one vertical rhythm, independent of the tour. */
   --landing-chapter-height: max(760px, 100svh);
   --landing-chapter-padding: clamp(128px, 14svh, 200px);
-  /* ui-kit surface tokens for the hero's editor chrome — values copied from
+  /* ui-kit surface tokens for the hero's editor chrome: values copied from
      the product's light theme (packages/client/product/src/styles/index.css). */
   --floating-bg: #ffffff;
   --floating-fg: #111318;
@@ -64,7 +64,7 @@ body:has([data-invite-confirmation]) {
   color: #ffffff;
 }
 
-/* Brand focus ring — a hairline white gap, then a soft peach halo from the
+/* Brand focus ring: a hairline white gap, then a soft peach halo from the
    mark's gradient. Unlayered on purpose so it also wins over the browser
    default on elements no utility touches. */
 :focus-visible {
@@ -522,12 +522,12 @@ body:has([data-invite-confirmation]) {
   }
 }
 
-/* ——— Hero playground: the cursor crossing into the pictured tool sprays
+/* --- Hero playground: the cursor crossing into the pictured tool sprays
    gradient-colored particles upward from the entry point. Per-particle
    trajectory rides on custom properties set inline. */
 
 @keyframes playground-particle {
-  /* Full strength for most of the flight — an early linear fade left white
+  /* Full strength for most of the flight: an early linear fade left white
      particles reading gray against the gradient band. */
   0% {
     opacity: 1;

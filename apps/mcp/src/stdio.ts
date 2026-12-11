@@ -291,7 +291,7 @@ export async function startStdio(
         // Discovery never opens the application. Every agent session lists
         // tools as it starts, so launching here reopened Crystal once per
         // session, whether or not anyone meant to use it. Only a tool call
-        // — someone asking Crystal to do something — opens it (`ready`).
+        // (someone asking Crystal to do something) opens it (`ready`).
         return catalogWithoutEditor(directory);
       }
     },

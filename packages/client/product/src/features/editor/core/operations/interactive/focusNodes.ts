@@ -34,7 +34,7 @@ export interface FocusNodesGeometrySource {
  * pattern: read viewport-side state, delegate to engine primitives, write
  * back via the viewport store's `animateTo`.
  *
- * This function's own job is the RESOLUTION — ids to a world rectangle; the framing itself belongs
+ * This function's own job is the RESOLUTION: ids to a world rectangle; the framing itself belongs
  * to `focusBounds`, which callers holding a rectangle already (a projected overlay, a measured
  * region) reach for directly.
  *

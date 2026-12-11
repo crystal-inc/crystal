@@ -22,7 +22,7 @@ function grid(partial: Partial<LayoutGrid>): LayoutGrid {
   };
 }
 
-describe('computeGridLines — stretch columns', () => {
+describe('computeGridLines: stretch columns', () => {
   it('distributes count bands across (width - 2*margin) with gutter between', () => {
     const g = grid({
       pattern: 'columns',
@@ -47,7 +47,7 @@ describe('computeGridLines — stretch columns', () => {
   });
 });
 
-describe('computeGridLines — fixed-size alignment', () => {
+describe('computeGridLines: fixed-size alignment', () => {
   it('places count fixed-size bands packed against the start, respecting margin + gutter', () => {
     const g = grid({
       pattern: 'columns',
@@ -99,7 +99,7 @@ describe('computeGridLines — fixed-size alignment', () => {
   });
 });
 
-describe('computeGridLines — grid pattern (both axes)', () => {
+describe('computeGridLines: grid pattern (both axes)', () => {
   it('tiles both axes and clips the last square regardless of band configuration', () => {
     const g = grid({
       pattern: 'grid',
@@ -129,7 +129,7 @@ describe('computeGridLines — grid pattern (both axes)', () => {
   });
 });
 
-describe('computeGridLines — guards', () => {
+describe('computeGridLines: guards', () => {
   it('count === 0 yields no bands (columns/rows)', () => {
     expect(
       computeGridLines(grid({ pattern: 'columns', count: 0 }), {

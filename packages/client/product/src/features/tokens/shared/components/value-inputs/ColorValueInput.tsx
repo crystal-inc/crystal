@@ -32,7 +32,7 @@ const TOKEN_COLOR_PICKER = {
   advanced: true,
 } as const;
 
-/** The text field's accessible name — see `ColorSourceInput`. */
+/** The text field's accessible name; see `ColorSourceInput`. */
 const COLOR_SOURCE_LABEL = 'Color value';
 
 interface Props extends Pick<
@@ -54,8 +54,8 @@ export function ColorValueInput({
   const isRef = asPureReference(value.source) !== null;
   const isExpr = !isRef && containsReference(value.source);
 
-  // A referenced or computed colour has no swatch to OPEN — there is no literal
-  // underneath for a picker to write back to — so its modifier has nowhere to
+  // A referenced or computed colour has no swatch to OPEN (there is no literal
+  // underneath for a picker to write back to) so its modifier has nowhere to
   // hide and stays beside the source text. It still gets a swatch to READ,
   // because "which colour is {palette.brand}?" is a question the form is
   // supposed to answer.
@@ -178,14 +178,14 @@ function RawColorEditor({
 }
 
 /**
- * The Token's colour SOURCE, as text — the one field for every way a colour
+ * The Token's colour SOURCE, as text: the one field for every way a colour
  * Token can be written.
  *
  * It used to be a hex field: it displayed `cssToRgba(source)` and committed
  * only what `hexToRgba` could parse, so typing `{palette.brand}` was discarded
- * without a word. That made a referenced colour Token unauthorable — the
+ * without a word. That made a referenced colour Token unauthorable (the
  * reference arm above only ever rendered for a value that ALREADY was one, a
- * state the form could not reach — and it also made the field untypable, since
+ * state the form could not reach) and it also made the field untypable, since
  * a half-finished `#ff` parses as nothing and the control snapped back.
  *
  * A draft fixes both: keystrokes are held, the commit runs on blur or Enter,
@@ -194,7 +194,7 @@ function RawColorEditor({
  *
  * It carries its own `aria-label` because the "Value" label the switch wraps
  * around this control binds to the first labelable descendant, which is the
- * picker button — leaving the field with no accessible name at all.
+ * picker button, leaving the field with no accessible name at all.
  */
 function ColorSourceInput({
   id,
@@ -234,7 +234,7 @@ function colorSourceText(value: PrimitiveTokenValue<'color'>): string {
 }
 
 /**
- * The colour a referenced or computed Token actually produces — read-only,
+ * The colour a referenced or computed Token actually produces: read-only,
  * because there is no literal here for a picker to write back over.
  */
 function ResolvedColorPreview({
@@ -264,13 +264,13 @@ function ResolvedColorPreview({
   // Token produces no colour; filling it with black would say it produces
   // black, which is the same lie in a new place. The reason is the accessible
   // name, so "no such Token" and "refers back to itself" are told apart by
-  // anyone reading — pointer, screen reader or test.
+  // anyone reading: pointer, screen reader or test.
   const reason = color?.reason ?? 'Not a colour Token';
   return (
     <Tooltip text={reason}>
       <span
         role='img'
-        aria-label={`Unresolved color — ${reason}`}
+        aria-label={`Unresolved color: ${reason}`}
         className='h-6 w-6 shrink-0 rounded-[5px] border border-border'
         style={{
           background:

@@ -1,5 +1,5 @@
 //! MEASUREMENT (ignored by default): the frames after a large imported page is
-//! revealed — many big images plus shadows and blurs — while the camera zooms
+//! revealed, many big images plus shadows and blurs, while the camera zooms
 //! and pans, then settles.
 //!
 //! The scene is shaped like a web import: one root frame staged hidden, 181
@@ -674,7 +674,7 @@ fn measure(k: f32) {
         warm_up_first();
     }
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("no Metal device — skipping");
+        eprintln!("no Metal device: skipping");
         return;
     };
     let encoded = std::env::var("REVEAL_ENCODED").is_ok();

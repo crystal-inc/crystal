@@ -13,7 +13,7 @@ import type { ScopeSelectionBox } from '../../../src/selection/types';
  * The magnitude below which `concatAffine` snaps a cell to exactly zero.
  *
  * Mirrored here rather than imported because `normalize` is private to
- * `geometry/affine.ts` and deliberately so — what this file needs is not the
+ * `geometry/affine.ts` and deliberately so; what this file needs is not the
  * constant but the PROPERTY it creates: every matrix the pipeline handles has
  * come out of `concatAffine`, so no cell of one is ever a nonzero value smaller
  * than this. An arbitrary that produced one would be generating a matrix the
@@ -31,7 +31,7 @@ function cell(bound: number): fc.Arbitrary<number> {
 
 /**
  * An arbitrary affine in the shape the pipeline actually holds: finite, and
- * canonical in the sense above. Nothing here guarantees invertibility — the
+ * canonical in the sense above. Nothing here guarantees invertibility: the
  * conjugation identity this file pins does not need it.
  */
 export function canonicalAffine(): fc.Arbitrary<Affine2D> {
@@ -233,7 +233,7 @@ export function orientedResizeFixture(): fc.Arbitrary<OrientedResizeFixture> {
 }
 
 /**
- * A scale about a fixed point — the matrix every resize gesture produces, and
+ * A scale about a fixed point: the matrix every resize gesture produces, and
  * the only family the carried subtree is ever driven by.
  *
  * Factors keep away from zero in both directions so the family covers mirroring

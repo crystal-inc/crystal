@@ -1,7 +1,7 @@
 /**
  * Storage boundary for text range anchors.
  *
- * In memory a {@link TextRange} may carry `anchor` — JSON of Yjs
+ * In memory a {@link TextRange} may carry `anchor`: JSON of Yjs
  * relative positions that let it follow insertions in the text it addresses.
  * Those positions are CRDT item ids, so they must not become part of a
  * persisted identity: a valueSources map key or an instance-override key that
@@ -9,8 +9,8 @@
  * future per-node text body) and cannot be a stable last-writer-wins key.
  *
  * Persisted ranges are therefore `{ from, to, id }`. The anchor of each id is
- * kept beside them in an anchor table — one node-level scalar key per id under
- * the referencing component's prefix (`<prefix><id> → anchor`) — and restored
+ * kept beside them in an anchor table (one node-level scalar key per id under
+ * the referencing component's prefix (`<prefix><id> → anchor`)) and restored
  * on read. Everything above the storage layer keeps seeing the same in-memory
  * ranges it always has. A missing anchor degrades to the numeric fallback,
  * exactly as an unresolvable anchor already does.

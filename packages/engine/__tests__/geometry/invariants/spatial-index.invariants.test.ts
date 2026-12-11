@@ -2,7 +2,7 @@
  * Property-based invariants for SpatialIndex.
  *
  * Core property: search() returns EXACTLY the set of ids whose AABB
- * intersects the query rect — cross-checked against an O(N) brute-force scan
+ * intersects the query rect; cross-checked against an O(N) brute-force scan
  * using the same intersection predicate. Tested over random rect sets,
  * a random query rect, and a mix of insert / update / remove mutations.
  */
@@ -23,7 +23,7 @@ const arbEntries = fc.uniqueArray(
   { selector: ([id]) => id, maxLength: 40 },
 );
 
-/** AABB intersection — inclusive on touching edges (matches rbush). */
+/** AABB intersection: inclusive on touching edges (matches rbush). */
 function intersects(a: Bounds, query: Bounds): boolean {
   return (
     a.x <= query.x + query.width &&

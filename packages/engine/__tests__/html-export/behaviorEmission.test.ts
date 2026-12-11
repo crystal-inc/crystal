@@ -349,7 +349,7 @@ function nodeTags(html: string, nodeId: string): string[] {
   );
 }
 
-describe('HTML behavior emission — a variant root on every instance', () => {
+describe('HTML behavior emission: a variant root on every instance', () => {
   const hover = () =>
     createBehaviorEntry({
       kind: 'hover',
@@ -421,7 +421,7 @@ describe('HTML behavior emission — a variant root on every instance', () => {
   });
 });
 
-describe('HTML behavior emission — colour variables', () => {
+describe('HTML behavior emission: colour variables', () => {
   const solid = (r: number, g: number, b: number) => ({
     visible: true,
     opacity: 1,

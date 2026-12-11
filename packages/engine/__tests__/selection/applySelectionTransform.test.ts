@@ -1,11 +1,11 @@
 /**
- * `applySelectionTransform` — the join between "a gesture has decided" and "the
+ * `applySelectionTransform`: the join between "a gesture has decided" and "the
  * nodes have moved".
  *
  * Everything here is a fixture the join can get WRONG in a way the numbers show.
  * The two scopes are deliberately asymmetric and take deliberately different
- * matrices, so applying one placement's matrix to the other scope — or dropping
- * a placement, or stopping after the first — lands somewhere else rather than
+ * matrices, so applying one placement's matrix to the other scope (or dropping
+ * a placement, or stopping after the first) lands somewhere else rather than
  * somewhere equal. The third scope carries a descendant, which a join that
  * walked `scope.members` itself instead of delegating would silently leave
  * behind.
@@ -64,7 +64,7 @@ const SHIFTED: Affine2D = { a: 1, b: 0, c: 0, d: 1, tx: 5, ty: 7 };
 const DOUBLED_ABOUT_ORIGIN: Affine2D = { a: 2, b: 0, c: 0, d: 2, tx: 0, ty: 0 };
 
 /**
- * A doubling about `(150, 90)` — the centre of `CONTAINER` below, i.e. the point
+ * A doubling about `(150, 90)`: the centre of `CONTAINER` below, i.e. the point
  * an Alt-anchored scale holds still. A fixed point AWAY from the container's own
  * origin is what distinguishes a correctly framed carried member from one placed
  * against a frozen start frame, so the carried case is measured there rather
@@ -187,7 +187,7 @@ describe('applySelectionTransform', () => {
     const patches = applySelectionTransform(PLACEMENTS);
 
     // The container doubles about its own centre, so it keeps that centre and
-    // grows to 200x160 — origin (50, 10).
+    // grows to 200x160: origin (50, 10).
     const container = boxOf(patches, 'c');
     expect(container.x).toBeCloseTo(50, 9);
     expect(container.y).toBeCloseTo(10, 9);

@@ -40,13 +40,13 @@ export interface CollectPreviewResourcesOptions {
  * Read one page's resources from a document.
  *
  * Images are REQUIRED by default: a file card that silently substitutes a
- * missing bitmap misrepresents the document. Fonts are optional — render-core
+ * missing bitmap misrepresents the document. Fonts are optional: render-core
  * falls back to a bundled face, which is a degraded but honest rendering.
  *
  * The document's own fonts win over anything resident: a document carries the
  * exact bytes its text was laid out with, and a same-tuple face registered by
  * the open editor is not guaranteed to be the same binary. The other faces come
- * from `fonts` — the editor's registry on the main thread, the faces the
+ * from `fonts`: the editor's registry on the main thread, the faces the
  * editor answered with in a worker.
  */
 export async function collectPreviewResources(

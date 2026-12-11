@@ -41,8 +41,8 @@ function normalize(text: string): string {
 }
 
 /**
- * Finds a file or a project by name. It reads catalog metadata only — the same index the editor's
- * tab palette uses — so searching never opens a document. Files come from every place the account
+ * Finds a file or a project by name. It reads catalog metadata only, the same index the editor's
+ * tab palette uses, so searching never opens a document. Files come from every place the account
  * can reach (Drafts, shared, recents, every project); projects from the current team.
  */
 export function DashboardSearch({ onClose }: { onClose(): void }) {

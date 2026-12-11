@@ -42,8 +42,8 @@ interface InstanceMenuValue {
 /**
  * What the user is told when a reset does not happen.
  *
- * Resetting everything and resetting one row are the same promise to the user —
- * the thing they picked did not change back — so they say it with one sentence.
+ * Resetting everything and resetting one row are the same promise to the user
+ * (the thing they picked did not change back) so they say it with one sentence.
  * Local to this file, unlike `DETACH_FAILED_MESSAGE`, because the menu is the
  * only surface that resets; an entry point outside it would move this beside the
  * operation for the same reason detach's already is.
@@ -57,7 +57,7 @@ const InstanceMenuCtx = createContext<InstanceMenuValue | null>(null);
  *
  * Selecting a row closes the menu and nothing else moves on screen, so an
  * operation that reported a failure into a dropped promise is indistinguishable
- * from a row that never fired — the same reason the ⌥⌘B shortcut toasts.
+ * from a row that never fired: the same reason the ⌥⌘B shortcut toasts.
  *
  * The `.catch` is the helper's own, so it stays correct on its own terms rather
  * than on the current fact that every operation wired to it happens to be
@@ -114,7 +114,7 @@ export function InstanceMenuProvider({
   const value: InstanceMenuValue = {
     state: { rows },
     actions: {
-      // Scoped to the ids this menu was handed, NOT to the live selection — the
+      // Scoped to the ids this menu was handed, NOT to the live selection: the
       // menu names one instance in its header and must act on that one.
       detach: () => {
         if (!canDetach) return;

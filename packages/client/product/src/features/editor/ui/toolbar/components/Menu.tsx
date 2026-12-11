@@ -55,7 +55,7 @@ function MenuItems({ children }: { children: ReactNode }) {
 export interface ToolbarMenuProps {
   active?: boolean;
   onPrimaryClick?: () => void;
-  /** Accessible name of the tool this menu selects — e.g. `'Move'`. It also
+  /** Accessible name of the tool this menu selects, e.g. `'Move'`. It also
    *  derives distinct names for the chevron (`'Move menu'`) and the opened
    *  sub-tool list (`'Move options'`). */
   label?: string;
@@ -142,7 +142,7 @@ function ToolbarMenuRoot({
   );
 
   // Horizontal toolbar opens the menu above its trigger; vertical opens to the
-  // right — matching the previous fixed-position behaviour.
+  // right, matching the previous fixed-position behaviour.
   const { nodeId, setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open,
     onOpenChange: (o) => {
@@ -254,7 +254,7 @@ function ToolbarMenuRoot({
         )}
       </div>
 
-      {/* Dropdown — portaled to body and rendered on the shared opaque app surface. */}
+      {/* Dropdown: portaled to body and rendered on the shared opaque app surface. */}
       {open && (
         <OverlayPortal nodeId={nodeId}>
           <div

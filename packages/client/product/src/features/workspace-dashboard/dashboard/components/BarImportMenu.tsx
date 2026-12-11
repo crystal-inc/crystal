@@ -33,7 +33,7 @@ export interface ImportTarget {
 
 /**
  * "Import" in the bar: one button that opens every format a new file can come from, into the
- * person's Drafts or into `target` — the same importers everywhere, gathered behind one entry so
+ * person's Drafts or into `target`; the same importers everywhere, gathered behind one entry so
  * the bar keeps a single secondary action.
  */
 export function DashboardImportMenu({ target }: { target?: ImportTarget }) {
@@ -123,7 +123,7 @@ export function ImportMenuPopover({
 }
 
 /**
- * Where an import lands (`target`, else the person's Drafts) and how its new file is opened —
+ * Where an import lands (`target`, else the person's Drafts) and how its new file is opened:
  * shared by the import menu and the home screen's web-import tile.
  */
 export function useImportDestination(target?: ImportTarget) {

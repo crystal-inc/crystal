@@ -81,7 +81,7 @@ afterEach(() => {
   clearLiveTestScene();
 });
 
-describe('Layout section — min/max size limits on a layout child', () => {
+describe('Layout section: min/max size limits on a layout child', () => {
   it('shows the limits once, disabled with the rest of the child when it is locked', async () => {
     const { user } = await renderChild({ max: 200 }, { locked: true });
     const toggles = screen.getAllByRole('button', {

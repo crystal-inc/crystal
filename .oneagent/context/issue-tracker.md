@@ -20,9 +20,9 @@ retroactively; newly created children still receive the label.
 Before publishing an issue family, fetch the team's current non-archived
 projects and route the family by its primary delivery surface:
 
-- `front` — product UI, editor, canvas, and client behaviour.
-- `backend` — server, API, persistence, infrastructure, and operations.
-- `ai` — model, prompt, agent, and AI-system behaviour.
+- `front`: product UI, editor, canvas, and client behaviour.
+- `backend`: server, API, persistence, infrastructure, and operations.
+- `ai`: model, prompt, agent, and AI-system behaviour.
 
 Choose by the dominant user outcome, not by changed-file count. If two projects
 fit equally or none fits, ask one concise question before publishing. Resolve

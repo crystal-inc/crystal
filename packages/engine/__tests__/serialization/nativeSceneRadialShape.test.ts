@@ -9,7 +9,7 @@ import {
   parseNativeSceneSnapshot,
 } from '../../src/serialization';
 
-describe('native scene snapshot — radial shapes', () => {
+describe('native scene snapshot: radial shapes', () => {
   it('encodes polygon and star roots with distinct radial fields and hydrates them after a JSON round trip', () => {
     const graph = createStandaloneSceneGraph();
     const polygon = createNode('polygon', {

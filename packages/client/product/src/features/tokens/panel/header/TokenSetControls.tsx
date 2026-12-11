@@ -5,7 +5,7 @@ import {
   useTokenSetFilter,
 } from '@/features/editor/core/tokens';
 
-/** The filter's "no narrowing" value — never a Set id. */
+/** The filter's "no narrowing" value, never a Set id. */
 const ALL_SETS = '__all_sets__';
 
 const STATUS_SUFFIX: Record<TokenSetStatus, string | null> = {

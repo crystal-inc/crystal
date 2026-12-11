@@ -6,8 +6,8 @@
  * the fonts and image assets those deltas name. Replaying the same calls, in the
  * same order, into a fresh render-core reproduces the same mirror: the delta
  * protocol is the whole of what render-core knows about the scene. Opening a
- * document can then show its last picture from these bytes — 17.7 MB for a
- * 100k-node page, applied in a fraction of a second — while the document
+ * document can then show its last picture from these bytes (17.7 MB for a
+ * 100k-node page, applied in a fraction of a second) while the document
  * itself (142 MB of CRDT state for the same page) is still being loaded.
  *
  * Recording is a pass-through: every call reaches the wrapped host unchanged.

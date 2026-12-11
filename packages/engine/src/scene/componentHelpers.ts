@@ -18,7 +18,7 @@ import type { SceneGraphLike } from './SceneGraphLike';
 /**
  * Applies the canonical engine flags that turn a (set, variant) frame pair
  * into a ComponentSet wrapping a variant. The flag set itself is identical
- * across contexts — what differs is how the mutation is routed (in-place
+ * across contexts: what differs is how the mutation is routed (in-place
  * BaseNode mutation vs scene-store updateComponent). Callers supply a
  * `setComponent` callback that knows how to apply a single mutation in
  * their context.

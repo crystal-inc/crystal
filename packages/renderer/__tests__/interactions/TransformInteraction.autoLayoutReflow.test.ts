@@ -1,5 +1,5 @@
 /**
- * TransformInteraction — a resize that changes an auto-layout container's box
+ * TransformInteraction: a resize that changes an auto-layout container's box
  * reflows the layout LIVE in presence, and the preview equals what the
  * post-commit `SceneGeometrySystem` settles on after pointerup.
  */
@@ -219,7 +219,7 @@ function drag(
   t.onPointerMove(ptr('pointermove', to.x, to.y), to, RECT);
 }
 
-describe('TransformInteraction — auto-layout reflows live during resize', () => {
+describe('TransformInteraction: auto-layout reflows live during resize', () => {
   it('wraps children live, then either discards the drag or commits its exact preview', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f', 200, {

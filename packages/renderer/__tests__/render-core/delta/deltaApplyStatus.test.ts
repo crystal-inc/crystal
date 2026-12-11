@@ -8,7 +8,7 @@ import {
   isDeploymentSkewStatus,
 } from '../../../src/render-core/delta/deltaApplyStatus';
 
-// Pins the render-core-audit P0 #19 status-code mapping — MUST stay in
+// Pins the render-core-audit P0 #19 status-code mapping: MUST stay in
 // lockstep with `DeltaError::code()` / `DeltaError::name()` in
 // `packages/render-core/src/scene/apply_delta_v2/error.rs`. A change on either side
 // without the other is a silent cross-language drift this test exists to catch

@@ -7,11 +7,11 @@ import { useCanvasRuntime } from '@/features/editor/core/hooks/useCanvasRuntime'
  * Fans an imperative `apply(id)` (a direct graph mutation) out across every id
  * in `ids` as one logical workspace action with one undo entry that reverts
  * every id together. Unlike {@link useEditSelection} (the
- * patch-based, batch-on-release path), this does NOT preview on the overlay — it
+ * patch-based, batch-on-release path), this does NOT preview on the overlay. It
  * writes the committed graph directly on every call.
  *
  * It is the home for discrete callers whose writes are not component patches:
- * collection ops (`useFill` / `useStroke` / `useEffects` — insert/remove/reorder
+ * collection ops (`useFill` / `useStroke` / `useEffects`: insert/remove/reorder
  * change array length), structural ops (`useAutoLayout`), and per-type fields
  * whose operations are inherently discrete. Continuous pointer edits use
  * `useEditSelection` and its owner-scoped overlay preview.

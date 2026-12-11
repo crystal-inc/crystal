@@ -18,7 +18,7 @@ pub(super) fn list_indent(para: &TextParagraph) -> f32 {
 
 /// The marker string for a list paragraph, or `None` when it isn't a list.
 /// `item_index` is the paragraph's 0-based position within its own consecutive
-/// list run (see `compute_list_item_indices`) — NOT the nesting level; `+ 1`
+/// list run (see `compute_list_item_indices`): NOT the nesting level; `+ 1`
 /// makes it 1-based for the user-facing numeral.
 pub(super) fn list_prefix(para: &TextParagraph, item_index: u32) -> Option<String> {
     use ListStyle::*;
@@ -36,7 +36,7 @@ pub(super) fn list_prefix(para: &TextParagraph, item_index: u32) -> Option<Strin
 }
 
 /// P0 #11 fix: the per-paragraph 0-based ORDINAL within its own consecutive
-/// list run — the TS `computeListInfo.itemIndex` equivalent (`siblings.
+/// list run, the TS `computeListInfo.itemIndex` equivalent (`siblings.
 /// indexOf(parentListItem)`), reconstructed here from the FLAT wire paragraph
 /// sequence (the wire has no list-node tree, only per-paragraph `list_style` +
 /// `list_level`; document order is preserved 1:1 with the source PM doc, same
@@ -46,14 +46,14 @@ pub(super) fn list_prefix(para: &TextParagraph, item_index: u32) -> Option<Strin
 /// the next ordinal to hand out. Walking paragraphs in order:
 ///   * a NON-list paragraph closes every open run (a PM list can't skip over a
 ///     non-list sibling, so the next list-style paragraph is necessarily a
-///     NEW, separately-numbered list — the "restart after interruption" case);
+///     NEW, separately-numbered list: the "restart after interruption" case);
 ///   * a list paragraph whose level is DEEPER than the stack top opens a new
-///     nested run (its own counter, starting at 0) — the sub-list case;
+///     nested run (its own counter, starting at 0): the sub-list case;
 ///   * a list paragraph returning to a SHALLOWER (or equal) level closes every
 ///     deeper run first; if the run left on top is the SAME level AND SAME
-///     `list_style`, it's a continuation (the outer list resumes counting —
+///     `list_style`, it's a continuation (the outer list resumes counting:
 ///     the nested-then-return case); otherwise (empty stack, or a style change
-///     at the same level — two PM list nodes can't share a level with
+///     at the same level: two PM list nodes can't share a level with
 ///     different styles) it starts a fresh run at 0.
 ///
 /// Returned `Vec` is 1:1 with `paragraphs`; entries for non-list paragraphs
@@ -104,7 +104,7 @@ pub(super) fn compute_list_item_indices(paragraphs: &[TextParagraph]) -> Vec<u32
     out
 }
 
-/// Spreadsheet-style alphabetic ordinal: 0→"a", 25→"z", 26→"aa", 27→"ab", … —
+/// Spreadsheet-style alphabetic ordinal: 0→"a", 25→"z", 26→"aa", 27→"ab", …;
 /// bijective base-26 (there is no "leading zero", so 26 rolls to "aa" not "ba").
 /// `upper` selects the A–Z alphabet.
 fn to_alpha(n: u32, upper: bool) -> String {
@@ -186,7 +186,7 @@ mod tests {
         assert_eq!(to_roman(0, false), "");
     }
 
-    /// Minimal `TextParagraph` builder for the numbering tests — `spans` is
+    /// Minimal `TextParagraph` builder for the numbering tests: `spans` is
     /// irrelevant to `compute_list_item_indices` / `list_prefix`, so it's
     /// always empty.
     fn para(list_style: ListStyle, list_level: u16) -> TextParagraph {
@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn three_flat_ordered_items_number_sequentially() {
         // P0 #11: a flat 3-item ordered list must number "1. 2. 3.", not
-        // "1. 1. 1." (the pre-fix bug — every item at the same nesting level
+        // "1. 1. 1." (the pre-fix bug: every item at the same nesting level
         // rendered the same ordinal because the ordinal source was
         // `list_level`, not a per-list item counter).
         let paragraphs = vec![
@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn nested_sublist_gets_its_own_counter_and_outer_list_resumes_after_it() {
-        // Item 1, Item 2, [nested Sub A, Sub B at level 1], Item 3 — mirrors
+        // Item 1, Item 2, [nested Sub A, Sub B at level 1], Item 3; mirrors
         // the TS `computeListInfo` tree semantics: Item 3 is a sibling of
         // Item 1/2 in the SAME outer list (the sub-list is nested INSIDE
         // Item 2's list_item, not a sibling), so it must continue as "3.",
@@ -241,9 +241,9 @@ mod tests {
         let prefix = |i: usize| list_prefix(&paragraphs[i], indices[i]).unwrap();
         assert_eq!(prefix(0), "1.");
         assert_eq!(prefix(1), "2.");
-        assert_eq!(prefix(2), "1."); // Sub A — own counter
+        assert_eq!(prefix(2), "1."); // Sub A: own counter
         assert_eq!(prefix(3), "2."); // Sub B
-        assert_eq!(prefix(4), "3."); // Item 3 — outer counter resumed, not restarted
+        assert_eq!(prefix(4), "3."); // Item 3: outer counter resumed, not restarted
     }
 
     #[test]

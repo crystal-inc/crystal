@@ -1,8 +1,8 @@
 /**
  * CI policy over `diffResults`, which owns the matching and the per-side
  * unavailability: this module sorts its rows into moved / unchanged /
- * not-measured, and gives each moved row a key and a ratio. No threshold band
- * — these counters are deterministic, so any increase is a real regression,
+ * not-measured, and gives each moved row a key and a ratio. No threshold band:
+ * these counters are deterministic, so any increase is a real regression,
  * which callers read off `before`/`after` rather than off a precomputed flag.
  */
 import { diffResults, type ComparisonRow } from '../cli/diffResults';
@@ -20,8 +20,8 @@ export interface Delta {
   before: number | null;
   /** `null` when unavailable on either side or absent from `head`. */
   after: number | null;
-  /** `after / before`. `null` when either side is `null`, or `before` is `0`
-   *  — a counter that grew from exactly zero has no percentage, but
+  /** `after / before`. `null` when either side is `null`, or `before` is `0`:
+   *  a counter that grew from exactly zero has no percentage, but
    *  `after > before` still holds, so callers must not read a `null` ratio
    *  as "no change". */
   ratio: number | null;
@@ -30,7 +30,7 @@ export interface Delta {
 export interface Comparison {
   deltas: Delta[];
   unchanged: number;
-  /** Unavailable on BOTH sides — nothing was measured either time, so there
+  /** Unavailable on BOTH sides. Nothing was measured either time, so there
    *  is nothing to have changed. Neither a delta nor `unchanged`. */
   notMeasured: number;
 }
@@ -63,7 +63,7 @@ function toDelta(row: ComparisonRow): Delta {
 /**
  * Policy over `diffResults(base, head)`. Unavailable on both sides carries no
  * information (`notMeasured`, never listed); an exact match is `unchanged`;
- * anything else is a `Delta` — including a counter that merely moved, up or
+ * anything else is a `Delta`, including a counter that merely moved, up or
  * down, by one.
  */
 export function compare(base: PerfResult[], head: PerfResult[]): Comparison {

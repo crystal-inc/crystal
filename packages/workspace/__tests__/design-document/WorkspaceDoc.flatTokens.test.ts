@@ -16,7 +16,7 @@ import { WorkspaceTesting } from '../../src/testing';
 
 const NUMBER = { type: 'number', source: '1' } as const;
 
-describe('WorkspaceDoc — flat tokens root', () => {
+describe('WorkspaceDoc: flat tokens root', () => {
   it('registers the root so its updates pass raw-update protection', async () => {
     expect(KNOWN_ROOTS.has(TOKENS)).toBe(true);
     const workspace = await WorkspaceTesting.open({

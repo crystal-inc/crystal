@@ -47,7 +47,7 @@ export function flowStepFor(
 
 /**
  * The auto layout container that positions `node`, or `null` when the node is
- * not in a flow — a root, a child of a plain frame, or an absolute / hidden /
+ * not in a flow: a root, a child of a plain frame, or an absolute / hidden /
  * non-participating child of an auto layout frame.
  */
 export function flowContainerOf(
@@ -71,7 +71,7 @@ interface FlowMove {
  *
  * The selection moves as one block: it lands, contiguous and in its current
  * order, one flow slot before its first member (earlier) or after its last
- * (later). At either end the block clamps — a block already there does not
+ * (later). At either end the block clamps: a block already there does not
  * move. Only FLOW siblings count as slots; an absolute or hidden sibling has no
  * place in the order and is stepped over.
  */
@@ -123,7 +123,7 @@ export interface ReorderInFlowInput {
 }
 
 /**
- * Move selected auto layout children one place along their flow — what an
+ * Move selected auto layout children one place along their flow: what an
  * arrow key does to a flow child, since its x/y are computed by the layout.
  *
  * Children are grouped by container and each group steps as a block (see

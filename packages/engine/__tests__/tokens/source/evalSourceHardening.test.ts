@@ -13,7 +13,7 @@ const resolveTokenValue = (
   ...args: Parameters<typeof resolveTokenValueResult>
 ) => resolvedValue(resolveTokenValueResult(...args));
 
-describe('evalSource — expression evaluator hardening', () => {
+describe('evalSource: expression evaluator hardening', () => {
   const ctx = new Map([
     [
       'a',

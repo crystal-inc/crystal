@@ -30,7 +30,7 @@ const sameStrokeList = (a: readonly Stroke[], b: readonly Stroke[]): boolean =>
   a.length === b.length && a.every((s, i) => equalStroke(s, b[i]!));
 
 /**
- * Reactive stroke bindings for a selection. Mirrors `useFill` exactly — `strokes`
+ * Reactive stroke bindings for a selection. Mirrors `useFill` exactly: `strokes`
  * is the selection's COMMON stroke list or `[]` when `mixed` (the whole-section
  * "Mixed" state). Every item and structural edit is a semantic collection
  * intent. Scrubs preview on LocalScene and commit once; discrete edits use the
@@ -57,7 +57,7 @@ export function useStroke(targets: readonly ResolvedSceneTarget[]) {
   const mixed = isMixed(strokesOrMixed);
   const strokes = mixed ? EMPTY_STROKES : strokesOrMixed;
 
-  // Per-side (independent top/right/bottom/left) stroke width is rect-only —
+  // Per-side (independent top/right/bottom/left) stroke width is rect-only:
   // gate exactly like `useCornerRadius.supportsPerCorner`, through the engine's
   // policy (never on `node.type` here). A mixed / empty selection reports false.
   const supportsPerSide =
@@ -100,7 +100,7 @@ export function useStroke(targets: readonly ResolvedSceneTarget[]) {
     strokes,
     mixed,
     /** Whether the selection supports per-side (top/right/bottom/left) stroke
-     *  width. Rect-only — `false` for any non-rect or mixed selection, so the
+     *  width. Rect-only: `false` for any non-rect or mixed selection, so the
      *  panel hides the per-side toggle + grid. */
     supportsPerSide,
     addStroke: () =>
@@ -129,7 +129,7 @@ export function useStroke(targets: readonly ResolvedSceneTarget[]) {
     },
     /** Set ONE edge's width, preserving the other three (auto-expands a uniform
      *  weight to per-side first). Reads the committed common stroke weight, then
-     *  writes through the same gesture-patch path as `updateStroke` — a drag
+     *  writes through the same gesture-patch path as `updateStroke`: a drag
      *  previews on the overlay and the whole edit lands as one atomic. */
     setStrokeSide: (index: number, side: Side, value: number) => {
       const cur = strokes[index];
@@ -175,7 +175,7 @@ export function useStroke(targets: readonly ResolvedSceneTarget[]) {
     /**
      * Collapse a mixed selection to ONE stroke: replace every node's whole
      * stroke list with a single stroke of `paint` + `opacity`, keeping the seed
-     * geometry (width / position). Gesture patch path — the Mixed-picker drag
+     * geometry (width / position). Gesture patch path: the Mixed-picker drag
      * previews live, the one-click button is a single discrete atomic.
      */
     collapseTo: (paint: Paint, opacity: number) =>

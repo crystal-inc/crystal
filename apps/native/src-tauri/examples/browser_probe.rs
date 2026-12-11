@@ -497,8 +497,8 @@ fn main() {
         );
         let pasteboard = NSPasteboard::generalPasteboard();
         // This writes the developer's real pasteboard. Only a plain-text string
-        // is put back afterwards — other types on it (images, files, rich text)
-        // are lost — and the guard restores it even if an assertion panics.
+        // is put back afterwards (other types on it (images, files, rich text)
+        // are lost) and the guard restores it even if an assertion panics.
         struct RestorePasteboard(Option<Retained<NSString>>);
         impl Drop for RestorePasteboard {
             fn drop(&mut self) {
@@ -1007,8 +1007,8 @@ fn main() {
                 "",
                 "a rect below the fold is refused, not scrolled to"
             );
-            // Brought under the viewport the way the host's `shiftVisualRegion` does — a
-            // translate on the region element alone — it is photographed as laid out.
+            // Brought under the viewport the way the host's `shiftVisualRegion` does, a
+            // translate on the region element alone, it is photographed as laid out.
             let shift = |id: &str, dy: f64| {
                 evaluate(
                     &scene,

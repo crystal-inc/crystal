@@ -10,8 +10,8 @@ import {
 /**
  * The colour a Token produces, for anything that paints a swatch.
  *
- * The store lives behind this hook exactly as it does behind `useResolvedValue`
- * — a swatch is a component and a component takes props, so the flat context is
+ * The store lives behind this hook exactly as it does behind `useResolvedValue`:
+ * a swatch is a component and a component takes props, so the flat context is
  * read here and the resolution is the engine's.
  *
  * Returns `null` when the Token is not a colour. Re-reads on the Token store's

@@ -321,7 +321,7 @@ describe('tokens canonical ops', () => {
 
     const nodeId = f.data!.nodeId;
 
-    // Apply a sizing token — fans out to width AND height
+    // Apply a sizing token: fans out to width AND height
     const applyR = await applyToken({
       nodeId,
       tokenPath: 'spacing.md',
@@ -362,7 +362,7 @@ describe('tokens canonical ops', () => {
     });
     expect(f.ok).toBe(true);
 
-    // 'fill' kind without itemKey cannot be mapped — returns an error
+    // 'fill' kind without itemKey cannot be mapped: returns an error
     const r = await clearTokenBinding({
       nodeId: f.data!.nodeId,
       target: { kind: 'fill' },

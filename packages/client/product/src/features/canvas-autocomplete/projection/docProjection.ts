@@ -11,7 +11,7 @@ interface Entry {
 const entries = new WeakMap<WorkspaceDoc, Entry>();
 
 /**
- * A snapshot read while NO projection is live — a component's first render runs
+ * A snapshot read while NO projection is live: a component's first render runs
  * before its subscription attaches one. Owner: the document (weak key). Valid
  * until a live projection exists: `acquireProjection` drops it, so a later
  * unsubscribed read re-projects instead of serving an old document. Capacity: one

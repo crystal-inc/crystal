@@ -46,14 +46,14 @@ export const NATIVE_SCENE_SNAPSHOT_LIMITS = Object.freeze({
 
 /**
  * How long a scene document may be once it is SERIALIZED and carried as one
- * string — a checkpoint artifact's `serializedDocument`, a draft branch's
+ * string: a checkpoint artifact's `serializedDocument`, a draft branch's
  * stored document.
  *
  * It is derived rather than chosen. `maxCanonicalJsonBytes` is already this
  * package's answer to "how big may a whole snapshot be", in UTF-8 bytes. Every
  * UTF-16 code unit of a JSON text costs at least one UTF-8 byte, so a snapshot
  * inside that byte budget can never serialize to more code units than the
- * budget itself — which makes the same number a sound ceiling on the string,
+ * budget itself, which makes the same number a sound ceiling on the string,
  * in the unit `String.length` actually reports.
  *
  * The derivation only runs this way. Reading a code-unit count as a byte count
@@ -78,7 +78,7 @@ export type NativeSceneReadonly<T> = T extends
 /**
  * `TextComponent` minus its one non-portable field. `doc` is a live
  * `Y.XmlFragment` that cannot cross a serialization boundary, so it is swapped
- * for the PM-JSON projection — but every OTHER field is DERIVED, so a field
+ * for the PM-JSON projection, but every OTHER field is DERIVED, so a field
  * added to `TextComponent` lands here automatically instead of drifting.
  */
 export type NativeTextComponentSnapshot = NativeSceneReadonly<

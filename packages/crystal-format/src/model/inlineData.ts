@@ -7,17 +7,17 @@ import type {
 } from './types';
 
 /**
- * Inline data — a `data:` URL stored in an attribute (an Image node's `src` after a web
- * import) — shown to a reader as a short HANDLE instead of its bytes, and resolved back.
+ * Inline data (a `data:` URL stored in an attribute (an Image node's `src` after a web
+ * import)) shown to a reader as a short HANDLE instead of its bytes, and resolved back.
  *
  * A data URL is the storage model and stays one: only the TEXT a reader is shown changes.
  * One imported photo is megabytes of base64 that tells a reader nothing it can use, so a
  * printed window that carried it verbatim would be sized by its images rather than by its
- * design. The handle names the same value deterministically —
+ * design. The handle names the same value deterministically:
  *
  *   `asset:image/png;sha256=<24 hex>;bytes=<decoded size>`
  *
- * — carrying the media type and size a reader needs to know what it is, in a spelling that is
+ * carrying the media type and size a reader needs to know what it is, in a spelling that is
  * not a usable URL. Text written back with a handle in it is resolved against the document the
  * handle came from (`resolveInlineData`): echoing a handle unchanged writes the original value,
  * and copying it onto another node copies the original value.
@@ -124,12 +124,12 @@ function elidedEntry(node: CrystalNode): ElidedNode {
   return entry;
 }
 
-/** `node` with every long data URL in its attributes shown as a handle — the same object when it has none. */
+/** `node` with every long data URL in its attributes shown as a handle: the same object when it has none. */
 export function elideInlineData(node: CrystalNode): CrystalNode {
   return elidedEntry(node).node;
 }
 
-/** A read-only view of a node map whose nodes are elided as they are read — no copy of the map. */
+/** A read-only view of a node map whose nodes are elided as they are read: no copy of the map. */
 class ElidedNodeMap implements ReadonlyMap<string, CrystalNode> {
   private readonly source: ReadonlyMap<string, CrystalNode>;
   constructor(source: ReadonlyMap<string, CrystalNode>) {
@@ -223,7 +223,7 @@ export interface InlineDataResolution {
 
 /**
  * Rewrites the handles in `fragment` (text a reader wrote back, parsed) to the data URLs they
- * name in `sources` — the documents the reader was shown. The handle → data URL map is built
+ * name in `sources`: the documents the reader was shown. The handle → data URL map is built
  * only when the fragment actually contains a handle, from the per-node elision cache.
  */
 export function resolveInlineData(

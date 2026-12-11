@@ -1,5 +1,5 @@
 /**
- * Property-based invariants for `screenPosToPMPos` — the screen-to-PM hit
+ * Property-based invariants for `screenPosToPMPos`: the screen-to-PM hit
  * test routine.
  */
 import { describe } from 'vitest';
@@ -19,7 +19,7 @@ function docEnd(layout: ReturnType<typeof layoutTextDoc>): number {
   return layout.lines.reduce((acc, l) => Math.max(acc, l.pmEnd), 0);
 }
 
-describe('screenPosToPMPos — invariants', () => {
+describe('screenPosToPMPos: invariants', () => {
   it.prop([
     arbShortAsciiText,
     fc.float({
@@ -81,7 +81,7 @@ describe('screenPosToPMPos — invariants', () => {
       noDefaultInfinity: true,
     }),
   ])(
-    'scale value is undone — click derived under scale=s recovers same pos as scale=1',
+    'scale value is undone: click derived under scale=s recovers same pos as scale=1',
     (text, scale) => {
       // For a click at the host's top-left corner, scale should not matter
       // (origin × any scale = origin). Picks up bugs where scale isn't applied
@@ -204,7 +204,7 @@ describe('screenPosToPMPos — invariants', () => {
   );
 });
 
-describe('screenPosToPMPos / mapPMPosToLayout — round-trip', () => {
+describe('screenPosToPMPos / mapPMPosToLayout: round-trip', () => {
   it.prop([arbShortAsciiText])(
     'click derived from mapPMPosToLayout recovers the same pmPos (±1 source code unit)',
     (text) => {
@@ -233,7 +233,7 @@ describe('screenPosToPMPos / mapPMPosToLayout — round-trip', () => {
             containerInlineSize: hostRect.width,
             storedMarks: null,
           });
-          // Project the caret to a screen coord — vertically mid-line so
+          // Project the caret to a screen coord: vertically mid-line so
           // block lookup picks this line, not a neighbour.
           const screenX = hostRect.left + caret.inlineStart;
           const screenY = hostRect.top + caret.blockStart + caret.blockSize / 2;

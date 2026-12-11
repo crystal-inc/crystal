@@ -106,7 +106,7 @@ describe('pruneEmptyAncestors', () => {
   it('CASCADES correctly mid-atomic (inside a coalescing batchUpdate)', () => {
     // The real web scenario: the removal AND the prune run inside ONE outer
     // transaction, so the `byParent` shadow index is stale until commit. The
-    // prune must read LIVE child state — this locks that in.
+    // prune must read LIVE child state. This locks that in.
     const graph = createStandaloneSceneGraph();
     const outer = createNode('group', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },

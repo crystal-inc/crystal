@@ -4,13 +4,13 @@ import type { GeometryReadout } from '../profilerReducers';
 const LOOP_FRACTION = 0.5;
 
 /**
- * What the geometry fixpoint produced. Not a timing — the counters answer a
+ * What the geometry fixpoint produced. Not a timing, the counters answer a
  * question the milliseconds cannot: whether the frame should have happened.
  *
  * A settled scene runs the fixpoint, finds nothing, and writes nothing. A scene
  * that writes a patch on frame after frame is feeding itself: the write bumps
  * the graph version, the next poll reads that as dirty, and the fixpoint runs
- * again — which is a canvas that can never prove it should sleep.
+ * again, which is a canvas that can never prove it should sleep.
  */
 export function GeometryFixpoint({ readout }: { readout: GeometryReadout }) {
   const { patches, passes, nonConvergence, patchFrames, frames } = readout;
@@ -36,13 +36,13 @@ export function GeometryFixpoint({ readout }: { readout: GeometryReadout }) {
       </div>
       <div className='col-span-2 text-foreground-muted'>
         {nonConvergence > 0
-          ? `⚠ the plan was still moving at the pass cap — ${nonConvergence} diagnostic(s), nothing written`
+          ? `⚠ the plan was still moving at the pass cap: ${nonConvergence} diagnostic(s), nothing written`
           : looping
-            ? `⚠ patched on ${patchFrames}/${frames} recent frames — the fixpoint is feeding its own next poll`
+            ? `⚠ patched on ${patchFrames}/${frames} recent frames: the fixpoint is feeding its own next poll`
             : patchFrames > 0
               ? `patched on ${patchFrames}/${frames} recent frames`
               : frames > 0
-                ? 'settled — nothing written across the window ✓'
+                ? 'settled: nothing written across the window ✓'
                 : 'no frames observed yet'}
       </div>
     </div>

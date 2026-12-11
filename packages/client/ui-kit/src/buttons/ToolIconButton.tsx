@@ -5,12 +5,12 @@ export interface ToolIconButtonProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
   'children'
 > {
-  /** Selected state — applies the accent and (for icon-only buttons) lifts the
+  /** Selected state: applies the accent and (for icon-only buttons) lifts the
    *  icon and reveals the indicator dot under it. */
   active?: boolean;
   /** The icon (an SVG). */
   icon: ReactNode;
-  /** Optional label under the icon. When present, there is no indicator dot —
+  /** Optional label under the icon. When present, there is no indicator dot:
    *  the accent alone marks the active state. */
   label?: ReactNode;
   /** Show the active indicator dot (icon-only buttons). Off for dense / compact

@@ -6,14 +6,14 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 
 export interface SetLayoutGridsInput {
   nodeId: string;
-  /** The WHOLE layout-grid overlay array — a whole-blob replace, matching the
+  /** The WHOLE layout-grid overlay array: a whole-blob replace, matching the
    *  engine's `layoutGrids` component write. Callers merge (add / remove / update
    *  a grid) onto the current array, then hand the full result here. */
   grids: LayoutGrid[];
 }
 
 /**
- * Internal logic for setLayoutGrids — pure work, no atomic boundary. Replaces the
+ * Internal logic for setLayoutGrids: pure work, no atomic boundary. Replaces the
  * node's whole `layoutGrids` component (`{ grids }`); an empty array clears the
  * overlay to none. Use `setLayoutGrids` (without underscore) from external callers.
  */
@@ -31,7 +31,7 @@ export function _setLayoutGrids(input: SetLayoutGridsInput): OperationResult {
 }
 
 /**
- * Canonical layout-grid write — sets the whole column/row/uniform-grid overlay on
+ * Canonical layout-grid write: sets the whole column/row/uniform-grid overlay on
  * one frame. A component write (not a `@repo/workspace/operations` `Operation`
  * union member); follows the `setConstraints`/`updateComponent`-family pattern.
  * Wrapped in one labeled workspace action so an add/remove/edit is a single undo entry.

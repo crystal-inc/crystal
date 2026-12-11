@@ -342,7 +342,7 @@ describe('hitTestInstanceTree', () => {
   it('prefers the closest eligible hit and honors z-order for exact ties', () => {
     // Two hairlines either side of the pointer at (120, 90): `near` occupies
     // y 91–92, one unit below it; `far` occupies y 85–86, four units above.
-    // BOTH are inside the allowance — that is what makes the order matter —
+    // BOTH are inside the allowance (that is what makes the order matter)
     // and `far` is LAST, so it is the topmost and would win any first-hit walk.
     const near = layer('near', { x: 100, y: 91, width: 40, height: 1 });
     const far = layer('far', { x: 100, y: 85, width: 40, height: 1 });
@@ -353,7 +353,7 @@ describe('hitTestInstanceTree', () => {
     expect(hitTestInstanceTree(resolved, { x: 120, y: 85.5 }, 0, 5)).toBe(far);
 
     // 84–85 and 90–91, with the pointer at 87.5: two and a half units from
-    // each. Nearest cannot separate them, so z-order decides — `below` is last.
+    // each. Nearest cannot separate them, so z-order decides: `below` is last.
     const above = layer('above', { x: 100, y: 84, width: 40, height: 1 });
     const below = layer('below', { x: 100, y: 90, width: 40, height: 1 });
 

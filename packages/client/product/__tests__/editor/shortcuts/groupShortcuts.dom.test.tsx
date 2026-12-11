@@ -68,7 +68,7 @@ describe('keyboard shortcuts: group / ungroup', () => {
 
     const groupId = page.sceneGraph.getNode('a')!.parentId!;
     const group = page.sceneGraph.getNode(groupId)!;
-    // WRAP, not convert: a NEW container of type 'group' owns the selection —
+    // WRAP, not convert: a NEW container of type 'group' owns the selection;
     // 'a' and 'b' keep their identity, they don't become a group.
     expect(group.type).toBe('group');
     expect(page.sceneGraph.getChildIds(groupId)).toEqual(

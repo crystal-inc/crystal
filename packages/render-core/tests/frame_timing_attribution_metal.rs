@@ -7,10 +7,10 @@
 //!
 //! This test renders a real scene through the Metal host and asserts two things:
 //!
-//! 1. **The identity holds** — `unattributed = total − Σ(passes)`, saturating.
+//! 1. **The identity holds**: `unattributed = total − Σ(passes)`, saturating.
 //!    Deterministic: it is arithmetic over whatever the clock reported, so it never
 //!    depends on how fast the machine is.
-//! 2. **The residual is SMALL on a normal frame** — the pass list now explains the
+//! 2. **The residual is SMALL on a normal frame**: the pass list now explains the
 //!    bulk of the frame. This is the only wall-clock claim here and it is bounded
 //!    generously, because the point is to catch "the passes explain a third of the
 //!    frame", not to police a few hundred microseconds of jitter.
@@ -42,7 +42,7 @@ use render_core::render::{Clock, RenderState, Viewport};
 const SURFACE: i32 = 1024;
 
 /// The share of a frame the pass list is allowed to leave unexplained before this
-/// gate calls the pass list incomplete. Deliberately generous — the passes bracket
+/// gate calls the pass list incomplete. Deliberately generous: the passes bracket
 /// contiguous regions but the glue between them (schedule build, LOD update, the
 /// fast-mode latches) is genuinely untimed, and on a cheap frame that glue is a
 /// meaningful fraction of a very small number.
@@ -109,7 +109,7 @@ fn write_upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
     buf.extend_from_slice(sections);
 }
 
-/// A fixed 20×10 grid of solid rects covering the viewport — enough painting that a
+/// A fixed 20×10 grid of solid rects covering the viewport: enough painting that a
 /// cold frame costs real milliseconds, so the fraction check reads a meaningful
 /// number rather than clock noise.
 fn grid_scene() -> Vec<u8> {
@@ -193,12 +193,12 @@ fn report(label: &str, m: &FrameMetrics) {
 }
 
 /// The residual identity holds on every frame, and the pass list explains most of a
-/// real frame's time — both on the cold repaint (paint-dominated) and on the settled
+/// real frame's time: both on the cold repaint (paint-dominated) and on the settled
 /// frame that follows it (blit-dominated).
 #[test]
 fn per_pass_timers_account_for_the_frame() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("frame-timing attribution gate: no Metal device — skipping");
+        eprintln!("frame-timing attribution gate: no Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -219,7 +219,7 @@ fn per_pass_timers_account_for_the_frame() {
         state.render(100_000.0, &clock);
     }
 
-    // COLD: re-apply the bulk so the whole visible grid re-bakes at full budget —
+    // COLD: re-apply the bulk so the whole visible grid re-bakes at full budget,
     // the expensive frame, dominated by `tile_paint_us`.
     state.apply_deltas(&grid_scene());
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -227,7 +227,7 @@ fn per_pass_timers_account_for_the_frame() {
     let cold = frame_metrics();
 
     // SETTLED: nothing changed, so the schedule is empty and the frame is a pure
-    // compose — the cheap frame, where the post-frame housekeeping and diagnostic
+    // compose; the cheap frame, where the post-frame housekeeping and diagnostic
     // sweeps are the largest share of a small total.
     state.render(100_000.0, &clock);
     let settled = frame_metrics();
@@ -243,7 +243,7 @@ fn per_pass_timers_account_for_the_frame() {
         );
         assert!(
             m.attributed_pass_us() <= m.total_frame_us.saturating_add(500),
-            "{label}: passes sum to {} µs but the whole frame was {} µs — a pass is \
+            "{label}: passes sum to {} µs but the whole frame was {} µs; a pass is \
              being double-counted (a nested bracket, or one field written twice)",
             m.attributed_pass_us(),
             m.total_frame_us,
@@ -252,7 +252,7 @@ fn per_pass_timers_account_for_the_frame() {
             let fraction = m.unattributed_frame_us as f64 / m.total_frame_us as f64;
             assert!(
                 fraction <= MAX_UNATTRIBUTED_FRACTION,
-                "{label}: {:.1}% of a {} µs frame is unattributed ({} µs) — the pass \
+                "{label}: {:.1}% of a {} µs frame is unattributed ({} µs); the pass \
                  list is incomplete; add a timer for the missing step rather than \
                  raising this bound",
                 fraction * 100.0,

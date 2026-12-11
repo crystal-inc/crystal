@@ -120,7 +120,7 @@ function expectResolved(
   return result.value;
 }
 
-describe('resolveTextCreationProperties — active editor', () => {
+describe('resolveTextCreationProperties: active editor', () => {
   it('resolves an exact backward range without reading adjacent runs', () => {
     const node = textNode('text', [
       {
@@ -294,7 +294,7 @@ describe('resolveTextCreationProperties — active editor', () => {
   });
 });
 
-describe('resolveTextCreationProperties — canvas selection', () => {
+describe('resolveTextCreationProperties: canvas selection', () => {
   it('resolves uniform whole-node and multi-node sources', () => {
     const first = textNode('first', [
       {
@@ -391,7 +391,7 @@ describe('resolveTextCreationProperties — canvas selection', () => {
   );
 });
 
-describe('resolveTextCreationProperties — binding provenance', () => {
+describe('resolveTextCreationProperties: binding provenance', () => {
   it('returns unresolvable when a referenced token cannot resolve', () => {
     const node = textNode('text', [
       {

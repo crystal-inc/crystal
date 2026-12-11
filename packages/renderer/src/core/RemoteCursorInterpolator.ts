@@ -8,7 +8,7 @@
  * eases `current` toward `target` every render frame so a remote cursor GLIDES
  * and SETTLES instead of jumping.
  *
- * Easing is critically-damped exponential smoothing — frame-rate independent:
+ * Easing is critically-damped exponential smoothing; frame-rate independent:
  *
  *   factor   = 1 - exp(-dt / τ)
  *   current += (target - current) * factor
@@ -37,9 +37,9 @@ export interface RemoteCursorTarget {
   x: number;
   /** Target world Y. */
   y: number;
-  /** The user's color (0xRRGGBBAA straight) — carried through, never eased. */
+  /** The user's color (0xRRGGBBAA straight): carried through, never eased. */
   color: number;
-  /** The user's display name — carried through, never eased. */
+  /** The user's display name: carried through, never eased. */
   name: string;
 }
 
@@ -96,7 +96,7 @@ export class RemoteCursorInterpolator {
     for (const [id, t] of targets) {
       const existing = this.users.get(id);
       if (existing === undefined) {
-        // Fresh user — snap to the first target (no ease from origin).
+        // Fresh user: snap to the first target (no ease from origin).
         this.users.set(id, {
           currentX: t.x,
           currentY: t.y,

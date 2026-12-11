@@ -1,6 +1,6 @@
 /**
- * Pure helpers for Cmd+A scope and Tab / Shift+Tab sibling cycling. Stateless
- * — every helper takes a `SceneGraphLike` and returns an id list the caller
+ * Pure helpers for Cmd+A scope and Tab / Shift+Tab sibling cycling. Stateless:
+ * every helper takes a `SceneGraphLike` and returns an id list the caller
  * hands to `setSelection`. Hidden / locked nodes are filtered out so navigation
  * never lands on an invisible target.
  */

@@ -19,7 +19,7 @@ export interface ParagraphCollect {
   /** True if this paragraph is the first child paragraph of its list_item (if any). */
   isFirstParagraphInListItem: boolean;
   /**
-   * PM document position where this paragraph's *content* begins — i.e. the
+   * PM document position where this paragraph's *content* begins, i.e. the
    * position just after the paragraph's opening token. A text run starting at
    * the very first character of the paragraph has `pmStart === pmContentStart`.
    */
@@ -37,7 +37,7 @@ export function collectParagraphs(root: Block): ParagraphCollect[] {
   const out: ParagraphCollect[] = [];
   let paragraphIndex = 0;
   // `pmCursor` tracks the PM document position at the current walk step.
-  // Position 0 is inside the doc node, just before its first child — PM
+  // Position 0 is inside the doc node, just before its first child: PM
   // positions are relative to the doc's content, so we don't count the doc's
   // open/close tokens. Every other block contributes +1 for its open token
   // before recursing, +1 for its close token after, and text nodes contribute
@@ -54,7 +54,7 @@ export function collectParagraphs(root: Block): ParagraphCollect[] {
     let firstParagraphSeen = false;
     for (const child of node.content ?? []) {
       if (child.type === 'paragraph') {
-        // Paragraph opens here — content starts one past the open token.
+        // Paragraph opens here: content starts one past the open token.
         pmCursor += 1; // paragraph open
         out.push({
           block: child,
@@ -72,7 +72,7 @@ export function collectParagraphs(root: Block): ParagraphCollect[] {
           if (inline.type === 'text') {
             pmCursor += (inline.text ?? '').length;
           } else {
-            // Non-text inline (e.g. future inline blocks) — treat as opaque
+            // Non-text inline (e.g. future inline blocks): treat as opaque
             // with size 1 to stay aligned with PM's leaf-node convention.
             pmCursor += 1;
           }

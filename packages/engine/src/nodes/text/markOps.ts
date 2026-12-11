@@ -16,7 +16,7 @@ import { canonicalizeTextFontSize } from './textCreationProperties';
  * the next-typed character will inherit wins over the surrounding mark.
  *
  * Range selection: scans inline text nodes inside the range and returns the
- * first matching mark. `$from.marks()` is unreliable here — for a range that
+ * first matching mark. `$from.marks()` is unreliable here, for a range that
  * spans paragraph boundaries (e.g. `0..docSize`), `$from` is positioned
  * before any inline content and `marks()` returns an empty array, so a
  * naive read would report "no mark active" even when the range is fully
@@ -25,7 +25,7 @@ import { canonicalizeTextFontSize } from './textCreationProperties';
 /**
  * Find the PM positional range of the paragraph containing `pos` inside the
  * given Y fragment. Useful for "apply to current paragraph" semantics when
- * the cursor is collapsed — e.g. clicking Align Center in the property panel
+ * the cursor is collapsed, e.g. clicking Align Center in the property panel
  * with the caret in one paragraph should re-align only that paragraph, not
  * the whole text node.
  *
@@ -36,7 +36,7 @@ import { canonicalizeTextFontSize } from './textCreationProperties';
  * the containing paragraph.
  *
  * Returns `null` if `pos` doesn't resolve inside a paragraph (malformed
- * fragment or out-of-bounds position) — callers should fall back to a
+ * fragment or out-of-bounds position): callers should fall back to a
  * no-op or whole-doc write.
  */
 export function findParagraphRangeAt(
@@ -95,7 +95,7 @@ interface ApplyParagraphAttrOptions {
  *
  * Reads the fragment, opens a headless PM state, dispatches `addMark`, syncs the
  * resulting doc back. Idempotent. Runs inside whatever Yjs transaction the
- * caller has open — no transact() of its own.
+ * caller has open: no transact() of its own.
  *
  * Default range is the whole doc; pass `options.range` for narrower binds.
  */
@@ -139,7 +139,7 @@ export function applyMarkToYFragment(
  * Reads the fragment, opens a headless PM state, visits paragraph nodes via
  * `nodesBetween`, calls `setNodeMarkup` for each to update their attrs, then
  * writes the resulting doc back into the fragment. Runs inside whatever Yjs
- * transaction the caller has open — no transact() of its own.
+ * transaction the caller has open: no transact() of its own.
  *
  * Default range is the whole doc; pass `options.range` for narrower application.
  */
@@ -175,7 +175,7 @@ export type ListKind = 'none' | 'bullet' | 'ordered';
  * upstream `wrapInList` / `liftListItem` commands so list semantics
  * (merging adjacent lists, list-item splitting, etc.) match what the
  * live editor produces via Mod+Shift+8 / Mod+Shift+7. Runs inside
- * whatever Yjs transaction the caller has open — no transact() of its
+ * whatever Yjs transaction the caller has open: no transact() of its
  * own.
  */
 export function applyListKindToYFragment(
@@ -215,7 +215,7 @@ export function applyListKindToYFragment(
     return true;
   };
 
-  // Always lift first — turns a list-of-X into a flat sequence so the
+  // Always lift first: turns a list-of-X into a flat sequence so the
   // subsequent wrap targets uniform paragraphs. liftListItem iterates,
   // so loop until it can't lift any further (each pass removes one
   // level of list nesting).

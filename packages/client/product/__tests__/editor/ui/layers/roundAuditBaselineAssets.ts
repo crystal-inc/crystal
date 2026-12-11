@@ -32,7 +32,7 @@ export function referencedImageKeys(doc: CrystalDocument): Set<string> {
  * Every asset a `.crystal` container needs to be self-contained: images
  * actually referenced by the document (an `Image` node's `src`, or an image
  * paint nested inside a `fill`/`stroke` JSON array) plus every font
- * registered on the workspace — fonts have no scene-graph reference to scan,
+ * registered on the workspace; fonts have no scene-graph reference to scan,
  * so all of them travel with the document.
  */
 export async function collectAssets(

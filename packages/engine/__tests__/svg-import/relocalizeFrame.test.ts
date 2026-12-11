@@ -67,7 +67,7 @@ describe('relocalizeFrame', () => {
 
   it('shifts the outer transform when children straddle the previous origin', () => {
     // Outer at (100, 100) with a child at LOCAL (-30, -10). The bbox starts
-    // 30 left and 10 above the current origin — outer should shift by that
+    // 30 left and 10 above the current origin: outer should shift by that
     // delta, child should land at local (0, 0).
     const child = rect(-30, -10, 50, 50);
     const g = frame(100, 100, 0, 0, [child]);
@@ -117,7 +117,7 @@ describe('relocalizeFrame', () => {
     expect(otherChild.components.transform).toMatchObject({ x: 0, y: 0 });
   });
 
-  it('idempotent — running twice produces the same transforms', () => {
+  it('idempotent: running twice produces the same transforms', () => {
     const child = rect(40, 60, 20, 20);
     const g = frame(0, 0, 0, 0, [child]);
 

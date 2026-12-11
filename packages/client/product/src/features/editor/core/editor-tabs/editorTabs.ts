@@ -145,7 +145,7 @@ function assertOwnReference(resource: EditorTabResource) {
 }
 /**
  * The tabs closing `ids` takes with it: the tabs themselves, and every split
- * whose Main is a browser among them — that browser's content closes with its
+ * whose Main is a browser among them. That browser's content closes with its
  * tab, so a split showing it would be left with nothing in Main.
  */
 export function tabsClosedBy(
@@ -178,8 +178,8 @@ export function createEditorTabs(
   let alive = true;
   const listeners = new Set<() => void>();
   /**
-   * `sync` marks a change that only follows the document — a new page's tab,
-   * a title, a file's name — rather than the reader moving somewhere, so it
+   * `sync` marks a change that only follows the document (a new page's tab,
+   * a title, a file's name) rather than the reader moving somewhere, so it
    * leaves a captured intent current.
    */
   const publish = (next: EditorTabsSnapshot, sync = false) => {

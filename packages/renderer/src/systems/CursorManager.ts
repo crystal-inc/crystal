@@ -40,7 +40,7 @@ export class CursorManager implements EngineSystem {
    * This was harmless while every cursor was a keyword: `update()` runs once a
    * frame and re-asserting `'ns-resize'` costs nothing. Custom cursors are
    * SVG data URIs, and assigning `style.cursor` makes the
-   * CSS parser read the whole value every time — per frame AND per pointermove,
+   * CSS parser read the whole value every time, per frame AND per pointermove,
    * for a string that has not changed. The cache in `arrowPairGlyph` returns
    * one identical string per angle, but identity does not skip the parse; only
    * not assigning does.

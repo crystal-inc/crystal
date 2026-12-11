@@ -1,6 +1,6 @@
 /**
  * Drives the REAL editor panels inside the snapshot iframe. The embed
- * (public/editor-embed.html) is the product's own DOM — its Layers panel and
+ * (public/editor-embed.html) is the product's own DOM: its Layers panel and
  * Inspector, verbatim, with the product's own CSS. A static document cannot
  * update itself (its scripts are stripped), so the playground reaches in
  * through `contentDocument` (the iframe is same-origin) and patches exactly
@@ -28,7 +28,7 @@ function syncLayers(
   rects: readonly PanelRectLike[],
   selectedId: number | null,
 ): void {
-  // The whole Layers panel exists only while something is ON the canvas —
+  // The whole Layers panel exists only while something is ON the canvas:
   // baked hidden in the embed, shown with the first rect.
   const panel = doc.querySelector<HTMLElement>(
     '[aria-labelledby="sidebar-layers-heading"]',
@@ -50,7 +50,7 @@ function syncLayers(
   const rows = rects.map((rect) => {
     const row = template.cloneNode(true) as HTMLElement;
     // The captured row is baked hidden (the embed's initial state is "no
-    // selection") — clones become the visible rows.
+    // selection"): clones become the visible rows.
     row.style.removeProperty('display');
     row.setAttribute('data-layer-id', `playground-rect-${rect.id}`);
     row.setAttribute('data-panel-rect-id', String(rect.id));
@@ -83,7 +83,7 @@ function setInput(input: Element | null, value: string): void {
   }
 }
 
-/** The X/Y inputs carry no aria-label — only their `<label>X</label>`. */
+/** The X/Y inputs carry no aria-label: only their `<label>X</label>`. */
 function inputByLabelText(
   scope: Element,
   doc: Document,
@@ -156,7 +156,7 @@ export function syncEditorPanels(
 
 /** The panel surfaces, for pointer routing: the playground must not draw
     under them, and a click on a layer row selects that rect. Coordinates
-    are the embed's own (design-space px — the iframe lays out unscaled). */
+    are the embed's own (design-space px: the iframe lays out unscaled). */
 export function panelHitAt(
   doc: Document,
   x: number,
@@ -164,13 +164,13 @@ export function panelHitAt(
 ): { kind: 'layer-row'; rectId: number } | { kind: 'panel' } | null {
   // The embed's own hit-testing answers "what sits at this point": the
   // drawable work surface resolves to its <canvas>, while EVERY piece of
-  // floating chrome — the Layers panel, the Inspector, the task pill, the
-  // zoom control — resolves to its own element. One rule covers all chrome,
+  // floating chrome (the Layers panel, the Inspector, the task pill, the
+  // zoom control) resolves to its own element. One rule covers all chrome,
   // present and future, instead of a per-panel selector list.
   if (typeof doc.elementFromPoint !== 'function') return null;
   const hit = doc.elementFromPoint(x, y);
   if (!hit || hit.tagName === 'CANVAS') return null;
-  // A layout-less environment (jsdom) returns the root/body — no layout
+  // A layout-less environment (jsdom) returns the root/body: no layout
   // means no answer, not "everything is chrome".
   if (hit === doc.body || hit === doc.documentElement) return null;
   const row = hit.closest?.<HTMLElement>('[data-panel-rect-id]');

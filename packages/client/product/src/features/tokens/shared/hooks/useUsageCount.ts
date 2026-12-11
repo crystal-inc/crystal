@@ -6,7 +6,7 @@ import { useTokenVersion } from '@/features/editor/core/tokens';
 
 /**
  * Per-doc cache keyed by reference identity. Switching workspaces in the
- * same session opens a fresh `WorkspaceDoc` instance — its entry stays
+ * same session opens a fresh `WorkspaceDoc` instance: its entry stays
  * isolated from any previously-cached doc, so a coincidentally-matching
  * token version on the new doc can't return stale data from the old
  * one. Cache entries GC alongside their doc.

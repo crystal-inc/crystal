@@ -13,7 +13,7 @@ import {
 } from '@repo/engine/operations';
 
 /**
- * Internal logic for convertNodeType — pure work, no atomic boundary.
+ * Internal logic for convertNodeType: pure work, no atomic boundary.
  * Use `convertNodeType` (without underscore) from external callers.
  */
 async function _convertNodeType(
@@ -24,7 +24,7 @@ async function _convertNodeType(
     graph ??= requireGraph();
     // Atomicity: pre-validate every id before mutating. Surface ops return
     // OperationResult rather than throw, so a mid-loop `return { ok: false }`
-    // would NOT trigger the atomic's rollback — `attachAtomic` would see a
+    // would NOT trigger the atomic's rollback: `attachAtomic` would see a
     // resolved promise and commit the partial state. Validate-then-mutate
     // makes "all-pass-or-no-mutate" hold without relying on rollback.
     for (const id of input.nodeIds) {
@@ -54,9 +54,9 @@ async function _convertNodeType(
 }
 
 /**
- * Canonical convertNodeType — multi-target. Converts each given node's type
+ * Canonical convertNodeType: multi-target. Converts each given node's type
  * in-place, preserving all components. Returns failure if ANY conversion is
- * blocked by parent constraints (atomicity — partial conversion would leave
+ * blocked by parent constraints (atomicity: partial conversion would leave
  * the document in a mixed state). Caller (e.g. context menu) gates eligibility
  * via the engine's `canConvertNodeType` predicate upstream.
  */

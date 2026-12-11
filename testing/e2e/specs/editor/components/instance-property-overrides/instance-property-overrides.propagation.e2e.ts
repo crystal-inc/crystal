@@ -12,8 +12,8 @@ import {
   setStrokes,
 } from './_instancePropertyOverridesTestKit.ts';
 
-describe('editor component instance property overrides — propagation', () => {
-  it('CMP-OVR-001 — main fill changes propagate only to inheriting instances', async () => {
+describe('editor component instance property overrides: propagation', () => {
+  it('CMP-OVR-001: main fill changes propagate only to inheriting instances', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectMain(harness);
       await setFills(harness, OVERRIDE_COLLECTIONS.greenFills);
@@ -24,7 +24,7 @@ describe('editor component instance property overrides — propagation', () => {
     });
   });
 
-  it('CMP-OVR-002 — a stroke override affects only one instance', async () => {
+  it('CMP-OVR-002: a stroke override affects only one instance', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance B');
       await setStrokes(harness, OVERRIDE_COLLECTIONS.customStrokesB);
@@ -40,7 +40,7 @@ describe('editor component instance property overrides — propagation', () => {
     });
   });
 
-  it('CMP-OVR-003 — instances retain different effect overrides', async () => {
+  it('CMP-OVR-003: instances retain different effect overrides', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
       await setEffects(harness, OVERRIDE_COLLECTIONS.customEffectsA);

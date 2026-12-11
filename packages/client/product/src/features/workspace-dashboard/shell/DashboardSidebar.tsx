@@ -44,7 +44,7 @@ import { useProjectRoute } from '../projects/queries/useProjectRoute';
 /**
  * One place in the product decides where the dashboard can go, and it is
  * always on screen: Recents, then every project, then the way to make a new
- * one. Before this, projects were tiles on ONE screen — entering a project
+ * one. Before this, projects were tiles on ONE screen, entering a project
  * lost the overview, and moving project → project meant going back through
  * the dashboard every time.
  *

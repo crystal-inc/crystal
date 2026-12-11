@@ -1,4 +1,4 @@
-//! The per-kind effect registry — one entry per `EffectKind`, exhaustive.
+//! The per-kind effect registry: one entry per `EffectKind`, exhaustive.
 //!
 //! Adding a kind means adding its row here, and the compiler will not let that
 //! be skipped: `definition_of` matches without a fallback arm, so a new variant
@@ -29,7 +29,7 @@ const DROP_SHADOW: EffectDefinition = EffectDefinition {
 
 /// The inverse: clipped INTO the silhouette, so it never leaves the box.
 ///
-/// `OverSubtree` rather than the CSS `OverBody` — see the note on that variant.
+/// `OverSubtree` rather than the CSS `OverBody`; see the note on that variant.
 const INNER_SHADOW: EffectDefinition = EffectDefinition {
     application: EffectApplication::Draw,
     scope: EffectScope::OverSubtree,
@@ -102,7 +102,7 @@ const PROGRAM: EffectDefinition = EffectDefinition {
     input: EffectInput::NodeImage,
 };
 
-/// The registry. Exhaustive by construction — a new `EffectKind` variant does
+/// The registry. Exhaustive by construction: a new `EffectKind` variant does
 /// not compile until it is given a row.
 pub const fn definition_of(kind: EffectKind) -> &'static EffectDefinition {
     match kind {

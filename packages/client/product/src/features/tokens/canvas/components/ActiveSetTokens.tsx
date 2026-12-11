@@ -20,7 +20,7 @@ function nameOf(setName: string | null): string {
  * a second vocabulary for it.
  */
 function referenceNoteFor(setName: string | null): string {
-  return `${nameOf(setName)} is Reference only — its Tokens can be read here, not applied.`;
+  return `${nameOf(setName)} is Reference only: its Tokens can be read here, not applied.`;
 }
 
 /**
@@ -31,7 +31,7 @@ function referenceNoteFor(setName: string | null): string {
  * exact words, so the surfaces cannot describe one document two ways. The other
  * two are states the panel never reaches, because the panel lists a Set's
  * Tokens whatever its status while this surface may only offer what a layer can
- * take — so they are stated here for the first time rather than borrowed.
+ * take, so they are stated here for the first time rather than borrowed.
  *
  * The Set is named wherever there is a name to use: the settings card that
  * chose it is usually closed again by the time this is read, and "this Set"
@@ -48,7 +48,7 @@ function emptyLineFor(
     case 'set-empty':
       return 'No Tokens in this Set';
     case 'disabled':
-      return `${nameOf(setName)} is disabled — its Tokens are ignored completely`;
+      return `${nameOf(setName)} is disabled: its Tokens are ignored completely`;
     case 'shadowed':
       return `Every Token in ${nameOf(setName)} is overridden by a Set below it`;
   }
@@ -76,7 +76,7 @@ export function ActiveSetTokens({
       {/* Why the chips below cannot be taken, standing where they cannot be
        *  missed: ABOVE the scroll and outside it, so it is read before the
        *  first chip is reached and does not scroll away from the Tokens it is
-       *  about. A muted caption rather than a warning — nothing is wrong
+       *  about. A muted caption rather than a warning. Nothing is wrong
        *  here, the Set is doing exactly what Reference means. */}
       {!applicable && tokens.length > 0 && (
         <p className='px-2 pb-2 text-caption text-[var(--foreground-muted)]'>

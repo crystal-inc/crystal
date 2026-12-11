@@ -1,5 +1,5 @@
 /**
- * SourceablePropertyInput — a property-panel number field that ALSO accepts
+ * SourceablePropertyInput: a property-panel number field that ALSO accepts
  * advanced values (math `25+3`, units `1rem`/`50%`, `{refs}`).
  *
  * UX under test:
@@ -7,7 +7,7 @@
  * - Focused: shows the source string (from the node's stored `valueSources`
  *   entry, or the formatted px when there's no entry).
  * - Commit (Enter/blur): routes through `setValueSource`. On `{ ok:false }` it
- *   fails closed — reverts the field + shows a brief inline error.
+ *   fails closed: reverts the field + shows a brief inline error.
  * - A quiet `=` glyph indicates a non-trivial source (unit/expression) exists;
  *   it's absent for a plain number.
  *
@@ -66,7 +66,7 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
 
 /**
  * A small harness that subscribes to the node and feeds its current width as
- * `value` — mirrors how the property panel passes the resolved px down. Using
+ * `value`: mirrors how the property panel passes the resolved px down. Using
  * `useSceneNode` keeps `value` live across commits/scrubs.
  */
 function Inner({ nodeId }: { nodeId: string }) {
@@ -145,12 +145,12 @@ function PercentHarness({
   );
 }
 
-describe('SourceablePropertyInput — percent fields', () => {
+describe('SourceablePropertyInput: percent fields', () => {
   afterEach(() => cleanup());
 
   it('commits bare and explicit percentages and clears a bound input in one undo entry', async () => {
-    // Committing a bare number over a source has two effects — drop the entry,
-    // write the value — and the workspace runner rejects a nested action, so
+    // Committing a bare number over a source has two effects (drop the entry,
+    // write the value) and the workspace runner rejects a nested action, so
     // doing them as two calls would split one user edit into two undo entries:
     // the first Cmd+Z would restore the token without restoring the value.
     const { doc, user } = await renderWithDoc(<div />, {});
@@ -457,7 +457,7 @@ describe('SourceablePropertyInput', () => {
     await user.type(input, '120');
     await user.tab();
 
-    // Wait for the (debounced) commit to land on the node — the plain-number
+    // Wait for the (debounced) commit to land on the node: the plain-number
     // path clears the entry and writes the bare number.
     await waitFor(() => {
       const stored = page.sceneGraph.getNode(rect.id);
@@ -647,7 +647,7 @@ describe('SourceablePropertyInput', () => {
   // actual DragLabel scrub wiring. The `onChange` mirrors `useTransform`: it
   // builds a full-transform patch and routes it through the live-edit session's
   // `write`, so the drag PREVIEWS on the overlay (committed graph untouched) and
-  // lands as ONE atomic on release — the source-entry detach riding the same
+  // lands as ONE atomic on release; the source-entry detach riding the same
   // gesture. This exercises the end-to-end batch-on-release collapse path.
   function withPointerLockStubbed(fn: () => Promise<void>): Promise<void> {
     const origRPL = (
@@ -795,7 +795,7 @@ describe('SourceablePropertyInput', () => {
       act(() => {
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 5 }));
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 5 }));
-        // Abandon the gesture — useScrub fires onScrubCancel on Escape.
+        // Abandon the gesture: useScrub fires onScrubCancel on Escape.
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       });
       expect(input.value).toBe('16');
@@ -805,7 +805,7 @@ describe('SourceablePropertyInput', () => {
       fireEvent.blur(input);
       await new Promise((resolve) => setTimeout(resolve, 250));
 
-      // Nothing committed — width and source are untouched, no undo entry.
+      // Nothing committed: width and source are untouched, no undo entry.
       const stored = page.sceneGraph.getNode(rect.id);
       expect(stored?.components.transform.width).toBe(16);
       expect(

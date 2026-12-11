@@ -18,7 +18,7 @@ export interface SetStatusChange {
 /**
  * Change a Set's status BY HAND. Asserting a manual status is what tells the
  * document to stop deriving statuses from Themes, so it clears every active
- * Theme — and a click that silently switched Light / Acme off would be a
+ * Theme, and a click that silently switched Light / Acme off would be a
  * surprise. While Themes are active this asks first (spec §6).
  *
  * The status the Set already SHOWS is not a change: nothing is written and

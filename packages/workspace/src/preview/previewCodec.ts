@@ -94,7 +94,7 @@ export function decodeWorkspacePreviewManifest(
 }
 
 /**
- * Parse a lease on its own — a caller holding one needs it validated without
+ * Parse a lease on its own: a caller holding one needs it validated without
  * inventing a manifest to wrap it in.
  */
 export function parseWorkspacePreviewLease(

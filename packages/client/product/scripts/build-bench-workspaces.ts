@@ -6,8 +6,8 @@
  *
  * Output is cached under <dir>/<digest> of the scene sources, assets and the
  * document storage code that writes them (engine, workspace, shared), so an
- * ordinary dev start reuses it and a changed scene — or a changed storage
- * format — builds afresh. <dir>/current
+ * ordinary dev start reuses it and a changed scene, or a changed storage
+ * format, builds afresh. <dir>/current
  * points at the newest build, and older builds are removed once it does.
  */
 import { createHash, randomUUID } from 'node:crypto';

@@ -8,14 +8,14 @@ import {
 } from '@/shared/overlays/dismissHold';
 
 /**
- * In-app replacement for `window.confirm()` — same modal flow, styled with
+ * In-app replacement for `window.confirm()`: same modal flow, styled with
  * the rest of the app's Dialog component, non-blocking.
  *
  * Usage:
  *   const { confirm, element } = useConfirmDialog();
  *   // ...
  *   const ok = await confirm({ message: 'Delete?', destructive: true });
- *   // render `element` somewhere in the tree (idempotent — null when idle)
+ *   // render `element` somewhere in the tree (idempotent: null when idle)
  */
 export interface ConfirmOptions {
   message: ReactNode;
@@ -42,8 +42,8 @@ interface UseConfirmDialogOptions {
 
 /**
  * While a confirmation is open it HOLDS the overlay it was opened from, so
- * one Escape or one press in the confirmation cannot also put that overlay —
- * and the question it owns — away.
+ * one Escape or one press in the confirmation cannot also put that overlay,
+ * and the question it owns, away.
  */
 export function useConfirmDialog({ hold }: UseConfirmDialogOptions = {}) {
   const contextHold = use(DismissHoldContext);

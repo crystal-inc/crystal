@@ -200,7 +200,7 @@ function textFingerprint(options: {
   text.id = 'projected-text';
   text.name = 'Projected text';
   // The factory attaches a text component to every text node, but the
-  // component bag types it optional — every other component is optional too.
+  // component bag types it optional: every other component is optional too.
   const textComponent = text.components.text;
   if (textComponent === undefined) {
     throw new Error('A text node must carry its text component');
@@ -1037,7 +1037,7 @@ describe('scenarioCatalog', () => {
     // Each subject needs a canvas of its own. The chrome floats OVER the canvas
     // instead of shrinking it, and all of it is opaque, so a subject under a
     // panel or a floating card reads as that surface's white fill to a pixel
-    // probe — a green assertion about the wrong thing. Checking against every
+    // probe: a green assertion about the wrong thing. Checking against every
     // measured surface rather than a pair of side margins is what makes this
     // fail on a floating card, which is how the earlier placement put the
     // Rectangle entirely beneath the Layers card.
@@ -1074,7 +1074,7 @@ describe('scenarioCatalog', () => {
     // The Layers card is the one surface sized by the document it lists, so its
     // lower edge is a measurement rather than a constant: reaching an
     // auto-layout child expands the tree and pushes it down two rows. Every
-    // centre a spec can aim at — the children included — has to clear that
+    // centre a spec can aim at, the children included, has to clear that
     // reach too. The three column subjects do it structurally, by sitting to
     // the card's right, where growing downward cannot follow them.
     for (const node of main.getAllNodes().values()) {
@@ -1100,7 +1100,7 @@ describe('scenarioCatalog', () => {
 
   /**
    * A resolved value said the way the catalogue publishes it: colours as
-   * eight-digit hex, everything else as-is, recursively — so a composite's
+   * eight-digit hex, everything else as-is, recursively, so a composite's
    * colour field compares the same way a scalar colour does.
    */
   function normalizeResolved(value: unknown): unknown {
@@ -1131,7 +1131,7 @@ describe('scenarioCatalog', () => {
     const { tokens } = buildTokensLibrary();
 
     // Cascade order is what the panel lists, and the panel selects the FIRST
-    // Set — so Core being first is why a spec that only applies Tokens opens
+    // Set, so Core being first is why a spec that only applies Tokens opens
     // the panel already looking at the type exemplars.
     expect(
       tokens.getSetOrder().map((id) => ({

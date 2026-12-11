@@ -221,7 +221,7 @@ export function useComponentSection(selection: PropertyPanelSelection) {
         value: resolveComponentPropertyValue(node, def.id, allDefs) === true,
       }));
 
-    // CP-D — typed TEXT properties → a text input per prop, resolved (instance
+    // CP-D: typed TEXT properties → a text input per prop, resolved (instance
     // value ⊕ def default) via the shared engine truth. Per-instance override.
     const texts = allDefs
       .filter((d) => d.type === 'text')
@@ -243,7 +243,7 @@ export function useComponentSection(selection: PropertyPanelSelection) {
       ? null
       : findEnclosingComponentSet(node, (n) => getParent(n.id));
 
-    // CP-E — INSTANCE_SWAP value pickers (placed instance): one component picker
+    // CP-E: INSTANCE_SWAP value pickers (placed instance): one component picker
     // per swap def, current value = resolved target set (instance value ⊕ default),
     // options = preferred sets first, then all sets.
     const swaps = !enclosing
@@ -274,7 +274,7 @@ export function useComponentSection(selection: PropertyPanelSelection) {
           })
       : [];
 
-    // CP-E — "Apply instance-swap property" (nested instance in a definition):
+    // CP-E: "Apply instance-swap property" (nested instance in a definition):
     // bind this nested instance's `mainComponent` to one of the enclosing set's
     // instanceSwap defs.
     const applySwapDefs = enclosing
@@ -428,7 +428,7 @@ export function useComponentSection(selection: PropertyPanelSelection) {
     };
   }
 
-  // A plain child node inside a component subtree — offer to bind its
+  // A plain child node inside a component subtree: offer to bind its
   // visibility to one of the enclosing set's BOOLEAN properties (the
   // "Apply boolean property" affordance).
   const enclosing =
@@ -443,7 +443,7 @@ export function useComponentSection(selection: PropertyPanelSelection) {
       ? (node.components.componentPropertyRefs.visible ?? null)
       : null;
 
-    // CP-D — "Apply text property" is offered ONLY on a TEXT child (characters
+    // CP-D: "Apply text property" is offered ONLY on a TEXT child (characters
     // binds text CONTENT). A `text` component marks the node as a text node.
     const textDefs = hasComponent(node, 'text')
       ? defsOf(enclosing.set)

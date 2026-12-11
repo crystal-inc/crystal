@@ -1,7 +1,7 @@
 //! Program fills draw in the tile paint walk: in their fill's stack slot,
 //! through the node's silhouette, with their knobs as uniforms. Anything that
-//! keeps a program from drawing — no definition yet, a compile failure, a knob
-//! count that does not match the definition — draws nothing for that fill and
+//! keeps a program from drawing (no definition yet, a compile failure, a knob
+//! count that does not match the definition) draws nothing for that fill and
 //! leaves the other fills painting. A stateful fill steps once per frame
 //! however many tiles draw it.
 #![cfg(all(target_os = "macos", feature = "metal"))]

@@ -11,7 +11,7 @@ import type {
 } from '../model/types';
 import { inertJson, printAttrValue } from './values';
 
-/** Every Token type the engine's registry defines — derived, never hand-maintained. */
+/** Every Token type the engine's registry defines: derived, never hand-maintained. */
 const TOKEN_TYPES: ReadonlySet<string> = new Set<TokenType>(
   TOKEN_DOMAIN.types.map((summary) => summary.type),
 );

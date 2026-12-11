@@ -36,7 +36,7 @@ import {
 const title = (id: AutoLayoutFlow['id']): string => {
   const entry = AUTO_LAYOUT_FLOWS.find((flow) => flow.id === id);
   if (!entry) throw new Error(`Missing Auto Layout flow ${id}`);
-  return `${id} — ${entry.title}`;
+  return `${id}: ${entry.title}`;
 };
 async function prepare(): Promise<Harness> {
   const harness = createHarness();

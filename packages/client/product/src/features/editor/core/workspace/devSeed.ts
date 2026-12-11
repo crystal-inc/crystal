@@ -1,7 +1,7 @@
 /**
  * Dev-only heavy-scene seeding harness for renderer performance testing.
  *
- * NOT a product feature — wired to `window.__seed` only under
+ * NOT a product feature; wired to `window.__seed` only under
  * `import.meta.env.DEV` so a developer can stress the renderer from the
  * console: `window.__seed(5000)` drops 5000 rects into the active page.
  */

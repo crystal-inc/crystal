@@ -116,8 +116,8 @@ function installWebBrowser(options?: {
       },
       // `executeCalls` means "a NAMED command was run", which is what every
       // assertion below reads it as. Scrolling a control into view also travels
-      // this channel — it asks the document to do it rather than firing a wheel
-      // (see `scrollControlIntoView`) — and it arrives as a FUNCTION, so it is
+      // this channel (it asks the document to do it rather than firing a wheel
+      // (see `scrollControlIntoView`)) and it arrives as a FUNCTION, so it is
       // told apart here instead of being counted as a command nobody sent.
       async execute(...parameters: unknown[]) {
         if (typeof parameters[0] === 'function') return undefined;
@@ -979,7 +979,7 @@ test('control activation is adapter-keyed: Mac2 names a control, aims only when 
 
 test('Mac2 dispatches no wheel for a control with no named scroll container', async () => {
   // A wheel is dispatched AT A POINT, so scrolling "the window" means firing one
-  // wherever the control happens to be — over the document, for anything in the
+  // wherever the control happens to be: over the document, for anything in the
   // app's own chrome. The document scrolls: this used to pan the canvas four
   // times before clicking a page tab, and every viewport assertion afterwards
   // measured a scene the harness had moved.
@@ -992,7 +992,7 @@ test('Mac2 dispatches no wheel for a control with no named scroll container', as
         return { x: 0, y: 0, width: 1440, height: 900 };
       },
       async getElementRect() {
-        // Far above any clickable band — the shape that used to provoke it.
+        // Far above any clickable band: the shape that used to provoke it.
         return { x: 753, y: 54, width: 139, height: 30 };
       },
       async execute(command: string) {
@@ -1367,7 +1367,7 @@ test('Mac2 still clicks a named control no scroll can bring into the window', as
   // The app's own top bar is not scrollable content: a tab there stays where it
   // is however far the surface under it moves. Refusing it would be refusing a
   // control the user can plainly click, and a named click does not need it in
-  // the clickable band — only an aimed one does.
+  // the clickable band: only an aimed one does.
   const executeCalls: string[] = [];
   let performCalls = 0;
   _setGlobal(
@@ -1404,7 +1404,7 @@ test('Mac2 still clicks a named control no scroll can bring into the window', as
 test('a named Mac2 click is recorded in the action trace', async () => {
   // Failure evidence is the promise the E2E docs make, and a click that reaches
   // the driver without passing the recording boundary leaves the step missing
-  // from it entirely — on the one live native profile. It has no coordinates,
+  // from it entirely, on the one live native profile. It has no coordinates,
   // and saying so is the point: it went to an element, not to a point.
   clearActionTrace();
   const mac = installMacBrowser();
@@ -1525,7 +1525,7 @@ test('web control activation resolves visual geometry only through its supplied 
         throw new Error('global browser geometry must not be read');
       },
       // Scrolling the control into view is asked of the document, not read off
-      // it — this answers that request without offering any GEOMETRY, which is
+      // it. This answers that request without offering any GEOMETRY, which is
       // the thing this test forbids the global browser to supply.
       async execute() {
         return undefined;

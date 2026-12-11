@@ -64,7 +64,7 @@ describe('createFontTableMeasureContextFactory', () => {
 
   it('prepares a face once per content hash, across contexts AND factories', () => {
     const before = preparedFaceCount();
-    // Two separate factories — this is what per-request environment construction does.
+    // Two separate factories: this is what per-request environment construction does.
     for (const factory of [
       createFontTableMeasureContextFactory(faces()),
       createFontTableMeasureContextFactory(faces()),
@@ -108,7 +108,7 @@ describe('createFontTableMeasureContextFactory', () => {
       },
     ])();
     context.font = productionFontString(400, 16);
-    // These sentinel bytes measure 88px through HarfBuzz's nominal advance — a
+    // These sentinel bytes measure 88px through HarfBuzz's nominal advance: a
     // fabricated number 3% from the truth. It must not be returned.
     expect(() => context.measureText('Hello world')).toThrow(
       UnusableFontFaceError,

@@ -31,7 +31,7 @@ export interface ImportJobDeps {
   readonly hosted?: RegisterImportedWorkspaceOptions['hosted'];
   readonly assertCurrent?: () => void;
   readonly catalog: WorkspaceCatalog;
-  /** The project the import lands in — every workspace belongs to one. */
+  /** The project the import lands in: every workspace belongs to one. */
   readonly location: WorkspaceLocation;
   /** Opens the created file to fill it, wherever the user is by then. */
   readonly documents: WorkspaceDocumentService;

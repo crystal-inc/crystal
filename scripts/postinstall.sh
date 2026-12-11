@@ -7,7 +7,7 @@ fi
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Everything below is DERIVED from the manifest — the single source of truth for
+# Everything below is DERIVED from the manifest: the single source of truth for
 # which submodules exist and which workspace paths they mount. Adding a third
 # private submodule is a data line there, never an edit here.
 # shellcheck source=scripts/links.manifest.sh
@@ -20,7 +20,7 @@ submodule_initialized() {
   [ -e "$1/.git" ]
 }
 
-# The workspace mounts that resolve INTO <sub> — the paths a developer will see
+# The workspace mounts that resolve INTO <sub>: the paths a developer will see
 # dangling. Derived from LINKS by matching the submodule path inside the symlink
 # target, so it stays correct as mounts are added or renamed.
 mounts_for_submodule() {
@@ -30,7 +30,7 @@ mounts_for_submodule() {
     link="${entry%%|*}"
     target="${entry#*|}"
     # Skip links that live inside a submodule (the node_modules mirror, the
-    # back-link) — plumbing, not workspaces a developer consumes.
+    # back-link), plumbing, not workspaces a developer consumes.
     case "$link" in "$sub"/*) continue ;; esac
     case "$target" in *"$sub"/*) out="${out:+$out, }$link" ;; esac
   done
@@ -44,7 +44,7 @@ pnpm setup:submodules || setup_status=$?
 
 if [ "$setup_status" -ne 0 ]; then
   # Distinguish "a private submodule is out of reach" (expected for anyone
-  # without access — the install must still finish) from any other setup failure
+  # without access: the install must still finish) from any other setup failure
   # (a real bug, must surface). Every registered submodule is reported by name,
   # so the message always matches what is actually missing.
   unavailable=()
@@ -56,11 +56,11 @@ if [ "$setup_status" -ne 0 ]; then
 
   if [ "${#unavailable[@]}" -eq 0 ]; then
     # Every submodule is present, so inaccessibility is not the explanation.
-    echo "[postinstall] setup:submodules failed with no uninitialized submodule to explain it — surfacing the failure." >&2
+    echo "[postinstall] setup:submodules failed with no uninitialized submodule to explain it, surfacing the failure." >&2
     exit "$setup_status"
   fi
 
-  echo "[postinstall] private submodule(s) unavailable — continuing the install without them:" >&2
+  echo "[postinstall] private submodule(s) unavailable, continuing the install without them:" >&2
   for sub in "${unavailable[@]}"; do
     mounts="$(mounts_for_submodule "$sub")"
     echo "[postinstall]   - $sub${mounts:+ (mounts: $mounts)}" >&2
@@ -77,7 +77,7 @@ fi
 # get no node_modules. Re-run install once when any of them is still missing its
 # dependencies.
 #
-# The set of workspaces to check is DERIVED from the manifest — its workspace
+# The set of workspaces to check is DERIVED from the manifest: its workspace
 # mounts (currently apps/server) are exactly the paths that carry installed deps.
 link_inside_submodule() {
   local link="$1" sub
@@ -93,12 +93,12 @@ if [ "${#LINKS[@]}" -gt 0 ]; then
   for entry in "${LINKS[@]}"; do
     link="${entry%%|*}"
     # Links that live INSIDE a submodule (the node_modules mirror, the back-link)
-    # are plumbing, not workspaces — they hold no installed deps of their own.
+    # are plumbing, not workspaces. They hold no installed deps of their own.
     link_inside_submodule "$link" && continue
     # A dangling link means that submodule is unavailable; nothing to install.
     [ -d "$link" ] || continue
     if [ ! -d "$link/node_modules" ]; then
-      echo "[postinstall] $link has no node_modules — re-running install." >&2
+      echo "[postinstall] $link has no node_modules, re-running install." >&2
       needs_reinstall=1
     fi
   done

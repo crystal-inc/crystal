@@ -2,8 +2,8 @@
 //!
 //! tao applies that position only from its own view's `drawRect:`. In this
 //! app the view never redraws: the webview and the Metal canvas cover it. So
-//! AppKit's own titlebar layout — at launch, on every resize, on leaving full
-//! screen — wins, and the buttons sit at the system default, out of line with
+//! AppKit's own titlebar layout (at launch, on every resize, on leaving full
+//! screen) wins, and the buttons sit at the system default, out of line with
 //! the titlebar row the product lays out around them. This module re-applies
 //! the configured position on the window events after which AppKit lays the
 //! titlebar out again, using the same placement tao defines for it.

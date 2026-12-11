@@ -24,7 +24,7 @@ import {
 import { materializeSceneGeometry } from '@repo/renderer';
 
 /**
- * Internal logic for insertNode — pure work, no atomic boundary.
+ * Internal logic for insertNode: pure work, no atomic boundary.
  * Use `insertNode` (without underscore) from external callers.
  */
 export async function _insertNode(
@@ -77,7 +77,7 @@ export async function _insertNode(
 }
 
 /**
- * Canonical insertNode — explicit typed input, OperationResult envelope.
+ * Canonical insertNode: explicit typed input, OperationResult envelope.
  * Reads no app state (no coord-based parent finding). For drag/click flows
  * that need coord-based parent finding, use
  * `core/operations/insertNodeAtPoint`.

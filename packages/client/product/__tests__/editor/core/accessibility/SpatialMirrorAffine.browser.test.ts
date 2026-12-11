@@ -11,7 +11,7 @@ import { expectAffineEqual, MIRROR_AFFINE_CASES } from './_mirrorAffine';
  * `SpatialMirrorDom.dom.test.tsx` checks the same corpus by evaluating the CSS
  * grammar itself, because jsdom has no CSS engine. That evaluator is our own
  * reading of the spec, and a wrong reading would agree with a wrong
- * implementation — the two would be the same mistake twice. Here Chromium does
+ * implementation: the two would be the same mistake twice. Here Chromium does
  * the resolving instead: the transform list goes in, `getComputedStyle`'s matrix
  * comes out, and it is compared against `transformAffine` for the same node.
  * Agreement across both specs is only possible if the CSS is genuinely right.
@@ -25,13 +25,13 @@ import { expectAffineEqual, MIRROR_AFFINE_CASES } from './_mirrorAffine';
  * Absolute tolerances on a matrix component, in the units of that component.
  *
  * Chromium serializes a computed `transform` as decimal text, so the numbers
- * arrive already rounded — and rounded to DIGITS, which bounds a dimensionless
+ * arrive already rounded, and rounded to DIGITS, which bounds a dimensionless
  * basis cell far more tightly than a translation in the hundreds. The
  * translation bound is a thousandth of a CSS pixel; the basis bound is a
  * ten-thousandth of a unit axis.
  *
  * Both stay far tighter than any real disagreement, all of which move a
- * component by O(1) — a Y axis built as `(tan k, 1)` rather than the unit
+ * component by O(1): a Y axis built as `(tan k, 1)` rather than the unit
  * `(sin k, cos k)` is 15% too long at 30° of shear.
  */
 const MATRIX_TOLERANCE = { basis: 1e-4, translation: 1e-3 };

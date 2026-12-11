@@ -3,8 +3,8 @@
  *
  * Two conversions happen here, and both are easy to get wrong in a caller:
  *
- * The panel renders a parent's children in REVERSE `sys:index` order — the
- * topmost row is the LAST child — so a row's `before` edge (its top) is the
+ * The panel renders a parent's children in REVERSE `sys:index` order (the
+ * topmost row is the LAST child) so a row's `before` edge (its top) is the
  * slot AFTER that child in index order, and its `after` edge the slot before.
  *
  * `siblings` is the list as it stands BEFORE the move, dragged node included,
@@ -29,7 +29,7 @@ export function layerDropIndex(
 
 /**
  * Whether dropping `sourceId` at `index` inside its own current sibling list
- * would leave the order unchanged — the slot on either side of the node itself.
+ * would leave the order unchanged: the slot on either side of the node itself.
  * False when `sourceId` isn't in the list, since that drop is a reparent.
  */
 export function isLayerDropNoOp(

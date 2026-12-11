@@ -52,8 +52,8 @@ export function TokensEmptyState({
           No tokens yet
         </h3>
         <p className='text-label leading-5 text-app-label-muted'>
-          Tokens are named values — colours, spacing, typography — that you
-          reuse across the design and change in one place.
+          Tokens are named values (colours, spacing, typography) that you reuse
+          across the design and change in one place.
         </p>
       </div>
       <div className='flex flex-wrap items-center gap-2 pt-1'>

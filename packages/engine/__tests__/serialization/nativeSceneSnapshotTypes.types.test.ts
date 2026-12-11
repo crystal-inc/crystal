@@ -15,7 +15,7 @@ import type {
  * `NativeSceneNodeComponentsSnapshot` is the portable projection of
  * `NodeComponents`. A component added to the live model and forgotten in the
  * snapshot is neither a compile error nor a runtime failure on any existing
- * path — the node just loses that component on export. These assertions turn
+ * path: the node just loses that component on export. These assertions turn
  * that class of drift into a typecheck failure.
  *
  * The Token Theme override component deliberately uses its canonical

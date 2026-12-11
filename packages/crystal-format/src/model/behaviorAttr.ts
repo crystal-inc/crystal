@@ -25,7 +25,7 @@ const entryDetail = (index: number, raw: unknown): string => {
 };
 
 /**
- * `behavior={[…]}` — the node's behavior entries as one JSON array, printed
+ * `behavior={[…]}`: the node's behavior entries as one JSON array, printed
  * only when the component carries at least one entry. Each entry may carry a
  * `description` and `params` (the engine's `BehaviorParam`s); they print as
  * part of the entry's JSON, numbers at the format's 4 decimals. Strict: the
@@ -33,12 +33,12 @@ const entryDetail = (index: number, raw: unknown): string => {
  * engine's per-node cap, holds any entry the engine's validator drops or would
  * repair (an invalid description, a dropped or clamped param), or repeats an
  * entry id; an empty array is accepted and normalized to no attribute (and no
- * component). Lenient: `repair` works entry by entry — it drops only invalid
+ * component). Lenient: `repair` works entry by entry. It drops only invalid
  * entries, generates a missing id, regenerates a duplicate one and keeps at
  * most the cap; inside a kept entry it drops an invalid description and each
  * invalid param on its own and clamps an out-of-range number, reporting each
  * change; a non-array value drops the whole attribute.
- * A collapsed window line prints only `behaviors="<n>"` — never code bodies.
+ * A collapsed window line prints only `behaviors="<n>"`, never code bodies.
  */
 export const behaviorSpec: AttrSpec<'behavior'> = {
   attr: 'behavior',
@@ -81,7 +81,7 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
       };
       if (kept.length >= MAX_BEHAVIOR_ENTRIES_PER_NODE) {
         problem(
-          `behavior: ${detail} dropped — at most ${MAX_BEHAVIOR_ENTRIES_PER_NODE} entries`,
+          `behavior: ${detail} dropped, at most ${MAX_BEHAVIOR_ENTRIES_PER_NODE} entries`,
           detail,
           lost,
         );
@@ -94,7 +94,7 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
       );
       if (!repaired.ok) {
         problem(
-          `behavior: ${detail} was dropped — ${repaired.reason}`,
+          `behavior: ${detail} was dropped; ${repaired.reason}`,
           detail,
           lost,
         );
@@ -144,7 +144,7 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
     for (const [index, raw] of value.entries()) {
       const repaired = diagnoseBehaviorEntry(raw);
       if (!repaired.ok)
-        return `behavior: entry ${index} is not a valid behavior entry — ${repaired.reason}`;
+        return `behavior: entry ${index} is not a valid behavior entry; ${repaired.reason}`;
       const [repair] = repaired.repairs;
       if (repair !== undefined)
         return `behavior: entry ${index} ${repair.message}`;

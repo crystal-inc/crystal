@@ -1,11 +1,11 @@
 /**
  * Two lockstep worlds for the compact scene-graph differential test.
  *
- * `yjs` — the production `SceneGraph` over a Y.Doc, its history recorded by
+ * `yjs`: the production `SceneGraph` over a Y.Doc, its history recorded by
  * `attachYjsHistoryRecorder` and inverted by `YjsHistoryTarget`; a remote peer
  * is a second Y.Doc, synced by explicit update exchange.
  *
- * `compact` — `CompactSceneGraph` over a `CompactDocument`, history recorded
+ * `compact`: `CompactSceneGraph` over a `CompactDocument`, history recorded
  * and inverted natively; a remote peer is a second `CompactDocument`, and an
  * in-memory server orders, validates (`applyOps`) and answers every batch.
  *

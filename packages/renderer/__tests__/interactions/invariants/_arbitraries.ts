@@ -3,14 +3,14 @@
  * suite.
  *
  * Underscore-prefixed so Vitest's `__tests__/**\/*.test.ts` glob never runs it
- * as a test file (repo convention — see `_rendererArbitraries.ts`).
+ * as a test file (repo convention; see `_rendererArbitraries.ts`).
  *
  * The harness is deliberately REAL where it counts: the SceneGraph is a genuine
  * `createStandaloneSceneGraph()` (the same CRDT-backed implementation the app
  * runs), the `state.commit(label, fn)` adapter lands `fn` in ONE `batchUpdate`
- * (one version bump — mirroring production `doc.atomic`), and the `NodeLiveEditSession`
+ * (one version bump: mirroring production `doc.atomic`), and the `NodeLiveEditSession`
  * under test is the production class. Only the `PresenceProvider` is an
- * in-memory stand-in — the whole point of the suite is to prove the gesture
+ * in-memory stand-in: the whole point of the suite is to prove the gesture
  * touches ONLY presence and NEVER the committed graph before `commit`.
  */
 
@@ -52,7 +52,7 @@ export const SEEDED_NODE_IDS = [
   'seed-d',
 ] as const;
 
-/** The default opacity every seeded node starts at — used to assert that ids
+/** The default opacity every seeded node starts at: used to assert that ids
  *  NOT previewed keep their committed value after a commit. */
 export const SEED_DEFAULT_OPACITY = 1;
 
@@ -60,7 +60,7 @@ export const SEED_DEFAULT_OPACITY = 1;
 const GHOST_NODE_IDS = ['ghost-x', 'ghost-y'] as const;
 
 // ---------------------------------------------------------------------------
-// In-memory PresenceProvider (the ONLY fake — the graph is real)
+// In-memory PresenceProvider (the ONLY fake: the graph is real)
 // ---------------------------------------------------------------------------
 
 /** Records local-gesture + keyed writes so the suite could inspect them; it
@@ -98,7 +98,7 @@ export class InMemoryPresence implements PresenceProvider {
 }
 
 // ---------------------------------------------------------------------------
-// Harness — real graph + real NodeLiveEditSession + counting commit adapter
+// Harness: real graph + real NodeLiveEditSession + counting commit adapter
 // ---------------------------------------------------------------------------
 
 export interface GestureHarness {
@@ -117,7 +117,7 @@ export type OverlayBackend = 'presence' | 'localScene';
  * Fresh graph seeded with {@link SEEDED_NODE_IDS} (each a rect at opacity
  * {@link SEED_DEFAULT_OPACITY}), a real `NodeLiveEditSession`, a real `LocalScene` bound
  * to that graph, and a `commit` adapter that lands the write in a single
- * `batchUpdate` — one version bump per commit, exactly like production
+ * `batchUpdate`: one version bump per commit, exactly like production
  * `doc.atomic`.
  *
  * `overlay` selects the node-preview backend under test. The invariant is
@@ -167,7 +167,7 @@ export function setupGesture(
 }
 
 // ---------------------------------------------------------------------------
-// Component-value arbitraries — full, valid component values (override replaces
+// Component-value arbitraries: full, valid component values (override replaces
 // the whole slot, so partials are not a thing here)
 // ---------------------------------------------------------------------------
 
@@ -224,7 +224,7 @@ const fillsComponentArb: fc.Arbitrary<NonNullable<NodeComponents['fills']>> = fc
   .array(fillArb, { minLength: 0, maxLength: 3 })
   .map((fills) => ({ fills }));
 
-/** A realistic, replace-whole-slot component patch — one of transform,
+/** A realistic, replace-whole-slot component patch: one of transform,
  *  appearance, or a fills collection. */
 const richNodePatchArb: fc.Arbitrary<NodeComponentOverride> = fc.oneof(
   transformArb.map((transform) => ({ transform })),
@@ -236,7 +236,7 @@ const richNodePatchArb: fc.Arbitrary<NodeComponentOverride> = fc.oneof(
 // Preview-target arbitraries
 // ---------------------------------------------------------------------------
 
-/** Any preview target id — mostly seeded, sometimes a ghost id (never seeded),
+/** Any preview target id: mostly seeded, sometimes a ghost id (never seeded),
  *  so the guardian proves even a preview of a non-existent node never writes. */
 const previewNodeIdArb = fc.constantFrom<string>(
   ...SEEDED_NODE_IDS,
@@ -258,7 +258,7 @@ export const previewSeqArb: fc.Arbitrary<NodeLiveEditIntent[]> = fc.array(
   },
 );
 
-/** Same mix, but allowed to be empty — for the degenerate-input guard. */
+/** Same mix, but allowed to be empty, for the degenerate-input guard. */
 export const maybeEmptyPreviewSeqArb: fc.Arbitrary<NodeLiveEditIntent[]> =
   fc.array(nodeTargetArb, {
     minLength: 0,

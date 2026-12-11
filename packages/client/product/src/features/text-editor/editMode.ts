@@ -52,7 +52,7 @@ export const createTextEditMode = (
         captureProperties();
       }
 
-      // Cancel any leftover RAF before scheduling a new one (defensive — unmount
+      // Cancel any leftover RAF before scheduling a new one (defensive: unmount
       // above should have cleared it, but guard against re-entrancy).
       const { pendingFocusRaf } = get();
       if (pendingFocusRaf !== null) cancelAnimationFrame(pendingFocusRaf);
@@ -64,7 +64,7 @@ export const createTextEditMode = (
       //    inside gains focus. Browsers can lose focus on a contenteditable when
       //    its parent's style updates during/right-after focus acquisition.
       //
-      // Single RAF was insufficient — the auto-resize tick + position effect
+      // Single RAF was insufficient: the auto-resize tick + position effect
       // fire AFTER the first RAF but BEFORE the typical first user keystroke,
       // creating a focus-loss race when the user types immediately.
       const raf1 = requestAnimationFrame(() => {

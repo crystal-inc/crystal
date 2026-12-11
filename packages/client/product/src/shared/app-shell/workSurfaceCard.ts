@@ -1,7 +1,7 @@
 import { WORK_SURFACE_TRAY_RADIUS } from './metrics';
 
 /**
- * The card-on-a-tray surface a work-space panel draws its primary block on —
+ * The card-on-a-tray surface a work-space panel draws its primary block on:
  * the AI composer, the Tokens panel's first-run card. The white card carries
  * the edge the canvas container has, so it reads as one more of the editor's
  * surfaces; the flat tray shows only beneath it, where secondary actions live.

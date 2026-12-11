@@ -493,7 +493,7 @@ describe('canonical Theme workspace operations', () => {
       const deleted = await runner.run('Delete theme', (mutation) =>
         deleteTokenTheme(doc, mutation, 'dark'),
       );
-      // `dark` was the Group's only Token Theme, so the Group goes with it — in the
+      // `dark` was the Group's only Token Theme, so the Group goes with it, in the
       // SAME action, which is what lets one undo restore both.
       expect(deleted.ok && deleted.value).toEqual({
         ok: true,

@@ -468,11 +468,11 @@ describe('node property schema', () => {
     ).toEqual({ enabled: true });
   });
 
-  it('binds a collection item nobody has stamped yet — a freshly drawn shape', () => {
+  it('binds a collection item nobody has stamped yet: a freshly drawn shape', () => {
     // `referenceId` is a LAZY handle: nothing puts one on a default fill, and
     // only an edit that must name the item stamps it. Requiring an exact match
     // here rejected every shape whose fill had never been touched, which is
-    // every shape as drawn — the first apply asked for the very handle it was
+    // every shape as drawn: the first apply asked for the very handle it was
     // about to create.
     const unstamped = {
       paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },

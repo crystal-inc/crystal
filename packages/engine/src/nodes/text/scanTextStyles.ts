@@ -1,13 +1,13 @@
 import type { Fill } from '@repo/paint';
 import { resolveTextRunFills } from './textFills';
 /**
- * scanTextStyles — walks a scene for per-run typography samples
+ * scanTextStyles: walks a scene for per-run typography samples
  * (family, weight, size, fills, charCount) from every text node.
  *
  * Mirrors `scanDocFonts.ts`: same `SceneLike` shape, same
  * `yXmlFragmentToProsemirrorJSON` walk, same `resolveLeafFontTuple` reuse
  * for the (family, weight) tuple. Unlike `scanDocFonts` it does NOT
- * deduplicate — each run is emitted as its own sample so downstream
+ * deduplicate: each run is emitted as its own sample so downstream
  * consumers (AI style reuse) can weight by `charCount`.
  *
  * Default-mark handling: marks ABSENT on a text run produce the engine
@@ -80,7 +80,7 @@ export function scanTextStyles(scene: SceneLike): TextStyleSample[] {
     try {
       json = yXmlFragmentToProsemirrorJSON(fragment) as PMBlock;
     } catch (err) {
-      // Malformed PM doc — skip silently. The text node will surface its
+      // Malformed PM doc: skip silently. The text node will surface its
       // own failure on render; the scan must not block its caller.
       console.warn(
         `[scanTextStyles] failed to parse PM doc for node ${node.id}`,

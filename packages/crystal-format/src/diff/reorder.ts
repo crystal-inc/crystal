@@ -24,7 +24,7 @@ export function reorderedSiblings(
 /**
  * The largest set of ids that can stay where they are while `current` is turned into
  * `target` (a permutation of it): the longest increasing subsequence of the ids' current
- * positions, read in target order. Every other id must move — and moving only those is the
+ * positions, read in target order. Every other id must move, and moving only those is the
  * fewest moves any reorder can make. O(n log n).
  */
 export function unmovedIds(

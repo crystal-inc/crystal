@@ -8,10 +8,10 @@ import type {
 /**
  * Two shapes describe the same token set:
  *
- * - the **portable** one a native resource bundle carries — keyed by PATH,
+ * - the **portable** one a native resource bundle carries: keyed by PATH,
  *   with no identity fields, because identity is workspace-local and must not
  *   enter a content hash;
- * - the **canonical** one the store holds — keyed by `TokenId`, each record
+ * - the **canonical** one the store holds: keyed by `TokenId`, each record
  *   carrying its own `id` / `setId` / `path`.
  *
  * Both directions live here so hydration and the frozen-resource check can
@@ -21,7 +21,7 @@ import type {
 
 /**
  * Project a materialized set back to the portable, path-keyed record a
- * resource bundle hashes. Identity fields are dropped, not renamed — the wire
+ * resource bundle hashes. Identity fields are dropped, not renamed: the wire
  * shape has no place for them.
  */
 export function resourceTokensFromSet(
@@ -35,7 +35,7 @@ export function resourceTokensFromSet(
   return tokens;
 }
 
-/** The whole portable set — what `hashNativeSceneResourceEntry` is fed. */
+/** The whole portable set: what `hashNativeSceneResourceEntry` is fed. */
 export function resourceShapeFromTokenSet(set: MaterializedTokenSet): {
   id: string;
   name: string;

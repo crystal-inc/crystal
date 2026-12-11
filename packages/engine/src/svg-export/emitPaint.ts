@@ -41,8 +41,8 @@ function linearGradientDef(
   precision: number,
   bounds?: SerializeContext['paintBounds'],
 ): string {
-  // Reconstruct the gradient axis from the stored `angle` (degrees, SVG y-down)
-  // — the inverse of svg-import's `atan2(dy, dx)`. objectBoundingBox space, so
+  // Reconstruct the gradient axis from the stored `angle` (degrees, SVG y-down):
+  // the inverse of svg-import's `atan2(dy, dx)`. objectBoundingBox space, so
   // the axis spans the element box regardless of size.
   const rad = (paint.angle * Math.PI) / 180;
   const dx = Math.cos(rad);
@@ -91,7 +91,7 @@ function radialGradientDef(
  * Resolve a `Paint` to a paint-reference. Solid + linear/radial gradients are
  * FAITHFUL vector (a hex color or a `<defs>` `url(#id)` ref). Angular / diamond
  * gradients have no SVG vector equivalent and the pure engine can't bake them, so
- * the paint is DROPPED (`null` — the layer is omitted) + a per-node degradation
+ * the paint is DROPPED (`null`: the layer is omitted) + a per-node degradation
  * recorded (never-silent; not silently flattened to a representative solid). Image
  * fills use the same embeddable-resource resolver for every shape and text run.
  */
@@ -116,19 +116,19 @@ function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
     case 'angular-gradient':
       ctx.addDegradation(
         'angular-gradient-flattened',
-        'angular gradient dropped — no SVG vector equivalent',
+        'angular gradient dropped: no SVG vector equivalent',
       );
       return null;
     case 'diamond-gradient':
       ctx.addDegradation(
         'diamond-gradient-flattened',
-        'diamond gradient dropped — no SVG vector equivalent',
+        'diamond gradient dropped: no SVG vector equivalent',
       );
       return null;
     case 'program':
       ctx.addDegradation(
         'program-unsupported',
-        'program fill dropped — no SVG vector equivalent',
+        'program fill dropped: no SVG vector equivalent',
       );
       return null;
     case 'image': {
@@ -198,15 +198,15 @@ export function fillToAttrs(fill: Fill, ctx: SerializeContext): string | null {
 
 /** Stroke → `stroke="…" stroke-width="…" stroke-opacity="…"` attribute string,
  *  or `null` when hidden / zero-width. SVG strokes are center-aligned; an
- *  inside/outside stroke is drawn centered (the geometry is present, just offset)
- *  — a still-drawn approximation. Never-silent: the alignment loss is REPORTED as
+ *  inside/outside stroke is drawn centered (the geometry is present, just offset):
+ *  a still-drawn approximation. Never-silent: the alignment loss is REPORTED as
  *  an `approximated` outcome (the element is DRAWN, but not exact), distinct from a
  *  faithful `vector`. */
 export function strokeToAttrs(
   stroke: Stroke,
   ctx: SerializeContext,
 ): string | null {
-  // Per-side strokes never reach here — `emitShapeBody` routes them to
+  // Per-side strokes never reach here: `emitShapeBody` routes them to
   // `strokeBorderPathMarkup` (a filled even-odd border path). A uniform weight
   // reduces to its single value.
   const width = strokeScalarWidth(stroke.weight);
@@ -255,7 +255,7 @@ function rectCornerRadii(node: BaseNode): RectCornerRadii {
 }
 
 /**
- * A PER-SIDE stroke's border as a self-contained filled even-odd `<path>` — the
+ * A PER-SIDE stroke's border as a self-contained filled even-odd `<path>`: the
  * SAME `borderRegion` `[outer, inner]` contour render-core fills, so the SVG
  * export matches the render instead of collapsing a per-side border to one
  * scalar `stroke-width`. Returns `null` for a uniform stroke, a hidden /

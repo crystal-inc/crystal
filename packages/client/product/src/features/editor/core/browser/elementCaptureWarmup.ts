@@ -40,13 +40,13 @@ export interface ElementCapturePage {
 export interface ElementCaptureWarmup {
   /**
    * The page elements are picked from now (`null`: none to capture from), and whether a
-   * prepared load of it is wanted — the picker is on, the page has loaded and the browser can
+   * prepared load of it is wanted: the picker is on, the page has loaded and the browser can
    * be seen. A different key closes the prepared page and forgets every element captured for
    * the last one; not wanting it closes the prepared page and forgets the elements too.
    */
   observe(page: ElementCapturePage | null, wanted: boolean): void;
   /**
-   * The page changed in a way its address does not show — the user typed, clicked or focused
+   * The page changed in a way its address does not show; the user typed, clicked or focused
    * it: the elements captured from it are forgotten.
    */
   invalidate(): void;
@@ -80,7 +80,7 @@ interface Warm {
  * element's Insert or Copy costs that element alone: preparing the page (fonts, images, the
  * full-height lazy-content pass, settled animations) is page-wide, and is done once.
  *
- * Cache contract — owner: one browser tab (`useBrowserCaptureActions`); validity: one
+ * Cache contract, owner: one browser tab (`useBrowserCaptureActions`); validity: one
  * `ElementCapturePage.key` (document, address, pane size, density) while the picker is on, each
  * pick for at most `KEPT_CAPTURE_TTL_MS`, dropped sooner the moment the tab shows another key,
  * the picker goes off or the tab hides, the page changes under the user's hand
@@ -124,7 +124,7 @@ export function createElementCaptureWarmup(
     let handle: PreparedBrowserCapture | null = null;
     let closed = false;
     const progress = { started: false, preparedAt: null as number | null };
-    /** Closes the prepared page, then gives up the lane — at the latest after a bound. */
+    /** Closes the prepared page, then gives up the lane, at the latest after a bound. */
     const letGo = (prepared: PreparedBrowserCapture | null) => {
       const held = lease;
       lease = null;

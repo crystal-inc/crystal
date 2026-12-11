@@ -1,5 +1,5 @@
 /**
- * What a session replay may show. The interface reads as itself — its labels, icons and styles —
+ * What a session replay may show. The interface reads as itself (its labels, icons and styles)
  * while what belongs to the user stays masked:
  *
  * - text inside an element marked `data-replay-private` (file, page and layer names, chat

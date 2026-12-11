@@ -6,7 +6,7 @@ import { useViewportStore } from '@/features/editor/core/stores/viewport';
 
 /**
  * The real `animateTo` drives `requestAnimationFrame`, so the store would only reach the target
- * some frames later. Replacing it captures the value this function actually computes — which is the
+ * some frames later. Replacing it captures the value this function actually computes, which is the
  * whole of what it decides.
  */
 const realAnimateTo = useViewportStore.getState().animateTo;
@@ -47,7 +47,7 @@ describe('focusBounds', () => {
     focusBounds(bounds);
 
     const fitted = fitBoundsToViewport(bounds, { width: 800, height: 600 });
-    // The visible rect is offset from the surface origin, so the fit has to be shifted by it —
+    // The visible rect is offset from the surface origin, so the fit has to be shifted by it;
     // otherwise the bounds land centred behind the left panel.
     expect(animated).toEqual([
       { x: fitted.x + 260, y: fitted.y + 40, scale: fitted.scale },

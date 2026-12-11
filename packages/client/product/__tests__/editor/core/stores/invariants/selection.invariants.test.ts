@@ -4,7 +4,7 @@ import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
  *
  * The rules tested here guard against a family of canvas UX bugs where a
  * node is removed but its id lingers in `selectedIds`, `hoveredId`, or
- * `editingPathId` — downstream compounds then try to render handles for a
+ * `editingPathId`: downstream compounds then try to render handles for a
  * ghost id, or the properties panel shows stale data.
  *
  * Every rule is a PROPERTY that must hold after ANY sequence of scene +
@@ -102,7 +102,7 @@ describe('Selection invariants (I-Sel*)', () => {
   });
 
   // The prune hook attached in `installFreshGraph` mirrors production's
-  // `attachSelectionPruning` — removed node ids are pruned from
+  // `attachSelectionPruning`: removed node ids are pruned from
   // `selectedIds`, `hoveredId`, `editingPathId`, and editing.nodeId in the
   // same synchronous structure-event batch that fires on `removeNode`.
   it('I-Sel1: after removeNode, the removed id is NOT in selectedIds', () => {
@@ -129,7 +129,7 @@ describe('Selection invariants (I-Sel*)', () => {
     );
   });
 
-  it('I-Sel2: selectedIds is a Set — no duplicates regardless of ops applied', () => {
+  it('I-Sel2: selectedIds is a Set; no duplicates regardless of ops applied', () => {
     graph.addNode(makeRect('a'));
     useSelectionStore.getState().toggleSelect(nodeSceneTarget('a'));
     useSelectionStore.getState().toggleSelect(nodeSceneTarget('a')); // off
@@ -160,7 +160,7 @@ describe('Selection invariants (I-Sel*)', () => {
     ).toBeNull();
   });
 
-  it('I-Sel3: weaker — hoveredId stays valid when its node is NOT removed', () => {
+  it('I-Sel3: weaker, hoveredId stays valid when its node is NOT removed', () => {
     graph.addNode(makeRect('a'));
     graph.addNode(makeRect('b'));
     useSelectionStore.getState().setHovered(nodeSceneTarget('a'));
@@ -168,7 +168,7 @@ describe('Selection invariants (I-Sel*)', () => {
     expect(hoveredNodeId()).toBe('a');
   });
 
-  it('I-Sel4: weaker — editingPathId stays valid when its node is NOT removed', () => {
+  it('I-Sel4: weaker, editingPathId stays valid when its node is NOT removed', () => {
     graph.addNode(makeRect('a'));
     graph.addNode(makeRect('b'));
     useSelectionStore.getState().setEditingPathId('a');
@@ -207,7 +207,7 @@ describe('Property: selection invariants hold after any op sequence', () => {
   });
 });
 
-describe('Property: setSelection then mutate graph — selection stays a valid subset', () => {
+describe('Property: setSelection then mutate graph; selection stays a valid subset', () => {
   it('after any setSelection + removeNode, selection ⊆ living ids', () => {
     fc.assert(
       fc.property(
@@ -238,7 +238,7 @@ describe('Property: setSelection then mutate graph — selection stays a valid s
   });
 });
 
-describe('Property: toggleSelect roundtrip — two toggles equal no toggle', () => {
+describe('Property: toggleSelect roundtrip, two toggles equal no toggle', () => {
   it('toggleSelect(x); toggleSelect(x) has no net effect on selectedIds', () => {
     fc.assert(
       fc.property(
@@ -305,7 +305,7 @@ describe('Regression tests', () => {
     expect(selectedIds.has('only')).toBe(false);
   });
 
-  // Positive regressions — things that DO work today and must stay green:
+  // Positive regressions, things that DO work today and must stay green:
 
   it('regression: clearSelection() empties the set without throwing', () => {
     const graph = installFreshGraph();

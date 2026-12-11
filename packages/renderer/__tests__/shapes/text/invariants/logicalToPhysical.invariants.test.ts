@@ -1,7 +1,7 @@
 /**
  * Round-trip + structure invariants for `logicalToPhysical` /
  * `physicalToLogical`. For `horizontal-tb + ltr` (the only mode shipped) the
- * map is the identity — these properties keep that promise explicit so a
+ * map is the identity. These properties keep that promise explicit so a
  * future RTL/vertical implementation can't quietly break it.
  */
 import { describe } from 'vitest';
@@ -25,7 +25,7 @@ const arbPositive = fc.float({
   noDefaultInfinity: true,
 });
 
-describe('logicalToPhysical / physicalToLogical — round-trip invariants', () => {
+describe('logicalToPhysical / physicalToLogical: round-trip invariants', () => {
   it.prop([arbCoord, arbCoord])(
     'physicalToLogical → logicalToPhysical recovers the same x/y',
     (x, y) => {
@@ -71,7 +71,7 @@ describe('logicalToPhysical / physicalToLogical — round-trip invariants', () =
   );
 
   it.prop([arbPositive, arbPositive, arbPositive, arbPositive])(
-    'logicalToPhysical preserves size — width === inlineSize, height === blockSize',
+    'logicalToPhysical preserves size: width === inlineSize, height === blockSize',
     (inlineStart, blockStart, inlineSize, blockSize) => {
       const physical = logicalToPhysical({
         inlineStart,

@@ -115,7 +115,7 @@ describe('convertPath', () => {
         { x: 1, y: 0 },
       ],
       segments: [
-        { start: 5, end: 1 }, // start out of range — drop
+        { start: 5, end: 1 }, // start out of range: drop
         { start: 0, end: 1 }, // valid
       ],
     };
@@ -135,7 +135,7 @@ describe('convertPath', () => {
         { x: 1, y: 0 },
       ],
       segments: [
-        { start: -1, end: 0 }, // negative — drop
+        { start: -1, end: 0 }, // negative: drop
         { start: 0, end: 1 }, // valid
       ],
     };
@@ -155,7 +155,7 @@ describe('convertPath', () => {
   });
 });
 
-describe('convertPath — node routing', () => {
+describe('convertPath: node routing', () => {
   it('VECTOR without children becomes a path node with subPaths', () => {
     const vector = treeNode('VECTOR', 'Icon', {
       size: { x: 24, y: 24 },
@@ -231,7 +231,7 @@ describe('convertVectorPath (blob-backed geometry)', () => {
 });
 
 describe('star / regular-polygon → path', () => {
-  // A pentagon-ish closed outline — Figma flattens a STAR/REGULAR_POLYGON's
+  // A pentagon-ish closed outline: Figma flattens a STAR/REGULAR_POLYGON's
   // parametric shape into fillGeometry exactly like a VECTOR, so the same
   // command-blob decode applies. The exact shape is irrelevant to the routing.
   const pentagonBlob = () =>

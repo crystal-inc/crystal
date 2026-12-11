@@ -8,7 +8,7 @@ import type { Suggestion } from '@/features/canvas-autocomplete/types';
 
 /**
  * A real document with a frame `f1` holding rects `a` and `b`, and an insert
- * suggestion — a third rect `d` in the row — built against the live projection's
+ * suggestion, a third rect `d` in the row, built against the live projection's
  * revision, exactly as a request would be. The completion is the projection-level
  * patch the validator would hand over (`diff(base, candidate)`).
  */

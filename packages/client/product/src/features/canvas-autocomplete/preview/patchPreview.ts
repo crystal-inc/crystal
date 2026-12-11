@@ -25,7 +25,7 @@ export interface PatchPreview {
   readonly owner: symbol;
   /** The completion currently on the canvas, or null. */
   readonly shown: ValidCompletion | null;
-  /** True when the overlay is empty or holds only this preview — every other owner has precedence. */
+  /** True when the overlay is empty or holds only this preview: every other owner has precedence. */
   isAvailable(): boolean;
   /** Installs the ghosts; false when the overlay belongs to someone else or no scene is live. */
   show(completion: ValidCompletion): boolean;
@@ -143,7 +143,7 @@ function install(
 
 /**
  * Projects a validated completion into the live `LocalScene` as owner-bound ghosts and
- * overrides — never into the committed graph. One owner, which yields to every other one:
+ * overrides, never into the committed graph. One owner, which yields to every other one:
  * a drag or a creation preview in flight means there is no room for a suggestion.
  */
 export function createPatchPreview(

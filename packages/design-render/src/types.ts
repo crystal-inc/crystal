@@ -22,8 +22,8 @@ export interface CrystalTextExtent {
  */
 export interface CrystalResolvedGeometry {
   /**
-   * `projected` — auto-layout and text sizing ran; `boxes` holds every box they moved.
-   * `stored` — nothing ran; every box is the one the document states.
+   * `projected`: auto-layout and text sizing ran; `boxes` holds every box they moved.
+   * `stored`: nothing ran; every box is the one the document states.
    */
   readonly source: 'projected' | 'stored';
   /** Resolved local boxes, keyed by node id. A node absent here keeps its stated box. */

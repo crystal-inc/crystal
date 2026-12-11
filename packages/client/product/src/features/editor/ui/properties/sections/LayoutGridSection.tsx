@@ -34,10 +34,10 @@ const ALIGN_OPTIONS: { value: LayoutGridAlignment; label: string }[] = [
 ];
 
 /**
- * The Layout-grid authoring section — a frame-level column / row / uniform-grid
+ * The Layout-grid authoring section: a frame-level column / row / uniform-grid
  * overlay (a design aid; the same concept surfaces as board "guides" on some
  * hosts). Self-gates via `useLayoutGrids().canEditGrids` (containers only). Grids are
- * STORED + AUTHORED here; they are not DRAWN on the canvas yet — the overlay
+ * STORED + AUTHORED here; they are not DRAWN on the canvas yet: the overlay
  * chrome is the L2b render-core follow-up.
  */
 export function LayoutGridSection({

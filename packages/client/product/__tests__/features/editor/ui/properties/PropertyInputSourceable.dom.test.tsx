@@ -6,9 +6,9 @@
  * `SourceablePropertyInput`, so advanced values (math `25+3`, units `1rem`,
  * `{refs}`) work in EVERY numeric/dimension field. The token picker pill is
  * still owned by `PropertyInput` (rendered into the shared input row via the
- * `affordance` slot) — never double-rendered against the `=` glyph.
+ * `affordance` slot), never double-rendered against the `=` glyph.
  *
- * Without a `target` (some inputs are used target-less — auto-layout
+ * Without a `target` (some inputs are used target-less: auto-layout
  * padding/gap, path-edit, preferences) the field keeps the plain-number path.
  *
  * Integration-style: render `PropertyInput` against a real `WorkspaceDoc`, drive
@@ -108,7 +108,7 @@ function Harness({
   );
 }
 
-describe('PropertyInput — sourceable delegation', () => {
+describe('PropertyInput: sourceable delegation', () => {
   afterEach(() => cleanup());
 
   it('uses one native label relationship in plain, mixed, and read-only branches', async () => {
@@ -261,7 +261,7 @@ describe('PropertyInput — sourceable delegation', () => {
         }),
       ).toBeTruthy();
     });
-    // No `=` glyph alongside the pill — pure reference belongs to the pill only.
+    // No `=` glyph alongside the pill: pure reference belongs to the pill only.
     expect(screen.queryByText('=')).toBeNull();
   });
 
@@ -384,7 +384,7 @@ describe('PropertyInput — sourceable delegation', () => {
     // Entering edit mode swaps the read-only input for an editing input that
     // `Input.Value` focuses + selects on a deferred requestAnimationFrame. If we
     // start typing before that rAF fires, its mid-type `select()` clobbers the
-    // caret and drops the leading char (`12` → `2`) — the source of the flake.
+    // caret and drops the leading char (`12` → `2`): the source of the flake.
     // Click to enter edit mode, then await the focus+select rAF to settle (the
     // input becomes the active element and its full value is selected) BEFORE
     // typing. This makes the keystroke sequence deterministic without weakening

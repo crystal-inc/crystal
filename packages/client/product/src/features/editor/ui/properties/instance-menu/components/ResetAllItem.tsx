@@ -2,7 +2,7 @@ import { ContextMenu } from '@repo/ui-kit/overlays';
 import { useInstanceMenu } from '../context/InstanceMenuContext';
 
 /**
- * "Reset instance" — put back everything this instance says differently.
+ * "Reset instance": put back everything this instance says differently.
  *
  * Greyed rather than hidden when there is nothing to reset: the row is a
  * standing statement about the instance, and a menu that changes shape between

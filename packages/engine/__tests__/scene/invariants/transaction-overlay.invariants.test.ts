@@ -13,8 +13,8 @@
  *   - inside a transaction opened from an observer, queued behind an
  *     unpublished one (the fallback again).
  *
- * The committed starting state is itself random — including cycles and
- * orphans — so projected parent links are exercised too.
+ * The committed starting state is itself random, including cycles and
+ * orphans, so projected parent links are exercised too.
  */
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';

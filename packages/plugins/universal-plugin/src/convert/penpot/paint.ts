@@ -9,7 +9,7 @@ import {
   gradientTransformToPenpotPoints,
 } from './gradient';
 
-/** One Penpot gradient stop — the element type of {@link Gradient.stops}. */
+/** One Penpot gradient stop: the element type of {@link Gradient.stops}. */
 export type PenpotStop = Gradient['stops'][number];
 
 /**
@@ -28,7 +28,7 @@ function neutralStopToPenpot(s: NeutralStop): PenpotStop {
  *   the hex's own alpha.
  * - `linear-gradient` → `fillColorGradient` with `type: 'linear'`, box-normalized
  *   [0,1] endpoints from the CSS angle, and per-stop color+opacity+offset.
- * - `radial-gradient` → the SAME shape with `type: 'radial'` — Penpot supports
+ * - `radial-gradient` → the SAME shape with `type: 'radial'`: Penpot supports
  *   radial gradients NATIVELY, so this is a real conversion (unlike Figma, which
  *   throws here). Endpoints default to a box-centered radial; only the stops are
  *   carried (center/radius geometry is not round-tripped in v1, matching the
@@ -37,7 +37,7 @@ function neutralStopToPenpot(s: NeutralStop): PenpotStop {
  * Returns the uniform {@link ConversionResult} envelope: a lossy transform (a
  * bearing carrying SHEAR penpot's axis+implied-perpendicular model can't hold)
  * still renders axis-aligned, but the loss is REPORTED as a `gradientShear`
- * {@link DegradeDetail} — surfaced through the apply path to the runtime
+ * {@link DegradeDetail}; surfaced through the apply path to the runtime
  * degrade-warning channel, never silently dropped.
  */
 export function convertPaintToPenpot(
@@ -57,7 +57,7 @@ export function convertPaintToPenpot(
       if (paint.transform) {
         // A bearing transform maps to Penpot handles via the matrix axis; a SHEAR
         // (or collapsed axis) can't survive penpot's axis+implied-perpendicular
-        // model — the axis is recovered, the shear reported (never silent).
+        // model: the axis is recovered, the shear reported (never silent).
         const recovered = gradientTransformToPenpotPoints(paint.transform);
         points = recovered.points;
         if (!recovered.exact) {

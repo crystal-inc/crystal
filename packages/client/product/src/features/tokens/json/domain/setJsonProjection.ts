@@ -5,7 +5,7 @@ import {
   type Token,
 } from '@repo/engine/tokens';
 
-/** Indentation of the rendered document — a value a user may copy out. */
+/** Indentation of the rendered document: a value a user may copy out. */
 const JSON_INDENT = 2;
 
 /**
@@ -16,8 +16,8 @@ const JSON_INDENT = 2;
  * from holding `color.brand` beside `color.brand.hover`, which DTCG cannot
  * express because `brand` would be a token and a group at once.
  *
- * That is a real authoring state, so it is REPORTED — naming both paths, so the
- * user can go fix one — rather than rendering a partial tree they might copy out
+ * That is a real authoring state, so it is REPORTED (naming both paths, so the
+ * user can go fix one) rather than rendering a partial tree they might copy out
  * as a complete export. Dropping a Token from an export silently is the worse
  * failure of the two, and it is the one this shape rules out.
  */
@@ -35,7 +35,7 @@ export type TokenSetJsonProjection =
  *
  * The Set stores Tokens by id; DTCG nests them by PATH. Re-keying is where a
  * same-path pair would collapse, so it reports rather than dropping one
- * silently — the store refuses such a pair on write, but it models a name
+ * silently: the store refuses such a pair on write, but it models a name
  * conflict as a live lookup result, so a merge can still produce one.
  */
 export function projectTokenSetToDtcgJson(

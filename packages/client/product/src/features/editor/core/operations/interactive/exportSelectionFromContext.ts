@@ -5,7 +5,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { runExport } from '@/features/editor/core/operations/runExport';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
-/** Quick single-format export when a node has no configured settings — a vector
+/** Quick single-format export when a node has no configured settings: a vector
  *  SVG (the always-available format). */
 const DEFAULT_QUICK_EXPORT: ExportSetting = {
   format: 'svg',

@@ -66,7 +66,7 @@ interface FieldTokenTriggerProps {
 
 /**
  * A field's Token binding control: a small glyph button beside the field's
- * label, never the label itself — the label stays the field's scrub handle.
+ * label, never the label itself; the label stays the field's scrub handle.
  *
  * It is also the field's binding readout (`Token binding: <field>`, valued
  * with the bound path or `unbound`) whenever no pill stands in for it. While

@@ -59,7 +59,7 @@ declare global {
   }
 }
 
-// A 4×4 solid-red (220,30,30) PNG data URL — distinct from both the light
+// A 4×4 solid-red (220,30,30) PNG data URL: distinct from both the light
 // background (~0xf5f5f5) and the image placeholder (0xE8E8E8 / gray), so a
 // sampled pixel proves the real bitmap painted (not a placeholder, not the bg).
 const RED_PNG =
@@ -178,11 +178,11 @@ async function drawRectAtSafe(
 }
 
 // Each test opens its OWN fresh editor (own workspace, own render-core engine), so
-// they're independent — NOT `mode: 'serial'`. Serial mode halts every later test in
+// they're independent: NOT `mode: 'serial'`. Serial mode halts every later test in
 // the file on a single flake AND skips them on retry; with independent tests + the
 // config's `retries`, a rare headless-swiftshader timing flake re-runs only that
 // one test instead of cascading. `workers: 1` still runs them sequentially.
-test.describe('render-core editor — committing gestures', () => {
+test.describe('render-core editor: committing gestures', () => {
   test('create: rect tool drag adds a node', async ({ page }) => {
     const ed = await openEditor(page);
     const before = await nodeCount(page);

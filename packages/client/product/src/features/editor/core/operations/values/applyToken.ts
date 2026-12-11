@@ -35,7 +35,7 @@ import {
 } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 /**
- * Internal logic for applyToken — pure work, no atomic boundary.
+ * Internal logic for applyToken: pure work, no atomic boundary.
  * Use `applyToken` (without underscore) from external callers.
  */
 async function _applyToken(
@@ -291,7 +291,7 @@ async function _applyToken(
 }
 
 /**
- * Canonical applyToken — typed surface input, OperationResult envelope.
+ * Canonical applyToken: typed surface input, OperationResult envelope.
  * Looks up the token from the active WorkspaceDoc, then delegates to the
  * internal apply primitive which handles atomic fan-out and composite bindings.
  */

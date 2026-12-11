@@ -19,7 +19,7 @@ describe('figmaConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
     expect(figmaConverter.host).toBe('figma');
   });
 
-  describe('solids — exact for clean hexes', () => {
+  describe('solids: exact for clean hexes', () => {
     it.each(['#ff0000', '#00ff00', '#00000080'])(
       '%s round-trips unchanged',
       (hex) => {
@@ -30,7 +30,7 @@ describe('figmaConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
     );
   });
 
-  describe('linear gradients — colours exact, angle tolerant', () => {
+  describe('linear gradients: colours exact, angle tolerant', () => {
     const cases: LinearGradient[] = [
       linearGradient({
         angle: 0,
@@ -68,7 +68,7 @@ describe('figmaConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
     });
   });
 
-  describe('radial gradients — documented outbound-only asymmetry', () => {
+  describe('radial gradients: documented outbound-only asymmetry', () => {
     it('paintToHost throws Unavailable (Figma cannot emit a faithful radial)', () => {
       expect(() =>
         figmaConverter.paintToHost(

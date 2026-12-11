@@ -31,7 +31,7 @@ import type {
   NotifyHandle,
 } from '../../session/types';
 
-/** The figma event types `figma.on` / `once` / `off` accept (the full host set — unmapped ones throw at call time). */
+/** The figma event types `figma.on` / `once` / `off` accept (the full host set: unmapped ones throw at call time). */
 export type FigmaEventType =
   | 'selectionchange'
   | 'currentpagechange'
@@ -75,7 +75,7 @@ export interface FigmaLike {
   createFrame(): FigmaNode;
   createText(): FigmaNode;
   createLine(): FigmaNode;
-  /** An existing node by id — rich on a rich run (`null` when absent), a bounded recorder handle otherwise. */
+  /** An existing node by id: rich on a rich run (`null` when absent), a bounded recorder handle otherwise. */
   getNodeById(id: string): FigmaNode | null;
   readonly currentPage: FigmaPageLike;
   group(
@@ -84,18 +84,18 @@ export interface FigmaLike {
     index?: number,
   ): FigmaNode;
   ungroup(node: FigmaNode): readonly FigmaNode[];
-  /** Session run only — subscribe to a scene event. Throws `Unimplemented` on the one-shot path or for an unmapped type. */
+  /** Session run only: subscribe to a scene event. Throws `Unimplemented` on the one-shot path or for an unmapped type. */
   on(type: FigmaEventType, callback: FigmaEventCallback): void;
-  /** Session run only — subscribe once; the listener auto-removes after its first delivery. */
+  /** Session run only: subscribe once; the listener auto-removes after its first delivery. */
   once(type: FigmaEventType, callback: FigmaEventCallback): void;
-  /** Session run only — remove a previously-registered `(type, callback)` listener. */
+  /** Session run only: remove a previously-registered `(type, callback)` listener. */
   off(type: FigmaEventType, callback: FigmaEventCallback): void;
 }
 
 /**
  * Bind figma's `on` / `once` / `off` (keyed by `(type, callback)`) onto the
  * neutral {@link EventsHub}. The adapter reshapes each neutral payload to figma's
- * per-kind callback arg — figma's `selectionchange` / `currentpagechange` fire
+ * per-kind callback arg: figma's `selectionchange` / `currentpagechange` fire
  * arg-free, `documentchange` passes the batched neutral delta straight through.
  * An unmapped type throws `Unimplemented('figma.on:<type>')` at the access site.
  *
@@ -155,7 +155,7 @@ function figmaEventBinding(
  * Build a figma-shaped façade over a {@link FacadeContext}. Each member is a pure
  * name map onto the recorder tx: the `create*` methods stage a node (carrying its
  * kind so the proxy can expose `type`), `getNodeById` re-stages a pre-hydrated id
- * (a non-hydrated id lets the recorder's `HydrationError` propagate — an honest
+ * (a non-hydrated id lets the recorder's `HydrationError` propagate: an honest
  * bounded read), and `currentPage.selection` re-stages the run's selection ids.
  *
  * On a RICH run (`ctx.rich` present, from {@link runWithFacadeRich}) the read
@@ -170,7 +170,7 @@ function figmaEventBinding(
 export function figmaFacade(ctx: FacadeContext): FigmaLike {
   const rich = ctx.rich;
 
-  // Every node proxy carries the (session-only) export capability off the context —
+  // Every node proxy carries the (session-only) export capability off the context:
   // `mk` threads it so `node.exportAsync` resolves through `runtime.export`; on the
   // one-shot path `ctx.export` is undefined → `exportAsync` throws `Unimplemented`.
   const mk = (staged: StagedAll, kind?: ReadableNodeKind): FigmaNode =>
@@ -274,7 +274,7 @@ export function runFigmaPlugin<R>(
  * The RICH counterpart of {@link runFigmaPlugin}: pre-loads the scene reads so the
  * façade's `getNodeById` / `findAll` / `selection[i].strokes` reflect REAL
  * existing-node values, and permits an async plugin. Backed by a reading backend
- * (crystal) — the one-shot `runFigmaPlugin` stays for headless generate/transform.
+ * (crystal): the one-shot `runFigmaPlugin` stays for headless generate/transform.
  */
 export function runFigmaPluginRich<R>(
   backend: RichReadBackend,
@@ -291,7 +291,7 @@ export interface FigmaOnMessageProperties {
   origin: string;
 }
 
-/** A figma UI message listener — the inner (already-unwrapped) payload + its props. */
+/** A figma UI message listener: the inner (already-unwrapped) payload + its props. */
 export type FigmaMessageEventHandler = (
   pluginMessage: unknown,
   props: FigmaOnMessageProperties,
@@ -303,7 +303,7 @@ export interface FigmaUIPostMessageOptions {
 }
 
 /**
- * The `figma.ui` surface a SESSION plugin drives — figma's `UIAPI` message slice:
+ * The `figma.ui` surface a SESSION plugin drives; figma's `UIAPI` message slice:
  * `postMessage` (main→UI), the settable `onmessage` plus `on` / `once` / `off`
  * (`'message'` only, UI→main), and `resize` / `close`. The neutral {@link PluginUI}
  * speaks UNWRAPPED payloads; this façade owns figma's `{ pluginMessage }` envelope.
@@ -324,7 +324,7 @@ export interface FigmaUiLike {
 /**
  * The neutral bridge delivers the RAW iframe payload. A real figma plugin UI posts
  * `parent.postMessage({ pluginMessage: msg }, '*')`, so that raw payload is the
- * `{ pluginMessage }` envelope — unwrap the inner `msg` for the plugin's handler.
+ * `{ pluginMessage }` envelope: unwrap the inner `msg` for the plugin's handler.
  * Defensively passes an already-unwrapped payload straight through.
  */
 function unwrapPluginMessage(raw: unknown): unknown {
@@ -349,13 +349,13 @@ const FIGMA_UI_MESSAGE_ORIGIN = '*';
  * A SINGLE `runtime.ui.onMessage` dispatcher is registered lazily (on the first
  * handler) and fans out to the settable `onmessage` plus the `on('message')`
  * listener set, so multiple listeners share one neutral subscription. `on` / `off`
- * accept only `'message'` — any other type throws `Unimplemented('figma.ui.on:<type>')`.
+ * accept only `'message'`: any other type throws `Unimplemented('figma.ui.on:<type>')`.
  * Wrapped in `makeStrictProxy`, so an unmapped `figma.ui.<x>` throws at access.
  *
  * `invoke` wraps the per-message handler dispatch. On the default (one-shot / test)
  * path it calls the dispatch directly; a SESSION run (see {@link figmaSessionFacade})
  * passes a wrapper that runs each inbound message through `runAction`, so a scene
- * write inside `figma.ui.onmessage` lands as its OWN labeled undo entry — the same
+ * write inside `figma.ui.onmessage` lands as its OWN labeled undo entry: the same
  * per-boundary commit model the event handlers use.
  */
 function figmaUiFacade(
@@ -422,7 +422,7 @@ function figmaUiFacade(
 /**
  * The long-lived figma global a SESSION plugin's `main` receives. The scene ops
  * mirror {@link FigmaLike} (they delegate to whatever action is live); the rest is
- * the long-lived surface a one-shot run never had — `showUI` / `ui` /
+ * the long-lived surface a one-shot run never had: `showUI` / `ui` /
  * `clientStorage` / `notify` / `viewport` / image / fonts / `closePlugin` /
  * `commitUndo`, plus the session `on` / `once` / `off`.
  */
@@ -448,7 +448,7 @@ export interface FigmaSessionLike {
   readonly clientStorage: PluginClientStorage;
   notify(message: string, opts?: NotifyOptions): NotifyHandle;
   readonly viewport: PluginViewport;
-  /** ASYNC — the crystal doc image registry hashes/writes asynchronously (figma's is sync). */
+  /** ASYNC: the crystal doc image registry hashes/writes asynchronously (figma's is sync). */
   createImage(bytes: Uint8Array): Promise<PluginImageHandle>;
   getImageByHash(hash: string): PluginImageHandle | null;
   loadFontAsync(font: PluginFontName): Promise<void>;
@@ -462,7 +462,7 @@ export interface FigmaSessionLike {
  * run, one commit), this is the STABLE `figma` global a long-lived plugin holds:
  *
  * - Scene ops (`createRectangle` / `getNodeById` / `currentPage`) delegate to the
- *   `actionRunner`'s CURRENT inner façade — so a write inside `main()` lands in the
+ *   `actionRunner`'s CURRENT inner façade, so a write inside `main()` lands in the
  *   run action, and a write inside an event handler lands in THAT handler's action.
  * - `on` / `once` / `off` map onto `runtime.events`, each handler dispatch wrapped
  *   in its own `runAction` (a labeled undo entry per event firing).
@@ -481,7 +481,7 @@ export function figmaSessionFacade(
     actionRunner.dispatch(`plugin: ${type}`, () => fire());
   });
 
-  // Built ONCE — the ui façade holds the message-dispatch state (subscribed flag,
+  // Built ONCE: the ui façade holds the message-dispatch state (subscribed flag,
   // listener set, current onmessage), so `figma.ui` must be a STABLE reference.
   // Each inbound UI message dispatch runs inside its own `runAction`, so a scene
   // write in `figma.ui.onmessage` becomes exactly one undo entry (mirroring the

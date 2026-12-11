@@ -149,7 +149,7 @@ pub struct ShapesPool {
     // incrementally on `upsert` / `remove` / `clear` so a per-frame render pre-pass
     // for a node category the scene LACKS short-circuits in O(1) instead of scanning
     // the whole pool. Each counts the number of LIVE shapes contributing to that
-    // category — `text_count > 0` gates `layout_text_nodes`, `image_count` gates
+    // category: `text_count > 0` gates `layout_text_nodes`, `image_count` gates
     // `decode_referenced_assets`, `instance_count` gates `snapshot_referenced_
     // variants`, `effect_node_count` (shapes with ≥1 visible effect) gates
     // `bake_effect_leaves`. An in-place upsert that changes a node's kind / effect
@@ -162,8 +162,8 @@ pub struct ShapesPool {
     effect_node_count: usize,
     backdrop_or_spatial_filter_count: usize,
     // PER-KIND/PER-FEATURE ID BUCKETS (8 round-1 perf: O(nodes-per-kind), not O(scene) idle pre-pass).
-    // The counts above answer "does the scene have ANY node of this category?" in O(1)
-    // — but when the answer is yes, the pre-pass still needed `pool.ids()` (whole-pool
+    // The counts above answer "does the scene have ANY node of this category?" in O(1),
+    // but when the answer is yes, the pre-pass still needed `pool.ids()` (whole-pool
     // scan) to FIND the (usually small) working set every frame. These buckets hold the
     // exact LIVE id set per category so a pre-pass iterates ONLY its kind's nodes:
     // `text_ids` drives `layout_text_nodes`, `image_ids` drives `decode_referenced_
@@ -171,7 +171,7 @@ pub struct ShapesPool {
     // variants`, `effect_node_ids` (shapes with ≥1 visible effect) drives
     // `bake_effect_leaves`. Maintained at the SAME sites as the counts (`adjust_buckets`
     // mirrors `adjust_counts` 1:1), so an in-place kind flip MOVES the id between
-    // buckets and a recursive remove drops it from its bucket — the bucket must stay
+    // buckets and a recursive remove drops it from its bucket: the bucket must stay
     // EXACT (a missed text id = unlaid-out text = visual bug). A `HashSet<u32>` so the
     // pre-passes get O(bucket) iteration and the maintenance is O(1) per id.
     text_ids: HashSet<u32>,
@@ -186,7 +186,7 @@ pub struct ShapesPool {
     // inside a variant subtree can find the on-screen instances that blit its shared
     // snapshot and re-rasterize their (elsewhere-on-canvas) tiles. Keyed on each
     // variant an instance may DRAW (`Shape::drawn_variants`: its `instance_variant`
-    // plus swap / override-record targets) — maintained at the SAME sites as
+    // plus swap / override-record targets): maintained at the SAME sites as
     // `adjust_buckets` via `adjust_variant_index`, but on the links, not the kind.
     // Empty key sets are pruned so `is_variant_key` never reports a phantom variant.
     instances_by_variant: HashMap<u32, HashSet<u32>>,
@@ -196,7 +196,7 @@ pub struct ShapesPool {
 }
 
 /// Whether a shape carries at least one visible effect (the cheap predicate the
-/// `effect_node_count` is keyed on — a superset of `should_cache_effect_leaf`'s
+/// `effect_node_count` is keyed on: a superset of `should_cache_effect_leaf`'s
 /// full eligibility, which the bake pre-pass still applies per node). Used only
 /// for the O(1) short-circuit: if the scene has ZERO effect-bearing nodes, the
 /// whole effect-leaf bake pre-pass is skipped.
@@ -365,7 +365,7 @@ impl ShapesPool {
         self.slot_of(id).map(|idx| &self.shapes[idx])
     }
 
-    /// Iterator over every live shape id in the pool (unordered — callers that
+    /// Iterator over every live shape id in the pool (unordered: callers that
     /// need determinism sort the result, e.g. the canonical `dump_json_v2`).
     pub fn ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.id_to_idx.keys().copied()
@@ -444,14 +444,14 @@ impl ShapesPool {
     /// The shape's WORLD-space axis-aligned bounds under the D10 hierarchical
     /// transform model (parity matrix §1 / D10): the gesture-effective local
     /// rect `(0, 0, eff.w, eff.h)` mapped through the composed ancestor-chain
-    /// matrix (each node's center-pivot local matrix — `local_affine` below,
-    /// factorisation written out once in `render/transform.rs`'s module header —
+    /// matrix (each node's center-pivot local matrix (`local_affine` below,
+    /// factorisation written out once in `render/transform.rs`'s module header)
     /// parent_world · local). `modifiers` supplies the per-id gesture overlays
     /// (translation / box / corner; pass `&Modifiers::new()` when no gesture is
-    /// active — `ShapesPool` taking `&Modifiers` directly is the deliberate
+    /// active: `ShapesPool` taking `&Modifiers` directly is the deliberate
     /// minimal seam, both types live in `scene/`); an ancestor's overlay
     /// composes BEFORE its local matrix, so descendants inherit it. This is
-    /// the INDEXING-side twin of the paint walk's Skia matrix — both must
+    /// the INDEXING-side twin of the paint walk's Skia matrix: both must
     /// produce the same numbers (pinned by tests). An unknown ancestor
     /// (forward reference) is treated as root; the hop cap guards malformed
     /// parent cycles. `None` when `id` itself isn't in the pool.
@@ -464,11 +464,11 @@ impl ShapesPool {
         Some(world.map_rect_aabb(eff.w, eff.h))
     }
 
-    /// The composed WORLD matrix of `id`'s PARENT chain — every ancestor's
+    /// The composed WORLD matrix of `id`'s PARENT chain: every ancestor's
     /// local matrix multiplied root-down, EXCLUDING `id`'s own local matrix
     /// (concat `local_affine(…)` onto the result to get the node's full
     /// world matrix, as `world_aabb` does). Walks node→root accumulating the
-    /// product via left-multiplication (`acc = local(parent) · acc`) — no
+    /// product via left-multiplication (`acc = local(parent) · acc`): no
     /// per-node allocation. `modifiers` supplies each ancestor's gesture
     /// overlay (folded in via `effective_local`).
     /// Public so the tile re-indexer can seed a subtree DFS with the subtree
@@ -512,7 +512,7 @@ impl ShapesPool {
 
     /// Insert or update a shape. If the id already exists and its parent
     /// changed, the `by_parent` index is repaired (unlink from old parent,
-    /// append under the new one). A not-yet-present parent is fine — its child
+    /// append under the new one). A not-yet-present parent is fine: its child
     /// list is created eagerly, so a child can arrive before its parent.
     pub fn upsert(&mut self, shape: Shape) {
         self.replace_shape(shape);
@@ -589,13 +589,13 @@ impl ShapesPool {
     }
 
     /// Recursively remove a shape and all its descendants (matches the engine's
-    /// recursive `removeNode`). Returns every removed id — the subtree root AND
-    /// the cascaded descendants — so callers (the tile grid re-sync) can drop
+    /// recursive `removeNode`). Returns every removed id, the subtree root AND
+    /// the cascaded descendants, so callers (the tile grid re-sync) can drop
     /// exactly those entries without diffing the pool. Empty if the id is
     /// unknown.
     ///
     /// DEFENSE-IN-DEPTH (P0 #13): `apply_delta_v2`'s `would_create_parent_cycle`
-    /// guard is the PRIMARY defense — a delta can no longer construct a
+    /// guard is the PRIMARY defense; a delta can no longer construct a
     /// parent-link cycle (self-parent, or A→B→A) in the first place. The
     /// `visited` set below is a backstop in case a cycle ever reaches this
     /// method some other way (a future direct `upsert` caller, a test, a bug in
@@ -616,7 +616,7 @@ impl ShapesPool {
         let mut stack = vec![id];
         while let Some(current) = stack.pop() {
             if !visited.insert(current) {
-                continue; // already processed — a malformed cycle, not a real subtree
+                continue; // already processed: a malformed cycle, not a real subtree
             }
             to_remove.push(current);
             if let Some(children) = self.by_parent.get(&current) {
@@ -660,7 +660,7 @@ impl ShapesPool {
             return;
         };
         // Drop this shape's contribution to the per-kind / per-feature counts +
-        // buckets (both in lockstep — the bucket must never retain a removed id).
+        // buckets (both in lockstep: the bucket must never retain a removed id).
         let last = self.shapes.len() - 1;
         self.position_reflexive.swap_remove(idx);
         self.paint_stamps.swap_remove(idx);

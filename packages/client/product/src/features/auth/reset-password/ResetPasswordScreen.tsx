@@ -13,7 +13,7 @@ import {
 
 /**
  * The page the reset mail links to. Like confirmation, it spends the token only on submit, never
- * on arrival, so a link scanner cannot use it up. A reset does not sign anyone in — it hands the
+ * on arrival, so a link scanner cannot use it up. A reset does not sign anyone in. It hands the
  * visitor to sign-in with the password they just chose, and says so there. The token does not
  * say which address it is for, so the description cannot name it.
  */

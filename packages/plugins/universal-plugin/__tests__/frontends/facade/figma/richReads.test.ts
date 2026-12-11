@@ -83,7 +83,7 @@ const shadow: Effect = {
   radius: 4,
 };
 
-describe('figma façade — rich reads over a stubbed rich backend', () => {
+describe('figma façade: rich reads over a stubbed rich backend', () => {
   it('maps readable-only kinds honestly and rejects kinds with no faithful Figma type', async () => {
     const group = rich({ id: 'g', kind: 'group' });
     const image = rich({ id: 'i', kind: 'image' });

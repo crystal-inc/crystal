@@ -14,7 +14,7 @@ export function LogsTab({ state }: LogsTabProps) {
         <div className='font-semibold text-foreground'>Tracing is off</div>
         <p>
           Nothing is being collected. The trace is an instrument that costs time
-          inside every frame it observes, so it stays off until you ask for it —
+          inside every frame it observes, so it stays off until you ask for it,
           which also means history starts when you turn it on, not before.
         </p>
         <button
@@ -32,7 +32,7 @@ export function LogsTab({ state }: LogsTabProps) {
     <div className='max-h-[80vh] overflow-y-auto overscroll-contain p-3'>
       <div className='mb-2 flex items-center justify-between gap-2'>
         <span className='text-foreground-muted'>
-          Collecting — the trace adds cost to every frame it observes.
+          Collecting: the trace adds cost to every frame it observes.
         </span>
         <button
           type='button'

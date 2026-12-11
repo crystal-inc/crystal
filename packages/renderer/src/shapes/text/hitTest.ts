@@ -9,7 +9,7 @@ import { physicalToLogical } from './logicalToPhysical';
  *   local = R(-rot) · S(1/viewportScale) · (screen - screenOrigin)
  *
  * Replaces the previous axis-aligned `hostRect` + `scale` API which only
- * worked for non-rotated text nodes — `getBoundingClientRect()` returns
+ * worked for non-rotated text nodes: `getBoundingClientRect()` returns
  * an AABB of the rotated element, so its `.left/.top/.width` are
  * meaningless once the host carries a non-zero CSS `rotate(...)`.
  */
@@ -29,7 +29,7 @@ export interface ScreenPosToPMPosOptions {
    */
   screenToLocal: ScreenToLocal;
   /**
-   * Inline-axis size of the **text node's box** — `transform.width` for
+   * Inline-axis size of the **text node's box**: `transform.width` for
    * horizontal writing modes. NOT the laid-out content size
    * (`layout.inlineSize`). The two diverge whenever the content is narrower
    * than the box: centered/right-aligned (and future RTL/vertical) layouts
@@ -44,11 +44,11 @@ export interface ScreenPosToPMPosOptions {
 
 /**
  * Replace non-finite (NaN / ±Infinity) numbers with `fallback`. The hit-test
- * pipeline reads coords from DOM `getBoundingClientRect` and pointer events —
+ * pipeline reads coords from DOM `getBoundingClientRect` and pointer events:
  * both can momentarily report NaN in degenerate browser states (display:none,
  * detached node, race during teardown). Without sanitising at the boundary, a
  * NaN propagates through every subtraction/division and lands as a NaN PM
- * position — which PM treats as document-start, silently snapping the caret.
+ * position, which PM treats as document-start, silently snapping the caret.
  */
 function finiteOr(value: number, fallback: number): number {
   return Number.isFinite(value) ? value : fallback;
@@ -92,7 +92,7 @@ export function screenPosToPMPos(opts: ScreenPosToPMPosOptions): number {
   const line = layout.lines[lineIndex]!;
 
   // When the click is past the end of the laid-out content, snap to the
-  // last line's trailing position — clicking in the empty space below the
+  // last line's trailing position, clicking in the empty space below the
   // text places the caret at the document end (typical text-editor UX).
   if (belowAllLines) return line.pmEnd;
 

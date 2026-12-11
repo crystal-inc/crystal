@@ -22,7 +22,7 @@ const INPUT_CLASS =
 
 /**
  * A text field committed on blur/Enter through `useDraftEditor` rather than on
- * every keystroke — N characters would otherwise be N undo entries.
+ * every keystroke: N characters would otherwise be N undo entries.
  */
 function DraftInput({
   ariaLabel,
@@ -54,7 +54,7 @@ const DEFAULT_CAPTION = (
 
 /**
  * One property in two lines: a field holding its kind and its (renamable)
- * name, and under it the default — full width, so neither is ever truncated.
+ * name, and under it the default; full width, so neither is ever truncated.
  * Remove sits in the gutter, as on a Fill row.
  */
 function PropertyRow({
@@ -139,7 +139,7 @@ function PropertyRow({
 }
 
 /**
- * The component's typed properties — boolean, text and instance swap — as
+ * The component's typed properties (boolean, text and instance swap) as
  * Fill-style rows inside the Component section. They are created from the
  * section header's "+" (already named, so there is no form), renamed and
  * re-defaulted in place. Every write routes through `core/operations`
@@ -151,7 +151,7 @@ export function ComponentPropertiesEditor({
   focusDefId,
 }: {
   setId: string;
-  /** The property just created — its name is focused for typing over. */
+  /** The property just created: its name is focused for typing over. */
   focusDefId: string | null;
 }) {
   const data = useComponentProperties(setId);

@@ -2,25 +2,25 @@
 // ported from the former TS renderer's `drawArrowhead`.
 //
 // CONSTANTS (TS 1:1): ARROWHEAD_LENGTH = 10, ARROWHEAD_ANGLE = π/6, head
-// stroke width 2 — all in LOCAL units (ArrowShape draws in local space with
+// stroke width 2; all in LOCAL units (ArrowShape draws in local space with
 // fixed constants, so heads scale with zoom exactly like the shaft does).
 //
 // DIRECTION (ArrowShape.ts): the head at an end aims along its ADJACENT
-// polyline segment — end head: `drawArrowhead(last, prev)`, start head:
+// polyline segment; end head: `drawArrowhead(last, prev)`, start head:
 // `drawArrowhead(first, second)`. Both compute `angle = atan2(tip − from)`,
 // so a start head's segment direction is the REVERSED first segment and the
 // wings extend outward past the start point.
 //
 // PAINT: heads draw with the SAME prepared skia paint as the stroke they
-// belong to — gradient strokes included (TS's solid-only arrow restriction is
-// gone, parity matrix §11 bonus) — and the identical blend/opacity chain.
+// belong to (gradient strokes included (TS's solid-only arrow restriction is
+// gone, parity matrix §11 bonus)) and the identical blend/opacity chain.
 // Heads are drawn AFTER that stroke's shaft, once per visible stroke
 // (mirroring ArrowShape.ts's per-stroke loop).
 //
-// CIRCLE (documented v2 choice — re-baseline class, no TS precedent): the
+// CIRCLE (documented v2 choice: re-baseline class, no TS precedent): the
 // `circle` arrowhead exists in the engine model but TS never painted it
 // (matrix §11 known gap). v2 paints it as a FILLED circle of radius
-// `ARROWHEAD_LENGTH / 2` centered on the endpoint — the natural reading
+// `ARROWHEAD_LENGTH / 2` centered on the endpoint: the natural reading
 // (a circle marker), distinct from a stroke-width-dependent round cap.
 
 use skia_safe::{Canvas, Paint, PaintStyle, PathBuilder};
@@ -31,13 +31,13 @@ use crate::scene::paint_data::{EndpointKind, PointsData};
 pub const ARROWHEAD_LENGTH: f32 = 10.0;
 /// Wing spread from the segment axis (ArrowShape.ts `ARROWHEAD_ANGLE`).
 pub const ARROWHEAD_ANGLE: f32 = std::f32::consts::FRAC_PI_6;
-/// Stroke width of the `arrow` head's wings (ArrowShape.ts `width: 2`) —
+/// Stroke width of the `arrow` head's wings (ArrowShape.ts `width: 2`):
 /// fixed, never the shaft's stroke width.
 pub const ARROWHEAD_STROKE_WIDTH: f32 = 2.0;
 
 /// Draw both ends' arrowheads (if any) for one polyline, in LOCAL space, with
 /// the stroke's prepared paint (shader/alpha/blend already set). TS order:
-/// end head first, then start head — cosmetic with one shared paint, kept for
+/// end head first, then start head; cosmetic with one shared paint, kept for
 /// parity anyway.
 pub fn draw_polyline_arrowheads(canvas: &Canvas, points: &PointsData, head_paint: &Paint) {
     let pts = &points.points;
@@ -68,7 +68,7 @@ fn draw_head(
         EndpointKind::None | EndpointKind::Round => {}
         EndpointKind::Arrow => {
             // Two OPEN wing lines from the tip, at ±ARROWHEAD_ANGLE off the
-            // reversed segment direction (TS: moveTo(tip); lineTo(wing) ×2 —
+            // reversed segment direction (TS: moveTo(tip); lineTo(wing) ×2:
             // never a closed/filled triangle).
             let angle = (tip.1 - from.1).atan2(tip.0 - from.0);
             let mut pb = PathBuilder::new();
@@ -86,7 +86,7 @@ fn draw_head(
             canvas.draw_path(&pb.detach(), &paint);
         }
         EndpointKind::Circle => {
-            // Filled dot — see the module's CIRCLE note (documented v2 choice).
+            // Filled dot; see the module's CIRCLE note (documented v2 choice).
             let mut paint = base_paint.clone();
             paint.set_style(PaintStyle::Fill);
             canvas.draw_circle(tip, ARROWHEAD_LENGTH / 2.0, &paint);

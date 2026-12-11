@@ -24,7 +24,7 @@ export interface DragHold {
  * field is the node's committed one, which is what a translation leaves alone.
  *
  * One builder for one and for many, because the number of nodes a drag carries
- * is not a different transport — and a suite that hand-rolled the many-node
+ * is not a different transport, and a suite that hand-rolled the many-node
  * case would be the fourth chance to encode one the product does not publish.
  */
 export function dragPresenceMany(
@@ -58,7 +58,7 @@ export function dragPresence(
 
 /**
  * A drag-creation sizing `nodeId` into the given box. Every transform field is
- * the target PARENT-LOCAL value — creation's own row of the HYBRID TRANSFORM
+ * the target PARENT-LOCAL value: creation's own row of the HYBRID TRANSFORM
  * CONTRACT, and not the world pair a drag speaks.
  */
 export function creationPresence(
@@ -78,7 +78,7 @@ export function creationPresence(
 /**
  * A box gesture (`resize` / `rotate` / `scale`) holding `nodeId` in the given
  * box. Its x/y are parent-local PLUS the committed parent offset and its
- * rotation is a world angle, so a ROOT node — which is what these suites use —
+ * rotation is a world angle, so a ROOT node (which is what these suites use)
  * reads them as plain local values.
  */
 export function boxGesturePresence(

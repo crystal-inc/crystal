@@ -5,7 +5,7 @@ import type { NamedStageRow } from '../profilerReducers';
  * A named-stage drill-down: one row per system (or per geometry-fixpoint
  * stage), descending by cost, with a proportion bar.
  *
- * Rows rather than a stacked coloured bar, because the set is not fixed — the
+ * Rows rather than a stacked coloured bar, because the set is not fixed: the
  * systems are whatever the composition root registered, so a palette keyed by
  * position would recolour every row the day one is added or reordered. The
  * question these answer is "which one", and a sorted list answers it.
@@ -15,7 +15,7 @@ export function NamedStageRows({
   empty,
 }: {
   rows: readonly NamedStageRow[];
-  /** What to say when nothing ran — never an empty box. */
+  /** What to say when nothing ran, never an empty box. */
   empty: string;
 }) {
   if (rows.length === 0) {

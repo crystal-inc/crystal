@@ -16,7 +16,7 @@ import type { FigmaNodeChange } from '@/features/figma-import/parseFigFile';
 import { createTestNode } from '@repo/engine/testing';
 
 /**
- * E-verify (Rule 1, layer E) — the SEAM between `.fig` import and the existing
+ * E-verify (Rule 1, layer E): the SEAM between `.fig` import and the existing
  * text UI. It does NOT re-test the panel or editor (both are fully covered);
  * it proves that a doc PRODUCED by the importer (mixed per-run styles + lists)
  * is first-class in the UI a user already has: the property panel's two-level
@@ -43,7 +43,7 @@ async function setup(): Promise<{
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
-  // No active editor — the panel reduces over the whole doc.
+  // No active editor: the panel reduces over the whole doc.
   useEditingStore.setState({
     nodeId: null,
     cursorPos: 0,
@@ -70,7 +70,7 @@ describe('imported .fig text is editable in the existing UI', () => {
   it('reads mixed and uniform imported weights and the hydrated bullet list', async () => {
     const { doc, graph, detach, wrapper } = await setup();
     try {
-      // "Aa" — 'A' base weight 400, 'a' overridden to Bold (700).
+      // "Aa": 'A' base weight 400, 'a' overridden to Bold (700).
       addImportedTextNode(graph, 'mixed-text', {
         type: 'TEXT',
         textData: {

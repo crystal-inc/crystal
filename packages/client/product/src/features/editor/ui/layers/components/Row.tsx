@@ -122,14 +122,14 @@ const LayersRowContent = memo(function LayersRowContent({
   const graph = useSceneGraph();
   // Subscribe to this row's own selected state, not to the selection itself.
   // The selection object is rebuilt on every write, so reading it whole would
-  // re-render every mounted row on every marquee pointermove — the enclosing
+  // re-render every mounted row on every marquee pointermove: the enclosing
   // `memo` cannot help, because the subscription lives inside it. A boolean
   // compares equal, so a row only re-renders when ITS state actually flips.
   const isSelected = useCanvasSelectionStore((s) =>
     s.selection.targets.has(key),
   );
   // The actions are fixed for the store's lifetime, so subscribing to them
-  // would buy nothing and cost a subscriber per row per write — read them at
+  // would buy nothing and cost a subscriber per row per write: read them at
   // the moment they are used instead.
   const { select, toggleSelect, setHovered } = ports.selection.getState();
   const importing = useImportPlaceholder(
@@ -146,7 +146,7 @@ const LayersRowContent = memo(function LayersRowContent({
   /**
    * Snapshot of the multi-selection at the start of a possible dblclick
    * sequence. Captured on `pointerdown` ONLY when the row is currently part
-   * of a multi-selection — that's the case we need to preserve through the
+   * of a multi-selection. That's the case we need to preserve through the
    * collapsing single-click so the dblclick that follows can restore it for
    * the multi-rename commit.
    */
@@ -173,7 +173,7 @@ const LayersRowContent = memo(function LayersRowContent({
 
   const handleClick = (e: React.MouseEvent) => {
     // `detail === 2` means this click is the second of a dblclick. The
-    // dblclick handler will take over and restore the multi-selection — so
+    // dblclick handler will take over and restore the multi-selection, so
     // we skip the collapsing select() here.
     if (e.detail >= 2) {
       return;
@@ -364,7 +364,7 @@ function RenameInput({
           renameFromSelection(trimmed, context, selection),
         ).catch((err) => console.error('Failed to rename layers', err));
       } else {
-        // Single-selection (or somehow zero) — rename only this node. We
+        // Single-selection (or somehow zero): rename only this node. We
         // skip the canonical renameSelection op here because it would
         // expand the pattern (`%n` / auto-suffix); single-row rename takes
         // the typed value verbatim. Routes through renameComponentNode so a
@@ -383,7 +383,7 @@ function RenameInput({
       autoFocus
       aria-label='Layer name'
       onFocus={(e) => e.currentTarget.select()}
-      // Don't propagate the click — otherwise it would re-fire `handleClick` and
+      // Don't propagate the click; otherwise it would re-fire `handleClick` and
       // re-set selection from inside the row.
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}

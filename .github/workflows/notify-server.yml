@@ -50,8 +50,8 @@ jobs:
           changed=$(git diff --name-only "$BEFORE" "$AFTER")
           echo "Files changed in push:"
           printf '%s\n' "$changed"
-          # Submodule pointer paths are DERIVED from .gitmodules — the repo's own
-          # source of truth — so adding a submodule needs no edit here.
+          # Submodule pointer paths are DERIVED from .gitmodules, the repo's own
+          # source of truth, so adding a submodule needs no edit here.
           #
           # The regexp is anchored to `submodule.<name>.path` rather than the
           # looser `\.path$`: --get-regexp matches the WHOLE key, so `\.path$`
@@ -74,7 +74,7 @@ jobs:
           #
           # grep's exit codes must NOT be collapsed with `|| true`. Exit 1 means
           # "no lines survived", which is the NORMAL auto-bump case this gate
-          # exists to detect — so failure cannot be fatal. But exit >1 is a
+          # exists to detect, so failure cannot be fatal. But exit >1 is a
           # genuine grep error (unreadable -f file, bad option), and swallowing it
           # yields an empty remainder that looks exactly like a pointer-only push:
           # the dispatch is suppressed and the cross-repo sync loop silently
@@ -101,7 +101,7 @@ jobs:
       # or empty vars.CRYSTAL_SERVER_REPO_NAME makes the dispatch below target THIS
       # repo instead: the job goes green, crystal-server never hears about the push,
       # and the cross-repo sync loop is silently dead with no red signal anywhere.
-      # Deliberately carries NO `if:` — a misconfiguration must never be able to
+      # Deliberately carries NO `if:`: a misconfiguration must never be able to
       # skip the assertion that catches it.
       - name: Assert dispatch target is configured
         env:
@@ -114,10 +114,10 @@ jobs:
             echo "Why this is fatal rather than a warning:"
             echo "  peter-evans/repository-dispatch defaults its 'repository' input to the"
             echo "  CURRENT repository (github.repository). With the variable empty, this"
-            echo "  workflow would dispatch 'crystal-updated' to ITSELF — green, notifying nobody,"
+            echo "  workflow would dispatch 'crystal-updated' to ITSELF: green, notifying nobody,"
             echo "  leaving the crystal <-> crystal-server submodule sync loop silently broken."
             echo
-            echo "How to fix — set an Actions *variable* (not a secret) named:"
+            echo "How to fix: set an Actions *variable* (not a secret) named:"
             echo "  CRYSTAL_SERVER_REPO_NAME"
             echo "to the full 'owner/repo' of the repo to notify:"
             echo "  crystal-inc/crystal-server"

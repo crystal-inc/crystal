@@ -9,7 +9,7 @@ import * as Y from 'yjs';
  * document (2.4 s and a second 142 MB copy for a 100k-node file) whose bytes
  * are almost never needed, because a warm document normally holds nothing the
  * server lacks. The capture is instead the attach-time state vector plus the
- * attach-time delete set — both cheap — and the structs the server lacks are
+ * attach-time delete set, both cheap, and the structs the server lacks are
  * encoded from the live document only when they are asked for, bounded above
  * by that state vector. A struct never leaves the store, so every clock below
  * the attach state vector is still there to encode; the bound keeps what was
@@ -38,8 +38,8 @@ export function captureAttachedState(doc: Y.Doc): AttachedStateCapture {
   if (doc.store.pendingStructs !== null || doc.store.pendingDs !== null)
     return encoded();
   const stateVector = Y.encodeStateVector(doc);
-  // Encoded against its own state vector, the document writes no structs —
-  // one zero byte — and then its whole delete set.
+  // Encoded against its own state vector, the document writes no structs,
+  // one zero byte, and then its whole delete set.
   const deletesOnly = Y.encodeStateAsUpdate(doc, stateVector);
   if (deletesOnly[0] !== 0) return encoded();
   return {
@@ -56,8 +56,8 @@ export function captureAttachedState(doc: Y.Doc): AttachedStateCapture {
  * the captured range is untouched, and the same state as diffing the attach-time
  * full encode (whose bytes may set a parentSub info bit Yjs never reads once an
  * origin is present). Edits made since attach can only change how a captured
- * struct is spelled — deleted content, a struct merged with a later one (cut
- * back at the attach clock) — never which ids it covers.
+ * struct is spelled (deleted content, a struct merged with a later one (cut
+ * back at the attach clock)) never which ids it covers.
  */
 export function encodeAttachedStateMissingFrom(
   capture: AttachedStateCapture,

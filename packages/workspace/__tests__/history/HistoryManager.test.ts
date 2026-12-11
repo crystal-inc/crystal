@@ -1,5 +1,5 @@
 /**
- * The history manager over an in-memory property store — no Yjs anywhere.
+ * The history manager over an in-memory property store: no Yjs anywhere.
  * The store is the shape the compact model takes: entities with flat
  * property maps, tombstoned rather than destroyed, so an incarnation is the
  * entity plus its generation.

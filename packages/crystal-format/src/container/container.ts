@@ -49,7 +49,7 @@ function fontMetadata(
 export const MAX_CONTAINER_BYTES = 256 * 1024 * 1024;
 
 /**
- * Per-entry decompressed-size cap enforced by `unzipSync`'s `filter` — before any bytes for
+ * Per-entry decompressed-size cap enforced by `unzipSync`'s `filter`, before any bytes for
  * that entry are inflated, fflate hands the filter the entry's declared `originalSize` from
  * the zip's local header. An entry over this cap (or one that would push the running
  * decompressed total over `MAX_CONTAINER_BYTES`) is never inflated at all, which is what
@@ -63,7 +63,7 @@ const MANIFEST = 'manifest.json';
 const IMAGES = 'assets/images/';
 const FONTS = 'assets/fonts/';
 
-/** An image key or font id safe to use as a zip entry name — no path traversal, no separators. */
+/** An image key or font id safe to use as a zip entry name: no path traversal, no separators. */
 const SAFE_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,200}$/;
 
 export function isSafeAssetKey(key: string): boolean {
@@ -168,7 +168,7 @@ function isManifestFont(
 /**
  * Structural validation of an untrusted, already-parsed `manifest.json` value. Every field a
  * downstream read relies on (`.formatVersion`, `.design.sha256`, `.images[i].key`, …) is
- * checked to actually be present and of the right type BEFORE any of those reads happen — a
+ * checked to actually be present and of the right type BEFORE any of those reads happen: a
  * hostile manifest (`null`, `{ images: [null] }`, a wrong `formatVersion`, …) is rejected
  * here rather than thrown from deep inside the read path.
  */
@@ -213,7 +213,7 @@ export type UnpackFailure = {
 };
 
 export interface UnpackOptions {
-  /** Overrides `MAX_ENTRY_BYTES` for this call — tests use this to exercise the cap cheaply. */
+  /** Overrides `MAX_ENTRY_BYTES` for this call: tests use this to exercise the cap cheaply. */
   readonly maxEntryBytes?: number;
 }
 
@@ -351,7 +351,7 @@ export function unpack(
   // Structural guarantee of the `{ ok: false }` contract: every step below reads an
   // untrusted zip and an untrusted, attacker-controlled `manifest.json`. `isManifest` and
   // the per-field checks are meant to catch every hostile shape, but this backstop is what
-  // turns "meant to" into a guarantee — an oversight in validation degrades to a rejected
+  // turns "meant to" into a guarantee: an oversight in validation degrades to a rejected
   // container instead of a thrown exception reaching the caller.
   try {
     const result = unpackChecked(

@@ -4,7 +4,7 @@
  * parents (e.g. `color.primary` when no literal `color.primary` token
  * exists but `color.primary.500` does).
  *
- * Returns a depth-first flat list — each entry knows its `level` for
+ * Returns a depth-first flat list: each entry knows its `level` for
  * rendering indentation. Mirrors `setsTree.ts` but for dot-paths.
  *
  * At every level a folder's OWN Tokens come before its sub-folders; see
@@ -48,13 +48,13 @@ function makeFolder(path: string, label: string, level: number): FolderBuild {
 }
 
 /**
- * A folder's own Tokens first, then its sub-folders — each sub-folder read the
+ * A folder's own Tokens first, then its sub-folders: each sub-folder read the
  * same way, all the way down.
  *
  * The order matters because the list has no rules or boxes: depth is said by
  * indentation alone, so a Token is read as belonging to whatever folder it
  * FOLLOWS. Emitting sub-folders first strands a parent's own Tokens after a
- * subtree that has nothing to do with them — `2color.400` printed under
+ * subtree that has nothing to do with them: `2color.400` printed under
  * `2color.primary` and read as one of its shades.
  *
  * Within each of the two runs the input order is kept, so this reorders only
@@ -139,8 +139,8 @@ export type TokensTreeBand =
  * Group a depth-first tree into bands: every maximal run of adjacent leaves
  * becomes one band, and each folder its own.
  *
- * Adjacency in the flat list already means "same parent, nothing between them"
- * — a nested folder interrupts the run, which is exactly where a new row
+ * Adjacency in the flat list already means "same parent, nothing between them":
+ * a nested folder interrupts the run, which is exactly where a new row
  * should start. So the grouping needs no extra rule about depth: it reads the
  * order the tree already put things in.
  */

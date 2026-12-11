@@ -240,7 +240,7 @@ export function createSelectionStore(
         // A marquee re-asserts its selection on every pointermove, and many of
         // those moves resolve to the selection already held. A fresh reference
         // would wake every consumer for a write that changed nothing, so an
-        // unchanged selection is not published. Capture still runs — `select`
+        // unchanged selection is not published. Capture still runs: `select`
         // re-captures on a no-op too, and this is only about who is notified.
         set((state) => {
           const editingPathId = editingPathForSelection(

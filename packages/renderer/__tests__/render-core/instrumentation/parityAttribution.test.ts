@@ -162,11 +162,11 @@ describe('AA-edge tolerance (interior-erode + min-area)', () => {
   });
 });
 
-describe('B#1 — small-node interior scales with node size', () => {
+describe('B#1: small-node interior scales with node size', () => {
   // A node smaller than 2×aaErodePx (≈32 device px) used to have NO eroded
   // interior, so EVERY divergence on it was misclassified AA-edge re-baseline.
   // The interior erode now scales with node size (min(aaErodePx, dim×fraction)),
-  // so even a sub-32px node retains an interior — a full-interior bug FAILS, a
+  // so even a sub-32px node retains an interior: a full-interior bug FAILS, a
   // thin perimeter AA band still PASSES.
 
   it('a SUB-32px (24×24) box with interior divergence FAILS parity', () => {
@@ -193,7 +193,7 @@ describe('B#1 — small-node interior scales with node size', () => {
     expect(regions[0]!.parityClass).toBe('parity');
     expect(regions[0]!.aaEdge).toBe(false);
     // A single 64px² window stays under the area cap, so it trips the gate via the
-    // MSSIM guard rather than as an oversized parity region — either way: NOT a pass.
+    // MSSIM guard rather than as an oversized parity region; either way: NOT a pass.
     const v = parityVerdict(0.5, regions, {
       mssimGate: 0.995,
       maxRegionAreaPx2: 256,
@@ -249,12 +249,12 @@ describe('B#1 — small-node interior scales with node size', () => {
   });
 });
 
-describe('B#2-live — empty-kinds fringe adjacent to a re-baseline box is its AA edge', () => {
+describe('B#2-live: empty-kinds fringe adjacent to a re-baseline box is its AA edge', () => {
   // The LIVE corpus surfaced false parity-fails on `instances-1k` / `parity-surface`
   // at zoom-1x: divergent windows with EMPTY kinds (no projected box overlaps them)
   // and NEGATIVE worst-SSIM, sitting just OUTSIDE a re-baseline node's AABB. The
   // `debugRegion` shift-scan proved bestShift=0,0 with IDENTICAL mean RGB on both
-  // renderers — i.e. NOT a content/shift bug, but the antialiased edge of a
+  // renderers, i.e. NOT a content/shift bug, but the antialiased edge of a
   // re-baseline node (an instance snapshot's zoom-flat blur edge / a gradient or
   // shadow fringe) bleeding 1px past the crisp projected box. Such a fringe is the
   // re-baseline node's own edge → re-baseline, not a stray-content parity fail.
@@ -285,7 +285,7 @@ describe('B#2-live — empty-kinds fringe adjacent to a re-baseline box is its A
   });
 });
 
-describe('B#8 — gate cap alignment (boundary proof at 256)', () => {
+describe('B#8: gate cap alignment (boundary proof at 256)', () => {
   // The harness now runs at MAX_PARITY_REGION_PX2 = 256 (16×16), matching the
   // cap every synthetic validates against. Prove a 257–1024px² interior bug
   // (which the OLD 1024 cap would have tolerated) FAILS at the aligned 256 cap.

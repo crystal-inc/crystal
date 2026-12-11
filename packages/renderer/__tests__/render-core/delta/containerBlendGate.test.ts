@@ -6,11 +6,11 @@
  * isolated group); everything else maps through `BLEND_MODES`.
  *
  * This suite is the DRIFT ALARM. The expected container set below is recomputed
- * INDEPENDENTLY from the engine's authoritative `NODE_TYPES` list — so if
+ * INDEPENDENTLY from the engine's authoritative `NODE_TYPES` list, so if
  * someone ever re-hardcodes `CONTAINER_WIRE_KINDS` to a literal set (or forgets
  * to include a newly-added `acceptsChildren` type), the two diverge and this
- * fails. Only a type that genuinely carries the config can be a container —
- * nothing else can accidentally get in.
+ * fails. Only a type that genuinely carries the config can be a container.
+ * Nothing else can accidentally get in.
  */
 import { describe, it, expect } from 'vitest';
 import {
@@ -27,7 +27,7 @@ import {
   coreBlendMode,
 } from '../../../src/render-core/delta/DeltaSerializerV2';
 
-// Independent recomputation — derived from the engine, NOT from
+// Independent recomputation: derived from the engine, NOT from
 // CONTAINER_WIRE_KINDS. If the serializer's set drifts from this, the equality
 // assertion below breaks.
 const expectedContainerKinds = new Set(

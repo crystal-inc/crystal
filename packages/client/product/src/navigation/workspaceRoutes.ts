@@ -88,7 +88,7 @@ type CatalogRoute = Route extends infer R
 /**
  * The screens of a catalog, stated once and checked against the route type: a route that can carry
  * a `libraryId` and is missing here does not compile. A screen left out keeps no library, so moving
- * to it switches the catalog's key and reopens the catalog under the whole dashboard — Recents was
+ * to it switches the catalog's key and reopens the catalog under the whole dashboard: Recents was
  * missing, and every visit flashed the loading screen.
  */
 const CATALOG_SCREENS = {

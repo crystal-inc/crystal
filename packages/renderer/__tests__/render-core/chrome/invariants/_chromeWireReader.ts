@@ -17,8 +17,8 @@ import {
  *
  * The production decoder is Rust (`scene/chrome_state.rs`), so a TypeScript
  * round-trip has nobody to round-trip against. This walks the buffer from the
- * WIRE CONTRACT instead — the header counts, the group order, and the generated
- * `CHROME_*` offsets and record sizes that both languages are generated from —
+ * WIRE CONTRACT instead (the header counts, the group order, and the generated
+ * `CHROME_*` offsets and record sizes that both languages are generated from)
  * rather than from anything the encoder does. It is deliberately written the
  * long way round: it locates the label group by SKIPPING every group in front of
  * it, and it finds the trailing blob by skipping every group behind it too, so a
@@ -29,7 +29,7 @@ import {
  * committed `packages/render-core/tests/fixtures/chrome.bin` fixture is decoded
  * by the Rust `fixtures_roundtrip` test, which is what proves the two languages
  * read the same bytes. One fixture pins one frame; this reader exists so a
- * PROPERTY can cover the shapes that frame cannot hold — every alignment, both
+ * PROPERTY can cover the shapes that frame cannot hold: every alignment, both
  * empty and multi-byte text, and every combination of the record groups
  * the labels have to be found behind.
  */
@@ -59,7 +59,7 @@ import {
 } from '../../../../src/render-core/generated/deltaLayoutV2';
 import type { EdgeAlign } from '../../../../src/rendering/helpers/boxLabelPlacement';
 
-/** One label as the wire describes it — a resolved placement plus presentation. */
+/** One label as the wire describes it: a resolved placement plus presentation. */
 export interface DecodedChromeLabel {
   anchorX: number;
   anchorY: number;
@@ -78,7 +78,7 @@ export interface DecodedChromeLabel {
 export interface DecodedChromeLabels {
   labels: DecodedChromeLabel[];
   /**
-   * One past the last byte the contract accounts for — every fixed record group
+   * One past the last byte the contract accounts for: every fixed record group
    * plus every label text plus every cursor name. A writer and a reader that
    * agree about the layout agree about this number and the buffer's length.
    */

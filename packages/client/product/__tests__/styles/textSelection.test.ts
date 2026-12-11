@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 /**
  * The app-wide selection block lives in `@layer base` so a region that holds
- * readable prose can opt back out with the `select-text` utility — which is how
+ * readable prose can opt back out with the `select-text` utility, which is how
  * the AI transcript stays copyable. That claim is about the CASCADE, and the
  * package's own browser tests cannot check it: they import `index.css` through a
  * Vite pipeline with no Tailwind plugin, so no utility is generated there at all
@@ -39,7 +39,7 @@ function enclosingLayer(css: string, index: number): string | null {
     if (!css.startsWith('@layer ', i)) continue;
     const open = css.indexOf('{', i);
     const semi = css.indexOf(';', i);
-    // `@layer a, b;` declares order and has no block — skip it.
+    // `@layer a, b;` declares order and has no block: skip it.
     if (open !== -1 && (semi === -1 || open < semi)) {
       layer = css.slice(i + '@layer '.length, open).trim();
     }

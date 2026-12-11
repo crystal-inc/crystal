@@ -16,7 +16,7 @@ import type {
 /**
  * Registry-facing shapes. The Token type union and value model live with the
  * store in `./types.ts`; this module declares only what the registry
- * itself adds — authoring schemas, value schemas, drafts and results.
+ * itself adds, authoring schemas, value schemas, drafts and results.
  */
 export type TokenValueFor<Type extends TokenType> = Extract<
   TokenValue,
@@ -76,8 +76,8 @@ export interface TokenAtomicValueSchema {
  * A part is not the same thing as a Token type. When `type` is present the
  * part is authored exactly as a standalone Token of that type would be, and a
  * `{reference}` to such a Token is accepted. When `type` is ABSENT the part is
- * an enumerated KEYWORD that only ever exists inside this composite — Effect's
- * `type`, Stroke's `style` — so it has no registry entry of its
+ * an enumerated KEYWORD that only ever exists inside this composite (Effect's
+ * `type`, Stroke's `style`) so it has no registry entry of its
  * own, is authored as a select, and cannot be pointed at a Token. `options` is
  * then required, and the registry compiler rejects a keyword part without it.
  */

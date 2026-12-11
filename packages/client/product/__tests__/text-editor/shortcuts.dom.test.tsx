@@ -41,7 +41,7 @@ function makeFragmentWithText(text: string): Y.XmlFragment {
 interface SeedResult {
   nodeId: string;
   /**
-   * The Y.XmlFragment currently attached to the node inside the SceneGraph —
+   * The Y.XmlFragment currently attached to the node inside the SceneGraph:
    * NOT the temp fragment we constructed for the input. SceneGraph.addNode
    * rebuilds the fragment under its own Y.Doc, so the live fragment that PM
    * mounts against (and that we need to read marks back from) lives there.
@@ -113,7 +113,7 @@ function getInlineMarks(
     }>;
   };
   const inlines = json.content[0]?.content ?? [];
-  // Aggregate marks across all inline runs — multiple runs may carry the same
+  // Aggregate marks across all inline runs: multiple runs may carry the same
   // mark type after a partial toggle, but for these tests we issue toggles
   // against a full-selection so a single run with the mark covers everything.
   return inlines.flatMap((r) => r.marks ?? []);
@@ -239,14 +239,14 @@ describe('text-editor shortcuts', () => {
       ),
     );
 
-    // First Cmd+U — none → underline.
+    // First Cmd+U: none → underline.
     toggleUnderline(getFragment)(view.state, view.dispatch, view);
 
     const marksOn = getInlineMarks(getFragment());
     const underlineMark = marksOn.find((m) => m.type === 'textDecoration');
     expect(underlineMark?.attrs?.value).toBe('underline');
 
-    // Second Cmd+U — underline → none. `toggleUnderline` now replaces the
+    // Second Cmd+U: underline → none. `toggleUnderline` now replaces the
     // mark value (via setMarkValue) instead of stripping the mark, so the
     // textDecoration mark stays on the run with `value: 'none'`.
     view.dispatch(

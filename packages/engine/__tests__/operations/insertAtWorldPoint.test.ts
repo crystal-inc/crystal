@@ -215,11 +215,11 @@ describe('insertAtWorldPoint', () => {
     expect(graph.getNode(leaf.id)).toBeUndefined();
   });
 
-  it('clones the transient subtree per call — re-inserting the same source children does not crash on duplicate ids', () => {
+  it('clones the transient subtree per call: re-inserting the same source children does not crash on duplicate ids', () => {
     // This is the high-risk scenario Copilot flagged on PR #10: parser
     // output held in caller state (`pendingDrop.payload.tree`) can be
-    // passed to insertAtWorldPoint more than once before the state clears
-    // — a quick double-click on the placement overlay, an AI bridge
+    // passed to insertAtWorldPoint more than once before the state clears;
+    // a quick double-click on the placement overlay, an AI bridge
     // retry, etc. Without per-call cloning the second pass would call
     // `graph.addNode` with ids already present in the graph and crash.
     const graph = createStandaloneSceneGraph();
@@ -311,7 +311,7 @@ describe('insertAtWorldPoint', () => {
     });
     insertAtWorldPoint(graph, section, 0, 0, { skipAbsorb: true });
 
-    // Rect stays at root — not absorbed.
+    // Rect stays at root, not absorbed.
     expect(graph.getParent(rect.id)).toBeNull();
   });
 });

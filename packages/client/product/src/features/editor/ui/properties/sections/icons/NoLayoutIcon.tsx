@@ -1,7 +1,7 @@
 import type { IconProps } from '@repo/ui-kit/icons';
 
 /**
- * Frame with 4 floating dots — represents "frame without auto-layout".
+ * Frame with 4 floating dots: represents "frame without auto-layout".
  *
  * Accepts the Lucide-compatible prop shape so it slots into anywhere a
  * `IconComponent` is expected (notably `<Icon size={…} />`).

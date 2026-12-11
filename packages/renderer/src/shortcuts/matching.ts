@@ -39,16 +39,16 @@ export function normalizeKey(e: KeyboardEvent): {
 }
 
 /**
- * Given a list of candidate keys, returns the one that matches the event —
+ * Given a list of candidate keys, returns the one that matches the event,
  * or null if none match.
  *
  * Matching strategy:
  *   1. Ignore IME composition events (partial CJK input, `e.key === 'Process'`).
- *   2. Prefer `pressedKey` (derived from `e.key`) — this respects keyboard
+ *   2. Prefer `pressedKey` (derived from `e.key`). This respects keyboard
  *      layouts (AZERTY, Dvorak, QWERTZ). Users expect the letter they *type*
  *      to trigger the shortcut, not the physical key position.
- *   3. If `pressedKey` looks *transformed* — i.e. it's not a plain single
- *      alphanumeric character — fall back to `codeKey` (the physical key).
+ *   3. If `pressedKey` looks *transformed* (i.e. it's not a plain single
+ *      alphanumeric character) fall back to `codeKey` (the physical key).
  *      This single rule handles several cases at once:
  *        - macOS Alt:   ⌥K → 'ż'        → fallback to 'k'
  *        - Shift+digit: Shift+1 → '!'   → fallback to '1'
@@ -71,7 +71,7 @@ export function matchShortcutKey(
 
 /**
  * True when the event is the press OR release of a modifier KEY itself
- * (Shift / Alt / Meta / Control), keyed on the physical key — NOT on the held
+ * (Shift / Alt / Meta / Control), keyed on the physical key: NOT on the held
  * modifier state. Needed for live mid-gesture recompute: on a Shift/Alt KEYUP
  * the corresponding `e.shiftKey`/`e.altKey` flag is already `false`, so a
  * held-state check (`isKey(e, 'shift')`) misses the release. Matching `e.key`
@@ -88,7 +88,7 @@ export function isModifierKeyEvent(e: KeyboardEvent): boolean {
 }
 
 /**
- * Unified key/modifier check — true if the event matches any of the given names.
+ * Unified key/modifier check: true if the event matches any of the given names.
  *
  * Accepts two kinds of names:
  *   - **Key names**: lowercase key strings like 'escape', 'enter', 'space', 'z'.
@@ -98,7 +98,7 @@ export function isModifierKeyEvent(e: KeyboardEvent): boolean {
  *     "Cmd on macOS, Ctrl on Windows/Linux" (checks `hasMod`). `'shift'` checks
  *     `e.shiftKey`. `'alt'` / `'option'` checks `e.altKey`.
  *
- * Modifier aliases check the *held* state, not the pressed key — so
+ * Modifier aliases check the *held* state, not the pressed key, so
  * `isKey(e, 'ctrl')` is true while Ctrl is held even if the triggering key is
  * something else (e.g. during a Ctrl+Z event). Compose with `&&` for
  * "key pressed AND modifier held" checks:

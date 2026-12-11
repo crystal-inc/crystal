@@ -26,7 +26,7 @@ const ANCHOR_LABELS: Record<AlignAxis, Record<AlignAnchor, string>> = {
 };
 
 /**
- * Internal logic for alignSelection — pure work, no atomic boundary.
+ * Internal logic for alignSelection: pure work, no atomic boundary.
  * Use `alignSelection` (without underscore) from external callers.
  */
 export async function _alignSelection(
@@ -57,7 +57,7 @@ export async function _alignSelection(
 }
 
 /**
- * Canonical alignSelection — explicit typed input, OperationResult envelope.
+ * Canonical alignSelection: explicit typed input, OperationResult envelope.
  * Delegates to the engine `alignNodes` primitive; this orchestrator's only
  * job is typed-input → engine call → batched-write → OperationResult.
  */

@@ -32,7 +32,7 @@ export function useProjectCreationTeam(): ProjectCreationTeam | null {
 
 /**
  * Starting a project, whatever the control that starts it looks like: the control gets `start`,
- * this owns the dialog and lands on the new project — selected in the local library, or opened
+ * this owns the dialog and lands on the new project; selected in the local library, or opened
  * on the server.
  */
 export function CreateProjectAction({

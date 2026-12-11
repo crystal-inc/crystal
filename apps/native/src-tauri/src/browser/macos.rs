@@ -548,7 +548,7 @@ pub(super) fn denied_origins(app: &tauri::AppHandle) -> Vec<url::Origin> {
         .collect()
 }
 /// A configuration on the shared guest profile, as every guest web view
-/// starts — the visible browser and the hidden capture sessions alike, so a
+/// starts: the visible browser and the hidden capture sessions alike, so a
 /// page answers both the same way and both carry the same login.
 pub(super) fn guest_configuration(
     identifier: &str,

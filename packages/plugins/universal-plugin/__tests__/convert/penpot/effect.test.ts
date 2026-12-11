@@ -32,7 +32,7 @@ describe('penpotConverter effect round-trip (effectToNeutral ∘ effectToHost)',
       offset: { x: -1, y: -2 },
       radius: 6,
     };
-    // #112233ff (opaque) folds to #112233 on read-back — penpot color opacity is 1.
+    // #112233ff (opaque) folds to #112233 on read-back: penpot color opacity is 1.
     expect(rt(e)).toEqual<NeutralEffect>({ ...e, color: '#112233' });
   });
 
@@ -102,7 +102,7 @@ describe('penpotConverter effect round-trip (effectToNeutral ∘ effectToHost)',
   });
 });
 
-describe('penpotConverter effect — never-silent loud degrade', () => {
+describe('penpotConverter effect: never-silent loud degrade', () => {
   it('effectToHost throws Unavailable for a backgroundBlur (penpot has no background blur)', () => {
     // Penpot's only blur is layer-blur; a backgroundBlur cannot be emitted → LOUD, never a silent reshape.
     expect(() =>

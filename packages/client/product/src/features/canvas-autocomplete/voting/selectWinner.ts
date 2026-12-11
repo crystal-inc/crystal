@@ -9,7 +9,7 @@ export interface Winner {
 
 export type NoWinner = { readonly reason: 'no-consensus' | 'none-valid' };
 
-/** A slot whose patch cannot be keyed abstains, like a rejected one — it never sinks the whole vote. */
+/** A slot whose patch cannot be keyed abstains, like a rejected one. It never sinks the whole vote. */
 function keyOf(completion: ValidCompletion): string | null {
   try {
     return canonicalPatchKey(completion);

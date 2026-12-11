@@ -6,7 +6,7 @@ import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 
 /** Selectable formats. PNG/JPG raster + SVG vector are attempted; PDF is a
- *  documented v1 gap (`runExport` reports "coming soon" on export) — kept in the
+ *  documented v1 gap (`runExport` reports "coming soon" on export): kept in the
  *  list so a `.fig`-imported PDF setting round-trips and displays. */
 const FORMAT_OPTIONS: { value: ExportSetting['format']; label: string }[] = [
   { value: 'png', label: 'PNG' },
@@ -18,7 +18,7 @@ const FORMAT_OPTIONS: { value: ExportSetting['format']; label: string }[] = [
 /**
  * One export setting on one line: scale and format, with remove in the gutter.
  * A vector format has no scale, so its format takes the whole line. The stored
- * `suffix` is kept as it is — it has no field here for now.
+ * `suffix` is kept as it is. It has no field here for now.
  */
 export function ExportRow({
   setting,

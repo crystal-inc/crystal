@@ -16,10 +16,10 @@ import {
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 
 /**
- * Internal logic for wrapVariantInComponentSet — pure work, no atomic boundary.
+ * Internal logic for wrapVariantInComponentSet: pure work, no atomic boundary.
  * Use `wrapVariantInComponentSet` (without underscore) from external callers.
  *
- * Wraps a single variant frame in a NEW componentSet container — the live
+ * Wraps a single variant frame in a NEW componentSet container: the live
  * SceneGraph equivalent of the detached-BaseNode helper of the same name
  * (which the .fig importer uses pre-scene-construction). The scene mutation is
  * the same one `createComponent` performs once it has a frame: wrap the frame
@@ -85,7 +85,7 @@ async function _wrapVariantInComponentSet(
 }
 
 /**
- * Canonical wrapVariantInComponentSet — wraps a variant frame in a new
+ * Canonical wrapVariantInComponentSet: wraps a variant frame in a new
  * ComponentSet container in a single labeled atomic undo entry.
  */
 export async function wrapVariantInComponentSet(

@@ -36,7 +36,7 @@ import {
  * The window-pinned surface behind the Main opening, offset back by the
  * opening's origin. It also publishes where the opening sits on it
  * (`--canvas-opening-*`), so content drawn on the surface that belongs to the
- * PANE rather than the window — the loading bar, centred in the canvas — can
+ * PANE rather than the window (the loading bar, centred in the canvas) can
  * place itself without measuring anything.
  */
 function canvasSurfaceStyle(
@@ -55,7 +55,7 @@ function canvasSurfaceStyle(
 }
 
 /**
- * The canvases, each in its own rounded pane NESTED in the work area — one
+ * The canvases, each in its own rounded pane NESTED in the work area: one
  * pane while Main is alone, two while split, the side's alone while it is
  * maximized (see `workSurfacePanes`). Around them, the tray: the page's own
  * container, painted over the full-window canvas layer everywhere but the
@@ -225,7 +225,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
       ) : null}
       {/* The tray: the page's own container, painted opaque over the canvases
       everywhere but the panes. The frame above rounds its outer corners;
-      this rounds the panes'. Pointer-transparent — the margins are
+      this rounds the panes'. Pointer-transparent: the margins are
       nobody's canvas. */}
       <div
         aria-hidden='true'
@@ -246,8 +246,8 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
       />
       {/* Each pane's shadow, cast onto the tray around it. A box shadow is
       never painted inside its own box, so these transparent boxes over the
-      panes shade only the tray and leave the canvases — and a browser's
-      native page — untouched. */}
+      panes shade only the tray and leave the canvases (and a browser's
+      native page) untouched. */}
       {holes.map((pane, index) => (
         <div
           key={index}

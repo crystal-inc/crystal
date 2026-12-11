@@ -3,7 +3,7 @@ import type { Bounds } from '../geometry/types';
 /**
  * One Alt/Option measure-on-hover dimension line: with a node selected,
  * holding Alt and hovering another node draws red H + V dimension lines showing the
- * bounding-box distances between the two AABBs. PURE world geometry — the renderer
+ * bounding-box distances between the two AABBs. PURE world geometry: the renderer
  * projects + draws the red segment, the end-ticks, and the distance number.
  *
  * A horizontal gap is a segment at a shared `y` (`y1===y2`); a vertical gap is a
@@ -52,7 +52,7 @@ function overlapMid(a0: number, a1: number, b0: number, b1: number): number {
 
 /**
  * Compute the Alt-measure H + V dimension lines between the SELECTED node's box and
- * the HOVERED node's box (the hovered/nested box is an INPUT — resolving WHICH node
+ * the HOVERED node's box (the hovered/nested box is an INPUT: resolving WHICH node
  * is the nested Cmd/Ctrl target under the cursor is a hit-test / gesture-layer
  * concern, deferred to 7e). Emits at most one horizontal and one vertical line:
  *

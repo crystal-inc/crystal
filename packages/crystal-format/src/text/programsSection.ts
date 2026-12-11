@@ -12,7 +12,7 @@ import { inertJson, printAttrValue } from './values';
  * The `<Programs>` section: one `<Program>` per definition, its SkSL carried
  * verbatim between `<Source>` / `</Source>` (and the optional state pass between
  * `<Pass>` / `</Pass>`). Nothing inside a body is escaped, so a source is read
- * raw up to its closing tag — which is why a source may never contain
+ * raw up to its closing tag, which is why a source may never contain
  * `</Source>` or `</Pass>` (`validateProgramDefinition` refuses one).
  *
  * ```
@@ -25,7 +25,7 @@ import { inertJson, printAttrValue } from './values';
  * ```
  */
 
-// The closing tags a body is read raw up to — the same constant the validator refuses in a source.
+// The closing tags a body is read raw up to: the same constant the validator refuses in a source.
 const SOURCE_CLOSE = RESERVED_SOURCE_TAGS.source;
 const PASS_CLOSE = RESERVED_SOURCE_TAGS.pass;
 const PROGRAM_CLOSE = '</Program>';

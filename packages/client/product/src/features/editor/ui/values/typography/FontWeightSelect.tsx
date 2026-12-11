@@ -38,7 +38,7 @@ export function FontWeightSelect({
     ? [{ value: MIXED, label: 'Mixed' }, ...choices]
     : choices.some((option) => option.value === value)
       ? choices
-      : [{ value, label: value || '—' }, ...choices];
+      : [{ value, label: value || '-' }, ...choices];
   return (
     <Select
       aria-label='Font weight'

@@ -23,7 +23,7 @@ interface CustomFramePresetsSectionProps {
  * affordance per saved row.
  *
  * It is a sibling of the built-in groups rather than an entry in their list
- * because the engine's catalog is closed domain data — `FramePresetGroupId` has
+ * because the engine's catalog is closed domain data: `FramePresetGroupId` has
  * no `'custom'` member on purpose, and widening it would push a per-user
  * preference down into a package that must not know about one.
  */
@@ -50,22 +50,22 @@ export function CustomFramePresetsSection({
   const bodyShowing = !filteredAway && (searching || open);
 
   // The draft row is one of `Section`'s children, and `Section` renders its body
-  // only while open — so collapsing the group, or filtering it away below,
+  // only while open, so collapsing the group, or filtering it away below,
   // UNMOUNTS the form while this component (which owns the flag) stays mounted.
   // The flag has to be brought back in step with the body it describes, or
   // reopening the group shows an empty form nobody asked for, on top of values
-  // that were silently discarded — and that invisible form also suppresses the
+  // that were silently discarded, and that invisible form also suppresses the
   // `No custom sizes` line for a user who has no saved sizes.
   //
   // Reset during render rather than from an effect: it is a state/props
   // contradiction, not a side effect, so it is resolved before anything is
   // painted. Deriving it from `bodyShowing` also covers every way the body can
-  // go away at once — there is no per-exit reset to forget when a new one
+  // go away at once. There is no per-exit reset to forget when a new one
   // appears.
   if (draftOpen && !bodyShowing) setDraftOpen(false);
 
   // A searching group with no hits disappears entirely, exactly like the
-  // built-in groups — a lone "Custom / No sizes match" header sitting below a
+  // built-in groups: a lone "Custom / No sizes match" header sitting below a
   // filtered list would read as a broken group rather than an empty one.
   if (filteredAway) return null;
 
@@ -80,7 +80,7 @@ export function CustomFramePresetsSection({
           label='Add custom size'
           onClick={() => {
             // `Section` swallows clicks on its action slot, so the group is
-            // expanded here explicitly — one click both opens the group and
+            // expanded here explicitly: one click both opens the group and
             // starts the entry.
             onOpenChange(true);
             setDraftOpen(true);
@@ -125,8 +125,8 @@ type DraftDimension = 'width' | 'height';
  * "mirror an external value, commit on blur", and a create form has no external
  * value to mirror.
  *
- * The validation here is for FEEDBACK — keep the draft open, mark the offending
- * field — not for data integrity. `addPreset` rejects an unusable size on its
+ * The validation here is for FEEDBACK (keep the draft open, mark the offending
+ * field) not for data integrity. `addPreset` rejects an unusable size on its
  * own, and does so silently, so the message has to be decided before the call.
  */
 function CustomFramePresetDraftRow({
@@ -142,7 +142,7 @@ function CustomFramePresetDraftRow({
   const [invalid, setInvalid] = useState<DraftDimension | null>(null);
 
   /**
-   * Drops the marker only when it belongs to the field being edited — typing a
+   * Drops the marker only when it belongs to the field being edited: typing a
    * height must not clear a "this width is unusable" flag while the width is
    * still unusable.
    */

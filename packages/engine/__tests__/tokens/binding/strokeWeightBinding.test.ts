@@ -113,17 +113,17 @@ describe('borderSide binding targets a STABLE edge field', () => {
       },
     );
 
-    // Untouched — weight unchanged.
+    // Untouched: weight unchanged.
     expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(
       uniformValue(2),
     );
   });
 
-  it('two edge writes in ONE batch COMPOSE — the second does not clobber the first', () => {
+  it('two edge writes in ONE batch COMPOSE: the second does not clobber the first', () => {
     // Both edge writes land inside a single `batchUpdate`, so the observer /
     // shadow rebuild fires only at transaction end. The second call must read
-    // the CURRENT weight (with `top` already set) from the live CRDT — not the
-    // pre-batch shadow — or it re-expands the original uniform weight and
+    // the CURRENT weight (with `top` already set) from the live CRDT, not the
+    // pre-batch shadow, or it re-expands the original uniform weight and
     // clobbers `top` back to 1.
     const graph = createStandaloneSceneGraph();
     const id = addRectWithStroke(graph, {

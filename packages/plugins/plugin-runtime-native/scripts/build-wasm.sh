@@ -38,7 +38,7 @@ fi
 
 # RQUICKJS_SYS_NO_WASI_SDK stops rquickjs-sys from fetching its own SDK, which
 # makes pointing cc-rs at the one above our job. cc-rs reads the target-suffixed
-# CC/AR/CFLAGS, not a bare WASI_SDK — without them it silently falls through to
+# CC/AR/CFLAGS, not a bare WASI_SDK, without them it silently falls through to
 # the system clang, which has no wasm32 sysroot and fails on <stdlib.h>.
 WASI_SDK_PATH="$SDK" \
 WASI_SYSROOT="$SDK/share/wasi-sysroot" \

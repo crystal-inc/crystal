@@ -132,7 +132,7 @@ function applySingleIntent(
   const newParentId =
     intent.type === 'into' ? intent.frameId : intent.newParentId;
 
-  // Reparented OUT of its old container — prune it if it can't exist empty
+  // Reparented OUT of its old container: prune it if it can't exist empty
   // (a group), cascading up. Runs inside the caller's `runWorkspaceAction('Move
   // layer')` so the move + prune are one undo step.
   if (newParentId !== oldParentId) {
@@ -150,7 +150,7 @@ function applySingleIntent(
     newParentId !== oldParentId
   ) {
     // Frame locks are per-user SESSION state (not the document), so setEscapeLock
-    // opens no workspace action — it writes the lock store directly and is safe
+    // opens no workspace action. It writes the lock store directly and is safe
     // to fire-and-forget from inside this move action.
     setEscapeLock(
       { nodeId: sourceId, parentId: oldParentId },
@@ -176,11 +176,11 @@ function applySingleIntent(
  * Anchored multi-drag: the grabbed row is the anchor and lands at the drop
  * site; other selected rows are inserted around it preserving DFS order.
  * Delegates the graph mutation to `_moveSelection` (the canonical surface
- * op's pure internal — no atomic boundary, runs inside the outer
+ * op's pure internal: no atomic boundary, runs inside the outer
  * `runWorkspaceAction` opened by `applyIntent`).
  *
  * Lock bookkeeping (frame escape / enter locks per moved id) stays in this
- * drag controller — it's a drag-controller concern, not a move concern.
+ * drag controller. It's a drag-controller concern, not a move concern.
  */
 async function applyMultiIntent(
   anchorId: string,
@@ -212,7 +212,7 @@ async function applyMultiIntent(
     dropIndex = resolved;
   }
 
-  // Per-id parent guard — if any selected id is rejected by the target
+  // Per-id parent guard: if any selected id is rejected by the target
   // parent, skip the whole drop. Conservative on purpose: partial drops
   // would be surprising.
   if (targetParentId !== null) {
@@ -226,7 +226,7 @@ async function applyMultiIntent(
   }
 
   // Snapshot pre-move parents for lock bookkeeping (must read BEFORE the
-  // move runs — _moveSelection rewrites `parentId`).
+  // move runs: _moveSelection rewrites `parentId`).
   const oldParents = new Map<string, string | null>();
   for (const id of ids) {
     oldParents.set(id, graph?.getNode(id)?.parentId ?? null);
@@ -244,7 +244,7 @@ async function applyMultiIntent(
   );
   if (!result.ok) return;
 
-  // Frame escape/enter locks — apply for every moved node (mirrors single-drag).
+  // Frame escape/enter locks: apply for every moved node (mirrors single-drag).
   for (const [id, oldParentId] of oldParents) {
     if (
       oldParentId &&
@@ -344,7 +344,7 @@ export function useLayerDrag(
           if (!ids) return [];
           // Multi-drag: combine descendants of every selected id PLUS the
           // selected ids themselves (a selected id is never a valid drop
-          // target — only the anchor is excluded by the controller's
+          // target: only the anchor is excluded by the controller's
           // sourceId check). Single-drag falls back to plain descendants.
           if (ids.length > 1) {
             const out = new Set<string>();

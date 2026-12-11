@@ -1,8 +1,8 @@
 /**
- * FROZEN REFERENCE VALUES — audit of a reference design tool, 2026-08-06/07.
+ * FROZEN REFERENCE VALUES: audit of a reference design tool, 2026-08-06/07.
  *
  * DO NOT EDIT the expectations to make a test go green. A test failing on this
- * data means either our code broke OR the contract changed — and in the second
+ * data means either our code broke OR the contract changed, and in the second
  * case what is needed is a fresh measurement, not a patched digit.
  *
  * ── WHAT THESE COVER: THE PANEL, NOT THE CANVAS ──────────────────────────────
@@ -19,7 +19,7 @@
  */
 
 /**
- * Probe N1 — the X field on a multi-selection, MEASURED (4 captures,
+ * Probe N1: the X field on a multi-selection, MEASURED (4 captures,
  * 2026-08-06), on the same scene and in the same run as
  * {@link PANEL_WIDTH_PER_ELEMENT}.
  *
@@ -33,7 +33,7 @@
  * IT LOOKS DRASTIC AND IT IS STILL THE MEASUREMENT. Stacking a selection on one
  * coordinate is a real thing to ask for ("put these all at the left margin"),
  * and it is the only rule under which what the field shows and what it writes
- * share a unit — the field READS one element's x, never the box's.
+ * share a unit: the field READS one element's x, never the box's.
  *
  * THE TWO X VALUES MUST DIFFER for this fixture to be worth anything. Two
  * elements sharing an x cannot tell an absolute per-element write from a
@@ -45,7 +45,7 @@
  * `a` still landed on 0 (it sat on the edge) while `b` landed on 300 and the box
  * stayed 400 wide. So `b` is the element that decides the case, and
  * `selectionBoxWidth` is where the difference is visible in one number. Both are
- * assertions on the WRITTEN scene rather than on this data — a fixture cannot
+ * assertions on the WRITTEN scene rather than on this data: a fixture cannot
  * rule anything out by describing itself.
  */
 export const PANEL_X_PER_ELEMENT = {
@@ -65,7 +65,7 @@ export const PANEL_X_PER_ELEMENT = {
 /**
  * The Y field, by the same rule as {@link PANEL_X_PER_ELEMENT}. N1 measured the
  * X field; Y shares the rule and shared the defect, and the two setters are
- * separate code paths, so it is pinned separately. The geometry is OURS — the
+ * separate code paths, so it is pinned separately. The geometry is OURS: the
  * transpose of N1's, so the same "the two values must differ" argument holds on
  * the other axis.
  */
@@ -83,7 +83,7 @@ export const PANEL_Y_PER_ELEMENT = {
 } as const;
 
 /**
- * Probe N1 — the WIDTH field on a multi-selection, MEASURED (4 captures,
+ * Probe N1: the WIDTH field on a multi-selection, MEASURED (4 captures,
  * 2026-08-06), with an arithmetic cross-check on the reported selection box and
  * on the reported gap.
  *
@@ -91,16 +91,16 @@ export const PANEL_Y_PER_ELEMENT = {
  * displays `W 100` (the shared per-element width, NOT the 400-wide selection
  * box). Typing `200`:
  *
- *   - gives EACH element a width of 200 — `[100, 300]` and `[400, 600]`;
+ *   - gives EACH element a width of 200: `[100, 300]` and `[400, 600]`;
  *   - leaves both origins where they were;
  *   - so the reported selection box grows to 500 × 100 and the reported gap
- *     SHRINKS to 100. The gap is not scaled — the box grew by the width
+ *     SHRINKS to 100. The gap is not scaled: the box grew by the width
  *     difference alone.
  *
  * The probe was run because the reading and the writing of this field were in
  * different units: the panel showed one element's width and the write scaled the
  * SELECTION BOX to the typed number. A user seeing `100` and typing `200` got
- * 50 — a defect on its own terms, before any question of parity.
+ * 50: a defect on its own terms, before any question of parity.
  */
 export const PANEL_WIDTH_PER_ELEMENT = {
   members: [
@@ -121,13 +121,13 @@ export const PANEL_WIDTH_PER_ELEMENT = {
 } as const;
 
 /**
- * Probe R4 — the ROTATION field on a multi-selection. Reported in prose, with no
+ * Probe R4: the ROTATION field on a multi-selection. Reported in prose, with no
  * numbers: typing a value sets THE SAME ABSOLUTE VALUE on every selected
  * element. Probe R3c independently rules out the same absolute-per-element rule
  * for the DRAG (it measured 30 and 29, not 30 and 30), which is what makes the
  * two verbs distinguishable at all.
  *
- * The geometry below is OURS, not the tool's — R4 froze the rule, not a
+ * The geometry below is OURS, not the tool's: R4 froze the rule, not a
  * fixture. It is chosen to defeat the two ways a wrong implementation passes:
  *
  *   - the two rotations DIFFER, so a rigid rotation of the selection (which adds

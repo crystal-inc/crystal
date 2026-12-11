@@ -9,12 +9,12 @@ import type { VariableRef, VariableSetRef } from '../variable';
 
 /**
  * Build a {@link HostBackend} from a per-host {@link HostAdapter}. This is the
- * host-AGNOSTIC apply / pre-flight / commit engine — lifted out of the figma
+ * host-AGNOSTIC apply / pre-flight / commit engine: lifted out of the figma
  * backend so every host shares ONE copy. Adding a host = writing ONE adapter.
  *
  * `commit` reproduces the original figma flow generically:
- *   1. `validateOps` — structural verify (well-formed IR).
- *   2. `assertOne` over the WHOLE stream — read-only atomic pre-flight; a stream
+ *   1. `validateOps`: structural verify (well-formed IR).
+ *   2. `assertOne` over the WHOLE stream: read-only atomic pre-flight; a stream
  *      that degrades on a HANDLE-FREE decision (radial gradient, non-empty stroke,
  *      unmappable scalar) throws BEFORE the first mutation.
  *   3. pre-hydrate ALL external refs, run handle-dependent target assertions,
@@ -75,7 +75,7 @@ export function createBackend<H, S, V>(
    * empty when lossless). A `create` materializes + records the node, then applies
    * its resolved config's fields by routing each through the SAME `routeSetOp` SSOT
    * the set handlers use, accumulating their warnings. Exhaustive over the
-   * `Operation` union — the `never` default fails compilation if a variant is added.
+   * `Operation` union: the `never` default fails compilation if a variant is added.
    */
   const applyOne = (
     ctx: Map<NodeId, H>,
@@ -347,7 +347,7 @@ export function createBackend<H, S, V>(
 
     commit: async (_label: string, ops: Operation[]) => {
       validateOps(ops);
-      // Atomic pre-flight over the WHOLE stream BEFORE any mutation — a HANDLE-FREE
+      // Atomic pre-flight over the WHOLE stream BEFORE any mutation: a HANDLE-FREE
       // degrade (radial gradient, non-empty stroke, unmappable scalar) throws here,
       // so a rejected commit never materialized a node.
       for (const op of ops) assertOne(op);
@@ -437,7 +437,7 @@ export function createBackend<H, S, V>(
       }
 
       // Accumulate the soft degrade warnings across the apply pass. Returned ONLY
-      // if the commit LANDS (below) — a rollback-throw discards them, since the
+      // if the commit LANDS (below): a rollback-throw discards them, since the
       // writes they described were reverted.
       const warnings: DegradeWarning[] = [];
       const commitContext: HostCommitContext<H, S, V> = {

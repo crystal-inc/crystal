@@ -112,7 +112,7 @@ function maxCornerDistance(
   );
 }
 
-describe('prepareDuplicateForest + materialize — clone content and geometry', () => {
+describe('prepareDuplicateForest + materialize: clone content and geometry', () => {
   it('copies sibling stacking order independently of selection order, keeping source/result associations', () => {
     const graph = createStandaloneSceneGraph();
     const first = createNode('rect', { transform: { width: 100, height: 20 } });
@@ -492,7 +492,7 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     }
   });
 
-  it('duplicates a single root node — new id, same parent, preserves children', () => {
+  it('duplicates a single root node: new id, same parent, preserves children', () => {
     const graph = createStandaloneSceneGraph();
     const parent = createNode('frame', {
       transform: { x: 50, y: 100, width: 400, height: 400, rotation: 0 },
@@ -589,7 +589,7 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
   it('variant instance preserves the source pose under a rotated ancestor', () => {
     // The instance is parented one level UP from the variant, so its stored
     // position is measured along the target parent's axes. Differencing the two
-    // world positions measures along WORLD axes instead — correct only while the
+    // world positions measures along WORLD axes instead: correct only while the
     // chain is unrotated.
     const graph = createStandaloneSceneGraph();
 
@@ -918,7 +918,7 @@ const SWAP_DEF_ID = 'swap-def';
 
 /**
  * An outer component family embedding an instance of an inner one, plus an
- * outer instance outside both — every typed component reference a duplicate
+ * outer instance outside both: every typed component reference a duplicate
  * must follow (instance, overrides, swap def and values) appears exactly once.
  */
 function nestedComponentFamilies() {
@@ -1128,7 +1128,7 @@ const DEEP_SLOT_LAYER = componentLayerId('deep-slot');
 const DEEP_CAPTION_LAYER = componentLayerId('deep-caption');
 
 /**
- * An override on [Slot, Caption], two segments deep — the only shape reaching
+ * An override on [Slot, Caption], two segments deep: the only shape reaching
  * the unscoped-union fallback for segment 1. `decoy` adds a third family reusing
  * `DEEP_CAPTION_LAYER`, making that id ambiguous across the copied families.
  */
@@ -1781,8 +1781,8 @@ describe('duplicate forest component references', () => {
 
     const [variantRoot, copiedInstanceRoot] = result.prepared.roots;
     const copiedInstance = graph.getNode(copiedInstanceRoot!.resultId)!;
-    // The variant root's RESULT is an instance, not a component definition —
-    // nothing may ever point at it as if it were one.
+    // The variant root's RESULT is an instance, not a component definition.
+    // Nothing may ever point at it as if it were one.
     expect(copiedInstance.components.instance).toMatchObject({
       componentSetId: set.id,
       variantId: variant.id,
@@ -2005,8 +2005,8 @@ describe('duplicate forest component references', () => {
     );
     const copiedInstance = graph.getNode(result.prepared.roots[2]!.resultId)!;
 
-    // Segment 0 through the instance's own family; segment 1 — the one the
-    // unscoped union answers — through the copied inner family.
+    // Segment 0 through the instance's own family; segment 1, the one the
+    // unscoped union answers, through the copied inner family.
     expect(onlyLayerOverride(copiedInstance).layerPath).toEqual([
       copiedSlot.components.componentLayer!.id,
       copiedCaption.components.componentLayer!.id,
@@ -2040,7 +2040,7 @@ describe('duplicate forest component references', () => {
     );
     const copiedInstance = graph.getNode(result.prepared.roots[3]!.resultId)!;
 
-    // Segment 0 is still exact — its family is named by the instance itself.
+    // Segment 0 is still exact: its family is named by the instance itself.
     // Segment 1 is left EXACTLY as it was rather than guessed between families.
     expect(onlyLayerOverride(copiedInstance).layerPath).toEqual([
       copiedSlot.components.componentLayer!.id,

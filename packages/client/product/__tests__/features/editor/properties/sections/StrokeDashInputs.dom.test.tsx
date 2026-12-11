@@ -33,7 +33,7 @@ function dashOf(doc: WorkspaceDoc, id: string) {
     ?.strokes[0];
 }
 
-describe('StrokeInputs — dash controls', () => {
+describe('StrokeInputs: dash controls', () => {
   it('Dashed sets a non-empty dashPattern; Custom edits the gap; Solid clears it', async () => {
     const { doc, user, nodeId } = await setupStroke();
 

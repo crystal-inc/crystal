@@ -32,7 +32,7 @@ function canRenderShader(): boolean {
  * support, so the container's static gradient image stays as the fallback.
  *
  * `maxPixelCount` is overridable for SECONDARY copies of the field (the
- * cursor's see-through fill) that can run at a fraction of the resolution —
+ * cursor's see-through fill) that can run at a fraction of the resolution:
  * soft noise upscaled is indistinguishable inside a 22px glyph.
  */
 export function HeroMesh({
@@ -59,7 +59,7 @@ export function HeroMesh({
       colors={MESH_COLORS}
       // The canvas is fullscreen (the intro clips a window onto it), so on a
       // retina display the default resolution is 5M+ fragments per frame.
-      // The gradient is soft noise — capped resolution is indistinguishable
+      // The gradient is soft noise: capped resolution is indistinguishable
       // and cuts the per-frame GPU work by ~70%.
       maxPixelCount={maxPixelCount}
       scale={3}

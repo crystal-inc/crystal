@@ -13,7 +13,7 @@ import type { Script } from '../src/script/types';
  *
  * `resize`, `rotate`, `drag-one` and `drag-many` grab a handle/body at an ABSOLUTE screen
  * position, so their `warm` phase is the INVERSE of `cold` (grow then shrink, rotate +90° then
- * -90°) rather than a literal repeat — repeating `cold`'s coordinates verbatim would miss the
+ * -90°) rather than a literal repeat: repeating `cold`'s coordinates verbatim would miss the
  * target (it has physically moved) or drift the scene further on every run.
  */
 const DIR = resolve(import.meta.dirname, '../scripts');
@@ -103,7 +103,7 @@ describe('execution smoke test', () => {
   });
 
   /**
-   * Runs `resize.json` for real — the one script this suite executes end to end (see the
+   * Runs `resize.json` for real: the one script this suite executes end to end (see the
    * top-of-file comment). Nonzero deltaBytes/deltaRecords on BOTH cold and warm is the
    * assertion that matters: it catches a `warm` phase whose re-grab silently no-ops, which
    * produces a present, `unavailable: false`, zero-value record that a phase-presence check
@@ -130,7 +130,7 @@ describe('execution smoke test', () => {
         expect(record.unavailable, `${phase}.${metric} unavailable`).toBe(
           false,
         );
-        if (record.unavailable) continue; // unreachable after the assertion above — narrows `value` below
+        if (record.unavailable) continue; // unreachable after the assertion above: narrows `value` below
         expect(record.value, `${phase}.${metric} value`).toBeGreaterThan(0);
       }
     }

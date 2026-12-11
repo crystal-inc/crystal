@@ -23,7 +23,7 @@ import { NATIVE_E2E_PROFILE } from './nativeE2EArtifact.ts';
 
 /**
  * The launcher half for a macOS profile: the run's auth stack and account, with the packaged
- * app's Keychain entry — keyed by the worktree's persistent development identifier — emptied
+ * app's Keychain entry, keyed by the worktree's persistent development identifier, emptied
  * before the app first launches and again after the run.
  */
 export function nativeAccountLifecycle(): NativeAccountLifecycle {
@@ -120,7 +120,7 @@ export function nativeAccountLifecycle(): NativeAccountLifecycle {
         NATIVE_E2E_PROFILE.identifier,
       );
       // Said out loud because after a run 'removed' means the product's own sign-out did not
-      // get to clear it — the backstop did.
+      // get to clear it: the backstop did.
       console.log(
         `[native keychain] ${NATIVE_E2E_PROFILE.identifier}: refresh token ${outcome === 'removed' ? 'removed by the backstop' : 'already absent'}`,
       );

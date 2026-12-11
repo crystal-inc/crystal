@@ -1008,7 +1008,7 @@ impl RenderState {
         let Some((origin_x, origin_y, w, h)) = export_bounds(
             &shapes,
             &job.modifiers,
-            // The projection's OWN layouts, laid out for THIS export — so the page
+            // The projection's OWN layouts, laid out for THIS export, so the page
             // frames around where each text node's marks actually land.
             &TextLayouts(&text_layouts, &override_text_layouts, None),
             job.node_id,
@@ -1042,7 +1042,7 @@ impl RenderState {
     /// Export node `id`'s subtree as a resolution-independent **vector PDF** (Task
     /// 5.3). Unlike `export_node` (which bakes to a raster surface), this walks the
     /// SAME scene mirror and emits geometry / paints / clips / images as PDF
-    /// operators via the `export::pdf` emitter — reusing THIS module's
+    /// operators via the `export::pdf` emitter, reusing THIS module's
     /// `export_bounds` / `parent_world_matrix` for the page size + world→page base,
     /// so the vector page frames the exact region the raster bake would.
     ///
@@ -1054,13 +1054,13 @@ impl RenderState {
     /// failure. Deterministic for a given scene.
     ///
     /// TEXT is emitted as SUBSET-EMBEDDED font glyphs (Task 5.4). EFFECTS that the
-    /// vector policy can't represent — drop/inner shadow, layer blur — are
+    /// vector policy can't represent (drop/inner shadow, layer blur) are
     /// RASTER-ISOLATED (Task 5.5): the smallest safe subtree owning the effect is
     /// baked ONCE (via `paint_export_subtree`, the same effects math the raster
     /// export runs) into an island image and embedded at its place, reported
     /// `effect-rasterized`; a `backgroundBlur` backdrop is reported
     /// `backdrop-unsupported` (omitted). Host wiring (wasm/native FFI + the TS
-    /// `ExportChannel`) is Task 5.6 — this is the Rust export entry only.
+    /// `ExportChannel`) is Task 5.6. This is the Rust export entry only.
     pub fn export_node_pdf(
         &mut self,
         id: u32,
@@ -1194,7 +1194,7 @@ impl RenderState {
         };
 
         // Raster-isolate every effect node's subtree (Task 5.5) into an island map
-        // BEFORE the walk — mirroring how images/text are pre-materialized. The
+        // BEFORE the walk: mirroring how images/text are pre-materialized. The
         // emitter then treats the map as a plain lookup, so no GPU work runs during
         // the emit and there's no borrow clash with `&self.pool`.
         let mut pinned_programs = self.programs.pinned();
@@ -1247,11 +1247,11 @@ impl RenderState {
             );
         }
 
-        // Page size + world→page base — the SAME `export_bounds` the raster export
+        // Page size + world→page base: the SAME `export_bounds` the raster export
         // frames with, so the two framings cannot diverge in their rule. They can
         // differ in one input: PDF asks with the layouts it owns (always complete),
         // while the raster export asks before its own text is laid out and has only
-        // the frame's working set — see `node_export_start`.
+        // the frame's working set; see `node_export_start`.
         let Some((origin_x, origin_y, w, h)) = export_bounds(
             &self.pool,
             &export_modifiers,
@@ -1289,14 +1289,14 @@ impl RenderState {
 
     /// Bake every effect node in `root`'s subtree into a `{ id → RasterIsland }` map
     /// (Task 5.5). An effect node (non-backdrop, with a visible drop/inner shadow or
-    /// layer blur — see `effect_disposition`) has its SMALLEST safe subtree baked at
+    /// layer blur; see `effect_disposition`) has its SMALLEST safe subtree baked at
     /// `EFFECT_ISLAND_SCALE`× over its effect-inflated LOCAL bounds via the SAME
     /// `paint_export_subtree` walk the raster export runs (so shadow/blur math is
     /// never reimplemented), then read back as straight-alpha RGBA. The bake cancels
     /// the node's own local matrix, so the island is axis-aligned in the node frame;
     /// the emitter re-applies `local` when it embeds the image.
     ///
-    /// A backdrop (`backgroundBlur`) node is intentionally NOT baked here — the
+    /// A backdrop (`backgroundBlur`) node is intentionally NOT baked here: the
     /// emitter reports it `backdrop-unsupported` (omitted) because a minimal subtree
     /// bake can't capture the composited backdrop beneath it.
     fn bake_effect_islands(
@@ -1549,14 +1549,14 @@ mod reservation_tests {
 }
 
 /// The device scale an effect island is baked at. PDF pages are resolution-
-/// independent, but a raster-isolated effect is not — this is the fixed DPI factor
+/// independent, but a raster-isolated effect is not. This is the fixed DPI factor
 /// (in device px per world unit) the island bakes at, a v1 crispness/size tradeoff
 /// (capped by `MAX_EFFECT_ISLAND_PX`).
 const EFFECT_ISLAND_SCALE: f32 = 2.0;
 
 /// Read a rendered `surface`'s pixels as straight-alpha RGBA8. Uses the SURFACE
 /// read-back (not `image_snapshot().read_pixels`, which fails silently on a GPU
-/// surface — see `staleness.rs`) so the island bake works on both a GPU offscreen
+/// surface; see `staleness.rs`) so the island bake works on both a GPU offscreen
 /// (production) and a CPU raster surface (tests).
 fn read_surface_rgba(
     surface: &mut skia_safe::Surface,

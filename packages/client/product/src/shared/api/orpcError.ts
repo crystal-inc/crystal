@@ -1,11 +1,11 @@
 /**
- * Shared client-side handling for oRPC transport failures — the STRUCTURAL half
+ * Shared client-side handling for oRPC transport failures: the STRUCTURAL half
  * of error handling that every server-calling feature otherwise repeats.
  *
  * The server maps each domain `AppError` to an `ORPCError` carrying a stable
  * `code` (its AppError → ORPCError seam); on the client we read that code and
  * turn it into a user-facing message. This module owns the detect-code + fallback
- * structure ONCE — mirroring the server's single mapping seam — while each
+ * structure ONCE, mirroring the server's single mapping seam, while each
  * feature supplies only its own `code → message` policy (capture, and later ai /
  * documents / exports, each with different codes + copy).
  */

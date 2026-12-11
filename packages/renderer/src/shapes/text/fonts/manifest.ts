@@ -1,16 +1,16 @@
 /**
- * Font manifest — the metadata-only catalog that drives both the family
+ * Font manifest: the metadata-only catalog that drives both the family
  * picker UI (populates instantly without fetching binaries) and the lazy
  * loader (knows where to GET the binary on first use).
  *
  * Research established (PR #24 follow-up) that mature design tools ship a
  * thin manifest at app boot and fetch binaries lazily on first reference,
  * rather than bundling or eagerly downloading every font. The manifest is
- * sized to fit ~700 families in <200KB compressed JSON — minimal field set,
+ * sized to fit ~700 families in <200KB compressed JSON: minimal field set,
  * no descriptions / categories / preview SVGs that would bloat the boot
  * payload.
  *
- * The renderer doesn't own the catalog — production hosts compose their own
+ * The renderer doesn't own the catalog: production hosts compose their own
  * manifest (Google Fonts subset, host-specific brand library, on-prem
  * mirror, …) and inject it via the loader.
  */
@@ -20,7 +20,7 @@
  * drives both the picker UI (populates instantly without fetching binaries)
  * and the lazy fetcher (knows where to GET the binary on first use).
  *
- * Sized to fit ~700 families in &lt;200KB compressed JSON — minimal field set,
+ * Sized to fit ~700 families in &lt;200KB compressed JSON: minimal field set,
  * no descriptions / categories / preview SVGs that would bloat the boot
  * payload.
  */
@@ -38,23 +38,23 @@ export interface FontManifestEntry {
   /**
    * How to interpret `urlTemplate`:
    *
-   *   - `'binary'` (default) — the URL points DIRECTLY at the woff2/ttf file.
+   *   - `'binary'` (default): the URL points DIRECTLY at the woff2/ttf file.
    *     The loader fetches it and registers the bytes.
    *
-   *   - `'css-then-binary'` — the URL points at a CSS file (e.g. Google
+   *   - `'css-then-binary'`: the URL points at a CSS file (e.g. Google
    *     Fonts CSS API: `https://fonts.googleapis.com/css2?family=…`).
    *     The loader fetches the CSS, regex-extracts the FIRST `src: url(…)`
    *     match, then fetches THAT URL. This is what we use to lazy-fetch
    *     Google Fonts whose binary URLs include version hashes Google
-   *     rotates — the CSS endpoint is the only stable URL.
+   *     rotates: the CSS endpoint is the only stable URL.
    *
-   *   - `'fontsource-api'` — the URL points at the fontsource metadata
+   *   - `'fontsource-api'`: the URL points at the fontsource metadata
    *     endpoint (`https://api.fontsource.org/v1/fonts/{id}`). The loader
    *     fetches JSON, reads `subsets` + `unicodeRange` to enumerate every
    *     subset the family ships, and substitutes `{subset}` + `{weight}` +
    *     `{style}` in `subsetUrlTemplate` to derive each subset's binary
    *     URL. This unlocks Polish (latin-ext), Cyrillic, Vietnamese, etc.
-   *     for fonts hosted on the fontsource CDN — without it, only the
+   *     for fonts hosted on the fontsource CDN, without it, only the
    *     hardcoded canonical subset (latin) is fetched and any non-latin
    *     codepoint renders as .notdef tofu. Requires `subsetUrlTemplate`.
    */
@@ -69,7 +69,7 @@ export interface FontManifestEntry {
    * the loader only substitutes the per-fetch tokens).
    */
   subsetUrlTemplate?: string;
-  /** Approx file size in bytes — used by the loader for telemetry/UI. */
+  /** Approx file size in bytes: used by the loader for telemetry/UI. */
   approxBytes: number;
 }
 

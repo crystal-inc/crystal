@@ -6,7 +6,7 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 
 export interface SetExportSettingsInput {
   nodeId: string;
-  /** The WHOLE export-settings array — a whole-blob replace, matching the
+  /** The WHOLE export-settings array: a whole-blob replace, matching the
    *  engine's `exportSettings` data-carrier component write (like `image` /
    *  `points`, NOT a per-entry CRDT collection). Callers merge (add / remove /
    *  update a setting) onto the current array, then hand the full result here. */
@@ -14,10 +14,10 @@ export interface SetExportSettingsInput {
 }
 
 /**
- * Internal logic for setExportSettings — pure work, no atomic boundary. Replaces
+ * Internal logic for setExportSettings: pure work, no atomic boundary. Replaces
  * the node's whole `exportSettings` component (`{ settings }`); an EMPTY array
  * removes the component entirely (a node has no export settings until the user
- * adds one — the Q8 "absent by default" contract). Use `setExportSettings`
+ * adds one: the Q8 "absent by default" contract). Use `setExportSettings`
  * (without underscore) from external callers.
  */
 export function _setExportSettings(
@@ -42,7 +42,7 @@ export function _setExportSettings(
 }
 
 /**
- * Canonical export-settings write — sets the whole per-node export-settings list
+ * Canonical export-settings write: sets the whole per-node export-settings list
  * on one node. A component write (not a `@repo/workspace/operations` `Operation`
  * union member); follows the `setLayoutGrids`/`updateComponent`-family pattern.
  * Wrapped in one labeled workspace action so an add/remove/edit is a single undo entry.

@@ -519,7 +519,7 @@ it('copies through the native pill and brackets both copy and toolbar insert wit
   await press('copy');
   await waitFor(() =>
     expect(toast).toHaveBeenCalledWith(
-      'Copied “Get started” — paste with ⌘V',
+      'Copied “Get started”. Paste with ⌘V',
       expect.anything(),
     ),
   );

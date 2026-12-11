@@ -78,7 +78,7 @@ export type RunEventFencesV1 = z.infer<typeof RunEventFencesSchema>;
 /**
  * How long a user's brief may be, in characters.
  *
- * Not a product preference — it is the longest string every design-run artifact
+ * Not a product preference. It is the longest string every design-run artifact
  * can actually be persisted with. The backend hashes each artifact through a
  * canonical JSON encoder that refuses a string past its own ceiling, and this
  * bound is that ceiling. Promising more here would accept a request the system

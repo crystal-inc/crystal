@@ -3,18 +3,18 @@ import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { CarriedMember, Scope } from './types';
 
 /**
- * Take each scope's members and bring their descendants along — the whole of
+ * Take each scope's members and bring their descendants along: the whole of
  * "scale" that a plain resize does not already do.
  *
  * A SCALE IS A RESIZE WITH A LONGER MEMBER LIST. The two gestures were separate
  * implementations for a long time, and the only two things that actually
- * differed were the member set and whether the axes were coupled — both of them
+ * differed were the member set and whether the axes were coupled: both of them
  * parameters, neither of them a geometry. This function is the first of the
  * two; `resizeScope`'s `coupling` is the other.
  *
  * WHY IT IS NOT PART OF `resolveScopes`. A selection splits into scopes at the
  * moment the gesture starts, and the chrome resolves the very same split to
- * decide which boxes to draw — one derivation, so the box the user grabs and
+ * decide which boxes to draw: one derivation, so the box the user grabs and
  * the box the gesture measures cannot drift. Whether the drag will CARRY the
  * subtree is decided a moment later, from the modifier held and the container's
  * own kind, and answering it by resolving the selection a second time would
@@ -22,7 +22,7 @@ import type { CarriedMember, Scope } from './types';
  * exist and adds to them.
  *
  * THE POLICY IS THE ONE ALREADY IN THE REGISTRY. A member contributes its
- * subtree when its type declares `parenting.scalesDescendants` — the same flag
+ * subtree when its type declares `parenting.scalesDescendants`: the same flag
  * that says a frame's contents grow with it and a section's do not. Nothing here
  * branches on a node type.
  *
@@ -59,7 +59,7 @@ export function carrySubtrees(
  *
  * The walk does not re-ask `scalesDescendants` on the way down: that flag says
  * whether resizing a container's OWN box grows its contents, and this subtree is
- * not being resized box by box — it is one body being carried, so a section
+ * not being resized box by box. It is one body being carried, so a section
  * inside a scaled frame travels with everything else in it.
  */
 function collectSubtree(

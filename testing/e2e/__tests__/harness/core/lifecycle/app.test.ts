@@ -286,8 +286,8 @@ function installScenarioBrowser(
   );
 
   // Resolve the click the way a real one lands: by which control's rect the
-  // point falls inside. Targets differ per transport — web clicks a rect's
-  // center, Mac2 a quarter inset — so matching an exact coordinate would pin the
+  // point falls inside. Targets differ per transport (web clicks a rect's
+  // center, Mac2 a quarter inset) so matching an exact coordinate would pin the
   // fake to one transport's arithmetic instead of to the control that was hit.
   function controlAt(x: number): string | undefined {
     for (const [name, rect] of rects) {
@@ -385,7 +385,7 @@ function installScenarioBrowser(
       },
       async inputReleaseActions() {},
       // Mac2 activates a control with a COORDINATE W3C pointer program, not an
-      // element-targeted `macos: click` — the same shape the BiDi fake above
+      // element-targeted `macos: click`: the same shape the BiDi fake above
       // decodes, delivered through the W3C command set.
       async performActions(
         sources: readonly {
@@ -500,7 +500,7 @@ function installScenarioBrowser(
           // than firing a wheel at it (see `scrollControlIntoView`), so it
           // arrives here as a function over (node, block). It is a precondition
           // for the click that follows, not one of the commands this fake is
-          // about, and it can carry ANY control — so it is recognised by the
+          // about, and it can carry ANY control, so it is recognised by the
           // block it names and answered before the command branches below.
           const lastArgument = commandArguments[commandArguments.length - 1];
           if (lastArgument === 'nearest' || lastArgument === 'center') {
@@ -768,7 +768,7 @@ test('one canonical target survives active-target mutation across app, editor, l
   const recording = installScenarioBrowser(WEB_TARGET, WEB_CHROMIUM_PROFILE);
   const harness = createHarness();
   // Mutating the active target AFTER createHarness() must not retarget the
-  // harness — the target is captured once at construction.
+  // harness: the target is captured once at construction.
   setActiveTarget(MACOS_TARGET);
 
   assert.equal(harness.target, WEB_TARGET);

@@ -7,7 +7,7 @@ import { createSameOriginModuleWorker } from '@/platform/createSameOriginModuleW
 // worker, `apps/native/src/host/fontNormalizerHost.ts`):
 // - a build inlines the whole worker bundle (`?worker&inline`);
 // - Vite's dev server does not inline, so dev starts a Blob module worker that
-//   imports the served module — a cross-origin module IMPORT under Vite's CORS
+//   imports the served module: a cross-origin module IMPORT under Vite's CORS
 //   policy, the way the document loads its own modules.
 import InlinePagePreviewWorker from './worker/pagePreview.worker.ts?worker&inline';
 import type { PagePreviewWorkerLike } from './worker/pagePreviewProtocol';

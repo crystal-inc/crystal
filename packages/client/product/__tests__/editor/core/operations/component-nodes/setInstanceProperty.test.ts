@@ -13,7 +13,7 @@ import { openEditorDoc } from '../../../../_editorDoc';
  * The per-axis dropdown is how a designer switches variants: the property panel
  * writes the axis VALUE, and this operation resolves it to a variant and moves
  * `variantId`. It is therefore a variant switch too, and owes the same
- * answer about SIZE as the manual variant picker does — an instance left at the
+ * answer about SIZE as the manual variant picker does: an instance left at the
  * outgoing variant's box against a differently-sized incoming one both misdraws
  * and reports a `size` override the user never made.
  */
@@ -98,7 +98,7 @@ async function componentWithASizedAxis() {
   };
 }
 
-describe('setInstanceProperty — a VARIANT axis', () => {
+describe('setInstanceProperty: a VARIANT axis', () => {
   it('adopts the new variant’s size when the instance was never resized', async () => {
     const { doc, largeVariantId, instanceId, activeVariantOf, boxOf } =
       await componentWithASizedAxis();

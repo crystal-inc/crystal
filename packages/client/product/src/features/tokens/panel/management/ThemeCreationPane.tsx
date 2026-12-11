@@ -21,7 +21,7 @@ import { useTokenThemeManagement } from '../../themes/hooks/useTokenThemeManagem
 /**
  * One type scale and one radius for the whole form: labels are captions, every
  * 30px control (field, select, segments, buttons) is `text-label` at 12px
- * radius — the radius the panel's action buttons use.
+ * radius; the radius the panel's action buttons use.
  */
 const FIELD_LABEL = 'text-caption text-app-label-muted';
 

@@ -1,8 +1,8 @@
 /**
  * Which store backs a `WorkspaceDoc`:
  *
- * - `'yjs'` — the production default: one Y.Doc holds the whole document.
- * - `'compact'` — the compact, server-ordered property store
+ * - `'yjs'` (the production default): one Y.Doc holds the whole document.
+ * - `'compact'`, the compact, server-ordered property store
  *   (`@repo/engine/compact`, plan stage S4): pages, page groups, nodes and
  *   tokens are compact entities; text bodies are per-node Y.Docs; resources
  *   (images, fonts, plugin data, ledgers) stay in a small resource Y.Doc.

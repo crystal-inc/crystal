@@ -3,7 +3,7 @@
  * Splits each set name on `/`. Synthetic folder nodes are inserted for
  * missing parents (e.g. `colors/light` when no literal `colors` set exists).
  *
- * Returns a depth-first flat list — each entry knows its `level` for
+ * Returns a depth-first flat list: each entry knows its `level` for
  * rendering indentation (5px per level).
  *
  * Tree ORDER follows the input order: leaves keep their original position;

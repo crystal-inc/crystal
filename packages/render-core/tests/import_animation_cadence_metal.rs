@@ -5,7 +5,7 @@
 //! through its public message API, with a Metal offscreen target that emulates a
 //! 60 Hz display: every submitted frame is "displayed" on the first vsync tick
 //! after its submission (and after the previous display), and its presented
-//! callback fires then — so `AnimationPacing`'s display credits work as with a
+//! callback fires then, so `AnimationPacing`'s display credits work as with a
 //! `CAMetalLayer`.
 //!
 //! Run:

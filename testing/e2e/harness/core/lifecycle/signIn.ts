@@ -9,7 +9,7 @@ interface SignInObservation {
 /**
  * Signs the PAGE in, not the test runner: the request is a fetch made by the application's own
  * origin, so the browser stores the HttpOnly session cookie through its normal cookie jar. Nothing
- * in the server accepts anything but this real session — there is no test-only path to it.
+ * in the server accepts anything but this real session. There is no test-only path to it.
  */
 export async function signInPage(
   input: Readonly<{ apiOrigin: string; email: string; password: string }>,

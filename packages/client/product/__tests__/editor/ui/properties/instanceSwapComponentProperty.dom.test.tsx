@@ -1,5 +1,5 @@
 /**
- * Integration test — the INSTANCE_SWAP component property (CP-E), driven
+ * Integration test, the INSTANCE_SWAP component property (CP-E), driven
  * end-to-end through the property panel exactly as a user would:
  *
  *   1. build target components Alpha (X) + Beta (Y) and a source component S
@@ -10,7 +10,7 @@
  *   4. create TWO instances of S → on instance A, the component picker swaps the
  *      nested instance to Beta (Y); instance B is untouched
  *   5. assert A's nested instance resolves to Y's default variant while B's stays
- *      X's default variant (via `resolveInstanceSwapTarget` — jsdom can't run
+ *      X's default variant (via `resolveInstanceSwapTarget`: jsdom can't run
  *      render-core)
  *   6. delete the property → the nested instance's `mainComponent` ref + instance
  *      value cascade away (no dangling ref)
@@ -65,7 +65,7 @@ async function seed(doc: WorkspaceDoc) {
   const beta = await makeSet('Beta'); // Y
   const source = await makeSet('Source'); // S
 
-  // A NESTED instance inside S's variant — an instance of Alpha (X) by default.
+  // A NESTED instance inside S's variant: an instance of Alpha (X) by default.
   const nested = await insertNode({
     parentId: source.variantId,
     node: {
@@ -103,7 +103,7 @@ const defsOf = (doc: WorkspaceDoc, setId: string) =>
   doc.getPages()[0]!.sceneGraph.getNode(setId)!.components.componentPropertyDefs
     ?.definitions ?? [];
 
-describe('CP-E — instance-swap component property', () => {
+describe('CP-E: instance-swap component property', () => {
   it('author on set → apply to nested instance → swap per instance → delete cascades', async () => {
     const rendered = await renderWithDoc(<div />);
     const { user, doc } = rendered;

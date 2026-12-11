@@ -47,15 +47,15 @@ export function unwrapContainer(
   //
   // We use `removeNodeOnly` (not `removeNode`) to avoid the Yjs transaction-
   // coalescing trap: when this function is called inside an outer transaction
-  // (e.g. `doc.atomic`), ALL inner `transact` calls — including the ones
-  // issued by `moveNodePreservingWorldPosition` — are folded into that outer
+  // (e.g. `doc.atomic`), ALL inner `transact` calls, including the ones
+  // issued by `moveNodePreservingWorldPosition`, are folded into that outer
   // transaction. The Yjs observer fires only when the outer transaction
   // commits, so the `byParent` shadow index is NOT rebuilt between moves.
   // If `removeNode` were used here, its `collectDescendants` call would read
   // the stale `byParent` and find the already-reparented children still listed
   // under the container, deleting them along with the container (data loss).
   //
-  // `removeNodeOnly` skips descendant collection entirely — it is correct
+  // `removeNodeOnly` skips descendant collection entirely. It is correct
   // here because we've already moved every child away in the loop above, so
   // no descendants remain to be cleaned up.
   for (const childId of childIds) {

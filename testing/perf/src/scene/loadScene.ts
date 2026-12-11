@@ -4,7 +4,7 @@ import { generateScene, type GeneratedScene } from './generateScene';
 import { SCENE_MANIFEST } from './sceneManifest';
 
 /**
- * Verified scenes, cached IN MEMORY per `sceneId` for the lifetime of this process only —
+ * Verified scenes, cached IN MEMORY per `sceneId` for the lifetime of this process only;
  * see `loadScene`'s doc comment for why this can never go stale. Deliberately never
  * `destroy()`ed: a cached entry's `doc` must stay alive as long as its nodes (including any
  * live text `Y.XmlFragment`) might still be read. Leak bounded to one doc per distinct scene
@@ -20,7 +20,7 @@ function verifiedScene(sceneId: string): Promise<GeneratedScene> {
     const manifestEntry = SCENE_MANIFEST[sceneId];
     if (!manifestEntry) {
       throw new Error(
-        `loadScene: unknown scene id "${sceneId}" — known: ${Object.keys(SCENE_MANIFEST).join(', ')}`,
+        `loadScene: unknown scene id "${sceneId}"; known: ${Object.keys(SCENE_MANIFEST).join(', ')}`,
       );
     }
     const generated = await generateScene(sceneId);
@@ -50,7 +50,7 @@ function verifiedScene(sceneId: string): Promise<GeneratedScene> {
  * line, giving a reviewer nothing to read. A committed `sha256` (`sceneManifest.ts`) gives the
  * same "cannot silently drift" guarantee in a diff a person can read. The scene is regenerated
  * fresh, in-process, through the exact pinned path `cli/generateScenes.ts` uses to bless a
- * hash, and checked against `SCENE_MANIFEST` before use — a mismatch throws naming the scene
+ * hash, and checked against `SCENE_MANIFEST` before use: a mismatch throws naming the scene
  * id, both hashes, and the re-bless command.
  *
  * Verified scenes are cached IN MEMORY per `sceneId` (`verifiedSceneCache`, above) so a
@@ -60,7 +60,7 @@ function verifiedScene(sceneId: string): Promise<GeneratedScene> {
  * Program definitions the scene wrote are upserted into `doc.programs` before any node.
  *
  * Every node inserted goes through `doc`'s own `SceneGraph.addNode`, so it's created under
- * `doc.ydoc`'s OWN pinned client id — only PLAIN-DATA nodes cross from the generation document,
+ * `doc.ydoc`'s OWN pinned client id: only PLAIN-DATA nodes cross from the generation document,
  * never its own Yjs items, so that document's uncontrolled client id has no path into anything
  * the caller later writes.
  */

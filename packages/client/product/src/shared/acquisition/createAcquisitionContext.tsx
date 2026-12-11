@@ -4,7 +4,7 @@
  *
  * The workspace catalog and the workspace preview runtime are both of this
  * kind: the host injects a factory, the product acquires exactly one instance
- * from it, and that instance is `null` for a while — an IndexedDB database has
+ * from it, and that instance is `null` for a while; an IndexedDB database has
  * to open, or another acquisition has to land first. Some screens cannot
  * function without it; others merely use it when it shows up.
  *
@@ -16,7 +16,7 @@
  *     belongs to `Require`, next to the screens it actually stops.
  *  2. **The owner renders BESIDE the children, not around them.** An
  *     acquisition that lands is a state change, never a remount of the routed
- *     subtree — an open editor included.
+ *     subtree: an open editor included.
  *  3. **Consumers OBSERVE; they do not capture at mount.** Reading the value in
  *     render and mounting on it is what makes a cold deep link work: the
  *     consumer's effect runs when the value arrives, not on whatever the first
@@ -24,7 +24,7 @@
  *     under `Require`; one that degrades reads `useOptionalValue`.
  *
  * `name` is the acquisition's display name, and the family's public exports are
- * expected to follow from it — `use${name}`, `useOptional${name}`,
+ * expected to follow from it: `use${name}`, `useOptional${name}`,
  * `Require${name}`, `${name}Provider`. The failure messages are built from that
  * convention, so renaming an export means renaming the acquisition too.
  */
@@ -58,7 +58,7 @@ export type Acquire<T> = (
 
 /**
  * What every route sees. `loading` covers both "being acquired" and "its
- * prerequisite has not arrived yet" — nothing distinguishes those for a
+ * prerequisite has not arrived yet". Nothing distinguishes those for a
  * consumer, and both mean the same thing: not yet, no failure to report.
  */
 export type AcquisitionState<T> =
@@ -68,7 +68,7 @@ export type AcquisitionState<T> =
 
 export interface AcquisitionProviderProps<T> {
   /**
-   * `null` until the acquisition can be attempted at all — a prerequisite
+   * `null` until the acquisition can be attempted at all: a prerequisite
    * acquisition that is still loading, a host that has not supplied one.
    *
    * Captured when the owner mounts, i.e. on the first render where it is
@@ -80,7 +80,7 @@ export interface AcquisitionProviderProps<T> {
 }
 
 export interface AcquisitionRequireProps {
-  /** Rendered while the acquisition is loading — and when no provider is
+  /** Rendered while the acquisition is loading, and when no provider is
    *  mounted at all, which is the same thing from here: not ready. */
   pending?: ReactNode;
   /** Rendered when the acquisition failed. Omitted means render nothing. */
@@ -96,7 +96,7 @@ export interface AcquisitionContext<T> {
   /** The published state, or `null` when no provider is mounted. For consumers
    *  that must tell "still opening" from "will never open". */
   useState(): AcquisitionState<T> | null;
-  /** The value once ready. Throws otherwise — mount under `Require`. */
+  /** The value once ready. Throws otherwise: mount under `Require`. */
   useValue(): T;
   /** The value once ready, otherwise `null`. For consumers that degrade. */
   useOptionalValue(): T | null;

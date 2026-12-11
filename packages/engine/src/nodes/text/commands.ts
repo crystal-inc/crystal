@@ -8,7 +8,7 @@ import { editDetachedTextBody, type TextBodyEditor } from './textBody';
 /**
  * The body a command edits: a scene-owned body through its graph's
  * `editTextBody` (`{ editTextBody: (edit) => graph.editTextBody(id, edit) }`),
- * or an explicitly supplied fragment — the one an editor view is bound to.
+ * or an explicitly supplied fragment; the one an editor view is bound to.
  */
 export type TextBodyCommandTarget =
   { readonly editTextBody: TextBodyEditor } | (() => Y.XmlFragment | null);
@@ -33,7 +33,7 @@ export type ParagraphAlign = 'left' | 'center' | 'right' | 'justify';
  * Y fragment, opens a headless PM state, addMarks the new value, syncs
  * back. y-prosemirror's `ySyncPlugin` picks up the change and updates the
  * live PM view. Mirrors the pattern in `setTextAlign` for paragraph
- * attrs — keymap commands close over the Y fragment instead of riding
+ * attrs: keymap commands close over the Y fragment instead of riding
  * PM transactions whose chained `removeMark + addMark` steps don't
  * reliably replace value-carrying marks under y-prosemirror sync.
  *
@@ -41,7 +41,7 @@ export type ParagraphAlign = 'left' | 'center' | 'right' | 'justify';
  * `state.selection.from/to` (which collapse to the same position) so
  * `applyMark` no-ops. The "next-typed character inherits the
  * new value" UX uses PM's `storedMarks` and is wired via the editor
- * mount, not this command — typing a character invokes the schema's
+ * mount, not this command, typing a character invokes the schema's
  * default mark merging.
  */
 function setMarkValue(
@@ -82,7 +82,7 @@ export function toggleItalic(fragmentResolver: TextBodyCommandTarget): Command {
 
 function nextDecoration(current: string, axis: 'underline' | 'strike'): string {
   // Underline axis cycle: {none, strike} carry the strike bit, {underline,
-  // underline-strike} carry both — flipping the underline bit toggles
+  // underline-strike} carry both, flipping the underline bit toggles
   // between paired states.
   if (axis === 'underline') {
     switch (current) {
@@ -138,15 +138,15 @@ export function toggleStrike(fragmentResolver: TextBodyCommandTarget): Command {
 /**
  * Apply `textAlign` to every paragraph touched by the current PM selection.
  * Shared by the keymap (called from within the PM EditorView) AND by the
- * property-panel alignment button when the user is editing the text node
- * — both surfaces converge on this command so behavior stays in lockstep.
+ * property-panel alignment button when the user is editing the text node:
+ * both surfaces converge on this command so behavior stays in lockstep.
  *
  * The `fragmentResolver` target lets the caller close over the body
  * for the active text node (the keymap captures it at mount; the panel
  * resolves it from the active editing context).
  *
  * Returns a PM `Command` so it can be bound directly in keymap. The `dispatch`
- * arg is intentionally ignored — the body's `applyParagraphAttr` writes to the
+ * arg is intentionally ignored: the body's `applyParagraphAttr` writes to the
  * Y fragment directly, and the PM state is updated reactively via
  * y-prosemirror's `ySyncPlugin` observer. This keeps a single write path
  * through the CRDT and avoids dual-source races. Callers must still pass the

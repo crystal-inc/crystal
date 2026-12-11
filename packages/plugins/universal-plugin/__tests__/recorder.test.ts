@@ -105,7 +105,7 @@ describe('config-on-create recorder', () => {
     const r = setup([]);
     const line = r.tx.createLine({ strokes: [] });
     expect(line.strokes).toEqual([]);
-    // fills is absent from the static Staged<'line'> type — see recorder.types.test.ts
+    // fills is absent from the static Staged<'line'> type; see recorder.types.test.ts
   });
 
   it('node(id): existing scalars are read-your-writes and identity-stable per id', () => {

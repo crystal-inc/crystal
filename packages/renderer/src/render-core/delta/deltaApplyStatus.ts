@@ -7,21 +7,21 @@
 //
 // Source of truth: `packages/render-core/src/scene/apply_delta_v2/error.rs`'s
 // `DeltaError` enum (`code()` / `name()`). Keep this file in lockstep by hand
-// if that enum ever grows a new variant — append at the next negative number,
+// if that enum ever grows a new variant: append at the next negative number,
 // never renumber an existing one (the Rust doc comment carries the same rule).
 
 /** `apply_deltas` applied the buffer successfully. */
 export const DELTA_APPLY_OK = 0;
 
 /**
- * The negative `apply_deltas` status codes, one per `DeltaError` variant —
+ * The negative `apply_deltas` status codes, one per `DeltaError` variant:
  * mirrors `DeltaError::code()` in `apply_delta_v2.rs` exactly.
  */
 export const DELTA_ERROR_CODE = {
-  /** Magic bytes didn't match — almost always a build/deployment skew (a
+  /** Magic bytes didn't match: almost always a build/deployment skew (a
    *  stale cached `.wasm` paired with a newer JS bundle, or vice versa). */
   MAGIC: -1,
-  /** Wire version didn't match — the other half of the deployment-skew case. */
+  /** Wire version didn't match: the other half of the deployment-skew case. */
   VERSION: -2,
   /** Record tag carried an unknown op byte. */
   UNKNOWN_OP: -3,
@@ -43,7 +43,7 @@ export const DELTA_ERROR_CODE = {
 
 /**
  * Reserved sentinel from the `apply_deltas` wasm export ITSELF (not a
- * `DeltaError` variant) — the Rust core wasn't initialized (`init_gl` never
+ * `DeltaError` variant): the Rust core wasn't initialized (`init_gl` never
  * ran or failed). Kept out of `DELTA_ERROR_CODE` because it identifies a
  * different failure class ("nothing to apply to" vs "buffer rejected").
  */
@@ -71,7 +71,7 @@ export function deltaApplyStatusName(code: number): string {
 
 /**
  * `true` for the two codes that mean "the wasm binary and the JS bundle
- * disagree on the wire format" — a deployment skew no amount of re-syncing
+ * disagree on the wire format": a deployment skew no amount of re-syncing
  * (re-BULK) can fix, since EVERY buffer this session will fail the same way.
  * The only recovery is a page reload that pulls a consistent bundle.
  */

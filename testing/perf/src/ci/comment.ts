@@ -1,6 +1,6 @@
 /**
  * Renders one PR comment from a `Comparison`. The head run's full
- * `PerfResult[]` rides along gzip+base64'd for a later re-diff — see
+ * `PerfResult[]` rides along gzip+base64'd for a later re-diff; see
  * `extractEmbeddedResults`.
  */
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -21,8 +21,8 @@ const RESULTS_LINE_PATTERN = /<!-- perf-bot-results:(\S+) -->/;
 
 /**
  * WHICH commit the head run was compared against, and how it was chosen. A
- * union so `main-tip` cannot carry a merge-base distance it does not have —
- * that pairing is what once let the post-merge re-diff swap basis in silence.
+ * union so `main-tip` cannot carry a merge-base distance it does not have.
+ * That pairing is what once let the post-merge re-diff swap basis in silence.
  */
 export type CommentBaseline =
   | { kind: 'none' }
@@ -37,8 +37,8 @@ export interface RenderCommentOptions {
 }
 
 /**
- * The only four phases a committed script ever reports — verified against
- * `scripts/*.json` — in the order a reader thinks about a gesture: before it
+ * The only four phases a committed script ever reports, verified against
+ * `scripts/*.json`, in the order a reader thinks about a gesture: before it
  * starts, the first frame, the frames after, then the quiet tail. A phase
  * outside this set (none exist today) sorts after all four rather than
  * breaking the render.
@@ -50,7 +50,7 @@ function phaseRank(phase: string): number {
   return index === -1 ? PHASE_ORDER.length : index;
 }
 
-/** A counter regressed when it went up, by any amount — these are
+/** A counter regressed when it went up, by any amount. These are
  *  deterministic work counts, not noisy timings, so there is no threshold to
  *  clear (see `compare.ts`'s doc comment). `before`/`after` both real is
  *  required: a brand-new or newly-unmeasured metric has nothing to have
@@ -61,7 +61,7 @@ function phaseWentUp(delta: Delta): boolean {
   );
 }
 
-/** One (target, scene, script, metric) row — the phases that make up a
+/** One (target, scene, script, metric) row: the phases that make up a
  *  single action's single counter, collapsed into one table row instead of
  *  one row per phase. */
 interface DeltaGroup {
@@ -70,7 +70,7 @@ interface DeltaGroup {
   scene: string;
   label: string;
   phases: Delta[];
-  /** Any phase in this group went up — decides which section the group
+  /** Any phase in this group went up: decides which section the group
    *  renders in, never a per-phase choice: the reader sees the whole action
    *  together, including the phases that improved alongside it. */
   regressed: boolean;
@@ -103,8 +103,8 @@ function groupDeltas(deltas: readonly Delta[]): DeltaGroup[] {
   return [...groups.values()];
 }
 
-/** Which scripts this comment names more than once, under different scenes
- *  — `--scene` can cross one script over several scenes, and only THEN does
+/** Which scripts this comment names more than once, under different scenes:
+ *  `--scene` can cross one script over several scenes, and only THEN does
  *  the scene belong in the row; naming it every time would be noise. */
 function scriptsWithMultipleScenes(
   groups: readonly DeltaGroup[],
@@ -135,8 +135,8 @@ function actionLabel(
     : action;
 }
 
-/** Three significant digits at or above 10,000; the exact integer below it
- *  — that boundary is where an exact value stops being readable inline and
+/** Three significant digits at or above 10,000; the exact integer below it.
+ *  That boundary is where an exact value stops being readable inline and
  *  starts being the only thing that matters (see the module doc). */
 const COMPACT_UNITS: readonly (readonly [threshold: number, suffix: string])[] =
   [
@@ -161,13 +161,13 @@ function formatCompact(value: number): string {
 }
 
 /** One phase's contribution to a group's `Change` cell. `before`/`after`
- *  `null` never renders as a number or a ratio (R-4) — only as `unavailable`
+ *  `null` never renders as a number or a ratio (R-4): only as `unavailable`
  *  or `new`. */
 function formatPhaseChange(delta: Delta): string {
   if (delta.after === null) return 'unavailable';
   if (delta.before === null) return `new ${formatCompact(delta.after)}`;
   const arrow = `${formatCompact(delta.before)} → ${formatCompact(delta.after)}`;
-  if (delta.ratio === null) return arrow; // grew from exactly zero — the arrow already says it
+  if (delta.ratio === null) return arrow; // grew from exactly zero: the arrow already says it
   const pct = (delta.ratio - 1) * 100;
   const sign = pct >= 0 ? '+' : '';
   return `${arrow} ${sign}${pct.toFixed(1)}%`;
@@ -192,7 +192,7 @@ function renderGroupTable(
 
 /** Everything that is not a regression: the collapsed half of the comment.
  *  `null` when there is truly nothing to hide (no other groups, nothing
- *  unchanged, nothing unmeasured) — a `<details>` with nothing behind it is
+ *  unchanged, nothing unmeasured): a `<details>` with nothing behind it is
  *  worse than no `<details>` at all. */
 function renderElseSection(
   otherGroups: readonly DeltaGroup[],
@@ -239,7 +239,7 @@ function renderElseSection(
   ].join('\n');
 }
 
-/** No delta, no ratio, no emoji, no colour — timing is a human signal, never compared. */
+/** No delta, no ratio, no emoji, no colour: timing is a human signal, never compared. */
 function renderTiming(timing: { label: string; totalMs: number }[]): string {
   const rows = timing.map((t) => `| ${t.label} | ${t.totalMs} |`);
   return [
@@ -293,7 +293,7 @@ function isValidPerfResult(value: unknown): value is PerfResult {
 
 /**
  * This block may be read back weeks later, from a comment a PAST version of
- * this renderer wrote — never trust it structurally. A version mismatch or
+ * this renderer wrote, never trust it structurally. A version mismatch or
  * a malformed record returns `null`, same as a comment with no embed at all.
  */
 function decodeResults(encoded: string): PerfResult[] | null {
@@ -321,15 +321,15 @@ function decodeResults(encoded: string): PerfResult[] | null {
 function renderBaseline(baseline: CommentBaseline): string {
   switch (baseline.kind) {
     case 'none':
-      return '_No baseline found — nothing to compare against yet._';
+      return '_No baseline found: nothing to compare against yet._';
     case 'merge-base': {
       const n = baseline.distance;
       return n === 0
-        ? `_Baseline \`${baseline.sha}\` — exact merge base._`
-        : `_Baseline \`${baseline.sha}\` is ${n} commit${n === 1 ? '' : 's'} back from the merge base — the nearest ancestor with a recorded run._`;
+        ? `_Baseline \`${baseline.sha}\`: exact merge base._`
+        : `_Baseline \`${baseline.sha}\` is ${n} commit${n === 1 ? '' : 's'} back from the merge base: the nearest ancestor with a recorded run._`;
     }
     case 'main-tip':
-      return `_Baseline moved to \`${baseline.sha}\`, the new \`main\` tip — **not this pull request's merge base**, so these deltas now include whatever merged to \`main\` since. The next push re-measures against the merge base._`;
+      return `_Baseline moved to \`${baseline.sha}\`, the new \`main\` tip: **not this pull request's merge base**, so these deltas now include whatever merged to \`main\` since. The next push re-measures against the merge base._`;
   }
 }
 
@@ -343,7 +343,7 @@ function renderBody(opts: RenderCommentOptions): string {
     renderBaseline(baseline),
   ];
 
-  // With no baseline every measured metric is a "new" row — 385 of them, 91% of
+  // With no baseline every measured metric is a "new" row: 385 of them, 91% of
   // GitHub's comment limit, and nothing to read. The embed still carries them all,
   // so the re-diff after the first baseline lands loses nothing.
   if (baseline.kind === 'none') {
@@ -387,14 +387,14 @@ function renderBody(opts: RenderCommentOptions): string {
 
 /**
  * A truncated embed would deserialize into wrong numbers, which is worse
- * than none — so a too-large comment drops the whole block instead (R-1).
+ * than none, so a too-large comment drops the whole block instead (R-1).
  */
 export function renderComment(opts: RenderCommentOptions): string {
   const body = renderBody(opts);
   const embed = `${RESULTS_PREFIX}${encodeResults(opts.headResults)}${RESULTS_SUFFIX}`;
   const withEmbed = `${body}\n\n${embed}\n`;
   if (withEmbed.length <= GITHUB_COMMENT_LIMIT) return withEmbed;
-  return `${body}\n\n_Embedded results omitted — the full comment would exceed GitHub's comment size limit._\n`;
+  return `${body}\n\n_Embedded results omitted: the full comment would exceed GitHub's comment size limit._\n`;
 }
 
 export function extractEmbeddedResults(

@@ -10,7 +10,7 @@
  * stack of mixed edits reads coherently (`Undo Edit selection: Opacity`).
  *
  * Non-selection-edit labels (align, distribute, add/remove fill, rename
- * layers, …) live with the op that emits them — they're one-off, not part
+ * layers, …) live with the op that emits them. They're one-off, not part
  * of this property-panel grammar.
  */
 
@@ -20,7 +20,7 @@ const field = (name: string) => `${PREFIX}: ${name}` as const;
 
 export const EDIT_LABEL = {
   // Transform. Every one of these writes PER ELEMENT on a multi-selection,
-  // including both flips — one label per field, because the user typed in one
+  // including both flips: one label per field, because the user typed in one
   // field however many elements it reached.
   x: field('X'),
   y: field('Y'),
@@ -98,12 +98,12 @@ export const EDIT_LABEL = {
  * Build a property-panel edit label from a dynamic field name.
  *
  * Resolves the field name against the canonical `EDIT_LABEL` map when the
- * field is a known entry — so a write through `editLabelFor('textAlign')`
+ * field is a known entry, so a write through `editLabelFor('textAlign')`
  * produces the same user-visible undo label as a write through
  * `EDIT_LABEL.textAlign`. Falls back to `Edit selection: <raw field>` for
  * unknown fields (rare; the typed `EDIT_LABEL` map should cover the catalog).
  *
- * Prefer the `EDIT_LABEL` map directly for known fields at the call site —
+ * Prefer the `EDIT_LABEL` map directly for known fields at the call site:
  * the dynamic form is for generic dispatchers (e.g. `useAutoLayout`'s setter
  * fan-out, scene-store text writes) where the field is chosen at runtime.
  */

@@ -326,7 +326,7 @@ describe('convertWebLayers', () => {
     const { nodes, rootIds, warnings, assets } = await convertWebLayers(tree);
     const root = nodes.find((n) => n.id === rootIds[0]);
     // Container kept as a frame so the children survive (mirrors the existing
-    // import converters — no rect/image-with-children model in the engine).
+    // import converters: no rect/image-with-children model in the engine).
     expect(root?.type).toBe('frame');
     expect(root?.components.children?.clipContent).toBe(true);
     expect(root?.components.fills?.fills[0]?.paint.type).toBe('image');

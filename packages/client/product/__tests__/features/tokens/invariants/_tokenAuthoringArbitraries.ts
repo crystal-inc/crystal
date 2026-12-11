@@ -21,7 +21,7 @@ export const registryCompositeFieldArb =
     fc.constantFrom(...REGISTRY_COMPOSITE_FIELDS.map(({ field }) => field));
 
 /**
- * A lowerCamelCase identifier of the shape a composite field key takes —
+ * A lowerCamelCase identifier of the shape a composite field key takes,
  * including single-letter keys like Box Shadow's `x`, and keys carrying a digit.
  */
 export const camelCaseKeyArb = (): fc.Arbitrary<string> =>

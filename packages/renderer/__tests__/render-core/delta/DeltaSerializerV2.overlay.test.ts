@@ -100,7 +100,7 @@ function instanceOverrideFloatWithoutPayloads(
  * was first emitted. A bulk interns in effective-DFS order; a streamed
  * `[bulk, ...incrementals]` interns in the initial committed order and then
  * shuffles via REORDER. So the same final SCENE can hold the same node under
- * different u32s on the two paths — an irrelevant difference for the Rust
+ * different u32s on the two paths: an irrelevant difference for the Rust
  * mirror, which is driven only by ONE stream. The meaningful equivalence is
  * structural: same nodes, same parent links, same child order, same content.
  * Remapping every u32 back to its string id via the serializer's intern table
@@ -172,13 +172,13 @@ function liveMergedIds(graph: Graph, overlay: LocalScene): string[] {
 /**
  * THE EQUIVALENCE GUARANTEE. After driving an overlay over a live serializer
  * whose frames went through the INCREMENTAL path, the Rust mirror must be
- * STRUCTURALLY IDENTICAL (same nodes, parent links, child order, content — see
+ * STRUCTURALLY IDENTICAL (same nodes, parent links, child order, content; see
  * `dumpStreamByStringId`) to what a fresh `serializeBulk()` of the SAME final
  * overlay state would produce. `serializeBulk` is the reference.
  *
  * Both sides are dumped string-keyed, so the comparison is immune to the
  * intern-id divergence between an incremental stream (interns in committed
- * order, then REORDERs) and a fresh bulk (interns in effective-DFS order) — an
+ * order, then REORDERs) and a fresh bulk (interns in effective-DFS order): an
  * internal detail that never reaches the Rust mirror (driven by ONE stream).
  */
 function assertStreamEqualsBulk(
@@ -195,7 +195,7 @@ function assertStreamEqualsBulk(
   expect(streamDump).toBe(bulkDump);
 }
 
-describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () => {
+describe('DeltaSerializerV2 incremental overlay diff: bulk equivalence', () => {
   it('does not re-emit instances for source placement, but preserves source-content and concurrent edits', () => {
     const graph = createStandaloneSceneGraph();
     const set = {
@@ -865,7 +865,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     s.serializeBulk();
 
     // Activate: one ghost. The incremental delta should carry ONLY the ghost
-    // (1 UPSERT) + the root REORDER — NOT all 51 nodes.
+    // (1 UPSERT) + the root REORDER: NOT all 51 nodes.
     overlay.forOwner('test').addGhost(
       createNode('rect', {
         transform: { x: 0, y: 0, width: 5, height: 5, rotation: 0 },
