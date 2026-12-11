@@ -32,5 +32,27 @@
   ],
   "observability": {
     "enabled": true
+  },
+  "env": {
+    "development": {
+      "name": "crystal-landing-dev",
+      "routes": [
+        {
+          "pattern": "dev.crystal.design",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "API_PUBLIC_ORIGIN": "https://dev-api.crystal.design"
+      },
+      "d1_databases": [
+        {
+          "binding": "WAITLIST_DB",
+          "database_name": "crystal-waitlist-dev",
+          "database_id": "ee2f253e-3e0f-4643-9181-a63899e34d80",
+          "migrations_dir": "db/migrations"
+        }
+      ]
+    }
   }
 }

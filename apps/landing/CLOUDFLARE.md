@@ -25,6 +25,19 @@ Production is the `crystal-landing` Cloudflare Worker on the Custom Domain `crys
 
 The D1 Database ID is a non-secret resource identifier and belongs in `wrangler.jsonc`. Do not store the Cloudflare token or account ID in repository files. Pull requests build and validate without any production credentials and do not publish preview Workers.
 
+## Development environment
+
+Development is the `crystal-landing-dev` Worker on the Custom Domain `dev.crystal.design`, defined as `env.development` in `wrangler.jsonc`. It has its own D1 database (`crystal-waitlist-dev`) and talks to the development API at `https://dev-api.crystal.design`. Every push to `main` that touches the landing validates it and deploys it here. Production still deploys only from a manual run, so production gets a commit that has already run on development.
+
+To build or check the development bundle locally, set `CLOUDFLARE_ENV=development`. The Cloudflare Vite plugin flattens that environment into `dist/server/wrangler.json`, and `verify:cloudflare:built` checks that the bundle matches the environment it names.
+
+One-time setup:
+
+1. Create the database in Western Europe with `pnpm --filter=landing exec wrangler d1 create crystal-waitlist-dev --location weur` and put its Database ID in `env.development` in `wrangler.jsonc`. Until then, `verify:landing-deploy` rejects the placeholder ID and nothing deploys.
+2. In GitHub, create the `development` environment. Limit its deployment branches to `main` and do not require reviewers. Add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as environment secrets; the production token works when its D1 access covers the account.
+3. After the first deploy, open **Workers & Pages → crystal-landing-dev → Settings → Variables and Secrets** and add `LANDING_API_KEY`. Use the development API's value, never production's. Leave the PostHog variables unset so development traffic stays out of analytics.
+4. In **Zero Trust → Access → Applications**, add a self-hosted application for `dev.crystal.design` with an Allow policy for emails ending in `@crystal.design` (One-time PIN login is enough). Access keeps crawlers and the public out, so the development pages need no separate noindex.
+
 ## Crystal download attribution
 
 The public backend address (`API_PUBLIC_ORIGIN`) is set in `wrangler.jsonc`.
