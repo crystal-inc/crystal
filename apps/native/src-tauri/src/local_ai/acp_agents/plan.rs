@@ -94,8 +94,8 @@ impl PackageName {
     }
 }
 
-/// The agent's executable inside the extracted tree: at most 1024 bytes, and after an
-/// optional leading `./` every component is a normal name.
+/// The agent's executable inside the extracted tree: at most 1024 bytes, no trailing `/`,
+/// and after an optional leading `./` every component is a normal name. Stored normalized.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelativeCmd(PathBuf);
 impl RelativeCmd {
@@ -103,11 +103,13 @@ impl RelativeCmd {
         let trimmed = value.strip_prefix("./").unwrap_or(value);
         let path = Path::new(trimmed);
         let ok = !trimmed.is_empty()
+            && !trimmed.ends_with('/')
             && value.len() <= MAX_CMD
             && !value.contains('\0')
             && path.components().all(|c| matches!(c, Component::Normal(_)));
         if ok {
-            Ok(Self(path.to_path_buf()))
+            // Components are collected, so `a/./b` and `a//b` are stored as `a/b`.
+            Ok(Self(path.components().collect()))
         } else {
             invalid()
         }
@@ -239,23 +241,6 @@ pub enum Expected {
     Unverified,
 }
 
-fn percent_decode(segment: &str) -> Option<String> {
-    let bytes = segment.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = segment.get(i + 1..i + 3)?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
 /// `https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>` as the release API
 /// URL for its tag and the asset name.
 fn github_release(archive: &url::Url) -> Option<(String, String)> {
@@ -271,17 +256,23 @@ fn github_release(archive: &url::Url) -> Option<(String, String)> {
     }
     Some((
         format!("https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}"),
-        percent_decode(asset)?,
+        percent_encoding::percent_decode_str(asset)
+            .decode_utf8()
+            .ok()?
+            .into_owned(),
     ))
 }
 
 /// The digest to verify an archive against (lenient: any failure is `Unverified`).
+/// A passed `sha256` comes from a `parse`-validated plan (lowercase 64-hex); `parse` is
+/// the boundary that refuses anything else.
 pub async fn expected_digest(
     archive: &url::Url,
     sha256: Option<&str>,
     source: &mut dyn MetadataSource,
 ) -> Expected {
     if let Some(hash) = sha256 {
+        debug_assert!(valid_hash(hash) && !hash.bytes().any(|b| b.is_ascii_uppercase()));
         return Expected::Digest(hash.to_ascii_lowercase());
     }
     let Some((api, asset)) = github_release(archive) else {
@@ -342,24 +333,82 @@ mod tests {
             ),
             Ok(Plan::Npm { .. })
         ));
+        let ok_cmd = |cmd: String| parse(&binary(json!({ "cmd": cmd })));
+        match ok_cmd("a/./b".into()) {
+            Ok(Plan::Binary { cmd, .. }) => assert_eq!(cmd.as_path(), Path::new("a/b")),
+            other => panic!("{other:?}"),
+        }
+        match ok_cmd("a//b".into()) {
+            Ok(Plan::Binary { cmd, .. }) => assert_eq!(cmd.as_path(), Path::new("a/b")),
+            other => panic!("{other:?}"),
+        }
+        assert!(ok_cmd("a".repeat(1024)).is_ok());
+        assert!(parse(&binary(json!({"version":"a".repeat(64)}))).is_ok());
+        assert!(parse(&binary(json!({"sha256":HEX}))).is_ok());
+        assert!(parse(
+            &json!({"source":"npm","agentId":"acp:a","version":"1","package":"@google/gemini-cli"})
+        )
+        .is_ok());
+        assert!(parse(
+            &json!({"source":"user","agentId":"acp:a","path":"/a".repeat(1) + &"b".repeat(4094)})
+        )
+        .is_ok());
+
+        let user = |patch: Value| {
+            let mut plan = json!({"source":"user","agentId":"acp:a","path":"/bin/a"});
+            for (key, value) in patch.as_object().unwrap() {
+                plan[key] = value.clone();
+            }
+            plan
+        };
+        let npm = |patch: Value| {
+            let mut plan = json!({"source":"npm","agentId":"acp:a","version":"1","package":"pkg"});
+            for (key, value) in patch.as_object().unwrap() {
+                plan[key] = value.clone();
+            }
+            plan
+        };
         let bad = [
             binary(json!({"archive":"http://example.com/a.tgz"})),
             binary(json!({"archive":"https://user:pw@example.com/a.tgz"})),
             binary(json!({"archive":"https://example.com:8443/a.tgz"})),
+            binary(json!({"archive":format!("https://example.com/{}", "a".repeat(2048))})),
             binary(json!({"cmd":"../x"})),
             binary(json!({"cmd":"/abs"})),
             binary(json!({"cmd":"a/../b"})),
             binary(json!({"cmd":""})),
+            binary(json!({"cmd":"a".repeat(1025)})),
+            binary(json!({"cmd":"bin/a\u{0}"})),
+            binary(json!({"cmd":".//x"})),
+            binary(json!({"cmd":"./"})),
+            binary(json!({"cmd":"bin/"})),
             binary(json!({"version":".."})),
             binary(json!({"version":".hidden"})),
+            binary(json!({"version":"a..b"})),
+            binary(json!({"version":"a".repeat(65)})),
+            binary(json!({"version":"a/b"})),
+            binary(json!({"version":""})),
             binary(json!({"sha256":"abc"})),
+            binary(json!({"sha256":HEX.to_uppercase()})),
             binary(json!({"agentId":"gemini"})),
             binary(json!({"agentId":"acp:Gemini"})),
             binary(json!({"extra":true})),
-            json!({"source":"npm","agentId":"acp:a","version":"1","package":"Bad-Package"}),
-            json!({"source":"npm","agentId":"acp:a","version":"1","package":"_leading"}),
-            json!({"source":"user","agentId":"acp:a","path":"relative/gemini"}),
+            npm(json!({"extra":true})),
+            npm(json!({"package":"Bad-Package"})),
+            npm(json!({"package":"_leading"})),
+            npm(json!({"package":"a".repeat(215)})),
+            npm(json!({"package":"@scope"})),
+            npm(json!({"package":"@a/b/c"})),
+            npm(json!({"package":"@Scope/x"})),
+            user(json!({"extra":true})),
+            user(json!({"path":"relative/gemini"})),
+            user(json!({"path":"/bin/a\u{0}"})),
+            user(json!({"path":format!("/{}", "a".repeat(4096))})),
+            user(json!({"version":"a..b"})),
+            user(json!({"version":5})),
             json!({"source":"other","agentId":"acp:a"}),
+            json!([]),
+            json!("plan"),
         ];
         for plan in bad {
             assert_eq!(
@@ -371,31 +420,35 @@ mod tests {
     }
 
     struct Fake {
-        reads: Vec<String>,
+        reads: Vec<(String, usize)>,
         reply: Result<Vec<u8>, String>,
     }
     impl MetadataSource for Fake {
-        fn read(&mut self, url: String, _limit: usize) -> BoxFuture<'_, Result<Vec<u8>, String>> {
-            self.reads.push(url);
+        fn read(&mut self, url: String, limit: usize) -> BoxFuture<'_, Result<Vec<u8>, String>> {
+            self.reads.push((url, limit));
             let reply = self.reply.clone();
             Box::pin(std::future::ready(reply))
         }
     }
 
+    fn release(name: &str, digest: Value) -> Vec<u8> {
+        serde_json::to_vec(&json!({"assets":[
+            {"name":"other.tar.gz","digest":format!("sha256:{}", "0".repeat(64))},
+            {"name":name,"digest":digest}]}))
+        .unwrap()
+    }
+
     #[tokio::test]
     async fn verifies_with_the_registry_digest_then_githubs_then_installs_unverified() {
-        let github =
-            url::Url::parse("https://github.com/o/r/releases/download/v1.0/agent-aarch64.tar.gz")
-                .unwrap();
-        let release = json!({"assets":[
-            {"name":"other.tar.gz","digest":format!("sha256:{}", "0".repeat(64))},
-            {"name":"agent-aarch64.tar.gz","digest":format!("sha256:{}", HEX.to_uppercase())}]});
+        let url = |value: &str| url::Url::parse(value).unwrap();
+        let github = url("https://github.com/o/r/releases/download/v1.0/agent-aarch64.tar.gz");
+        let upper = Value::from(format!("sha256:{}", HEX.to_uppercase()));
         let mut fake = Fake {
             reads: vec![],
-            reply: Ok(serde_json::to_vec(&release).unwrap()),
+            reply: Ok(release("agent-aarch64.tar.gz", upper)),
         };
 
-        let registry = expected_digest(&github, Some(&HEX.to_uppercase()), &mut fake).await;
+        let registry = expected_digest(&github, Some(HEX), &mut fake).await;
         assert_eq!(registry, Expected::Digest(HEX.into()));
         assert!(fake.reads.is_empty());
 
@@ -405,29 +458,82 @@ mod tests {
         );
         assert_eq!(
             fake.reads,
-            ["https://api.github.com/repos/o/r/releases/tags/v1.0"]
+            [(
+                "https://api.github.com/repos/o/r/releases/tags/v1.0".to_owned(),
+                1024 * 1024
+            )]
         );
 
-        let missing =
-            url::Url::parse("https://github.com/o/r/releases/download/v1.0/gone.tar.gz").unwrap();
+        // Percent-encoded tag stays encoded in the API URL; the asset is matched decoded.
+        fake.reads.clear();
+        fake.reply = Ok(release(
+            "agent mac.tar.gz",
+            Value::from(format!("sha256:{HEX}")),
+        ));
+        let encoded =
+            url("https://github.com/o/r/releases/download/v1.0%2Bbuild/agent%20mac.tar.gz");
+        assert_eq!(
+            expected_digest(&encoded, None, &mut fake).await,
+            Expected::Digest(HEX.into())
+        );
+        assert_eq!(
+            fake.reads[0].0,
+            "https://api.github.com/repos/o/r/releases/tags/v1.0%2Bbuild"
+        );
+
+        // Archives that are not exactly a GitHub release download are never looked up.
+        for not_github in [
+            "https://github.com.evil.com/o/r/releases/download/v1/a.tgz",
+            "https://gist.github.com/o/r/releases/download/v1/a.tgz",
+            "https://github.com/o/r/releases/download/v1/a/b.tgz",
+            "https://github.com/o/r/releases/download/a.tgz",
+            "https://github.com/o/r/releases/latest/download/v1/a.tgz",
+            "https://github.com/o/r/releases/download//a.tgz",
+            "https://github.com/o/r/releases/download/v1/",
+            "https://github.com//r/releases/download/v1/a.tgz",
+            "https://downloads.cursor.com/lab/1/agent?channel=stable",
+            "https://github.com/o/r/releases/download/v1/%FF.tgz",
+        ] {
+            fake.reads.clear();
+            assert_eq!(
+                expected_digest(&url(not_github), None, &mut fake).await,
+                Expected::Unverified,
+                "{not_github}"
+            );
+            assert!(fake.reads.is_empty(), "{not_github}");
+        }
+
+        let missing = url("https://github.com/o/r/releases/download/v1.0/gone.tar.gz");
         assert_eq!(
             expected_digest(&missing, None, &mut fake).await,
             Expected::Unverified
         );
 
+        // A release whose digest is not a lowercase-able sha256 installs unverified.
+        let asset = url("https://github.com/o/r/releases/download/v1.0/a.tgz");
+        for digest in [
+            Value::from(format!("sha1:{}", "a".repeat(40))),
+            Value::from(format!("sha256:{}", "a".repeat(63))),
+            Value::from(HEX),
+            Value::Null,
+        ] {
+            fake.reply = Ok(release("a.tgz", digest.clone()));
+            assert_eq!(
+                expected_digest(&asset, None, &mut fake).await,
+                Expected::Unverified,
+                "{digest}"
+            );
+        }
+
+        fake.reply = Ok(b"not json".to_vec());
+        assert_eq!(
+            expected_digest(&asset, None, &mut fake).await,
+            Expected::Unverified
+        );
         fake.reply = Err("PROVIDER_RELEASE_LOOKUP_FAILED".into());
         assert_eq!(
             expected_digest(&github, None, &mut fake).await,
             Expected::Unverified
         );
-
-        fake.reads.clear();
-        let cursor =
-            url::Url::parse("https://downloads.cursor.com/lab/1/agent?channel=stable").unwrap();
-        assert_eq!(
-            expected_digest(&cursor, None, &mut fake).await,
-            Expected::Unverified
-        );
-        assert!(fake.reads.is_empty());
     }
 }
