@@ -7,7 +7,7 @@ import {
   type WorkspaceRef,
 } from '@repo/workspace';
 import { createImportedWorkspace } from '@repo/workspace/operations';
-import { digestBytes } from '@/features/local-library-migration/migrationManifest';
+import { sha256Hex } from './sha256Hex';
 import type { LocalLibraryHandle } from '@/platform';
 import { decodeLocalDocumentRecovery } from './localDocumentRecovery';
 import { acquireLocalImportedDocument } from './openLocalWorkspaceDocument';
@@ -43,7 +43,7 @@ export async function importLocalRecovery({
       else
         await target.journal.append({
           streamId: part.workspaceId!,
-          operationId: `recovery-${await digestBytes(part.update)}`,
+          operationId: `recovery-${await sha256Hex(part.update)}`,
           update: part.update,
         });
     }
@@ -60,7 +60,7 @@ export async function importLocalRecovery({
       }));
   }
   const source = input.source;
-  const digest = await digestBytes(bytes),
+  const digest = await sha256Hex(bytes),
     attemptId = `recovery-${digest}`;
   const workspaceId = await target.values.getOrCreate<string>(
     `recovery-file:${digest}`,
@@ -220,7 +220,7 @@ async function validate(workspaceId: string, update: Uint8Array) {
   } finally {
     check.destroy();
   }
-  const revision = await digestBytes(update);
+  const revision = await sha256Hex(update);
   const doc = await WorkspaceDoc.createEphemeralFromSnapshot(
     {
       workspaceId,

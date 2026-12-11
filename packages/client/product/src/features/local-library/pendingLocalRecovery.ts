@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import type { WorkspaceDoc, WorkspaceRef } from '@repo/workspace';
+import { sha256Hex } from './sha256Hex';
 export interface PendingRecoveryPart {
   readonly kind: 'document' | 'catalog';
   readonly accountId: string;
@@ -32,15 +33,6 @@ export async function capturePendingRecoveryDocuments(
 }
 
 const magic = new TextEncoder().encode('CLRP1');
-async function sha(bytes: Uint8Array) {
-  return [
-    ...new Uint8Array(
-      await crypto.subtle.digest('SHA-256', Uint8Array.from(bytes).buffer),
-    ),
-  ]
-    .map((value) => value.toString(16).padStart(2, '0'))
-    .join('');
-}
 /** Emergency pending-state archive. This deliberately makes no complete-library-backup claim. */
 export async function createPendingLocalRecovery(
   parts: readonly PendingRecoveryPart[],
@@ -50,7 +42,7 @@ export async function createPendingLocalRecovery(
     parts.map(async ({ update, ...part }) => ({
       ...part,
       length: update.byteLength,
-      sha256: await sha(update),
+      sha256: await sha256Hex(update),
     })),
   );
   const header = new TextEncoder().encode(
@@ -131,7 +123,7 @@ export async function decodePendingLocalRecovery(
       throw Error('Invalid pending recovery section');
     const update = bytes.slice(offset, offset + entry.length);
     offset += entry.length;
-    if ((await sha(update)) !== entry.sha256)
+    if ((await sha256Hex(update)) !== entry.sha256)
       throw Error('Damaged pending recovery section');
     const check = new Y.Doc();
     try {

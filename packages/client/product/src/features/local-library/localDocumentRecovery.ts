@@ -5,16 +5,8 @@ import {
   type WorkspaceDoc,
 } from '@repo/workspace';
 import type { LocalRecoveryFile } from './saveLocalRecovery';
+import { sha256Hex } from './sha256Hex';
 const MAGIC = new TextEncoder().encode('CLRC1');
-async function digest(bytes: Uint8Array) {
-  return [
-    ...new Uint8Array(
-      await crypto.subtle.digest('SHA-256', Uint8Array.from(bytes).buffer),
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
 /** Explicit emergency export of full Yjs state, including pending bytes and all canonical roots. */
 export async function createLocalDocumentRecovery(
   doc: WorkspaceDoc,
@@ -32,7 +24,7 @@ export async function createLocalDocumentRecovery(
       scope: 'document',
       reference: ref,
       length: update.byteLength,
-      digest: await digest(update),
+      digest: await sha256Hex(update),
     }),
   );
   const result = new Uint8Array(9 + header.byteLength + update.byteLength);
@@ -80,7 +72,7 @@ export async function decodeLocalDocumentRecovery(
   if (
     reference.origin.kind !== 'local' ||
     raw.length !== update.byteLength ||
-    raw.digest !== (await digest(update))
+    raw.digest !== (await sha256Hex(update))
   )
     throw Error('Crystal recovery file is incomplete or damaged');
   const check = new Y.Doc();
