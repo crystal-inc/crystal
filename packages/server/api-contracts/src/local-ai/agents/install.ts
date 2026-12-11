@@ -32,13 +32,26 @@ function isPlainHttpsUrl(value: string): boolean {
   }
 }
 
-/** A path inside the extracted archive: normal components only, after an optional `./`. */
+/**
+ * A path inside the extracted archive, exactly what the native installer accepts: after an
+ * optional `./`, no trailing `/`, a first component that is a normal name, and no `..`.
+ * Empty and `.` components after the first are accepted (native stores `a//b` as `a/b`).
+ */
 function isContainedCommand(value: string): boolean {
   if (value.includes('\0')) return false;
+  // Native limits bytes, the schema's `max` limits UTF-16 units.
+  if (new TextEncoder().encode(value).length > AGENT_INSTALL_LIMITS.cmd) {
+    return false;
+  }
   const relative = value.startsWith('./') ? value.slice(2) : value;
-  return relative
-    .split('/')
-    .every((part) => part !== '' && part !== '.' && part !== '..');
+  if (relative.endsWith('/')) return false;
+  const [first, ...rest] = relative.split('/');
+  return (
+    first !== '' &&
+    first !== '.' &&
+    first !== '..' &&
+    rest.every((part) => part !== '..')
+  );
 }
 
 const AgentVersionSchema = z.string().regex(AGENT_VERSION_PATTERN);
