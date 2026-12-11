@@ -206,7 +206,7 @@ pub fn parse(value: &Value) -> Result<Plan, String> {
             )?;
             let sha256 = optional(object, "sha256")?
                 .map(|hash| {
-                    // The helper lowercases; a registry digest is accepted in lowercase only.
+                    // The helper strips a `sha256:` prefix and lowercases; only a lowercase digest is accepted here.
                     if valid_hash(hash) && !hash.bytes().any(|b| b.is_ascii_uppercase()) {
                         Ok(hash.to_owned())
                     } else {

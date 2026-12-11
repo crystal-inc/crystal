@@ -472,7 +472,7 @@ it.each(['claude', 'acp:', 'acp:Bad Id'])(
     }));
     await expect(
       host.prepareAgent!(agentId as `acp:${string}`, () => undefined),
-    ).rejects.toThrow();
+    ).rejects.toThrow('LOCAL_AI_INVALID_AGENT');
     expect(invoke).not.toHaveBeenCalled();
   },
 );

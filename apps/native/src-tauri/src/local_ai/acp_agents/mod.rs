@@ -40,6 +40,7 @@ const COMMAND_MISSING: &str = "LOCAL_AI_AGENT_COMMAND_MISSING";
 const STORAGE_FAILED: &str = "LOCAL_AI_AGENT_STORAGE_FAILED";
 const NPM_FAILED: &str = "LOCAL_AI_AGENT_NPM_FAILED";
 const NPM_TIMED_OUT: &str = "LOCAL_AI_AGENT_NPM_TIMEOUT";
+const AGENT_BUSY: &str = "LOCAL_AI_AGENT_BUSY";
 const INTERRUPTED: &str = "PROVIDER_DOWNLOAD_INTERRUPTED";
 /// What a registry archive may weigh on the wire.
 const MAX_DOWNLOAD_BYTES: u64 = 1024 * 1024 * 1024;
@@ -87,6 +88,8 @@ pub struct AcpAgents {
     active: Mutex<HashMap<u64, Arc<Stop>>>,
     groups: npm::Groups,
     stopped: AtomicBool,
+    /// Which executables run right now; tests replace it.
+    running: Box<dyn Fn() -> Result<Running, String> + Send + Sync>,
 }
 
 /// An install's `Stop`, listed in `AcpAgents::active` while the install runs.
@@ -136,6 +139,7 @@ impl AcpAgents {
             active: Mutex::new(HashMap::new()),
             groups: npm::Groups::default(),
             stopped: AtomicBool::new(false),
+            running: Box::new(Running::now),
         }
     }
 
@@ -399,12 +403,18 @@ impl AcpAgents {
                 runtime,
                 verified,
                 version: version.to_owned(),
+                node_major: (runtime == Runtime::Node).then(crate::local_ai::node_runtime::major),
             },
         )?;
         let version_dir = agent_dir.join(version);
         private_directory(&version_dir)?;
         if fs::symlink_metadata(&target).is_ok() {
-            // An earlier install that never completed, or one whose files were damaged.
+            // An earlier install that never completed, one whose files were damaged, or one
+            // for another Node major. Another Crystal app may be running from it: never
+            // delete what an executable runs from, and when that cannot be told, do not guess.
+            if (self.running)()?.runs_from(&target) {
+                return Err(AGENT_BUSY.into());
+            }
             fs::remove_dir_all(&target).map_err(crate::local_ai::downloads::disk::io_error)?;
         }
         fs::rename(&staging.0, &target).map_err(crate::local_ai::downloads::disk::io_error)?;

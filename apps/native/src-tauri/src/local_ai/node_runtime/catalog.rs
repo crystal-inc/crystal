@@ -63,6 +63,17 @@ pub fn current() -> Runtime {
     }
 }
 
+/// The major version of the Node this app installs: what an npm agent's dependencies were
+/// installed for.
+pub fn major() -> u32 {
+    current()
+        .version
+        .split('.')
+        .next()
+        .and_then(|major| major.parse().ok())
+        .expect("compiled node runtime version")
+}
+
 impl Runtime {
     pub fn identity(&self) -> String {
         format!(

@@ -15,7 +15,7 @@
 //! rules of its kind: the production app at once, development apps after a window of disuse
 //! (see `cleanup`).
 mod catalog;
-pub use catalog::architecture;
+pub use catalog::{architecture, major};
 mod cleanup;
 mod install;
 

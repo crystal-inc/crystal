@@ -28,15 +28,19 @@ pub(super) const STALE_STAGING: Duration = Duration::from_secs(60 * 60);
 /// A download left in the cache by an install that never finished.
 const STALE_DOWNLOAD: Duration = Duration::from_secs(60 * 60);
 
-/// Written inside an installed tree once it is complete: what to run and how.
+/// Written inside an installed tree once it is complete: what to run and how. The store is
+/// shared by every Crystal app, whatever its version: fields this build does not know are
+/// ignored, and the ones it needs are validated.
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct Receipt {
     /// Relative to the tree the receipt sits in.
     pub executable: String,
     pub runtime: Runtime,
     pub verified: bool,
     pub version: String,
+    /// The major of the Node an npm agent was installed with; its dependencies are built for it.
+    #[serde(default, rename = "nodeMajor", skip_serializing_if = "Option::is_none")]
+    pub node_major: Option<u32>,
 }
 
 /// The folder of one installed tree for this machine: the architecture for a binary, `npm`.
@@ -64,6 +68,12 @@ pub(super) fn bound(tree: &Path, version: &str) -> Option<Binding> {
         .ok()?;
     let receipt: Receipt = serde_json::from_str(&text).ok()?;
     if receipt.version != version {
+        return None;
+    }
+    // An npm tree installed for another Node major is reinstalled, not run.
+    if receipt.runtime == Runtime::Node
+        && receipt.node_major != Some(crate::local_ai::node_runtime::major())
+    {
         return None;
     }
     let relative = RelativeCmd::new(&receipt.executable).ok()?;

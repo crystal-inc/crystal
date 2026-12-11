@@ -398,6 +398,7 @@ fn sweep_keeps_newest_recent_running_and_locked_versions_and_removes_the_rest() 
                 runtime: Runtime::Node,
                 verified: false,
                 version: version.into(),
+                node_major: Some(crate::local_ai::node_runtime::major()),
             },
         )
         .unwrap();
@@ -620,6 +621,7 @@ fn sweep_keeps_the_newest_installed_version_not_the_newest_folder() {
             runtime: Runtime::Node,
             verified: false,
             version: "1.0.0".into(),
+            node_major: Some(crate::local_ai::node_runtime::major()),
         },
     )
     .unwrap();
@@ -657,4 +659,102 @@ async fn a_failed_use_stamp_does_not_hide_a_good_install() {
     assert_eq!(again, first);
     assert_eq!(fixture.prepare(None, &gemini).await.unwrap(), first);
     assert_eq!(requests.load(Ordering::SeqCst), 1, "not installed again");
+}
+
+/// A fake `node` that lays out an npm package whose `cli.js` holds `tag`.
+fn fake_node(fixture: &Fixture, tag: &str) {
+    let node = fixture.root.path().join("node/bin/node");
+    fs::create_dir_all(node.parent().unwrap()).unwrap();
+    fs::write(
+        &node,
+        format!(
+            "#!/bin/sh\nd=\"$4/node_modules/pkg\"\nmkdir -p \"$d/bin\"\n\
+             echo '{{\"name\":\"pkg\",\"bin\":\"bin/cli.js\"}}' > \"$d/package.json\"\necho {tag} > \"$d/bin/cli.js\"\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&node, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn npm_plan(agent_id: &AgentId) -> Plan {
+    Plan::Npm {
+        agent: agent_id.clone(),
+        version: Version::new("2.0.0").unwrap(),
+        package: PackageName::new("pkg").unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn a_receipt_written_by_another_app_version_with_extra_fields_is_still_bound() {
+    let fixture = Fixture::new();
+    let (url, requests) = serve(archive("one"));
+    let gemini = agent("gemini");
+    let first = fixture
+        .prepare(Some(binary(&gemini, "1.0.0", &url, None)), &gemini)
+        .await
+        .unwrap();
+    let receipt = first
+        .path
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join(".agent.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipt).unwrap()).unwrap();
+    json["addedByANewerApp"] = serde_json::json!({"nested": true});
+    fs::write(&receipt, json.to_string()).unwrap();
+
+    let again = fixture
+        .prepare(Some(binary(&gemini, "1.0.0", &url, None)), &gemini)
+        .await
+        .unwrap();
+
+    assert_eq!(again, first);
+    assert_eq!(requests.load(Ordering::SeqCst), 1, "not installed again");
+}
+
+#[tokio::test]
+async fn never_deletes_an_unbound_tree_that_a_process_runs_from() {
+    let mut fixture = Fixture::new();
+    let tool = agent("tool");
+    let target = fixture.store().join("tool/2.0.0/npm");
+    fs::create_dir_all(target.join("node_modules/pkg/bin")).unwrap();
+    // No receipt: not bound, so an install would normally replace it.
+    let running = fs::canonicalize(&target)
+        .unwrap()
+        .join("node_modules/pkg/bin/cli.js");
+    fs::write(&running, "in use").unwrap();
+    fake_node(&fixture, "new");
+    let executables = vec![running.clone()];
+    fixture.agents.running = Box::new(move || Ok(Running::of(executables.clone())));
+
+    let error = fixture
+        .prepare(Some(npm_plan(&tool)), &tool)
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, "LOCAL_AI_AGENT_BUSY");
+    assert_eq!(fs::read_to_string(&running).unwrap(), "in use");
+}
+
+#[tokio::test]
+async fn reinstalls_an_npm_tree_made_for_another_node_major() {
+    let mut fixture = Fixture::new();
+    let tool = agent("tool");
+    fake_node(&fixture, "old");
+    let first = fixture.prepare(Some(npm_plan(&tool)), &tool).await.unwrap();
+    let receipt = fixture.store().join("tool/2.0.0/npm/.agent.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipt).unwrap()).unwrap();
+    assert_eq!(json["nodeMajor"], crate::local_ai::node_runtime::major());
+    json["nodeMajor"] = (crate::local_ai::node_runtime::major() + 1).into();
+    fs::write(&receipt, json.to_string()).unwrap();
+    fake_node(&fixture, "new");
+    fixture.agents.running = Box::new(|| Ok(Running::of([])));
+
+    let again = fixture.prepare(Some(npm_plan(&tool)), &tool).await.unwrap();
+
+    assert_eq!(again.path, first.path);
+    assert_eq!(fs::read_to_string(&again.path).unwrap().trim(), "new");
 }
