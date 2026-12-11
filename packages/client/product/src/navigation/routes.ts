@@ -30,9 +30,6 @@ export type Route =
     }
   | { screen: 'local-unavailable' }
   | { screen: 'bench'; sceneId: string }
-  | { screen: 'spike-tiling'; sceneId: string }
-  | { screen: 'spike-integration' }
-  | { screen: 'spike-rendercore-engine' }
   | { screen: 'spike-flip-gate' }
   // `notice` rides in memory only, like `check-inbox`'s address: it is what the reset screen hands
   // over on success, and a reload of the sign-in page has nothing left to announce.
@@ -160,8 +157,6 @@ const routePatterns: RoutePattern[] = [
         : { screen: 'team', teamId };
     },
   },
-  exact('/spike-integration', { screen: 'spike-integration' }),
-  exact('/spike-rendercore-engine', { screen: 'spike-rendercore-engine' }),
   exact('/spike-flip-gate', { screen: 'spike-flip-gate' }),
   // `/auth/*` and `/profile` come before `editor`/`bench`/`projects` so none of those greedier
   // patterns can ever shadow them.
@@ -178,12 +173,6 @@ const routePatterns: RoutePattern[] = [
   exact('/settings/account', { screen: 'settings', section: 'profile' }),
   exact('/settings/appearance', { screen: 'settings', section: 'appearance' }),
   exact('/settings/agents', { screen: 'settings', section: 'agents' }),
-  {
-    match: (path) => {
-      const match = path.match(/^\/spike-tiling\/(.+)$/);
-      return match ? { screen: 'spike-tiling', sceneId: match[1]! } : null;
-    },
-  },
   {
     match: (path) => {
       const match = path.match(/^\/bench\/(.+)$/);
@@ -358,12 +347,6 @@ export function routeToPath(route: Route): string {
       return '/local/unavailable';
     case 'bench':
       return `/bench/${route.sceneId}`;
-    case 'spike-tiling':
-      return `/spike-tiling/${route.sceneId}`;
-    case 'spike-integration':
-      return '/spike-integration';
-    case 'spike-rendercore-engine':
-      return '/spike-rendercore-engine';
     case 'spike-flip-gate':
       return '/spike-flip-gate';
     case 'sign-in':

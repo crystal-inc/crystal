@@ -68,21 +68,6 @@ const BenchScreen = lazy(() =>
     default: m.BenchScreen,
   })),
 );
-const TilingSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/TilingSpikeScreen').then((m) => ({
-    default: m.TilingSpikeScreen,
-  })),
-);
-const IntegrationSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/IntegrationSpikeScreen').then((m) => ({
-    default: m.IntegrationSpikeScreen,
-  })),
-);
-const RenderCoreEngineSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/RenderCoreEngineSpikeScreen').then((m) => ({
-    default: m.RenderCoreEngineSpikeScreen,
-  })),
-);
 const FlipGateSpikeScreen = lazy(() =>
   import('@/features/editor/spike/FlipGateSpikeScreen').then((m) => ({
     default: m.FlipGateSpikeScreen,
@@ -418,24 +403,6 @@ function ProductScreen({
       return (
         <Suspense fallback={null}>
           <BenchScreen key={route.sceneId} sceneId={route.sceneId} />
-        </Suspense>
-      );
-    case 'spike-tiling':
-      return (
-        <Suspense fallback={null}>
-          <TilingSpikeScreen key={route.sceneId} sceneId={route.sceneId} />
-        </Suspense>
-      );
-    case 'spike-integration':
-      return (
-        <Suspense fallback={null}>
-          <IntegrationSpikeScreen />
-        </Suspense>
-      );
-    case 'spike-rendercore-engine':
-      return (
-        <Suspense fallback={null}>
-          <RenderCoreEngineSpikeScreen />
         </Suspense>
       );
     case 'spike-flip-gate':
