@@ -29,21 +29,29 @@ for (const path of [
     const doc = new JSDOM(await r.text(), {
       virtualConsole: new VirtualConsole(),
     }).window.document;
-    assert.equal(doc.querySelectorAll('link[rel=canonical]').length, 1);
+    // Crawlers and audits read metadata from <head> only: a tag streamed
+    // into <body> (rel=canonical above all) is ignored.
+    const head = doc.head;
+    assert(head.querySelector('title')?.textContent, 'title in <head>');
+    assert(
+      head.querySelector('meta[name="description"]')?.content,
+      'description in <head>',
+    );
+    assert.equal(head.querySelectorAll('link[rel=canonical]').length, 1);
     assert.equal(
-      doc.querySelector('link[rel=canonical]').href,
+      head.querySelector('link[rel=canonical]').href,
       'https://crystal.design' + (path === '/' ? '/' : path),
     );
     assert.equal(
-      new URL(doc.querySelector('meta[property="og:url"]').content).href,
+      new URL(head.querySelector('meta[property="og:url"]').content).href,
       'https://crystal.design' + path,
     );
     assert.equal(
-      doc.querySelector('meta[property="og:title"]').content,
+      head.querySelector('meta[property="og:title"]').content,
       doc.title,
     );
     assert.equal(
-      doc.querySelector('meta[name="twitter:title"]').content,
+      head.querySelector('meta[name="twitter:title"]').content,
       doc.title,
     );
     assert.equal(doc.querySelectorAll('h1').length, 1);
@@ -157,10 +165,10 @@ await check('languages', async () => {
   assert.equal(r.status, 200);
   const doc = new JSDOM(await r.text()).window.document;
   assert.equal(doc.documentElement.lang, 'ja');
-  const canonical = doc.querySelector('link[rel=canonical]')?.href;
+  const canonical = doc.head.querySelector('link[rel=canonical]')?.href;
   assert(canonical?.endsWith('/ja/pricing'), `canonical ${canonical}`);
   const languages = [
-    ...doc.querySelectorAll('link[rel=alternate][hreflang]'),
+    ...doc.head.querySelectorAll('link[rel=alternate][hreflang]'),
   ].map((x) => x.getAttribute('hreflang'));
   for (const tag of ['en', 'zh-Hans', 'hi', 'ja', 'es', 'pt-BR', 'x-default'])
     assert(languages.includes(tag), `Missing hreflang ${tag}`);
