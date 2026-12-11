@@ -9,7 +9,6 @@ export interface LocalLibraryHandle {
   readonly journal: WorkspaceJournal;
   readonly storage: WorkspaceStorageNamespace;
   readonly values: KeyedValueStore;
-  completeMigration?(sourceId: string, revision: string): Promise<void>;
   assertCanOpenDocument(workspaceId: string): Promise<void>;
   close(): Promise<void>;
   reveal(): Promise<void>;
@@ -34,11 +33,6 @@ export interface LocalLibraryHost {
     ): Promise<LocalLibraryHandle>;
     reveal(accountId: string, libraryId: string): Promise<void>;
   };
-  createMigration?(
-    accountId: string,
-    sourceId: string,
-    revision: string,
-  ): Promise<LocalLibraryHandle>;
   verifyAccount(input: {
     accountId: string;
     authorization: Readonly<Record<string, string>>;

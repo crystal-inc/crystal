@@ -15,10 +15,9 @@ export function makeDefaultExportSetting(): ExportSetting {
 /**
  * Reactive export-settings bindings for a selection.
  *
- * The list + every mutator operate on the PRIMARY selected node (`ids[0]`),
- * matching the whole-array-replace `setExportSettings` op (mirrors `useLayoutGrids`
- * over `setLayoutGrids`); add / update / remove each merge onto the current array,
- * then write the whole thing. `runExport(setting)` resolves the format to the
+ * The list + every mutator operate on the PRIMARY selected node (`ids[0]`) and
+ * replace its whole export-settings array; add / update / remove each merge onto
+ * the current array, then write the whole thing. `runExport(setting)` resolves the format to the
  * SVG serializer (X1) or the render-core raster channel (X2) and downloads.
  */
 export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {

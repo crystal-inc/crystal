@@ -53,10 +53,8 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
     : canvasColor;
   const editorSpace = useEditorSpace();
   const focus = () =>
-    editorSpace?.focus(
-      session.main
-        ? editorSpace.getMainCanvasViewId()
-        : session.descriptor.viewId,
+    editorSpace?.space.focus(
+      session.main ? 'main-canvas' : session.descriptor.viewId,
     );
   useCanvasEngine(containerRef, session.signal, session);
   const drop = useCanvasFileDrop(containerRef, session, focus);

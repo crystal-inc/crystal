@@ -99,6 +99,30 @@ fn restore_creates_an_independent_library_and_preserves_the_original() {
     );
 }
 #[test]
+fn leftover_unfinished_legacy_import_marker_does_not_block_copies_or_restore() {
+    let (root, identity, mut store) = library();
+    store
+        .append(&identity, "document-one", "operation-one", &[1])
+        .unwrap();
+    let path = store.path().to_owned();
+    drop(store);
+    // Dev libraries from the removed pre-release legacy-library import keep this table.
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE migration_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1),source_id TEXT NOT NULL,source_revision TEXT NOT NULL,complete INTEGER NOT NULL DEFAULT 0 CHECK(complete IN (0,1))) STRICT; INSERT INTO migration_meta(singleton,source_id,source_revision) VALUES(1,'source','revision');")
+        .unwrap();
+    drop(db);
+    let mut reopened = LibraryStore::open(root.path(), identity.clone()).unwrap();
+    let copy = reopened.backup(&identity, DAY).unwrap();
+    assert!(reopened
+        .list_recovery(&identity)
+        .unwrap()
+        .iter()
+        .any(|listed| listed.copy_id == copy.copy_id));
+    reopened
+        .restore_to_new_library(&identity, &copy.copy_id)
+        .unwrap();
+}
+#[test]
 fn stale_or_invalid_checkpoints_cannot_truncate_the_journal() {
     let (_root, identity, mut store) = library();
     let first = store

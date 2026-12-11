@@ -26,24 +26,22 @@ vi.mock(
   }),
 );
 
-function Harness({ mode }: { mode?: 'page' | 'space' }) {
+function Harness() {
   return (
     <RouterProvider>
       <WorkSpaceHarness>
-        <SidebarHomeView mode={mode} />
+        <SidebarHomeView />
         <WorkSpaceProbe />
       </WorkSpaceHarness>
     </RouterProvider>
   );
 }
 
-function renderView(
-  options: { layers?: boolean; mode?: 'page' | 'space'; models?: [] } = {},
-) {
+function renderView(options: { layers?: boolean; models?: [] } = {}) {
   const fake = createFakeAgentSessionService(
     options.models ? { models: options.models } : {},
   );
-  return renderWithProductData(<Harness mode={options.mode} />, {
+  return renderWithProductData(<Harness />, {
     routed: true,
     agentService: fake.service,
     setup: (doc) => {
@@ -64,35 +62,26 @@ afterEach(() => {
 });
 
 describe('editor sidebar', () => {
-  it.each(['page', 'space'] as const)(
-    'keeps task sessions out of the %s layers',
-    async (mode) => {
-      const { doc, fake, queryClient } = await renderView({
-        layers: true,
-        mode,
+  it('keeps task sessions out of the layers', async () => {
+    const { doc, fake, queryClient } = await renderView({ layers: true });
+    await waitFor(() => expect(fake.service.listSessions).toHaveBeenCalled());
+    fake.setSessions([
+      {
+        sessionId: 's1',
+        documentId: doc.id,
+        model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },
+        title: 'Make a hero',
+        lastTurn: null,
+        createdAt: new Date(0).toISOString(),
+      },
+    ]);
+    await act(async () => {
+      await queryClient.refetchQueries({
+        queryKey: agentQueryKeys.sessions(doc.id),
       });
-      await waitFor(() => expect(fake.service.listSessions).toHaveBeenCalled());
-      fake.setSessions([
-        {
-          sessionId: 's1',
-          documentId: doc.id,
-          model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },
-          title: 'Make a hero',
-          lastTurn: null,
-          createdAt: new Date(0).toISOString(),
-        },
-      ]);
-      await act(async () => {
-        await queryClient.refetchQueries({
-          queryKey: agentQueryKeys.sessions(doc.id),
-        });
-      });
-      expect(screen.queryByText('Make a hero')).toBeNull();
-      expect(screen.queryByRole('heading', { name: 'Tasks' })).toBeNull();
-      // The fixture only supplies the Main page; a Space needs a visible canvas.
-      expect(screen.queryByRole('heading', { name: 'Layers' }) !== null).toBe(
-        mode === 'page',
-      );
-    },
-  );
+    });
+    expect(screen.queryByText('Make a hero')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Tasks' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Layers' })).toBeTruthy();
+  });
 });

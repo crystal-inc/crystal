@@ -60,14 +60,6 @@ export function requireNonEmptyString(
   return text;
 }
 
-export function requireNullableString(
-  value: unknown,
-  field: string,
-  fail: CodecErrorFactory,
-): string | null {
-  return value === null ? null : requireString(value, field, fail);
-}
-
 export function requireNullableNonEmptyString(
   value: unknown,
   field: string,

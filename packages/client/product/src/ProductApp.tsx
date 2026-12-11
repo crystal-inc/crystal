@@ -7,7 +7,6 @@ import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 import { UnavailableScreen } from '@/shared/app-shell/layouts/UnavailableScreen';
 import { flushSync } from 'react-dom';
 import { OverlayProvider } from '@repo/ui-kit/overlays';
-import { reportMissingRecoveryImages } from '@/features/local-library/reportMissingRecoveryImages';
 import { LocalHostUnavailable } from '@/features/product-access/LocalHostUnavailable';
 import { ProductIdentityBoundary } from '@/features/product-access/ProductIdentityBoundary';
 import { createProductSessionLifecycle } from '@/features/auth/productSessionLifecycle';
@@ -47,7 +46,6 @@ import {
 import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
 import { SharedWithMePage } from '@/features/workspace-dashboard/shared-with-me/SharedWithMePage';
-import { PersonalCollectionPage } from '@/features/workspace-dashboard/personal/PersonalCollectionPage';
 import { TeamPage } from '@/features/teams/ui/TeamPage';
 import { InvitationLanding } from '@/features/sharing/invitations/InvitationLanding';
 import { lazy, Suspense, useState, useMemo, type ReactNode } from 'react';
@@ -67,21 +65,6 @@ import {
 const BenchScreen = lazy(() =>
   import('@/features/editor/bench/BenchScreen').then((m) => ({
     default: m.BenchScreen,
-  })),
-);
-const TilingSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/TilingSpikeScreen').then((m) => ({
-    default: m.TilingSpikeScreen,
-  })),
-);
-const IntegrationSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/IntegrationSpikeScreen').then((m) => ({
-    default: m.IntegrationSpikeScreen,
-  })),
-);
-const RenderCoreEngineSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/RenderCoreEngineSpikeScreen').then((m) => ({
-    default: m.RenderCoreEngineSpikeScreen,
   })),
 );
 const FlipGateSpikeScreen = lazy(() =>
@@ -156,16 +139,8 @@ import { OnboardingSurface } from '@/features/editor/templates/primary/Onboardin
 import { AppUpdateNotice } from '@/features/app-updates/AppUpdateNotice';
 import { env } from '@/env';
 import { WorkspaceRealtimeScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
-import { restoreWorkspaceCanvasContent } from '@/features/editor/core/workspace/workspaceCanvasContent';
-import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
-import {
-  createBrowserContent,
-  restoreBrowserContent,
-} from '@/features/editor/core/browser/browserContent';
-import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
 import { useSession } from '@/features/auth/core/hooks/useSession';
-import { workspaceIdFromPageEditorSpaceAnchor } from '@/features/editor/core/workspace/usePageEditorSpaceAnchor';
 import { StaleDocumentCacheCollection } from '@/features/workspace-catalog';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
@@ -289,8 +264,6 @@ function ProductScreen({
     case 'drafts':
     case 'recents':
     case 'shared-with-me':
-    case 'favorites':
-    case 'resource-trash':
     case 'dashboard':
     case 'project':
       return <WorkspaceDashboard route={route} />;
@@ -423,24 +396,6 @@ function ProductScreen({
           <BenchScreen key={route.sceneId} sceneId={route.sceneId} />
         </Suspense>
       );
-    case 'spike-tiling':
-      return (
-        <Suspense fallback={null}>
-          <TilingSpikeScreen key={route.sceneId} sceneId={route.sceneId} />
-        </Suspense>
-      );
-    case 'spike-integration':
-      return (
-        <Suspense fallback={null}>
-          <IntegrationSpikeScreen />
-        </Suspense>
-      );
-    case 'spike-rendercore-engine':
-      return (
-        <Suspense fallback={null}>
-          <RenderCoreEngineSpikeScreen />
-        </Suspense>
-      );
     case 'spike-flip-gate':
       return (
         <Suspense fallback={null}>
@@ -488,7 +443,6 @@ function ProductEditorLifetime({
   children: ReactNode;
   documents: WorkspaceDocumentService;
 }) {
-  const { route } = useNavigation();
   const cloud = useProductCapability('cloud-projects');
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   const session = useSession();
@@ -507,60 +461,8 @@ function ProductEditorLifetime({
       : identity.access.userId;
   if (cloud && session.status !== 'authenticated') return null;
   const editor = (
-    <EditorTabsProvider
-      key={ownerId}
-      ownerId={ownerId}
-      createCanvas={(workspaceId, pageId, title, reference, paneId = 'side') =>
-        restoreWorkspaceCanvasContent(
-          {
-            descriptor: {
-              viewId: crypto.randomUUID(),
-              paneId,
-              resource: {
-                kind: 'canvas',
-                key: workspaceId + ':' + pageId,
-                workspaceId,
-                pageId,
-                reference,
-              },
-            },
-            title,
-            viewState: null,
-          },
-          (request) => <WorkspaceCanvas request={request} />,
-          (saved) => documents.restore(saved),
-        )
-      }
-      createBrowser={(paneId, url, workspaceId, codeProject) =>
-        createBrowserContent(
-          getClientHost().browser,
-          (request) => <BrowserView request={request} />,
-          url,
-          { paneId, workspaceId, codeProject },
-        )
-      }
-    >
-      <EditorSpaceProvider
-        canvasPresentationEnabled={route.screen === 'editor'}
-        persistence={{
-          ownerId,
-          content: {
-            browser: (tab, context) =>
-              restoreBrowserContent(
-                tab,
-                getClientHost().browser,
-                (request) => <BrowserView request={request} />,
-                workspaceIdFromPageEditorSpaceAnchor(context.anchor),
-              ),
-            canvas: (tab) =>
-              restoreWorkspaceCanvasContent(
-                tab,
-                (request) => <WorkspaceCanvas request={request} />,
-                (saved) => documents.restore(saved),
-              ),
-          },
-        }}
-      >
+    <EditorTabsProvider key={ownerId} ownerId={ownerId}>
+      <EditorSpaceProvider persistence={{ ownerId }}>
         {children}
       </EditorSpaceProvider>
     </EditorTabsProvider>
@@ -682,10 +584,6 @@ function DashboardRouteContent({ route }: { route: DashboardRoute }) {
       return <RecentsPage />;
     case 'shared-with-me':
       return <SharedWithMePage />;
-    case 'favorites':
-      return <PersonalCollectionPage kind='favorites' />;
-    case 'resource-trash':
-      return <PersonalCollectionPage kind='resource-trash' />;
   }
 
   return assertNeverRoute(route);
@@ -862,16 +760,10 @@ function ProductServiceAcquisition({
             );
             retireQueries();
             if (transitions)
-              transitions.retain(
-                async () => {
-                  await stoppingDeviceServices;
-                  await services.dispose?.();
-                },
-                async () => {
-                  const missing = await services.exportRecovery?.();
-                  if (missing) reportMissingRecoveryImages(missing);
-                },
-              );
+              transitions.retain(async () => {
+                await stoppingDeviceServices;
+                await services.dispose?.();
+              });
             else
               void stoppingDeviceServices
                 .then(() => services.dispose?.())

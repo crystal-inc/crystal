@@ -21,23 +21,10 @@ import {
   useOptionalWorkspaceConnection,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
-import { useState } from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
-import {
-  WorkspaceDocumentsProvider,
-  WorkspaceRuntimeProvider,
-} from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
-import { WorkspaceCanvasDocument } from '@/features/editor/core/workspace/WorkspaceCanvasDocument';
-import { useRetainWorkspaceDocument } from '@/features/editor/core/workspace/workspaceDocumentHandoff';
+import { WorkspaceRuntimeProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
@@ -107,82 +94,6 @@ it('failed disk hydration renders a local failure without creating an empty seed
   );
   expect(lib.journal.append).not.toHaveBeenCalled();
   expect(realtime).not.toHaveBeenCalled();
-});
-
-it('keeps a local Space document open from chooser to Canvas', async () => {
-  const lib = localLibraryFixture();
-  const service = createWorkspaceDocumentService({ localLibrary: lib.host });
-  let chosen: WorkspaceDoc | undefined;
-  let release: (() => void) | undefined;
-  function Picker({ onChoose }: { onChoose(): void }) {
-    const doc = useWorkspaceDoc();
-    const retain = useRetainWorkspaceDocument(doc);
-    return (
-      <button
-        onClick={() => {
-          chosen = doc;
-          release = retain?.();
-          onChoose();
-        }}
-      >
-        Choose Page
-      </button>
-    );
-  }
-  function Canvas() {
-    return <p>{useWorkspaceDoc() === chosen ? 'Same document' : 'Reopened'}</p>;
-  }
-  function Space() {
-    const [canvas, setCanvas] = useState(false);
-    return (
-      <WorkspaceDocumentsProvider service={service}>
-        <WorkspaceCanvasDocument
-          key={String(canvas)}
-          reference={lib.ref}
-          workspaceId={lib.ref.workspaceId}
-        >
-          {canvas ? <Canvas /> : <Picker onChoose={() => setCanvas(true)} />}
-        </WorkspaceCanvasDocument>
-      </WorkspaceDocumentsProvider>
-    );
-  }
-  const space = render(<Space />);
-  try {
-    fireEvent.click(await screen.findByRole('button', { name: 'Choose Page' }));
-    expect(await screen.findByText('Same document')).toBeTruthy();
-    expect(lib.journal.load).toHaveBeenCalledTimes(1);
-  } finally {
-    release?.();
-    space.unmount();
-  }
-  await waitFor(() => expect(lib.close).toHaveBeenCalledOnce());
-});
-
-it('shows local acquisition failure and retry in the requesting pane', async () => {
-  const lib = localLibraryFixture();
-  vi.mocked(lib.journal.load).mockRejectedValueOnce(new Error('Unavailable'));
-  const service = createWorkspaceDocumentService({ localLibrary: lib.host });
-  render(
-    <WorkspaceDocumentsProvider service={service}>
-      <section aria-label='Pane 1'>Other pane</section>
-      <section aria-label='Pane 2'>
-        <WorkspaceCanvasDocument
-          reference={lib.ref}
-          workspaceId={lib.ref.workspaceId}
-        >
-          <Probe />
-        </WorkspaceCanvasDocument>
-      </section>
-    </WorkspaceDocumentsProvider>,
-  );
-  const other = screen.getByRole('region', { name: 'Pane 1' });
-  const pane = within(screen.getByRole('region', { name: 'Pane 2' }));
-  expect((await pane.findByRole('alert')).textContent).toContain(
-    'Could not open this file from the local library',
-  );
-  fireEvent.click(pane.getByRole('button', { name: 'Retry file' }));
-  expect(await pane.findByText(lib.ref.workspaceId)).toBeTruthy();
-  expect(screen.getByRole('region', { name: 'Pane 1' })).toBe(other);
 });
 
 it('a local URL cannot open a missing document or manufacture a missing native capability', async () => {

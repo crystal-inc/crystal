@@ -66,10 +66,7 @@ export function AiNotices({
         const id = aiNoticeDomId(scope, notice.id);
         const text = (
           <>
-            <TextWithLinks
-              text={notice.message}
-              external={notice.severity === 'error'}
-            />
+            <TextWithLinks text={notice.message} />
             {notice.detail ? (
               <span className='block text-[12px] font-normal leading-4 text-[var(--foreground-muted)]'>
                 {notice.detail}

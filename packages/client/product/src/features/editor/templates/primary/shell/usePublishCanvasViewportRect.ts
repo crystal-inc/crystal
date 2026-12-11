@@ -14,17 +14,12 @@ export function usePublishCanvasViewportRect(
 ): RefCallback<HTMLDivElement> {
   const editor = useEditorSpace();
   const session = useOptionalCanvasSession();
-  const split = editor?.sidePaneShown ?? false;
-  const paneOwnsMain = editor?.borrowedMainId != null;
-  const mainSide = editor?.mainSide ?? 'left';
   const publishWorkArea = editor?.publishWorkArea;
-  const layoutOwner = editor?.layoutOwner;
   useMountEffect(() => () => {
     if (!session || session.binding.isCurrent())
       useCanvasViewportSizeStore.getState().setVisible(EMPTY_RECT, EMPTY_RECT);
   });
-  // A callback ref reconnects only when shell inset/ownership changes. Divider
-  // updates use the layout subscription, preserving the work area's observer.
+  // A callback ref reconnects only when the shell inset or ownership changes.
   return useCallback(
     (surface) => {
       if (!surface) return;
@@ -32,23 +27,13 @@ export function usePublishCanvasViewportRect(
         if (session && !session.binding.isCurrent()) return;
         const { x, y, width, height } = surface.getBoundingClientRect();
         publishWorkArea?.({ x, y, width, height });
-        if (paneOwnsMain) return;
-        const layout = layoutOwner?.getSnapshot();
-        const maximized = split && layout?.maximizedPaneId === 'side';
         // Main is always a pane NESTED in the work area, inset on every side;
-        // the camera centres and fits in that pane, not in the whole area. A
-        // side pane maximized over it leaves Main nothing visible.
-        const panes = workSurfacePanes(
+        // the camera centres and fits in that pane, not in the whole area.
+        const pane = workSurfacePanes(
           width,
           height,
-          layout,
-          !split ? 'none' : maximized ? 'maximized' : 'split',
           WORK_SURFACE_PANE_INSET,
-          mainSide,
-        );
-        const pane = panes.mainVisible
-          ? panes.main
-          : { left: 0, top: 0, width: 0, height };
+        ).main;
         const mainX = x + pane.left;
         const mainY = y + pane.top;
         const leadingInset =
@@ -58,32 +43,22 @@ export function usePublishCanvasViewportRect(
         useCanvasViewportSizeStore.getState().setVisible(
           { x: mainX, y: mainY, width: pane.width, height: pane.height },
           {
-            x: maximized ? x : mainX - leadingInset,
+            x: mainX - leadingInset,
             y: mainY,
-            width: maximized ? 0 : pane.width + leadingInset,
+            width: pane.width + leadingInset,
             height: pane.height,
           },
         );
       };
       const observer = new ResizeObserver(publish);
       observer.observe(surface);
-      const unsubscribe = layoutOwner?.subscribe(publish);
       window.addEventListener('resize', publish);
       publish();
       return () => {
         observer.disconnect();
-        unsubscribe?.();
         window.removeEventListener('resize', publish);
       };
     },
-    [
-      dockedLeadingInset,
-      split,
-      paneOwnsMain,
-      mainSide,
-      publishWorkArea,
-      session,
-      layoutOwner,
-    ],
+    [dockedLeadingInset, publishWorkArea, session],
   );
 }

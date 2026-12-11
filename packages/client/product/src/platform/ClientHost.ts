@@ -92,12 +92,12 @@ export interface LocalAiHost {
     workspaceId: string,
     principalId: string,
     execute: import('@repo/api-contracts').BrowserExecute,
-    inspect?: import('@repo/api-contracts').BrowserWorkspaceInspect,
   ): () => void;
   executeBrowserWorkspace?(
     workspaceId: string,
     principalId: string,
-    input: import('@repo/api-contracts').BrowserWorkspaceInput,
+    /** As received: older requests are admitted by the host. */
+    input: import('@repo/api-contracts').BrowserWireInput,
     operationId: string,
     signal?: AbortSignal,
   ): Promise<import('@repo/api-contracts').BrowserExecution>;

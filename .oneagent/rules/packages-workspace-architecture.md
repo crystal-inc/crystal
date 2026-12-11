@@ -26,7 +26,6 @@ Put differently: engine is a set of reusable document-model primitives. Workspac
 src/
 ├── index.ts                  # public barrel
 ├── testing.ts                # @repo/workspace/testing subpath export
-├── types.ts                  # UserId
 │
 ├── design-document/          # top-level design document composition
 │   ├── WorkspaceDoc.ts       # one open workspace (owns Y.Doc + everything below)

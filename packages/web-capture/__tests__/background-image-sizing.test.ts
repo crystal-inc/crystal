@@ -1,9 +1,6 @@
 import { afterAll, expect, it } from 'vitest';
 import type { Page } from 'playwright';
 import type { WebImportLayerNode } from '@repo/api-contracts';
-import { createNode } from '@repo/engine/nodes';
-import { serializeNodesToHtml } from '@repo/engine/html-export';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   DEFAULT_CAPTURE_LIMITS,
   extractPageLayers,
@@ -40,22 +37,9 @@ async function image(page: Page): Promise<string> {
     return canvas.toDataURL();
   });
 }
-async function pixel(page: Page, png: Buffer): Promise<number[]> {
-  return page.evaluate(async (base64) => {
-    const bitmap = new Image();
-    bitmap.src = `data:image/png;base64,${base64}`;
-    await bitmap.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext('2d')!;
-    context.drawImage(bitmap, 0, 0);
-    return Array.from(context.getImageData(20, 20, 1, 1).data);
-  }, png.toString('base64'));
-}
 
 it.each(engines)(
-  '$name preserves a stretched pixel-sized background crop through native image paint',
+  '$name captures a stretched pixel-sized background crop as an image crop',
   async ({ open }) => {
     const source = await open();
     const data = await image(source);
@@ -74,47 +58,7 @@ it.each(engines)(
       cropTransform: [0.25, 0, 0.25, 0, 0.125, 0.5],
     });
     expect(out.warnings).toEqual([]);
-    if (fill.type !== 'image') throw new Error('Expected captured image fill');
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-      fills: {
-        fills: [
-          {
-            visible: true,
-            opacity: 1,
-            paint: {
-              type: 'image',
-              imageHash: fill.assetId,
-              scaleMode: fill.scaleMode ?? 'fill',
-              cropTransform: fill.cropTransform,
-            },
-          },
-        ],
-      },
-    });
-    graph.addNode(node);
-    const native = serializeNodesToHtml(graph, [node.id], {
-      resources: { image: () => data },
-    });
-    if (!native.ok) throw new Error('Native image export failed');
-    const target = await open();
-    await target.setContent(native.html);
-    const sourcePixel = await pixel(
-      source,
-      await source.locator('#card').screenshot(),
-    );
-    expect(sourcePixel).toEqual([60, 120, 90, 255]);
-    expect(
-      await pixel(
-        target,
-        await target.screenshot({
-          clip: { x: 0, y: 0, width: 100, height: 50 },
-        }),
-      ),
-    ).toEqual(sourcePixel);
     await source.close();
-    await target.close();
   },
 );
 

@@ -12,7 +12,6 @@
     "perf": "node --import tsx --import ./cli/rawSvgLoader.mjs cli/main.ts"
   },
   "dependencies": {
-    "@repo/crystal-format": "workspace:*",
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/product": "workspace:*",

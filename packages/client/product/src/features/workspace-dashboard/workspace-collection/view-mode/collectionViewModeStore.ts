@@ -17,7 +17,7 @@ function isCollectionViewMode(value: unknown): value is CollectionViewMode {
 
 /**
  * The person's chosen file-collection layout, remembered on this device and
- * shared by every collection (dashboard bands, Drafts, Favorites, projects).
+ * shared by every collection (dashboard bands, Drafts, projects).
  * Read it through `useCollectionViewMode`, never directly.
  */
 export const useCollectionViewModeStore = create<CollectionViewModeState>()(

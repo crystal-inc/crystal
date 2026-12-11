@@ -37,7 +37,7 @@ export function useLocalAgentAvailable(): boolean {
 
 /**
  * The AI agent panel is offered here: Crystal AI for hosted work, or the device's own
- * agent for a local document. Canvas autocomplete stays `crystal-ai` only.
+ * agent for a local document.
  */
 export function useAgentPanelAvailable(): boolean {
   const crystalAi = useProductCapability('crystal-ai');

@@ -526,16 +526,6 @@ export function createWorkspaceDocumentService(
         }
       }
     },
-    async localRecoveryDocuments() {
-      const opened = await Promise.allSettled(
-        [...localOwners.values()].map((owner) => owner.opening),
-      );
-      return opened.flatMap((result) =>
-        result.status === 'fulfilled'
-          ? [{ doc: result.value.doc, ref: result.value.ref }]
-          : [],
-      );
-    },
     async flush() {
       for (const opened of hostedBorrowers) await opened.doc.flushPersistence();
       for (const [key, owner] of localOwners) {

@@ -240,10 +240,6 @@ describe('Project page', () => {
       return [project({ name: projectName })];
     });
     fake.catalog.listWorkspaces = vi.fn(async (query) => {
-      if (query.kind === 'favorites') {
-        expect(query).toEqual({ kind: 'favorites', userId: fakeUserId });
-        return [];
-      }
       expect(query).toEqual({
         kind: 'project',
         teamId: fakeTeamId,
@@ -276,16 +272,11 @@ describe('Project page', () => {
       vi
         .mocked(fake.catalog.listWorkspaces)
         .mock.calls.filter(([query]) => query.kind !== 'drafts'),
-    ).toHaveLength(2);
-    expect(
-      vi
-        .mocked(fake.catalog.listWorkspaces)
-        .mock.calls.filter(([query]) => query.kind === 'project'),
     ).toHaveLength(1);
     expect(
       vi
         .mocked(fake.catalog.listWorkspaces)
-        .mock.calls.filter(([query]) => query.kind === 'favorites'),
+        .mock.calls.filter(([query]) => query.kind === 'project'),
     ).toHaveLength(1);
     expect(fake.catalog.listProjects).toHaveBeenCalledExactlyOnceWith(
       fakeTeamId,

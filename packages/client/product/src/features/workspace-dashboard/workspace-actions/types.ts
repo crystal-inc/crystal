@@ -1,7 +1,6 @@
 export type WorkspaceActionSurface =
   | { kind: 'recent' }
   | { kind: 'drafts' }
-  | { kind: 'favorites' }
   | { kind: 'shared-with-me' }
   | { kind: 'project' };
 
@@ -16,11 +15,8 @@ export interface WorkspaceActionItemsModel {
   canExport?: boolean;
   canShare?: boolean;
   canDuplicate?: boolean;
-  canFavorite?: boolean;
-  favorite?: boolean;
   onShare?(): void;
   onDuplicate?(): void;
-  onFavorite?(): void;
   trashPending: boolean;
   onRename(): void;
   onMove(): void;

@@ -6,10 +6,9 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
 
 - `capturePage(host, options)` is the ONE capture step sequence: pixel budget →
   start from the top → prepare (fonts, images, stability, a full-height pass for
-  lazy content, animations settled) → resolve an element root (`root.path`, the
-  picker's structural path, plus `root.tag` when known, or `root.selector`, a CSS
-  selector whose first match is the root; unresolved, or resolved to
-  an element of another tag → `CaptureRootNotFoundError`, never a body capture) → observe local scroll components → decide which sticky
+  lazy content, animations settled) → resolve an element root (`root.selector`, a CSS
+  selector whose first match is the root; unresolved →
+  `CaptureRootNotFoundError`, never a body capture) → observe local scroll components → decide which sticky
   stories get states → take those stories' scroll distance out of their tracks →
   `extractPageLayers` → give the tracks their distance back →
   capture local pinned scenes (full-height page captures only) → embed source
@@ -224,8 +223,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   - the server (`apps/server`, Playwright Chromium, a CDP reader of the
     responses the page loaded) for **Import from web**;
   - the native app's hidden capture session (an off-screen WKWebView on the
-    browser's profile) for **Insert** and **Copy** in the built-in browser,
-    through `createWebViewCaptureHost` (`./hosts/webview`). That host is
+    capture profile) for the device agent's `browser` tool and **Import
+    from web** on the device, through `createWebViewCaptureHost` (`./hosts/webview`). That host is
     transport-agnostic: the app injects its Tauri `invoke` for the session's
     commands and the capture's `limits`, and a `RegionRaster` composes tiled
     regions. Native photographs only its viewport and never scrolls, so a tile
@@ -287,24 +286,7 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     that declaration it counts as 400, as WebKit does.
 - `createFontNormalizer(loaders)` turns loaded font bytes into renderer-ready
   TrueType/OpenType; `./fonts/node` and `./fonts/browser` load its wasm.
-- `src/bridge/` is the WKWebView picker ONLY: selection, its overlay and the
-  Insert · Copy pill. No capture runs in the visible page. It is bundled to one
-  IIFE (`pnpm --filter @repo/web-capture build:bundle`) that `apps/native`
-  embeds. The highlight tints what the element PAINTS, not its box: the fill
-  is nested in one overflow-hidden container per clipping ancestor (at its
-  padding box, with its inner corners; a `clip-path` ancestor at its border
-  box), walking the containing-block chain: an absolute element escapes a
-  non-positioned ancestor's overflow, a fixed one every ancestor that does not
-  hold fixed descendants. The edge and two-tone halo trace the painted outline
-  as a sibling outside those containers, so neither a rounded ancestor nor the
-  element's own `clip-path` cuts them away. One read pass, one write pass, at
-  most once per frame. The label reads a target's text by walking its text
-  nodes only until it has the few words it shows (never `innerText`, which lays
-  a whole section out), and recomputes its "whole section" / "icon" wording
-  when the target's width or the viewport changes. Its violet is one constant
-  mirroring the product's `--accent: #7c5bf5`, held equal by a test.
 
 Tests: `pnpm --filter @repo/web-capture test` (real Chromium via Playwright for
 capture, WebKit for the parity test, served fixtures under
-`__tests__/fixtures/pages`, jsdom for the picker, and WebKit screenshots of
-the bundled picker in `picker-painted-area.test.ts`).
+`__tests__/fixtures/pages`).

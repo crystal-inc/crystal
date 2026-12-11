@@ -46,7 +46,7 @@ src/
 │   ├── channels/         font, asset and program-definition registration/push channels
 │   ├── chrome/           editor chrome collectors, projection, and encoding
 │   ├── delta/            scene-delta collection, serialization, and recovery
-│   ├── instrumentation/  SSIM, parity attribution, flip gates, diagnostics
+│   ├── instrumentation/  flip gates, diagnostics
 │   ├── preview/          LocalScene merge and presence modifier projection
 │   ├── readback/         text layout, frame metrics, readback, and export
 │   ├── generated/        shared wire-layout constants
@@ -128,7 +128,7 @@ Scene Geometry, the spatial index and the serializer resolve the same component 
 - layout grids and measurement overlays;
 - marquee, snap guides, and pen-creation previews.
 
-The O(scene) collectors cache their output and invalidate only for relevant dirty components. Bounded selection and gesture collectors can run per frame. Projection helpers such as `projectNodeBoxes` and `projectLabelBoxes` keep screen-space attribution and parity analysis deterministic.
+The O(scene) collectors cache their output and invalidate only for relevant dirty components. Bounded selection and gesture collectors can run per frame.
 
 A label attached to a box asks ONE model where it goes. `rendering/helpers/boxLabelPlacement.ts` takes an oriented world box (position, size and the two angles that turn it) plus a semantic request: a visual side, an alignment along it, an outside gap in CSS pixels. It transforms the corners itself, through the canonical converter, and answers in WORLD space with the anchor on the chosen edge, the readable tangent, the outward normal, the normalized text angle and the chosen edge's length. `projectBoxLabelPlacement` carries that into screen space, and `boxLabelBounds` turns it plus a MEASURED content size into the oriented quad and its AABB: the size has to be measured first, which is why the layout pass owns that last step rather than the model. A container's name asks for the visual top, start-aligned; a selection's size badge asks for the edge OPPOSITE the one that same contest resolved, centred. Nothing else picks a corner: the painted pixels, the collision AABB, the ellipsis budget and the click quad are all read off that one result, which is what stops them agreeing only while boxes are upright. The PLACEMENT is what is shared; the label's measured extent is not, because TypeScript measures a canvas ink box and render-core measures the font's line box, a couple of pixels apart, which leaves the click quad a descent or so off the glyphs it stands for. MEASURED against the bundled Inter, that is 2.51 CSS px at an 11 px label and 2.74 at 12 px, and it varies by string: near zero for a name with descenders. `GRAB_HIT_PADDING` absorbs it for clicking; the collision pass has no padding and is narrowly exposed. It closes by stating the line box (`fontSize × 2478/2048` for the one typeface chrome labels use), not by the `measureLabel` readback, which returns an advance width and no height. The pair is derived from ONE contest deliberately: at an exact diagonal both a top contest and a bottom contest tie, and both keep the first edge in local order, which would leave the name and the badge adjacent rather than facing each other. Following an edge literally would also render text upside down for half of every turn, so the tangent is normalized into the readable half-plane and `start` / `end` reverse with it; a label may be slanted or vertical, but never mirrored and never inverted.
 
@@ -255,7 +255,7 @@ Detached candidate rendering never borrows the ambient editor provider. Each hos
 - `ExportChannel` exposes synchronous and asynchronous raster export variants.
 - `FrameMetricsSnapshot` and `renderCoreFrameMetrics` feed the optional profiler sink.
 - `renderInstrumentation` records lightweight development diagnostics.
-- `ssim`, `parityAttribution`, and `flipGateMetrics` compare render-core output with approved golden images and classify meaningful differences. They do not depend on another live renderer.
+- `flipGateMetrics` holds the pure reducers (latency percentiles, frame pacing, IME verdicts) the profiler and the flip-gate harness share.
 
 `createSceneRasterizer(hostFactory)` draws a frozen scene in a detached session of the host's own and answers it two ways over one lifecycle (session, resources, canonical geometry, settle): `rasterize` composes the selected roots into one fitted PNG (an agent's look), and `exportFile` exports the one selected root as a file (PNG or JPG at the viewport's scale, or a vector PDF) framed at that scale so the session's surface covers it, and refused (`invalid-input`) rather than drawn smaller when the root does not fit `CANDIDATE_RENDER_LIMITS.maxDimension` there. A detached session's `exportChannel.exportNode` therefore takes PDF too: the web session through its own render-core's PDF export, the native one through `detached_renderer_export_node_pdf`, answered in the same `[status][report][pdf]` frame as the main canvas's `export_node_pdf` (`decodeNativePdfExportFrame`).
 

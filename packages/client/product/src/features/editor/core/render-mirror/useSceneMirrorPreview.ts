@@ -5,7 +5,6 @@ import {
   type SceneMirrorOpening,
 } from './sceneMirrorPreview';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
-import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { workspaceViewIdentity } from '../workspace/workspaceViewIdentity';
 import { resolveMainOpening } from '../workspace/mainOpening';
 
@@ -21,7 +20,6 @@ export function useSceneMirrorPreview(
   reference?: WorkspaceRef,
 ): (element: HTMLElement | null) => (() => void) | undefined {
   const editor = useEditorSpace();
-  const tabOwner = useOptionalEditorTabsOwner();
   const identity =
     workspaceId === undefined
       ? undefined
@@ -35,21 +33,18 @@ export function useSceneMirrorPreview(
       const opening = (): SceneMirrorOpening | null => {
         if (!editor?.persistenceEnabled) return null;
         // The document is not loaded yet: its first page is left unnamed
-        // (the picture says whether it was kept of it), and a page a Space
-        // names is taken as there.
+        // (the picture says whether it was kept of it).
         const main = resolveMainOpening({
           workspaceId,
           key,
           legacyKey,
           savedView: editor.getMainViewState,
-          tabs: tabOwner?.controller.getSnapshot(),
           firstPageId: undefined,
-          hasPage: () => true,
         });
         return { pageId: main.pageId, cameras: main.cameras };
       };
       return attachSceneMirrorPreview(key, element, opening);
     },
-    [editor, tabOwner, workspaceId, key, legacyKey],
+    [editor, workspaceId, key, legacyKey],
   );
 }

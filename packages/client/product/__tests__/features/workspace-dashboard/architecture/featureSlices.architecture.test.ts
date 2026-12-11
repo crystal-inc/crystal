@@ -42,8 +42,7 @@ const ALLOWED_DEPENDENCIES = {
     'workspace-collection',
   ],
   drafts: ['personal'],
-  favorites: ['personal'],
-  personal: ['trash', 'workspace-collection'],
+  personal: ['workspace-collection'],
   'resource-transfer': ['shared'],
   'shared-with-me': ['personal'],
   trash: [],
@@ -63,7 +62,6 @@ const ALLOWED_DEPENDENCIES = {
 const EXPECTED_SOURCE_DIRECTORIES = [
   'dashboard',
   'drafts',
-  'favorites',
   'personal',
   'projects',
   'resource-transfer',

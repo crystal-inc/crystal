@@ -642,21 +642,15 @@ describe('agent session service', () => {
       expect(service.timelines.getSnapshot('s1').pending).toEqual([
         { turnId: 't1', text: 'Original', attachmentIds: ['original-file'] },
       ]);
-      const spaceContext: AgentEditorContext = {
+      const steeringContext: AgentEditorContext = {
         pageId: null,
-        selectedIds: [],
-        space: {
-          id: 'split:space',
-          panes: [
-            { id: 'pane-right', position: 'right', view: { kind: 'empty' } },
-          ],
-        },
+        selectedIds: ['steered-node'],
       };
       await service.sendMessage({
         documentId: 'd1',
         sessionId: 's1',
         text: 'Steering',
-        editorContext: spaceContext,
+        editorContext: steeringContext,
         attachmentIds: ['steering-file'],
       });
       expect(canvas.store.getSnapshot()).toBe(before);
@@ -667,7 +661,7 @@ describe('agent session service', () => {
         sessionId: 's1',
         text: 'Steering',
         attachmentIds: ['steering-file'],
-        editorContext: spaceContext,
+        editorContext: steeringContext,
       });
     } finally {
       canvas.release();

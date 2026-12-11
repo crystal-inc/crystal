@@ -5,7 +5,7 @@ import {
 } from '@/features/workspace-catalog';
 import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSharing';
 import type { TrashEntry } from '@repo/api-contracts';
-export function useResourceTrash(scope: 'personal' | { teamId: string }) {
+export function useResourceTrash(scope: { teamId: string }) {
   const { hosted, queryOptions } = useWorkspaceCatalog();
   const active = useSharingScopeActive(hosted);
   const query = useWorkspaceCatalogResourceQuery<TrashEntry[]>({
@@ -25,10 +25,7 @@ export function useResourceTrash(scope: 'personal' | { teamId: string }) {
       const items = await collectResourcePages((after) =>
         hosted.api.catalog.trash.list(
           {
-            scope:
-              scope === 'personal'
-                ? { kind: 'personal' }
-                : { kind: 'team', teamId: scope.teamId },
+            scope: { kind: 'team', teamId: scope.teamId },
             page: { after, limit: 100 },
           },
           { signal },

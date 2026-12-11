@@ -3,10 +3,6 @@ import {
   decodeCanvasViewSnapshot,
   type CanvasViewSnapshot,
 } from './canvasViewSnapshot';
-import {
-  editorTabWorkspaceKey,
-  type EditorTabsSnapshot,
-} from '../editor-tabs/editorTabs';
 
 /** Where Main opens a file: the page it shows first and what it restores. */
 export interface MainOpening {
@@ -43,49 +39,22 @@ function mainViewCameras(
 }
 
 /**
- * The one rule for which page Main opens a file on: its FIRST page, also
- * behind a browser tab. Which page was shown last is not carried over. The
- * one exception keeps a view the user arranged in place: a Space (split)
- * opens on the page it shows beside. The canvas, the tab strip, the loading
- * picture and the picture's save all open by it. `hasPage` answers for the
- * pages a user works on (`getUserPages`).
- */
-export function mainOpeningPageId(input: {
-  readonly key: string;
-  readonly tabs: EditorTabsSnapshot | undefined;
-  readonly firstPageId: string | undefined;
-  readonly hasPage: (pageId: string) => boolean;
-}): string | undefined {
-  const tabs = input.tabs;
-  const active = tabs?.tabs.find(
-    (tab) => tab.id === tabs.activeTabId,
-  )?.resource;
-  if (
-    active?.kind === 'split' &&
-    active.primary.kind === 'canvas' &&
-    editorTabWorkspaceKey(active.primary) === input.key &&
-    input.hasPage(active.primary.pageId)
-  )
-    return active.primary.pageId;
-  return input.firstPageId;
-}
-
-/**
- * Where Main opens a file: the page `mainOpeningPageId` names, through the
- * camera this device last showed that page with, restoring the saved view
- * (camera and selection) when it is of that page.
+ * Where Main opens a file: its FIRST page (which page was shown last is not
+ * carried over), through the camera this device last showed that page with,
+ * restoring the saved view (camera and selection) when it is of that page.
+ * The canvas, the tab strip, the loading picture and the picture's save all
+ * open by it. `firstPageId` names the first page a user works on
+ * (`getUserPages`).
  */
 export function resolveMainOpening(input: {
   readonly workspaceId: string;
   readonly key: string;
   readonly legacyKey?: string;
   readonly savedView: (key: string) => unknown;
-  readonly tabs: EditorTabsSnapshot | undefined;
   readonly firstPageId: string | undefined;
-  readonly hasPage: (pageId: string) => boolean;
 }): MainOpening {
   const saved = readMainView(input);
-  const pageId = mainOpeningPageId(input);
+  const pageId = input.firstPageId;
   return {
     pageId,
     restoring: saved && saved.pageId === pageId ? saved : undefined,

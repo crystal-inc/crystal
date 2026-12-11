@@ -9,8 +9,8 @@
  * visible as a gap rather than a backlog). Also exposed as
  * `window.__profilerStream.{start,stop}` for manual control from the console.
  *
- * Pairs with the tiny collector in `scripts/profiler-collector` (or any HTTP
- * sink that accepts `POST /ingest` with a JSON body + permissive CORS).
+ * Pairs with any HTTP sink that accepts `POST /ingest` with a JSON body and
+ * permissive CORS.
  */
 import {
   subscribeFrameMetrics,

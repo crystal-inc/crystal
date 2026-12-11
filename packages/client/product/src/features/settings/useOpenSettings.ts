@@ -14,8 +14,6 @@ const RETURNABLE_SCREENS: ReadonlySet<string> = new Set<
   'drafts',
   'recents',
   'shared-with-me',
-  'favorites',
-  'resource-trash',
 ]);
 
 type Navigation = ReturnType<typeof useNavigation>;

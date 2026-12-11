@@ -200,11 +200,11 @@ describe('capturePage', () => {
     ).toBe(false);
   });
 
-  it('captures only the element at root.path', async () => {
+  it('captures only the element root.selector names', async () => {
     const { host } = await open('webfont.html');
     const r = await capturePage(host, {
       viewport: V,
-      root: { path: 'main > section:nth-of-type(2)' },
+      root: { selector: 'main > section:nth-of-type(2)' },
     });
     expect(r.layerTree.root.rect).toMatchObject({ width: 320, height: 140 });
     const text = textRuns(r.layerTree)
@@ -214,30 +214,12 @@ describe('capturePage', () => {
     expect(text).not.toContain('The third section');
   });
 
-  it('captures the root only while it is still an element of the picked tag', async () => {
-    const path = 'main > section:nth-of-type(2)';
-    const same = await open('webfont.html');
-    const r = await capturePage(same.host, {
-      viewport: V,
-      root: { path, tag: 'section' },
-    });
-    expect(r.layerTree.root.rect).toMatchObject({ width: 320, height: 140 });
-    // The path still matches an element, but not the kind the user picked: the page drifted.
-    const drifted = await open('webfont.html');
-    await expect(
-      capturePage(drifted.host, {
-        viewport: V,
-        root: { path, tag: 'article' },
-      }),
-    ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
-  });
-
   describe('an element capture is rooted at the picked element itself', () => {
     it('gives an element that paints no box of its own a transparent, unclipped root', async () => {
       const { host } = await open('element-root.html');
       const r = await capturePage(host, {
         viewport: V,
-        root: { path: 'div', tag: 'div' },
+        root: { selector: 'body > div' },
       });
       const root = r.layerTree.root;
       expect(root.kind).toBe('frame');
@@ -292,40 +274,10 @@ describe('capturePage', () => {
     expect(paths.sort()).toEqual(['Declared', 'Pinned']);
   });
 
-  it('throws CaptureRootNotFoundError for a missing path', async () => {
+  it('throws CaptureRootNotFoundError for a selector that matches nothing', async () => {
     const { host } = await open('webfont.html');
     await expect(
-      capturePage(host, { viewport: V, root: { path: 'main > aside' } }),
-    ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
-  });
-
-  it('throws for a complete short path whose element moved, even when it matches elsewhere', async () => {
-    const { host } = await open('root-paths.html');
-    // A path of fewer than six parts starts at <body>; `div > p` exists only under <main>.
-    await expect(
-      capturePage(host, { viewport: V, root: { path: 'div > p' } }),
-    ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
-  });
-
-  it('resolves a shortened six-part path only when exactly one element matches it', async () => {
-    const deep = 'div > div > div > div > div > span';
-    const unique = await open('root-paths.html');
-    const r = await capturePage(unique.host, {
-      viewport: V,
-      root: { path: deep },
-    });
-    expect(textRuns(r.layerTree).map((t) => t.characters)).toEqual([
-      'Deep one',
-    ]);
-    expect(r.warnings.some((w) => w.code === 'PAGE_TRUNCATED')).toBe(false);
-
-    const ambiguous = await open('root-paths.html');
-    await ambiguous.page.evaluate(() => {
-      const article = document.querySelector('article')!;
-      article.after(article.cloneNode(true));
-    });
-    await expect(
-      capturePage(ambiguous.host, { viewport: V, root: { path: deep } }),
+      capturePage(host, { viewport: V, root: { selector: 'main > aside' } }),
     ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
   });
 
@@ -505,8 +457,8 @@ describe('capturePage: font jobs', () => {
 });
 
 describe('preparePageCapture', () => {
-  const PILL = { path: 'nav > a', tag: 'a' };
-  const CARD = { path: 'section > article', tag: 'article' };
+  const PILL = { selector: 'body > nav > a' };
+  const CARD = { selector: 'body > section > article' };
   /** Frames that would paint a square: no radius, a visible fill. */
   const squareFilledFrames = (tree: WebImportLayerTree) =>
     walk(tree).filter(
@@ -528,7 +480,7 @@ describe('preparePageCapture', () => {
     warnings,
     metrics: { ...metrics, elapsedMs: 0 },
   });
-  const fresh = async (root: { path: string; tag: string }) =>
+  const fresh = async (root: { selector: string }) =>
     answer(
       await capturePage((await open('element-root.html')).host, {
         viewport: V,
@@ -600,7 +552,7 @@ describe('preparePageCapture', () => {
       },
     );
     await expect(
-      prepared.captureRoot({ path: 'aside', tag: 'aside' }),
+      prepared.captureRoot({ selector: 'body > aside' }),
     ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
     expect(answer(await prepared.captureRoot(PILL))).toEqual(await fresh(PILL));
   });
@@ -659,7 +611,7 @@ describe('preparePageCapture', () => {
       },
     };
   }
-  const BADGE = { path: 'section', tag: 'section' };
+  const BADGE = { selector: 'body > section' };
   /** Consecutive repeats collapsed: a root releases its snapshot state and its root key. */
   const runs = (events: string[]) =>
     events.filter((event, i) => event !== events[i - 1]);

@@ -1,4 +1,3 @@
-import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import { act, cleanup, render } from '@testing-library/react';
 import {
   createRef,
@@ -9,13 +8,8 @@ import {
 } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { motionValue, type MotionValue } from 'framer-motion';
-import { createToolsContent } from '@/features/editor/core/editor-space/toolsContent';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
-import {
-  EditorSpaceProvider,
-  useEditorSpace,
-} from '@/features/editor/core/workspace/EditorSpaceContext';
 
 class FakeResizeObserver {
   static instances: FakeResizeObserver[] = [];
@@ -75,8 +69,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type EditorSpace = NonNullable<ReturnType<typeof useEditorSpace>>;
-
 /** Main's pane for a lone canvas: the measured work area, inset 6px all round. */
 const nested = (x: number, y: number, width: number, height: number) => ({
   x: x + 6,
@@ -85,42 +77,7 @@ const nested = (x: number, y: number, width: number, height: number) => ({
   height: height - 12,
 });
 
-function CaptureSpace({ onSpace }: { onSpace: (space: EditorSpace) => void }) {
-  const space = useEditorSpace();
-  if (space) onSpace(space);
-  return null;
-}
-
 describe('usePublishCanvasViewportRect', () => {
-  it.skipIf(!SPACES_ENABLED)(
-    "publishes Main's NESTED pane while split, so the camera fits inside it",
-    () => {
-      const captured: { space: EditorSpace | null } = { space: null };
-      render(
-        <EditorSpaceProvider>
-          <CaptureSpace onSpace={(space) => (captured.space = space)} />
-          <Fixture />
-        </EditorSpaceProvider>,
-      );
-      act(() => captured.space?.open(createToolsContent()));
-      expect(captured.space?.sidePaneShown).toBe(true);
-
-      // 640 × 480 work area, 6px margins: the panes share 640 - 18 = 622px and
-      // Main takes its default two thirds of that, inset 6px on every side.
-      const visible = useCanvasViewportSizeStore.getState().visible;
-      expect(visible.x).toBe(18);
-      expect(visible.y).toBe(24);
-      expect(visible.width).toBeCloseTo((622 * 2) / 3, 9);
-      expect(visible.height).toBe(468);
-
-      // Alone again, Main is still nested, in the whole room.
-      act(() => captured.space?.hide());
-      expect(useCanvasViewportSizeStore.getState().visible).toEqual(
-        nested(12, 18, 640, 480),
-      );
-    },
-  );
-
   it('publishes the surface immediately and through resize until teardown', () => {
     const removeEventListener = vi.spyOn(window, 'removeEventListener');
     const fixtureRef = createRef<FixtureHandle>();

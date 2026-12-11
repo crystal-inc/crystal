@@ -157,7 +157,7 @@ describe('mutation boundary architecture invariant', () => {
     //
     // `@repo/crystal-format`'s `applyPatch.ts` is a second, narrowly-scoped
     // exception: it is the ONE writer for the `.crystal` text format's
-    // `CrystalPatch` (agent/import/autocomplete edits), wraps its entire op
+    // `CrystalPatch` (agent/import edits), wraps its entire op
     // loop in exactly one `workspace.atomic(options.label, …)`, and enforces
     // its own ownership/`canAcceptChildInGraph` checks per op; see that
     // package's README ("applyPatch is the ONLY writer into Yjs"). It is not
@@ -274,10 +274,9 @@ describe('mutation boundary architecture invariant', () => {
         'packages/client/product/src/features/editor/core/clipboard/createWorkspaceClipboardTransfer.ts',
         // Prepares exact font bytes inside the already-active native write.
         'packages/client/product/src/features/local-library/localResourceOwner.ts',
-        // Source import stages inside its WorkspaceActionRunner action; browser
-        // capture stages inside state.commit. Both share that atomic's rollback.
+        // Source import stages inside its WorkspaceActionRunner action and
+        // shares that atomic's rollback.
         'packages/workspace/src/import/finalizeSourceImport.ts',
-        'packages/client/product/src/features/editor/core/operations/insertCapturedLayers.ts',
       ],
     );
     expect(stagingCallers).toEqual([]);

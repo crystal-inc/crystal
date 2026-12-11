@@ -52,7 +52,6 @@
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
     "@repo/ui-kit": "workspace:*",
-    "@repo/web-capture": "workspace:*",
     "@repo/workspace": "workspace:*",
     "@sentry/react": "11.23.0",
     "@streamdown/cjk": "1.0.5",

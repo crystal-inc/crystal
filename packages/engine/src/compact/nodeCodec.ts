@@ -67,10 +67,8 @@ export const COMPACT_NESTED_MAPS: ReadonlySet<string> = new Set([
 export const ROW_ID = 'referenceId';
 
 export const presentKey = (member: string): string => `${member}:present`;
-export const itemPrefix = (collection: string): string => `${collection}:item:`;
 export const itemKey = (collection: string, id: string): string =>
   `${collection}:item:${encodeURIComponent(id)}`;
-export const entryPrefix = (map: string): string => `${map}:entry:`;
 export const entryKey = (map: string, key: string): string =>
   `${map}:entry:${encodeURIComponent(key)}`;
 

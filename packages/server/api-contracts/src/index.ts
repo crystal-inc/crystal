@@ -11,7 +11,6 @@ import {
   hostedExternalDocumentContract,
 } from './agent/hosted-document';
 import { localAiContract } from './local-ai/contract';
-import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';
 import { onboardingContract } from './onboarding/contract';
 import { tourContract } from './tour/contract';
@@ -31,13 +30,12 @@ export * from './agent/attachments';
 export * from './plugin-network/contract';
 export * from './local-ai/discovery';
 export * from './local-ai/providers/identity';
-export * from './local-ai/canvas';
 export * from './local-ai/offering';
 export * from './local-ai/execution';
 export * from './local-ai/code-project';
 export * from './browser';
+export * from './compatibility/browser/index';
 export * from './local-ai/contract';
-export * from './canvas-autocomplete/contract';
 export * from './profile/contract';
 export * from './onboarding/contract';
 export * from './onboarding/flow';
@@ -68,7 +66,6 @@ type ApiContract = {
   externalDocument: typeof hostedExternalDocumentContract;
   localAi: typeof localAiContract;
   capture: typeof captureContract;
-  canvasAutocomplete: typeof canvasAutocompleteContract;
   profile: typeof profileContract;
   onboarding: typeof onboardingContract;
   tour: typeof tourContract;
@@ -87,7 +84,6 @@ export const apiContract: ApiContract = {
   externalDocument: hostedExternalDocumentContract,
   localAi: localAiContract,
   capture: captureContract,
-  canvasAutocomplete: canvasAutocompleteContract,
   profile: profileContract,
   onboarding: onboardingContract,
   tour: tourContract,
@@ -95,11 +91,6 @@ export const apiContract: ApiContract = {
   productAnalytics: productAnalyticsContract,
   imageSearch: imageSearchContract,
 };
-export {
-  boundCanvasWorkReport,
-  canvasWorkVerificationReport,
-  type CanvasWorkReport,
-} from './specialized-work/contract';
 
 export type {
   ProviderConnectionRequest,

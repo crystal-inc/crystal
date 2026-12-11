@@ -1,4 +1,3 @@
-import { restoreWorkspaceCanvasContent } from '@/features/editor/core/workspace/workspaceCanvasContent';
 import { createLocalWorkspaceCatalog } from '@repo/workspace';
 import { materializeWorkspace } from '@/features/workspace-catalog/application/materializeWorkspace';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -425,70 +424,4 @@ it('materialization uses the catalog library namespace and resumes the same publ
   expect(doc.getPages()[0]?.name).toBe('Imported once');
   await doc.destroy();
   await catalog.destroy();
-});
-it('restored split tabs keep three distinct origins without storing live server authority', async () => {
-  const { documents, refs } = await fixture();
-  const seen: WorkspaceRef[] = [];
-  const keys = new Set<string>();
-  for (const ref of refs) {
-    const content = restoreWorkspaceCanvasContent(
-      {
-        descriptor: {
-          viewId: crypto.randomUUID(),
-          paneId: 'side',
-          resource: {
-            kind: 'canvas',
-            key: 'old-key',
-            workspaceId: ref.workspaceId,
-            reference: persistWorkspaceRef(ref),
-          },
-        },
-        viewState: null,
-      },
-      (request) => {
-        if (!request.reference) throw new Error('Origin was lost');
-        seen.push(request.reference);
-        keys.add(request.descriptor.resource.key);
-        return null;
-      },
-      (stored) => documents.restore(stored),
-    );
-    expect(content).not.toBeNull();
-    content?.close();
-  }
-  expect(seen).toEqual(refs);
-  expect(keys.size).toBe(3);
-});
-
-it('retains an unavailable restored tab without acquiring another origin', () => {
-  const stored = persistWorkspaceRef({
-    workspaceId: 'same-id',
-    origin: { kind: 'local', libraryId: 'library-a', accountId: 'account-a' },
-  });
-  const resolve = vi.fn(() => {
-    throw new Error('Offline');
-  });
-  const render = vi.fn(() => null);
-  const content = restoreWorkspaceCanvasContent(
-    {
-      descriptor: {
-        viewId: 'offline-tab',
-        paneId: 'side',
-        resource: {
-          kind: 'canvas',
-          key: 'same-id',
-          workspaceId: 'same-id',
-          reference: stored,
-        },
-      },
-      title: 'Offline file',
-      viewState: null,
-    },
-    render,
-    resolve,
-  );
-  expect(content?.adapter.descriptor.resource).toMatchObject({
-    reference: stored,
-  });
-  expect(render).not.toHaveBeenCalled();
 });

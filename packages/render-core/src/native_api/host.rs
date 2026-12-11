@@ -837,28 +837,6 @@ impl RenderHost {
         }
     }
 
-    /// Enqueue an experimental target in the normal FIFO; success means only
-    /// accepted by the host channel, not applied, rendered, presented or freed.
-    #[cfg(feature = "test-seams")]
-    pub fn set_memory_experiment_budget(
-        &self,
-        budget: crate::budget::VramBudget,
-    ) -> Result<(), super::MemoryExperimentError> {
-        if !super::memory_experiment::valid_cap(budget.cap_bytes()) {
-            return Err(super::MemoryExperimentError::InvalidBudget);
-        }
-        self.send(Msg::SetMemoryExperimentBudget { budget })
-            .map_err(|_| super::MemoryExperimentError::HostDead)
-    }
-
-    /// Observe the context without forcing rendering or GPU completion.
-    #[cfg(feature = "test-seams")]
-    pub fn read_memory_experiment_evidence(
-        &self,
-    ) -> Result<super::MemoryExperimentEvidence, HostDead> {
-        self.request(|reply| Msg::ReadMemoryExperimentEvidence { reply })
-    }
-
     pub fn caret_rect_for(&self, id: u32, pm_pos: u32) -> Result<[f32; 3], HostDead> {
         self.request(|reply| Msg::CaretRectFor { id, pm_pos, reply })
     }

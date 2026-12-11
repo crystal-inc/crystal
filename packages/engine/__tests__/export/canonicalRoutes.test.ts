@@ -84,7 +84,6 @@ describe('canonical SVG serializer route', () => {
     // of a canvas subtree. Keep these exceptions explicit so a new export route
     // cannot silently bypass the canonical document serializer.
     const assetOwners = new Set([
-      'packages/engine/src/html-export/emitTextPaint.ts',
       'packages/client/product/src/features/agent/ui/agentCanvasMotion.ts',
       'packages/client/product/src/features/agent/ui/agentCanvasPresentation.ts',
       'apps/native/src/host/createNativeHost.ts',

@@ -319,36 +319,7 @@ it('keeps the catalog value-store lease until the last shared facade closes', as
   await expect(second.previews.getManifests([], Date.now())).resolves.toEqual(
     [],
   );
-  const { getLocalWorkspaceCatalogBinding } = await import('@repo/workspace');
-  await expect(
-    getLocalWorkspaceCatalogBinding(second)!.captureRecovery(),
-  ).resolves.toMatchObject({ update: expect.any(Uint8Array) });
   await second.destroy();
   await services.dispose?.();
   expect(closed.every(Boolean)).toBe(true);
-});
-it('can export a pending catalog recovery copy when the disk can no longer be read', async () => {
-  const lib = localLibraryFixture();
-  const services = createProductServices({
-    context: {
-      kind: 'local-library',
-      accountId: 'test-user',
-      libraryId: lib.ref.origin.libraryId,
-    },
-    localLibraryHost: lib.host,
-  });
-  const catalog = await services.workspaceCatalog.createWorkspaceCatalog();
-  const { getLocalWorkspaceCatalogBinding } = await import('@repo/workspace');
-  vi.spyOn(lib.values, 'get').mockRejectedValue(Error('Disk unavailable'));
-  try {
-    await expect(
-      getLocalWorkspaceCatalogBinding(catalog)!.captureRecovery(),
-    ).resolves.toMatchObject({
-      update: expect.any(Uint8Array),
-      bootstrap: expect.any(Object),
-    });
-  } finally {
-    await catalog.destroy();
-    await services.dispose?.();
-  }
 });

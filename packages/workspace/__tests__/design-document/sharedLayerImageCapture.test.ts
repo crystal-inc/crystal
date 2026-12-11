@@ -96,20 +96,18 @@ it.each(['yjs', 'compact'] as const)(
         })?.node.components.fills?.fills[0]?.paint,
       ).toMatchObject({ imageHash: hash });
       await expect(doc.captureEmbeddedSnapshot()).rejects.toThrow(hash);
-      await expect(doc.captureRecoverySnapshot()).rejects.toThrow(hash);
       doc.addImage(hash, bytes);
-      const recovery = await doc.captureRecoverySnapshot();
-      expect(recovery.missingOverrideImages).toEqual([]);
       restored = await WorkspaceDoc.createEphemeralFromSnapshot(
-        recovery.snapshot,
+        await doc.captureEmbeddedSnapshot(),
         { imageStore: null },
       );
       expect(await restored.loadImage(hash)).toEqual(bytes);
       stored.clear();
       graph.removeNode(image.id);
-      expect(
-        (await doc.captureRecoverySnapshot()).missingOverrideImages,
-      ).toEqual([]);
+      // The override now targets no drawn layer, so its missing body no longer blocks capture.
+      await expect(doc.captureEmbeddedSnapshot()).resolves.toMatchObject({
+        workspaceId: 'shared-layer',
+      });
     } finally {
       await restored?.destroy();
       await doc.destroy();

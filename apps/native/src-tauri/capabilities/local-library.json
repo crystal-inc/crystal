@@ -10,7 +10,6 @@
     "allow-local-close-complete",
     "allow-local-library-verify-account",
     "allow-local-library-read-identity",
-    "allow-local-library-create-migration",
     "allow-local-library-recovery-copies",
     "allow-local-library-restore-copy",
     "allow-local-library-recovery-reveal",

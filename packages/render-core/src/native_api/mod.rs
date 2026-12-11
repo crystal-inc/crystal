@@ -12,13 +12,7 @@ mod frame_target;
 mod gpu_metrics;
 mod host;
 mod r#loop;
-#[cfg(feature = "test-seams")]
-mod memory_experiment;
 mod messages;
-#[cfg(feature = "test-seams")]
-pub use memory_experiment::{
-    MemoryExperimentControl, MemoryExperimentError, MemoryExperimentEvidence,
-};
 mod present_clock;
 mod present_metrics;
 mod presentation;
@@ -64,48 +58,6 @@ pub use present_metrics::{
     NATIVE_PRESENT_METRICS_MAGIC,
 };
 pub use presentation::{PresentationSnapshot, PresentedFrameCallback};
-
-#[cfg(all(test, feature = "test-seams", feature = "metal", target_os = "macos"))]
-mod memory_experiment_host_tests {
-    use super::*;
-    use crate::{budget::VramBudget, render::Viewport};
-
-    #[test]
-    fn runtime_targets_and_observations_cross_the_real_host_without_reclaim_credit() {
-        let host = RenderHost::spawn(
-            || OffscreenTarget::build_metal(64, 64),
-            HostConfig {
-                viewport: Viewport {
-                    surface_w: 64.0,
-                    surface_h: 64.0,
-                    ..Viewport::default()
-                },
-                budget: Some(VramBudget::with_cap_bytes(32 * 1024 * 1024)),
-                frame_budget_ms: 16.0,
-                render_drive: RenderDrivePolicy::Explicit,
-            },
-        )
-        .expect("real Metal host required; absent GPU is not a pass");
-        assert_eq!(
-            host.set_memory_experiment_budget(VramBudget::with_cap_bytes(1)),
-            Err(MemoryExperimentError::InvalidBudget)
-        );
-        host.set_memory_experiment_budget(VramBudget::with_cap_bytes(16 * 1024 * 1024))
-            .unwrap();
-        let observed = host.read_memory_experiment_evidence().unwrap();
-        assert_eq!(observed.configured_cap_bytes, 16 * 1024 * 1024);
-        assert_eq!(observed.configured_tile_pool_bytes, 8 * 1024 * 1024);
-        assert_eq!(observed.device_resident_bytes, None);
-        assert_eq!(observed.pinned_bytes, None);
-        assert_eq!(observed.in_flight_bytes, None);
-        assert_eq!(observed.reclaimed_bytes, None);
-        host.shutdown();
-        assert_eq!(
-            host.set_memory_experiment_budget(VramBudget::desktop()),
-            Err(MemoryExperimentError::HostDead)
-        );
-    }
-}
 
 #[cfg(test)]
 use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};

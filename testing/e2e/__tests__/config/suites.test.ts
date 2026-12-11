@@ -34,7 +34,6 @@ import {
   AGENT_SPECS,
   ALL_PRODUCT_SPECS,
   AUTH_SPECS,
-  AUTOCOMPLETE_SPECS,
   FILE_SPECS,
   FRAME_SPEC,
   NATIVE_GATES,
@@ -150,7 +149,6 @@ test('creation profile metadata and explicit native gates are registered', () =>
     ...TRANSFORM_SPECS,
     'specs/editor/auto-layout/auto-layout.conformance.e2e.ts',
     ...FILE_SPECS,
-    ...AUTOCOMPLETE_SPECS,
     ...AGENT_SPECS,
   ]);
 

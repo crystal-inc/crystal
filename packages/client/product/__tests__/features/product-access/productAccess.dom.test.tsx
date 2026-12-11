@@ -78,24 +78,6 @@ it('can retry an unchanged verified access after a temporary failure', async () 
   await screen.findByText('Product ready');
 });
 
-it('keeps autocomplete controls out of a local-only document', async () => {
-  const { CanvasAutocompletePreference } =
-    await import('@/features/editor/ui/properties/sections/CanvasAutocompletePreference');
-  render(
-    <ProductAccessProvider
-      value={{
-        kind: 'local-library',
-        accountId: 'test-user',
-        libraryId: 'library',
-      }}
-    >
-      <CanvasAutocompletePreference />
-    </ProductAccessProvider>,
-  );
-  expect(screen.queryByLabelText('Canvas autocomplete')).toBeNull();
-  expect(screen.queryByText('Canvas autocomplete')).toBeNull();
-});
-
 it('ignores a late full response after a newer local access proof', async () => {
   const { ProductAccessBoundary } =
     await import('@/features/product-access/ProductAccessBoundary');

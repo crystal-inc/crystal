@@ -79,8 +79,6 @@ export interface ProductServices {
   aiExecution?: AiExecutionService;
   /** The unified agent's sessions and their live event streams. */
   agent?: AgentSessionService;
-  /** Hosts may report missing override images after saving a recovery copy. */
-  exportRecovery?(): Promise<void | readonly string[]>;
   dispose?(): Promise<void>;
 }
 
