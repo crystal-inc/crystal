@@ -30,7 +30,6 @@ export * from './agent/attachments';
 export * from './plugin-network/contract';
 export * from './local-ai/discovery';
 export * from './local-ai/providers/identity';
-export * from './local-ai/canvas';
 export * from './local-ai/offering';
 export * from './local-ai/execution';
 export * from './local-ai/code-project';
@@ -92,11 +91,6 @@ export const apiContract: ApiContract = {
   productAnalytics: productAnalyticsContract,
   imageSearch: imageSearchContract,
 };
-export {
-  boundCanvasWorkReport,
-  canvasWorkVerificationReport,
-  type CanvasWorkReport,
-} from './specialized-work/contract';
 
 export type {
   ProviderConnectionRequest,

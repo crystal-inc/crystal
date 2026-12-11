@@ -107,9 +107,6 @@ vi.mock('@/features/editor/ui/editor', () => ({
     Canvas: () => null,
   },
 }));
-vi.mock('@/features/editor/templates/primary/Sidebar', () => ({
-  Sidebar: () => null,
-}));
 vi.mock('@/features/editor/templates/primary/Toolbar', () => ({
   PrimaryToolbar: () => null,
 }));

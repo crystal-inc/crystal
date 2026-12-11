@@ -143,7 +143,7 @@ export class CaptureControlChangedPageError extends CaptureFailedError {
   }
 }
 
-/** An element capture's `root.path` names no element on the loaded page. */
+/** An element capture's `root.selector` matches no element on the loaded page. */
 export class CaptureRootNotFoundError extends Error {
   readonly code = 'CaptureRootNotFound' as const;
   constructor(message: string) {
