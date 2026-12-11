@@ -435,6 +435,48 @@ it.each(['codex', 'claude'] as const)(
   },
 );
 
+it('prepares an ACP agent through the native command and forwards its progress', async () => {
+  const updates: unknown[] = [];
+  const invoke = vi.fn(
+    async (command: string, args?: Record<string, unknown>) => {
+      if (command === 'local_ai_prepare_agent') {
+        const channel = args?.channel as { onmessage(value: unknown): void };
+        channel.onmessage({
+          phase: 'downloading',
+          receivedBytes: 10,
+          totalBytes: 20,
+        });
+        channel.onmessage({ phase: 'ready' });
+      }
+      return null;
+    },
+  );
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await host.prepareAgent!('acp:gemini', (progress) => updates.push(progress));
+  expect(invoke).toHaveBeenCalledWith('local_ai_prepare_agent', {
+    agentId: 'acp:gemini',
+    channel: expect.anything(),
+  });
+  expect(updates).toEqual([
+    { phase: 'downloading', receivedBytes: 10, totalBytes: 20 },
+    { phase: 'ready' },
+  ]);
+});
+
+it.each(['claude', 'acp:', 'acp:Bad Id'])(
+  'rejects %s as an ACP agent before invoking the native command',
+  async (agentId) => {
+    const invoke = vi.fn(async () => null);
+    const host = createNativeLocalAiHost(invoke, (onmessage) => ({
+      onmessage,
+    }));
+    await expect(
+      host.prepareAgent!(agentId as `acp:${string}`, () => undefined),
+    ).rejects.toThrow();
+    expect(invoke).not.toHaveBeenCalled();
+  },
+);
+
 it.each(['codex', 'claude'] as const)(
   'cancels abandoned %s login before opening its browser and sends only local auth commands',
   async (provider) => {

@@ -143,6 +143,14 @@ export interface LocalAiHost {
     provider: ManagedProvider,
     onProgress: (progress: ProviderPreparationProgress) => void,
   ): Promise<void>;
+  /**
+   * Makes an ACP registry agent runnable on this Mac: the user's own install when it qualifies, otherwise
+   * Crystal's per-version copy. Behind the helper's developer flag; local only.
+   */
+  prepareAgent?(
+    agentId: `acp:${string}`,
+    onProgress: (progress: ProviderPreparationProgress) => void,
+  ): Promise<void>;
   bindPrincipal(principalId: string | null): Promise<void>;
   deviceId(): Promise<string>;
   publicKey(): Promise<string>;
