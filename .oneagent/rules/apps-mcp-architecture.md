@@ -195,13 +195,17 @@ endpoint is deployed by this setup.
 ## Private agent-turn shim
 
 The built-in AI panel uses a separate private stdio shim bundled with the Local
-AI helper. Each native Claude Code or Codex agent turn launches it with the
-app's Node runtime. A short-lived capability in environment variables
-connects it to that turn's Crystal tool host; the token is never put in argv.
-Local documents use the helper's loopback endpoint. Hosted device turns relay
-tools to the server's scoped turn endpoint, retaining server document authority,
-write journal and Undo. Closing or cancelling the turn revokes the capability.
-The shim refuses redirects and exposes only that turn's tool catalog.
+AI helper. Each native Claude Code or Codex agent session gets one stdio entry:
+the shim command, a `CRYSTAL_MCP_SESSION` session id and a `CRYSTAL_MCP_SOCKET`
+Unix socket in an owner-only (0700) helper directory. The entry holds no secret
+and stays the same across restarts, so an agent that keeps its tool list across
+turns keeps working. The shim is a byte pipe to the helper's session host, which
+routes each call to the conversation's current turn (`turn-ended` between
+turns). Local documents run in the helper. Hosted device turns relay tools to the
+server's scoped turn endpoint, retaining server document authority, write
+journal and Undo. Cancelling a turn aborts its in-flight calls and ends its tool
+binding. Any process of the same macOS user can reach an open session, the same
+exposure as the external relay.
 
 This path needs no external client registration or installation connection file.
 It uses `createMcpServer` and the same tool implementation while the provider CLI
