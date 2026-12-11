@@ -21,7 +21,6 @@ src/
 │   └── SectionAddButton.tsx    — the always-visible "+" on a section header, shared across the left panel (Pages, Token groups) and the right properties panel (Fill/Stroke/Effects)
 ├── containers/                 — glass morphism surfaces
 │   ├── Glass.tsx               — applies styling to child via cloneElement (no wrapper div)
-│   ├── GlassCard.tsx           — Glass + inset white inner card ("view-in-view"); self-contained glass border for standalone floating chrome
 │   ├── Panel.tsx
 │   ├── Pill.tsx
 │   ├── Popover.tsx
@@ -32,7 +31,6 @@ src/
 │   ├── HexInput.tsx
 │   ├── Select/                — custom dropdown: nested groups (with an optional non-selectable `note` line), keyboard nav + typeahead, overlay-positioned (always on-screen); a drop-in for a native <select> (flat options unchanged); `selectionLabel='option'` names a nested selection by its option alone (default `path`) when a `leadingIcon` already says which group it is in
 │   ├── InputRow.tsx
-│   ├── ColorPicker.tsx         — inline picker (non-popover)
 │   ├── Toggle.tsx
 │   ├── SegmentedControl.tsx
 │   └── parseCssShorthand.ts    — pure parser + expandShorthandToSides/Corners helpers (1/2/3/4-value CSS-spec rules)
@@ -95,8 +93,6 @@ Benefits: explicit imports mirror the directory structure, tree-shaking works pe
 ### Glass morphism via `cloneElement`
 
 `Glass` applies styling directly to its child element using `cloneElement` — no extra wrapper `div`. `Panel`, `Pill`, `Popover` compose it for their shapes. CSS variables drive the look: `--glass-bg`, `--glass-blur`, `--glass-border`, `--glass-shadow`.
-
-`GlassCard` composes `Glass` with an inset white inner card (`m-1`, `--white`) so the frosted edge reads as a thin border around the content — the same "view-in-view" double layer the editor's rail + panels have, but self-contained (its own glass) so it works for standalone floating chrome (a toolbar pill, a HUD). Pass positioning/width via `className` + `style`, content layout via `innerClassName`.
 
 ### CSS variable theming
 
