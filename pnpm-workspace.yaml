@@ -24,6 +24,7 @@ catalog:
   yjs: ^13.6.30
   "@t3-oss/env-core": ^0.13.11
   "@types/node": ^26.6.11
+  "@agentclientprotocol/sdk": 2.14.0
 
 # Named catalogs — strategic version islands. Each group bumps as a unit
 # (e.g. moving to React 20 = renaming `react-19` and updating every
