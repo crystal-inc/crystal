@@ -214,7 +214,8 @@ fn sweep_agent(
     let Some(_lock) = locks::lock(root, &lock_name(id), libc::LOCK_EX | libc::LOCK_NB)? else {
         return Ok(());
     };
-    let kept = versions(agent_dir).into_iter().next();
+    // The newest *installed* version: an empty or half-written folder never takes its place.
+    let kept = newest(agent_dir).map(|(version, _)| version);
     let mut first_error = None;
     for entry in fs::read_dir(agent_dir).map_err(io_error)?.flatten() {
         let Ok(name) = entry.file_name().into_string() else {

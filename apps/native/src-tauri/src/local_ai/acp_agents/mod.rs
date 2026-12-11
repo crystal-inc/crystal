@@ -20,13 +20,14 @@ use crate::local_ai::downloads::{
 use crate::local_ai::node_runtime::NodeRuntime;
 use crate::local_ai::provider_tools::releases::{production_source, MetadataSource};
 use crate::local_ai::LocalAiProcessState;
-use plan::{expected_digest, parse, AgentId, Expected, Plan, RelativeCmd};
+use futures_util::future::BoxFuture;
+use plan::{expected_digest, parse, AgentId, Expected, Plan, RelativeCmd, Version};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tauri::{ipc::Channel, State};
@@ -37,6 +38,9 @@ const INTEGRITY_FAILED: &str = "LOCAL_AI_AGENT_INTEGRITY_FAILED";
 const PLAN_INVALID: &str = "LOCAL_AI_AGENT_PLAN_INVALID";
 const COMMAND_MISSING: &str = "LOCAL_AI_AGENT_COMMAND_MISSING";
 const STORAGE_FAILED: &str = "LOCAL_AI_AGENT_STORAGE_FAILED";
+const NPM_FAILED: &str = "LOCAL_AI_AGENT_NPM_FAILED";
+const NPM_TIMED_OUT: &str = "LOCAL_AI_AGENT_NPM_TIMEOUT";
+const INTERRUPTED: &str = "PROVIDER_DOWNLOAD_INTERRUPTED";
 /// What a registry archive may weigh on the wire.
 const MAX_DOWNLOAD_BYTES: u64 = 1024 * 1024 * 1024;
 /// Admission for an install whose size is not known yet: the download, its unpacked tree and
@@ -79,6 +83,25 @@ pub struct AcpAgents {
     /// One install of an agent at a time in this process; the file lock extends it to other apps.
     gates: Mutex<HashMap<AgentId, Arc<tokio::sync::Mutex<()>>>>,
     next_staging: AtomicU64,
+    /// The installs in progress, so that `shutdown` can stop them.
+    active: Mutex<HashMap<u64, Arc<Stop>>>,
+    groups: npm::Groups,
+    stopped: AtomicBool,
+}
+
+/// An install's `Stop`, listed in `AcpAgents::active` while the install runs.
+struct Active<'a> {
+    owner: &'a AcpAgents,
+    id: u64,
+}
+impl Drop for Active<'_> {
+    fn drop(&mut self) {
+        self.owner
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&self.id);
+    }
 }
 
 /// A download in the cache, removed whatever becomes of the install.
@@ -110,7 +133,38 @@ impl AcpAgents {
             admission,
             gates: Mutex::new(HashMap::new()),
             next_staging: AtomicU64::new(0),
+            active: Mutex::new(HashMap::new()),
+            groups: npm::Groups::default(),
+            stopped: AtomicBool::new(false),
         }
+    }
+
+    /// Stops the installs in progress, at app exit. npm runs in its own process group, which
+    /// the async stop may not outlive the exit to terminate, so the groups are killed here.
+    pub fn shutdown(&self) {
+        self.stopped.store(true, Ordering::Release);
+        for stop in self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .values()
+        {
+            stop.stop();
+        }
+        self.groups.kill_all();
+    }
+
+    fn register(&self, stop: &Arc<Stop>) -> Result<Active<'_>, String> {
+        let id = self.next_staging.fetch_add(1, Ordering::Relaxed);
+        self.active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(id, stop.clone());
+        let active = Active { owner: self, id };
+        if self.stopped.load(Ordering::Acquire) {
+            return Err(INTERRUPTED.into());
+        }
+        Ok(active)
     }
 
     fn agent_dir(&self, agent: &AgentId) -> PathBuf {
@@ -151,7 +205,7 @@ impl AcpAgents {
         let binding = match plan {
             None => {
                 let (version, binding) = store::newest(&agent_dir).ok_or(UNAVAILABLE)?;
-                store::touch_used(&agent_dir, &version, SystemTime::now())?;
+                stamp_used(&agent_dir, &version);
                 binding
             }
             Some(Plan::User { path, version, .. }) => user_binding(path, version)?,
@@ -167,31 +221,58 @@ impl AcpAgents {
                     sha256: sha256.as_deref(),
                     cmd: &cmd,
                 };
-                self.ensure(agent, version.as_str(), install, node, metadata, notify)
-                    .await?
+                let installed = self
+                    .ensure(agent, &version, install, node, metadata, notify)
+                    .await;
+                self.or_installed(installed, &agent_dir)?
             }
             Some(Plan::Npm {
                 version, package, ..
             }) => {
                 let install = Install::Npm { package: &package };
-                self.ensure(agent, version.as_str(), install, node, metadata, notify)
-                    .await?
+                let installed = self
+                    .ensure(agent, &version, install, node, metadata, notify)
+                    .await;
+                self.or_installed(installed, &agent_dir)?
             }
         };
-        notify(Progress::Ready);
         Ok(binding)
+    }
+
+    /// Decision 9: when the download or npm cannot be reached, the newest installed version
+    /// is bound instead. A failed integrity check, an unsafe archive or a stop is never covered.
+    fn or_installed(
+        &self,
+        installed: Result<Binding, String>,
+        agent_dir: &Path,
+    ) -> Result<Binding, String> {
+        let error = match installed {
+            Ok(binding) => return Ok(binding),
+            Err(error) => error,
+        };
+        let unreachable = ["PROVIDER_DOWNLOAD_FAILED", NPM_FAILED, NPM_TIMED_OUT]
+            .iter()
+            .any(|code| error.starts_with(code));
+        match store::newest(agent_dir) {
+            Some((version, binding)) if unreachable => {
+                stamp_used(agent_dir, &version);
+                Ok(binding)
+            }
+            _ => Err(error),
+        }
     }
 
     async fn ensure(
         &self,
         agent: &AgentId,
-        version: &str,
+        planned: &Version,
         install: Install<'_>,
         node: &NodeRuntime,
         metadata: &mut dyn MetadataSource,
         notify: &(dyn Fn(Progress) + Sync),
     ) -> Result<Binding, String> {
         let agent_dir = self.agent_dir(agent);
+        let version = planned.as_str();
         let target = store::tree(&agent_dir, version, matches!(install, Install::Npm { .. }));
         if let Some(binding) = self.reuse(&agent_dir, &target, version) {
             return Ok(binding);
@@ -211,6 +292,7 @@ impl AcpAgents {
         private_directory(&self.cache)?;
         private_directory(&agent_dir)?;
         let stop = Arc::new(Stop::new());
+        let _active = self.register(&stop)?;
         let reservation = self
             .admission
             .reserve(
@@ -255,10 +337,10 @@ impl AcpAgents {
                     notify,
                 )
                 .await?;
+                notify(Progress::Verifying);
                 if matches!(&expected, Expected::Digest(wanted) if *wanted != digest) {
                     return Err(INTEGRITY_FAILED.into());
                 }
-                notify(Progress::Verifying);
                 let (file, root, cmd) = (download.0.clone(), staging.0.clone(), cmd.clone());
                 let executable = tauri::async_runtime::spawn_blocking(move || {
                     let kind = archive::sniff(&file)?;
@@ -279,18 +361,18 @@ impl AcpAgents {
                     .ok_or(STORAGE_FAILED)?;
                 let npm_cache = self.cache.join("npm-cache");
                 private_directory(&npm_cache)?;
-                let version = plan::Version::new(version)?;
-                npm::install(
+                npm::install_registered(
                     &npm::NpmInstall {
                         node: &node,
                         prefix: &staging.0,
                         cache: &npm_cache,
                         home: &home,
                         package,
-                        version: &version,
+                        version: planned,
                         timeout: NPM_TIMEOUT,
                     },
                     &stop,
+                    &self.groups,
                 )
                 .await?;
                 notify(Progress::Verifying);
@@ -336,7 +418,7 @@ impl AcpAgents {
     /// An installed version, stamped as used.
     fn reuse(&self, agent_dir: &Path, target: &Path, version: &str) -> Option<Binding> {
         let binding = store::bound(target, version)?;
-        store::touch_used(agent_dir, version, SystemTime::now()).ok()?;
+        stamp_used(agent_dir, version);
         Some(binding)
     }
 
@@ -346,6 +428,14 @@ impl AcpAgents {
             return Ok(());
         }
         store::sweep(&self.data, &self.cache, running, now)
+    }
+}
+
+/// Records the use of an installed version. A failed stamp only makes the sweep less informed:
+/// the install itself is good, so it is reported and the version is bound anyway.
+fn stamp_used(agent_dir: &Path, version: &str) {
+    if let Err(error) = store::touch_used(agent_dir, version, SystemTime::now()) {
+        eprintln!("[crystal-native] ACP agent use not recorded: {error}");
     }
 }
 
@@ -397,13 +487,31 @@ pub async fn local_ai_prepare_agent(
         .request_raw(json!({"kind":"agent-install-plan","agentId":agent.as_str()}))
         .await?;
     let plan = plan_from_reply(&reply)?;
-    let mut metadata = production_source()?;
+    let mut metadata = Production(None);
     let binding = agents
         .prepare(plan, &agent, &node, &mut metadata, &|progress| {
             let _ = channel.send(progress);
         })
         .await?;
-    state.bind_agent(&agent, &binding).await
+    state.bind_agent(&agent, &binding).await?;
+    // Ready means the helper holds the binding.
+    let _ = channel.send(Progress::Ready);
+    Ok(())
+}
+
+/// The production metadata reader, built when a plan first needs release metadata (only a
+/// binary archive does).
+struct Production(Option<Box<dyn MetadataSource>>);
+impl MetadataSource for Production {
+    fn read(&mut self, url: String, limit: usize) -> BoxFuture<'_, Result<Vec<u8>, String>> {
+        if self.0.is_none() {
+            match production_source() {
+                Ok(source) => self.0 = Some(Box::new(source)),
+                Err(error) => return Box::pin(async move { Err(error) }),
+            }
+        }
+        self.0.as_mut().expect("built above").read(url, limit)
+    }
 }
 
 #[cfg(test)]

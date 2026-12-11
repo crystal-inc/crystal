@@ -975,6 +975,7 @@ pub fn run() {
                 app_handle.state::<local_ai::provider_tools::ProviderTools>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::node_runtime::NodeRuntime>().shutdown();
+                app_handle.state::<local_ai::acp_agents::AcpAgents>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::LocalAiProcessState>().shutdown();
                 let state = app_handle.state::<AppState>();

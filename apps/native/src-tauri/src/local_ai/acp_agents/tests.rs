@@ -391,6 +391,16 @@ fn sweep_keeps_newest_recent_running_and_locked_versions_and_removes_the_rest() 
         let dir = store.join(agent).join(version);
         fs::create_dir_all(dir.join("npm")).unwrap();
         fs::write(dir.join("npm/file"), "x").unwrap();
+        store::write_receipt(
+            &dir.join("npm"),
+            &store::Receipt {
+                executable: "file".into(),
+                runtime: Runtime::Node,
+                verified: false,
+                version: version.into(),
+            },
+        )
+        .unwrap();
         fs::write(dir.join(".used"), "").unwrap();
         age(&dir.join(".used"), now, used);
         dir
@@ -433,4 +443,218 @@ fn sweep_keeps_newest_recent_running_and_locked_versions_and_removes_the_rest() 
     assert!(fresh.is_dir() && !stale.exists());
     assert_eq!(entries(&store.join("locked")), ["1.0.0", "2.0.0"]);
     assert!(!download.exists());
+}
+
+/// Answers every request with a 500.
+fn serve_failure() -> url::Url {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = url::Url::parse(&format!(
+        "http://{}/agent.bin?channel=stable",
+        listener.local_addr().unwrap()
+    ))
+    .unwrap();
+    std::thread::spawn(move || {
+        while let Ok((mut socket, _)) = listener.accept() {
+            if crate::test_support::http::read_request_head(&mut socket).is_some() {
+                let _ = write!(
+                    socket,
+                    "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        }
+    });
+    url
+}
+
+#[tokio::test]
+async fn binds_the_newest_installed_version_when_the_download_fails() {
+    let fixture = Fixture::new();
+    let (url, _) = serve(archive("one"));
+    let gemini = agent("gemini");
+    let v1 = fixture
+        .prepare(Some(binary(&gemini, "1.0.0", &url, None)), &gemini)
+        .await
+        .unwrap();
+
+    let broken = serve_failure();
+    let fallback = fixture
+        .prepare(Some(binary(&gemini, "2.0.0", &broken, None)), &gemini)
+        .await
+        .unwrap();
+    assert_eq!(fallback, v1);
+
+    // Nothing installed: the failure is the answer.
+    let tool = agent("tool");
+    let error = fixture
+        .prepare(Some(binary(&tool, "1.0.0", &broken, None)), &tool)
+        .await
+        .unwrap_err();
+    assert_eq!(error, "PROVIDER_DOWNLOAD_FAILED");
+    assert_eq!(entries(&fixture.store().join("gemini")), ["1.0.0"]);
+}
+
+#[tokio::test]
+async fn an_integrity_failure_is_not_covered_by_an_installed_version() {
+    let fixture = Fixture::new();
+    let bytes = archive("one");
+    let (url, _) = serve(bytes.clone());
+    let gemini = agent("gemini");
+    fixture
+        .prepare(Some(binary(&gemini, "1.0.0", &url, None)), &gemini)
+        .await
+        .unwrap();
+    let error = fixture
+        .prepare(
+            Some(binary(&gemini, "2.0.0", &url, Some(sha(b"another")))),
+            &gemini,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error, "LOCAL_AI_AGENT_INTEGRITY_FAILED");
+}
+
+#[tokio::test]
+async fn waits_for_an_install_lock_held_by_another_app_then_installs_once() {
+    let fixture = Fixture::new();
+    let (url, requests) = serve(archive("one"));
+    let gemini = agent("gemini");
+    fs::create_dir_all(fixture.store()).unwrap();
+    let held = locks::lock(&fixture.store(), "install-gemini", libc::LOCK_EX)
+        .unwrap()
+        .unwrap();
+
+    let prepare = fixture.prepare(Some(binary(&gemini, "1.0.0", &url, None)), &gemini);
+    tokio::pin!(prepare);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), &mut prepare)
+            .await
+            .is_err(),
+        "the install waits while the lock is held"
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), 0);
+    drop(held);
+    let binding = tokio::time::timeout(Duration::from_secs(5), &mut prepare)
+        .await
+        .expect("the install proceeds once the lock is released")
+        .unwrap();
+    assert_eq!(binding.version, "1.0.0");
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn shutdown_stops_an_npm_install_and_kills_its_process_group_at_once() {
+    let fixture = Fixture::new();
+    let pid_file = fixture.root.path().join("pid");
+    let node = fixture.root.path().join("node/bin/node");
+    fs::create_dir_all(node.parent().unwrap()).unwrap();
+    fs::write(
+        &node,
+        format!(
+            "#!/bin/sh\nsleep 300 &\necho $! > '{}'\nwait\n",
+            pid_file.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&node, fs::Permissions::from_mode(0o755)).unwrap();
+    let tool = agent("tool");
+    let plan = Plan::Npm {
+        agent: tool.clone(),
+        version: Version::new("2.0.0").unwrap(),
+        package: PackageName::new("pkg").unwrap(),
+    };
+    let prepare = fixture.prepare(Some(plan), &tool);
+    let stop = async {
+        let pid = loop {
+            if let Some(pid) = fs::read_to_string(&pid_file)
+                .ok()
+                .and_then(|text| text.trim().parse::<i32>().ok())
+            {
+                break pid;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        fixture.agents.shutdown();
+        // Nothing asynchronous has run since: the group was killed by `shutdown` itself.
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while unsafe { libc::kill(pid, 0) } == 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            unsafe { libc::kill(pid, 0) } != 0,
+            "grandchild {pid} survived shutdown"
+        );
+    };
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::join!(prepare, stop)
+    })
+    .await
+    .expect("the install ends");
+    assert_eq!(result.unwrap_err(), "PROVIDER_DOWNLOAD_INTERRUPTED");
+    // An install started after shutdown does not run.
+    let (url, requests) = serve(archive("one"));
+    let gemini = agent("gemini");
+    assert_eq!(
+        fixture
+            .prepare(Some(binary(&gemini, "1.0.0", &url, None)), &gemini)
+            .await
+            .unwrap_err(),
+        "PROVIDER_DOWNLOAD_INTERRUPTED"
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn sweep_keeps_the_newest_installed_version_not_the_newest_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let store = root.path().join("store");
+    let cache = root.path().join("cache");
+    fs::create_dir_all(&cache).unwrap();
+    let now = SystemTime::now();
+    let day = Duration::from_secs(24 * 60 * 60);
+    let complete = store.join("gemini/1.0.0/npm");
+    fs::create_dir_all(&complete).unwrap();
+    store::write_receipt(
+        &complete,
+        &store::Receipt {
+            executable: "agent".into(),
+            runtime: Runtime::Node,
+            verified: false,
+            version: "1.0.0".into(),
+        },
+    )
+    .unwrap();
+    fs::write(complete.join("agent"), "x").unwrap();
+    let used = store.join("gemini/1.0.0/.used");
+    fs::write(&used, "").unwrap();
+    age(&used, now, 8 * day);
+    let empty = store.join("gemini/2.0.0");
+    fs::create_dir_all(&empty).unwrap();
+    age(&empty, now, 8 * day);
+
+    store::sweep(&store, &cache, &Running::of([]), now).unwrap();
+
+    assert_eq!(entries(&store.join("gemini")), ["1.0.0"]);
+    assert!(store::newest(&store.join("gemini")).is_some());
+}
+
+#[tokio::test]
+async fn a_failed_use_stamp_does_not_hide_a_good_install() {
+    let fixture = Fixture::new();
+    let (url, requests) = serve(archive("one"));
+    let gemini = agent("gemini");
+    let first = fixture
+        .prepare(Some(binary(&gemini, "1.0.0", &url, None)), &gemini)
+        .await
+        .unwrap();
+    // `.used` is a directory: stamping it fails.
+    let used = fixture.store().join("gemini/1.0.0/.used");
+    fs::remove_file(&used).unwrap();
+    fs::create_dir(&used).unwrap();
+    let again = fixture
+        .prepare(Some(binary(&gemini, "1.0.0", &url, None)), &gemini)
+        .await
+        .unwrap();
+    assert_eq!(again, first);
+    assert_eq!(fixture.prepare(None, &gemini).await.unwrap(), first);
+    assert_eq!(requests.load(Ordering::SeqCst), 1, "not installed again");
 }

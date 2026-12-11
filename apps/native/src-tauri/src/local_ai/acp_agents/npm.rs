@@ -53,19 +53,48 @@ fn signal_group(pid: Option<u32>, signal: libc::c_int) {
     }
 }
 
+/// The process groups of the installs running now. An async stop may not get to run before
+/// the app exits, so `kill_all` ends them synchronously.
+#[derive(Default)]
+pub struct Groups(Mutex<std::collections::HashSet<libc::pid_t>>);
+
+impl Groups {
+    fn lock(&self) -> std::sync::MutexGuard<'_, std::collections::HashSet<libc::pid_t>> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// SIGKILLs every registered group. A group leaves the registry before its id can be reused.
+    pub fn kill_all(&self) {
+        for group in self.lock().iter() {
+            signal_group(u32::try_from(*group).ok(), libc::SIGKILL);
+        }
+    }
+}
+
 /// Owns the install's process group and drain tasks. If the `install` future is dropped
 /// mid-run, the whole group is SIGKILLed (not only the leader) and the drains are aborted.
-struct Reaper {
+struct Reaper<'a> {
     group: Option<u32>,
     kill_group: bool,
     readers: Vec<tokio::task::JoinHandle<()>>,
+    groups: &'a Groups,
 }
 
-impl Drop for Reaper {
+impl Reaper<'_> {
+    /// Called once npm is reaped, so `kill_all` never signals a group id that may be reused.
+    fn unregister(&self) {
+        if let Some(group) = self.group.and_then(|pid| libc::pid_t::try_from(pid).ok()) {
+            self.groups.lock().remove(&group);
+        }
+    }
+}
+
+impl Drop for Reaper<'_> {
     fn drop(&mut self) {
         if self.kill_group {
             signal_group(self.group, libc::SIGKILL);
         }
+        self.unregister();
         for reader in &self.readers {
             reader.abort();
         }
@@ -81,7 +110,17 @@ async fn terminate(child: &mut tokio::process::Child) {
     let _ = child.wait().await;
 }
 
+#[cfg(test)]
 pub async fn install(request: &NpmInstall<'_>, stop: &Stop) -> Result<(), String> {
+    install_registered(request, stop, &Groups::default()).await
+}
+
+/// `install`, with the install's process group registered in `groups` while it runs.
+pub async fn install_registered(
+    request: &NpmInstall<'_>,
+    stop: &Stop,
+    groups: &Groups,
+) -> Result<(), String> {
     let bin = NodeRuntime::bin_directory(request.node);
     let npm_cli = bin.join("../lib/node_modules/npm/bin/npm-cli.js");
     if !request.prefix.is_absolute() {
@@ -135,10 +174,14 @@ pub async fn install(request: &NpmInstall<'_>, stop: &Stop) -> Result<(), String
     .into_iter()
     .flatten()
     .collect();
+    if let Some(group) = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
+        groups.lock().insert(group);
+    }
     let mut reaper = Reaper {
         group: child.id(),
         kill_group: true,
         readers,
+        groups,
     };
 
     let outcome = stop
@@ -167,6 +210,7 @@ pub async fn install(request: &NpmInstall<'_>, stop: &Stop) -> Result<(), String
         }
     };
     reaper.kill_group = false;
+    reaper.unregister();
     // A survivor can keep a pipe open; wait a bounded time, then abort the drains.
     let deadline = tokio::time::Instant::now() + DRAIN_GRACE;
     for reader in &mut reaper.readers {
