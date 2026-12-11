@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { parseDeviceOfferingId } from '@/features/ai-agent/domain/deviceOfferingId';
+import {
+  deviceAdapterOf,
+  parseDeviceOfferingId,
+} from '@/features/ai-agent/domain/deviceOfferingId';
 
 describe('parseDeviceOfferingId', () => {
   it.each([
@@ -25,4 +28,21 @@ describe('parseDeviceOfferingId', () => {
       expect(parseDeviceOfferingId(id)).toBeNull();
     },
   );
+});
+
+describe('deviceAdapterOf', () => {
+  it('reads the adapter of an offering id', () => {
+    expect(deviceAdapterOf({ id: 'device:acp:gemini:pro' })).toBe('acp:gemini');
+  });
+  it('prefers the deviceModel adapter', () => {
+    expect(
+      deviceAdapterOf({
+        id: 'x',
+        deviceModel: { adapterId: 'codex-cli', runtimeModelId: 'm' },
+      } as never),
+    ).toBe('codex-cli');
+  });
+  it('is null for a hosted model', () => {
+    expect(deviceAdapterOf({ id: 'crystal:x' })).toBeNull();
+  });
 });

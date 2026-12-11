@@ -1,5 +1,5 @@
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
-import type { DeviceAgentAdapterId } from '@repo/api-contracts';
+import { deviceAdapterOf } from '@/features/ai-agent/domain/deviceOfferingId';
 
 export type ProviderReadiness =
   'ready' | 'setup-needed' | 'checking' | 'unavailable';
@@ -15,21 +15,21 @@ export function useProviderReadiness() {
     !!data?.diagnostics.some(
       (diagnostic) => diagnostic.code === 'agent.device-disconnected',
     );
-  const readinessOf = (adapterId: DeviceAgentAdapterId): ProviderReadiness => {
+  const readinessOf = (adapterId: string): ProviderReadiness => {
     if (unavailable) return 'unavailable';
-    const prefix = `device:${adapterId}:`;
     if (
       data?.models.some(
         (model) =>
           model.executionLocation === 'device' &&
-          model.id.startsWith(prefix) &&
+          deviceAdapterOf(model) === adapterId &&
           model.availability === 'available',
       )
     )
       return 'ready';
     if (
       !data ||
-      (isFetching && !data.models.some((model) => model.id.startsWith(prefix)))
+      (isFetching &&
+        !data.models.some((model) => deviceAdapterOf(model) === adapterId))
     )
       return 'checking';
     return 'setup-needed';

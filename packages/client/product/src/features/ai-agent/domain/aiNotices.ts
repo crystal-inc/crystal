@@ -1,5 +1,6 @@
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { activityLabelForStatus, type ActivityLabels } from './activityLabels';
+import type { DeviceAgentSignIn } from './deviceAgents';
 import { modelPickerChoices } from './modelPickerChoices';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
@@ -622,6 +623,44 @@ export function agentTurnFailureNotice(
     message,
     action: 'retry-turn',
   };
+}
+
+/**
+ * The P2 outcome of a failed turn. The latest failed turn of a conversation, failed
+ * `model-failed` while its agent is signed out now, reads as a sign-out; every other turn
+ * keeps its stored text (`agentTurnFailureNotice`).
+ */
+export function agentTurnOutcomeNotice(
+  input: Readonly<{
+    code: AgentTurnFailureCode;
+    usageLimitResetsAt?: number;
+    failureMessage?: string;
+    /** This is the conversation's latest failed turn. */
+    latestFailed: boolean;
+    /** The turn's agent as it is now; absent when unknown (a hosted model, no catalog). */
+    agent?: Readonly<{ signIn: DeviceAgentSignIn; displayName?: string }>;
+  }>,
+): AiNotice {
+  if (
+    input.latestFailed &&
+    input.code === 'model-failed' &&
+    input.agent?.signIn === 'signed-out'
+  ) {
+    const name = input.agent.displayName?.trim();
+    return {
+      id: 'agent-turn:signed-out',
+      severity: 'error',
+      message: name
+        ? `You’ve been signed out of ${name}.`
+        : 'You’ve been signed out.',
+      action: 'retry-turn',
+    };
+  }
+  return agentTurnFailureNotice(
+    input.code,
+    input.usageLimitResetsAt,
+    input.failureMessage,
+  );
 }
 
 export const AGENT_TURN_CANCELLED_NOTICE: AiNotice = {

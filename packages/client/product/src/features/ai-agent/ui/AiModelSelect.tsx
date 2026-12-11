@@ -3,6 +3,7 @@ import type {
   AgentModelSummary,
 } from '@repo/api-contracts';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
+import { deviceAdapterOf } from '@/features/ai-agent/domain/deviceOfferingId';
 import { Cloud, Computer } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import {
@@ -53,9 +54,7 @@ export function AiModelSelect({
               ...(['claude-code-cli', 'codex-cli'] as const).flatMap(
                 (adapterId) => {
                   const engineModels = local.filter(
-                    (model) =>
-                      model.deviceModel?.adapterId === adapterId ||
-                      model.id.startsWith(`device:${adapterId}:`),
+                    (model) => deviceAdapterOf(model) === adapterId,
                   );
                   if (!engineModels.length) return [];
                   return [
@@ -71,11 +70,14 @@ export function AiModelSelect({
                 },
               ),
               ...local
-                .filter(
-                  (model) =>
-                    !model.deviceModel &&
-                    !/^device:(?:claude-code-cli|codex-cli):/.test(model.id),
-                )
+                .filter((model) => {
+                  const adapterId = deviceAdapterOf(model);
+                  return (
+                    adapterId !== 'claude-code-cli' &&
+                    adapterId !== 'codex-cli' &&
+                    !model.deviceModel
+                  );
+                })
                 .map(toOption),
             ],
             ...(localNote ? { note: localNote } : {}),
