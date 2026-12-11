@@ -1,5 +1,5 @@
-//! Hidden capture sessions: an off-screen `WKWebView` on the visible browser's
-//! profile, which the shared `capturePage` pipeline drives one call at a time —
+//! Hidden capture sessions: an off-screen `WKWebView` on the shared guest
+//! profile (`profile.rs`), which the shared `capturePage` pipeline drives one call at a time —
 //! the same way the server drives Playwright. A session loads one URL fresh,
 //! runs closures the trusted document sends in the isolated `crystal-capture`
 //! content world (page CSP does not govern it, and page scripts never see its
@@ -10,7 +10,7 @@
 //! itself after [`SessionConfig::idle`] without a call.
 use super::asset_fetch::{AssetClient, AssetPolicy, FetchKind};
 use super::capture::{self, ProfileFetch};
-use super::macos;
+use super::profile;
 use super::DocumentRect;
 use objc2::{
     define_class, msg_send,
@@ -51,7 +51,7 @@ const MAX_PIXEL_RATIO: f64 = 4.;
 /// (`maxCaptureMs`, 30 s by default) is the one that normally decides.
 const MAX_EVALUATE_MS: u32 = 120_000;
 /// Half a point absorbs the page's fractional layout when a snapshot rect is
-/// checked against the viewport (as in the visible guest's snapshot).
+/// checked against the viewport.
 const SNAPSHOT_SLACK: f64 = 0.5;
 
 /// Injected at document start, in the capture world, into every session page
@@ -158,7 +158,7 @@ define_class!(
                     .targetFrame()
                     .is_some_and(|frame| !frame.isMainFrame());
                 let allowed = requested.as_deref().is_some_and(|url| {
-                    macos::allowed_url(url, &self.ivars().denied_origins)
+                    profile::allowed_url(url, &self.ivars().denied_origins)
                         || (subframe && matches!(url, "about:blank" | "about:srcdoc"))
                 });
                 if allowed && !action.shouldPerformDownload() {
@@ -222,7 +222,7 @@ define_class!(
     }
     // A page nobody can see must not reach the user: every permission it asks
     // for is denied without a prompt, no file panel opens and no popup window
-    // is created — the same answers the visible guest gives (`macos.rs`).
+    // is created.
     unsafe impl WKUIDelegate for SessionDelegate {
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
         fn media(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, _frame: &WKFrameInfo, _capture: WKMediaCaptureType, callback: &block2::Block<dyn Fn(WKPermissionDecision)>) {
@@ -237,8 +237,8 @@ define_class!(
             None
         }
     }
-    // Older supported WebKit exposes these permission hooks only as SPI; as in
-    // the visible guest they only ever deny.
+    // Older supported WebKit exposes these permission hooks only as SPI; they
+    // only ever deny.
     impl SessionDelegate {
         #[unsafe(method(_webView:requestGeolocationPermissionForFrame:decisionHandler:))]
         fn geolocation_legacy(&self, _view: &WKWebView, _frame: &WKFrameInfo, callback: &block2::Block<dyn Fn(objc2::runtime::Bool)>) {
@@ -453,7 +453,7 @@ pub(super) fn open(
     done: Done,
 ) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("Capture sessions require the main thread")?;
-    if !macos::allowed_url(&request.url, &denied_origins) {
+    if !profile::allowed_url(&request.url, &denied_origins) {
         return Err("invalid-url".into());
     }
     validate_viewport(request.width, request.height, request.pixel_ratio)?;
@@ -478,7 +478,7 @@ pub(super) fn open(
         CGSize::new(f64::from(request.width), f64::from(request.height)),
     );
     let window = offscreen_window(mtm, frame.size);
-    let config_web = macos::guest_configuration(identifier, mtm);
+    let config_web = profile::guest_configuration(identifier, mtm);
     unsafe {
         let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
             mtm.alloc(),
@@ -852,7 +852,7 @@ fn override_device_scale(view: &WKWebView, pixel_ratio: f64) {
 /// a drop shadow's falloff and a transparent iframe document stay transparent.
 /// A `WKWebView` paints an opaque backdrop (white, or dark under a dark
 /// `color-scheme`) under every document, and its snapshots include it; only
-/// this view's background is switched off — the visible guest keeps its own.
+/// this view's background is switched off.
 /// MEASURED with a Swift probe of this window and view setup: by default a
 /// rounded element's snapshot corner reads `1,1,1,1`; after
 /// `_setDrawsBackground:NO` it reads `0,0,0,0` (KVC `drawsBackground` resolves

@@ -240,7 +240,6 @@ export function createNativeHost(
       ? {
           browser: createNativeBrowserHost(
             (command, args) => invoke(command, args),
-            (receive) => new Channel<unknown>(receive),
             (url) => openUrl(url),
             {
               externalBrowsers: createExternalBrowserHost((command, args) =>
