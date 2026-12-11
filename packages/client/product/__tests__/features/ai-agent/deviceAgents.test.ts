@@ -77,6 +77,32 @@ describe('pickerProviders', () => {
   });
 });
 
+describe('pickerProviders allow-list', () => {
+  it('drops a signed-out agent whose models are not allowed', () => {
+    const ids = pickerProviders(models, catalog(true), [
+      claude.id,
+      codex.id,
+    ]).map((p) => p.agentId);
+    expect(ids).toEqual(['claude', 'codex']);
+  });
+  it('drops an agent whose models are all excluded', () => {
+    const ids = pickerProviders(models, catalog(true), [
+      claude.id,
+      gemini.id,
+    ]).map((p) => p.agentId);
+    expect(ids).toEqual(['claude', 'acp:gemini']);
+  });
+  it('keeps an allowed signed-out agent with no models', () => {
+    const gem = pickerProviders(models, catalog(true), [gemini.id]);
+    expect(gem).toHaveLength(1);
+    expect(gem[0]).toMatchObject({
+      agentId: 'acp:gemini',
+      signIn: 'signed-out',
+      models: [],
+    });
+  });
+});
+
 describe('signsInOnlyInTerminal', () => {
   const terminal = { id: 'login', name: 'Terminal', kind: 'terminal' } as const;
   const entry = (extra: Partial<AgentCatalogEntry>) =>

@@ -80,6 +80,11 @@ export function pickerProviders(
     const entry = entries.get(agentId);
     const signIn = deviceAgentSignIn(group.models, entry);
     if (signIn !== 'signed-in' && signIn !== 'signed-out') return [];
+    if (
+      allowedModelIds &&
+      !group.models.some((model) => allowedModelIds.includes(model.id))
+    )
+      return [];
     const choices = modelPickerChoices(group.models, allowedModelIds);
     if (signIn === 'signed-in' && choices.length === 0) return [];
     return [
