@@ -1,0 +1,152 @@
+你可以从 Figma 的 `.fig` 文件、`.crystal` 文件或在线网页开始新建 Crystal 文件。每次导入都会创建一个新文件，并填入真实、可编辑的图层：画框、文字、矢量、图片和组件，你可以像在 Crystal 中亲手绘制的一样继续编辑它们。
+
+## 导入如何运作
+
+导入总是会创建一个**新**文件。它从不修改你已有的文件，所以你可以把同一份设计导入两次进行对比。
+
+新文件会立即打开。在 Crystal 读取源文件并写入内容期间，文件显示加载状态；完成后画布出现，导入的页面以标签形式排列。读取在后台进行，所以即使是很大的 `.fig` 文件也不会卡住编辑器。
+
+| 来源     | 菜单项              | 读取内容                          | 最大输入 |
+| -------- | ------------------- | --------------------------------- | -------- |
+| Figma    | **Import .fig**     | 保存为 `.fig` 的 Figma 文件       | 256 MB   |
+| Crystal  | **Import .crystal** | 从 Crystal 导出的 `.crystal` 文件 | 256 MB   |
+| 在线网页 | **Import from web** | 某个网址上的页面                  | —        |
+
+设计令牌需要单独导入，导入到你已有的文件中，使用 Tokens 面板中的 **Import tokens**；参见[设计令牌](/docs/editor/design-tokens)。
+
+## 打开 Import 菜单
+
+在仪表盘中，点击顶部栏的 **Import**，或 **Home** 中 **Start something** 下的 **Import a file** 卡片。菜单标题会说明新文件将放在哪里：**Into Drafts**，或放入你当前打开的项目。
+
+<Figure
+  id='import-menu'
+  alt='Import 菜单，标题为 Into Drafts，包含 Import .fig、Import .crystal 和 Import from web。'
+  caption='Import 菜单。标题显示新文件将创建在哪里。'
+/>
+
+要导入到某个项目中，先打开该项目，再点击 **Import**。
+
+## 导入 Figma 文件
+
+<Steps>
+
+1. 在 Figma 中，把设计保存为电脑上的 `.fig` 文件。
+2. 在 Crystal 中，打开目标项目；如果要放进 Drafts，就停留在 **Home**。
+3. 点击 **Import**，选择 **Import .fig**。
+4. 选择该 `.fig` 文件。
+
+</Steps>
+
+新文件会沿用 `.fig` 文件的名称，并立即打开。
+
+### Figma 导入会保留什么
+
+| 来自 Figma                       | 在 Crystal 中                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------- |
+| 页面                             | 同名页面，以标签形式呈现                                                        |
+| 画框、编组和分区                 | 画框、编组和分区                                                                |
+| 自动布局、约束和布局网格         | 同一画框上的相同设置；参见[画框与自动布局](/docs/editor/frames-and-auto-layout) |
+| 组件、组件集和实例               | 组件、组件集和实例；参见[组件](/docs/editor/components)                         |
+| 文件使用的库组件                 | 随文件保留，可以从组件面板中插入                                                |
+| 矩形、椭圆、直线和箭头           | 相同的形状                                                                      |
+| 星形和多边形                     | 当角数在 Crystal 支持的范围内时，成为可编辑的星形和多边形                       |
+| 矢量                             | 可编辑的路径；参见[矢量](/docs/editor/vectors)                                  |
+| 文字，包括同一图层内的混合样式   | 保留相同样式分段的文字                                                          |
+| 纯色、渐变和图片填充，以及描边   | 相同的填充和描边                                                                |
+| 投影、内阴影、图层模糊、背景模糊 | 相同的效果                                                                      |
+| 导出设置                         | **Export** 区域中的导出设置；参见[导出](/docs/files/export)                     |
+
+### Figma 导入会改变或舍弃什么
+
+| 在 Figma 中                          | 结果                                                             |
+| ------------------------------------ | ---------------------------------------------------------------- |
+| 布尔组（并集、减去、交集、排除）     | 变成一条组合后形状的路径。参与运算的原始图层不会保留。           |
+| 用椭圆绘制的圆弧和圆环               | 变成路径。                                                       |
+| 角数不常见的星形和多边形             | 变成路径。                                                       |
+| 连接线                               | 被跳过。                                                         |
+| 阴影和模糊以外的效果，比如噪点或纹理 | 被舍弃。                                                         |
+| Crystal 没有的字体                   | 被替换为 Inter。                                                 |
+| 文本图层局部的可变字体轴设置         | 不会保留。                                                       |
+| Figma 变量                           | 不会导入。请把它们重建为[设计令牌](/docs/editor/design-tokens)。 |
+
+<Callout kind='note' title='对照原稿检查结果'>
+  Crystal 不会列出导入过程中改动了什么。导入大文件后，请检查
+  使用了自定义字体、布尔形状或特殊效果的页面，并与 Figma 进行对比。
+</Callout>
+
+## 导入 .crystal 文件
+
+<Steps>
+
+1. 点击 **Import**，选择 **Import .crystal**。
+2. 选择该 `.crystal` 文件。
+
+</Steps>
+
+`.crystal` 文件包含一份完整的设计：每个页面、它的组件、令牌以及使用的图片。导入后，它会以 `.crystal` 文件的名称还原为一个完整的新文件。
+
+在项目页面中，你也可以把 `.crystal` 文件从 Finder 拖到项目的文件列表上，将其导入该项目。
+
+如果 `.crystal` 文件缺少某张图片，导入会保留对这张图片的引用，以便之后恢复它。
+
+如何生成 `.crystal` 文件，参见[导出](/docs/files/export)。格式本身的说明见 [.crystal 格式](/docs/agents/crystal-format)。
+
+## 导入网页
+
+<Steps>
+
+1. 点击 **Import**，选择 **Import from web**。
+2. 在 **Import from website** 窗口中，在 **Website** 下输入页面地址，比如 `stripe.com`。不需要输入 `https://`。
+3. 点击 **Import**，或按 Return。
+
+</Steps>
+
+Crystal 会在一个 1,440 像素宽的浏览器窗口中加载页面的最新版本，截取它的完整高度，再把看到的内容转换为可编辑的图层：页面中的盒子变成画框，文字变成文本图层，图片变成图片。Crystal 会创建新文件并打开它；截取完成后（通常只需几秒），页面就会出现在画布上。
+
+你得到的是页面在那一刻的样子。只有在滚动、点击或登录后才出现的内容可能会缺失；结果是一份可编辑的设计，而不是网站的可运行副本。
+
+## 疑难解答
+
+### 新文件的画布上出现 “Import failed”
+
+文件已经创建，但内容没有写入完成。这可能发生在新文件刚创建、Crystal 尚未确认你有编辑权限时。点击消息中的 **Retry import**。Crystal 会用同样的来源重新执行这次导入，所以你不需要再次选择文件。
+
+如果 `.fig` 文件的 **Retry import** 一直失败，该文件可能已损坏，或使用了 Crystal 无法读取的格式。从 Figma 重新保存一次，然后导入新的副本。
+
+### “This .fig file is too large or compressed too heavily”
+
+该 `.fig` 文件超过 256 MB，或解压后超出了 Crystal 能读取的大小。请拆分设计：在 Figma 中把部分页面移到另一个文件，把每一部分分别保存为 `.fig`，再逐个导入。
+
+### “This is not a valid .crystal file. Try exporting it again.”
+
+该文件已损坏、不是 `.crystal` 文件，或大于 256 MB。从它的来源文件重新导出。
+
+### Import from web 显示错误
+
+**Import from website** 窗口中的消息会说明出了什么问题：
+
+| 消息                                                                              | 怎么做                                               |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| “That URL can't be imported (blocked for safety).”                                | 使用互联网上页面的公开地址。                         |
+| “Couldn't capture that page — it may block automated browsers or be unreachable.” | 确认该页面无需登录就能在浏览器中打开，然后再试一次。 |
+| “That page is too large to import.”                                               | 导入一个更短的页面，或网站中的单个区块。             |
+| “Import failed. Please try again.”                                                | 稍后再试。                                           |
+
+### 菜单中没有 Import from web
+
+**Import from web** 只在 Crystal 能为你截取页面的地方出现。如果菜单中没有它，请改用 **Import .fig** 或 **Import .crystal**。
+
+### 我想导入 Penpot 文件或代码
+
+Crystal 可以导入 `.fig`、`.crystal` 和在线网页。没有针对 Penpot 文件或源代码的导入功能。
+
+## 接下来看什么？
+
+<Related
+  pages={[
+    'files/files-and-pages',
+    'files/export',
+    'agents/crystal-format',
+    'editor/components',
+  ]}
+/>

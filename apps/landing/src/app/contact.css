@@ -1,0 +1,233 @@
+/* ——— Contact (contact-page.tsx), a sky page (sky-page.css): the title, a
+   mail app's new message to the team where pricing has its chat, and the
+   other ways in under it. */
+
+.contact-intro {
+  /* Pricing's gap between the page's blocks. */
+  --contact-gap: 48px;
+}
+
+/* Over .section-intro's own zero margin. */
+.contact-intro .contact-heading {
+  margin-bottom: var(--contact-gap);
+}
+
+/* ——— The window (contact-message.tsx): the editor's window and tray
+   (.editor-window, .editor-tray in landing-section.css) with the stage's blue
+   lift and a 42px titlebar. */
+.contact-message {
+  display: flex;
+  width: min(100%, 600px);
+  flex-direction: column;
+  /* Over the sky: the hero window's blue lift. */
+  box-shadow:
+    0 2px 6px rgb(10 31 122 / 8%),
+    0 24px 64px rgb(10 31 122 / 16%);
+  text-align: left;
+}
+
+.contact-message-bar {
+  position: relative;
+  display: flex;
+  height: 42px;
+  flex: none;
+  align-items: center;
+  padding-left: 16px;
+}
+
+.contact-message-lights {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  gap: 8px;
+}
+
+.contact-message-lights span {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 11%);
+}
+
+/* The message's name in the middle of the titlebar, as a mail app sets it. */
+.contact-message-title {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #737373;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  pointer-events: none;
+}
+
+.contact-message-tray {
+  display: flex;
+  flex-direction: column;
+  /* Under the titlebar, which already holds it off the window's top. */
+  margin-top: 0;
+}
+
+.contact-message-field {
+  display: flex;
+  height: 48px;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  margin-inline: 20px;
+  box-shadow: inset 0 -1px 0 rgb(10 10 13 / 7%);
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.contact-message-label {
+  width: 56px;
+  flex: none;
+  color: #737373;
+}
+
+.contact-message-input,
+.contact-message-body {
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #1f1f1f;
+  font: inherit;
+  letter-spacing: inherit;
+  outline: none;
+}
+
+.contact-message-input {
+  flex: 1;
+  height: 100%;
+}
+
+.contact-message-body {
+  min-height: 168px;
+  padding: 16px 20px;
+  font-size: 15px;
+  line-height: 1.55;
+  letter-spacing: -0.01em;
+  resize: none;
+}
+
+.contact-message-input::placeholder,
+.contact-message-body::placeholder {
+  color: #a6a6ad;
+}
+
+/* The fields show focus by the caret alone, as a mail app's do (in place of
+   the page's own focus ring). */
+.contact-message .contact-message-input:focus-visible,
+.contact-message .contact-message-body:focus-visible {
+  box-shadow: none;
+}
+
+.contact-message-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 0 16px 16px;
+}
+
+.contact-message-note {
+  color: #8a8a93;
+  font-size: 13px;
+  letter-spacing: -0.005em;
+}
+
+/* ——— The other ways to write: pills, as the landing's secondary actions. */
+.contact-channels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contact-pill {
+  height: 40px;
+  gap: 8px;
+  padding-inline: 18px;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.contact-pill .action-mark {
+  width: 14px;
+  height: 14px;
+}
+
+/* ——— The other ways in. */
+.contact-ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 24px;
+  margin: 28px 0 0;
+  color: #6b6b74;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+
+.contact-ways a {
+  color: #2a2a30;
+  text-decoration: underline;
+  text-decoration-color: rgb(10 10 13 / 20%);
+  text-underline-offset: 0.2em;
+  transition: color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .contact-ways a:hover {
+    color: #0a0a0d;
+  }
+}
+
+@media (max-width: 640px) {
+  /* 16px at least, or iOS zooms into the field. */
+  .contact-message-field,
+  .contact-message-body {
+    font-size: 16px;
+  }
+
+  .contact-message-body {
+    min-height: 140px;
+  }
+
+  .contact-message-foot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .contact-message-note {
+    text-align: center;
+  }
+
+  .contact-ways {
+    flex-direction: column;
+  }
+}
+
+/* ——— As the page opens, once: the window rises where pricing's chat
+   arrives, as the landing's editor window does (entrance.css: rise), then
+   the pills and the other ways come in as the hero's actions do. */
+@media (prefers-reduced-motion: no-preference) {
+  .contact-message {
+    animation: rise 1400ms var(--motion-out) 120ms backwards;
+  }
+
+  .contact-channels {
+    animation: enter 1000ms var(--enter-ease) 440ms backwards;
+  }
+
+  .contact-ways {
+    animation: enter 1000ms var(--enter-ease) 540ms backwards;
+  }
+}

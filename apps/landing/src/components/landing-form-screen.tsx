@@ -1,17 +1,22 @@
-import Link from 'next/link';
 import type { JSX, ReactNode } from 'react';
+import { getCopy } from '../content/i18n';
+import { LocaleLink } from '../i18n/locale-link';
+import type { Locale } from '../i18n/locales';
 import { CrystalMark } from './crystal-mark';
 import styles from './waitlist-screen.module.css';
 
 export function LandingFormScreen({
   label,
+  locale,
   visual,
   children,
 }: {
   label: string;
+  locale: Locale;
   visual?: ReactNode;
   children: ReactNode;
 }): JSX.Element {
+  const copy = getCopy(locale).common;
   return (
     <main
       className={
@@ -23,9 +28,9 @@ export function LandingFormScreen({
         className={visual ? styles.visual : styles.accessBrand}
         aria-label='Crystal'
       >
-        <Link href='/' aria-label='Crystal home' className={styles.brand}>
+        <LocaleLink href='/' aria-label={copy.home} className={styles.brand}>
           <CrystalMark solid className={styles.brandMark} />
-        </Link>
+        </LocaleLink>
         {visual ? (
           <div className={styles.visualCopy}>
             <p>{visual}</p>
@@ -33,7 +38,7 @@ export function LandingFormScreen({
         ) : null}
       </section>
       <section className={styles.content} aria-label={label}>
-        <Link href='/' className={styles.back}>
+        <LocaleLink href='/' className={styles.back}>
           <svg
             aria-hidden='true'
             width='16'
@@ -49,14 +54,14 @@ export function LandingFormScreen({
               strokeLinejoin='round'
             />
           </svg>
-          Go back
-        </Link>
+          {copy.goBack}
+        </LocaleLink>
         <div className={styles.formArea}>{children}</div>
         <footer className={styles.footer}>
           <span>© {new Date().getFullYear()} Crystal</span>
-          <nav aria-label='Legal'>
-            <Link href='/terms'>Terms</Link>
-            <Link href='/privacy'>Privacy</Link>
+          <nav aria-label={copy.legalLabel}>
+            <LocaleLink href='/terms'>{copy.terms}</LocaleLink>
+            <LocaleLink href='/privacy'>{copy.privacy}</LocaleLink>
           </nav>
         </footer>
       </section>

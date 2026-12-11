@@ -1,39 +1,30 @@
 import type { JSX } from 'react';
+import type { Locale } from '../i18n/locales';
+import { AgentSection } from './agent-section';
+import { DirectionsSection } from './directions-section';
+import { DownloadSection } from './download-section';
+import { EffectsSection } from './effects-section';
+import { FaqSection } from './faq-section';
 import { Footer } from './footer';
 import { Hero } from './hero';
+import { LandingMotion } from './landing-motion';
 import { Navigation } from './navigation';
-import { TeamworkSection } from './teamwork-section';
 import { ToolkitSection } from './toolkit-section';
-import { WaitlistTrigger } from './waitlist';
 
-export function LandingPage(): JSX.Element {
+export function LandingPage({ locale }: { locale: Locale }): JSX.Element {
   return (
-    <>
-      <main id='main-content'>
-        <div className='landing-story' data-tour-story>
-          <div className='landing-page bg-white'>
-            <Navigation />
-            <div className='landing-container min-h-0 flex-1'>
-              <Hero />
-            </div>
-          </div>
-        </div>
-        <TeamworkSection />
-        <ToolkitSection />
-        <section
-          className='landing-continuation landing-container'
-          data-section='continuation'
-        >
-          <h2>Your next idea starts here.</h2>
-          <WaitlistTrigger
-            className='landing-button cursor-pointer rounded-full bg-ink font-medium text-white transition-colors hover:bg-black'
-            placement='continuation'
-          >
-            Join the waitlist
-          </WaitlistTrigger>
-        </section>
+    <LandingMotion>
+      <Navigation locale={locale} />
+      <main className='landing-page bg-white' id='main-content'>
+        <Hero locale={locale} />
+        <AgentSection locale={locale} />
+        <DirectionsSection locale={locale} />
+        <ToolkitSection locale={locale} />
+        <EffectsSection />
+        <FaqSection locale={locale} />
+        <DownloadSection locale={locale} />
       </main>
-      <Footer />
-    </>
+      <Footer locale={locale} />
+    </LandingMotion>
   );
 }

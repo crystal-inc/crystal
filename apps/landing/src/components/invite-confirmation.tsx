@@ -2,6 +2,7 @@
 
 import { useMountEffect } from '@repo/shared/react';
 import { lazy, Suspense, useState, type PointerEvent } from 'react';
+import { useCopy } from '../i18n/locale-context';
 import { CrystalMark } from './crystal-mark';
 import styles from './invite-confirmation.module.css';
 
@@ -42,6 +43,7 @@ function focusHeading(heading: HTMLHeadingElement | null) {
 }
 
 export function InviteConfirmation({ email }: { email: string }) {
+  const copy = useCopy().invite;
   const [shaderSpeed, setShaderSpeed] = useState<number | null>(null);
   useMountEffect(() => {
     if (typeof WebGL2RenderingContext === 'undefined') return;
@@ -102,7 +104,7 @@ export function InviteConfirmation({ email }: { email: string }) {
             ref={focusHeading}
             tabIndex={-1}
           >
-            Check your email
+            {copy.confirmation}
           </h1>
           <p className={styles.email} id='invite-confirmation-email' dir='auto'>
             {email}

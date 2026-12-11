@@ -1,0 +1,229 @@
+एजेंट Crystal डिज़ाइन पर स्क्रीनशॉट या एक-एक क्लिक वाली कमांड से काम नहीं करते। वे उन्हें `.crystal` फ़ॉर्मेट में टेक्स्ट के रूप में पढ़ते और लिखते हैं। फ़ाइल की हर लेयर, टोकन, थीम और प्रोग्राम का एक सटीक टेक्स्ट रूप होता है, और वह टेक्स्ट वापस उसी डिज़ाइन में बदल जाता है।
+
+[बिल्ट-इन एजेंट](/docs/agents/built-in-agent) और [MCP से जोड़े गए एजेंट](/docs/agents/connect-your-agent) दोनों इसे इस्तेमाल करते हैं, और **Export .crystal** भी, जो पूरे डिज़ाइन को एक ऐसी फ़ाइल में सेव करता है जिसे आप Crystal में फिर से खोल सकते हैं।
+
+## टेक्स्ट ही क्यों
+
+लैंग्वेज मॉडल सबसे अच्छा टेक्स्ट ही पढ़ते और लिखते हैं, और टेक्स्ट सटीक होता है। एजेंट आपके डिज़ाइन की असली बनावट देखता है: कौन-से फ़्रेम ऑटो लेआउट इस्तेमाल करते हैं, कौन-से रंग टोकन से आते हैं, कौन-सी लेयर किस कॉम्पोनेंट के इंस्टेंस हैं। जब वह लिखता है, तो ठीक वही लेयर और एट्रिब्यूट बदलता है जो वह बदलना चाहता है, और जो जोड़ता है वह आम, एडिट करने लायक डिज़ाइन होता है।
+
+हर लेयर एडिट के दौरान अपना `id` नहीं बदलती। इसलिए एजेंट किसी एक लेयर का एक एट्रिब्यूट आसपास कुछ भी दोबारा लिखे बिना बदल सकता है, और जब आप दोनों एक ही फ़्रेम एडिट कर रहे हों तो Crystal उसके बदलाव को आपके बदलाव से मिला सकता है।
+
+अपना बनाया देखने के लिए एजेंट उसे टेक्स्ट से कल्पना करने के बजाय Crystal के अपने रेंडरर से रेंडर करता है।
+
+## पहली झलक
+
+यह एक छोटी फ़ाइल है जिसमें एक टोकन सेट, एक थीम और एक कार्ड है, जैसा Crystal उसे लिखता है:
+
+```text
+<Crystal version="1" baseFontSize={16}>
+  <Tokens id="brand" name="Brand">
+    color brand.color {
+      accent: #5b6cff;
+      ink: #14161f;
+      surface: #ffffff;
+    }
+    spacing brand.space {
+      lg: 24;
+      md: 16;
+    }
+  </Tokens>
+  <Themes>
+    <ThemeGroup id="mode" name="Mode" active="light">
+      <Theme id="light" name="Light" sets={{"brand":"enabled"}} />
+    </ThemeGroup>
+  </Themes>
+  <Page id="home" name="Home">
+    <Frame id="card" name="Pricing card" x={0} y={0} w={320} h={180} fill="#ffffff" radius={16} layout="column" padding={24} gap={12}>
+      <Text id="card.title" name="Title" x={24} y={24} w={272} h={32}>Team plan</Text>
+      <Text id="card.body" name="Body" x={24} y={68} w={272} h={40}>Everything your studio needs, <b>billed yearly</b>.</Text>
+      <Rect id="card.bar" name="Bar" x={24} y={120} w={272} h={4} fill="#5b6cff" radius={2} />
+    </Frame>
+  </Page>
+</Crystal>
+```
+
+यह JSX जैसा पढ़ा जाता है। हर टैग एक लेयर है, और नेस्टिंग वही लेयर हायरार्की है जो आप लेयर पैनल में देखते हैं। स्ट्रिंग कोट में होती हैं, और नंबर, बूलियन और JSON वैल्यू ब्रेसेस में।
+
+## फ़ाइल कैसे व्यवस्थित होती है
+
+रूट `<Crystal>` एलिमेंट में फ़ॉर्मेट वर्शन और फ़ाइल का बेस फ़ॉन्ट साइज़ होता है। इसके अंदर सेक्शन हमेशा इसी क्रम में आते हैं:
+
+| सेक्शन       | इसमें क्या होता है                                                            |
+| ------------ | ----------------------------------------------------------------------------- |
+| `<Tokens>`   | हर सेक्शन में एक [टोकन सेट](/docs/editor/design-tokens), उसके टोकन के साथ     |
+| `<Themes>`   | थीम ग्रुप, और यह कि हर थीम कौन-से टोकन सेट चालू करती है                       |
+| `<Programs>` | फ़ाइल में इस्तेमाल हुए [प्रोग्राम](/docs/editor/programs) का सोर्स और कंट्रोल |
+| `<Page>`     | हर पेज के लिए एक, पेज के क्रम में, उस पेज की लेयरों के साथ                    |
+
+कॉम्पोनेंट का अपना कोई सेक्शन नहीं होता। कॉम्पोनेंट सेट किसी भी दूसरी लेयर की तरह अपने पेज पर रहता है।
+
+## लेयर
+
+टैग वही लेयर टाइप हैं जिन्हें आप कैनवास से जानते हैं:
+
+| टैग                                   | लेयर                                                  |
+| ------------------------------------- | ----------------------------------------------------- |
+| `Frame`                               | फ़्रेम; अकेली लेयर जो ऑटो लेआउट इस्तेमाल कर सकती है   |
+| `Group`, `Section`                    | ग्रुप और सेक्शन                                       |
+| `Rect`, `Ellipse`, `Polygon`, `Star`  | शेप                                                   |
+| `Line`, `Arrow`, `Path`               | लाइन, तीर और [वेक्टर](/docs/editor/vectors) पाथ       |
+| `Text`                                | टेक्स्ट लेयर, जिसका कंटेंट इनलाइन मार्कअप में होता है |
+| `Image`, `Slice`                      | इमेज लेयर और एक्सपोर्ट स्लाइस                         |
+| `ComponentSet`, `Variant`, `Instance` | कॉम्पोनेंट सेट, उसका एक वेरिएंट, और रखा गया इंस्टेंस  |
+
+हर लेयर का एक `id` और एक `name` होता है। पोज़िशन और साइज़, यानी `x`, `y`, `w` और `h`, हमेशा लिखे जाते हैं। बाकी हर एट्रिब्यूट तभी लिखा जाता है जब वह डिफ़ॉल्ट से अलग हो, इसलिए सादी लेयर छोटी ही रहती है।
+
+## एट्रिब्यूट
+
+एट्रिब्यूट के नाम छोटे होते हैं। जो आपको सबसे ज़्यादा मिलेंगे:
+
+| ग्रुप        | एट्रिब्यूट                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| ट्रांसफ़ॉर्म | `x`, `y`, `w`, `h`, `rotation`, `flipH`                                                                                 |
+| रूप-रंग      | `fill`, `stroke`, `strokeWidth`, `strokeAlign`, `radius`, `smoothing`, `opacity`, `blend`, `effects`, `visible`, `clip` |
+| ऑटो लेआउट    | `layout`, `gap`, `padding`, `justify`, `align`, `distribute`, `wrap`, `wSizing`, `hSizing`                              |
+| लेआउट चाइल्ड | `sizeW`, `sizeH`, `minW`, `maxW`, `minH`, `maxH`, `absolute`                                                            |
+| टेक्स्ट      | `autoResize`, `vAlign`, `truncate`, `maxLines`                                                                          |
+| कॉम्पोनेंट   | `axes`, `defaultVariant`, `variant`, `of`, `ofSet`, `layer`, `overrides`, `props`                                       |
+| टोकन         | `bind`, `themes`                                                                                                        |
+
+एक सॉलिड रंग hex में लिखा जाता है, जैसे `fill="#5b6cff"`। इससे ज़्यादा कुछ भी, जैसे ग्रेडिएंट, इमेज, कई फ़िल या प्रोग्राम फ़िल, JSON ऐरे के रूप में लिखा जाता है। नंबरों में ज़्यादा से ज़्यादा चार दशमलव होते हैं।
+
+### ऑटो लेआउट
+
+[ऑटो लेआउट](/docs/editor/frames-and-auto-layout) वैसे ही लिखा जाता है जैसे आप उसे प्रॉपर्टीज़ पैनल में सेट करते हैं। फ़्रेम को `layout="row"` या `layout="column"` मिलता है, साथ में `gap` और `padding` (एक नंबर, या `[top, right, bottom, left]`)। `justify` और `align` में `start`, `center`, `end` या `baseline` होता है; `wSizing` और `hSizing` में `fixed` या `hug`। हर चाइल्ड `sizeW` और `sizeH` से बताता है कि वह फ़्रेम के साथ कैसे साइज़ होता है: `fixed`, `hug` या `fill`।
+
+```text
+<Frame id="list" name="List" x={40} y={40} w={360} h={200} layout="column" justify="start" align="center" padding={[16,24,16,24]} gap={8} wSizing="fixed" hSizing="hug">
+  <Text id="list.intro" name="Intro" x={0} y={0} w={312} h={60} sizeW="fill" autoResize="auto-height">Ship faster with fewer handoffs.</Text>
+  <Ellipse id="list.dot" name="Dot" x={0} y={0} w={12} h={12} fill="#5b6cff" />
+</Frame>
+```
+
+### टेक्स्ट
+
+`Text` लेयर का कंटेंट इनलाइन मार्कअप होता है। `<b>`, `<i>`, `<u>` और `<s>` किसी हिस्से को स्टाइल देते हैं; `<span>` किसी हिस्से को उसका अपना `size`, `family`, `weight` या `fill` देता है। `<p>` अपने `align` और `spacing` वाला पैराग्राफ़ बनाता है, और `<ul>`, `<ol>` और `<li>` लिस्ट बनाते हैं। `&`, `<` और `>` को `&amp;`, `&lt;` और `&gt;` लिखें।
+
+```text
+<Text id="t1" name="Intro" x={0} y={0} w={312} h={60} autoResize="auto-height"><p align="center" spacing={12}>Ship <span size={20} family="Inter" weight={600}>faster</span> with <i>fewer</i> handoffs.</p><ul><li>Tokens</li><li>Components</li></ul></Text>
+```
+
+`autoResize` तय करता है कि टेक्स्ट बॉक्स कैसे बढ़ता है: `fixed`, `auto-height`, `auto-width` या `auto-both`।
+
+## टोकन और थीम
+
+`<Tokens>` के अंदर, एक ही टाइप के और एक ही प्रीफ़िक्स वाले टोकन एक ब्लॉक में लिखे जाते हैं: टाइप, प्रीफ़िक्स, फिर हर टोकन के लिए एक `name: value;`। कोई वैल्यू ब्रेसेस में किसी दूसरे टोकन का रेफ़रेंस दे सकती है, और नंबर टोकन गणित कर सकते हैं। किसी एक टोकन को उसकी अपनी लाइन में `path: type = value` के रूप में भी लिखा जा सकता है, और `--` के बाद चाहें तो विवरण।
+
+```text
+<Tokens id="brand" name="Brand">
+  color brand.color {
+    accent: #5b6cff;
+    link: {brand.color.accent};
+  }
+  spacing brand.space {
+    md: 16;
+    lg: {brand.space.md} * 1.5;
+  }
+  brand.radius.card: borderRadius = "12" -- "Cards and dialogs"
+</Tokens>
+```
+
+टोकन टाइप ये हैं: `color`, `number`, `dimension`, `opacity`, `sizing`, `spacing`, `borderRadius`, `strokeWidth`, `fontSize`, `lineHeight`, `letterSpacing`, `fontFamily`, `fontWeight`, `textCase`, `textDecoration`, `boolean`, `typography`, `effect` और `stroke`।
+
+`<Themes>` थीम ग्रुप की सूची देता है। हर `<Theme>` बताती है कि वह कौन-से टोकन सेट चालू करती है, हर सेट के लिए `"enabled"`, `"reference-only"` या `"disabled"` के साथ:
+
+```text
+<Themes>
+  <ThemeGroup id="mode" name="Mode" active="light">
+    <Theme id="light" name="Light" sets={{"brand":"enabled"}} />
+    <Theme id="dark-theme" name="Dark" sets={{"brand":"enabled","dark":"enabled"}} />
+  </ThemeGroup>
+</Themes>
+```
+
+किसी लेयर को टोकन से बाइंड करने के लिए, एट्रिब्यूट की वैल्यू के रूप में ब्रेसेस में टोकन का पाथ लिखें, जैसे `fill="{brand.color.surface}"` या `gap="{brand.space.md}"`। Crystal इसे बाइंडिंग के रूप में सेव करता है, और जब वह लेयर को वापस लिखता है तो बाइंडिंग को उसके लंबे रूप में दिखाता है, यानी रिज़ॉल्व हुई वैल्यू के पास एक `bind={…}` एट्रिब्यूट।
+
+## कॉम्पोनेंट
+
+`ComponentSet` अपने वेरिएंट ऐक्सिस और डिफ़ॉल्ट वेरिएंट घोषित करता है, और हर कॉम्बिनेशन के लिए एक `Variant` रखता है। `Instance` जो वेरिएंट दिखाता है उसका नाम `of` से और उसके सेट का नाम `ofSet` से देता है।
+
+```text
+<ComponentSet id="button" name="Button" x={400} y={0} w={120} h={40} defaultVariant="button.default" axes={[{"defaultValue":"Default","id":"state","name":"State","values":["Default","Hover"]}]}>
+  <Variant id="button.default" name="State=Default" x={0} y={0} w={120} h={40} fill="#5b6cff" radius={8} variant={{"state":"Default"}} />
+  <Variant id="button.hover" name="State=Hover" x={0} y={0} w={120} h={40} fill="#4453e6" radius={8} variant={{"state":"Hover"}} />
+</ComponentSet>
+<Instance id="cta" name="Button" x={400} y={80} w={120} h={40} of="button.default" ofSet="button" />
+```
+
+`variant` की key ऐक्सिस का `id` होती है, हर ऐक्सिस के लिए एक वैल्यू। सिर्फ़ एक वेरिएंट वाला कॉम्पोनेंट `axes={[]}` और `variant={{}}` इस्तेमाल करता है। इंस्टेंस अपनी लेयरों में जो बदलाव करता है वे `overrides` में लिखे जाते हैं; ओवरराइड कैसे काम करते हैं, यह [कॉम्पोनेंट](/docs/editor/components) में देखें।
+
+## प्रोग्राम
+
+`<Programs>` में हर प्रोग्राम की परिभाषा होती है: उसकी भूमिका (`fill` या `effect`), `inputs` के रूप में उसके कंट्रोल, और `<Source>` के अंदर उसका SkSL सोर्स। कोई लेयर प्रोग्राम को एक प्रोग्राम फ़िल या इफ़ेक्ट के ज़रिए इस्तेमाल करती है, जो `programId` से उसका नाम लेता है और उसके कंट्रोल की वैल्यू सेट करता है।
+
+```text
+<Programs>
+  <Program id="aurora" name="Aurora" role="fill" inputs={[{"default":1,"label":"Speed","max":4,"min":0,"name":"speed","type":"number"}]}>
+    <Source>uniform float speed; half4 main(float2 p) { return half4(0.2, 0.3, 0.9, 1); }</Source>
+  </Program>
+</Programs>
+```
+
+```text
+<Rect id="glow" name="Glow" x={24} y={80} w={272} h={80} fill={[{"opacity":1,"paint":{"inputs":{"speed":1.5},"programId":"aurora","type":"program"},"visible":true}]} />
+```
+
+## एजेंट बड़ी फ़ाइलें कैसे पढ़ते हैं
+
+एजेंट पूरी फ़ाइल एक साथ लोड नहीं करते। वे एक पेज की एक खिड़की पढ़ते हैं: जो लेयर उन्होंने माँगीं, या आपका सेलेक्शन, अपने पैरेंट और सबसे पास के सिबलिंग के साथ पूरी लिखी जाती हैं, और बाकी सब एक लाइन में समेट दिया जाता है। समेटा गया कंटेनर एक सेल्फ़-क्लोज़िंग टैग के रूप में लिखा जाता है, जिसके बाद एक कमेंट उसके चाइल्ड गिनता है:
+
+```text
+<Frame id="footer" name="Footer" x={0} y={1800} w={1440} h={320} />{/* 6 children */}
+```
+
+जब एजेंट को अंदर देखना होता है, तो वह समेटी गई लेयर को उसके `id` से पढ़ता है। एम्बेड की गई इमेज उनके डेटा के बजाय एक छोटे हैंडल के रूप में दिखती हैं, जैसे `src="asset:image/png;sha256=…;bytes=…"`, और इमेज बनाए रखने के लिए एजेंट हैंडल को जैसा है वैसा ही रखता है।
+
+## .crystal फ़ाइल सेव करें और खोलें
+
+`.crystal` फ़ाइल एक पैकेज है: `.crystal` टेक्स्ट के रूप में डिज़ाइन, साथ में उसमें इस्तेमाल हुई इमेज और फ़ॉन्ट, और उनकी सूची वाला एक मैनिफ़ेस्ट। एक्सपोर्ट किसी भी फ़ाइल से यह पैकेज बनाता है।
+
+<Steps>
+
+1. एडिटर में, ऊपर फ़ाइल के नाम पर क्लिक करें और **Export .crystal** चुनें। डैशबोर्ड पर, आप फ़ाइल के कार्ड पर राइट-क्लिक करके भी **Export .crystal** चुन सकते हैं।
+2. चुनें कि फ़ाइल कहाँ सेव करनी है।
+3. इसे फिर से खोलने के लिए, डैशबोर्ड पर **Import** पर क्लिक करें और **Import .crystal** चुनें, या `.crystal` फ़ाइल को किसी प्रोजेक्ट की फ़ाइल लिस्ट पर छोड़ें।
+
+</Steps>
+
+इंपोर्ट हमेशा एक नई फ़ाइल बनाता है। विवरण के लिए [इंपोर्ट](/docs/files/import) और [एक्सपोर्ट](/docs/files/export) देखें।
+
+<Callout kind='note' title='सिर्फ़ टेक्स्ट इंपोर्ट करने लायक फ़ाइल नहीं है'>
+
+**Import .crystal** वह पैकेज फ़ाइल पढ़ता है जो **Export .crystal** लिखता है। अकेले `.crystal` मार्कअप वाली टेक्स्ट फ़ाइल सही पैकेज नहीं है, इसलिए उसे सीधे इंपोर्ट नहीं किया जा सकता।
+
+</Callout>
+
+## समस्या का समाधान
+
+### "This is not a valid .crystal file. Try exporting it again."
+
+फ़ाइल पूरा `.crystal` पैकेज नहीं है, या उससे बड़ी है जितनी Crystal स्वीकार करता है। मूल फ़ाइल से इसे दोबारा एक्सपोर्ट करें, और जाँचें कि ट्रांसफ़र के दौरान कॉपी अधूरी तो नहीं रह गई।
+
+### "This .crystal file contains invalid design data."
+
+पैकेज खुल गया, लेकिन उसके डिज़ाइन टेक्स्ट में कोई गलती है, जैसे कोई अनजान टैग, ऐसी वैल्यू वाला एट्रिब्यूट जिसे वह स्वीकार नहीं करता, या एक ही `id` वाली दो लेयर। Crystal टेक्स्ट को सख्ती से पढ़ता है, इसलिए एक गलती से इंपोर्ट रुक जाता है। टेक्स्ट हाथ से एडिट करने के बजाय डिज़ाइन को Crystal से दोबारा एक्सपोर्ट करें।
+
+### पोज़िशन पिक्सेल के एक हिस्से जितनी खिसक गईं
+
+Crystal पोज़िशन और साइज़ पूरे पिक्सेल में सेव करता है। जब इंपोर्ट की गई फ़ाइल में दशमलव वाली वैल्यू होती हैं, तो Crystal उन्हें राउंड करता है और इंपोर्ट की चेतावनियों में **Geometry** के नीचे उनकी गिनती दिखाता है।
+
+## आगे कहाँ?
+
+<Related
+  pages={[
+    'agents/connect-your-agent',
+    'agents/built-in-agent',
+    'files/import',
+    'files/export',
+  ]}
+/>

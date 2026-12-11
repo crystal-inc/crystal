@@ -34,7 +34,7 @@ describe('WaitlistScreen', () => {
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('umami', { track });
     const user = userEvent.setup();
-    render(<WaitlistScreen />);
+    render(<WaitlistScreen locale='en' />);
 
     expect(screen.getByRole('main')).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
@@ -73,7 +73,7 @@ describe('WaitlistScreen', () => {
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('umami', { track });
     const user = userEvent.setup();
-    render(<WaitlistScreen />);
+    render(<WaitlistScreen locale='en' />);
     const email = screen.getByLabelText('Email address');
     const consent = screen.getByRole('checkbox');
     expect(consent).toHaveProperty('checked', false);
@@ -109,7 +109,7 @@ describe('WaitlistScreen', () => {
     const fetchMock = vi.fn().mockReturnValue(pending);
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
-    render(<WaitlistScreen />);
+    render(<WaitlistScreen locale='en' />);
     await user.type(screen.getByLabelText('Email address'), emailAddress);
     const form = screen.getByRole('form');
     fireEvent.submit(form);
@@ -132,7 +132,7 @@ describe('WaitlistScreen', () => {
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('umami', { track });
     const user = userEvent.setup();
-    render(<WaitlistScreen />);
+    render(<WaitlistScreen locale='en' />);
     const email = screen.getByLabelText('Email address');
     const submit = screen.getByRole('button', { name: 'Join the waitlist' });
     await user.type(email, 'invalid');

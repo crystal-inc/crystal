@@ -1,0 +1,103 @@
+Crystal 是一款 Mac 应用。它可在搭载 Apple Silicon 或 Intel 芯片的 Mac 上运行，把本地文件保存在你磁盘上的资料库中，无需联网即可处理这些文件，并且会自动更新。
+
+## 系统要求
+
+| 要求 | 说明                                   |
+| ---- | -------------------------------------- |
+| 电脑 | 搭载 Apple Silicon 或 Intel 芯片的 Mac |
+| 系统 | macOS 13 Ventura 或更高版本            |
+| 账号 | 一个用于登录的 Crystal 账号            |
+
+目前还没有 Windows 版。
+
+## 安装 Crystal
+
+<Steps>
+
+1. 前往[下载页面](/download)。页面会提供适合你 Mac 的版本，比如 **Download for Apple Silicon**。要选择另一个版本，点击 **Other version**；如果页面无法判断你用的是哪种 Mac，点击 **Choose your Mac version**。
+2. 打开下载的磁盘映像。
+3. 把 Crystal 拖到“应用程序”文件夹。
+4. 从“应用程序”中打开 Crystal 并登录。
+
+</Steps>
+
+如果你用第三方账号登录，Crystal 会打开浏览器完成登录，然后把你带回应用。
+
+## 本地文件与云端文件
+
+Crystal 可以保存两种文件：
+
+| 类型     | 存放位置                                     | 离线可用         | 与他人共享          |
+| -------- | -------------------------------------------- | ---------------- | ------------------- |
+| 本地文件 | 你 Mac 上的资料库中                          | 是               | 否                  |
+| 云端文件 | Crystal 的服务器上，位于你的 Drafts 和项目中 | 需要联网才能打开 | 是，通过 **Share…** |
+
+当你的账号有云端文件时，仪表盘侧边栏会显示 **On this device**，用于切换到本地资料库。在本地资料库中，点击 **Cloud projects** 即可返回。两边各有自己的 Drafts 和项目，**New file** 和 **Import** 会在你当前查看的一边创建文件。
+
+两种文件都会在你工作时自动保存。没有“保存”命令；参见[文件与页面](/docs/files/files-and-pages)。
+
+## 本地文件存放在哪里
+
+本地文件存放在你 Mac 上 Crystal 的应用数据文件夹中，而不是浏览器缓存里。每次编辑都会在你做出时写入磁盘，Crystal 还会在旁边保留经过校验的资料库恢复副本。
+
+退出登录、清除 Crystal 的缓存或卸载应用，都不会删除资料库。但磁盘本身丢失或手动删除该文件夹的情况无法防范，所以重要的作品请另外保留一份副本：把文件导出为 `.crystal` 文件；参见[导出](/docs/files/export)。
+
+要在 Crystal 中打开 `.crystal` 文件，请在仪表盘中通过 **Import .crystal** 导入；参见[导入](/docs/files/import)。
+
+## 离线工作
+
+如果 Crystal 启动时无法连接服务器，它会打开你上次使用的本地资料库，并显示 “Opening local files…”。你可以照常打开、编辑和新建本地文件。网络恢复后，云端文件就可以再次打开。
+
+**Import from web** 同样适用于本地文件：页面由你 Mac 上的 Crystal 截取。
+
+## 更新
+
+Crystal 会自动检查新版本，并在后台下载。准备就绪时，你会看到 “Update ready. Restart the app to use the new version.”。点击 **Restart now** 切换到新版本，或者继续工作，下次打开 Crystal 时会自动应用。
+
+## 内置智能体
+
+Mac 应用中的智能体通过你 Mac 上运行的 Claude Code 或 Codex 处理你的文件，并用你自己的 Claude 或 ChatGPT 订阅登录。Crystal 会在后台安装和准备智能体所需的一切。处理本地文件时，文件内容始终留在你的 Mac 上。参见[内置智能体](/docs/agents/built-in-agent)；如果想使用 Claude Code、Cursor 或其他 MCP 客户端，参见[接入你自己的智能体](/docs/agents/connect-your-agent)。
+
+## 疑难解答
+
+### Crystal 提示无法写入本地文件
+
+如果 Crystal 无法写入磁盘，它会停下来并说明原因：“Your disk is full.”、“Crystal cannot write to this local library.” 或 “Crystal could not finish writing this local file.”。你目前的工作会保留在内存中。
+
+<Steps>
+
+1. 释放磁盘空间，或解决阻止写入的问题。
+2. 点击 **Retry storage**。
+3. 如果存储仍不可用，点击 **Export recovery copy**，把副本保存到其他地方，比如另一块磁盘。
+
+</Steps>
+
+在重试或恢复副本成功之前，请保持 Crystal 处于打开状态。
+
+### “This local library couldn't be opened”
+
+Crystal 不会改动你的原始文件。请重试；如果问题反复出现，重启 Crystal。如果存在经过校验的恢复副本，界面上会列出它们，你可以把其中一份作为独立的资料库打开。**Show library in Finder** 会打开存放资料库的文件夹。
+
+### “Couldn't restart. Close and reopen the app to update.”
+
+**Restart now** 未能重新启动 Crystal。退出 Crystal 再重新打开；更新会在启动时应用。
+
+### 云端文件显示 “Can't reach the server”
+
+云端文件需要联网才能打开。Crystal 会持续重试；点击 **Retry connection** 可立即重试。本地文件不受影响。
+
+<Callout kind='tip' title='备份重要的作品'>
+  本地资料库在退出登录和重装后依然存在，但磁盘丢失时无法幸免。
+  请定期把重要文件导出一份 `.crystal` 副本，并存放在别处。
+</Callout>
+
+## 接下来看什么？
+
+<Related
+  pages={[
+    'files/files-and-pages',
+    'files/import',
+    'files/export',
+    'agents/built-in-agent',
+  ]}
+/>

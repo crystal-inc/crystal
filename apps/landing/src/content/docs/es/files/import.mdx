@@ -1,0 +1,154 @@
+Puedes empezar un archivo de Crystal a partir de un archivo `.fig` de Figma, de un archivo `.crystal` o de una página web publicada. Cada importación crea un archivo nuevo y lo llena de capas reales y editables: frames, texto, vectores, imágenes y componentes con los que sigues trabajando como si los hubieras dibujado en Crystal.
+
+## Cómo funciona la importación
+
+Una importación siempre crea un archivo **nuevo**. Nunca modifica un archivo que ya tienes, así que puedes importar el mismo diseño dos veces y compararlos.
+
+El archivo nuevo se abre al instante. Mientras Crystal lee el origen y lo escribe, el archivo muestra un estado de carga; después aparece el lienzo con las páginas importadas como pestañas. La lectura ocurre en segundo plano, así que un archivo `.fig` grande no bloquea el editor.
+
+| Origen                   | Opción del menú     | Lee                                                | Tamaño máximo |
+| ------------------------ | ------------------- | -------------------------------------------------- | ------------- |
+| Figma                    | **Import .fig**     | Un archivo de Figma guardado como `.fig`           | 256 MB        |
+| Crystal                  | **Import .crystal** | Un archivo exportado desde Crystal como `.crystal` | 256 MB        |
+| Una página web publicada | **Import from web** | Una página en una dirección web                    | —             |
+
+Los tokens de diseño se importan por separado, en un archivo que ya tienes, con **Import tokens** en el panel Tokens; consulta [Tokens de diseño](/docs/editor/design-tokens).
+
+## Abre el menú Import
+
+En el dashboard, haz clic en **Import** en la barra superior, o en la tarjeta **Import a file** de **Start something** en **Home**. El encabezado del menú indica dónde irá el archivo nuevo: **Into Drafts** o el proyecto que tienes abierto.
+
+<Figure
+  id='import-menu'
+  alt='El menú Import, con el encabezado Into Drafts, y las opciones Import .fig, Import .crystal e Import from web.'
+  caption='El menú Import. Su encabezado indica dónde se creará el archivo nuevo.'
+/>
+
+Para importar en un proyecto, abre primero el proyecto y luego haz clic en **Import**.
+
+## Importa un archivo de Figma
+
+<Steps>
+
+1. En Figma, guarda el diseño como archivo `.fig` en tu Mac.
+2. En Crystal, abre el proyecto que quieras, o quédate en **Home** para importarlo en Drafts.
+3. Haz clic en **Import** y elige **Import .fig**.
+4. Selecciona el archivo `.fig`.
+
+</Steps>
+
+El archivo nuevo toma el nombre del archivo `.fig` y se abre al momento.
+
+### Qué conserva una importación de Figma
+
+| En Figma                                               | En Crystal                                                                                                    |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Páginas                                                | Páginas, con los mismos nombres, como pestañas                                                                |
+| Frames, grupos y secciones                             | Frames, grupos y secciones                                                                                    |
+| Auto layout, restricciones y cuadrículas de diseño     | Los mismos ajustes en los mismos frames; consulta [Frames y auto layout](/docs/editor/frames-and-auto-layout) |
+| Componentes, conjuntos de componentes e instancias     | Componentes, conjuntos de componentes e instancias; consulta [Componentes](/docs/editor/components)           |
+| Componentes de biblioteca que usa el archivo           | Se guardan con el archivo, para que puedas insertarlos desde el panel de componentes                          |
+| Rectángulos, elipses, líneas y flechas                 | Las mismas formas                                                                                             |
+| Estrellas y polígonos                                  | Estrellas y polígonos editables, si su número de puntas está dentro del rango de Crystal                      |
+| Vectores                                               | Trazados editables; consulta [Vectores](/docs/editor/vectors)                                                 |
+| Texto, incluidos estilos mezclados en una misma capa   | Texto con los mismos tramos de estilo                                                                         |
+| Rellenos sólidos, de degradado y de imagen, y trazos   | Los mismos rellenos y trazos                                                                                  |
+| Drop shadow, inner shadow, layer blur, background blur | Los mismos efectos                                                                                            |
+| Ajustes de exportación                                 | Ajustes de exportación en la sección **Export**; consulta [Exportar](/docs/files/export)                      |
+
+### Qué cambia o se pierde en una importación de Figma
+
+| En Figma                                                            | Qué ocurre                                                                               |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Grupos booleanos (union, subtract, intersect, exclude)              | Se convierten en un único trazado con la forma combinada. Los operandos no se conservan. |
+| Arcos y anillos dibujados con una elipse                            | Se convierten en trazados.                                                               |
+| Estrellas y polígonos con un número de puntas poco habitual         | Se convierten en trazados.                                                               |
+| Conectores                                                          | Se omiten.                                                                               |
+| Efectos que no son sombras ni desenfoques, como ruido o textura     | Se descartan.                                                                            |
+| Fuentes que Crystal no tiene                                        | Se sustituyen por Inter.                                                                 |
+| Ajustes de ejes de fuentes variables en partes de una capa de texto | No se conservan.                                                                         |
+| Variables de Figma                                                  | No se importan. Vuelve a crearlas como [tokens de diseño](/docs/editor/design-tokens).   |
+
+<Callout kind='note' title='Compara el resultado con el original'>
+  Crystal no muestra una lista de lo que cambió durante la importación. Después
+  de importar un archivo grande, revisa las páginas que usan fuentes
+  personalizadas, formas booleanas o efectos poco habituales, y compáralas con
+  Figma.
+</Callout>
+
+## Importa un archivo .crystal
+
+<Steps>
+
+1. Haz clic en **Import** y elige **Import .crystal**.
+2. Selecciona el archivo `.crystal`.
+
+</Steps>
+
+Un archivo `.crystal` contiene un diseño completo: todas las páginas, sus componentes, tokens y las imágenes que usa. Vuelve como un archivo nuevo completo con el nombre del archivo `.crystal`.
+
+En la página de un proyecto también puedes arrastrar un archivo `.crystal` desde el Finder a la lista de archivos del proyecto para importarlo en ese proyecto.
+
+Si al archivo `.crystal` le falta una imagen, la importación conserva la referencia a esa imagen para que pueda restaurarse más tarde.
+
+Para crear un archivo `.crystal`, consulta [Exportar](/docs/files/export). El formato se describe en [El formato .crystal](/docs/agents/crystal-format).
+
+## Importa una página web
+
+<Steps>
+
+1. Haz clic en **Import** y elige **Import from web**.
+2. En la ventana **Import from website**, escribe la dirección de la página en **Website**, por ejemplo `stripe.com`. No hace falta escribir `https://`.
+3. Haz clic en **Import** o pulsa Return.
+
+</Steps>
+
+Crystal carga una copia actualizada de la página en una ventana de navegador de 1.440 píxeles de ancho, captura toda su altura y convierte lo que ve en capas editables: frames para las cajas de la página, capas de texto para su texto e imágenes para sus fotos. Crystal crea el archivo nuevo y lo abre; la página aparece en su lienzo cuando termina la captura, normalmente en pocos segundos.
+
+Lo que obtienes es la página tal como se veía en ese momento. Puede faltar el contenido que solo aparece al hacer scroll, hacer clic o iniciar sesión, y el resultado es un diseño para editar, no una copia funcional del sitio.
+
+## Solución de problemas
+
+### Aparece "Import failed" en el lienzo de un archivo nuevo
+
+El archivo se creó, pero no se terminó de escribir el contenido. Puede pasar justo después de crear un archivo, antes de que Crystal confirme que puedes editarlo. Haz clic en **Retry import** en el mensaje. Crystal vuelve a ejecutar la misma importación con el mismo origen, así que no tienes que seleccionar el archivo otra vez.
+
+Si **Retry import** sigue fallando con un archivo `.fig`, puede que el archivo esté dañado o use un formato que Crystal no puede leer. Guárdalo de nuevo desde Figma e importa la copia nueva.
+
+### "This .fig file is too large or compressed too heavily"
+
+El archivo `.fig` supera los 256 MB, o al descomprimirse ocupa más de lo que Crystal puede leer. Divide el diseño: en Figma, mueve algunas páginas a un archivo aparte, guarda cada parte como `.fig` e impórtalas de una en una.
+
+### "This is not a valid .crystal file. Try exporting it again."
+
+El archivo está dañado, no es un archivo `.crystal` o supera los 256 MB. Vuelve a exportarlo desde el archivo de origen.
+
+### Import from web muestra un error
+
+El mensaje de la ventana **Import from website** indica qué ha fallado:
+
+| Mensaje                                                                           | Qué hacer                                                                                 |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| "That URL can't be imported (blocked for safety)."                                | Usa la dirección pública de una página de internet.                                       |
+| "Couldn't capture that page — it may block automated browsers or be unreachable." | Comprueba que la página se abre en tu navegador sin iniciar sesión y vuelve a intentarlo. |
+| "That page is too large to import."                                               | Importa una página más corta, o una sola sección del sitio.                               |
+| "Import failed. Please try again."                                                | Vuelve a intentarlo en un momento.                                                        |
+
+### Import from web no aparece en el menú
+
+**Import from web** solo aparece donde Crystal puede capturar páginas por ti. Si no está en el menú, usa **Import .fig** o **Import .crystal**.
+
+### Quiero importar un archivo de Penpot o código
+
+Crystal importa archivos `.fig`, `.crystal` y páginas web publicadas. No hay importación para archivos de Penpot ni para código fuente.
+
+## ¿Y ahora qué?
+
+<Related
+  pages={[
+    'files/files-and-pages',
+    'files/export',
+    'agents/crystal-format',
+    'editor/components',
+  ]}
+/>

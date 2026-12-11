@@ -1,5 +1,6 @@
 import createMDX from '@next/mdx';
 import remarkGfm from 'remark-gfm';
+import rehypeHeadingAnchors from './src/lib/mdx/rehype-heading-anchors.mjs';
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
@@ -12,6 +13,7 @@ const nextConfig: NextConfig = {
 const withMDX = createMDX({
   options: {
     remarkPlugins: [remarkGfm],
+    rehypePlugins: [rehypeHeadingAnchors],
   },
 });
 

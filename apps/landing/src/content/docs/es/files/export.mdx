@@ -1,0 +1,157 @@
+Puedes exportar cualquier capa como PNG, JPG, SVG o PDF, exportar una capa como video MP4 con sus programas en movimiento y exportar un archivo completo como archivo `.crystal`. Crystal te pregunta dónde guardar cada archivo; en la app para Mac es el cuadro de diálogo estándar de macOS.
+
+## Qué puedes exportar
+
+| Lo que quieres                                | Usa                                                          | Resultado                                               |
+| --------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------- |
+| Una imagen o un archivo vectorial de una capa | La sección **Export** del panel de propiedades               | PNG, JPG, SVG o PDF                                     |
+| Varias capas a la vez, con sus ajustes        | Haz clic derecho en el lienzo y elige **Export…**            | Un archivo por ajuste                                   |
+| Un video de una capa                          | Los controles de video de la sección **Export**              | MP4                                                     |
+| Una copia completa de un archivo              | **Export .crystal** en el menú del archivo o en el dashboard | `.crystal`                                              |
+| Tokens de diseño                              | **Export tokens** en el panel Tokens                         | Consulta [Tokens de diseño](/docs/editor/design-tokens) |
+
+Crystal no exporta código.
+
+## Exporta una capa
+
+<Steps>
+
+1. Selecciona la capa en el lienzo o en la lista de capas.
+2. En el panel de propiedades, haz clic en **Export** para abrir la sección. Empieza cerrada.
+3. Elige una escala y un formato en la fila.
+4. Haz clic en el botón que hay bajo las filas. Dice **Export** seguido del nombre de la capa, por ejemplo **Export Pricing card**.
+
+</Steps>
+
+Sin nada configurado, la sección muestra una fila con PNG a 1×. Los ajustes que cambias se guardan con la capa, así que la próxima vez que la selecciones las filas ya estarán ahí, para ti y para cualquiera que trabaje en el archivo.
+
+<Figure
+  id='export-section'
+  alt='La sección Export de un frame llamado Pricing card: dos filas con 1× PNG y botones para quitarlas, un botón Export Pricing card y controles de video con 5.0 segundos, 1.00× y 30 fps sobre un botón Export video.'
+  caption='La sección Export de un frame seleccionado. Las filas de imagen están encima de los controles de video.'
+/>
+
+### Exporta varios tamaños o formatos a la vez
+
+Haz clic en **+** (**Add export**) en el encabezado de la sección para añadir otra fila. Cada fila es un archivo. Una configuración habitual es la misma capa en PNG a 1×, 2× y 3×, o un PNG para una presentación más un SVG para la web. El botón de exportar guarda todas las filas de una vez.
+
+Haz clic en **−** (**Remove export**) junto a una fila para quitarla.
+
+## Formatos y opciones
+
+| Formato | Tipo              | Campo de escala | Notas                                                                |
+| ------- | ----------------- | --------------- | -------------------------------------------------------------------- |
+| **PNG** | Imagen raster     | Sí              | Conserva la transparencia.                                           |
+| **JPG** | Imagen raster     | Sí              | Archivos más ligeros, sin transparencia.                             |
+| **SVG** | Archivo vectorial | No              | Un vector no tiene un tamaño fijo, así que la fila oculta la escala. |
+| **PDF** | PDF vectorial     | Sí              |                                                                      |
+
+La escala multiplica el tamaño de la capa. Un frame de 320 × 200 a 2× da una imagen de 640 × 400. Puedes escribir cualquier escala a partir de 0.1.
+
+### Nombres de archivo
+
+Los archivos se llaman como la capa. Un PNG o JPG a una escala mayor que 1× añade la escala antes de la extensión:
+
+| Nombre de la capa | Fila   | Nombre de archivo     |
+| ----------------- | ------ | --------------------- |
+| `Pricing card`    | 1× PNG | `Pricing card.png`    |
+| `Pricing card`    | 2× PNG | `Pricing card@2x.png` |
+| `Pricing card`    | SVG    | `Pricing card.svg`    |
+| `Pricing card`    | 1× PDF | `Pricing card.pdf`    |
+
+### Cuando un formato no puede mostrarlo todo
+
+No todos los efectos tienen un equivalente exacto en todos los formatos. Un desenfoque de fondo, por ejemplo, no tiene equivalente en SVG. Crystal guarda el archivo igualmente y te dice cuántas aproximaciones ha hecho, como en "Exported Pricing card.svg with 2 approximations". Si ves este mensaje, abre el archivo y revísalo, o exporta esa capa como PNG.
+
+## Exporta varias capas
+
+<Steps>
+
+1. Selecciona las capas.
+2. Haz clic derecho en una de ellas en el lienzo y elige **Export…**.
+
+</Steps>
+
+Cada capa seleccionada se exporta con todas las filas de su propia sección **Export**. Una capa sin ajustes de exportación guardados se exporta como SVG.
+
+Con varias capas seleccionadas, la sección **Export** del panel de propiedades muestra y edita solo los ajustes de la primera capa seleccionada, y su botón dice **Export selection**. Usa **Export…** del menú del clic derecho cuando quieras un archivo por cada capa seleccionada.
+
+## Exporta un video
+
+La exportación de video graba una capa como MP4, con los rellenos y efectos de [programa](/docs/editor/programs) moviéndose igual que en el lienzo. Selecciona exactamente una capa y abre la sección **Export**; los controles de video están bajo el botón de exportar imagen.
+
+| Ajuste                 | Rango                | Valor predeterminado |
+| ---------------------- | -------------------- | -------------------- |
+| Duración               | De 0,5 a 60 segundos | 5 segundos           |
+| Escala                 | De 0.25× a 4×        | 1×                   |
+| Fotogramas por segundo | 24, 30 o 60 fps      | 30 fps               |
+
+<Steps>
+
+1. Selecciona una capa, normalmente un frame.
+2. Elige la duración, la escala y los fotogramas por segundo.
+3. Haz clic en **Export video**.
+4. Elige dónde guardar el archivo `.mp4`.
+
+</Steps>
+
+Mientras se renderiza el video, la sección muestra el progreso, por ejemplo "Exporting 45 / 150" fotogramas, y el botón dice **Cancel**. Haz clic en **Cancel** para detenerlo; no se guarda ningún video parcial. Cerrar el panel o seleccionar otra cosa también detiene la exportación.
+
+Un MP4 no tiene transparencia. Las partes transparentes de la capa muestran en el video el color de fondo de la página.
+
+<Callout kind='warning' title='Los videos tienen un límite de 4K'>
+  El video puede medir como máximo 3840 × 2160 píxeles. Si la capa a tu escala
+  es más grande, la sección muestra "Video is limited to 4K (3840×2160) — lower
+  the scale." y **Export video** no estará disponible hasta que la bajes.
+</Callout>
+
+## Exporta un archivo completo
+
+Un archivo `.crystal` contiene el diseño completo: todas las páginas, los componentes, los tokens y las imágenes que usa. Úsalo para guardar una copia fuera de Crystal, para mover un diseño entre cuentas o para pasárselo a un agente. Consulta [El formato .crystal](/docs/agents/crystal-format).
+
+En el editor:
+
+<Steps>
+
+1. Haz clic en el nombre del archivo, arriba a la izquierda.
+2. Elige **Export .crystal**.
+3. Elige dónde guardarlo.
+
+</Steps>
+
+Desde el dashboard, haz clic derecho en la tarjeta del archivo y elige **Export .crystal**.
+
+El archivo se llama como el archivo de Crystal, por ejemplo `Landing redesign.crystal`. Para recuperarlo, usa **Import .crystal**; consulta [Importar](/docs/files/import).
+
+## Solución de problemas
+
+### La sección Export no aparece en el panel de propiedades
+
+No hay nada seleccionado. Selecciona una capa; la sección aparece junto a las demás propiedades de la capa.
+
+### No aparecen los controles de video
+
+La exportación de video funciona con una sola capa a la vez. Selecciona una única capa.
+
+### "Video export isn't supported here."
+
+Tu Mac no puede codificar un video con ese tamaño y esos fotogramas por segundo. Prueba con una escala o unos fps más bajos.
+
+### "PNG export failed" o "PDF export failed"
+
+El renderizador no pudo generar el archivo. Vuelve a intentarlo; si la capa es muy grande, prueba con una escala más baja.
+
+### "Couldn't export workspace. Try again."
+
+La exportación `.crystal` no pudo terminar. Vuelve a intentarlo. Si cancelaste el cuadro de diálogo de guardado, no se guarda nada y no aparece ningún mensaje.
+
+## ¿Y ahora qué?
+
+<Related
+  pages={[
+    'files/import',
+    'editor/programs',
+    'agents/crystal-format',
+    'files/files-and-pages',
+  ]}
+/>

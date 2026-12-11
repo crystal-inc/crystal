@@ -1,0 +1,193 @@
+Tokens são valores com nome, como cores, espaçamentos e tamanhos de texto, que você reutiliza em todo o design e muda em um só lugar. Vincule o preenchimento de uma camada a `color.surface` e ele passa a seguir esse token: edite o token e todas as camadas vinculadas a ele são atualizadas.
+
+Tokens ficam em conjuntos (sets), e os temas decidem quais conjuntos estão em uso. É assim que um mesmo design alterna entre claro e escuro, ou entre marcas, sem ser redesenhado. Use tokens assim que um valor aparecer em mais de um lugar, e sempre para os valores que um design system nomeia: cores da marca, escala de espaçamento, escala tipográfica, raios.
+
+## Tokens, conjuntos e temas
+
+| Termo              | Significado                                                                       | Exemplo                          |
+| ------------------ | --------------------------------------------------------------------------------- | -------------------------------- |
+| **Token**          | Um nome e um valor de um tipo.                                                    | `spacing.md` = `16`              |
+| **Conjunto**       | Um grupo de tokens que são ligados e desligados juntos.                           | Core, Light, Dark                |
+| **Tema**           | Uma escolha de quais conjuntos estão em uso.                                      | Light usa Core e Light           |
+| **Grupo de temas** | Temas que são alternativas entre si. Só um tema por grupo fica ativo de cada vez. | Um grupo "Mode" com Light e Dark |
+
+Os nomes usam pontos para formar grupos, como `spacing.md` ou `color.text.muted`. O painel mostra os grupos como títulos.
+
+<Figure
+  id='tokens-panel'
+  alt='O painel Tokens: abas de tema Light, Dark e Add theme; um campo Search tokens; grupos de tokens para Color (accent, muted, surface, text), Spacing (lg 24, md 16, sm 8, xl 40), Font size (body 16, display 32, title 24), Font family (body Inter) e Font weight (body 400, strong 600); e um botão Add token type.'
+  caption='O painel Tokens lista os tokens por tipo. As abas no topo escolhem o tema ativo.'
+/>
+
+## Primeiros passos
+
+Abra o painel **Tokens** no lado esquerdo do editor. Em um arquivo sem tokens, você tem duas opções:
+
+- **Create first token** para começar do zero.
+- **Add tokens from a preset** para partir de um sistema pronto: **Crystal Basics**, **Tailwind**, **Radix Colors** ou **shadcn/ui**.
+
+## Crie um token
+
+<Steps>
+
+1. No painel **Tokens**, clique em **Add token**, ou no **+** ao lado do título de um tipo para adicionar um token desse tipo.
+2. Escolha um tipo, se ainda não escolheu. Os mais comuns aparecem; **More** lista os demais.
+3. Digite um nome, como `color.brand` ou `spacing.lg`.
+4. Digite um valor e, se quiser, uma descrição.
+5. Escolha o **Set** a que ele pertence e confirme.
+
+</Steps>
+
+Para adicionar um tipo que o painel ainda não mostra, clique em **Add token type** no fim da lista.
+
+Você também pode criar um token a partir de um valor que já tem. Clique com o botão direito em um campo do painel de propriedades e escolha **Create token from value**.
+
+### Tipos de token
+
+| Categoria | Tipos                                                                                        |
+| --------- | -------------------------------------------------------------------------------------------- |
+| Cor       | Color                                                                                        |
+| Tamanho   | Sizing, Spacing, Border radius, Stroke width, Dimension, Number, Opacity                     |
+| Texto     | Font family, Font size, Font weight, Line height, Letter spacing, Text case, Text decoration |
+| Composto  | Typography, Effect, Stroke                                                                   |
+| Outros    | Boolean, que se vincula à visibilidade de uma camada                                         |
+
+Um token composto é um estilo completo feito de partes. Um token Typography guarda família de fonte, tamanho, peso, altura de linha e assim por diante, e cada parte pode apontar para o próprio token.
+
+## Referencie outros tokens e faça contas
+
+Um valor pode apontar para outro token pelo nome entre chaves. Quando o token referenciado muda, todos os tokens construídos a partir dele acompanham.
+
+| Valor                       | Resultado                                     |
+| --------------------------- | --------------------------------------------- |
+| `{spacing.base}`            | O mesmo valor de `spacing.base`               |
+| `{spacing.base} * 2`        | O dobro de `spacing.base`                     |
+| `{radius.md} + 4`           | Quatro a mais que `radius.md`                 |
+| `round({font.base} * 1.25)` | Um tamanho escalado, arredondado para inteiro |
+| `max({spacing.sm}, 8)`      | O maior dos dois                              |
+
+Números podem ter as unidades `px`, `rem`, `em` e `%`. Você pode usar `+`, `-`, `*` e `/`, e as funções `round`, `roundTo`, `floor`, `ceil`, `abs`, `min`, `max`, `pow`, `clamped`, `lerp` e `norm`.
+
+Um token de cor também pode ser criado a partir de outra cor com um modificador: **Lighten**, **Darken**, **Alpha** ou **Mix**.
+
+## Aplique um token a uma camada
+
+Há três formas, dependendo de onde você começa.
+
+**Pelo painel Tokens.** Selecione uma ou mais camadas e clique em um token. Se o token puder ir para mais de uma propriedade, como uma cor que pode ser preenchimento ou contorno, clique nele com o botão direito e escolha entre as opções de aplicação no topo do menu.
+
+**Por um campo de propriedade.** Passe o cursor sobre um campo do painel de propriedades e clique no pequeno botão de token ao lado do rótulo, ou clique com o botão direito no campo e escolha **Bind token…**. Digitar `{` como primeiro caractere de um campo também abre o seletor de tokens.
+
+**Pelo seletor de cores.** Abra o seletor de cores de um preenchimento e mude para a aba **Tokens**.
+
+<Figure
+  id='token-bound-fill'
+  alt='A seção Fill com a cor vinculada a um token: um chip com o texto surface no lugar de um valor hex, em 100% de opacidade.'
+  caption='Um preenchimento vinculado ao token surface. O chip substitui o valor hex.'
+/>
+
+Um campo vinculado mostra o nome do token em vez de um valor. Para desvincular, selecione a camada e clique no **×** do token no painel Tokens. Os tokens aplicados à seleção ficam marcados ali.
+
+### Outras ações com um token
+
+Clique com o botão direito em um token no painel:
+
+| Item            | O que faz                             |
+| --------------- | ------------------------------------- |
+| **Edit**        | Abre o editor de tokens               |
+| **Duplicate**   | Cria uma cópia que você pode renomear |
+| **Copy name**   | Copia o nome completo do token        |
+| **Move to set** | Move o token para outro conjunto      |
+| **Delete**      | Remove o token                        |
+
+Clique duas vezes em um token, ou <Kbd keys='⌘' />-clique nele, para editá-lo sem aplicá-lo. Sem nada selecionado, um clique simples também o edita.
+
+## Organize tokens em conjuntos
+
+Um conjunto é um grupo de tokens como Core, Light ou Dark. O painel pode mostrar todos os conjuntos ou filtrar um só, e você pode alternar entre a visualização **List** e a **Table**.
+
+Em cada tema, cada conjunto está em um de três estados:
+
+| Estado        | Significado                                                                   |
+| ------------- | ----------------------------------------------------------------------------- |
+| **Included**  | Os tokens do conjunto estão em uso e podem ser aplicados.                     |
+| **Reference** | Outros tokens podem referenciá-los, mas você não pode aplicá-los diretamente. |
+| **Off**       | O conjunto não é usado.                                                       |
+
+Reference é útil para uma paleta de cores brutas: `blue.500` fica em um conjunto de referência, e um token semântico como `color.accent`, em um conjunto incluído, aponta para ele. Designers aplicam `color.accent`, nunca o valor bruto.
+
+Quando dois conjuntos incluídos definem o mesmo nome de token, só um deles fornece o valor. A dica do token diz **Overridden by set** e indica o conjunto que prevalece.
+
+## Configure temas
+
+<Steps>
+
+1. No painel **Tokens**, clique em **Add theme**.
+2. Dê um **Name**, por exemplo "High contrast".
+3. Se quiser, coloque-o em um **Group**. Temas do mesmo grupo são alternativas, como Light e Dark em um grupo "Mode".
+4. Em **Sets used by this theme**, defina cada conjunto como **Included**, **Reference only** ou **Off**.
+5. Clique em **Create theme**.
+
+</Steps>
+
+Escolha os temas ativos no topo do painel Tokens, e o documento inteiro muda.
+
+A visualização **Table** é onde você gerencia conjuntos e temas e compara temas. Escolha um grupo de temas em **Compare themes** para ver uma coluna por tema, com o valor de cada token em cada um.
+
+### Mostre parte de um design em outro tema
+
+Selecione uma camada, como um frame, e escolha um tema para ela na seção **Appearance**. Essa camada e tudo dentro dela resolvem os tokens nesse tema, enquanto o resto do documento mantém o tema ativo. Escolha o mesmo tema de novo para voltar a herdá-lo.
+
+<Figure
+  id='theme-picker'
+  alt='A seção Appearance de um frame selecionado: opacidade 100%, raio de canto 16 e um menu de tema definido como Light.'
+  caption='O menu de tema em Appearance. Use-o para mostrar um card escuro em uma página clara, lado a lado.'
+/>
+
+## Importe e exporte tokens
+
+**Import tokens** lê um arquivo JSON no formato W3C Design Tokens, uma exportação do Tokens Studio ou um arquivo de tokens do Crystal. Antes de mudar qualquer coisa, ele mostra quantos tokens, conjuntos e grupos de temas o arquivo tem e pergunta como trazê-los:
+
+- **Merge** adiciona os tokens aos que você já tem.
+- **Replace** remove os tokens, conjuntos e temas atuais e usa os do arquivo.
+
+**Export tokens** salva todos os tokens do arquivo como `tokens.crystal.json`.
+
+Para ver um conjunto como JSON no formato W3C Design Tokens, abra **More token options** (**⋯**) e escolha **JSON view**. Você pode copiá-lo dali.
+
+## Solução de problemas
+
+A dica de um token diz o que há de errado com ele. Passe o cursor sobre o token no painel Tokens.
+
+### O token diz "missing"
+
+O valor referencia um nome de token que não foi encontrado. Confira a grafia do nome entre chaves e se o token para o qual ele aponta ainda existe.
+
+### O token diz "reference cycle"
+
+Dois ou mais tokens se referenciam em ciclo, como `a` apontando para `b` e `b` apontando para `a`. Mude um deles para um valor simples.
+
+### O token diz "invalid value"
+
+O valor não combina com o tipo do token, ou a conta usa algo que não é suportado. Confira as unidades e os nomes das funções na lista acima.
+
+### Não consigo aplicar um token
+
+O conjunto dele está desligado ou como referência no tema ativo. A dica diz qual dos dois. Inclua o conjunto no tema ou aplique um token que referencie este.
+
+<Callout kind='tip' title='Tokens e o agente'>
+  O [agente integrado](/docs/agents/built-in-agent) também trabalha com tokens.
+  Ele pode criar tokens nos seus conjuntos e vincular a eles as camadas que
+  desenha.
+</Callout>
+
+## E agora?
+
+<Related
+  pages={[
+    'editor/components',
+    'editor/frames-and-auto-layout',
+    'agents/built-in-agent',
+    'files/export',
+  ]}
+/>

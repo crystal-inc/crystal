@@ -1,0 +1,201 @@
+Un componente es un diseño que construyes una vez y reutilizas. Cada copia que colocas es una instancia: se ve como el componente y lo sigue, así que cuando cambias el componente, todas sus instancias cambian con él.
+
+Usa componentes para todo lo que se repite: botones, campos, filas de lista, tarjetas, barras de navegación. Una instancia puede diferir donde lo necesite, con su propia etiqueta, otra variante o un icono oculto, sin perder el vínculo con el componente.
+
+## Cómo funcionan los componentes
+
+Estos términos aparecen a lo largo de la página:
+
+| Término                     | Significado                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **Componente**              | El diseño de origen. Su contorno y sus iconos son morados en el lienzo y en la lista de capas.                            |
+| **Variante**                | Una versión de un componente, como Primary y Secondary, o Default y Hover. Todo componente tiene al menos una.            |
+| **Conjunto de componentes** | El contenedor que reúne las variantes de un componente una junto a otra.                                                  |
+| **Instancia**               | Una copia colocada en tu diseño que sigue al componente.                                                                  |
+| **Override**                | Un override (modificación local) es un cambio que haces en una sola instancia, como un texto nuevo o un relleno distinto. |
+| **Propiedad**               | Un ajuste que el componente ofrece a sus instancias: elegir variante, un interruptor, un texto o un componente anidado.   |
+
+<Figure
+  id='component-set-canvas'
+  alt='Un conjunto de componentes llamado Button seleccionado en el lienzo con contorno morado, de 248 por 91, con dos variantes que dicen Continue: un botón Primary negro y un botón Secondary gris claro.'
+  caption='Un componente Button con dos variantes, Primary y Secondary, dentro de su conjunto de componentes.'
+/>
+
+## Crea un componente
+
+<Steps>
+
+1. Selecciona un frame, o las capas que quieras reutilizar.
+2. Pulsa <Kbd keys='⌘ ⌥ K' />, o haz clic en **Create component** junto al nombre de la capa, en la parte superior del panel de propiedades.
+
+</Steps>
+
+Un único frame o grupo se convierte en el componente sin moverse. Cualquier otra selección, como una forma o varias capas sueltas, se envuelve primero en un frame nuevo, y ese frame pasa a ser el componente.
+
+No puedes crear un componente a partir de una selección que incluya un componente existente, una instancia o una capa dentro de un componente.
+
+### Convierte un componente de nuevo en capas
+
+Haz clic en **Remove component** en el mismo sitio. Solo puedes hacerlo cuando el componente ya no tiene instancias: la información del botón te dice cuántas quedan. Elimínalas o sepáralas primero.
+
+## Coloca una instancia
+
+Abre el panel **Components** en el lado izquierdo del editor. Muestra todos los componentes del archivo, con cuántas instancias tiene cada uno, o **Unused**.
+
+<Figure
+  id='components-panel'
+  alt='El panel Components: un campo Search components, una sección con el nombre del archivo, Example 1, que muestra Button con 2 instancias, y una sección Shared con All files y This project.'
+  caption='El panel Components muestra los componentes del archivo y cuántas veces se usa cada uno.'
+/>
+
+- **Arrastra** un componente al lienzo para colocar una instancia donde lo sueltes.
+- **Haz clic en su +** (**Insert instance**) para añadir una instancia.
+- **Haz clic en su nombre** para ir al componente en el lienzo.
+
+También puedes copiar una variante en el lienzo y pegarla: lo que pegas es una instancia de esa variante. Si copias un conjunto de componentes entero, en cambio, se pega un componente nuevo e independiente.
+
+### Organiza el panel
+
+Escribe en **Search components** para filtrar por nombre. Haz clic en **New folder** para crear una carpeta y arrastra componentes a ella. Arrastra un componente sobre el nombre del propio archivo para sacarlo de todas las carpetas. Haz clic derecho en un componente para ver **Go to main component**, **Insert instance** y **Rename**. Haz clic derecho en una carpeta para renombrarla, eliminarla o crear una carpeta dentro.
+
+<Callout kind='note' title='Pronto podrás compartir entre archivos'>
+  El grupo **Shared** muestra **All files** y tu proyecto, pero compartir
+  componentes entre archivos aún no está disponible. Si sueltas un componente
+  ahí, aparece un aviso y no cambia nada.
+</Callout>
+
+## Cambia una instancia
+
+Selecciona la instancia y edítala como cualquier capa: cambia un texto, un relleno, un efecto o la visibilidad de una capa. Cada edición es un override. Pertenece solo a esta instancia, y todo lo que no hayas cambiado sigue al componente.
+
+Cuando el componente tiene propiedades, la sección **Component** del panel de propiedades de la instancia las muestra.
+
+<Figure
+  id='instance-panel'
+  alt='El panel de propiedades de una instancia llamada Button dentro de Sign-in dialog. La sección Component muestra un selector de componente Button y un desplegable Style en Primary. Debajo, la sección Layout muestra W Hug, H Hug, layout horizontal, gap 10 y padding 12 y 12.'
+  caption='Una instancia de Button. El menú Style cambia entre las variantes del componente.'
+/>
+
+| Control                                 | Qué hace                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Selector de componente                  | Cambia la instancia por otro componente.                                                               |
+| Menús de variante                       | Un menú por cada propiedad de variante, como **Style**. Elige qué variante muestra la instancia.       |
+| **Variant**                             | Aparece en su lugar cuando las variantes del componente no tienen propiedades. Las muestra por nombre. |
+| Propiedades de texto                    | Un campo por cada texto que expone el componente. Escribe para sustituirlo en esta instancia.          |
+| Propiedades booleanas                   | Un interruptor por cada capa que el componente te deja mostrar u ocultar.                              |
+| Propiedades de intercambio de instancia | Un menú por cada componente anidado que puedes cambiar, como un icono.                                 |
+| **Go to Component**                     | La flecha del encabezado de la sección. Te lleva al componente, esté en la página que esté.            |
+
+## Restablece los overrides
+
+Haz clic en **Instance options** (el **⋯** junto al nombre de la capa, en la parte superior del panel de propiedades):
+
+- **Reset instance** borra todos los overrides de la instancia.
+- **Reset specific changes** muestra cada override para que restablezcas solo uno.
+- En una capa dentro de una instancia, el mismo menú ofrece **Reset layer**.
+
+Con varias instancias seleccionadas, **Instance options** aparece junto al encabezado del panel y actúa sobre todas.
+
+<Callout
+  kind='warning'
+  title='Las listas modificadas dejan de seguir al componente'
+>
+  En cuanto cambias los rellenos o los efectos de una instancia, los cambios
+  posteriores de esa lista en el componente ya no llegan a la instancia.
+  Restablece el override para volver a recibirlos.
+</Callout>
+
+## Separa una instancia
+
+Pulsa <Kbd keys='⌘ ⌥ B' />, o elige **Detach instance** en **Instance options**. La instancia se convierte en capas normales que se ven igual pero ya no siguen al componente. Sepárala cuando una copia tenga que ir por su cuenta; si no, mejor usa overrides, que mantienen el vínculo.
+
+## Añade variantes
+
+Las variantes son versiones del mismo componente, como tamaños, estados o estilos.
+
+<Steps>
+
+1. Selecciona el componente, o una de sus variantes.
+2. En la sección **Component**, haz clic en **+** (**Add to component**) y elige **Variant**.
+3. Edita la nueva variante en el lienzo. Dale un nombre claro en la lista de capas.
+
+</Steps>
+
+La lista **Variants** de la sección Component muestra todas las variantes. Haz clic en una para seleccionarla.
+
+### Convierte los nombres de variante en propiedades
+
+Para tener un menú por cada dimensión en las instancias, como **Style** y **Size**, nombra cada variante con pares de propiedad y valor separados por comas:
+
+```text
+Style=Primary, Size=Large
+Style=Secondary, Size=Large
+Style=Primary, Size=Small
+```
+
+Después selecciona el conjunto de componentes y haz clic en **Create variant properties** bajo su lista de variantes. Crystal lee los nombres una vez y crea una propiedad por cada nombre antes del `=`. Las instancias muestran entonces un menú para cada una.
+
+## Añade propiedades booleanas, de texto y de intercambio de instancia
+
+Las propiedades permiten que una instancia cambie partes concretas del componente sin hacer overrides a mano.
+
+<Steps>
+
+1. Selecciona el componente o una de sus variantes.
+2. Haz clic en **+** (**Add to component**) en la sección **Component** y elige **Boolean property**, **Text property** o **Instance swap property**. La nueva propiedad se llama **Property 1**, **Property 2** y así sucesivamente, con el nombre listo para que escribas encima.
+3. Define su valor por defecto en la lista **Properties**, debajo de las variantes.
+4. Selecciona la capa del componente que debe controlar la propiedad y conéctala en su panel de propiedades (consulta la tabla siguiente).
+
+</Steps>
+
+| Tipo de propiedad          | Se conecta en                          | Con                                                  | En una instancia                            |
+| -------------------------- | -------------------------------------- | ---------------------------------------------------- | ------------------------------------------- |
+| **Boolean property**       | Cualquier capa del componente          | **Apply boolean property** en **Component Property** | Un interruptor que muestra u oculta la capa |
+| **Text property**          | Una capa de texto del componente       | **Apply text property** en **Component Property**    | Un campo que sustituye el texto             |
+| **Instance swap property** | Una instancia anidada en el componente | **Instance swap** en su sección **Component**        | Un menú de componentes para intercambiar    |
+
+**Instance swap property** solo está disponible cuando el archivo tiene un componente que intercambiar.
+
+Para eliminar una propiedad, haz clic en **Delete property** junto a ella en la lista **Properties**.
+
+## Atajos de teclado
+
+En Windows y Linux, usa Ctrl en lugar de ⌘ y Alt en lugar de ⌥.
+
+| Acción           | Teclas               |
+| ---------------- | -------------------- |
+| Create component | <Kbd keys='⌘ ⌥ K' /> |
+| Detach instance  | <Kbd keys='⌘ ⌥ B' /> |
+
+## Solución de problemas
+
+### Remove component aparece en gris
+
+El componente todavía tiene instancias. Pasa el puntero por el botón para ver cuántas. Elimínalas o sepáralas y vuelve a intentarlo.
+
+### No puedo crear un componente con mi selección
+
+La selección incluye una instancia, un componente o una capa que ya está dentro de un componente. Selecciona solo capas normales.
+
+### Mi instancia no recibe un cambio del componente
+
+La instancia tiene un override en esa propiedad. Si es un relleno o un efecto, toda la lista tiene override. Abre **Instance options** y usa **Reset specific changes** para restablecer solo ese cambio, o **Reset instance** para restablecerlo todo.
+
+### Instance swap property está desactivada en el menú
+
+El archivo aún no tiene ningún componente que intercambiar. Crea el componente que quieres ofrecer, como un icono, y después añade la propiedad.
+
+### Al pegar obtuve una copia del componente en lugar de una instancia
+
+Copiaste el conjunto de componentes entero. Copia una de sus variantes, o arrastra el componente desde el panel **Components**.
+
+## ¿Y ahora qué?
+
+<Related
+  pages={[
+    'editor/frames-and-auto-layout',
+    'editor/design-tokens',
+    'editor/programs',
+    'agents/crystal-format',
+  ]}
+/>
