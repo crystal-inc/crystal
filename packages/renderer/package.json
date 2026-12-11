@@ -27,8 +27,6 @@
     "./render-core/mirror": "./src/render-core/mirror/sceneMirror.ts",
     "./render-core/delta/DeltaSerializerV2": "./src/render-core/delta/DeltaSerializerV2.ts",
     "./render-core/preview/PresenceModifierBridge": "./src/render-core/preview/PresenceModifierBridge.ts",
-    "./render-core/chrome/encodeChrome": "./src/render-core/chrome/encodeChrome.ts",
-    "./render-core/chrome/ChromeStateBuilder": "./src/render-core/chrome/ChromeStateBuilder.ts",
     "./render-core/readback/flattenTextDoc": "./src/render-core/readback/flattenTextDoc.ts",
     "./render-core/readback/TextLayoutMetricsChannel": "./src/render-core/readback/TextLayoutMetricsChannel.ts",
     "./render-core/readback/ExportChannel": "./src/render-core/readback/ExportChannel.ts",

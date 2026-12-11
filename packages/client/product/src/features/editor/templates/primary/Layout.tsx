@@ -584,7 +584,6 @@ function PrimaryEditorBody({
                         <Collaborators />
                         <ImportJobNotice />
                         <LandingNotice />
-                        {/* TODO(hosted): the sync status lived here; see useWorkspaceSyncStatus.ts. */}
                         <div
                           className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
                           data-editor-chrome-enter='top'

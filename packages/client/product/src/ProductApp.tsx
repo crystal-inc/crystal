@@ -47,7 +47,6 @@ import {
 import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
 import { SharedWithMePage } from '@/features/workspace-dashboard/shared-with-me/SharedWithMePage';
-import { PersonalCollectionPage } from '@/features/workspace-dashboard/personal/PersonalCollectionPage';
 import { TeamPage } from '@/features/teams/ui/TeamPage';
 import { InvitationLanding } from '@/features/sharing/invitations/InvitationLanding';
 import { lazy, Suspense, useState, useMemo, type ReactNode } from 'react';
@@ -67,21 +66,6 @@ import {
 const BenchScreen = lazy(() =>
   import('@/features/editor/bench/BenchScreen').then((m) => ({
     default: m.BenchScreen,
-  })),
-);
-const TilingSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/TilingSpikeScreen').then((m) => ({
-    default: m.TilingSpikeScreen,
-  })),
-);
-const IntegrationSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/IntegrationSpikeScreen').then((m) => ({
-    default: m.IntegrationSpikeScreen,
-  })),
-);
-const RenderCoreEngineSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/RenderCoreEngineSpikeScreen').then((m) => ({
-    default: m.RenderCoreEngineSpikeScreen,
   })),
 );
 const FlipGateSpikeScreen = lazy(() =>
@@ -289,8 +273,6 @@ function ProductScreen({
     case 'drafts':
     case 'recents':
     case 'shared-with-me':
-    case 'favorites':
-    case 'resource-trash':
     case 'dashboard':
     case 'project':
       return <WorkspaceDashboard route={route} />;
@@ -421,24 +403,6 @@ function ProductScreen({
       return (
         <Suspense fallback={null}>
           <BenchScreen key={route.sceneId} sceneId={route.sceneId} />
-        </Suspense>
-      );
-    case 'spike-tiling':
-      return (
-        <Suspense fallback={null}>
-          <TilingSpikeScreen key={route.sceneId} sceneId={route.sceneId} />
-        </Suspense>
-      );
-    case 'spike-integration':
-      return (
-        <Suspense fallback={null}>
-          <IntegrationSpikeScreen />
-        </Suspense>
-      );
-    case 'spike-rendercore-engine':
-      return (
-        <Suspense fallback={null}>
-          <RenderCoreEngineSpikeScreen />
         </Suspense>
       );
     case 'spike-flip-gate':
@@ -682,10 +646,6 @@ function DashboardRouteContent({ route }: { route: DashboardRoute }) {
       return <RecentsPage />;
     case 'shared-with-me':
       return <SharedWithMePage />;
-    case 'favorites':
-      return <PersonalCollectionPage kind='favorites' />;
-    case 'resource-trash':
-      return <PersonalCollectionPage kind='resource-trash' />;
   }
 
   return assertNeverRoute(route);

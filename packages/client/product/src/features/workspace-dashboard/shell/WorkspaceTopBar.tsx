@@ -32,8 +32,6 @@ const ROUTE_TITLES: Partial<Record<DashboardRoute['screen'], string>> = {
   recents: 'Recents',
   drafts: 'Drafts',
   'shared-with-me': 'Shared with me',
-  favorites: 'Favorites',
-  'resource-trash': 'Personal trash',
 };
 
 /**

@@ -99,8 +99,6 @@ const CATALOG_SCREENS = {
   'team-settings': true,
   drafts: true,
   recents: true,
-  favorites: true,
-  'resource-trash': true,
   'shared-with-me': true,
 } as const satisfies Record<CatalogRoute['screen'], true>;
 

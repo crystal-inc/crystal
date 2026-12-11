@@ -3,10 +3,6 @@ import { createWorkspaceDocumentService } from '@/features/workspace-runtime/wor
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
 import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
 import { env } from '@/env';
-vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
-  useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
-}));
-
 // Account chrome is outside these workspace acquisition assertions.
 vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
   AccountMenu: () => null,
