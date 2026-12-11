@@ -4,7 +4,6 @@ import type { EditorDevtoolsTab } from '../useEditorDevtools';
 const TABS: readonly EditorDevtoolsTab[] = [
   'performance',
   'logs',
-  'autocomplete',
   'animations',
   'onboarding',
   'tour',
@@ -13,7 +12,6 @@ const TABS: readonly EditorDevtoolsTab[] = [
 const TAB_LABELS: Record<EditorDevtoolsTab, string> = {
   performance: 'Performance',
   logs: 'Logs',
-  autocomplete: 'Autocomplete',
   animations: 'Animations',
   onboarding: 'Onboarding',
   tour: 'Tour',

@@ -225,9 +225,6 @@ web-import            — the "import web page" flow (capture → @repo/workspac
 import-jobs           — the one import path (`startImportJob`) every importer runs
                         through: the job registry, the loading-surface gate, the
                         failure toast and its retry
-canvas-autocomplete   — the canvas ghost: a .crystal window around the selection,
-                        voted model completions previewed in LocalScene, Tab to
-                        apply as one undo entry, Esc to dismiss (has its own README)
 e2e-fixtures          — deterministic scenarios the E2E suite prepares
 tour                  — the in-app product tour: coach marks over the UI, after onboarding
 ```
@@ -405,8 +402,6 @@ its brief, status, final score when available and its own activity. **Przybliż
 do ramki** opens the page holding the child's frame and focuses it through
 `features/editor/core/operations/viewport/zoomToNodes`; a deleted frame gets a
 short notice. Replayed child events use `sessionPath` to join their parent card.
-
-Canvas autocomplete remains a separate Crystal-provided feature.
 
 ### On the device, for local documents
 
@@ -1192,7 +1187,7 @@ One composition supports two server-issued editions. `pro` retains cloud catalog
 
 The Pro agent origin owns one combined cancellation signal per verified hosted scope. Repeated document/catalog captures reuse that identity; a new capture must not reset the live conversation or its Undo history. Account/edition retirement aborts the same owner.
 
-`createProductServices` owns capability admission and origin-aware document services. UI capabilities, HTTP, realtime, resource links, autocomplete and AI all use the same access lifetime; the server independently enforces its current revision. A downgrade drains native work and retires cloud/AI lifetimes. A protected native library identity permits reopening its exact account/library offline without fabricating an authenticated cloud session.
+`createProductServices` owns capability admission and origin-aware document services. UI capabilities, HTTP, realtime, resource links and AI all use the same access lifetime; the server independently enforces its current revision. A downgrade drains native work and retires cloud/AI lifetimes. A protected native library identity permits reopening its exact account/library offline without fabricating an authenticated cloud session.
 
 The macOS local catalog exposes its library location, retained trash, explicit legacy-browser migration and recovery import. Migration copies a claimed source into a separate verified native library and retains the original. Full-document emergency exports import as separate idempotent files; pending-state archives require the original account, library and bootstrap. Regular edits save continuously; only real storage failures present Retry and recovery actions.
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
-import { acquireProjection } from '@/features/canvas-autocomplete/projection/docProjection';
+import { acquireProjection } from '@/features/agent/local/docProjection';
 
 describe('acquireProjection', () => {
   it('shares one projection, ignores repeated handle release and destroys on the last release', async () => {

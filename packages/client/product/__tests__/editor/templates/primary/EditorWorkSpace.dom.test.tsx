@@ -100,9 +100,6 @@ vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
   WorkspaceSurfaceProvider: ({ children }: { children: React.ReactNode }) =>
     children,
 }));
-vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
-  CanvasAutocomplete: () => null,
-}));
 vi.mock('@/features/editor/core/hooks', () => ({
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,
