@@ -25,6 +25,7 @@ mod build_identity;
 mod canvas_activity;
 mod canvas_outputs;
 mod commands;
+mod deep_link;
 mod detached_renderer;
 #[cfg(target_os = "macos")]
 mod local_ai;
@@ -623,6 +624,7 @@ pub fn run() {
             }
             let main = app.get_webview_window("main").expect("main window");
             main.show()?;
+            deep_link::focus_main_window_on_open(app);
             #[cfg(target_os = "macos")]
             platform::macos::traffic_lights::reapply(&main.as_ref().window());
             Ok(())
