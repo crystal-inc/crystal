@@ -77,7 +77,6 @@ export const BrowserInputV1Schema = z.union([
   z.strictObject({ action: z.literal('reload'), viewId }),
   placeOnCanvasV1,
 ]);
-export type BrowserInputV1 = z.infer<typeof BrowserInputV1Schema>;
 
 /** A page as a client with browser views reported it, with its Space pane. */
 const pageV1 = z.strictObject({
@@ -123,4 +122,3 @@ export const BrowserExecutionV1Schema = z.strictObject({
     })
     .optional(),
 });
-export type BrowserExecutionV1 = z.infer<typeof BrowserExecutionV1Schema>;

@@ -80,10 +80,3 @@ export function startColorSampling(
   }
   return cancel;
 }
-
-export function startScreenColorSampling(
-  onPick: (color: RGBA) => void,
-  onCancel: () => void,
-): () => void {
-  return startColorSampling(onPick, onCancel, 'screen');
-}

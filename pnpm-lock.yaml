@@ -1180,9 +1180,6 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/react@19.3.3)(react@19.3.1)
     devDependencies:
-      '@eslint/js':
-        specifier: catalog:eslint-9
-        version: 9.39.5
       '@fast-check/vitest':
         specifier: catalog:testing
         version: 0.6.1(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)
@@ -1447,9 +1444,6 @@ importers:
       eslint:
         specifier: catalog:eslint-9
         version: 9.39.4(jiti@2.7.0)(supports-color@10.2.2)
-      fast-check:
-        specifier: catalog:testing
-        version: 4.11.0
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3

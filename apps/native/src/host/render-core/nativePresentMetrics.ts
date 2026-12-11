@@ -57,17 +57,6 @@ export const NATIVE_PRESENT_METRICS_MAGIC = 0x314d504e;
  */
 export type { NativePresentMetrics } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 
-/** The all-zero block: no cycle has completed (or the host predates the block). */
-export const ZERO_NATIVE_PRESENT_METRICS: NativePresentMetrics = Object.freeze({
-  presentToPresentMs: 0,
-  betweenFramesMs: 0,
-  nextDrawableMs: 0,
-  renderMs: 0,
-  presentMs: 0,
-  presentedFrames: 0,
-  missedDrawables: 0,
-});
-
 /**
  * Decode the native present block out of a `read_frame_metrics` reply. Returns
  * `null` when the reply does not carry one: "absent" is the honest answer, and a

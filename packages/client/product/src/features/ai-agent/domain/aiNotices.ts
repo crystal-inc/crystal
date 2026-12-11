@@ -380,14 +380,6 @@ export function composerNotices({
 
 // --- Agent sessions ---------------------------------------------------------
 
-/** Count a noun using English singular and plural forms. */
-export function countWithNoun(
-  count: number,
-  forms: readonly [singular: string, plural: string],
-): string {
-  return `${count} ${count === 1 ? forms[0] : forms[1]}`;
-}
-
 export const AGENT_TOOL_STATUS_LABELS: Readonly<
   Record<AgentToolCardStatus, string | null>
 > = {

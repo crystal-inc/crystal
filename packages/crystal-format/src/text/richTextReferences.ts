@@ -2,11 +2,6 @@ import { bindingTargetKey } from '@repo/engine/tokens';
 import { hexToRgba, solidFill, type Fill } from '@repo/paint';
 import type { CrystalAttrValue, CrystalTextDoc } from '../model/types';
 
-export interface InlineTextReference {
-  readonly source: string;
-  readonly field: string;
-}
-
 interface TextNode {
   type: string;
   text?: string;

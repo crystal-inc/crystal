@@ -194,14 +194,10 @@ export interface WorkspaceReads {
   getDescendants(id: NodeId): Promise<BaseNode[]>;
   getAncestors(id: NodeId): Promise<BaseNode[]>;
   /**
-   * World-space RENDERED bounds of a node: the node's world position (ancestor
-   * transforms accumulated) with the RENDERED width/height. For
-   * `autoResize: 'fixed'` text whose content overflows its fixed box,
-   * width/height report the measured content extent (which the transform,
-   * pinned to the fixed box, can't reveal). For every other node, and when no
-   * renderer is mounted, this falls back to the world bounds of the transform
-   * box. Read-only: never writes back to the graph. Returns `null` when the
-   * node doesn't exist.
+   * World-space bounds of a node: the world bounds of its transform box, with
+   * ancestor transforms accumulated. Overflowing content of `autoResize:
+   * 'fixed'` text is not included. Read-only: never writes back to the graph.
+   * Returns `null` when the node doesn't exist.
    */
   getRenderedBounds(id: NodeId): Promise<Bounds | null>;
   getTokens(setId?: string): Promise<TokenView[]>;

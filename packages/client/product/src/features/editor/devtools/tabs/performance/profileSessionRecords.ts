@@ -1,6 +1,5 @@
 import {
   LossLedger,
-  type TraceLossSummaryV2,
   type TraceRecordV2,
 } from '@repo/renderer/render-core/trace';
 import {
@@ -11,7 +10,6 @@ import {
 
 export const PROFILE_MEASUREMENT_VERSION = 1;
 export { LossLedger };
-export type ProfileLossSummary = TraceLossSummaryV2;
 
 export interface ReactCommitSample {
   kind: 'react-commit';

@@ -20,10 +20,6 @@ export const WORK_SURFACE_CARD_STYLE = {
   borderRadius: WORK_SURFACE_TRAY_RADIUS,
 } as const;
 
-/** A quiet text action on the tray strip ("Add images or files"). */
-export const WORK_SURFACE_TRAY_ACTION_CLASS =
-  'flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-1.5 text-label font-[420] whitespace-nowrap text-app-label-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50';
-
 /** The card's one primary action, in the composer's send-button treatment. */
 export const WORK_SURFACE_PRIMARY_ACTION_CLASS =
   'flex h-[30px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[12px] bg-app-inverted px-3 text-label font-medium text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed disabled:opacity-50';

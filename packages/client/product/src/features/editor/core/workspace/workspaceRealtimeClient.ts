@@ -277,26 +277,6 @@ export type WorkspaceRealtimeClientUpdateFrameV1 = Readonly<{
   gesture?: { readonly viewId: string; readonly gestureId: string };
 }>;
 
-export type WorkspaceRealtimeServerUpdateFrameV1 =
-  | Readonly<{
-      kind: 'headAdvanced';
-      documentId: string;
-      generation: number;
-      serverSeq: number;
-      stateHash: string;
-      updateId?: string;
-      update?: string;
-      author?: RealtimeAuthor;
-    }>
-  | Readonly<{
-      kind: 'updateAccepted';
-      documentId: string;
-      generation: number;
-      updateId: string;
-      serverSeq: number;
-      stateHash: string;
-    }>;
-
 export interface WorkspaceRealtimeSocket {
   readonly readyState: number;
   readonly bufferedAmount?: number;

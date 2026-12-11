@@ -19,11 +19,3 @@ export const createActivePageStore = () =>
   }));
 
 export const useActivePageStore = createActivePageStore();
-export function useActivePage(): {
-  id: string | null;
-  set: (id: string | null) => void;
-} {
-  const id = useActivePageStore((s) => s.activePageId);
-  const set = useActivePageStore((s) => s.setActivePageId);
-  return { id, set };
-}

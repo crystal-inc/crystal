@@ -45,11 +45,6 @@ export function WorkspaceDocumentBindingProvider({
 export function useOptionalWorkspaceDocumentBinding() {
   return use(WorkspaceDocumentBindingContext);
 }
-export function useWorkspaceRef(): WorkspaceRef {
-  const binding = useOptionalWorkspaceDocumentBinding();
-  if (!binding) throw new Error('Workspace origin is missing');
-  return binding.ref;
-}
 const WorkspaceDocCtx = createContext<WorkspaceDoc | null>(null);
 const WorkspaceHeadCtx = createContext<WorkspaceHeadStore | null>(null);
 

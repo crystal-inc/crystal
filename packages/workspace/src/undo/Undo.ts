@@ -24,7 +24,6 @@ import {
   type HistoryTarget,
 } from '@repo/engine/history';
 import {
-  CAPTURE_TIMEOUT,
   HISTORY_LIMIT,
   HistoryManager,
   type HeldHistoryAction,
@@ -49,16 +48,6 @@ function nodeOfEntity(entity: HistoryEntityPath): string | undefined {
 /** Is `entity` a node itself, not one of its rows or its text body? */
 const isNodeEntity = (entity: HistoryEntityPath): boolean =>
   entity.length === (entity[0] === PAGES ? 4 : 2);
-/**
- * The COALESCE window: tracked writes landing within this of each other fold
- * into ONE undo entry; UNLESS `stopCapturing()` closes the group first. Since
- * `atomic` always stopCaptures (isolate) and every live-edit session commits a
- * single `atomic` on release, the only writer that RELIES on this window is
- * per-keystroke text typing (the `ySyncPlugin` tracked origin; see the
- * product's `currentDoc.ts`): it merges a keystroke burst into one undo
- * (cf. ProseMirror `newGroupDelay`).
- */
-export const UNDO_CAPTURE_TIMEOUT = CAPTURE_TIMEOUT;
 
 export interface UndoStackItem {
   meta: Map<string, unknown>;

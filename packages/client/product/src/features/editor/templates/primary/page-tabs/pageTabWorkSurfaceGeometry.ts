@@ -89,13 +89,3 @@ export function resolvePageTabWorkSurfaceCutout(
     frameHeight: frameRect.height,
   };
 }
-
-export function resolvePageTabWorkSurfaceExtension(
-  tabRect: RectLike,
-  frameRect: RectLike,
-): WorkSurfaceTopExtension | null {
-  return resolvePageTabWorkSurfaceCutout(
-    measurePageTabWorkSurfaceCutout(tabRect, frameRect),
-    frameRect,
-  );
-}
