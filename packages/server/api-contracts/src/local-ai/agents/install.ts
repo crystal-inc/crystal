@@ -16,6 +16,31 @@ const AGENT_INSTALL_LIMITS = {
 const NPM_PACKAGE_NAME_PATTERN =
   /^(?:@[a-z0-9~][a-z0-9-._~]*\/)?[a-z0-9~][a-z0-9-._~]*$/;
 
+/** Native refuses anything but a plain https URL; the helper falls through to the next source instead. */
+function isPlainHttpsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      url.username === '' &&
+      url.password === '' &&
+      // The URL parser drops the default port, so only an explicit other port remains.
+      url.port === ''
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** A path inside the extracted archive: normal components only, after an optional `./`. */
+function isContainedCommand(value: string): boolean {
+  if (value.includes('\0')) return false;
+  const relative = value.startsWith('./') ? value.slice(2) : value;
+  return relative
+    .split('/')
+    .every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
 const AgentVersionSchema = z.string().regex(AGENT_VERSION_PATTERN);
 const AbsolutePathSchema = z
   .string()
@@ -42,13 +67,21 @@ export const AgentInstallPlanSchema: z.ZodType<AgentInstallPlan> =
         source: z.literal('binary'),
         agentId: AcpAgentIdSchema,
         version: AgentVersionSchema,
-        // Length only here; native enforces https.
-        archive: z.string().min(1).max(AGENT_INSTALL_LIMITS.archive),
+        // Native's rules, so a binary it would refuse never leaves the helper.
+        archive: z
+          .string()
+          .min(1)
+          .max(AGENT_INSTALL_LIMITS.archive)
+          .refine(isPlainHttpsUrl),
         sha256: z
           .string()
           .regex(/^[0-9a-f]{64}$/)
           .optional(),
-        cmd: z.string().min(1).max(AGENT_INSTALL_LIMITS.cmd),
+        cmd: z
+          .string()
+          .min(1)
+          .max(AGENT_INSTALL_LIMITS.cmd)
+          .refine(isContainedCommand),
       })
       .strict(),
     z
