@@ -194,13 +194,6 @@ impl RenderState {
         self.budget
     }
 
-    /// Experimental runtime control. Does not clear canonical scene/resource
-    /// sources or synchronously drain the GPU. Normal rendering owns eviction.
-    #[cfg(feature = "test-seams")]
-    pub(crate) fn set_memory_experiment_budget(&mut self, budget: VramBudget) {
-        self.set_resource_budget(budget);
-    }
-
     /// The per-pool cross-pool eviction report from the MOST RECENT frame
     /// (phase 8b.2). Pure observability — the forced-eviction test reads it to
     /// assert the priority ORDER held (cold instances/images shed before any

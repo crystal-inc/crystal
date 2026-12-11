@@ -71,11 +71,6 @@ required-features = ["metal"]
 name = "bench"
 required-features = ["metal"]
 
-# Explicit experiment only; no policy or measurement is installed in the app.
-[[example]]
-name = "split_memory"
-required-features = ["metal", "test-seams"]
-
 [[test]]
 name = "golden_metal"
 required-features = ["metal"]

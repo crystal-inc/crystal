@@ -60,9 +60,6 @@
 //!     to pass on.
 //!
 //! `tests/native_api_parity.rs` exempts these explicitly.
-//! Feature-gated `SetMemoryExperimentBudget` and `ReadMemoryExperimentEvidence`
-//! are native experiment seams, not shipping wasm exports; that guard exempts
-//! them explicitly as well. They never coalesce across content or resources.
 
 use std::sync::mpsc::SyncSender;
 
@@ -242,16 +239,6 @@ pub(crate) enum Msg {
     /// Native-only observation. Does not itself render or treat application as presentation.
     ReadPresentationState {
         reply: Reply<super::PresentationSnapshot>,
-    },
-
-    /// Test-only ordered controls, not wasm exports or production policy.
-    #[cfg(feature = "test-seams")]
-    SetMemoryExperimentBudget {
-        budget: crate::budget::VramBudget,
-    },
-    #[cfg(feature = "test-seams")]
-    ReadMemoryExperimentEvidence {
-        reply: Reply<super::MemoryExperimentEvidence>,
     },
 
     /// The system is (or is no longer) short of memory

@@ -1473,30 +1473,6 @@ fn handle(
         | Msg::SetResourceBudget { .. }
         | Msg::ReadResourceBudget { .. }
         | Msg::DiscardDerivedResources { .. } => unreachable!("loop-owned resource lifecycle"),
-        #[cfg(feature = "test-seams")]
-        Msg::SetMemoryExperimentBudget { budget } => {
-            state.set_memory_experiment_budget(budget);
-            true
-        }
-        #[cfg(feature = "test-seams")]
-        Msg::ReadMemoryExperimentEvidence { reply } => {
-            let budget = state.budget();
-            let (cpu_encoded_raster_est, cpu_rgba_source_est) = state.cpu_asset_bytes();
-            let _ = reply.send(super::MemoryExperimentEvidence {
-                configured_cap_bytes: budget.cap_bytes(),
-                configured_cache_limit_bytes: budget.skia_cache_limit_bytes(),
-                configured_tile_pool_bytes: budget.tile_pool_bytes(),
-                context: state.vram_report(),
-                external_effect_bytes: state.effect_transient_bytes(),
-                cpu_encoded_raster_est,
-                cpu_rgba_source_est,
-                device_resident_bytes: None,
-                pinned_bytes: None,
-                in_flight_bytes: None,
-                reclaimed_bytes: None,
-            });
-            false
-        }
         Msg::FrameCommit {
             buf,
             #[cfg(debug_assertions)]
