@@ -37,7 +37,7 @@ const chunk = z
       new TextEncoder().encode(value).byteLength <= LOCAL_AI_LIMITS.chunkBytes,
     'Local AI chunk exceeds byte limit',
   );
-const document = z.record(z.unknown());
+const document = z.record(z.string(), z.unknown());
 const usage = z
   .object({
     promptTokens: counter,
