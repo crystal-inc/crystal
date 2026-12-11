@@ -18,22 +18,33 @@ describe('welcome canvas', () => {
     expect(result.ok).toBe(true);
   });
 
-  it('holds the brand frames, its tokens and the live field', () => {
+  it('holds the cover, one card per lesson, its tokens and the live field', () => {
     const result = parse(welcomeCanvasText(), { mode: 'strict' });
     if (!result.ok) throw new Error('welcome canvas did not parse');
     const { doc } = result;
     const names = (doc.childOrder.get(parentKey('welcome', null)) ?? []).map(
       (id) => doc.nodes.get(id)?.attrs.name,
     );
-    expect(names).toEqual([
-      'Cover',
-      'Mark',
-      'Light lockup',
-      'Dark lockup',
-      'Palette',
+    expect(names).toEqual(['Cover', 'Learn']);
+    const lessons = ['learn-row-0', 'learn-row-1'].flatMap((row) =>
+      (doc.childOrder.get(parentKey('welcome', row)) ?? []).map(
+        (id) => doc.nodes.get(id)?.attrs.name,
+      ),
+    );
+    expect(lessons).toEqual([
+      'Tokens and themes',
+      'Components',
+      'Shaders',
+      'Auto layout',
+      'Import',
+      'Export',
     ]);
     expect([...(doc.programs?.keys() ?? [])]).toEqual([COBALT_FIELD_ID]);
-    expect(doc.tokenSets.map((set) => set.id)).toEqual(['brand']);
+    expect(doc.tokenSets.map((set) => set.id)).toEqual([
+      'brand',
+      'light',
+      'dark',
+    ]);
   });
 
   it('draws the mark at the size it is given, from the product mark', () => {
@@ -43,8 +54,17 @@ describe('welcome canvas', () => {
     expect(glyph).toMatchObject({ type: 'path' });
     const xs = JSON.stringify(glyph).match(/"x":-?[\d.]+/g) ?? [];
     const widest = Math.max(...xs.map((x) => Number(x.slice(4))));
-    expect(widest).toBeLessThanOrEqual(220);
-    expect(widest).toBeGreaterThan(210);
+    expect(widest).toBeLessThanOrEqual(96);
+    expect(widest).toBeGreaterThan(90);
+  });
+
+  it('shows the button component with copies of it', () => {
+    const result = parse(welcomeCanvasText(), { mode: 'strict' });
+    if (!result.ok) throw new Error('welcome canvas did not parse');
+    const copies = [...result.doc.nodes.values()].filter(
+      (node) => node.attrs.of === 'learn-button-main',
+    );
+    expect(copies).toHaveLength(2);
   });
 
   it('packs as a .crystal file the import reads back', async () => {
