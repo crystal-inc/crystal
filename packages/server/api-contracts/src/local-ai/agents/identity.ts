@@ -1,6 +1,7 @@
 import { ACP_REGISTRY_ID_PATTERN } from '@repo/shared/acp-registry-id';
 import { z } from 'zod';
 import {
+  MANAGED_PROVIDER_IDENTITIES,
   type ManagedProvider,
   ManagedProviderSchema,
 } from '../providers/identity';
@@ -33,6 +34,19 @@ export function parseAgentId(value: string): ParsedAgentId | null {
   return registryId.success
     ? { kind: 'acp', registryId: registryId.data }
     : null;
+}
+
+/**
+ * The agent a device runtime adapter id belongs to: a native adapter maps to its provider and an
+ * ACP adapter id is already the agent id. Anything else is not an agent of this device.
+ */
+export function agentIdOfDeviceAdapter(adapterId: string): AgentId | null {
+  const native = MANAGED_PROVIDER_IDENTITIES.find(
+    (provider) => provider.adapterId === adapterId,
+  );
+  if (native) return native.id;
+  const parsed = parseAgentId(adapterId);
+  return parsed?.kind === 'acp' ? (adapterId as AgentId) : null;
 }
 
 export const AgentIdSchema: z.ZodType<AgentId> = z.custom<AgentId>(

@@ -8,6 +8,7 @@ import {
   AcpAgentIdSchema,
   AgentIdSchema,
   acpAgentId,
+  agentIdOfDeviceAdapter,
   parseAgentId,
 } from './identity';
 
@@ -26,6 +27,16 @@ describe('agent identity', () => {
   ])('parses agent id %s', (value, expected) => {
     expect(parseAgentId(value)).toEqual(expected);
     expect(AgentIdSchema.safeParse(value).success).toBe(expected !== null);
+  });
+
+  it.each([
+    ['claude-code-cli', 'claude'],
+    ['codex-cli', 'codex'],
+    ['acp:gemini', 'acp:gemini'],
+    ['acp:', null],
+    ['gpt', null],
+  ])('maps device adapter %s to agent %s', (adapterId, expected) => {
+    expect(agentIdOfDeviceAdapter(adapterId)).toBe(expected);
   });
 
   it('accepts only ACP agent ids as installable', () => {
