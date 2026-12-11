@@ -80,6 +80,7 @@ catalogs:
   tailwind-4:
     tailwindcss: ^4.3.5
     "@tailwindcss/vite": ^4.3.5
+    "@tailwindcss/postcss": ^4.3.5
 
   prosemirror:
     prosemirror-model: ^1.25.13
