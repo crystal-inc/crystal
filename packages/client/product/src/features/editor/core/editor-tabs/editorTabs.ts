@@ -272,33 +272,6 @@ export function createEditorTabs(
         );
       }
     },
-    /** Only an already-opened hosted file can adopt the previous Full-only tab format. */
-    adoptLegacyWorkspace(workspaceId: string, reference: StoredWorkspaceRef) {
-      if (
-        reference.origin.kind !== 'hosted' ||
-        reference.workspaceId !== workspaceId
-      )
-        throw new Error('Legacy tabs belong to the hosted workspace');
-      let changed = false;
-      const tabs = snapshot.tabs.map((tab): EditorTab => {
-        const view = tab.resource;
-        if (view.workspaceId !== workspaceId || view.reference) return tab;
-        changed = true;
-        return { ...tab, resource: { ...view, reference } };
-      });
-      if (changed)
-        publish(
-          {
-            ...snapshot,
-            tabs,
-            contextWorkspaceKey:
-              snapshot.contextWorkspaceId === workspaceId
-                ? storedWorkspaceRefKey(reference)
-                : snapshot.contextWorkspaceKey,
-          },
-          true,
-        );
-    },
     /** Move a tab before `beforeId`, or after every tab when it is `null`. */
     move(id: string, beforeId: string | null) {
       if (id === beforeId) return;

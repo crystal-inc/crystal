@@ -28,29 +28,6 @@ const references: StoredWorkspaceRef[] = [
 ];
 afterEach(() => localStorage.clear());
 
-it('adopts a confirmed legacy Full tab without changing its id and never claims it for a local library', () => {
-  const tabs = createEditorTabs(
-    { tabs: [], activeTabId: null, contextWorkspaceId: null },
-    () => {},
-  );
-  const legacy = tabs.open(
-    { kind: 'canvas', workspaceId: 'same-id', pageId: 'same-page' },
-    'Page',
-  );
-  expect(() => tabs.adoptLegacyWorkspace('same-id', references[0]!)).toThrow();
-  tabs.adoptLegacyWorkspace('same-id', references[2]!);
-  const adopted = tabs.open(
-    {
-      kind: 'canvas',
-      workspaceId: 'same-id',
-      pageId: 'same-page',
-      reference: references[2],
-    },
-    'Page',
-  );
-  expect(adopted.id).toBe(legacy.id);
-  expect(tabs.getSnapshot().tabs).toHaveLength(1);
-});
 it('keeps main tabs and workspace groups distinct for identical ids in three origins', () => {
   const tabs = createEditorTabs(
     { tabs: [], activeTabId: null, contextWorkspaceId: null },

@@ -42,12 +42,6 @@ export const EDITOR_STORAGE_KEYS = {
   /** Collapsed page groups, keyed by workspace id then group id. */
   pageGroupCollapse: 'pageGroupCollapse',
   /**
-   * Read-once legacy key: the pages a reader had open as tabs, keyed by
-   * workspace id, from before the tab strip. Nothing writes it any more; the
-   * strip reads it once when it has no tabs saved.
-   */
-  openPageTabs: 'openPageTabs',
-  /**
    * Heights the reader dragged the canvas column's modules to, keyed by
    * workspace id then module.
    *
