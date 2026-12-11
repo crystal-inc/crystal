@@ -1,8 +1,4 @@
 import { FullProductAccess } from '@test/features/product-access/_fullProductAccess';
-vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
-  useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
-}));
-
 import {
   cleanup,
   fireEvent,
