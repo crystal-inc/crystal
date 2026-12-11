@@ -88,6 +88,7 @@ export default defineConfig({
             './__tests__/_setup/clientHost.ts',
             './__tests__/_setup/resizeObserver.ts',
             './__tests__/_setup/elementBox.ts',
+            './__tests__/_setup/rangeGeometry.ts',
             './__tests__/_setup/pointerEvents.ts',
             './__tests__/_setup/scrubPixels.ts',
             // jsdom ships no canvas, so the in-thread caret/selection layout

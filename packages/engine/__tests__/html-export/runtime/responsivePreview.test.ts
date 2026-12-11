@@ -72,7 +72,8 @@ describe('responsive HTML preview runtime', () => {
     expect(outer.style.borderRadius).toBe('');
     expect(body.getAttribute('style')).toBeNull();
     expect(children.style.borderRadius).toBe('');
-    expect(paint.style.borderRadius).toBe('12px 12px 12px 12px');
+    // CSSOM serializes four equal corners in their shortest form.
+    expect(paint.style.borderRadius).toBe('12px');
   });
 
   it('binds the serialized split markup by key and drives its look radius', () => {

@@ -23,13 +23,12 @@ const rectangle = {
 } as const satisfies AccessibleSceneNode;
 
 /**
- * Absolute tolerances on a matrix component. Both sides are computed here in
- * double precision and no text rounding happens in between — the mirror writes
- * every digit and this spec parses them back — so basis and translation get the
- * same bound, several orders of magnitude under accumulated rounding and several
- * more under the O(1) gap any real disagreement opens.
+ * Absolute tolerances on a matrix component. The mirror writes every digit, but
+ * CSSOM serializes the declaration back to six significant digits, as Chromium
+ * does, so this spec uses the real-browser spec's bounds: well above that
+ * rounding and far below the O(1) gap any real disagreement opens.
  */
-const MATRIX_TOLERANCE = { basis: 1e-9, translation: 1e-9 };
+const MATRIX_TOLERANCE = { basis: 1e-4, translation: 1e-3 };
 
 function element(host: ParentNode, selector: string): HTMLElement {
   const match = host.querySelector<HTMLElement>(selector);
@@ -132,7 +131,7 @@ describe('SpatialMirrorDom', () => {
     expect(node.style.top).toBe('0px');
     expect(node.style.width).toBe('100px');
     expect(node.style.height).toBe('80px');
-    expect(node.style.transformOrigin).toBe('0 0');
+    expect(node.style.transformOrigin).toBe('0px 0px');
     // The FORM only. One `matrix()` and nothing else is the claim this snapshot
     // makes; what its six numbers must be is a geometry question, answered
     // against `transformAffine` by the corpus block below and pinned as literal
@@ -161,7 +160,7 @@ describe('SpatialMirrorDom', () => {
       mirror.upsert({ ...rectangle, localTransform: transform });
 
       const node = element(host, '[data-node-id="rect-1"]');
-      expect(node.style.transformOrigin).toBe('0 0');
+      expect(node.style.transformOrigin).toBe('0px 0px');
       expect(node.style.width).toBe(`${transform.width}px`);
       expect(node.style.height).toBe(`${transform.height}px`);
       expectAffineEqual(
@@ -206,7 +205,7 @@ describe('SpatialMirrorDom', () => {
 
     const node = element(host, '[data-node-id="rect-1"]');
     expect(node.style.transform).toBe('matrix(0, -1, -1, 0, 70, 70)');
-    expect(node.style.transformOrigin).toBe('0 0');
+    expect(node.style.transformOrigin).toBe('0px 0px');
   });
 
   it('updates pan and zoom with one scene-layer transform', () => {
@@ -217,7 +216,7 @@ describe('SpatialMirrorDom', () => {
 
     const scene = element(host, '[data-canvas-accessibility-scene]');
     expect(scene.style.transform).toBe('translate(40px, -20px) scale(2)');
-    expect(scene.style.transformOrigin).toBe('0 0');
+    expect(scene.style.transformOrigin).toBe('0px 0px');
   });
 
   it('updates an existing node in place without adding wrappers or stale ARIA state', () => {
