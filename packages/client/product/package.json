@@ -61,7 +61,7 @@
     "@tanstack/react-virtual": "catalog:react-19",
     "axios": "catalog:",
     "css-tree": "3.2.1",
-    "framer-motion": "^12.42.0",
+    "framer-motion": "^14.12.0",
     "fzstd": "^0.1.1",
     "jszip": "^3.10.2",
     "kiwi-schema": "^0.5.0",
