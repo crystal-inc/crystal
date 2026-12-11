@@ -13,7 +13,7 @@ only when it names the relay's own loopback host (`127.0.0.1:<port>` or
 `localhost:<port>`, so a DNS-rebinding page is answered 421) and carries no
 `Origin` header (so no web page can drive it, 403). That is the same exposure
 as other local design tools: any program running as this user on this Mac can
-reach it. A request that presents a bearer — the stdio bridge's — must present
+reach it. A request that presents a bearer, the stdio bridge's, must present
 the right one.
 
 Each installation starts its relay at its own port, so its address stays put:
@@ -21,8 +21,8 @@ production `23589`, dev slot `n` `23590 + n` (`defaultPort`, chosen by the
 native shell). The desktop or a stdio helper owns that loopback relay. An occupied port is reused only after authenticating
 this installation and checking its backend, allowed editor origins and relay
 protocol version (`RELAY_PROTOCOL_VERSION` in `src/relayProtocol.ts`, signed
-into the health proof). A relay of another or no version — an older helper kept
-alive by a long-lived client — counts as a foreign listener. Bump the version
+into the health proof). A relay of another or no version, an older helper kept
+alive by a long-lived client, counts as a foreign listener. Bump the version
 whenever the health, host-bridge or MCP authorization protocol changes. Otherwise
 the helper tries successive ports, skipping the other installations' own
 addresses (`23589` to `23653`). The selected address is saved in

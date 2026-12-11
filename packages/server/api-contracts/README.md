@@ -43,15 +43,15 @@ vocabulary and is not mounted in `apiContract`.
 
 ```text
 src/
-├── agent/               — sessions, turns, models, events and attachments
-├── local-ai/            — device offerings and bounded execution
-├── capture/             — capture contract and diagnostics
-├── profile/             — account profile contract
-├── canvas-autocomplete/ — bounded completion and decision reports
-├── workspace-realtime/  — socket protocol (v3 Yjs, v4 compact) and update author
-├── web-import/          — normalized editable layer tree
-├── plugin-network/      — broker vocabulary
-└── index.ts             — public exports and RPC registry
+├── agent/               # sessions, turns, models, events and attachments
+├── local-ai/            # device offerings and bounded execution
+├── capture/             # capture contract and diagnostics
+├── profile/             # account profile contract
+├── canvas-autocomplete/ # bounded completion and decision reports
+├── workspace-realtime/  # socket protocol (v3 Yjs, v4 compact) and update author
+├── web-import/          # normalized editable layer tree
+├── plugin-network/      # broker vocabulary
+└── index.ts             # public exports and RPC registry
 ```
 
 ## Ownership

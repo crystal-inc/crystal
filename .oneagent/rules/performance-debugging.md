@@ -159,12 +159,12 @@ future investigations benefit from this one. Remove temporary diagnostic changes
 These are project rules synthesized from primary methodology sources; diagnostic
 branches and completion criteria are our application of them.
 
-- [Google SRE: Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/) — systematic examination and controlled hypothesis testing.
-- [Brendan Gregg: Performance Analysis Methodology](https://www.brendangregg.com/methodology.html) — characterize the problem and workload before selecting tools.
-- [Brendan Gregg: USE Method](https://www.brendangregg.com/usemethod.html) — resource utilization, saturation and errors, including limitations of averages.
-- [Andreas Zeller: Introduction to Debugging](https://www.debuggingbook.org/html/Intro_Debugging.html) — predictions and experiments for a causal explanation.
-- [Andreas Zeller: Reducing Failure-Inducing Inputs](https://www.debuggingbook.org/html/DeltaDebugger.html) — reduction with a failure-specific outcome.
-- [Git bisect](https://git-scm.com/docs/git-bisect) — revision search with testable good/bad states and explicit skips.
+- [Google SRE: Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/): systematic examination and controlled hypothesis testing.
+- [Brendan Gregg: Performance Analysis Methodology](https://www.brendangregg.com/methodology.html): characterize the problem and workload before selecting tools.
+- [Brendan Gregg: USE Method](https://www.brendangregg.com/usemethod.html): resource utilization, saturation and errors, including limitations of averages.
+- [Andreas Zeller: Introduction to Debugging](https://www.debuggingbook.org/html/Intro_Debugging.html): predictions and experiments for a causal explanation.
+- [Andreas Zeller: Reducing Failure-Inducing Inputs](https://www.debuggingbook.org/html/DeltaDebugger.html): reduction with a failure-specific outcome.
+- [Git bisect](https://git-scm.com/docs/git-bisect): revision search with testable good/bad states and explicit skips.
 
 Consult platform/tool documentation when an experiment needs a particular
 capability. Auditing our profiler is a separate investigation, not the default

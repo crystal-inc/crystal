@@ -12,7 +12,7 @@ narrowly; no issue title or identifier is required.
 
 ## Scan
 
-1. Derive exactly five materially different, 3–8 term queries from the proposed
+1. Derive exactly five materially different, 3-8 term queries from the proposed
    work:
    - user outcome plus affected object;
    - workflow or state transition plus product surface;
@@ -38,7 +38,7 @@ narrowly; no issue title or identifier is required.
    not enough.
 
 5. Fetch at most five strongest candidates in one parallel batch. Read at most
-   one follow-up source per finalist — comments or a linked/parent document —
+   one follow-up source per finalist (comments or a linked/parent document),
    in one final batch, only when its body is empty or points there. Stop there.
 
 Linear budget: three parallel batches, at most 15 read calls.
@@ -47,11 +47,11 @@ Linear budget: three parallel batches, at most 15 read calls.
 
 Keep the user-approved scope exact. Classify every finalist:
 
-- **Current-scope context** — a decision or constraint that informs the
+- **Current-scope context**: a decision or constraint that informs the
   requested work without adding deliverables.
-- **Dependency or conflict** — something the requested work cannot satisfy
+- **Dependency or conflict**: something the requested work cannot satisfy
   without a decision; surface it before proceeding.
-- **Adjacent opportunity** — related work that touches the same seam but is not
+- **Adjacent opportunity**: related work that touches the same seam but is not
   required for the requested outcome. Keep it outside scope unless the user
   explicitly approves expansion.
 

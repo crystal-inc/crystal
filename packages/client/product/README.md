@@ -1,6 +1,6 @@
 # @repo/product
 
-The editor product itself — every screen, feature, store and interaction a user
+The editor product itself: every screen, feature, store and interaction a user
 meets. `apps/web` and `apps/native` are composition roots of a handful of files
 each; they install a `ClientHost` and render this package's `ProductApp`. When a
 change sounds like "the editor does X", it belongs here.
@@ -16,10 +16,10 @@ Zustand, TanStack Router.
 ## Where it sits
 
 ```
-apps/web · apps/native  — composition roots: install a ClientHost, render ProductApp
-    └── @repo/product         — THIS PACKAGE: UI, stores, features, interactions
-            └── @repo/renderer      — render-core host, interactions, chrome projection
-                    └── @repo/engine      — pure TypeScript domain model (zero deps)
+apps/web · apps/native  # composition roots: install a ClientHost, render ProductApp
+    └── @repo/product         # THIS PACKAGE: UI, stores, features, interactions
+            └── @repo/renderer      # render-core host, interactions, chrome projection
+                    └── @repo/engine      # pure TypeScript domain model (zero deps)
 ```
 
 ## Realtime collaboration ownership
@@ -94,7 +94,7 @@ their first blocked lane, and account/auth/network failures still reject.
 
 ## Public surface
 
-Consumers import through explicit subpaths — there is no root barrel.
+Consumers import through explicit subpaths. There is no root barrel.
 
 | Import                                | What                                                                                                                                                                                                                    |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -103,8 +103,8 @@ Consumers import through explicit subpaths — there is no root barrel.
 | `@repo/product/createProductServices` | the account-scoped Pro/Free service factory                                                                                                                                                                             |
 | `@repo/product/platform`              | `ClientHost` contract + registry                                                                                                                                                                                        |
 | `@repo/product/editor-engine`         | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the view-scoped `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
-| `@repo/product/bench`                 | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens                                                                                          |
-| `@repo/product/testing`               | `__resetForMeasurement` — puts the editor's module-level singletons back                                                                                                                                                |
+| `@repo/product/bench`                 | `buildBenchScene` / `buildMixed` / `BENCH_SCENES`: the deterministic stress-scene generators used by the in-app bench screens                                                                                           |
+| `@repo/product/testing`               | `__resetForMeasurement`: puts the editor's module-level singletons back                                                                                                                                                 |
 | `@repo/product/styles.css`            | the product stylesheet                                                                                                                                                                                                  |
 
 `editor-engine` is published for the headless `@repo/perf` harness, which boots
@@ -118,7 +118,7 @@ scene-building functions already produce and captures them as fixtures, so a
 second hand-written scene builder can never quietly diverge from the one the
 in-app bench screens use.
 
-## `ClientHost` — the one platform seam
+## `ClientHost`: the one platform seam
 
 Anything that genuinely differs between a browser and a Tauri shell enters
 through one injected object, never through runtime platform detection:
@@ -160,7 +160,7 @@ HttpOnly cookie pair plus the in-memory CSRF proof. The packaged native app,
 whose document is served from `tauri://`, uses `bearer`: the server answers
 that origin with a token pair in the body, the access token lives only in the
 session's memory, and the refresh token is kept by the host in the macOS
-Keychain — never in `localStorage`, `sessionStorage` or IndexedDB. Each rotation
+Keychain, never in `localStorage`, `sessionStorage` or IndexedDB. Each rotation
 replaces the kept token before the new access token is used, because the server
 revokes the whole session when a spent refresh token comes back. Request sites
 never branch on the carrier: they apply the session's `RequestAuthorization`
@@ -190,15 +190,15 @@ implementations. Shared product code is the default, and a capability on
 
 ```
 src/
-├── ProductApp.tsx        — the application root
-├── composition.ts        — service composition
+├── ProductApp.tsx        # the application root
+├── composition.ts        # service composition
 ├── createProductServices.ts
-├── navigation/           — router provider + route table
-├── platform/             — ClientHost contract, registry, probes (.web / .tauri), saveFile
-├── shared/               — cross-feature: api client, app-shell, panel, overlays,
+├── navigation/           # router provider + route table
+├── platform/             # ClientHost contract, registry, probes (.web / .tauri), saveFile
+├── shared/               # cross-feature: api client, app-shell, panel, overlays,
 │                           components, stores, capability, render-core glue
-├── features/             — one folder per product feature (see below)
-├── dev/                  — development-only surfaces
+├── features/             # one folder per product feature (see below)
+├── dev/                  # development-only surfaces
 ├── assets/ · styles/
 └── env.ts
 ```
@@ -206,36 +206,36 @@ src/
 ### Features
 
 ```
-editor                — the canvas editor (by far the largest; see below)
-ai-agent              — the agent surface and its transport
-agent                 — unified agent sessions, event timeline and chat hooks
-auth                  — the auth boundary, sign-in/sign-up/recovery screens, account menu
-profile               — the signed-in account's profile
-text-editor           — ProseMirror text editing surface
-tokens                — the Token manager: Sets, Themes, the picker, binding UI,
+editor                # the canvas editor (by far the largest; see below)
+ai-agent              # the agent surface and its transport
+agent                 # unified agent sessions, event timeline and chat hooks
+auth                  # the auth boundary, sign-in/sign-up/recovery screens, account menu
+profile               # the signed-in account's profile
+text-editor           # ProseMirror text editing surface
+tokens                # the Token manager: Sets, Themes, the picker, binding UI,
                         the canvas-side module, import/export
-plugin-host           — plugin runtime adapters, permission UI, sandboxed plugin panel
-workspace-catalog     — the workspace list
-workspace-dashboard   — a workspace's landing surface
-workspace-preview     — offscreen preview baking (has its own README)
-workspace-surface     — the WorkspaceSurface implementation
-figma-import          — .fig file import
-crystal-file          — .crystal export and import
-web-import            — the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
-import-jobs           — the one import path (`startImportJob`) every importer runs
+plugin-host           # plugin runtime adapters, permission UI, sandboxed plugin panel
+workspace-catalog     # the workspace list
+workspace-dashboard   # a workspace's landing surface
+workspace-preview     # offscreen preview baking (has its own README)
+workspace-surface     # the WorkspaceSurface implementation
+figma-import          # .fig file import
+crystal-file          # .crystal export and import
+web-import            # the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
+import-jobs           # the one import path (`startImportJob`) every importer runs
                         through: the job registry, the loading-surface gate, the
                         failure toast and its retry
-canvas-autocomplete   — the canvas ghost: a .crystal window around the selection,
+canvas-autocomplete   # the canvas ghost: a .crystal window around the selection,
                         voted model completions previewed in LocalScene, Tab to
                         apply as one undo entry, Esc to dismiss (has its own README)
-e2e-fixtures          — deterministic scenarios the E2E suite prepares
-tour                  — the in-app product tour: coach marks over the UI, after onboarding
+e2e-fixtures          # deterministic scenarios the E2E suite prepares
+tour                  # the in-app product tour: coach marks over the UI, after onboarding
 ```
 
-**Browser capture** — select / insert / copy from the built-in browser
+**Browser capture**: select / insert / copy from the built-in browser
 (`features/editor/core/browser`). `captureFromBrowser` asks the host's
-`capturePage` for a FRESH, hidden load of the browser's URL — never the visible
-page — and normalizes the layer tree into the shared source-import IR. **Insert
+`capturePage` for a FRESH, hidden load of the browser's URL, never the visible
+page, and normalizes the layer tree into the shared source-import IR. **Insert
 page** loads the whole page at 1440 × 900 (`INSERT_PAGE_VIEWPORT`), whatever
 the pane's size, matching the dashboard's **Import from web**; an element
 capture loads at the pane's own size, so the element lays out as the user saw
@@ -250,7 +250,7 @@ canvas clipboard for an ordinary paste. Only the native host provides
 The device agent places pages the same way, through its `browser` tool's
 `place_on_canvas` action (`core/browser/placeBrowserPageOnCanvas`): a `url`
 (an open tab showing it answers from its kept capture, else a fresh hidden
-load) or a `viewId`, and optionally one `element` — the first match of a CSS
+load) or a `viewId`, and optionally one `element`: the first match of a CSS
 `selector`, or the element the picker would pick at a `point` of that tab's
 viewport (`BrowserSession.elementAt`, native `browser_element_at`). It lands
 on `pageId`, any page the user works on, or else the page the user is on, as
@@ -281,7 +281,7 @@ Both are answered ahead of the click where they can be
   page would make is captured in the background (`pageCapturePrewarm`). A click
   uses that capture, or waits for the one under way; Insert then costs turning
   the tree into layers. One page is kept per tab, keyed by document, address,
-  viewport and density, and dropped — cancelled when nobody waits for it — on a
+  viewport and density, and dropped (cancelled when nobody waits for it) on a
   navigation, a reload (a new `documentId`), the tab hiding or closing, and
   after `KEPT_CAPTURE_TTL_MS` (a minute). A background failure is never shown:
   the click makes its own attempt; a background capture that found the host
@@ -318,8 +318,8 @@ the rule: turning the picker on is the user asking for it.
 most `KEPT_CAPTURE_TTL_MS` before the click. The guest reports no input events,
 so the closest signals stand in for them: a title change within the same
 document and the user focusing the guest drop what was kept (and re-prewarm the
-page once it is stable). A page that changes on its own within the minute — a
-timer, a live feed — can still answer from before the change.
+page once it is stable). A page that changes on its own within the minute (a
+timer, a live feed) can still answer from before the change.
 
 **One budget, and a click always wins.** Kept captures share one budget per
 host (`keptCaptures`: `MAX_KEPT_CAPTURES` entries and `MAX_KEPT_CAPTURE_BYTES`,
@@ -328,32 +328,32 @@ together). Background work for every tab of a host runs through one lane
 (`backgroundCaptureLane`): one capture at a time, the picker's before a page's,
 leaving the host's other session for a click. A click never waits behind
 background work it did not join, and when another tab's click holds that other
-session, a click answered `busy` preempts the background holder — it closes its
-session — and tries once more (`captureInForeground`). Background work a click
+session, a click answered `busy` preempts the background holder (it closes its
+session) and tries once more (`captureInForeground`). Background work a click
 already waits for is never preempted.
 
 ### Inside `features/editor`
 
 ```
-core/                 — the editor's domain layer (no JSX)
-│   ├── stores/          — Zustand stores: scene, selection, viewport, tools, editing,
+core/                 # the editor's domain layer (no JSX)
+│   ├── stores/          # Zustand stores: scene, selection, viewport, tools, editing,
 │   │                      activePage, frameLock, rendererStatus, canvasPreferences, …
-│   ├── hooks/           — where a component reads a store from (useScene, usePage,
+│   ├── hooks/           # where a component reads a store from (useScene, usePage,
 │   │                      useEditing, useRendererStatus, …). NOT complete: the
 │   │                      per-node reads (useSceneNode, useSceneNodes) still live
 │   │                      beside the scene store itself, so "components never
 │   │                      import a store" is unsatisfiable for those today. Moving
 │   │                      them here is the fix; until then, prefer this folder and
 │   │                      do not add new direct-store reads.
-│   ├── engine/          — stateProvider.ts: the CanvasStateProvider adapter
-│   ├── operations/      — user-level scene operations composed from engine primitives
+│   ├── engine/          # stateProvider.ts: the CanvasStateProvider adapter
+│   ├── operations/      # user-level scene operations composed from engine primitives
 │   ├── selection/ · creation-property-memory/ · text-creation-properties/
 │   ├── preview/ · text/ · values/ · tokens/ · constants/ · types/
-│   ├── accessibility/   — the DOM spatial mirror E2E measures
+│   ├── accessibility/   # the DOM spatial mirror E2E measures
 │   ├── fonts/ · images/ · storage/ · workspace/ · render-core/
-├── ui/                  — compound components, structure only (its own README)
+├── ui/                  # compound components, structure only (its own README)
 │   └── editor/ · toolbar/ · panel/ · layers/ · properties/ · values/ · tasks/ · ai/
-├── templates/primary/   — the layout that composes those compounds
+├── templates/primary/   # the layout that composes those compounds
 ├── ai-chat/ · devtools/ · bench/ · spike/
 ```
 
@@ -370,7 +370,7 @@ conversation store.
 `useAgentChat`. `features/editor/ui/agent-chat` supplies the visual compounds,
 and `templates/primary/AgentChatPanel` connects them to the editor.
 
-A new conversation opens on the composer alone — no heading or starter
+A new conversation opens on the composer alone: no heading or starter
 prompts. The composer is the work-surface variant of `AiChatInput`: the prompt
 card sits on a tray whose strip carries the attachment chips and **Add images
 or files**, which attaches from the picker; files can also be dropped natively.
@@ -579,9 +579,9 @@ through `OnboardingSessionProvider` (`useOnboardingSession()`; `null` once there
 
 While it is pending, `AppRoutes` shows `OnboardingSurface` in place of any route, and the route is
 kept: finishing lands wherever the reader was going (the dashboard for a new account, an
-invitation they opened). The surface wears the editor's clothes — its frame, a titlebar whose tabs
+invitation they opened). The surface wears the editor's clothes (its frame, a titlebar whose tabs
 are the steps, the Tasks card where the left column sits, a canvas, and a tools row cut down to
-Move and **Skip questions** — with no document behind any of it. The canvas pans and zooms like a
+Move and **Skip questions**) with no document behind any of it. The canvas pans and zooms like a
 canvas (scroll, pinch, drag the background) within bounds (`shared/pan-zoom`), so the questions can
 never be lost. Number keys pick an answer and Enter continues.
 
@@ -676,7 +676,7 @@ was shown last is not carried over (`mainOpeningPageId` in
 `core/workspace/mainOpening`, which the canvas, the tab strip and the loading
 picture all open by), behind a browser tab too. A Space opens on the page it
 shows beside. A page this device has never
-shown — and a pane with no saved camera — opens framed on its content at no
+shown, and a pane with no saved camera, opens framed on its content at no
 more than 100%, or with the origin in the middle on an empty page
 (`operations/viewport/frameOpeningView`). The editor space writes tabs and
 layout at once, but a moving camera only once it has been still for a second,
@@ -742,8 +742,8 @@ by document when more than one is open), followed by **New page**. **Spaces** on
 the right, after a divider, are everything else: browsers and splits.
 
 A split is a tab of its own (`EditorSplitResource` in
-`core/editor-tabs/editorTabs.ts`): Main's view — a page or a browser, which keeps
-its own tab — on `mainSide`, and one second view, side-pane content anchored to
+`core/editor-tabs/editorTabs.ts`): Main's view (a page or a browser, which keeps
+its own tab) on `mainSide`, and one second view, side-pane content anchored to
 the split tab. Clicking a page shows it alone; clicking the split shows both.
 Opening anything beside Main (**Open in split**, **Open in browser**, a browser
 popup) makes a split of the view on screen, or replaces the second view of the
@@ -768,9 +768,9 @@ snapshot of the document to a module worker, then forwards its Yjs updates,
 coalesced per frame. The worker holds a replica of the document, fingerprints
 the pages it is asked about (`workspacePageFingerprints`) and renders those
 whose stored fingerprint differs on an `OffscreenCanvas` through render-core's
-wasm — 720 × 450, framed on the page's primary content (`fillRatio` 0.92, at
+wasm: 720 × 450, framed on the page's primary content (`fillRatio` 0.92, at
 most 2×), on the page's own background. Every page is asked about on start
-and again once the document has been quiet for 2.5 s after an edit — every
+and again once the document has been quiet for 2.5 s after an edit: every
 page, since a page that instances a component set on another page changes with
 it, and the fingerprints say which pages did. Pictures are committed one at a
 time in arrival order against the fingerprint the store held, so a late one
@@ -791,8 +791,8 @@ served module in dev; `startPagePreviewWorker.tauri.ts`), and WebKit drops what
 is posted to a module worker before its module has run, so the editor waits for
 its `started` before sending anything. A host whose workers cannot render (no
 WebGL2 `OffscreenCanvas`) stops forwarding updates and bakes the same pages
-on the editor's thread instead — only while the editor is hidden, the rule the
-file card follows: rebuilding one copy of a 12k-node document blocks the thread
+on the editor's thread instead, only while the editor is hidden (the rule the
+file card follows): rebuilding one copy of a 12k-node document blocks the thread
 for about a second, which no idle slice bounds. A pass renders every queued
 page from one copy and ends when the editor is shown again or the document
 moves; pages queued while it is on screen wait. A compact-backed document bakes
@@ -816,8 +816,8 @@ native persistence barrier before capturing bytes. Hosted acquisition waits
 for authenticated authority; the helper never guesses a document store from
 an ID.
 
-**Importing a file into a new one.** Every importer — a web page, `.fig`,
-`.penpot`, `.crystal` — runs through one path (`features/import-jobs`,
+**Importing a file into a new one.** Every importer (a web page, `.fig`,
+`.penpot`, `.crystal`) runs through one path (`features/import-jobs`,
 `startImportJob`): it creates the file, starts its job, reports a failure once
 as a closed code and keeps the file for a retry; an importer brings only how
 it fills the file. A foreign format is a small spec (`convertedFileImport`):
@@ -880,7 +880,7 @@ parsed in the background and converted on the editor's thread inside the job
 Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls
 `addFont`, so a bundle carries zero fonts in practice. NATIVE DROP is not
-supported — the native host has no read-by-path capability, so the Tauri app
+supported: the native host has no read-by-path capability, so the Tauri app
 imports through the button only.
 
 ## Background tasks
@@ -952,8 +952,8 @@ render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
   edges together; each ring starts 390 ms after the one inside it, so the
   wave moves at the same pace on every frame. Within a ring the tiles start
   one after another, evenly spaced over up to a further 1.21 s (less in the
-  inner rings) in a fixed shuffled order. Each tile only fades — in over
-  350 ms, held until 0.52 s, out over 0.86 s — and is never resized. A new wave
+  inner rings) in a fixed shuffled order. Each tile only fades (in over
+  350 ms, held until 0.52 s, out over 0.86 s) and is never resized. A new wave
   leaves the middle every 2.25 s, before the last one reaches the edges, so
   the middle never sits empty for long; at most half of all tiles, and of the
   edge tiles, are lit at once, like the agent's loader. There is no first
@@ -963,8 +963,8 @@ render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
   colour: on a light canvas (relative luminance above 0.18) `#0F1320` at 9 %,
   on a dark one white at 10 %. A change of theme or page background draws
   the veil anew in the new tone.
-- **Hand-off.** Once a frame goes — its content revealed in its place, or the
-  import given up — its veil fades out over 320 ms (ease-out cubic) where it
+- **Hand-off.** Once a frame goes (its content revealed in its place, or the
+  import given up) its veil fades out over 320 ms (ease-out cubic) where it
   was, over the content showing beneath it.
 - **Reduced motion.** Every tile in place, still, and no fade-out.
 
@@ -972,8 +972,8 @@ render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
 
 The Export section of the properties panel offers an MP4 video of a single selected
 node (the control is hidden for several nodes). Its settings are transient, kept only
-while the panel is open and not persisted in the node's export settings: duration 0.5–60 s
-(default 5), 24 / 30 / 60 fps (default 30) and scale 0.25–4× (default 1).
+while the panel is open and not persisted in the node's export settings: duration 0.5-60 s
+(default 5), 24 / 30 / 60 fps (default 30) and scale 0.25-4× (default 1).
 
 Each frame is rendered by the render-core node export at its program time as raw
 RGBA (see the renderer's export channel), so time-driven program motion plays. The
@@ -996,8 +996,8 @@ motion driven by pointer or state is absent from the video.
 `features/comments` pins comment threads on the canvas; they are stored in the
 document (`doc.comments`, see the `@repo/workspace` README), so they work the
 same on local and hosted files and sync with the document. With the Comment
-tool (`C`) a click opens a composer where it landed — nothing is stored until
-it is posted — anchored to the topmost element under the click (a layer inside
+tool (`C`) a click opens a composer where it landed (nothing is stored until
+it is posted), anchored to the topmost element under the click (a layer inside
 an instance anchors to the instance), or to the page point on empty canvas.
 `CommentLayer` (mounted in `EditorCanvas`) draws pins only while the tool is
 active or a thread is open; a pin follows its element, falls back to where it
@@ -1020,7 +1020,7 @@ entries, editable, followed by everything its descendants carry, aggregated
 like Selection colors (siblings with the same kind and title collapse to ×n;
 a dangling navigate target or a twin diagnostic marks a warning row; a row
 selects its owners). A multi-selection lists only the aggregate. An instance's
-entries come from its component and are read-only — "Behavior is edited on the
+entries come from its component and are read-only: "Behavior is edited on the
 component." The aggregate re-collects only when a change lands inside the
 selected subtrees or a component source they render.
 
@@ -1028,15 +1028,15 @@ selected subtrees or a component source they render.
   minus. Clicking it opens it (one at a time) to its description and its
   params; title, kind and the CSS / JS / HTML sit behind a quiet **Code**
   disclosure inside it. Aggregate rows use the same strip, read-only.
-- Params are ordinary property fields — a number scrubs with its unit and is
+- Params are ordinary property fields: a number scrubs with its unit and is
   clamped to its range, a colour opens the colour picker, a select offers its
   options, a toggle is a checkbox. A scrub previews through the live-edit
   overlay and commits once on release; every other edit commits at once.
 - Editing the description never writes it. Enter (Shift+Enter for a new line)
   or **Apply** starts a NEW agent task on the layer
   (`core/operations/behavior/rewriteBehaviorEntry`, through
-  `AgentSessionService`) asking it to rewrite only that entry — same id and
-  enabled flag, the new description, matching code, params and title — on the
+  `AgentSessionService`) asking it to rewrite only that entry (same id and
+  enabled flag, the new description, matching code, params and title) on the
   document's last-used model, else the first available one. Blur or Escape put
   the stored text back. While the turn runs the entry shows a spinner and the
   description is read-only (`useBehaviorRewrite`, state in the
@@ -1047,7 +1047,7 @@ selected subtrees or a component source they render.
   written. Adding stops at 32 entries.
 - Every add, update and remove (`core/operations/behavior/`) commits the whole
   list as one `Edit behavior` action through a property intent, so the
-  engine's property decision — slice, instance layer, locked node — is the only
+  engine's property decision (slice, instance layer, locked node) is the only
   editability rule.
 - **Open in browser** exports the selection as a standalone document whose
   extra pages are `collectNavigateClosure` of it, so navigate entries work
@@ -1107,7 +1107,7 @@ hooks (core/hooks)  →  compounds (ui/)  →  templates (templates/)
 - **Domain hooks wrap the stores.** A component never imports a Zustand store
   directly; it calls a hook from `core/hooks/`. That indirection is what lets a
   store be split, renamed, or backed by something else without touching the UI.
-- **Compound components are structure only** — zero domain logic — and expose
+- **Compound components are structure only**, zero domain logic, and expose
   React context in the `{ state, actions, meta }` shape.
 - **Templates compose compounds into a layout.** Swapping the template swaps the
   UI style without touching a feature.
@@ -1121,10 +1121,10 @@ prop, no `forwardRef`.
   `ClientHost`, or add one. `.web` / `.tauri` suffixes are for module-level
   differences, not for branching on an environment check.
 - **Components never import a store.** Go through `core/hooks/`. The per-node
-  scene reads are the standing exception, not a licence — see `core/` above.
+  scene reads are the standing exception, not a licence; see `core/` above.
 - **Compounds hold no domain logic**; templates hold no domain logic either.
 - **Never re-export another workspace's symbol.** Import `@repo/engine/scene`,
-  `@repo/workspace`, `@repo/ui-kit/...` directly at the call site — a local
+  `@repo/workspace`, `@repo/ui-kit/...` directly at the call site: a local
   bridge module that only forwards a symbol is banned repo-wide.
 - **Every insertion or reparent calls `canAcceptChild`** (`canAcceptChildInGraph`
   when a graph is at hand) before writing. The scene graph does not enforce
@@ -1133,7 +1133,7 @@ prop, no `forwardRef`.
   lands as one labelled undo entry. Live gesture previews use
   `doc.ephemeralLive` plus one `atomic` on release.
 - **Colours come from theme tokens**, never hardcoded values.
-- **Never import `@repo/product/testing` from production code** — the subpath
+- **Never import `@repo/product/testing` from production code**: the subpath
   export exists so test-only usage stays visible in imports.
 
 ## Testing
@@ -1150,7 +1150,7 @@ production bundles.
 
 DOM tests are `*.dom.test.tsx` and run under jsdom through `renderWithDoc`,
 which opens a real in-memory `WorkspaceDoc`. Prefer integration-style tests that
-drive a whole feature the way a user does over isolated component tests — see
+drive a whole feature the way a user does over isolated component tests; see
 the repo's testing conventions.
 
 ### Teams and authenticated sharing

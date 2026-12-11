@@ -15,41 +15,41 @@ Color, paint, stroke, effect, blend, and conversion primitives. The package is p
 
 ```
 src/
-├── types/                  — all type definitions (no runtime)
-│   ├── rgba.ts             — RGBA, HSVA, HSLA, OKLCHA + isRGBA guard
-│   ├── paint.ts            — solid/gradient/image paints + gradient transforms
-│   ├── blend.ts            — BlendMode (16 CSS blend modes)
-│   ├── fill.ts             — Fill { paint, opacity, visible, blendMode?, referenceId? }
-│   ├── stroke.ts           — Stroke + uniform/per-side StrokeWeight
-│   ├── imageAdjustments.ts — image tone controls, clamping, wire order
-│   └── effect.ts           — Effect + EffectType
+├── types/                  # all type definitions (no runtime)
+│   ├── rgba.ts             # RGBA, HSVA, HSLA, OKLCHA + isRGBA guard
+│   ├── paint.ts            # solid/gradient/image paints + gradient transforms
+│   ├── blend.ts            # BlendMode (16 CSS blend modes)
+│   ├── fill.ts             # Fill { paint, opacity, visible, blendMode?, referenceId? }
+│   ├── stroke.ts           # Stroke + uniform/per-side StrokeWeight
+│   ├── imageAdjustments.ts # image tone controls, clamping, wire order
+│   └── effect.ts           # Effect + EffectType
 ├── constants/
-│   └── colors.ts           — BLACK, WHITE (frozen RGBA)
+│   └── colors.ts           # BLACK, WHITE (frozen RGBA)
 ├── styles/
-│   ├── defaults.ts         — createDefaultFill(), createDefaultStroke(), solidFill()
-│   └── strokeWeight.ts     — scalar reduction, collapse, validation, parsing
+│   ├── defaults.ts         # createDefaultFill(), createDefaultStroke(), solidFill()
+│   └── strokeWeight.ts     # scalar reduction, collapse, validation, parsing
 ├── conversions/
-│   ├── hex.ts              — rgbaToHex, rgbaToHex8, hexToRgba
-│   ├── hsv.ts              — rgbaToHsva, hsvaToRgba
-│   ├── hsl.ts              — rgbaToHsla, hslaToRgba
-│   ├── oklch.ts            — rgbaToOklch, oklchToRgba
-│   └── output.ts           — rgbaToCss, cssToRgb24, cssToRgba32
-├── gradient.ts             — interpolateColor, sampleGradient
-├── colorStop.ts            — stable-id color-stop construction
-└── equality.ts             — structural paint/fill/stroke equality
+│   ├── hex.ts              # rgbaToHex, rgbaToHex8, hexToRgba
+│   ├── hsv.ts              # rgbaToHsva, hsvaToRgba
+│   ├── hsl.ts              # rgbaToHsla, hslaToRgba
+│   ├── oklch.ts            # rgbaToOklch, oklchToRgba
+│   └── output.ts           # rgbaToCss, cssToRgb24, cssToRgba32
+├── gradient.ts             # interpolateColor, sampleGradient
+├── colorStop.ts            # stable-id color-stop construction
+└── equality.ts             # structural paint/fill/stroke equality
 ```
 
 ## Color spaces
 
 | Format         | Shape                      | Range                      | Used for                                        |
 | -------------- | -------------------------- | -------------------------- | ----------------------------------------------- |
-| **RGBA**       | `{ r, g, b, a }`           | 0–1                        | Primary internal format. Node components. Math. |
-| **HSVA**       | `{ h, s, v, a }`           | h: 0–360, s/v/a: 0–1       | Color picker (primary color space)              |
-| **HSLA**       | `{ h, s, l, a }`           | h: 0–360, s/l/a: 0–1       | Color input fields                              |
+| **RGBA**       | `{ r, g, b, a }`           | 0-1                        | Primary internal format. Node components. Math. |
+| **HSVA**       | `{ h, s, v, a }`           | h: 0-360, s/v/a: 0-1       | Color picker (primary color space)              |
+| **HSLA**       | `{ h, s, l, a }`           | h: 0-360, s/l/a: 0-1       | Color input fields                              |
 | **OKLCHA**     | `{ l, c, h, a }`           | normalized lightness/alpha | Perceptual color conversion                     |
-| **Hex**        | `#RRGGBB` / `#RRGGBBAA`    | —                          | Display, legacy storage                         |
-| **RGB24 int**  | `0xRRGGBB`                 | —                          | Renderer fills/strokes and background colors    |
-| **CSS string** | `rgba(r, g, b, a)` (0–255) | —                          | CSS style attributes                            |
+| **Hex**        | `#RRGGBB` / `#RRGGBBAA`    | -                          | Display, legacy storage                         |
+| **RGB24 int**  | `0xRRGGBB`                 | -                          | Renderer fills/strokes and background colors    |
+| **CSS string** | `rgba(r, g, b, a)` (0-255) | -                          | CSS style attributes                            |
 
 ## Paint model
 
@@ -96,11 +96,11 @@ interface DiamondGradientPaint {
 }
 
 interface ColorStop {
-  position: number /* 0–1 */;
+  position: number /* 0-1 */;
   color: RGBA;
 }
 
-// Image fill — only a content-hash HANDLE lives on the paint; the bytes resolve
+// Image fill: only a content-hash HANDLE lives on the paint; the bytes resolve
 // against the document's image registry (`WorkspaceDoc.getImage`).
 type ImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
 
@@ -170,7 +170,7 @@ type BlendMode =
 uniform/per-side operations come from `@repo/shared`; `strokeWeight.ts` contains
 only stroke-specific semantics.
 
-`referenceId` is a lazy handle generated when an external system (Token binding, animation, component override) first needs to refer to this specific fill/stroke/effect inside its parent's array. It's not entity identity — moving the fill to a different node keeps the same handle.
+`referenceId` is a lazy handle generated when an external system (Token binding, animation, component override) first needs to refer to this specific fill/stroke/effect inside its parent's array. It's not entity identity: moving the fill to a different node keeps the same handle.
 
 ## Usage
 
@@ -196,7 +196,7 @@ import { createDefaultFill, createDefaultStroke } from '@repo/paint';
 import { uniformValue, perSideValue } from '@repo/shared';
 ```
 
-No subpath exports — everything comes from the top-level barrel.
+No subpath exports: everything comes from the top-level barrel.
 
 ## Who imports this
 

@@ -9,84 +9,84 @@ paths:
 
 # @repo/engine
 
-Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `TokenStore`, the canonical Token type registry, geometry, selection scopes, paths, layout, snapping, and value resolution. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces — nothing domain-specific lives above this package.
+Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `TokenStore`, the canonical Token type registry, geometry, selection scopes, paths, layout, snapping, and value resolution. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces. Nothing domain-specific lives above this package.
 
 **Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval`, `polyclip-ts`, `rbush`.
 
 ## Entry points (subpath exports)
 
 ```
-@repo/engine/nodes       — BaseNode, components, factory, clone, presets, typeConfig (per-type behavior),
+@repo/engine/nodes       # BaseNode, components, factory, clone, presets, typeConfig (per-type behavior),
                             text subsystem: `textSchema`, PM commands (toggleBold/Italic/Underline/Strike, setTextAlign),
                             mark ops (applyMarkToYFragment, applyParagraphAttrToYFragment, findActiveMark)
-@repo/engine/scene       — SceneGraph + queries (hierarchy, traversal, componentHelpers)
-@repo/engine/geometry    — Point, Bounds, transforms, coordinates, resize/rotate/scale
-@repo/engine/selection   — selection scopes: resolveScopes, carrySubtrees, rotateScope,
+@repo/engine/scene       # SceneGraph + queries (hierarchy, traversal, componentHelpers)
+@repo/engine/geometry    # Point, Bounds, transforms, coordinates, resize/rotate/scale
+@repo/engine/selection   # selection scopes: resolveScopes, carrySubtrees, rotateScope,
                             resizeScope, applyScopeTransform, applySelectionTransform,
                             ScopeSelectionBox, snapAnchorDelta, snapResizeCorrection
-@repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
-@repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
-@repo/engine/snapping    — snap targets + snap computation
-@repo/engine/layout      — current Flex auto-layout contract, canonicalizer, solver, and layout-box helpers
-@repo/engine/tokens      — TokenStore + Token type registry + Property contracts +
+@repo/engine/operations  # higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
+@repo/engine/paths       # bezier paths (boolean ops, smoothing, conversion)
+@repo/engine/snapping    # snap targets + snap computation
+@repo/engine/layout      # current Flex auto-layout contract, canonicalizer, solver, and layout-box helpers
+@repo/engine/tokens      # TokenStore + Token type registry + Property contracts +
                             types + resolver + binding + import/export
-@repo/engine/html-export — HTML documents of a node subtree: serializeNodesToHtml, serializeTwin (live twin + patch),
+@repo/engine/html-export # HTML documents of a node subtree: serializeNodesToHtml, serializeTwin (live twin + patch),
                             twin bridge message parsers, collectNavigateClosure
-@repo/engine/html-export/behavior — the export's pure behavior checks on their own (admitNodeBehavior,
+@repo/engine/html-export/behavior # the export's pure behavior checks on their own (admitNodeBehavior,
                             behaviorCssRule, behaviorParamsRule, behaviorHtmlIsSafe), for a writer that
                             reports what the export would refuse without serializing a document
-@repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
-@repo/engine/history     — store-agnostic history steps (property / lifecycle / text) + the
+@repo/engine/serialization # canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
+@repo/engine/history     # store-agnostic history steps (property / lifecycle / text) + the
                             HistoryTarget port, and the Yjs recorder / target implementing them
-@repo/engine/programs    — the file-level program definition registry (ProgramRegistry,
+@repo/engine/programs    # the file-level program definition registry (ProgramRegistry,
                             YjsProgramRegistry over the `programs` root, CompactProgramRegistry
                             over `program` entities, programSourceHash, ProgramDefinitionError)
-@repo/engine/compact     — the compact store's client core (S4, behind a flag): CompactDocument
+@repo/engine/compact     # the compact store's client core (S4, behind a flag): CompactDocument
                             (committed + pending), CompactSceneGraph, native history, token mirror
-@repo/engine/testing     — factories for standalone scene graph / token store (tests only)
+@repo/engine/testing     # factories for standalone scene graph / token store (tests only)
 ```
 
-No top-level barrel — always import from a subpath.
+No top-level barrel: always import from a subpath.
 
 ## Folder layout
 
 ```
 src/
-├── crdt/                  — Yjs plumbing shared by scene + tokens (internal)
-│   ├── transact.ts        — transact() helper + LocalOrigin types
-│   ├── FractionalIndex.ts — jittered-fractional-indexing wrapper
-│   ├── yjsHistory.ts      — Yjs transaction → history steps; inverting them on a Y.Doc
-│   └── observerDispatch.ts — safeCall/safeEmit helpers for observer fan-out
-├── nodes/                 — BaseNode + components + factory + per-type behavior
-│   ├── types.ts               — NodeType union, component interfaces, BaseNode
-│   ├── aliases.ts             — type-narrowed aliases (FrameNode, RectNode, …)
-│   ├── factory.ts             — createNode, createImageNode
-│   ├── clone.ts               — cloneNode, clonePaint
-│   ├── guards.ts              — hasComponent (the only generic runtime guard)
-│   ├── radialShape.ts          — polygon/star component and authoring validation
-│   ├── behavior.ts            — BehaviorComponent/BehaviorEntry, entry validation, createBehaviorEntry, per-node limits
-│   └── typeConfig/            — declarative per-type + per-component behavior
-│       ├── types.ts               — NodeTypeDefinition behavior groups + ComponentConfig
-│       ├── baseDefinition.ts      — inherited behavior and component-config baselines
-│       ├── defaultComponents.ts   — fresh optional-component factories
-│       ├── nodeDefinitions.ts     — exhaustive NODE_TYPE_DEFINITIONS registry
-│       ├── creationPropertyTypes.ts — typed creation content/property-memory maps
-│       ├── componentRegistry.ts   — COMPONENT_CONFIG (per component key, data-carriers share DEFAULT ref, behavioral entries spread + override) + precomputed indices (INERT_COMPONENTS, PARENT_RESTRICTING_COMPONENTS, COMPONENTS_WITH_VALIDATORS)
-│       └── accessors.ts           — focused defaults / creation / wrapping / behavior accessors + derived predicates
-├── scene/                 — SceneGraph + LocalScene + queries
-│   ├── SceneGraph.ts          — CRDT-backed graph; CRUD + subscriptions
-│   ├── SceneGraphLike.ts      — structural read-only interface
-│   ├── LocalScene.ts          — ephemeral overlay primitive (5 mechanics:
+├── crdt/                  # Yjs plumbing shared by scene + tokens (internal)
+│   ├── transact.ts        # transact() helper + LocalOrigin types
+│   ├── FractionalIndex.ts # jittered-fractional-indexing wrapper
+│   ├── yjsHistory.ts      # Yjs transaction → history steps; inverting them on a Y.Doc
+│   └── observerDispatch.ts # safeCall/safeEmit helpers for observer fan-out
+├── nodes/                 # BaseNode + components + factory + per-type behavior
+│   ├── types.ts               # NodeType union, component interfaces, BaseNode
+│   ├── aliases.ts             # type-narrowed aliases (FrameNode, RectNode, …)
+│   ├── factory.ts             # createNode, createImageNode
+│   ├── clone.ts               # cloneNode, clonePaint
+│   ├── guards.ts              # hasComponent (the only generic runtime guard)
+│   ├── radialShape.ts          # polygon/star component and authoring validation
+│   ├── behavior.ts            # BehaviorComponent/BehaviorEntry, entry validation, createBehaviorEntry, per-node limits
+│   └── typeConfig/            # declarative per-type + per-component behavior
+│       ├── types.ts               # NodeTypeDefinition behavior groups + ComponentConfig
+│       ├── baseDefinition.ts      # inherited behavior and component-config baselines
+│       ├── defaultComponents.ts   # fresh optional-component factories
+│       ├── nodeDefinitions.ts     # exhaustive NODE_TYPE_DEFINITIONS registry
+│       ├── creationPropertyTypes.ts # typed creation content/property-memory maps
+│       ├── componentRegistry.ts   # COMPONENT_CONFIG (per component key, data-carriers share DEFAULT ref, behavioral entries spread + override) + precomputed indices (INERT_COMPONENTS, PARENT_RESTRICTING_COMPONENTS, COMPONENTS_WITH_VALIDATORS)
+│       └── accessors.ts           # focused defaults / creation / wrapping / behavior accessors + derived predicates
+├── scene/                 # SceneGraph + LocalScene + queries
+│   ├── SceneGraph.ts          # CRDT-backed graph; CRUD + subscriptions
+│   ├── SceneGraphLike.ts      # structural read-only interface
+│   ├── LocalScene.ts          # ephemeral overlay primitive (5 mechanics:
 │   │                              addNode, reparent, override, hide, reorder)
 │   │                              that lets consumers draw preview content
 │   │                              over the committed SceneGraph WITHOUT
 │   │                              ever mutating it
-│   ├── NodeLifecycleHooks.ts  — per-graph hook contract (index maintenance)
-│   ├── shadow.ts              — POJO rebuild from Y.Map with structural sharing
-│   ├── keys.ts                — Y.Map key constants (sys:*, transform:*, fills, …)
-│   ├── componentHelpers.ts    — resolveChildrenIds, deepCloneSubtree, …
-│   ├── hierarchy.ts           — findFrameAtPoint, findDropTargetContainer, resolveDropPoint
-│   ├── shapeHit.ts            — nodeHitContour: THE contour a node draws, or null;
+│   ├── NodeLifecycleHooks.ts  # per-graph hook contract (index maintenance)
+│   ├── shadow.ts              # POJO rebuild from Y.Map with structural sharing
+│   ├── keys.ts                # Y.Map key constants (sys:*, transform:*, fills, …)
+│   ├── componentHelpers.ts    # resolveChildrenIds, deepCloneSubtree, …
+│   ├── hierarchy.ts           # findFrameAtPoint, findDropTargetContainer, resolveDropPoint
+│   ├── shapeHit.ts            # nodeHitContour: THE contour a node draws, or null;
 │   │                              nodeShapeDistance: how far a world point is from
 │   │                              the shape a node DRAWS, not from its box;
 │   │                              nodeClipContainsPoint: the stroke-free painted
@@ -95,98 +95,98 @@ src/
 │   │                              and a slice's band, in the node's OWN space;
 │   │                              distanceToPlacedBox: the bare measurement used by
 │   │                              nodeBoxDistance
-│   ├── traversal.ts           — hitTest, nodeHitDistance, EffectiveNodeBox
-│   ├── contentBounds.ts       — getVisibleContentBounds: everything a page paints
-│   └── primaryContent.ts      — getPrimaryContent: the page's main content cluster
-├── tokens/                — the whole Token domain: registry + store
-│   ├── TokenDomain.ts         — public create / prepare / types / forProperty facade
-│   ├── registry.ts            — stable 18-type catalog and declarative definitions
-│   ├── registryCompiler.ts    — registry invariants and authored-value validation
-│   ├── registryTypes.ts       — what the REGISTRY adds: authoring/value schemas, drafts, results
-│   ├── typeCompatibility.ts   — when a reference of one Token type satisfies another
-│   ├── propertyContracts.ts   — canonical Property target resolution kinds
-│   ├── preparePropertySource.ts — pure direct atomic Property-source preparation into canonical edit intents
-│   ├── tokenStoreCodec.ts     — canonical native whole-store import/export
-│   ├── standardTokenStoreCodec.ts — DTCG-compatible whole-store import/export
-│   ├── standardTypeNames.ts   — THE alias table: foreign `$type` spellings (Tokens Studio / Penpot / DTCG) → our types, plus conversions and retired concepts
-│   ├── TokenStore.ts          — CRDT-backed Token store
-│   ├── TokenThemeStore.ts     — the Token Theme / Group policy API over it
-│   ├── keys.ts, shadow.ts     — Yjs key constants + POJO rebuild
-│   ├── types.ts               — Token, TokenValue, PrimitiveTokenValue<T>, CompositeTokenValue<T>, ColorModifier, TokenTheme, TokenThemeGroup, …
-│   ├── helpers.ts             — getDefaultTokenValue, isCompositeType, DIMENSION_SUBTYPES (runtime helpers split from types.ts)
-│   ├── predicates.ts          — hasSource / hasParts / isMultiShadow type guards
-│   ├── walk.ts                — forEachSource / mapSources tree traversal over token values
-│   ├── resolution/            — resolveTokenValue, resolveFromContext, expressions, modifiers, composites, units (rem/em → px), context
-│   ├── source/                — source-as-string AST (parseSource, literalParsers, evalSource, refPatterns + references, hardenedParser, compositePartTypes)
-│   ├── binding/               — BindingTarget + canBindToken + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth) + collection
-│   ├── serialization/         — valueCodec (per-value DTCG ↔ internal) + dtcgProjection (read-only DTCG JSON view of one Set) + COLOR_MODIFY_EXTENSION_KEY
-│   ├── rename.ts              — rewriteRefsInTokenValue / rewriteExpression + RemapReport
-│   ├── apply.ts               — defaultTargetsForToken / compatibleTargetsForToken (single source of truth for left-click apply fan-out)
+│   ├── traversal.ts           # hitTest, nodeHitDistance, EffectiveNodeBox
+│   ├── contentBounds.ts       # getVisibleContentBounds: everything a page paints
+│   └── primaryContent.ts      # getPrimaryContent: the page's main content cluster
+├── tokens/                # the whole Token domain: registry + store
+│   ├── TokenDomain.ts         # public create / prepare / types / forProperty facade
+│   ├── registry.ts            # stable 18-type catalog and declarative definitions
+│   ├── registryCompiler.ts    # registry invariants and authored-value validation
+│   ├── registryTypes.ts       # what the REGISTRY adds: authoring/value schemas, drafts, results
+│   ├── typeCompatibility.ts   # when a reference of one Token type satisfies another
+│   ├── propertyContracts.ts   # canonical Property target resolution kinds
+│   ├── preparePropertySource.ts # pure direct atomic Property-source preparation into canonical edit intents
+│   ├── tokenStoreCodec.ts     # canonical native whole-store import/export
+│   ├── standardTokenStoreCodec.ts # DTCG-compatible whole-store import/export
+│   ├── standardTypeNames.ts   # THE alias table: foreign `$type` spellings (Tokens Studio / Penpot / DTCG) → our types, plus conversions and retired concepts
+│   ├── TokenStore.ts          # CRDT-backed Token store
+│   ├── TokenThemeStore.ts     # the Token Theme / Group policy API over it
+│   ├── keys.ts, shadow.ts     # Yjs key constants + POJO rebuild
+│   ├── types.ts               # Token, TokenValue, PrimitiveTokenValue<T>, CompositeTokenValue<T>, ColorModifier, TokenTheme, TokenThemeGroup, …
+│   ├── helpers.ts             # getDefaultTokenValue, isCompositeType, DIMENSION_SUBTYPES (runtime helpers split from types.ts)
+│   ├── predicates.ts          # hasSource / hasParts / isMultiShadow type guards
+│   ├── walk.ts                # forEachSource / mapSources tree traversal over token values
+│   ├── resolution/            # resolveTokenValue, resolveFromContext, expressions, modifiers, composites, units (rem/em → px), context
+│   ├── source/                # source-as-string AST (parseSource, literalParsers, evalSource, refPatterns + references, hardenedParser, compositePartTypes)
+│   ├── binding/               # BindingTarget + canBindToken + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth) + collection
+│   ├── serialization/         # valueCodec (per-value DTCG ↔ internal) + dtcgProjection (read-only DTCG JSON view of one Set) + COLOR_MODIFY_EXTENSION_KEY
+│   ├── rename.ts              # rewriteRefsInTokenValue / rewriteExpression + RemapReport
+│   ├── apply.ts               # defaultTargetsForToken / compatibleTargetsForToken (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
-│   └── index.ts               — the one public subpath surface
-├── selection/             — one affine per selection scope, per gesture frame
-│   ├── types.ts               — Scope, ScopeMember, CarriedMember, ScopePlacement, ScopeSelectionBox
-│   ├── measured.ts            — SELECTION_ROTATION_SNAP_DEGREES (15), SELECTION_ORIENTATION_EPSILON_DEG (1e-9)
-│   ├── resolveScopes.ts       — the ONLY graph read: selection → frozen Scope[]
-│   ├── carrySubtrees.ts       — the other graph read: add each member's subtree as carried
-│   ├── rotateScope.ts         — rigid turn about the scope's pivot
-│   ├── resizeScope.ts         — scale about a named anchor, in the handle box's frame
-│   ├── applyScopeTransform.ts — ONE scope's matrix → per-member transform patches
-│   ├── applySelectionTransform.ts — a selection's placements → one patch map
-│   ├── snapResizeCorrection.ts — where the matrices land vs. nearby targets → a correction
-│   ├── isSingleElementSelection.ts — shared whole-selection cardinality predicate for chrome
-│   ├── snapAnchorDelta.ts     — Shift: snap the ANCHOR's resulting orientation
-│   └── memberCorners.ts       — internal: the one outline derivation
-├── operations/            — atomic scene mutations (positional args, raw returns)
-│   ├── moveNode.ts            — moveNodePreservingWorldPosition
-│   ├── wrapInContainer.ts     — wrapInContainer (frame or section wrapper)
-│   ├── unwrapContainer.ts     — unwrapContainer (promote children, remove node)
-│   ├── absorbOverlappingNodes.ts — absorbOverlappingNodes, maybeAbsorbAfterPlace
-│   ├── convertNodeType.ts     — convertNodeType, canConvertNodeType (in-place type flip)
-│   ├── duplicateNodes.ts      — prepareDuplicateForest → PreparedDuplicateForest
+│   └── index.ts               # the one public subpath surface
+├── selection/             # one affine per selection scope, per gesture frame
+│   ├── types.ts               # Scope, ScopeMember, CarriedMember, ScopePlacement, ScopeSelectionBox
+│   ├── measured.ts            # SELECTION_ROTATION_SNAP_DEGREES (15), SELECTION_ORIENTATION_EPSILON_DEG (1e-9)
+│   ├── resolveScopes.ts       # the ONLY graph read: selection → frozen Scope[]
+│   ├── carrySubtrees.ts       # the other graph read: add each member's subtree as carried
+│   ├── rotateScope.ts         # rigid turn about the scope's pivot
+│   ├── resizeScope.ts         # scale about a named anchor, in the handle box's frame
+│   ├── applyScopeTransform.ts # ONE scope's matrix → per-member transform patches
+│   ├── applySelectionTransform.ts # a selection's placements → one patch map
+│   ├── snapResizeCorrection.ts # where the matrices land vs. nearby targets → a correction
+│   ├── isSingleElementSelection.ts # shared whole-selection cardinality predicate for chrome
+│   ├── snapAnchorDelta.ts     # Shift: snap the ANCHOR's resulting orientation
+│   └── memberCorners.ts       # internal: the one outline derivation
+├── operations/            # atomic scene mutations (positional args, raw returns)
+│   ├── moveNode.ts            # moveNodePreservingWorldPosition
+│   ├── wrapInContainer.ts     # wrapInContainer (frame or section wrapper)
+│   ├── unwrapContainer.ts     # unwrapContainer (promote children, remove node)
+│   ├── absorbOverlappingNodes.ts # absorbOverlappingNodes, maybeAbsorbAfterPlace
+│   ├── convertNodeType.ts     # convertNodeType, canConvertNodeType (in-place type flip)
+│   ├── duplicateNodes.ts      # prepareDuplicateForest → PreparedDuplicateForest
 │   │                            (roots / nodeIds / project / materialize): one
 │   │                            all-or-nothing forest of copies, prepared once and
 │   │                            then previewed or written (variant → instance,
 │   │                            else deep clone)
-│   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
-│   ├── insertionPointAfter.ts — insertionPointsAfter / insertionPointAfter: the
+│   ├── insertAtWorldPoint.ts  # insertAtWorldPoint (uses resolveDropPoint internally)
+│   ├── insertionPointAfter.ts # insertionPointsAfter / insertionPointAfter: the
 │   │                            (parent, index) that puts each new node directly
 │   │                            after its anchor (z-order above, next in a flow)
-│   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
-│   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
-├── compact/               — the compact document model's client core (see "Compact store")
-│   ├── CompactDocument.ts      — committed CompactDocumentState + pending overlay, transactions,
+│   ├── alignNodes.ts          # alignNodes (start / center / end on either axis)
+│   └── distributeNodes.ts     # distributeNodes (equal spacing on either axis)
+├── compact/               # the compact document model's client core (see "Compact store")
+│   ├── CompactDocument.ts      # committed CompactDocumentState + pending overlay, transactions,
 │   │                             outbox, acknowledge / reject / applyRemote, page index, publication
-│   ├── CompactSceneGraph.ts    — the SceneGraph contract for one page over a CompactDocument
-│   ├── CompactTextBodies.ts    — one Y.Doc per text node; its updates are the node's `text` ops
-│   ├── compactHistory.ts       — DocumentChange → HistoryStep[], and the native HistoryTarget
-│   ├── CompactTokenMirror.ts   — the unchanged TokenStore over the compact token entities
-│   ├── nodeCodec.ts            — compact property schema of a node; Y.Map → props (migration codec)
-│   └── nodeViews.ts            — Y.Map-shaped read / recording-write views for the engine's node codec
-├── programs/              — the file-level program definition registry
-│   ├── ProgramRegistry.ts      — ProgramRegistry port, ProgramDefinitionError, programSourceHash,
+│   ├── CompactSceneGraph.ts    # the SceneGraph contract for one page over a CompactDocument
+│   ├── CompactTextBodies.ts    # one Y.Doc per text node; its updates are the node's `text` ops
+│   ├── compactHistory.ts       # DocumentChange → HistoryStep[], and the native HistoryTarget
+│   ├── CompactTokenMirror.ts   # the unchanged TokenStore over the compact token entities
+│   ├── nodeCodec.ts            # compact property schema of a node; Y.Map → props (migration codec)
+│   └── nodeViews.ts            # Y.Map-shaped read / recording-write views for the engine's node codec
+├── programs/              # the file-level program definition registry
+│   ├── ProgramRegistry.ts      # ProgramRegistry port, ProgramDefinitionError, programSourceHash,
 │   │                             YjsProgramRegistry over the `programs` root (invalid records read as absent)
-│   ├── CompactProgramRegistry.ts — the same over compact `program` entities (remove = tombstone)
-│   └── index.ts                — the `@repo/engine/programs` subpath surface
-├── serialization/         — portable, content-hashed projections of a scene
-│   ├── nativeSceneSnapshot.ts      — encode / parse / decode NativeSceneSnapshotV4 (+ canonicalize + hash)
-│   ├── nativeSceneSnapshotTypes.ts — closed pure-data counterpart of NodeComponents + the locked limits
-│   ├── nativeSceneResources.ts     — NativeSceneResourceBundleV2 (fonts, images, Token Sets/Token Themes/Token Theme Groups)
-│   └── nativeScene*Validation.ts   — total validators: components, text, tokens, references, limits
+│   ├── CompactProgramRegistry.ts # the same over compact `program` entities (remove = tombstone)
+│   └── index.ts                # the `@repo/engine/programs` subpath surface
+├── serialization/         # portable, content-hashed projections of a scene
+│   ├── nativeSceneSnapshot.ts      # encode / parse / decode NativeSceneSnapshotV4 (+ canonicalize + hash)
+│   ├── nativeSceneSnapshotTypes.ts # closed pure-data counterpart of NodeComponents + the locked limits
+│   ├── nativeSceneResources.ts     # NativeSceneResourceBundleV2 (fonts, images, Token Sets/Token Themes/Token Theme Groups)
+│   └── nativeScene*Validation.ts   # total validators: components, text, tokens, references, limits
 │                                     (canonicalization / hashing: `canonicalJsonStringify` +
 │                                      `hashCanonicalJsonValue` from `@repo/shared`)
-├── html-export/           — HTML documents of a subtree (see "HTML export" below)
-│   ├── serialize.ts, emitLook.ts, emitBehavior.ts — markup, look rules, behavior admission + guards
-│   ├── navigateClosure.ts      — collectNavigateClosure
-│   ├── twin/                   — serializeTwin, TwinPatch, bridge message parsers
-│   └── runtime/                — in-page runtime: behavior bindings, crystal API, keyed morph, host adapters
+├── html-export/           # HTML documents of a subtree (see "HTML export" below)
+│   ├── serialize.ts, emitLook.ts, emitBehavior.ts # markup, look rules, behavior admission + guards
+│   ├── navigateClosure.ts      # collectNavigateClosure
+│   ├── twin/                   # serializeTwin, TwinPatch, bridge message parsers
+│   └── runtime/                # in-page runtime: behavior bindings, crystal API, keyed morph, host adapters
 ├── geometry/, layout/, paths/, snapping/
-│   └── cornerKernel.ts    — the ONE rounded / smoothed corner construction,
+│   └── cornerKernel.ts    # the ONE rounded / smoothed corner construction,
 │                            at any interior angle, shared by rectangles and
 │                            radial shapes (see "The corner kernel" below)
-├── utils/                 — deepClone, shallowEqual, jsonEqual, assertNever, getOrCreateSet, env
-├── testing.ts             — createTestNode, createStandaloneSceneGraph, createStandaloneTokenStore
-└── index.ts               — barrel (re-exports the subpath exports)
+├── utils/                 # deepClone, shallowEqual, jsonEqual, assertNever, getOrCreateSet, env
+├── testing.ts             # createTestNode, createStandaloneSceneGraph, createStandaloneTokenStore
+└── index.ts               # barrel (re-exports the subpath exports)
 ```
 
 ## Node component model
@@ -207,12 +207,12 @@ interface NodeComponents {
   transform: TransformComponent; // x, y, width, height, rotation
   appearance: AppearanceComponent; // opacity, visible, locked, blendMode
 
-  // optional — attached per shape type
+  // optional: attached per shape type
   fills?: FillComponent;
   strokes?: StrokeComponent;
   cornerRadius?: CornerRadiusComponent;
   cornerSmoothing?: CornerSmoothingComponent;
-  children?: ChildrenComponent; // frames and sections — { clipContent, layout }; sections always have clipContent: false
+  children?: ChildrenComponent; // frames and sections: { clipContent, layout }; sections always have clipContent: false
   text?: TextComponent;
   points?: PointsComponent; // lines, arrows
   arrowheads?: ArrowheadComponent;
@@ -226,7 +226,7 @@ interface NodeComponents {
   instance?: InstanceComponent; // read-only instance of a component
 
   // tokens
-  valueSources?: ValueSourcesComponent; // { source, subField?, modifier? } per target — a binding is a source that is a pure reference
+  valueSources?: ValueSourcesComponent; // { source, subField?, modifier? } per target; a binding is a source that is a pure reference
   themeOverrides?: TokenThemeOverridesComponent;
 
   // auto-layout
@@ -252,13 +252,13 @@ Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNo
 Factory: `createNode(type, init, options?)` returns a `BaseNode` with
 definition-owned defaults. `init.transform` is an OPTIONAL partial merged over a
 neutral `0, 0, 100 × 100, rotation 0`, so a caller supplies only the fields it
-actually knows. Only OWN ENUMERABLE fields count as overrides — an inherited or
+actually knows. Only OWN ENUMERABLE fields count as overrides: an inherited or
 non-enumerable value is ignored rather than silently adopted from a prototype.
 Whatever the merge produces is then validated as a complete transform: a
 non-finite value, or a negative `width`/`height`, throws. `appearance` accepts a
 partial merged with its defaults; all other supplied components are full
 replacements. Production and geometry-sensitive callers still establish their own
-geometry — the default is a floor that keeps the node valid, not a placement.
+geometry: the default is a floor that keeps the node valid, not a placement.
 Tests whose geometry is irrelevant may instead import `createTestNode` from
 `@repo/engine/testing`; it supplies the same neutral 100×100 transform and must
 not be used by production code. `createImageNode(src, naturalW, naturalH, x, y,
@@ -266,7 +266,7 @@ maxSize)` handles async image creation.
 
 ### Behavior
 
-`behavior` (`nodes/behavior.ts`) holds a node's HTML behavior entries — each a
+`behavior` (`nodes/behavior.ts`) holds a node's HTML behavior entries: each a
 `BehaviorEntry { id, kind, title, enabled, description?, params?, nodeRefs?, css?, js?, html?, navigate? }` that an
 agent authors and the HTML twin renders. It is pure data: the canvas never
 executes any of it, and `COMPONENT_CONFIG.behavior` is a plain data carrier (no
@@ -301,8 +301,8 @@ emitted verbatim as a CSS value. Neither field ever costs the entry: an invalid
 description and each invalid param are dropped on their own, a repeated key or
 a param past the cap is dropped, and a number outside its `min` / `max` is
 clamped. `repairBehaviorEntry` returns the entry together with every such
-repair — what a strict boundary refuses (the native snapshot validator, strict
-`.crystal` parse) and a lenient one reports — and `validateBehaviorEntry` is its
+repair, what a strict boundary refuses (the native snapshot validator, strict
+`.crystal` parse) and a lenient one reports, and `validateBehaviorEntry` is its
 entry alone. `diagnoseBehaviorEntry` is the same check answering WHY an entry
 must be dropped (`unknown key "trigger"`, `enabled must be true or false`,
 `css is 17210 bytes (max 16384)`, …), so a lenient reader can say it.
@@ -310,9 +310,9 @@ must be dropped (`unknown key "trigger"`, `enabled must be true or false`,
 and `behaviorParamValues` are the CSS value and the typed script value a param
 exports.
 
-In Yjs each entry is its OWN keyed row — `behavior:row:<id>` plus a fractional
+In Yjs each entry is its OWN keyed row (`behavior:row:<id>` plus a fractional
 `behavior:order:<id>`, ids `encodeURIComponent`-encoded, under a
-`behavior:present` marker — rather than one array value, so concurrent edits to
+`behavior:present` marker) rather than one array value, so concurrent edits to
 DIFFERENT entries merge instead of one overwriting the other. An entry's
 `description` and `params` live inside its row, so a param edit rewrites that
 one row. An empty list
@@ -335,7 +335,7 @@ owns only scene and geometry semantics.
 
 The `SceneGraph` class in `scene/SceneGraph.ts` is a CRDT adapter over a `Y.Map<nodeId, Y.Map<key, value>>`.
 
-**Parent-link model.** Hierarchy is stored exclusively as each node's `sys:parentId` + `sys:index` (fractional). The graph maintains a live `byParent` index and exposes it through `graph.getChildIds(parentId)` — cached, sorted, reference-stable. There is **no denormalized child list** on the parent: the `ChildrenComponent` only holds `clipContent` and an optional auto-layout config. This keeps the CRDT shape minimal and rules out a class of sync bugs where a cached child list could drift from the authoritative parent-link index.
+**Parent-link model.** Hierarchy is stored exclusively as each node's `sys:parentId` + `sys:index` (fractional). The graph maintains a live `byParent` index and exposes it through `graph.getChildIds(parentId)`: cached, sorted, reference-stable. There is **no denormalized child list** on the parent: the `ChildrenComponent` only holds `clipContent` and an optional auto-layout config. This keeps the CRDT shape minimal and rules out a class of sync bugs where a cached child list could drift from the authoritative parent-link index.
 
 **Concurrent hierarchy.** Parent links are CRDT intent; concurrent moves can
 merge into a cycle, and a parent can be missing after deletion or before its
@@ -351,14 +351,14 @@ policies remain caller-owned. Projection runs at hydration and structural
 observer boundaries; transform-only batches preserve the existing hot path.
 
 ```ts
-// construction — production callers go through `@repo/workspace`. Tests use:
+// construction: production callers go through `@repo/workspace`. Tests use:
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 
 const graph = createStandaloneSceneGraph();
 
 // CRUD
 graph.addNode(node, parentId?, index?)
-graph.removeNode(id)                         // recursive — descendants go too
+graph.removeNode(id)                         // recursive: descendants go too
 graph.removeNodeOnly(id)                     // deletes this node's Y.Map entry only; does NOT traverse descendants
 graph.moveNode(id, newParentId, index?)
 graph.reorderChildren(parentId, newOrder)
@@ -366,7 +366,7 @@ graph.updateNode(id, { name })
 graph.updateComponent(id, 'transform', { x: 50 })
 graph.removeComponent(id, key)               // only OptionalComponentKey
 
-// Collection items (fills / strokes / effects) — addressed by referenceId
+// Collection items (fills / strokes / effects): addressed by referenceId
 graph.insertCollectionItem(id, 'fills', item, index?)   // → the id it was stored under
 graph.updateCollectionItem(id, 'fills', itemId, partial)
 graph.removeCollectionItem(id, 'fills', itemId)
@@ -378,10 +378,10 @@ graph.ensureCollectionItemId(id, 'fills', index, preferredId?) // view position 
 graph.getNode(id)             // BaseNode | undefined
 graph.getParent(id)           // BaseNode | null
 graph.getChildren(id)         // BaseNode[]
-graph.getChildIds(parentId)   // readonly string[] — reference-stable, sorted by sys:index
+graph.getChildIds(parentId)   // readonly string[]: reference-stable, sorted by sys:index
 graph.getAncestors(id)        // BaseNode[] (up to root)
 graph.getDescendants(id)      // BaseNode[] (recursive)
-graph.getRootIds()            // readonly string[] — equivalent to getChildIds(null)
+graph.getRootIds()            // readonly string[]: equivalent to getChildIds(null)
 graph.getAllNodes()           // ReadonlyMap<string, BaseNode>
 graph.getVersion()            // number (bumps on every batch)
 graph.getRecentNodeChanges()  // atomically drains changed ids and their metadata
@@ -392,14 +392,14 @@ graph.subscribeNode(id, cb)
 graph.subscribeChildren(parentId, cb)
 graph.subscribeStructure(cb)       // root adds/removes
 graph.subscribeAll(cb)             // any batch
-graph.setHooks(hooks)              // NodeLifecycleHooks — index maintenance
+graph.setHooks(hooks)              // NodeLifecycleHooks: index maintenance
 graph.destroy()
 ```
 
 **Collection item identity.** A fill, stroke or effect is addressed by its
 `referenceId`, never by its sorted position: a position is one replica's view,
 and names a neighbour once a peer inserts or removes a sibling. Every item the
-graph writes carries an id — node creation, insert and replace keep an item's
+graph writes carries an id: node creation, insert and replace keep an item's
 own id and name the item when it has none or repeats a sibling's. A new node's
 items are named by position (`fill-0`, `stroke-1`, …), so building the same
 node twice builds the same document; insert and replace into an existing
@@ -431,7 +431,7 @@ changes a node outside the API inside an engine transaction declares it with
 note. `crdt/yjsTransactions.ts` is the only module that reads Yjs's private
 transaction state.
 
-`SceneGraphLike` in `scene/SceneGraphLike.ts` is a structural interface — geometry/snapping/hit-testing functions accept any object that satisfies it. `getRecentNodeChanges()` is its polling journal boundary.
+`SceneGraphLike` in `scene/SceneGraphLike.ts` is a structural interface: geometry/snapping/hit-testing functions accept any object that satisfies it. `getRecentNodeChanges()` is its polling journal boundary.
 
 **Coherent change journal.** `getRecentNodeChanges()` returns a `ReadonlyMap<nodeId, RecentNodeChange>` containing every changed id plus its touched component keys and transform-position precision. Changes accumulate across observer batches; reading detaches the complete journal and clears the next polling batch. Missing `touched` means a full update (structural or unclassified changes), and a full update dominates later incremental edits until drained. A non-position transform write revokes position-only precision for that accumulated row. Detached journals remain unchanged by later writes or teardown.
 
@@ -441,28 +441,28 @@ transaction state.
 
 `SceneGraph` attaches one `observeDeep` on the `yNodes` map. Each batch goes through five named phases:
 
-1. **scanEvents** — build an `ObserverBatch` with unified `nodeChanges` rows with an operation (`'added' | 'removed' | 'recreated' | 'touched'`), touched component keys and position precision, and `parentsAffected` / `parentsWithReorder` sets.
-2. **applyShadowChanges** — rebuild POJO shadows. Structural sharing: unchanged component slots are reused by reference from the previous shadow, so `Object.is` comparisons stay cheap.
-3. **invalidateCaches** — drop `getAllNodes()` cache + per-parent `sortedChildrenCache` entries.
-4. **fireHooks** — run `onNodeRemoved` BEFORE `onNodeAdded` for `recreated` nodes so index-keeping hooks don't retrack-then-untrack the fresh bindings.
-5. **fanOut** — notify node / children / structure / all subscribers. Each callback wrapped in `safeCall` so a throwing subscriber doesn't break the batch.
+1. **scanEvents**: build an `ObserverBatch` with unified `nodeChanges` rows with an operation (`'added' | 'removed' | 'recreated' | 'touched'`), touched component keys and position precision, and `parentsAffected` / `parentsWithReorder` sets.
+2. **applyShadowChanges**: rebuild POJO shadows. Structural sharing: unchanged component slots are reused by reference from the previous shadow, so `Object.is` comparisons stay cheap.
+3. **invalidateCaches**: drop `getAllNodes()` cache + per-parent `sortedChildrenCache` entries.
+4. **fireHooks**: run `onNodeRemoved` BEFORE `onNodeAdded` for `recreated` nodes so index-keeping hooks don't retrack-then-untrack the fresh bindings.
+5. **fanOut**: notify node / children / structure / all subscribers. Each callback wrapped in `safeCall` so a throwing subscriber doesn't break the batch.
 
-Re-entrance is asserted in dev — hooks must not synchronously mutate the graph. Defer with `queueMicrotask()` if you must.
+Re-entrance is asserted in dev: hooks must not synchronously mutate the graph. Defer with `queueMicrotask()` if you must.
 
 `subscribeAll(cb, { causal: true })` opts into the engine's semantic change
 vocabulary (`scene/changeFacts.ts`), so no consumer interprets a Yjs key, event
 path or transaction origin:
 
 - **facts** name what changed, in write order: `node` (added / replaced /
-  removed), `placement` (`parent` and/or `order` — one fact for the composite
+  removed), `placement` (`parent` and/or `order`: one fact for the composite
   placement and the legacy parent/index pair written beside it), `field`
   (`component` + `field`, or `field: null` for a component stored as one value;
   `replaced` = set as a whole vs. edited in place), `collection` (fills /
   strokes / effects; `replaced` vs. items edited), `textBody` (`replaced`, or
   `content` inserted/removed plus the changed mark / block-attribute `formats`)
   and `meta` (name / type / other identity).
-- **source** is a `SceneChangeSource` — `local-authored`, `local-undo`,
-  `local-derived`, `remote`, `agent` or `bootstrap` — produced by the
+- **source** is a `SceneChangeSource` (`local-authored`, `local-undo`,
+  `local-derived`, `remote`, `agent` or `bootstrap`) produced by the
   classifier the owning document installs with `setChangeSourceClassifier`. A
   standalone graph classifies its own writes (its constructor origin) as
   `local-authored`, other local writes as `local-derived` and received updates
@@ -490,10 +490,10 @@ outermost transaction becomes ONE `ClientBatch` for the `CompactOutbox`. Server
 answers: `acknowledge(opId, seq)` replays the batch into the committed state;
 `reject(opId, rejection)` drops it, re-derives the overlay from the batches that
 remain and publishes what that changed (a body whose pending update was
-refused is rebuilt — its fragment identity changes); `applyRemote(batch)` replays
+refused is rebuilt: its fragment identity changes); `applyRemote(batch)` replays
 another client's batch (its own echo is an acknowledgement), and keys this
 client still has pending stay masked, because its own write will be sequenced
-later and win. Every committed change — local, acknowledged, rejected, remote —
+later and win. Every committed change (local, acknowledged, rejected, remote)
 is published as one `DocumentChange` to scene listeners (graphs, the token
 mirror) and then to after-listeners (history recorders).
 `CompactDocument.fromSnapshot(bytes)` opens a CDS2 snapshot LAZILY: pages are
@@ -504,7 +504,7 @@ live and reads as a root of its page, exactly as the Yjs graph projects an
 orphan (the server's owner-chain rule refuses writes into it).
 
 **`CompactSceneGraph`** is one page's graph: the `SceneGraphLike` surface plus
-everything `SceneGraph` offers its consumers — subscriptions (node / nodes /
+everything `SceneGraph` offers its consumers: subscriptions (node / nodes /
 children / structure / all, causal facts with `SceneChangeSource`), the
 recent-change journal and change readers, lifecycle hooks, version counters,
 read-your-own-writes inside a batch (the graph replays the document's write
@@ -551,10 +551,10 @@ under the TokenStore's origin, and compact changes (remote, rejected, undo) are
 applied back, diffed. Porting the TokenStore onto entity reads is the follow-up.
 
 **Differential coverage** (`@repo/workspace`
-`__tests__/compact/invariants/`): random sequences — structure, components,
+`__tests__/compact/invariants/`): random sequences (structure, components,
 collections, value sources, text bodies, batches, remote edits from a second
 peer with partial and full syncs through an in-memory server, undo / redo
-through `HistoryManager` — run against the Yjs `SceneGraph` and this graph;
+through `HistoryManager`) run against the Yjs `SceneGraph` and this graph;
 after every action both agree on every read of both peers (reads inside
 batches too), the journal, every subscription and hook, the change facts and
 their source, the version counters and the history depths. Documented
@@ -568,7 +568,7 @@ still knows its content / formats; see the test header.
 
 `LocalScene` is a pure-TS projection that sits alongside the canonical `SceneGraph` and lets consumers draw preview content over the committed scene **without ever mutating it**. Each producer first acquires an owner-bound capability with `forOwner(owner)`; the root remains a read model and lifecycle owner. The renderer merges all active projections with the real scene on read.
 
-Five orthogonal mechanics — each works on real ids, ghost ids, or both:
+Five orthogonal mechanics, each working on real ids, ghost ids, or both:
 
 | Mechanic                              | Real source                                                                            | Ghost source                                                      |
 | ------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
@@ -581,12 +581,12 @@ Five orthogonal mechanics — each works on real ids, ghost ids, or both:
 
 Plus:
 
-- `OwnedLocalScene.clear()` — release only that owner's projection and invalidate the released capability.
-- `LocalScene.releaseOwner(owner)` — root lifecycle teardown for one known owner.
-- `subscribe(cb)` — emit revisioned owner/kind/affected-id changes; projectors can ignore their own output and invalidate narrowly.
-- `handleRealNodeRemoved(realId)` — cleanup cascade when a real node disappears from `SceneGraph` (drops any claim/override/hide/reorder on it; cascade-removes ghosts parented under it).
+- `OwnedLocalScene.clear()`: release only that owner's projection and invalidate the released capability.
+- `LocalScene.releaseOwner(owner)`: root lifecycle teardown for one known owner.
+- `subscribe(cb)`: emit revisioned owner/kind/affected-id changes; projectors can ignore their own output and invalidate narrowly.
+- `handleRealNodeRemoved(realId)`: cleanup cascade when a real node disappears from `SceneGraph` (drops any claim/override/hide/reorder on it; cascade-removes ghosts parented under it).
 - Root predicates + iterators (`hasGhost`, `isReparented`, `ghostIds`, `reparentedIds`, …) expose the merged projection for renderer introspection.
-- `getEffectiveNodeMap()` — every effective node keyed by id, in `getEffectiveNodes()` order. It is a read-only layered view over the committed map (no copy) and reads only the nodes an owner hides, overrides or ghosts, so a whole-page read over a non-empty overlay does not pass every node through it.
+- `getEffectiveNodeMap()`: every effective node keyed by id, in `getEffectiveNodes()` order. It is a read-only layered view over the committed map (no copy) and reads only the nodes an owner hides, overrides or ghosts, so a whole-page read over a non-empty overlay does not pass every node through it.
 
 `forOwner(owner, { role: 'derived-background' })` registers a lower-precedence
 layer for private derived geometry. Registration survives empty-state pruning
@@ -595,8 +595,8 @@ explicit conflicting role rejects. Normal owners retain first state-creating
 write order. Excluding reads support `{ normalOnly: true }` so remote preview
 conflict detection ignores background derivation. `overriddenIds` / `reparentedIds` take the
 same option. `getSettledNode(id)` is the committed node with only
-derived-background overrides applied — where derived geometry settles it,
-without any preview — and is what the renderer's spatial index measures, so
+derived-background overrides applied (where derived geometry settles it,
+without any preview) and is what the renderer's spatial index measures, so
 pointing searches derived geometry through the index rather than linearly. `replaceOverride(id, patch)`
 replaces one owner's complete sparse patch, removes it when empty, and avoids
 notifications for equal patches; canonical catch-up can retain only unresolved
@@ -604,11 +604,11 @@ fields without clearing and reapplying the owner.
 
 **Invariant**: `mainScene` is **never mutated** by LocalScene. Enforced by a property-based test in `__tests__/scene/invariants/local-scene.invariants.test.ts`.
 
-The interpreter that walks a typed `Operation` and applies it to a `LocalScene` lives in `@repo/workspace/operations/applyOpToLocalScene` (not here — it consumes the `Operation` spec which is workspace-owned).
+The interpreter that walks a typed `Operation` and applies it to a `LocalScene` lives in `@repo/workspace/operations/applyOpToLocalScene` (not here: it consumes the `Operation` spec which is workspace-owned).
 
 ## TokenStore
 
-CRDT-backed Token store adapter in `tokens/TokenStore.ts`. Mirrors the `SceneGraph` approach — six canonical top-level Y.Maps (`tokenSets`, `tokens`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. A Token is a flat entity in `tokens` (`TokenId → { setId, path, type, value, description? }`): Set membership is the `setId` property, so a move is one property write and concurrent moves converge on one Set. Documents written before that layout keep tokens nested in `tokenSets[setId].tokens`; they are read in place (never migrated on open), patched in place, and converted to a flat record on their first move. A flat record naming a removed Set is an invisible orphan; re-creating a Set under that id deletes it. Persisted keys use the Token / Token Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
+CRDT-backed Token store adapter in `tokens/TokenStore.ts`. Mirrors the `SceneGraph` approach: six canonical top-level Y.Maps (`tokenSets`, `tokens`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. A Token is a flat entity in `tokens` (`TokenId → { setId, path, type, value, description? }`): Set membership is the `setId` property, so a move is one property write and concurrent moves converge on one Set. Documents written before that layout keep tokens nested in `tokenSets[setId].tokens`; they are read in place (never migrated on open), patched in place, and converted to a flat record on their first move. A flat record naming a removed Set is an invisible orphan; re-creating a Set under that id deletes it. Persisted keys use the Token / Token Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
 
 ```ts
 // Tests:
@@ -621,8 +621,8 @@ store.getSet(id) / getSets() / getSetOrder();
 store.reorderSets(exactPermutation); // structured result; invalid plans write nothing
 store.getTokenSetStatus(id); // effective: the active Token Theme's union, else the fallback
 store.getManualTokenSetStatus(id); // the persisted manual fallback alone
-store.setTokenSetStatus(id, status); // assert a manual override — CLEARS active Token Themes
-store.addSet(set, { status }); // seed a NEW Set's fallback — clears nothing
+store.setTokenSetStatus(id, status); // assert a manual override: CLEARS active Token Themes
+store.addSet(set, { status }); // seed a NEW Set's fallback: clears nothing
 
 // Tokens inside a set
 store.setToken(setId, tokenId, record);
@@ -639,7 +639,7 @@ store.addTokenThemeGroup(c) /
 store.setActiveTokenTheme(groupId, themeId);
 
 // Resolution
-store.getFlatContext(); // cached — global context
+store.getFlatContext(); // cached: global context
 store.getContextWithOverrides({ [collectionId]: modeId }); // per-node scope
 store.resolve(path); // convenience
 ```
@@ -648,17 +648,17 @@ Renaming a token across consumers (other tokens' refs + Property sources) isn't 
 
 ### Token values: source-as-string AST
 
-Every primitive token value is `{ type, source: string, modifier? }` — a single string holds the literal, the reference, or the arithmetic expression. `parseSource(source, type)` from `tokens/source/` returns a `ParsedSource` discriminant (`'literal' | 'reference' | 'expression'`) plus the parsed payload. Source strings mirror the DTCG ecosystem so round-tripping is lossless: `"16"`, `"16px"`, `"1rem"`, `"50%"`, `"{spacing.base}"`, `"$spacing.base"`, `"{spacing.base} * 2"`, `"rgba({brand}, 0.5)"`. Both `{path}` and `$path` reference syntaxes are accepted everywhere — see `source/refPatterns.ts` (single source of truth for the regex) and `source/references.ts` (`findReferences`, `containsReference`, `asPureReference`, `replaceReference`, `substituteReferences`). Composite values store either `{ source: "{path}" }` (whole-token reference) or `{ parts: { fontFamily, fontSize, … } }` with each part as its own source string resolved independently.
+Every primitive token value is `{ type, source: string, modifier? }`: a single string holds the literal, the reference, or the arithmetic expression. `parseSource(source, type)` from `tokens/source/` returns a `ParsedSource` discriminant (`'literal' | 'reference' | 'expression'`) plus the parsed payload. Source strings mirror the DTCG ecosystem so round-tripping is lossless: `"16"`, `"16px"`, `"1rem"`, `"50%"`, `"{spacing.base}"`, `"$spacing.base"`, `"{spacing.base} * 2"`, `"rgba({brand}, 0.5)"`. Both `{path}` and `$path` reference syntaxes are accepted everywhere; see `source/refPatterns.ts` (single source of truth for the regex) and `source/references.ts` (`findReferences`, `containsReference`, `asPureReference`, `replaceReference`, `substituteReferences`). Composite values store either `{ source: "{path}" }` (whole-token reference) or `{ parts: { fontFamily, fontSize, … } }` with each part as its own source string resolved independently.
 
-`source/hardenedParser.ts` is the shared `expr-eval` instance with a whitelist of operators/functions — never `new Parser()` directly.
+`source/hardenedParser.ts` is the shared `expr-eval` instance with a whitelist of operators/functions, never `new Parser()` directly.
 
 ### Token resolution
 
 Three paths, all land in `tokens/resolution/`:
 
-1. `tokenStore.getFlatContext()` — path → Token map, built from active modes across non-disabled sets. Cached; invalidated on each observer tick.
-2. `tokenStore.getContextWithOverrides(overrides)` — a node with a `themeOverrides` component resolves in a different scope. Not cached.
-3. `resolveTokenValue(value, type, context)` — the pure, total resolver. It returns exactly one immutable `Resolved | Missing | Conflict | Cycle | Invalid` result, dispatches through `parseSource()`, applies `narrowDimension` for unit conversion (`rem/em` → `× baseFontSize`, `%` → `÷ 100`, `px`/unitless → as-is), then applies `modifier` (color ops) for `'color'` types. Composite types fan out to `resolveCompositeTokenValue`, preserving the same tagged failures while recursively resolving each part.
+1. `tokenStore.getFlatContext()`: path → Token map, built from active modes across non-disabled sets. Cached; invalidated on each observer tick.
+2. `tokenStore.getContextWithOverrides(overrides)`: a node with a `themeOverrides` component resolves in a different scope. Not cached.
+3. `resolveTokenValue(value, type, context)`: the pure, total resolver. It returns exactly one immutable `Resolved | Missing | Conflict | Cycle | Invalid` result, dispatches through `parseSource()`, applies `narrowDimension` for unit conversion (`rem/em` → `× baseFontSize`, `%` → `÷ 100`, `px`/unitless → as-is), then applies `modifier` (color ops) for `'color'` types. Composite types fan out to `resolveCompositeTokenValue`, preserving the same tagged failures while recursively resolving each part.
 
 ### DTCG import/export
 
@@ -668,7 +668,7 @@ structured: malformed or hostile data returns diagnostics and writes nothing.
 
 There is no migration and no legacy reader. A document from before the Token
 model fails structurally rather than being converted, and **scopes are neither
-persisted nor emitted** — the record type has no field for them, and a
+persisted nor emitted**: the record type has no field for them, and a
 persisted `scopes` key is rejected by `preparePersistedTokenRecord`. A
 foreign `$extensions.scopes` written by other DTCG tooling is ignored on import
 rather than rejected.
@@ -682,10 +682,10 @@ consolidated in one constant in `serialization/valueCodec.ts`).
 `tokens/serialization/` holds only what a Token VALUE needs, plus one
 display projection:
 
-- `valueCodec.ts` — per-value codec (`serializeTokenValue` /
+- `valueCodec.ts`: per-value codec (`serializeTokenValue` /
   `parseTokenValue` / `dtcgToInternalType` / `internalToDtcgType` /
   `COLOR_MODIFY_EXTENSION_KEY`), shared with the canonical standard codec.
-- `dtcgProjection.ts` — `tokensToDtcgJson`, which projects one Set's
+- `dtcgProjection.ts`: `tokensToDtcgJson`, which projects one Set's
   path-keyed Tokens onto the nested DTCG tree a surface can display. It is a
   WRITER with no parse counterpart, deliberately, so it cannot grow back into
   a second import lane.
@@ -702,42 +702,42 @@ Releasing an owner removes its revision state with the overlay.
 
 Direct executable Property sources use `tokens/preparePropertySource.ts` as the canonical target-aware policy and materialization boundary. It resolves the authored source, validates Property compatibility and live collection/effect shape, and emits edit intents; Workspace plans and applies those intents atomically. `tokens/binding/writeBack.ts` remains the scalar writer for legacy/composite and inherited-instance paths that do not yet have direct Property-source ownership. Its `writeResolvedValue(graph, nodeId, target, literal, baseFontSize?, tokenPath?)` dispatches on `target.kind`:
 
-- `transform` / `appearance` / `cornerRadius` / `cornerSmoothing` — `graph.updateComponent` with the narrowed scalar (`narrowNumber` / `narrowBoolean`).
-- `fill` / `stroke` / `effect` — `graph.getCollectionItem` + `updateCollectionItem` by the target's item key (the item's `referenceId`), so the write lands on the right item even mid-transaction (CRDT lookup, not POJO shadow).
-- `text` — dispatches further on `TEXT_FIELD_SCHEMA[target.field].storage` (`mark` / `paragraph-attr` / `container` / `content`).
+- `transform` / `appearance` / `cornerRadius` / `cornerSmoothing`: `graph.updateComponent` with the narrowed scalar (`narrowNumber` / `narrowBoolean`).
+- `fill` / `stroke` / `effect`: `graph.getCollectionItem` + `updateCollectionItem` by the target's item key (the item's `referenceId`), so the write lands on the right item even mid-transaction (CRDT lookup, not POJO shadow).
+- `text`: dispatches further on `TEXT_FIELD_SCHEMA[target.field].storage` (`mark` / `paragraph-attr` / `container` / `content`).
 
-**Tagged-unit text fields.** `lineHeight` and `letterSpacing` marks store `{ unit, value? }` tagged unions (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } | { unit: 'percent', value }`, same shape for `LetterSpacingValue`). The text-mark write path checks `TEXT_FIELD_SCHEMA[field].units` — if present, the literal goes through `narrowToTaggedDimension(literal, baseFontSize, units)` which builds the union from the literal's unit tag and the field's supported units; otherwise the scalar narrowing path runs (`narrowNumber`, string/boolean pass-through). The schema is the single source of truth — letterSpacing's `units: ['px', 'percent']` means a bound token can never produce `{ unit: 'auto' }` for it, even when the source string is the literal `'auto'`.
+**Tagged-unit text fields.** `lineHeight` and `letterSpacing` marks store `{ unit, value? }` tagged unions (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } | { unit: 'percent', value }`, same shape for `LetterSpacingValue`). The text-mark write path checks `TEXT_FIELD_SCHEMA[field].units`. If present, the literal goes through `narrowToTaggedDimension(literal, baseFontSize, units)` which builds the union from the literal's unit tag and the field's supported units; otherwise the scalar narrowing path runs (`narrowNumber`, string/boolean pass-through). The schema is the single source of truth: letterSpacing's `units: ['px', 'percent']` means a bound token can never produce `{ unit: 'auto' }` for it, even when the source string is the literal `'auto'`.
 
-Known value-fidelity gap: the apply path (`packages/engine/src/tokens/apply.ts`) roundtrips through `resolveFromContext → resolvedValueToParsedLiteral`, and `literalToResolvedValue` runs `narrowDimension` which collapses `'120%'` to a `1.2` px-normalized number BEFORE writeBack sees the literal. The mark therefore lands with the correct SHAPE (renderer reads `value.unit` and doesn't fall through to NaN math) but the unit tag is always `'px'` and the value is the px-normalized number. Full fidelity requires bypassing the roundtrip for tagged-unit fields — see the TODO on `ResolvedTypographyValue.lineHeight` in `tokens/types.ts` for the fix sketch.
+Known value-fidelity gap: the apply path (`packages/engine/src/tokens/apply.ts`) roundtrips through `resolveFromContext → resolvedValueToParsedLiteral`, and `literalToResolvedValue` runs `narrowDimension` which collapses `'120%'` to a `1.2` px-normalized number BEFORE writeBack sees the literal. The mark therefore lands with the correct SHAPE (renderer reads `value.unit` and doesn't fall through to NaN math) but the unit tag is always `'px'` and the value is the px-normalized number. Full fidelity requires bypassing the roundtrip for tagged-unit fields; see the TODO on `ResolvedTypographyValue.lineHeight` in `tokens/types.ts` for the fix sketch.
 
 ## Per-type behavior (`nodes/typeConfig/`)
 
-Per-node-type and per-component behavior is declarative — two registries plus accessor functions, no scattered switch statements or `node.type === '…'` checks in callers.
+Per-node-type and per-component behavior is declarative: two registries plus accessor functions, no scattered switch statements or `node.type === '…'` checks in callers.
 
 **`NODE_TYPE_DEFINITIONS: NodeTypeDefinitionMap`** (`nodeDefinitions.ts`) is
 exhaustive over `NodeType`. Each definition owns its display name, fresh
 optional-component factory, direct-creation contract, wrapping behavior, and
 the remaining static behavior groups:
 
-| Group             | Field                                          | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defaults`        | `name`, `createComponents`                     | Human-readable name and a factory that returns fresh mutable optional components for every node. Transform is never a default.                                                                                                                                                                                                                                                                                                                 |
-| `hitTest`         | `outlineOnly`                                  | Interior is click-through; only the outline is hittable (slice).                                                                                                                                                                                                                                                                                                                                                                               |
-| `parenting`       | `acceptsChildren`                              | Data-model capability to hold children (frame, section).                                                                                                                                                                                                                                                                                                                                                                                       |
-| `parenting`       | `rootOnly`                                     | Must live at the document root (slice).                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `parenting`       | `allowedParentTypes`                           | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root.                                                                                                                                                                                                           |
-| `parenting`       | `scalesDescendants`                            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                                                                                                                |
-| `parenting`       | `absorbsSiblingsOnPlace`                       | On placement paths that request post-place absorption — paste, duplicate, programmatic insert, canvas drag-end, and layer-panel reparent — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions. Direct click creation never requests absorption; direct drag creation uses `creation.interaction.drag.captureContainedSiblings` instead. Section: true. |
-| `parenting`       | `unwrappable`                                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                                                                                                   |
-| `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                                                                                                                |
-| `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                                                                                                             |
-| `creation`        | `interaction`                                  | Discriminated direct-creation interaction: `'viewport-box'`, `'linear-segment'`, `'text-box'`, `'asset-placement'`, or `null` when the type cannot be created directly.                                                                                                                                                                                                                                                                        |
-| `creation`        | `propertyMemory`                               | Optional typed session-sticky creation-property declaration: baseline, exhaustive field parsers/equality, and capture source. Text uses an external adapter for editor/ProseMirror state; Frame snapshots canonical width/height directly from resolved nodes.                                                                                                                                                                                 |
-| `wrapping`        | `removesDefaultFillsWhenWrappingExistingNodes` | When `wrapInContainer` creates this type around existing nodes, remove its default fills. Frame opts in; Section and Group do not.                                                                                                                                                                                                                                                                                                             |
-| `editing`         | `textEditable`                                 | Double-click enters text editing.                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `componentSystem` | `componentable`                                | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error.                                                                                                                  |
-| `display`         | `containerLabelFontSizePx`                     | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers).                                                                                                                                                                                                                                                        |
-| `display`         | `hidesChildContainerLabels`                    | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels).                                                                                                            |
+| Group             | Field                                          | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defaults`        | `name`, `createComponents`                     | Human-readable name and a factory that returns fresh mutable optional components for every node. Transform is never a default.                                                                                                                                                                                                                                                                                                                |
+| `hitTest`         | `outlineOnly`                                  | Interior is click-through; only the outline is hittable (slice).                                                                                                                                                                                                                                                                                                                                                                              |
+| `parenting`       | `acceptsChildren`                              | Data-model capability to hold children (frame, section).                                                                                                                                                                                                                                                                                                                                                                                      |
+| `parenting`       | `rootOnly`                                     | Must live at the document root (slice).                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `parenting`       | `allowedParentTypes`                           | `NodeType[] \| null`: child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']`: sections may only be nested inside other sections or at root.                                                                                                                                                                                                            |
+| `parenting`       | `scalesDescendants`                            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                                                                                                               |
+| `parenting`       | `absorbsSiblingsOnPlace`                       | On placement paths that request post-place absorption (paste, duplicate, programmatic insert, canvas drag-end, and layer-panel reparent), the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions. Direct click creation never requests absorption; direct drag creation uses `creation.interaction.drag.captureContainedSiblings` instead. Section: true. |
+| `parenting`       | `unwrappable`                                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                                                                                                  |
+| `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'`: drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                                                                                                                |
+| `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                                                                                                            |
+| `creation`        | `interaction`                                  | Discriminated direct-creation interaction: `'viewport-box'`, `'linear-segment'`, `'text-box'`, `'asset-placement'`, or `null` when the type cannot be created directly.                                                                                                                                                                                                                                                                       |
+| `creation`        | `propertyMemory`                               | Optional typed session-sticky creation-property declaration: baseline, exhaustive field parsers/equality, and capture source. Text uses an external adapter for editor/ProseMirror state; Frame snapshots canonical width/height directly from resolved nodes.                                                                                                                                                                                |
+| `wrapping`        | `removesDefaultFillsWhenWrappingExistingNodes` | When `wrapInContainer` creates this type around existing nodes, remove its default fills. Frame opts in; Section and Group do not.                                                                                                                                                                                                                                                                                                            |
+| `editing`         | `textEditable`                                 | Double-click enters text editing.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `componentSystem` | `componentable`                                | Can this type be turned into a component via `createComponent`? Default: true. Section: false. The componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error.                                                                                                                  |
+| `display`         | `containerLabelFontSizePx`                     | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers).                                                                                                                                                                                                                                                       |
+| `display`         | `hidesChildContainerLabels`                    | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders: their children still get labels).                                                                                                            |
 
 `creation.interaction` owns both click and drag policy. `viewport-box` uses a
 centered click box whose size policy is either `responsive-max` (capped at
@@ -799,27 +799,27 @@ section: defineNodeTypeWithoutCreationProperties(
 ),
 ```
 
-**`COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig>`** (`componentRegistry.ts`) — keyed by component key. Seven fields:
+**`COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig>`** (`componentRegistry.ts`): keyed by component key. Seven fields:
 
-- `inertContainer` — when this component is on a node, the node is skipped by snap targeting, hit-testing bubbles through it, and drop-target detection excludes it (currently `componentSet`).
-- `autoFitsToChildren` — continuously refits the node to the union of its children (currently `componentSet`).
-- `autoFitPadding` — world-unit inset applied by component-anchored auto-fit (currently `20` for `componentSet`, otherwise `0`).
-- `acceptsChildren: 'any' | 'none'` — coarse parent policy. `'none'` makes the parent read-only (currently `instance`).
-- `validate: ValidatorFn | null` — relational/bilateral checks the declarative fields can't express. Receives `{ parent, child, getAncestors?, getDescendants? }`, returns `true` to **block** insertion.
-- `hoverBehaviorOverride` — forces `'body'` or `'label-only'` hover behavior for nodes carrying the component; `null` leaves the node-type behavior in control.
-- `suppressesHoverOverride` — suppresses sibling component hover overrides so the node-type behavior wins (currently `componentSet`).
+- `inertContainer`: when this component is on a node, the node is skipped by snap targeting, hit-testing bubbles through it, and drop-target detection excludes it (currently `componentSet`).
+- `autoFitsToChildren`: continuously refits the node to the union of its children (currently `componentSet`).
+- `autoFitPadding`: world-unit inset applied by component-anchored auto-fit (currently `20` for `componentSet`, otherwise `0`).
+- `acceptsChildren: 'any' | 'none'`: coarse parent policy. `'none'` makes the parent read-only (currently `instance`).
+- `validate: ValidatorFn | null`: relational/bilateral checks the declarative fields can't express. Receives `{ parent, child, getAncestors?, getDescendants? }`, returns `true` to **block** insertion.
+- `hoverBehaviorOverride`: forces `'body'` or `'label-only'` hover behavior for nodes carrying the component; `null` leaves the node-type behavior in control.
+- `suppressesHoverOverride`: suppresses sibling component hover overrides so the node-type behavior wins (currently `componentSet`).
 
-Three components carry validators: `component` (variants must live inside a componentSet, gated on the child actually being a variant), `componentSet` (only the set's own variants pass through; foreign drops blocked), `instance` (cycle prevention — a subtree containing instance(s) cannot enter its source set's tree).
+Three components carry validators: `component` (variants must live inside a componentSet, gated on the child actually being a variant), `componentSet` (only the set's own variants pass through; foreign drops blocked), `instance` (cycle prevention: a subtree containing instance(s) cannot enter its source set's tree).
 
 **Precomputed indices** (built once from `COMPONENT_CONFIG`):
 
-- `INERT_COMPONENTS` — keys where `inertContainer === true`.
-- `PARENT_RESTRICTING_COMPONENTS` — keys where `acceptsChildren === 'none'`.
-- `COMPONENTS_WITH_VALIDATORS` — keys whose `validate !== null`. `canAcceptChild` iterates these in order.
+- `INERT_COMPONENTS`: keys where `inertContainer === true`.
+- `PARENT_RESTRICTING_COMPONENTS`: keys where `acceptsChildren === 'none'`.
+- `COMPONENTS_WITH_VALIDATORS`: keys whose `validate !== null`. `canAcceptChild` iterates these in order.
 
 ### Accessors
 
-Always read through the accessors in `accessors.ts`. Never branch on `node.type` directly in callers — add a field to `NodeTypeDefinition` instead.
+Always read through the accessors in `accessors.ts`. Never branch on `node.type` directly in callers: add a field to `NodeTypeDefinition` instead.
 
 ```ts
 import {
@@ -854,17 +854,17 @@ getDisplayConfig(node).hidesChildContainerLabels; // children skip label (frame:
 isInertContainer(node); // any inertContainer flag set
 ```
 
-### `canAcceptChild` — three-layer evaluation
+### `canAcceptChild`: three-layer evaluation
 
 `canAcceptChild(parent, child, getAncestors?, getDescendants?)` is the single source of truth for **where a node can be placed**. It checks, in order:
 
-1. **Type-static** (NodeTypeDefinition) — `parent.parenting.acceptsChildren`, `child.parenting.rootOnly`, and `child.parenting.allowedParentTypes` (if non-null, the parent's type must be in the list; root is always allowed regardless).
-2. **Parent-restricting components** — any component on the parent whose `acceptsChildren === 'none'` blocks (`instance`).
-3. **Component validators** — every component in `COMPONENTS_WITH_VALIDATORS` runs its `validate` callback; the first to return `true` blocks.
+1. **Type-static** (NodeTypeDefinition): `parent.parenting.acceptsChildren`, `child.parenting.rootOnly`, and `child.parenting.allowedParentTypes` (if non-null, the parent's type must be in the list; root is always allowed regardless).
+2. **Parent-restricting components**: any component on the parent whose `acceptsChildren === 'none'` blocks (`instance`).
+3. **Component validators**: every component in `COMPONENTS_WITH_VALIDATORS` runs its `validate` callback; the first to return `true` blocks.
 
-**It is ADVISORY, not enforced.** `SceneGraph.addNode` and `SceneGraph.moveNode` do NOT call `canAcceptChild` — they write the parent link they are given. Nothing in the CRDT layer rejects a structurally illegal placement, so **every caller that inserts or reparents a node must invoke `canAcceptChild` itself before writing.** A path that forgets produces an illegal document silently; there is no backstop that will catch it. (A candidate-operation payload once committed a `section` under a read-only `instance` for exactly this reason.)
+**It is ADVISORY, not enforced.** `SceneGraph.addNode` and `SceneGraph.moveNode` do NOT call `canAcceptChild`. They write the parent link they are given. Nothing in the CRDT layer rejects a structurally illegal placement, so **every caller that inserts or reparents a node must invoke `canAcceptChild` itself before writing.** A path that forgets produces an illegal document silently; there is no backstop that will catch it. (A candidate-operation payload once committed a `section` under a read-only `instance` for exactly this reason.)
 
-Prefer `canAcceptChildInGraph(graph, parent, child)` over the bare `canAcceptChild` — it wires the graph as the ancestor + descendant getter source so the relational validators (instance-cycle prevention, componentSet ownership) actually run. The bare form is for callers holding detached nodes with no graph.
+Prefer `canAcceptChildInGraph(graph, parent, child)` over the bare `canAcceptChild`. It wires the graph as the ancestor + descendant getter source so the relational validators (instance-cycle prevention, componentSet ownership) actually run. The bare form is for callers holding detached nodes with no graph.
 
 Current callers, i.e. the pattern to follow:
 
@@ -872,7 +872,7 @@ Current callers, i.e. the pattern to follow:
 | ------------------------------------------------------------------------------------ | ------------------------------ |
 | `findDropTargetContainer` (canvas drag-and-drop drop target)                         | `scene/hierarchy.ts`           |
 | `wrapInContainer`, `unwrapContainer`, `absorbOverlappingNodes`, `canConvertNodeType` | `operations/`                  |
-| `validateSourceIr` (import IR — every parent→child edge)                             | `import/source-ir/validate.ts` |
+| `validateSourceIr` (import IR: every parent→child edge)                              | `import/source-ir/validate.ts` |
 | `CreationHandler` (parent resolution while drawing)                                  | `@repo/renderer`               |
 | `useLayerDrag` (layers-panel drag controller)                                        | `@repo/product`                |
 | `applyCandidateOperations` (validation stage of the untrusted candidate contract)    | `@repo/workspace`              |
@@ -883,12 +883,12 @@ Current callers, i.e. the pattern to follow:
 - **New per-type knob:** add the field to the relevant definition group in `typeConfig/types.ts`, set its inherited value in `baseDefinition.ts`, and override it per type as needed. Callers read through the matching accessor.
 - **New component-anchored rule:** add a `validate` callback (or `inertContainer` / `acceptsChildren: 'none'` flag) on the component's `COMPONENT_CONFIG` entry. The precomputed indices pick it up automatically; no caller changes needed.
 
-### Field vs. validator — which to use
+### Field vs. validator: which to use
 
 When introducing per-type behavior, pick the pattern based on how generic the concept is:
 
-- **Definition field** (e.g., `parenting.acceptsChildren`, `parenting.unwrappable`, `parenting.absorbsSiblingsOnPlace`) — use when the concept is generic enough that multiple types could plausibly opt in. Even if only one type sets it `true` today, the field is justified if you can imagine another container/marker type legitimately wanting it (e.g., `unwrap` makes sense for section now, could make sense for frame ungroup or a future Board type tomorrow). Default to the safe baseline; opt in per type via `defineNodeType`. A field with one current consumer is fine when the semantic is reusable.
-- **Validator callback on a component** (e.g., `COMPONENT_CONFIG.instance.validate`, `componentSet.validate`, `component.validate`) — use when the rule is niche and tied to a specific component's invariants (variants must live inside a componentSet, instances cannot reference their own subtree, etc.). The callback receives `{ parent, child, getAncestors?, getDescendants? }` and returns `true` to block insertion. Lives on the component registry, not on `NodeTypeDefinition`.
+- **Definition field** (e.g., `parenting.acceptsChildren`, `parenting.unwrappable`, `parenting.absorbsSiblingsOnPlace`): use when the concept is generic enough that multiple types could plausibly opt in. Even if only one type sets it `true` today, the field is justified if you can imagine another container/marker type legitimately wanting it (e.g., `unwrap` makes sense for section now, could make sense for frame ungroup or a future Board type tomorrow). Default to the safe baseline; opt in per type via `defineNodeType`. A field with one current consumer is fine when the semantic is reusable.
+- **Validator callback on a component** (e.g., `COMPONENT_CONFIG.instance.validate`, `componentSet.validate`, `component.validate`): use when the rule is niche and tied to a specific component's invariants (variants must live inside a componentSet, instances cannot reference their own subtree, etc.). The callback receives `{ parent, child, getAncestors?, getDescendants? }` and returns `true` to block insertion. Lives on the component registry, not on `NodeTypeDefinition`.
 
 Rule of thumb: if you can ask "could another type want this?" and answer "plausibly yes" → field. Otherwise → validator.
 
@@ -896,7 +896,7 @@ Rule of thumb: if you can ask "could another type want this?" and answer "plausi
 
 Screen ↔ world coordinates, world transforms through nested frames, world-space AABB for rotated nodes, and combined bounds for multi-selection.
 
-**Transforming a SELECTION is not here at all** — see [Selection](#selection-repoengineselection). Resize, scale and rotate each compose one matrix per selection scope in `src/selection/` and apply it through `applyScopeTransform`, so the general affine case — shear on a member turned relative to the box, mirroring past an anchor — falls out of the model instead of being special-cased per gesture. The AABB-based `computeResize` / `computeRotate` / `computeScale` (and their `*Single` variants) that used to live here had no callers left and were deleted; nothing in this folder builds a matrix from an angle any more, which the repo-wide lint guard in `@repo/eslint-config/transform-guard` now enforces file-wide.
+**Transforming a SELECTION is not here at all**; see [Selection](#selection-repoengineselection). Resize, scale and rotate each compose one matrix per selection scope in `src/selection/` and apply it through `applyScopeTransform`, so the general affine case (shear on a member turned relative to the box, mirroring past an anchor) falls out of the model instead of being special-cased per gesture. The AABB-based `computeResize` / `computeRotate` / `computeScale` (and their `*Single` variants) that used to live here had no callers left and were deleted; nothing in this folder builds a matrix from an angle any more, which the repo-wide lint guard in `@repo/eslint-config/transform-guard` now enforces file-wide.
 
 ```ts
 screenToWorld(clientX, clientY, viewport);
@@ -908,7 +908,7 @@ getNodeStrokeOutset(node); // max world-units strokes extend outside transform b
 getEffectPadding(node); // max world-units visible effects extend outside box
 //   per effect: radius + spread + max(|offset.x|, |offset.y|)
 getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; selection
-//   and spatial index. NOT the hit region — `nodeShapeDistance` answers that.
+//   and spatial index. NOT the hit region: `nodeShapeDistance` answers that.
 distanceToBounds(bounds, point); // STRAIGHT-LINE distance to a box, 0 inside it
 getNodeWorldCorners(graph, id); // committed local corners mapped by the full world affine
 getNodeRotatedVisualBounds(graph, id); // full-affine world AABB + stroke outset + effect padding
@@ -924,15 +924,15 @@ transformBoxesCoincide(childBox, parentBox); // the two are the SAME rectangle
 node's own space into the world: anchors mapped through the complete affine and
 bezier handles resolved from OFFSETS into ABSOLUTE endpoints, with the ring
 boundaries kept (`startsSubPath`) so a compound shape's hole does not get joined
-to its outer ring. Nothing is flattened — an affine maps a cubic to a cubic, and
+to its outer ring. Nothing is flattened: an affine maps a cubic to a cubic, and
 the consumer that draws it knows the zoom it is drawing at. `pathEditVerticesFromAffine`
 is the same walk for the path-edit overlay, which ignores the ring boundaries.
 
-`WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
+`WorldTransformCache` memoizes world transforms per graph version, reset by the renderer between frames.
 
-`transformBoxesCoincide(child, parent)` takes two placed boxes — a
+`transformBoxesCoincide(child, parent)` takes two placed boxes (a
 `TransformBox` is a `width × height` plus the complete `worldAffine` that carries
-it — and answers whether they are the SAME rectangle: the same size, the same
+it) and answers whether they are the SAME rectangle: the same size, the same
 turn, the same place. Not "mostly", and not "covers": a box one unit short does
 not coincide, and neither does one that is larger, offset, turned, sheared or
 mirrored. A larger box that merely CONTAINS the other is refused too, because
@@ -941,8 +941,8 @@ containing is not being.
 The question is asked in the parent's LOCAL space, where the parent is the plain
 rectangle `[0, width] × [0, height]`: the child's four corners are mapped there
 and compared, in order, against the parent's own. Working in the parent's frame
-is what makes a shared ancestor transform drop out — two boxes carried together
-stay coincident wherever they are carried — and comparing corners IN ORDER is
+is what makes a shared ancestor transform drop out (two boxes carried together
+stay coincident wherever they are carried), and comparing corners IN ORDER is
 what refuses a mirror, which lands on the same four points with two exchanged.
 
 Corners match within a half-unit slack. That absorbs the matrix inversion's last
@@ -952,13 +952,13 @@ onto 199.98. Those are the same rectangle to anyone looking at them.
 
 It is STRUCTURAL: translation, ancestor transforms, rotation, skew and flip
 count; opacity, contour, clipping, stroke and effects do not. Anything
-unmeasurable — a degenerate or non-finite box, an affine that cannot be
-inverted — fails closed at `false`.
+unmeasurable (a degenerate or non-finite box, an affine that cannot be
+inverted) fails closed at `false`.
 
 It takes boxes rather than node ids because its callers compare things that
 reach geometry by different routes: a concrete node through `nodeWorldAffine`,
 and a logical layer rendered by an instance through its resolved
-`worldAffine` — only one of which has an id in the graph.
+`worldAffine`, only one of which has an id in the graph.
 
 Do not confuse it with its neighbour `overlapsFrame(item, frame, threshold)`,
 which answers a DROP-TARGET question from axis-aligned bounds and a ratio.
@@ -970,7 +970,7 @@ which answers a DROP-TARGET question from axis-aligned bounds and a ratio.
 `cornerKernel.ts` is the ONE construction of a rounded or smoothed corner in the
 MODEL. A rectangle and a polygon dragged to the same corner smoothing get the
 same corner out of it, because there is nowhere else in the model for either of
-them to get one — the rectangle places its points at the box corners, the radial
+them to get one: the rectangle places its points at the box corners, the radial
 shape places them on an ellipse, and both then hand their ring to this.
 
 ```ts
@@ -984,7 +984,7 @@ A corner is two edges meeting at an interior angle `α`, turning by `θ = π −
 Rounding lays a circle of radius `r` tangent to both edges, which puts each
 contact point a setback of `r / tan(α/2)` back along its edge and gives the arc
 between them a sweep of exactly `θ`. Smoothing spends part of that sweep on a
-pair of zero-curvature transitions instead — `arcMeasure = θ · (1 − smoothing)`,
+pair of zero-curvature transitions instead: `arcMeasure = θ · (1 − smoothing)`,
 the remainder split evenly into a tilt at each end, with the corner reaching
 `1 + smoothing` setbacks along each edge to make room. At `smoothing = 0` the
 corner IS the tangent arc and emits two anchors; partial smoothing emits four
@@ -1001,29 +1001,29 @@ handles LENGTHENED by `1 + smoothing`; that approximation is gone.
 share of each edge it sits on, and the two corners of an edge split it in
 proportion to what they ask for. A radius past that share is genuinely reduced
 to it, so neighbouring corners meet at most exactly and no corner is ever drawn
-past the edge it sits on — a heavily rounded rectangle becomes a clean capsule.
+past the edge it sits on: a heavily rounded rectangle becomes a clean capsule.
 Whatever budget the arc leaves over is what the smoothing can afford, so a
 corner already at its limit draws a plain arc however far the slider is pushed.
 
-Degenerate corners — a zero-length edge, collinear neighbours, a collapsed
-spike, no radius, no budget — stay sharp rather than producing invalid geometry.
+Degenerate corners (a zero-length edge, collinear neighbours, a collapsed
+spike, no radius, no budget) stay sharp rather than producing invalid geometry.
 
 The kernel is pure, total and deterministic, with no engine state and no scene
 lookups, so it can be transcribed rather than reinterpreted. Its Rust twin lives
-in `render-core`'s `render/geometry/corner_kernel.rs` — one module serving both
-the rectangle and the radial shapes there, as here — and the two are pinned
+in `render-core`'s `render/geometry/corner_kernel.rs` (one module serving both
+the rectangle and the radial shapes there, as here), and the two are pinned
 against each other by the shared corpora in
 `__tests__/geometry/radialShapeParity.test.ts` and
 `__tests__/geometry/boxGeometryParity.test.ts`. `contourCornerRadii` is
 published for the renderer's sake: a rectangle painted as a Skia `RRect` carries
 per-corner radii rather than a contour, and they have to be the radii this ring
-would round with. It is the RADIUS rather than the budget deliberately — a
+would round with. It is the RADIUS rather than the budget deliberately: a
 consumer handed the budget would have to restate the reduction to get from one
 to the other, which is exactly the second statement of the rule this kernel
 exists to prevent.
 
 **What the pixels do with it.** A rectangle WITHOUT smoothing is painted as that
-`RRect` — the true circular arc this kernel emits as a cubic. The two differ by
+`RRect`: the true circular arc this kernel emits as a cubic. The two differ by
 at most `2.7e-4 · r`, a known property of the approximation and about a
 hundredth of a pixel at any radius a designer types; the box corpus measures
 that gap against a stated bound rather than assuming it. With smoothing, and for
@@ -1031,7 +1031,7 @@ every polygon and star, the renderer paints this contour verbatim.
 
 **One neighbour it is not.** `borderGeometry.ts` builds a rectangle's per-side
 STROKE ring from elliptical corner radii and signed insets. Different job, no
-smoothing in it — and it clamps each radius to half the working rect rather than
+smoothing in it, and it clamps each radius to half the working rect rather than
 to a proportional share, so a rect's stroke ring and its own contour part
 company at radii past half an edge.
 
@@ -1052,28 +1052,28 @@ index.clear()
 index.size                            // getter
 ```
 
-`update` keeps a `Map<id, item>` alongside the tree so RBush gets the exact stored object reference back — its default `remove` compares by reference, so there's no per-entry equals scan. `bulkLoad` is preferred over per-id `insert` on a full rebuild.
+`update` keeps a `Map<id, item>` alongside the tree so RBush gets the exact stored object reference back: its default `remove` compares by reference, so there's no per-entry equals scan. `bulkLoad` is preferred over per-id `insert` on a full rebuild.
 
 ## Selection (`@repo/engine/selection`)
 
-Transforming a SELECTION — rotate, resize, scale — rather than a single node. A
+Transforming a SELECTION (rotate, resize, scale) rather than a single node. A
 gesture splits its selection into **scopes**, builds **one affine matrix per
 scope per frame**, and composes that matrix onto every member. Because every
 gesture reduces to a matrix, rotation, shear and mirroring are handled once
 instead of once per gesture, and a new gesture only has to say what its matrix
 is.
 
-A **scale is a resize with two inputs set** — its axes coupled, and its scopes
-carrying each member's subtree — not a second geometry. That is the whole of the
+A **scale is a resize with two inputs set** (its axes coupled, and its scopes
+carrying each member's subtree), not a second geometry. That is the whole of the
 difference, and it is why there is one pipeline here rather than two.
 
 `@repo/renderer` owns the gestures; this module owns the geometry.
 
-### `Scope` — a frozen snapshot, not a query
+### `Scope`: a frozen snapshot, not a query
 
 A `Scope` is a group of selected nodes that **share a parent**, together with a
 copy of each member's transform. Everything is expressed in the **parent's local
-space** — the only space in which the group's transform is well defined — and
+space** (the only space in which the group's transform is well defined), and
 `parentWorld` is the bridge back out to world space.
 
 ```ts
@@ -1098,7 +1098,7 @@ It is built **once, when the gesture starts**, and is immutable until the gestur
 ends. That is a correctness requirement, not an optimisation: every stage
 measures its matrix against the state the drag STARTED from and then moves the
 very members it measured. Re-reading them mid-drag would feed the result into its
-own input — the pivot would chase the members it is turning, and one pointer
+own input: the pivot would chase the members it is turning, and one pointer
 position would give a different answer on every frame. The freeze also keeps a
 gesture off mid-transaction reads, where `SceneGraph`'s shadow still reports
 pre-gesture state.
@@ -1110,8 +1110,8 @@ first appearance in `ids`; ids absent from the graph are skipped.
 `carrySubtrees` is separate from `resolveScopes` on purpose. The split into
 scopes is resolved once and shared with the chrome, so the box the user grabs and
 the box the gesture measures are one derivation. Whether the drag CARRIES the
-subtree is decided a moment later — from the modifier held and the container's
-own kind — and answering it by resolving the selection a second time would make
+subtree is decided a moment later, from the modifier held and the container's
+own kind, and answering it by resolving the selection a second time would make
 the two answers merely likely to agree. A member contributes its descendants when
 its type declares `parenting.scalesDescendants`; a selected descendant, and
 everything under it, is left to its own scope.
@@ -1148,11 +1148,11 @@ const placements = scopes.map((scope, index) => ({
 const patches = applySelectionTransform(placements); // Map<id, Partial<TransformComponent>>
 ```
 
-- **`rotateScope(scope, { pivot, deltaDeg })`** — `translate(pivot) · rotate(δ) ·
+- **`rotateScope(scope, { pivot, deltaDeg })`**: `translate(pivot) · rotate(δ) ·
 translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
   selects and freezes it before calling the engine, and `rotateScope` never
   derives a fallback from `Scope.bounds`.
-- **`resizeScope({ handle, delta, anchor, coupling, box })`** — a scale
+- **`resizeScope({ handle, delta, anchor, coupling, box })`**: a scale
   about a fixed point, measured **in the frame of the box the handles ride**.
   `box` is an explicit `ScopeSelectionBox`, whose `boxToParent` maps the local
   rectangle into the scope parent's space. The renderer creates it from the
@@ -1165,31 +1165,31 @@ translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
   only exactly-zero is refused, pushed out to a floor (`MIN_RESIZE_SCALE`, in
   `resizeScope.ts`) with its sign kept, because a singular matrix decomposes to a
   ±90° skew the write path rejects.
-- **`applyScopeTransform(scope, matrix)`** — the one place a gesture meets a
+- **`applyScopeTransform(scope, matrix)`**: the one place a gesture meets a
   member. Pure, over the snapshot. Each member is **conjugated through its own
-  frame** — `A⁻¹ · M · A · L`, where `A` carries the member's parent space into
+  frame**: `A⁻¹ · M · A · L`, where `A` carries the member's parent space into
   the scope's. A selected member's `A` is the identity, so that is the plain
   `M · L` it has always been, bit for bit; a carried member's is the chain of
   boxes it is nested in. The result is decomposed and emitted as box fields: the
   size absorbs the scale, the position is derived from the CENTRE (the one point
   that survives the trip at any orientation), and `skew` and `flipHorizontal` are
-  ALWAYS emitted — a patch is merged, so omitting a field would strand a shear or
+  ALWAYS emitted; a patch is merged, so omitting a field would strand a shear or
   a reflection the new matrix has undone.
 
   The two sides of the conjugation are **not the same frame**: `A` is where the
   container sat at gesture start and `A⁻¹` where it has MOVED to. A carried
   member's container is being transformed in the same gesture, and freezing one
   frame for both sides counts the container's own displacement twice. It cancels
-  exactly when the matrix's fixed point is the container's own origin — which is
+  exactly when the matrix's fixed point is the container's own origin, which is
   what a plain corner drag produces, so a fixture written by hand tends not to
   notice; Alt anchors the centre and does not.
 
-- **`applySelectionTransform(placements)`** — the same act across a whole
-  selection: one `ScopePlacement` (`{ scope, matrix }`) per scope in, one patch
+- **`applySelectionTransform(placements)`**: the same act across a whole
+  selection. One `ScopePlacement` (`{ scope, matrix }`) per scope in, one patch
   map out. A gesture supplies its matrices and nothing else, so group flip, a
   pinch and a handle drag cannot assemble their patches three subtly different
   ways. Ids never collide, because `resolveScopes` groups by shared parent and
-  `carrySubtrees` skips anything already selected — a node belongs to exactly one
+  `carrySubtrees` skips anything already selected: a node belongs to exactly one
   scope, so merging is a union rather than a precedence rule.
 
   It takes **placements rather than a `(scope) => matrix` callback** on purpose.
@@ -1205,7 +1205,7 @@ translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
   turn trims to position and angle afterwards, because re-emitting a size that
   changed by 1e-14 rescales a polyline's points.
 
-- **`snapResizeCorrection(placements, freeEdges, targets, threshold, coupling?)`** — given
+- **`snapResizeCorrection(placements, freeEdges, targets, threshold, coupling?)`**: given
   where the gesture's matrices land the selection, the correction that puts that
   box on nearby targets, in WORLD space, plus the guides to draw. The caller
   composes it on the LEFT of each scope's matrix, so **snapping corrects the
@@ -1214,7 +1214,7 @@ translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
   over the whole selection, because one handle is being dragged and the box the
   user watches for a guide is the union. The correction is a scale about a point,
   so it returns the identity unless every box it would land on is
-  world-axis-aligned — a turned or sheared member would be SHEARED by it. That
+  world-axis-aligned: a turned or sheared member would be SHEARED by it. That
   precondition replaces two `rotation !== 0` bail-outs which stated the same rule
   as guards keeping wrong arithmetic out of sight. Under `coupling: 'uniform'`
   (Shift) only the nearer axis's snap is honoured, as one factor on both axes
@@ -1235,7 +1235,7 @@ from a scope.
 rawDeltaDeg)`, which snaps the **resulting orientation** rather than the bare
 delta: the anchor's current orientation is added in, the SUM is snapped to
 `SELECTION_ROTATION_SNAP_DEGREES`, and the orientation is taken back out. An anchor already
-at 7° therefore snaps to 15, not to 7 + 15, and there is no dead zone — from 29°
+at 7° therefore snaps to 15, not to 7 + 15, and there is no dead zone: from 29°
 the stop at 30 is a legal one-degree move. Ties resolve to the higher stop on
 both sides of zero, which keeps the rule monotonic. The caller applies the
 returned delta to EVERY scope, including the anchor, so a scope that sat 3° off
@@ -1252,7 +1252,7 @@ changing an expectation needs a fresh measurement, not a patched digit.
 
 - **The selection box is axis-aligned from two elements upward, and rotated for a
   single element.** MEASURED: two rectangles sharing a 30° rotation report a box
-  of 963.62 × 650.11 — the axis-aligned union of the two turned rectangles, where
+  of 963.62 × 650.11, the axis-aligned union of the two turned rectangles, where
   the union measured in their shared 30° frame would be 986.32 × 300.00. A lone
   element's box IS that element, drawn turned with it. Renderer
   `selectionScopeBoxes` makes this whole-selection decision once, and
@@ -1264,12 +1264,12 @@ changing an expectation needs a fresh measurement, not a patched digit.
   changes is an owner decision, not a measured claim about re-grabs: the visible
   AABB is still remeasured after each gesture and may have a different centre.
 - **Stretching a multi-element selection SHEARS members turned relative to the
-  box** — that is the measured result, and it is why the model carries `skew` and
+  box**: that is the measured result, and it is why the model carries `skew` and
   why `applyScopeTransform` decomposes rather than assigning a width. A lone
   element is never sheared, because its box is its own.
 - **The properties panel is a different verb and does NOT use this pipeline.** A
-  panel field writes one absolute value onto each selected element independently
-  — typing a rotation gives every element that angle without moving any of them,
+  panel field writes one absolute value onto each selected element independently:
+  typing a rotation gives every element that angle without moving any of them,
   typing an X stacks the selection on that coordinate. A rotate DRAG snaps the
   anchor scope's orientation and shares the delta; the measurement separating the
   two landed on 30 and 29 where an absolute rule would have given 30 and 30. The
@@ -1282,13 +1282,13 @@ Folding scale into this pipeline changed two behaviours, and no probe in the
 audit covers either. They are recorded here rather than presented as decisions:
 
 - **Which axis a diagonal scale drag takes its factor from.** The scale gesture
-  used to blend both — `(w + h + dx + dy) / (w + h)` — and now takes the axis
+  used to blend both (`(w + h + dx + dy) / (w + h)`) and now takes the axis
   pushed hardest in ratio terms, which is what `coupling: 'uniform'` has always
   meant for Shift on a resize. Identical on an edge handle; a different feel on a
   corner.
-- **Scaling a rotated group.** The old paths disagreed with each other — the
+- **Scaling a rotated group.** The old paths disagreed with each other (the
   multi-selection one scaled the world AABB's corner, the single-element one the
-  element's centre — and everything now measures in the visible box frame that
+  element's centre) and everything now measures in the visible box frame that
   `selectionBoxPlacement` converts for resize. Only the turned case moves.
 
 Both are the shared rule rather than a preserved special case, because preserving
@@ -1309,7 +1309,7 @@ graph (`hitTest`) and the logical layers inside a component instance (the
 renderer's `hitTestInstanceTree`) go through it, so "where is this element?" has
 one answer wherever it is asked.
 
-It answers with a DISTANCE — `0` on the shape — rather than a yes or no, because
+It answers with a DISTANCE, `0` on the shape, rather than a yes or no, because
 pointing is forgiven a little (see the allowance below) and because the same
 number ORDERS two elements a pointer sits between, so the nearer one can win.
 Both questions are the one measurement, taken once.
@@ -1322,7 +1322,7 @@ band its visible strokes paint OUTSIDE that contour:
   question;
 - it is tested through the node's full world affine, so rotation, skew and
   mirroring are exact rather than approximated by an axis-aligned box;
-- a compound path's inner ring is a HOLE and a click passes through it — under
+- a compound path's inner ring is a HOLE and a click passes through it: under
   `evenodd` whichever way it is wound, under `nonzero` when it is wound back;
 - an open subpath is CLOSED for the interior test (it is filled as if it were)
   but its implied closing edge carries no stroke, because none is drawn there;
@@ -1332,17 +1332,17 @@ band its visible strokes paint OUTSIDE that contour:
   `getEffectPadding` deliberately does not, so a shadow or a blur never makes an
   element bigger to point at;
 - a PER-SIDE stroke keeps its asymmetric reach. The stroke is credited as one
-  distance, because a contour has no named sides — a star's arm is not a "top" —
+  distance, because a contour has no named sides (a star's arm is not a "top"),
   so the credit is the widest side's, and the answer is then FLOORED by the
   distance to the contour's box widened per side, in the node's own local space
   where "top" still means something. A 20-unit top-only border is therefore
   grabbable 20 units above the shape and nowhere else. Both terms are lower
-  bounds, so their maximum is exact where the contour fills its own box — a
-  rectangle, the only shape the product gives a per-side border — and generous
+  bounds, so their maximum is exact where the contour fills its own box (a
+  rectangle, the only shape the product gives a per-side border) and generous
   where it does not.
 
 `nodeHitContour(node)` is the gate underneath: THE contour a node draws, in its
-own local space, or `null` where it draws none and the BOX rule takes over —
+own local space, or `null` where it draws none and the BOX rule takes over:
 TEXT selects from anywhere in its box including the gaps between
 letters, a GROUP is reached through its children, a SLICE keeps its outline-only
 rule, and an INSTANCE is answered by the layers resolved inside it rather than
@@ -1354,7 +1354,7 @@ Where there is no contour the BOX takes over, and it is the box the node is
 DRAWN in: `nodeBoxDistance(node, worldAffine, worldPoint)` measures in the node's
 own space, so rotation, skew, mirroring and every ancestor's contribution are
 carried, and `onNodeOutlineBand` puts a slice's band along that same turned
-outline. An axis-aligned world rectangle cannot state either — it can report a
+outline. An axis-aligned world rectangle cannot state either. It can report a
 size and a projected origin and nothing else, which is why both take an affine
 rather than a `Bounds`. A 200 × 40 block turned 45° is drawn as a diamond twice
 as tall as the upright rectangle its origin and size describe, and shares only a
@@ -1365,14 +1365,14 @@ outside one.
 ### The allowance
 
 Exact geometry alone makes thin and pointy things hard to grab, so a pointer is
-forgiven a short reach — `hitTest`'s `grabTolerance`, in world units. It is a
+forgiven a short reach: `hitTest`'s `grabTolerance`, in world units. It is a
 DISTANCE to the shape, uniform around every kind of node, which is what makes it
 one rule rather than a rule per type:
 
 - it follows a TURNED element round its own drawn edges, instead of ringing the
   box the element would occupy unturned;
 - it is a straight line, so a corner is ROUNDED. Off a corner by the allowance
-  on each axis is farther than the allowance away, and is refused — a box
+  on each axis is farther than the allowance away, and is refused: a box
   dilation would have granted half again as much diagonally;
 - a shape with no area gets it too. A hairline path and the tip of a star are
   grabbable from the same short reach as the edge of a rectangle;
@@ -1382,7 +1382,7 @@ one rule rather than a rule per type:
   `sliceOutlineTolerance` and no grab allowance widens it, in either direction.
 
 `nodeHitDistance(graph, id, worldPoint, sliceOutlineTolerance?, fullHitIds?,
-maxDistance?, effectiveBox?)` is that measurement for a node IN A GRAPH — the
+maxDistance?, effectiveBox?)` is that measurement for a node IN A GRAPH: the
 smallest `grabTolerance` at which `hitTest` would take the point for it, and
 `Infinity` when no tolerance ever will. `hitTest` is exactly that number
 compared against the tolerance in force, so a caller that must order candidates
@@ -1398,7 +1398,7 @@ hitTest(graph, worldPoint, sliceOutlineTolerance?, fullHitIds?, candidateIds?, g
   // non-candidate frame are still visited because they may lie outside it.
   //
   // `effectiveBox` is asked, per node, for the box that node is DRAWN in when
-  // its own transform does not say — an INSTANCE, whose box follows the
+  // its own transform does not say: an INSTANCE, whose box follows the
   // component it renders. `null` (or no callback) means the node's own size and
   // placement are the truth, which is every node but an instance.
 nodeHitDistance(graph, id, worldPoint, sliceOutlineTolerance?, fullHitIds?, maxDistance?, effectiveBox?)
@@ -1419,17 +1419,17 @@ resolveDropPoint(graph, worldX, worldY, parentPredicate?)
 `getPrimaryContent(graph)` is the part a viewer would call the work: each
 visible root is one unit (an inert component set measured by its painted
 variants), units within `1.5 × √area` of the larger one cluster transitively,
-and the cluster with the largest summed area wins — its `bounds` and its
-`rootIds` in page order, or `null` for an empty page — so a page preview frames
+and the cluster with the largest summed area wins (its `bounds` and its
+`rootIds` in page order, or `null` for an empty page), so a page preview frames
 the main screens rather than a far-off sketch or a stray marker.
 
 ### Shared instance resolutions
 
 `resolveInstanceTreeResult` takes an optional `memo: InstanceTreeMemo`, so the
 readers of one canvas resolve an instance once instead of once each. An entry
-keeps the resolved tree with every read its walk made — graph and
-component-index calls, the parent placement it derived, each layout projection
-— and is reused only where replaying those reads against the asking view gets
+keeps the resolved tree with every read its walk made (graph and
+component-index calls, the parent placement it derived, each layout projection),
+and is reused only where replaying those reads against the asking view gets
 the same answers back (identity, or the same values a node, component and field
 deep). Views that differ never share a tree, there is no revision to keep in
 step, and the work a walk would charge is charged to the caller's budget all
@@ -1441,7 +1441,7 @@ cleared by the owner when it rebinds its graph.
 
 ## Operations (`@repo/engine/operations`)
 
-Higher-level scene mutations composed from `SceneGraph` primitives. `wrapInContainer` and `absorbOverlappingNodes` wrap their multi-write work in `graph.batchUpdate(...)` so they emit a single shadow rebuild. `unwrapContainer` and `moveNodePreservingWorldPosition` do NOT batch internally — the caller is expected to wrap them in `await doc.atomic(...)` (or another outer `batchUpdate`) when single-undo-step semantics are needed.
+Higher-level scene mutations composed from `SceneGraph` primitives. `wrapInContainer` and `absorbOverlappingNodes` wrap their multi-write work in `graph.batchUpdate(...)` so they emit a single shadow rebuild. `unwrapContainer` and `moveNodePreservingWorldPosition` do NOT batch internally: the caller is expected to wrap them in `await doc.atomic(...)` (or another outer `batchUpdate`) when single-undo-step semantics are needed.
 
 ```ts
 import {
@@ -1474,12 +1474,12 @@ unwrapContainer(graph, id)  // → string[] | null
 // `overlapsFrame(siblingBounds, sectionBounds, DROP_OVERLAP_THRESHOLD)` ratio
 // check (the same predicate the renderer uses for drop-target detection)
 // AND pass canAcceptChild, then reparents them in. Siblings larger than the
-// container in either dimension are skipped — dropping the container onto a
-// bigger element is "placed over/under" not "dropped into". Zero-size guard
-// — no-ops on empty sections.
+// container in either dimension are skipped: dropping the container onto a
+// bigger element is "placed over/under" not "dropped into". Zero-size guard:
+// no-ops on empty sections.
 absorbOverlappingNodes(graph, sectionId)
 
-// Called by placement paths that opt into post-place absorption — paste,
+// Called by placement paths that opt into post-place absorption: paste,
 // duplicate, move (drag-end / layer reparent), and programmatic insertNode.
 // Direct creation owns its separate click-vs-drag contract. If the placed node has
 // absorbsSiblingsOnPlace === true (currently: section), calls
@@ -1487,7 +1487,7 @@ absorbOverlappingNodes(graph, sectionId)
 maybeAbsorbAfterPlace(graph, nodeId)
 
 // Change a node's `type` in-place. All components (fills, strokes, transform,
-// children, …) are preserved — only the type field flips. Returns false when
+// children, …) are preserved: only the type field flips. Returns false when
 // the conversion would violate the current parent's `canAcceptChild` rules
 // (e.g. frame → section while the parent is a non-section frame: section's
 // `allowedParentTypes: ['section']` would reject it). `canConvertNodeType`
@@ -1512,7 +1512,7 @@ A `DuplicateForestFailure` is one of `missing-source`, `invalid-root-set`,
 `singular-placement`, `stale-source` or `already-materialized`.
 
 ```ts
-prepared.roots; // readonly { sourceId, resultId, anchorId }[] — normalized source order
+prepared.roots; // readonly { sourceId, resultId, anchorId }[]: normalized source order
 prepared.nodeIds; // every id a terminal writes, in insertion order (ids only)
 prepared.project(overlay, placement, options?); // draw it as LocalScene ghosts
 prepared.materialize(graph, placement); // write it, as one batch
@@ -1522,8 +1522,8 @@ Preparation happens ONCE and the forest is immutable, which is what makes a
 gesture's copies stable: the ids the user sees selected are the ids the terminal
 writes. `project` may run as often as a preview needs; `materialize` is one-shot
 and answers `already-materialized` on a second call. A `DuplicateRootPlacement`
-overrides where one result root lands (`parentId` / `index` / `transform`) —
-keyed by RESULT id, since a gesture places the copy, not the source — and the
+overrides where one result root lands (`parentId` / `index` / `transform`),
+keyed by RESULT id, since a gesture places the copy, not the source. The
 caller owes it a `canAcceptChildInGraph` check, exactly as every other insertion
 path does. Omitting a placement is always safe: the copy then lands under the
 source's own parent, as its last child. `anchorId` names the node the copy
@@ -1547,13 +1547,13 @@ Bezier paths with boolean operations (union, difference, intersect, exclude), cu
 
 `distanceToSubPaths(subPaths, point, fillRule, outset?, maxDistance?)` in
 `hitGeometry.ts` is the point-against-contour primitive `nodeShapeDistance` is
-built on — pure subpath maths, no node and no graph. It returns how far the
+built on: pure subpath maths, no node and no graph. It returns how far the
 point is from the region the contour paints, `0` when it is on it. The interior
 is SOLVED rather than sampled: each cubic is split at its y-extrema and the
 resulting monotone pieces are bisected, so the boundary is resolved to
 floating-point precision and no chord cuts a corner. Only the distance OUTSIDE
 the outline flattens, to a tolerance of a hundredth of the stroke a segment
-carries or — where there is no stroke to scale by — a ten-thousandth of the
+carries or (where there is no stroke to scale by) a ten-thousandth of the
 curve's own bend, so the error stays a fixed small fraction of the thing being
 measured rather than a fixed distance on the canvas. The relative floor also
 bounds the subdivision at 87 pieces whatever the curve, so no authored path can
@@ -1565,7 +1565,7 @@ flattening tolerance, it does not seed the bound that skips a segment by its own
 box, and it does not decide whether to look at all. That restraint is
 load-bearing rather than tidy. The grab resolver measures a node and then probes
 at exactly the number it got back, so the second measurement has to BE the
-first, bit for bit — and every shortcut that once keyed on the ceiling produced
+first, bit for bit, and every shortcut that once keyed on the ceiling produced
 the same bug in a different disguise: a shape the pointer was demonstrably near,
 measured at some distance, then refused at exactly that distance. The rule is
 pinned over the whole plane by
@@ -1581,54 +1581,54 @@ computeSnap(movingBounds, targets, threshold, modifiers);
 ```
 
 `getSnapTargets` takes TWO id sets because they answer two questions.
-`anchorIds` says where to LOOK — each anchor is walked for its own siblings and
+`anchorIds` says where to LOOK: each anchor is walked for its own siblings and
 its own parent. `excludeIds` says what is DISQUALIFIED once found, and defaults
 to the anchors. A MOVE passes one list: it looks around the nodes it carries,
 and cannot land on them. A DUPLICATE passes the SOURCE ids and an EMPTY exclude
-set — the copies are preview ghosts with no entry in the graph, so nothing needs
+set: the copies are preview ghosts with no entry in the graph, so nothing needs
 excluding, and the sources become ordinary targets so a copy can be lined up
 against the original it was made from.
 
-## Text (`@repo/engine/nodes` — text subsystem)
+## Text (`@repo/engine/nodes`, text subsystem)
 
-ProseMirror schema + headless commands shared by every editing surface — the in-canvas PM keymap, the property-panel buttons, and any future scripted call. Editing surfaces converge on these primitives so behavior stays in lockstep across keyboard shortcuts and panel UI.
+ProseMirror schema + headless commands shared by every editing surface: the in-canvas PM keymap, the property-panel buttons, and any future scripted call. Editing surfaces converge on these primitives so behavior stays in lockstep across keyboard shortcuts and panel UI.
 
-**Text bodies — one capability (`scene/textBodyAccess.ts`, `nodes/text/textBody.ts`).** A text node's rich-text body is reached ONLY through four verbs on `SceneGraphLike`:
+**Text bodies: one capability (`scene/textBodyAccess.ts`, `nodes/text/textBody.ts`).** A text node's rich-text body is reached ONLY through four verbs on `SceneGraphLike`:
 
-- `editTextBody(nodeId, edit)` — edit the body in place through a `TextBodyHandle` (`applyMark`, `applyParagraphAttr`, `applyListKind`, `setPlainText`, `materializeTextOverride`, `replaceContent`; `fragment` is exposed for READ helpers such as range resolution). It runs inside the caller's open transaction with no `transact()` of its own, so the node is reported changed with a `textBody` fact exactly as any nested body write. Returns `false` when the node has no body.
-- `readTextBody(nodeId)` — the body as PM JSON.
-- `getTextBodyRevision(nodeId)` — a revision that changes with every body change from ANY writer (the capability, the editor's `ySyncPlugin`, undo, remote updates) and is never reused across nodes, replaced bodies or graphs (`textBodyRevision(fragment)` is the value-level form). Caches over a body key on `(nodeId, revision)`, never on fragment identity — e.g. the renderer's `textIntrinsicSize` caches.
-- `textBodyFragment(nodeId)` — the live fragment, for binding the text editor (`EditorMount`'s `ySyncPlugin`) and read-only position helpers. Never write to it.
+- `editTextBody(nodeId, edit)`: edit the body in place through a `TextBodyHandle` (`applyMark`, `applyParagraphAttr`, `applyListKind`, `setPlainText`, `materializeTextOverride`, `replaceContent`; `fragment` is exposed for READ helpers such as range resolution). It runs inside the caller's open transaction with no `transact()` of its own, so the node is reported changed with a `textBody` fact exactly as any nested body write. Returns `false` when the node has no body.
+- `readTextBody(nodeId)`: the body as PM JSON.
+- `getTextBodyRevision(nodeId)`: a revision that changes with every body change from ANY writer (the capability, the editor's `ySyncPlugin`, undo, remote updates) and is never reused across nodes, replaced bodies or graphs (`textBodyRevision(fragment)` is the value-level form). Caches over a body key on `(nodeId, revision)`, never on fragment identity, e.g. the renderer's `textIntrinsicSize` caches.
+- `textBodyFragment(nodeId)`: the live fragment, for binding the text editor (`EditorMount`'s `ySyncPlugin`) and read-only position helpers. Never write to it.
 
-A body VALUE no graph owns — a clone being materialized, a LocalScene overlay patch, an import draft — is edited with `editDetachedTextBody(fragment, edit)`, the same handle vocabulary. `node.components.text.doc` on a node value is for reading only. `SceneGraph` implements the verbs over `storedTextBody` (the node's body document, below, or a legacy nested `text:doc` fragment); projections (`projectedSceneGraph`, the value-preview graph) build them with `textBodyAccess(id => nodeTextBody(project(id)))`. PM commands take a `TextBodyCommandTarget` — `{ editTextBody }` (the keymap) or an explicit fragment resolver.
+A body VALUE no graph owns (a clone being materialized, a LocalScene overlay patch, an import draft) is edited with `editDetachedTextBody(fragment, edit)`, the same handle vocabulary. `node.components.text.doc` on a node value is for reading only. `SceneGraph` implements the verbs over `storedTextBody` (the node's body document, below, or a legacy nested `text:doc` fragment); projections (`projectedSceneGraph`, the value-preview graph) build them with `textBodyAccess(id => nodeTextBody(project(id)))`. PM commands take a `TextBodyCommandTarget`: `{ editTextBody }` (the keymap) or an explicit fragment resolver.
 
 `__tests__/scene/textBodyBoundary.architecture.test.ts` enforces this: production code outside `nodes/text/`, `scene/nodeWrites.ts`, `scene/textBodyStore.ts` and `typeConfig/defaultComponents.ts` may not call a fragment write op (`applyMarkToYFragment`, `hydrateTextFragment`, `prosemirrorJSONToYXmlFragment`, …) or mutate `components.text.doc`, and only `text-editor/EditorMount.ts` may call `ySyncPlugin`.
 
 **Body documents (`scene/textBodyStore.ts`).** Each text node's body is a `Y.XmlFragment` (`text-doc`) in a Y.Doc of its own; everything else about the node stays in the workspace document. The body's TRANSPORT stays there too: the node map holds, under `text:body`, the body's ordered log of Yjs updates (`Y.Array<Uint8Array>`, the carrier). Persistence, the realtime channel, snapshots, `captureSnapshot` / `createEphemeralFromSnapshot` and the server's op-log therefore carry bodies with no protocol change, and every peer rebuilds the same body document from the same log. (Yjs subdocuments were rejected: a subdocument's content is not part of its parent's updates, so neither y-indexeddb, the update channel nor a snapshot would carry it.) Under the compact store each log entry is one `text(nodeId, update)` op as it stands.
 
-- `TextBodyStore` — one per workspace Y.Doc (`textBodyStoreFor(ydoc)`; `WorkspaceDoc` disposes it). Bodies are LAZY: a body document is built from its carrier the first time anything reads `components.text.doc` (a getter) or uses a verb, then follows entries peers, undo or a page clone append. Every local change to a body document — a verb, the editor's `ySyncPlugin`, a history revert — is appended to its carrier inside the open workspace transaction, or one opened with the body transaction's own origin, so undo grouping, edit authority and change classification see the origin a nested body write always carried. A body document writes under the workspace document's client id.
+- `TextBodyStore`: one per workspace Y.Doc (`textBodyStoreFor(ydoc)`; `WorkspaceDoc` disposes it). Bodies are LAZY: a body document is built from its carrier the first time anything reads `components.text.doc` (a getter) or uses a verb, then follows entries peers, undo or a page clone append. Every local change to a body document (a verb, the editor's `ySyncPlugin`, a history revert) is appended to its carrier inside the open workspace transaction, or one opened with the body transaction's own origin, so undo grouping, edit authority and change classification see the origin a nested body write always carried. A body document writes under the workspace document's client id.
 - Facts: what each body change did (content, formats, element attributes; `scene/textBodyEvents.ts`, the one reading shared with nested bodies) is kept per body until the graph publishes the carrier change, so a body edit reports the same `textBody` fact a nested body edit did.
-- Lifecycle follows the carrier, which lives in the node map: deleting a node deletes it, undoing restores a copy of the same log, a page clone copies the bytes (`pageClone.ts`), and `copyTextBodyCarrier` copies one — the rebuilt document has the same item ids, so presence, colour-range anchors and recorded text history keep resolving. New nodes, duplicates and pastes get a fresh body (`createTextBodyCarrier`) from the node value's content, as before.
+- Lifecycle follows the carrier, which lives in the node map: deleting a node deletes it, undoing restores a copy of the same log, a page clone copies the bytes (`pageClone.ts`), and `copyTextBodyCarrier` copies one; the rebuilt document has the same item ids, so presence, colour-range anchors and recorded text history keep resolving. New nodes, duplicates and pastes get a fresh body (`createTextBodyCarrier`) from the node value's content, as before.
 - History: `crdt/yjsHistory.ts` reports a carrier append as a `text` step whose `TextChange` is in the body document's own clock space; `YjsHistoryTarget.revertText` / `textChangeIsLive` act on the body through the store.
-- Legacy documents: a node whose body is still nested under `text:doc` is read in place. The first write converts it (`convertLegacyTextBody`): every `editTextBody`, a whole-body `updateComponent('text', { doc })`, and `ensureTextBodyDocument(nodeId)`, which the text editor calls before binding (an untracked migration origin, never an undo entry of its own). The conversion is deterministic — the first entry is written under a client id derived from the node id — so two peers converting at once write the same bytes; the losing peer's body follows the winning carrier (`followCarrier`) and re-appends what only it had. Colour-range anchors are re-anchored onto the body, keeping their range ids.
+- Legacy documents: a node whose body is still nested under `text:doc` is read in place. The first write converts it (`convertLegacyTextBody`): every `editTextBody`, a whole-body `updateComponent('text', { doc })`, and `ensureTextBodyDocument(nodeId)`, which the text editor calls before binding (an untracked migration origin, never an undo entry of its own). The conversion is deterministic: the first entry is written under a client id derived from the node id, so two peers converting at once write the same bytes; the losing peer's body follows the winning carrier (`followCarrier`) and re-appends what only it had. Colour-range anchors are re-anchored onto the body, keeping their range ids.
 
-**Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Marks carry `{ value, tokenRef }`. The `fills` mark overrides the node's Fill for a text range; its bindings live in `valueSources`.
+**Schema (`schema.ts`).** Block nodes: `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks: `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Marks carry `{ value, tokenRef }`. The `fills` mark overrides the node's Fill for a text range; its bindings live in `valueSources`.
 
 **Commands (`commands.ts`).** PM `Command`s that drive selection-scoped toggles + paragraph alignment:
 
-- `toggleBold` / `toggleItalic` / `toggleUnderline` / `toggleStrike` — all four read the active mark via `findActiveMark` and dispatch `toggleMark` with the next state. Underline / strike compose so each shortcut flips its own bit of `'none' | 'underline' | 'strike' | 'underline-strike'` independently.
-- `setTextAlign(target, align)` — closes over a `TextBodyCommandTarget` and writes `textAlign` to every paragraph touched by the current PM selection through the body's `applyParagraphAttr`. The keymap binds it directly (`Mod-l/e/r/Shift-j`); the property-panel alignment button calls the same factory with a resolver that points at the active editor's fragment. One write path through the CRDT, no dual-source races.
+- `toggleBold` / `toggleItalic` / `toggleUnderline` / `toggleStrike`: all four read the active mark via `findActiveMark` and dispatch `toggleMark` with the next state. Underline / strike compose so each shortcut flips its own bit of `'none' | 'underline' | 'strike' | 'underline-strike'` independently.
+- `setTextAlign(target, align)`: closes over a `TextBodyCommandTarget` and writes `textAlign` to every paragraph touched by the current PM selection through the body's `applyParagraphAttr`. The keymap binds it directly (`Mod-l/e/r/Shift-j`); the property-panel alignment button calls the same factory with a resolver that points at the active editor's fragment. One write path through the CRDT, no dual-source races.
 
 **`markOps.ts`.** Y-fragment write helpers shared by commands and binding code:
 
-- `findActiveMark(state, type)` — read the active mark of `type` at the current PM selection, preferring `storedMarks` over `$from.marks()` so the value the next-typed character will inherit wins over the surrounding mark. Returns `null` if not present.
-- `applyMarkToYFragment(fragment, markName, value, options?)` / `applyParagraphAttrToYFragment(fragment, attrName, value, options?)` — open a headless PM state from the Y fragment, dispatch an `addMark` / `setNodeMarkup`, write the resulting doc back. Idempotent. Runs inside whatever Yjs transaction the caller opened (no `transact()` of its own), so the caller wraps in `await doc.atomic(...)` when single-undo-step semantics are needed.
+- `findActiveMark(state, type)`: read the active mark of `type` at the current PM selection, preferring `storedMarks` over `$from.marks()` so the value the next-typed character will inherit wins over the surrounding mark. Returns `null` if not present.
+- `applyMarkToYFragment(fragment, markName, value, options?)` / `applyParagraphAttrToYFragment(fragment, attrName, value, options?)`: open a headless PM state from the Y fragment, dispatch an `addMark` / `setNodeMarkup`, write the resulting doc back. Idempotent. Runs inside whatever Yjs transaction the caller opened (no `transact()` of its own), so the caller wraps in `await doc.atomic(...)` when single-undo-step semantics are needed.
 
-**`fontDefaults.ts`.** Canonical default font marks — `DEFAULT_FONT_FAMILY` (`'Inter'`), `DEFAULT_FONT_WEIGHT` (`400`), `DEFAULT_FONT_STYLE` (`'normal'`), and the derived `DEFAULT_ITALIC`. The schema declares its `fontFamily` / `fontWeight` / `fontStyle` marks with these, and the doc scanners resolve marks-absent runs to the same values — one source of truth, no lockstep-by-comment drift.
+**`fontDefaults.ts`.** Canonical default font marks: `DEFAULT_FONT_FAMILY` (`'Inter'`), `DEFAULT_FONT_WEIGHT` (`400`), `DEFAULT_FONT_STYLE` (`'normal'`), and the derived `DEFAULT_ITALIC`. The schema declares its `fontFamily` / `fontWeight` / `fontStyle` marks with these, and the doc scanners resolve marks-absent runs to the same values: one source of truth, no lockstep-by-comment drift.
 
-**`textDocFragment.ts`.** The single `textSchema`-bound PM-JSON↔Yjs round-trip, shared by every text-doc materialization in the engine so the `textSchema` reference lives in ONE place instead of being re-imported at each call site: `hydrateTextFragment(target, json)` (the one `prosemirrorJSONToYXmlFragment(textSchema, …)` write path), `textFragmentToPmJson(fragment)` (the read), `createStandaloneTextFragment(json)` (materialize a detached `Y.XmlFragment` in its own throwaway `Y.Doc`), and `cloneTextDocFragment(source)` (deep-clone an existing doc fragment — a `Y.XmlFragment` can't be `structuredClone`'d or shared, since a Y type has exactly one parent, so it round-trips through PM-JSON). `cloneNode` clones a text component's `doc` via `cloneTextDocFragment`; `SceneGraph` attaches an incoming temp fragment into the live workspace `Y.Doc` via `hydrateTextFragment` + `textFragmentToPmJson`.
+**`textDocFragment.ts`.** The single `textSchema`-bound PM-JSON↔Yjs round-trip, shared by every text-doc materialization in the engine so the `textSchema` reference lives in ONE place instead of being re-imported at each call site: `hydrateTextFragment(target, json)` (the one `prosemirrorJSONToYXmlFragment(textSchema, …)` write path), `textFragmentToPmJson(fragment)` (the read), `createStandaloneTextFragment(json)` (materialize a detached `Y.XmlFragment` in its own throwaway `Y.Doc`), and `cloneTextDocFragment(source)` (deep-clone an existing doc fragment: a `Y.XmlFragment` can't be `structuredClone`'d or shared, since a Y type has exactly one parent, so it round-trips through PM-JSON). `cloneNode` clones a text component's `doc` via `cloneTextDocFragment`; `SceneGraph` attaches an incoming temp fragment into the live workspace `Y.Doc` via `hydrateTextFragment` + `textFragmentToPmJson`.
 
-**`buildTextDocFragment.ts`.** `buildTextDocFragment(paragraphs)` assembles a populated `Y.XmlFragment` from `{ attrs?, runs: [{ text, marks }] }[]` — maps the spec to PM-JSON, then delegates the materialization to `createStandaloneTextFragment` (above). Importers (web-import, the `.fig` importer) use it to build a text node's doc from already-mapped runs (empty `runs` → empty paragraph, so a blank line maps cleanly). The sibling `createInitialTextDoc(preset, fragment)` covers the editor's empty-doc-with-`storedMarks` case (caller-owned fragment) — same round-trip, different ownership model.
+**`buildTextDocFragment.ts`.** `buildTextDocFragment(paragraphs)` assembles a populated `Y.XmlFragment` from `{ attrs?, runs: [{ text, marks }] }[]`: maps the spec to PM-JSON, then delegates the materialization to `createStandaloneTextFragment` (above). Importers (web-import, the `.fig` importer) use it to build a text node's doc from already-mapped runs (empty `runs` → empty paragraph, so a blank line maps cleanly). The sibling `createInitialTextDoc(preset, fragment)` covers the editor's empty-doc-with-`storedMarks` case (caller-owned fragment): same round-trip, different ownership model.
 
 **`plainText.ts`.** Plain-text content access for a text node's `Y.XmlFragment`: `setPlainTextOnYFragment(fragment, text)` replaces the content with a single paragraph of plain text (an empty paragraph for `''`), `readPlainText(fragment)` reads it back, `countTextBlocks(fragment)` counts the block nodes. Same `prosemirrorJSONToYXmlFragment` write pattern as the rest of the subsystem.
 
@@ -1649,7 +1649,7 @@ nested selections), so presentation hosts use the export's own geometry.
 
 **Markup splits geometry from look.** Every occurrence is a `.crystal-node`
 (`data-crystal-id`, `data-crystal-name`, `data-crystal-key`, and
-`data-crystal-behavior-owner` when it runs another node's behavior — see below)
+`data-crystal-behavior-owner` when it runs another node's behavior; see below)
 carrying only its size and transform inline. This is the occurrence DOM
 contract behavior code is written against:
 
@@ -1677,7 +1677,7 @@ element.
 `color` set on the body is hidden or never reaches the glyphs. Instead, two
 custom properties are read with the authored colour as the fallback:
 
-- `--crystal-fill` — the topmost visible solid fill of a box-painted node
+- `--crystal-fill`: the topmost visible solid fill of a box-painted node
   (rect, frame, section, group, image) is `background:var(--crystal-fill,<colour>)`.
   Vector shapes (ellipse, polygon, star, path, line) paint through SVG and do
   not read it; gradient and image fills do not either.
@@ -1692,7 +1692,7 @@ The override replaces the colour, alpha included (`FILL_COLOR_VARIABLE` /
 `TEXT_COLOR_VARIABLE` in `format.ts`).
 
 **Behavior emission** (`emitBehavior.ts`). Entries are admitted once per
-OWNER node id — shape-validated (`behavior-invalid`), each code field held to
+OWNER node id: shape-validated (`behavior-invalid`), each code field held to
 `MAX_BEHAVIOR_CODE_BYTES` and the list to 32 (`behavior-limit-exceeded`), an
 entry id owned by another node dropped (`behavior-entry-duplicate`). Disabled
 entries ride the manifest with their flag and emit nothing. `css` becomes one
@@ -1709,8 +1709,8 @@ parallel to them, the node id each page stands for.
 draws its body from the active variant, so a variant ROOT's entries are
 inherited by every instance that carries no `behavior` of its own (one that
 does keeps its own entries instead). Those entries are admitted once, under the
-variant, whichever occurrence is seen first — the variant itself, exported
-alongside, included — and every inheriting occurrence carries
+variant, whichever occurrence is seen first (the variant itself, exported
+alongside, included), and every inheriting occurrence carries
 `data-crystal-behavior-owner="<variant id>"` (`BEHAVIOR_OWNER_ATTRIBUTE`). The
 variant's rules then scope to
 `[data-crystal-id=V]>.crystal-body,[data-crystal-behavior-owner=V]>.crystal-body`,
@@ -1777,7 +1777,7 @@ deletes `RTCPeerConnection` (with its `webkit` / `moz` aliases) and
 shipped CSP directive governs WebRTC. A same-origin child frame an entry
 creates still carries its own WebRTC globals. Navigation is the limit that
 remains: a page can navigate its own frame (`location.href = …`), and that
-request cannot be prevented from inside an iframe — a sandbox stops only
+request cannot be prevented from inside an iframe: a sandbox stops only
 top-level navigation and CSP has no directive for a frame's own navigation.
 An embedding host owns navigation handling; the runtime cannot block it.
 
@@ -1796,7 +1796,7 @@ inside an included frame, bounded by `maxNodes` visited.
 responsive layout and the twin host, renders the frame alone, keeps `<main>`
 fluid to the host viewport with the supplied minimum height, and returns the
 document plus the `TwinPatch` (`bodyHtml`,
-`lookCss`, `behaviorCss`, `model`, `entries`) read from the same build — so
+`lookCss`, `behaviorCss`, `model`, `entries`) read from the same build, so
 applying a fresh patch to a document of the same state changes nothing. A twin
 always carries its runtime and a manifest, even with behavior off, so it can
 take patches.
@@ -1808,7 +1808,7 @@ Twin → host: `crystal:ready`, `crystal:navigate { frameId, entryId }`,
 `crystal:back`, `crystal:diagnostic { entryId, nodeId, message }`,
 `crystal:patch-failed { message }`, `crystal:select { key, nodeId }`,
 `crystal:modifier { primary }`, `crystal:inspect-geometry { hover, selection }`,
-`crystal:pan-hold { held }`, `crystal:pan { dx, dy }` and `crystal:input` — a
+`crystal:pan-hold { held }`, `crystal:pan { dx, dy }` and `crystal:input`: a
 forwarded key (Escape and the editor's zoom shortcuts; none of them
 while a text field has focus, except the Cmd/Ctrl zoom keys) or wheel.
 `crystal:pan-hold` reports the canvas's pan modifier, Space, held or released
@@ -1830,7 +1830,7 @@ the nearest `.crystal-node`'s `data-crystal-key` and `data-crystal-id`. A
 plain click goes to the page as before. Host → twin: `crystal:patch`,
 `crystal:viewport` and `crystal:inspect { on, keys }`.
 
-**Inspect mode** (`runtime/twinInspect.ts`, twin host adapter only — never in a
+**Inspect mode** (`runtime/twinInspect.ts`, twin host adapter only, never in a
 standalone export). The twin posts `crystal:modifier` whenever its view of that
 same select modifier changes: a key pressed or released with focus in the twin,
 a pointer move carrying it, or the twin losing focus or being hidden
@@ -1838,16 +1838,16 @@ a pointer move carrying it, or the twin losing focus or being hidden
 shows the default arrow cursor everywhere and, at most once per animation
 frame, measures the nearest `.crystal-node` under the pointer and every
 occurrence whose `data-crystal-key` is in `keys`, posting
-`crystal:inspect-geometry` only when that changed — so scrolling, a resize, a
+`crystal:inspect-geometry` only when that changed, so scrolling, a resize, a
 patch or an animation are followed without a listener for each. Each entry is
 an occurrence's key, node id and `quad`: the four corners, in twin CSS px, of
-what it PAINTS — its `.crystal-body`, whose own transform carries a behavior's
-hover lift or press scale — with every ancestor's transform applied, so the
+what it PAINTS (its `.crystal-body`, whose own transform carries a behavior's
+hover lift or press scale), with every ancestor's transform applied, so the
 outline follows the lifted element rather than the box it left. `getBoxQuads` is
 Firefox-only, so the quad is built from the bounding rect: the linear part of a
 chain of 2D transforms is the product of each element's own (origins, offsets
 and scrolling only translate), which carries the untransformed `offsetWidth ×
-offsetHeight` box, and the bounding rect fixes the translation — exact in every
+offsetHeight` box, and the bounding rect fixes the translation: exact in every
 engine for 2D transforms (a 3D transform contributes its 2D part; the separate
 `rotate` / `scale` properties are not read). Off, the twin measures nothing and
 the page is untouched; the page's own hover styling is never suppressed.
@@ -1861,7 +1861,7 @@ is kept unless it is an in-page `#` anchor.
 an unmorphable one before anything changes; clean up entries whose code, node,
 enabled flag or params changed or vanished (`sameTwinBehaviorEntry`, the one
 identity the twin and the behavior runtime diff by); morph `<main>` by occurrence key
-(`morphByKey`) — a kept key keeps its element and page-script state, a key that
+(`morphByKey`): a kept key keeps its element and page-script state, a key that
 moves to another parent is re-created; swap the look and behavior style sheets
 only when their text changed; then lay out; and finally re-bind entries against
 the DOM as it now is. A param edit is therefore a style-sheet swap plus a
@@ -1871,8 +1871,8 @@ block releases them so they run again on the new markup. Layout takes one of
 three tiers: changed paint layers, or a model that differs only in paint
 (corners, borders), are re-sized from the geometry already solved (`repaint`);
 added, removed or rebuilt nodes or replaced text re-solve with the current
-model (`relayout`); any other model change — or one alongside structural
-change — replaces the model and re-solves (`replaceModel`). A patch
+model (`relayout`); any other model change, or one alongside structural
+change, replaces the model and re-solves (`replaceModel`). A patch
 that throws is reported as `crystal:patch-failed`; a patch arriving mid-apply is
 queued, newest wins.
 
@@ -1880,10 +1880,10 @@ queued, newest wins.
 
 All writes route through `transact(ydoc, origin, fn)` from `crdt/transact.ts`. `origin` is how `Y.UndoManager` decides what to track:
 
-- **WorkspaceDoc instance** (`this`) — tracked by undo. Default for user-driven mutations.
-- **`LocalOrigin` with `{ kind: 'local', label, host }`** — carries a label onto the stack item. Used by `doc.atomic(label, fn)`.
-- **`{ kind: 'bootstrap' }`** — NOT tracked by undo. Used by `bootstrapIfEmpty()` in the workspace.
-- **`{ kind: 'ephemeral', host }`** — NOT tracked by undo. Used for live-preview gesture writes that get rolled back and committed as a single labeled transaction on release.
+- **WorkspaceDoc instance** (`this`): tracked by undo. Default for user-driven mutations.
+- **`LocalOrigin` with `{ kind: 'local', label, host }`**: carries a label onto the stack item. Used by `doc.atomic(label, fn)`.
+- **`{ kind: 'bootstrap' }`**: NOT tracked by undo. Used by `bootstrapIfEmpty()` in the workspace.
+- **`{ kind: 'ephemeral', host }`**: NOT tracked by undo. Used for live-preview gesture writes that get rolled back and committed as a single labeled transaction on release.
 
 Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers event paths relative to the outermost observed ancestor, which poisons SceneGraph's path semantics. Shallow `observe` on the parent map + per-entity observers is the correct split.
 
@@ -1901,9 +1901,9 @@ property, compare / remove / restore an incarnation, revert a text change.
 
 `crdt/yjsHistory.ts` implements both sides for the current Yjs storage:
 `attachYjsHistoryRecorder` reads each accepted transaction in its
-`afterTransaction` handler (before deleted content is collected) — every
+`afterTransaction` handler (before deleted content is collected), where every
 `Y.Map` is an entity, a nested type is a child entity, an XML/text type is a
-body — and `YjsHistoryTarget` restores an incarnation by a Yjs redo of exactly
+body, and `YjsHistoryTarget` restores an incarnation by a Yjs redo of exactly
 the original items (so it is the same entity, and text changes recorded before
 its removal still apply) and reverts a text change by a Yjs undo scoped to its
 body. `textChangeIsLive` answers whether content a text change inserted still
@@ -1911,9 +1911,9 @@ exists (an atomic rollback keeps a body a peer typed into). The compact property
 store implements the same port natively, with tombstones.
 
 A batch may carry a `HistoryRetention`: with `retainDeletions`, the recorder
-keeps from garbage collection what an undo could bring back — removed entities,
+keeps from garbage collection what an undo could bring back: removed entities,
 everything removed with them, deleted text (not values overwritten in a live map;
-those are restored from the step) — plus, ref-counted, their live ancestors.
+those are restored from the step), plus, ref-counted, their live ancestors.
 History releases it once the action leaves history; the released content is then
 collected (never inside a transaction), which is what bounds memory.
 
@@ -1929,11 +1929,11 @@ collected (never inside a transaction), which is what bounds memory.
   functions over these aggregates (or a `SceneGraphLike`).
 - **`hasComponent` narrows types** instead of inheritance. No class-per-shape. `guards.ts` carries this one generic runtime check; everything else moves to `typeConfig/`.
 - **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getParentingConfigByType`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationDefinitionByType`/`getEditingConfig`/`getComponentSystemConfig`/`getDisplayConfig`. If the answer isn't exposed, add a field to `NodeTypeDefinition` and a focused accessor.
-- **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
-- **Every insertion path must CALL `canAcceptChild` (`canAcceptChildInGraph` when a graph is at hand)** — don't reimplement the rules, and don't assume the graph enforces them. `SceneGraph.addNode` / `moveNode` write whatever parent link they're handed; the check is the caller's job and nothing catches a caller that skips it.
+- **`deepCloneSubtree` returns clones with `parentId` links only**: the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
+- **Every insertion path must CALL `canAcceptChild` (`canAcceptChildInGraph` when a graph is at hand)**: don't reimplement the rules, and don't assume the graph enforces them. `SceneGraph.addNode` / `moveNode` write whatever parent link they're handed; the check is the caller's job and nothing catches a caller that skips it.
 - **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.
 - **Resolve selection scopes ONCE per gesture and never re-measure one.** Hold the `Scope`, feed it back unchanged on every frame. `SelectionRotationSession` / `RotationStart` owns the explicit pivot; `rotateScope` only consumes it and must never derive one from `bounds`.
-- **Never import `@repo/engine/testing` from production code** — the subpath export exists so test-only usage stays visible in imports.
+- **Never import `@repo/engine/testing` from production code**: the subpath export exists so test-only usage stays visible in imports.
 
 ## Testing
 

@@ -4,8 +4,8 @@ How engineering skills consume this repository's domain documentation.
 
 ## Before exploring, read these
 
-- `.oneagent/context/CONTEXT.md` — the shared domain glossary, when present.
-- `.oneagent/context/adr/` — ADRs relevant to the area being changed, when
+- `.oneagent/context/CONTEXT.md`: the shared domain glossary, when present.
+- `.oneagent/context/adr/`: ADRs relevant to the area being changed, when
   present.
 
 If either path does not exist, proceed silently. The `domain-modeling` skill
