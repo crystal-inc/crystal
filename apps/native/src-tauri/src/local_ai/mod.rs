@@ -1,3 +1,4 @@
+pub mod acp_agents;
 pub mod downloads;
 mod editor_diagnostics;
 mod file_opening;
