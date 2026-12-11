@@ -7,15 +7,15 @@ use crate::tiles::grid::{Tile, TileRange, TILE_SIZE};
 /// stale-scale blit STRETCHES tiles baked at `bake_scale` to the live scale; once
 /// the live scale has drifted past this (~1 %), the stretch is a visible softness,
 /// so re-tile at the now-current scale. Replaces the old 2× ZOOM_LADDER band gate
-/// (which left ANY sub-2× zoom permanently stretched — the "small zoom stays
+/// (which left ANY sub-2× zoom permanently stretched: the "small zoom stays
 /// blurry forever" bug). The tiny dead-band keeps a pure pan (no zoom) from
 /// re-tiling. A continuous exact-scale re-tile (`512/scale`) is the same idea
 /// without the dead-band.
 const RETILE_SCALE_EPS: f32 = 0.01;
 
 /// Overscan interest-ring margin, in TILES, on each side of the visible rect (see
-/// `visible_interest_rects`). A small FIXED margin — NOT proportional to the visible
-/// span — so `visible ∪ interest` stays ≈ visible + a constant perimeter and fits
+/// `visible_interest_rects`). A small FIXED margin, NOT proportional to the visible
+/// span, so `visible ∪ interest` stays ≈ visible + a constant perimeter and fits
 /// the tile pool at any screen size. A proportional ring (the old `span/2`) made the
 /// interest area ~4× the visible area, which on a retina screen (~50 visible tiles)
 /// overflowed the 128-tile pool → eviction thrash (8% cache hit-rate, 98% Partial
@@ -24,13 +24,13 @@ const INTEREST_RING_TILES: i32 = 2;
 
 /// GIANT-TILE BOUND (B3). The maximum WORLD-UNIT span a single tile cell may
 /// cover. At extreme zoom-out the device-anchored grid makes one 512-device-px
-/// tile span `TILE_SIZE / (bake_scale·dpr)` world units — at `bake_scale` 0.05 /
+/// tile span `TILE_SIZE / (bake_scale·dpr)` world units, at `bake_scale` 0.05 /
 /// dpr 2 that is 5120 world units, so ONE tile's candidate set + DFS covers a
-/// huge slice of the scene → a multi-hundred-ms raster (the 40–470 ms spike).
+/// huge slice of the scene → a multi-hundred-ms raster (the 40-470 ms spike).
 /// Clamping the BAKE scale to a floor so a tile never spans more than this many
 /// world units bounds the per-tile candidate count by construction
 /// (world-anchored bounded coverage). The blit re-projects the bounded-coverage
-/// baked tiles DOWN to the live (tinier) scale, so the screen is unchanged — just
+/// baked tiles DOWN to the live (tinier) scale, so the screen is unchanged: just
 /// composited from finer-but-fewer-candidate tiles.
 ///
 /// VALUE (768): tuned on the heavy-mixed bench so the worst extreme-zoom-out settle
@@ -38,7 +38,7 @@ const INTEREST_RING_TILES: i32 = 2;
 /// span = more, cheaper tiles; 768 is the knee where the giant-tile raster is
 /// bounded without flooding the tile pool.
 ///
-/// EFFECTIVELY DISABLED — Stage 2 (screen-anchored bake). The floor is
+/// EFFECTIVELY DISABLED: Stage 2 (screen-anchored bake). The floor is
 /// `TILE_SIZE / (MAX_TILE_WORLD_SPAN · dpr)` = `512/(1048576·2) ≈ 0.00024×` at dpr 2,
 /// i.e. ~4000× zoom-out, so the clamp NEVER engages in any realistic session:
 /// `clamped_bake_scale` returns the live scale → every tile bakes at the LIVE scale
@@ -46,15 +46,15 @@ const INTEREST_RING_TILES: i32 = 2;
 ///
 /// WHY (the "tiles disappearing" root cause): a tile baked at the clamped
 /// (higher-than-live) scale appears SHRUNK on screen, so covering the live screen
-/// needs `bake_scale/live_scale` MORE tiles per axis — at ~114× zoom-out the old
+/// needs `bake_scale/live_scale` MORE tiles per axis, at ~114× zoom-out the old
 /// 768/2048/16384 floors made that ratio reach ~71 → THOUSANDS of tiles to fill ONE
 /// screen → they could never bake in time → the screen stayed BLANK. Baking at the
-/// LIVE scale keeps the visible count CONSTANT (~a screen's worth, ~16–40 tiles) at
-/// ANY zoom. The bigger world span does NOT raise TOTAL paint cost — the SAME shapes
+/// LIVE scale keeps the visible count CONSTANT (~a screen's worth, ~16-40 tiles) at
+/// ANY zoom. The bigger world span does NOT raise TOTAL paint cost: the SAME shapes
 /// are painted, spread over fewer-but-larger tiles, and far-zoom LOD (8c.2 sub-pixel
 /// skip, a min-visible-size cull) culls the tiny ones. The screen is always
 /// tiled into ~16 budgetable bakes, so there is no single scene-spanning "monster
-/// tile" (the original B3 fear) — the work spreads + LOD-culls. The tiny residual
+/// tile" (the original B3 fear): the work spreads + LOD-culls. The tiny residual
 /// floor (4000×) only guards a degenerate sub-pixel scale.
 const MAX_TILE_WORLD_SPAN: f32 = 1_048_576.0;
 
@@ -75,8 +75,8 @@ pub(super) fn clamped_bake_scale(scale: f32, dpr: f32) -> f32 {
 /// Whether the baked tile scale has drifted from the live view enough that a
 /// re-tile would visibly sharpen it. Compares the IDEAL bake scale for the live
 /// view (`clamped_bake_scale`, so a clamped zoom-out already at the floor reports
-/// no drift — re-tiling can't go finer) against the scale tiles are currently baked
-/// at. Returns true past `RETILE_SCALE_EPS` relative drift — so a small in-range
+/// no drift: re-tiling can't go finer) against the scale tiles are currently baked
+/// at. Returns true past `RETILE_SCALE_EPS` relative drift, so a small in-range
 /// zoom re-tiles to crisp (unlike the old 2× band gate that left it stretched).
 pub(super) fn retile_needed(scale: f32, dpr: f32, bake_scale: f32) -> bool {
     let target = clamped_bake_scale(scale, dpr);
@@ -111,20 +111,20 @@ pub(super) fn zoom_step(scale: f32) -> usize {
 /// STALE-TEXTURE CONTENT INVALIDATION (C.8 step 3). A cached tile texture baked at
 /// some factor shows the scene as it was WHEN it baked; the stale-scale blit keeps
 /// stretching it across the screen even at a different live scale. Without this,
-/// such a texture is only ever dropped by the LRU — so after a delta edits a node,
+/// such a texture is only ever dropped by the LRU, so after a delta edits a node,
 /// a stale-factor texture overlapping that node keeps showing the OUTDATED content
 /// until it happens to age out. Here, for each touched id we compute its world AABB
-/// (D10 hierarchical, gesture overlays folded in) and drop EVERY cached tile — at
-/// ANY baked factor — whose baked WORLD footprint overlaps it, from both
+/// (D10 hierarchical, gesture overlays folded in) and drop EVERY cached tile, at
+/// ANY baked factor, whose baked WORLD footprint overlaps it, from both
 /// `bake_factors` and the texture pool. The tile then re-bakes fresh on the next
 /// schedule (the grid already dirtied it via `update_subtree_tiles`).
 ///
 /// `removed` ids no longer have a pool shape, so their world region can't be
-/// recomputed here — but `grid.remove` already dirtied their OLD tiles, and the
+/// recomputed here, but `grid.remove` already dirtied their OLD tiles, and the
 /// post-frame `bake_factors` prune + the dirty re-bake clear them. Only `upserted`
 /// (still-live) ids drive this content invalidation.
 /// Whether a tile baked at `bake_factor` projects to ANY part of the current
-/// screen under the LIVE viewport (B2 — the no-flicker visible-tile guard). This
+/// screen under the LIVE viewport (B2: the no-flicker visible-tile guard). This
 /// is the SAME world→device projection + screen cull `blit_visible` applies (the
 /// tile's baked world rect mapped by the current factor + pan, intersected with
 /// the surface rect), so "this tile is drawn this frame" and "this tile is kept
@@ -141,14 +141,14 @@ pub(super) fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> boo
 }
 
 /// The device-px destination rect a tile baked at `bake_factor` projects to under
-/// `vp` — its baked world rect (`tile cell × TILE_SIZE / bake_factor`) mapped by the
+/// `vp`: its baked world rect (`tile cell × TILE_SIZE / bake_factor`) mapped by the
 /// live factor + pan. The SAME projection `blit_visible` / `tile_on_screen` / the
 /// debug overlay all apply, so "drawn this frame" and "kept on invalidate" agree by
 /// construction. Consumers add their own cull / inset; this returns the RAW rect.
-/// Far edges use `(col + 1) · TILE_SIZE · inv_bf` DIRECTLY — never
+/// Far edges use `(col + 1) · TILE_SIZE · inv_bf` DIRECTLY, never
 /// `tile_baked_world_rect`'s `x + w`, whose float result can differ by an ULP and
 /// shift an edge pixel on the golden-guarded blit path.
-/// `#[inline]`: called per tile in the blit + cull loops — inlined so the extraction
+/// `#[inline]`: called per tile in the blit + cull loops; inlined so the extraction
 /// adds no per-tile call overhead.
 #[inline]
 pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> skia_safe::Rect {
@@ -165,19 +165,19 @@ pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> s
 
 /// Dirty every CANONICAL tile a BAKE-space tile's world footprint overlaps.
 ///
-/// CONTRACT: `grid.dirty` (drained by `take_dirty`) is CANONICAL-space — the
+/// CONTRACT: `grid.dirty` (drained by `take_dirty`) is CANONICAL-space; the
 /// schedule-rebuild in `frame.rs` re-reads each drained tile at
 /// `CANONICAL_INDEX_FACTOR`, projects it to world, then maps that world rect
 /// FORWARD to bake tiles at the live bake factor. A caller holding a BAKE-space
 /// tile (`invalidate_stale_textures`, `update_lod_flags`, the fast-mode settle
-/// falling edge — all keyed off `bake_factors`/the bake viewport) must go through
+/// falling edge: all keyed off `bake_factors`/the bake viewport) must go through
 /// the SAME projection in reverse before calling `TileGrid::mark_tile_dirty`
 /// directly, or the two spaces mix: at `bake_factor != CANONICAL_INDEX_FACTOR`
 /// the schedule reinterprets the mark and dirties an unrelated region (ref
 /// 00-podsumowanie-i-plan.md P0 #1). This is that reverse conversion, so all
 /// three call sites share one math path instead of three copies.
 ///
-/// Covers the WHOLE bake tile's world rect, not just its center — the
+/// Covers the WHOLE bake tile's world rect, not just its center: the
 /// projection can straddle more than one canonical tile depending on the ratio
 /// between `bake_factor` and `CANONICAL_INDEX_FACTOR`; under-covering would
 /// reproduce the same bug in a subtler form. Over-covering by a tile is
@@ -212,7 +212,7 @@ pub(super) fn viewport_center_tile(vp: &Viewport) -> Tile {
 /// px, which is `surface_w × (bake_scale / live_scale)` BAKE-device px. At a
 /// clamped zoom-out (`bake_scale > live_scale`) the live span under-states the
 /// bake span, so a screen→tile range built from the raw live surface covers only
-/// `live/bake` of the screen — a top-left sub-rectangle (the "tiles render in only
+/// `live/bake` of the screen: a top-left sub-rectangle (the "tiles render in only
 /// part of the screen at max zoom-out" bug). Rescaling restores full coverage; at
 /// working zoom (`bake_scale == live_scale`) the ratio is 1 → identity.
 pub(super) fn bake_space_viewport(live: &Viewport, bake_scale: f32) -> Viewport {
@@ -248,11 +248,11 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     // Exclusive far edge: the last tile contains max - epsilon.
     //
     // `saturating_sub(1)`, NOT a raw `- 1` (P0 #15). An absurdly large but
-    // FINITE `scale`/pan/surface (the audit's "1e30" case — `set_viewport`
+    // FINITE `scale`/pan/surface (the audit's "1e30" case: `set_viewport`
     // rejects true NaN/inf, but a huge finite value still reaches here) can
     // saturate `(max_x / TILE_SIZE).ceil() as i32` to EXACTLY `i32::MIN` (a
     // huge finite negative float still saturates the float→int cast, same as
-    // an infinity would) — a raw `- 1` on that panics with "attempt to
+    // an infinity would): a raw `- 1` on that panics with "attempt to
     // subtract with overflow" in every debug build (confirmed while writing
     // the P0 #15 regression test). `saturating_sub` clamps at the i32 floor
     // instead, so an extreme-but-finite viewport degrades to a tiny
@@ -270,24 +270,24 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
         max_col,
         max_row,
     };
-    // OVERSCAN interest ring — pre-bake a small margin BEYOND the screen so a pan /
+    // OVERSCAN interest ring: pre-bake a small margin BEYOND the screen so a pan /
     // zoom-out reveals ALREADY-BAKED content during the gesture instead of BLANK
     // (a doc-space atlas would cover a bit more than the viewport for exactly this).
     //
     // FIXED MARGIN, NOT PROPORTIONAL (the live retina-thrash fix). The previous ring
     // was ~half the visible span EACH side → `interest` grew to ~2× the visible span
     // per axis ≈ 4× the visible AREA. On a retina screen the visible set alone is
-    // ~50 tiles, so a 4× ring → ~200 interest tiles — far past the 128-tile pool, so
+    // ~50 tiles, so a 4× ring → ~200 interest tiles: far past the 128-tile pool, so
     // eviction shed tiles that were needed next frame → re-bake → re-evict (the
     // measured 8% cache hit-rate, 98% Partial frames). A FIXED `INTEREST_RING_TILES`
     // margin keeps `visible ∪ interest` ≈ visible + a constant perimeter, so the
     // working set scales with the screen (not its square) and fits the pool. The ring
     // still bakes at the LOWEST priority (spare budget only) so it never steals a
-    // visible-tile frame; a non-thrashing cache then fills a revealed region in 1–2
+    // visible-tile frame; a non-thrashing cache then fills a revealed region in 1-2
     // frames, which is what actually keeps zoom-out/pan from going blank.
     let ring_col = INTEREST_RING_TILES;
     let ring_row = INTEREST_RING_TILES;
-    // `saturating_add`/`saturating_sub` (P0 #15) — `min_col`/`max_col` can
+    // `saturating_add`/`saturating_sub` (P0 #15): `min_col`/`max_col` can
     // already sit at the i32 extremes for an absurd-but-finite viewport (see
     // the guard above); a raw `±` would overflow the SAME way.
     let interest = TileRange {
@@ -299,7 +299,7 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     (visible, interest)
 }
 
-/// Count of VISIBLE bake tiles the user currently sees as blank — a visible tile
+/// Count of VISIBLE bake tiles the user currently sees as blank; a visible tile
 /// whose screen region is not (fully) covered by ANY source the compose blit
 /// draws: a texture at any bake factor (a stale-factor tile still blits
 /// stretched) or a retained previous-generation snapshot. Coverage is sampled at
@@ -310,7 +310,7 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
 ///
 /// Asking "is THIS key cached" instead would count every tile of a freshly
 /// bumped bake scale as blank while the previous scale's tiles still fill the
-/// screen — the metric would report holes the user does not see, and could not
+/// screen: the metric would report holes the user does not see, and could not
 /// tell them from the ones the user does.
 pub(super) fn count_blank_visible(
     visible: &TileRange,
@@ -345,20 +345,20 @@ pub(super) fn count_blank_visible(
         .count() as u32
 }
 
-/// The WORLD rect the surface shows under `vp` — the inverse of the blit's
+/// The WORLD rect the surface shows under `vp`: the inverse of the blit's
 /// `device = (world + pan) × factor` projection.
 /// Where the CANONICAL tiles the grid dirtied land in BAKE space.
 ///
-/// `scheduled` is every bake tile of `window` (the visible ∪ interest range —
+/// `scheduled` is every bake tile of `window` (the visible ∪ interest range:
 /// the only tiles a frame bakes) that overlaps a dirty canonical tile.
-/// `stale_cached` is every cached tile OUTSIDE that window whose region — at the
-/// factor it was baked at — overlaps one: its pixels are stale and it will not
+/// `stale_cached` is every cached tile OUTSIDE that window whose region (at the
+/// factor it was baked at) overlaps one: its pixels are stale and it will not
 /// be re-baked until it scrolls back in, so it is dropped.
 ///
 /// The map is clipped to `window` before it is enumerated, never after. One
 /// canonical tile covers `(bake factor)²` bake tiles, so at 8000% a bulk delta
-/// dirtying a 100k-node scene names tens of millions of bake tiles — almost all
-/// off screen — and building that set first exhausted the wasm heap.
+/// dirtying a 100k-node scene names tens of millions of bake tiles, almost all
+/// off screen, and building that set first exhausted the wasm heap.
 pub(super) fn bake_tiles_for_canonical_dirty(
     canonical: &[Tile],
     bake_scale: f32,
@@ -416,7 +416,7 @@ pub(super) fn screen_world_rect(vp: &Viewport) -> crate::tiles::grid::Bounds {
     }
 }
 
-/// The tile a world point falls in at `bake_factor` — the key a texture baked at
+/// The tile a world point falls in at `bake_factor`: the key a texture baked at
 /// that factor would be stored under.
 pub(super) fn tile_at_world(x: f32, y: f32, bake_factor: f32) -> Tile {
     (
@@ -430,7 +430,7 @@ mod culling_tests {
     //! Pure (non-GPU) coverage tests for the viewport→tile-range math that drives
     //! the schedule. These guard the high-zoom CULLING contract directly: the
     //! visible-tile range must COVER the whole screen, and the tile a node lands in
-    //! (via the grid indexer's `world_to_tiles`) must fall INSIDE that range — so a
+    //! (via the grid indexer's `world_to_tiles`) must fall INSIDE that range, so a
     //! node on screen is always scheduled and painted. The bug these lock down was a
     //! coordinate-space mismatch (schedule at the live factor, grid at the bake
     //! factor); here we prove that AT ANY ONE factor the two agree by construction.
@@ -442,7 +442,7 @@ mod culling_tests {
 
     /// A dirty scene at 8000% schedules only the window it is seen through.
     /// Mapping every dirty canonical tile into bake space first named 6400 bake
-    /// tiles per canonical tile — a 100k-node bulk delta asked the wasm heap for
+    /// tiles per canonical tile: a 100k-node bulk delta asked the wasm heap for
     /// 1.2 GB and aborted.
     #[test]
     fn canonical_dirty_maps_only_into_the_baked_window() {
@@ -471,7 +471,7 @@ mod culling_tests {
     }
 
     /// A cached tile outside the window is dropped exactly when the region it
-    /// was baked over — at its own factor — was dirtied.
+    /// was baked over, at its own factor, was dirtied.
     #[test]
     fn stale_cached_tiles_are_judged_by_their_own_bake_factor() {
         let window = crate::tiles::grid::TileRange {
@@ -558,7 +558,7 @@ mod culling_tests {
                         visible.contains((col, row)),
                         "screen corner ({sx},{sy}) maps to tile ({col},{row}) but the \
                          visible range {visible:?} doesn't cover it (scale {scale}, \
-                         pan ({tx},{ty})) — that strip of the screen would be culled"
+                         pan ({tx},{ty})). That strip of the screen would be culled"
                     );
                 }
             }
@@ -569,7 +569,7 @@ mod culling_tests {
     /// zoom-out bakes ~a screen's worth of tiles at the live factor and the visible
     /// tile range must cover the WHOLE live screen. Regression guard for the "tiles
     /// render in only a top-left part of the screen at max zoom-out" bug: each
-    /// live-screen corner — mapped screen→world→tile at the live factor — must fall
+    /// live-screen corner, mapped screen→world→tile at the live factor, must fall
     /// inside the visible range. (Pre-Stage-2 this exercised the clamp; now bake ==
     /// live, so `bake_space_viewport` is the identity and the check is direct.)
     #[test]
@@ -578,7 +578,7 @@ mod culling_tests {
             let bake_scale = clamped_bake_scale(scale, 1.0);
             assert_eq!(
                 bake_scale, scale,
-                "clamp is disabled — bake at the live scale"
+                "clamp is disabled: bake at the live scale"
             );
             for &(tx, ty) in &[(0.0f32, 0.0f32), (-3000.0, -1500.0), (1500.0, 900.0)] {
                 let live = vp(scale, tx, ty);
@@ -600,7 +600,7 @@ mod culling_tests {
                     assert!(
                         visible.contains((col, row)),
                         "live screen corner ({sx},{sy}) → bake tile ({col},{row}) not covered \
-                         by {visible:?} (scale {scale}, bake {bake_scale}, pan ({tx},{ty})) — \
+                         by {visible:?} (scale {scale}, bake {bake_scale}, pan ({tx},{ty})): \
                          that strip of the screen renders blank"
                     );
                 }
@@ -612,7 +612,7 @@ mod culling_tests {
     /// when both the indexer and the schedule use the SAME factor. This is the
     /// space-agreement invariant the bake-viewport fix restores: index + schedule +
     /// paint share one factor, so an on-screen node is never scheduled into an empty
-    /// bucket. (Indexing at one factor and scheduling at another — the bug — breaks
+    /// bucket. (Indexing at one factor and scheduling at another, the bug, breaks
     /// exactly this.)
     #[test]
     fn centered_node_is_inside_the_visible_range_at_any_factor() {
@@ -643,7 +643,7 @@ mod culling_tests {
                 assert!(
                     visible.contains(tile),
                     "a centered node's tile {tile:?} must be inside the visible range \
-                     {visible:?} at scale {scale} — same factor for index + schedule"
+                     {visible:?} at scale {scale}: same factor for index + schedule"
                 );
             }
         }
@@ -652,7 +652,7 @@ mod culling_tests {
     /// SCALE-INVARIANT CANDIDATE QUERY (text-cull regression). The text-layout
     /// pre-pass culls to the ids the grid placed in the interest range. The grid is
     /// indexed at `CANONICAL_INDEX_FACTOR` (scale-invariant), so the cull MUST query
-    /// by the interest range's WORLD footprint (`ids_in_world`) — NOT by a bake-device
+    /// by the interest range's WORLD footprint (`ids_in_world`): NOT by a bake-device
     /// tile key (`ids_in`). A device tile key only coincides with the canonical index
     /// at scale 1; at any zoom the per-device-tile lookup misses entirely, which is
     /// the exact bug the profiler caught (`text_nodes_scanned = 0` → text blanks out
@@ -672,7 +672,7 @@ mod culling_tests {
         grid.insert(7, world_to_tiles(&node, CANONICAL_INDEX_FACTOR, 1.0));
 
         // Zoom to 4× and pan so the node's world centre (2020,120) lands near device
-        // (200,200) — the same framing as the Metal `in_view_node_paints_at_high_
+        // (200,200); the same framing as the Metal `in_view_node_paints_at_high_
         // unsettled_zoom` test: tx = 200/4 − 2020, ty = 200/4 − 120.
         let v = vp(4.0, 200.0 / 4.0 - 2020.0, 200.0 / 4.0 - 120.0);
         let (_visible, interest) = visible_interest_rects(&v);
@@ -680,7 +680,7 @@ mod culling_tests {
 
         // NEW (fixed) cull path: query the interest range's WORLD footprint. The
         // world rect spans the min→max interest tile, projected back to world by the
-        // bake factor — the node must be found.
+        // bake factor: the node must be found.
         let tl = tile_baked_world_rect((interest.min_col, interest.min_row), factor);
         let br = tile_baked_world_rect((interest.max_col, interest.max_row), factor);
         let world = Bounds {
@@ -703,14 +703,14 @@ mod culling_tests {
             .any(|t| grid.ids_in(t).is_some_and(|ids| ids.contains(&7)));
         assert!(
             !found_via_device_tile,
-            "per-device-tile `ids_in` unexpectedly matched at 4× — the canonical index \
+            "per-device-tile `ids_in` unexpectedly matched at 4×: the canonical index \
              and the bake-device tile key are NOT expected to coincide off scale 1; if \
              they now do, this regression guard has gone stale"
         );
     }
 
     /// The blank-visible metric counts VISIBLE tiles whose region no drawn
-    /// source covers — computable from just the range + a world coverage
+    /// source covers: computable from just the range + a world coverage
     /// predicate (so the frame loop can run it EVERY frame, including carried
     /// `Partial` settle frames).
     #[test]
@@ -758,7 +758,7 @@ mod culling_tests {
     }
 
     /// A tile of a newly bumped bake scale is NOT blank while a texture of the
-    /// previous scale still covers its region — and IS blank once part of its
+    /// previous scale still covers its region, and IS blank once part of its
     /// region is covered by nothing.
     #[test]
     fn a_previous_scale_texture_covers_the_new_scale_tile() {
@@ -787,11 +787,11 @@ mod culling_tests {
 
     /// A `Viewport` whose fields are individually finite but whose PRODUCTS
     /// (`pan_dx = tx · scale · dpr`, etc.) saturate the tile-space float→i32
-    /// casts to the SAME extreme on both `min`/`max` sides — the exact
+    /// casts to the SAME extreme on both `min`/`max` sides: the exact
     /// pre-fix repro (`scale = 1e30` panicked "attempt to subtract with
     /// overflow" at this file's `max_col` line; the `INTEREST_RING_TILES`
     /// expansion then panicked "attempt to add with overflow" one line later).
-    /// This function's OWN contract (post-fix) is narrow — NEVER PANIC — not
+    /// This function's OWN contract (post-fix) is narrow, NEVER PANIC, not
     /// "always return a small range": bounding the input to something sane is
     /// `RenderState::set_viewport`'s job (`MAX_SANE_SCALE` / `MAX_SANE_SURFACE_
     /// PX`), exercised by `tests/viewport_finite_cap_metal.rs`. Calling this
@@ -818,7 +818,7 @@ mod culling_tests {
                 surface_w: 256.0,
                 surface_h: 256.0,
             },
-            // Absurd pan alone, with an otherwise-sane scale — the case a
+            // Absurd pan alone, with an otherwise-sane scale: the case a
             // `scale`-only sanity gate at `set_viewport` can't catch; only
             // this function's own saturating arithmetic protects it.
             Viewport {
@@ -838,10 +838,10 @@ mod culling_tests {
                 surface_h: 256.0,
             },
             // Absurd surface size alone. UNLIKE the scale/pan cases above, this
-            // one does NOT stay small — `max_x = surface_w - pan_dx` inflates
+            // one does NOT stay small: `max_x = surface_w - pan_dx` inflates
             // ONLY the max side, so `min_col`/`max_col` diverge instead of
             // saturating together (a `TileRange` genuinely spanning ~2 BILLION
-            // tiles). No panic either way (that's this test's assertion) — but
+            // tiles). No panic either way (that's this test's assertion), but
             // bounding SURFACE SIZE specifically is `set_viewport`'s
             // `MAX_SANE_SURFACE_PX` gate, not this function's job.
             Viewport {
@@ -853,10 +853,10 @@ mod culling_tests {
                 surface_h: 256.0,
             },
         ] {
-            // The call itself must not panic — that is this test's entire
+            // The call itself must not panic. That is this test's entire
             // assertion (a `for` loop over a non-panicking call has nothing
             // else to check without also asserting a stronger contract this
-            // function doesn't own — see the doc comment above).
+            // function doesn't own; see the doc comment above).
             let _ = visible_interest_rects(&v);
         }
     }
@@ -864,9 +864,9 @@ mod culling_tests {
     /// The narrower companion to the test above: for the two cases that DO
     /// stay bounded by construction (scale-driven and pan-driven corruption,
     /// where the SAME `pan_dx` shifts `min_x` and `max_x` together so they
-    /// saturate to the same i32 extreme), pin that the range is ALSO small —
+    /// saturate to the same i32 extreme), pin that the range is ALSO small,
     /// not just non-panicking. Span is checked via `i64` subtraction (never
-    /// overflows for `i32` operands), never by calling `.tiles()` — actually
+    /// overflows for `i32` operands), never by calling `.tiles()`: actually
     /// iterating a still-broken multi-billion-tile range would defeat the
     /// point of a fast unit test.
     #[test]
@@ -914,9 +914,9 @@ mod culling_tests {
 #[cfg(test)]
 mod interaction_tests {
     //! Pure (non-GPU) coverage for the B1/B2/B3 interaction fast-paths:
-    //!   * B3 — `clamped_bake_scale` bounds a tile's world coverage at extreme
+    //!   * B3: `clamped_bake_scale` bounds a tile's world coverage at extreme
     //!     zoom-out and is INERT at working zoom (so goldens stay byte-identical).
-    //!   * B2 — `tile_on_screen` classifies a tile against the live viewport with
+    //!   * B2: `tile_on_screen` classifies a tile against the live viewport with
     //!     the SAME projection `blit_visible` uses (so "drawn this frame" and "kept
     //!     on invalidate" agree).
 
@@ -957,15 +957,15 @@ mod interaction_tests {
         }
     }
 
-    /// INERT at working zoom — `clamped_bake_scale` returns the live scale
+    /// INERT at working zoom: `clamped_bake_scale` returns the live scale
     /// unchanged at any scale at/above the floor, so the bake space (and every
-    /// golden rendered at scale 1) is untouched. The floor is well below the 0.5–2×
+    /// golden rendered at scale 1) is untouched. The floor is well below the 0.5-2×
     /// working-zoom band at the production dpr (≥1), so normal zoom never clamps.
     #[test]
     fn clamped_bake_scale_inert_at_working_zoom() {
         for &dpr in &[1.0f32, 2.0] {
             let floor = TILE_SIZE / (MAX_TILE_WORLD_SPAN * dpr);
-            // The full working-zoom band (1×–4×) is above the floor at any dpr ≥ 1
+            // The full working-zoom band (1×-4×) is above the floor at any dpr ≥ 1
             // (floor ≤ 0.03 at dpr 1, ≤ 0.0156 at dpr 2) → passes through unchanged.
             for &scale in &[1.0f32, 2.0, 4.0] {
                 assert_eq!(
@@ -1008,7 +1008,7 @@ mod interaction_tests {
         );
     }
 
-    /// A pan brings an off-screen tile on-screen — `tile_on_screen` tracks the
+    /// A pan brings an off-screen tile on-screen: `tile_on_screen` tracks the
     /// LIVE pan (the no-flicker guard must follow the camera so a tile scrolled
     /// into view is treated as visible and kept on invalidate).
     #[test]

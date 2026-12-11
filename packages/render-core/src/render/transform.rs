@@ -1,15 +1,15 @@
-//! The node-local affine as a `skia_safe::Matrix` — the paint side of the D10
+//! The node-local affine as a `skia_safe::Matrix`: the paint side of the D10
 //! transform model, shared by the paint walk and the backdrop pass.
 //!
 //! THIS MODULE HEADER IS THE ONE PLACE THE FORMULA IS WRITTEN OUT. Every other
 //! doc comment that needs it links here instead of restating it. It used to be
 //! spelled out in five places; when `skew` was added, two of them were missed
 //! and went on describing a model the code no longer had, which is worse than
-//! no comment at all — a reader has no way to tell which copy is current.
+//! no comment at all: a reader has no way to tell which copy is current.
 //!
 //! D10 (parity matrix §1):
-//! `T(x + w/2, y + h/2) · R(rotation°) · K(skew°) · F(flipH) · T(-w/2, -h/2)`
-//! — pivot at the shape's center, position stored as the unrotated top-left.
+//! `T(x + w/2, y + h/2) · R(rotation°) · K(skew°) · F(flipH) · T(-w/2, -h/2)`;
+//! pivot at the shape's center, position stored as the unrotated top-left.
 //! `K` shears the Y axis off perpendicular (see `skew_matrix` below); it sits
 //! BETWEEN the rotation and the flip, so a mirror reflects the already-sheared
 //! X axis and leaves the Y column alone (a flip preserves the shear).
@@ -21,21 +21,21 @@
 //! which the engine pins as its only matrix builder.
 //!
 //! TWIN: `scene/shapes_pool.rs::local_affine` is the tile-indexing twin of this
-//! function — the mirror's own dependency-free `Affine`, not a `skia_safe::Matrix`.
+//! function; the mirror's own dependency-free `Affine`, not a `skia_safe::Matrix`.
 //! The two MUST stay in lockstep (pinned by the `world_aabb_matches_skia_*` parity
-//! test) or dirty tiles desync from painted pixels. Do NOT merge them — the Affine /
+//! test) or dirty tiles desync from painted pixels. Do NOT merge them: the Affine /
 //! Matrix split is deliberate (the indexer must not pull in skia).
 
 use skia_safe::Matrix;
 
 use crate::scene::modifiers::EffectiveLocal;
 
-/// `K(skew°)` — the shear that tilts the Y axis off perpendicular, the factor
+/// `K(skew°)`: the shear that tilts the Y axis off perpendicular, the factor
 /// that turns the shape's box into a parallelogram.
 ///
 /// Its columns are the axes the local frame is defined by BEFORE rotation:
 /// X stays `(1, 0)`, Y becomes `(sin s, cos s)`. Left-multiplying by `R(θ)`
-/// therefore lands the axes on the model's convention (`Shape::skew`) —
+/// therefore lands the axes on the model's convention (`Shape::skew`):
 /// `R(θ)·(1, 0) = (cos θ, sin θ)` and `R(θ)·(sin s, cos s) = (cos(θ + 90° − s),
 /// sin(θ + 90° − s))`, both UNIT vectors with `90° − s` between them, so
 /// `w`/`h` stay the parallelogram's SIDE lengths. The 2×2 determinant is
@@ -47,7 +47,7 @@ use crate::scene::modifiers::EffectiveLocal;
 /// `cos 0` are exactly `0`/`1`, making this the exact identity, and Skia's
 /// concat of an exact identity reproduces the other operand bit-for-bit.
 /// Evaluating the Y axis at the summed angle `θ + 90 − s` instead would
-/// re-round every rotation by ~1e-8 — see the same reasoning in the TS twin
+/// re-round every rotation by ~1e-8; see the same reasoning in the TS twin
 /// `geometry/affine.ts::transformAffine`.
 #[inline]
 fn skew_matrix(skew_deg: f32) -> Matrix {
@@ -62,7 +62,7 @@ fn skew_matrix(skew_deg: f32) -> Matrix {
 /// EVERY factor comes from the gesture-effective values, the mirror bit
 /// included: a resize that drags a handle past its anchor flips the node, and a
 /// preview reading the shape's committed bit instead would only reflect it on
-/// release. Skia `a * b` = `Matrix::concat(a, b)` applies `b` FIRST — the
+/// release. Skia `a * b` = `Matrix::concat(a, b)` applies `b` FIRST: the
 /// rightmost factor is innermost, matching the formula read left-to-right.
 ///
 /// The shear sits BETWEEN the rotation and the flip, and the order is
@@ -71,7 +71,7 @@ fn skew_matrix(skew_deg: f32) -> Matrix {
 /// mirror the shear itself and turn a flipped skewed node into its own mirror
 /// image.
 ///
-/// `#[inline]`: called once per node in the paint walk — inlined so the cross-module
+/// `#[inline]`: called once per node in the paint walk; inlined so the cross-module
 /// extraction adds ZERO call overhead vs the pre-refactor in-file version.
 #[inline]
 pub(crate) fn local_matrix(eff: &EffectiveLocal) -> Matrix {

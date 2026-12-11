@@ -4,10 +4,10 @@
 //! shadow, a background blur, a mipmapped image, a glyph run), the GPU driver
 //! compiles the pipelines for it on the thread that flushes. On Metal with an
 //! empty shader cache that is hundreds of milliseconds, paid in the frame the
-//! user is watching — typically the first frame after an import is revealed.
+//! user is watching: typically the first frame after an import is revealed.
 //!
 //! This pass renders a small probe scene (`scene`) through a PRIVATE
-//! `RenderState` — the real paint code, not a list of guessed Skia calls — on
+//! `RenderState` (the real paint code, not a list of guessed Skia calls) on
 //! its own `DirectContext` over the same device, from its own low-priority
 //! thread. Metal keeps compiled functions and pipelines per process (and on
 //! disk per application), so the canvas context then finds them compiled.
@@ -16,7 +16,7 @@
 //! frame and only while it is idle.
 //!
 //! What it cannot cover: pipelines that depend on content the probes do not
-//! draw — program (SkSL) fills and effects, which compile per definition,
+//! draw; program (SkSL) fills and effects, which compile per definition,
 //! image adjustments, emoji/colour glyphs, and blend modes other than the one
 //! probed. Those still compile on first use.
 

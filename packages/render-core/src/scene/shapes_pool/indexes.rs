@@ -67,18 +67,18 @@ impl ShapesPool {
         dependent_variant_roots(self, sources, [], |_| false)
     }
 
-    /// Live count of `Kind::Text` shapes — gates `layout_text_nodes` (O(1)
+    /// Live count of `Kind::Text` shapes: gates `layout_text_nodes` (O(1)
     /// short-circuit when the scene has no text).
     pub fn text_count(&self) -> usize {
         self.text_count
     }
 
-    /// Live count of `Kind::Image` shapes — gates `decode_referenced_assets`.
+    /// Live count of `Kind::Image` shapes: gates `decode_referenced_assets`.
     pub fn image_count(&self) -> usize {
         self.image_count
     }
 
-    /// Live count of `Kind::Instance` shapes — gates `snapshot_referenced_variants`.
+    /// Live count of `Kind::Instance` shapes: gates `snapshot_referenced_variants`.
     pub fn instance_count(&self) -> usize {
         self.instance_count
     }
@@ -88,7 +88,7 @@ impl ShapesPool {
         self.slice_count > 0
     }
 
-    /// Live count of shapes carrying ≥1 visible effect — gates `bake_effect_leaves`.
+    /// Live count of shapes carrying ≥1 visible effect: gates `bake_effect_leaves`.
     pub fn effect_node_count(&self) -> usize {
         self.effect_node_count
     }
@@ -98,13 +98,13 @@ impl ShapesPool {
         self.backdrop_or_spatial_filter_count > 0
     }
 
-    /// Live `Kind::Text` ids — the working set `layout_text_nodes` iterates
+    /// Live `Kind::Text` ids: the working set `layout_text_nodes` iterates
     /// (O(nodes-per-kind), not O(scene): only the text nodes, never the whole pool).
     pub fn text_ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.text_ids.iter().copied()
     }
 
-    /// Live `Kind::Image` ids — the working set `decode_referenced_assets` iterates.
+    /// Live `Kind::Image` ids: the working set `decode_referenced_assets` iterates.
     pub fn image_ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.image_ids.iter().copied()
     }
@@ -114,13 +114,13 @@ impl ShapesPool {
         self.image_fill_ids.iter().copied()
     }
 
-    /// Live `Kind::Instance` ids — the working set `referenced_variant_ids` /
+    /// Live `Kind::Instance` ids: the working set `referenced_variant_ids` /
     /// `snapshot_referenced_variants` iterate.
     pub fn instance_ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.instance_ids.iter().copied()
     }
 
-    /// Live ids carrying ≥1 visible effect — the working set `bake_effect_leaves`
+    /// Live ids carrying ≥1 visible effect: the working set `bake_effect_leaves`
     /// iterates (a superset of the full `should_cache_effect_leaf` eligibility,
     /// which the bake pre-pass still applies per node).
     pub fn effect_node_ids(&self) -> impl Iterator<Item = u32> + '_ {
@@ -135,8 +135,8 @@ impl ShapesPool {
         self.instances_by_variant.contains_key(&id)
     }
 
-    /// The live instance ids that may draw variant root `v` — through their
-    /// `instance_variant` or a swap / override-record target (owned — empty if
+    /// The live instance ids that may draw variant root `v`: through their
+    /// `instance_variant` or a swap / override-record target (owned: empty if
     /// none). Returned by value so the `&self` borrow is released before the caller
     /// re-dirties each instance's tiles via `&mut self` (collect-then-mutate).
     pub fn instances_of(&self, v: u32) -> Vec<u32> {
@@ -149,7 +149,7 @@ impl ShapesPool {
     /// Walk `id` and its ancestor chain (self → root), collecting every ancestor
     /// that is a variant root some instance references (`is_variant_key`). The
     /// owning variant root(s) whose shared snapshot an edit/delete UNDER them makes
-    /// stale — usually one; a nested variant could yield more. MUST be called while
+    /// stale: usually one; a nested variant could yield more. MUST be called while
     /// the chain is still intact: for a REMOVE the caller invokes this BEFORE
     /// `remove(id)` (a removed subtree's parent links are gone, so a post-removal
     /// walk can't reach the variant). A hop cap guards malformed parent cycles.
@@ -175,7 +175,7 @@ impl ShapesPool {
 
     /// Would linking `child_id`'s parent to `new_parent_id` close a parent-link
     /// cycle? The wire-boundary guard `apply_delta_v2` calls on every UPSERT
-    /// (P0 #13, primary defense) — checked against the pool's CURRENT state, so
+    /// (P0 #13, primary defense): checked against the pool's CURRENT state, so
     /// it catches both a same-buffer cycle (an UPSERT whose parent chain already
     /// loops back to itself) and a cycle assembled across two buffers (a later
     /// UPSERT whose new parent's EXISTING chain already reaches `child_id`,
@@ -218,7 +218,7 @@ impl ShapesPool {
 
     /// Add (`+1`) or remove (`-1`) one shape's contribution to the per-kind /
     /// per-feature live counts. Called with the OLD shape (delta `-1`) before an
-    /// in-place upsert overwrites it, and with the NEW shape (delta `+1`) after —
+    /// in-place upsert overwrites it, and with the NEW shape (delta `+1`) after,
     /// so a kind / effect change is reflected exactly. `delta` is `+1` on insert /
     /// new-state, `-1` on remove / old-state. Takes only the count-relevant fields
     /// (kind and paint requirements) so the caller need not hand over a whole `&Shape`
@@ -253,7 +253,7 @@ impl ShapesPool {
     }
 
     /// Insert (`delta > 0`) or remove (`delta < 0`) `id` from the per-kind /
-    /// per-feature id BUCKETS — the EXACT twin of `adjust_counts`, called at the
+    /// per-feature id BUCKETS: the EXACT twin of `adjust_counts`, called at the
     /// same sites with the same `(kind, has_effect, delta)` so the buckets stay in
     /// lockstep with the counts. A kind flip removes `id` from the OLD bucket
     /// (old-state `-1`) before adding it to the NEW one (new-state `+1`); a remove

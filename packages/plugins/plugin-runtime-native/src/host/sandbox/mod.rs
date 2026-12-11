@@ -1,7 +1,7 @@
 //! Launches an isolated guest process and drives its authenticated handshake.
 //!
 //! [`PluginSandboxLauncher`] is generic over an [`IsolationAdapter`] (the per-OS
-//! transport — [`MacOsIsolationAdapter`] on macOS) and a [`SecretSource`]. It takes an
+//! transport: [`MacOsIsolationAdapter`] on macOS) and a [`SecretSource`]. It takes an
 //! already-authorized [`SandboxLaunchRequest`] (the host app checks the request's grants
 //! against the installed manifest first) and returns a [`SandboxHandle`] whose `execute`
 //! runs guest requests over the authenticated channel. A fresh OS-random secret

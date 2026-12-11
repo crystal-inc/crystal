@@ -43,7 +43,7 @@ pub(super) fn draw_labels(
         // The label's own axes, in DEVICE space. `ux` is the direction the text
         // reads along; `uy` is glyph-DOWN, its perpendicular. The wire's normal
         // is parallel to `uy` but says nothing about which of the two signs
-        // points away from the box, so `outward` reads that off it — which is
+        // points away from the box, so `outward` reads that off it, which is
         // what puts a name ABOVE its frame and a badge BELOW its selection
         // without either side naming a "top" or a "bottom". Only the SIGN of
         // that agreement is read, so the normal needs no normalizing.
@@ -129,7 +129,7 @@ pub(super) fn draw_labels(
         paint.set_anti_alias(true);
         paint.set_color(glyph_color);
         // `draw_text_blob` anchors at the alphabetic BASELINE, so lift off the
-        // label's far side by the descent — without it every label sits roughly
+        // label's far side by the descent, without it every label sits roughly
         // one descent too low.
         if let Some(blob) = &glyphs.blob {
             canvas.draw_text_blob(blob, (x0 + pad_x, y1 - pad_y - metrics.descent), &paint);

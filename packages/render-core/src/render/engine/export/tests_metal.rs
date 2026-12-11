@@ -18,7 +18,7 @@ use crate::text::doc::{TextData, TextParagraph, TextSpan};
 const SIZE: i32 = 256;
 const TEXT_ID: u32 = 1;
 
-/// A root solid-fill rect at `(x, y)` sized `w × h` — the simplest node with
+/// A root solid-fill rect at `(x, y)` sized `w × h`: the simplest node with
 /// visible pixels, used to isolate the world→surface CTM (base-matrix) fix.
 fn solid_rect_shape(id: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape {
     Shape {
@@ -42,7 +42,7 @@ fn solid_rect_shape(id: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape
 }
 
 /// A root text node ("Export me", bundled Inter 24px opaque black) at `(x, y)`
-/// with box `w × h` — the same span shape `draw_text_single` proves rasterizes.
+/// with box `w × h`: the same span shape `draw_text_single` proves rasterizes.
 fn text_shape(x: f32, y: f32, w: f32, h: f32) -> Shape {
     let span = TextSpan {
         font_id: 0,
@@ -122,7 +122,7 @@ fn register_lobster(state: &mut RenderState) {
 /// Start a node export and drive it to completion, returning its bytes.
 ///
 /// TESTS ONLY. An export is a job the caller drives, exactly as a caller
-/// wanting a frame drives `render`, so no such helper ships in production —
+/// wanting a frame drives `render`, so no such helper ships in production,
 /// but seven call sites here care about the BYTES, not about the stepping,
 /// and seven copies of the drive block would bury what each test is actually
 /// asserting. An unbounded budget completes in one step.
@@ -310,7 +310,7 @@ fn terminal_encode_waits_for_the_next_host_step() {
     .is_empty());
 }
 
-/// Count pixels in the encoded PNG whose alpha clears a small threshold — i.e.
+/// Count pixels in the encoded PNG whose alpha clears a small threshold, i.e.
 /// painted glyphs over the transparent export clear. Returns `(count, w, h)`.
 fn opaque_pixel_count(png: &[u8]) -> (u32, i32, i32) {
     let image = Image::from_encoded(Data::new_copy(png)).expect("decode export png");
@@ -352,7 +352,7 @@ fn export_paints_glyphs_for_a_viewport_culled_text_node() {
     crate::testing::configure_test_background(&mut state);
 
     // A text node at the WORLD ORIGIN, with the viewport panned FAR away so the
-    // pre-pass's visible set never includes it — it is never laid out / cached
+    // pre-pass's visible set never includes it. It is never laid out / cached
     // (the "scrolled off-screen" eviction the export must survive). Origin (0,0)
     // is deliberate: the export re-origins each node to its own bounds, so the
     // node lands on the export surface here regardless.
@@ -604,7 +604,7 @@ fn node_raster_export_ignores_a_stale_frame_text_layout() {
 /// A node NOT at world origin must export ON the surface. `paint_export_subtree`
 /// left the canvas at identity and only passed the world→surface `base` matrix
 /// as the cull `parent_matrix`, so a node at a non-origin world position painted
-/// at its raw world coords — OFF the `dw × dh` surface → a blank export.
+/// at its raw world coords: OFF the `dw × dh` surface → a blank export.
 /// Pre-fix this rect (world (400, 250)) exports ~0 opaque px; post-fix it fills
 /// the surface. Isolates the base-matrix fix (a rect, no text-cache involvement).
 #[test]
@@ -644,7 +644,7 @@ fn export_paints_a_node_at_a_non_origin_world_position() {
     );
 }
 
-/// The two fixes TOGETHER — the real production case: a text node scrolled
+/// The two fixes TOGETHER; the real production case: a text node scrolled
 /// off-screen at a FAR world position. It is both viewport-culled (no cached
 /// layout → needs the local export layout) AND off world-origin (needs the
 /// base-matrix CTM). Missing EITHER fix yields a blank (~0 opaque px) export;
@@ -747,7 +747,7 @@ fn high_scale_instance_export_paints_variant_text_inline_independent_of_snapshot
     );
 }
 
-/// GAP 1 — nested-instance variant text without a viewport cache. Exporting an
+/// GAP 1: nested-instance variant text without a viewport cache. Exporting an
 /// OUTER instance whose variant contains an INNER instance whose variant holds
 /// a TEXT node: the export text-layout pass must recurse through BOTH instance
 /// variants (it lays out subtree text locally, ignoring viewport culling), and
@@ -755,7 +755,7 @@ fn high_scale_instance_export_paints_variant_text_inline_independent_of_snapshot
 /// the way down. Extends the single-level
 /// `high_scale_instance_export_paints_variant_text_inline_independent_of_snapshots`
 /// to two nesting levels. No `render()` runs, so the frame text cache is empty
-/// by construction — a blank export here (~0 opaque px) would mean the export
+/// by construction: a blank export here (~0 opaque px) would mean the export
 /// walk didn't reach the nested variant's text.
 #[test]
 fn export_paints_glyphs_for_nested_instance_variant_text() {
@@ -777,7 +777,7 @@ fn export_paints_glyphs_for_nested_instance_variant_text() {
     crate::testing::configure_test_background(&mut state);
 
     // Inner variant frame + its text child (id TEXT_ID). The text is laid out
-    // ONLY via the export subtree walk — nothing primes the frame cache.
+    // ONLY via the export subtree walk. Nothing primes the frame cache.
     let inner_variant = 10;
     state.pool.upsert(Shape {
         id: inner_variant,
@@ -822,7 +822,7 @@ fn export_paints_glyphs_for_nested_instance_variant_text() {
         ..Shape::default()
     });
 
-    // Outer instance of the outer variant — the exported node.
+    // Outer instance of the outer variant: the exported node.
     state.pool.upsert(Shape {
         id: 20,
         parent: ROOT_PARENT,
@@ -873,11 +873,11 @@ fn export_paints_glyphs_for_nested_instance_variant_text() {
     );
 }
 
-/// Task 5.6 — the FULL wasm/native-facing PDF export path
+/// Task 5.6: the FULL wasm/native-facing PDF export path
 /// (`RenderState::export_node_pdf`), which BOTH the wasm `export_node_pdf` FFI
 /// (`wasm_api::export`, `#[cfg(emscripten)]` so host-uncompilable) AND the native
 /// `Msg::ExportNodePdf` command route through. Metal-gated because the method
-/// builds a `RenderState` (GPU context) for the effect-island bake — the same
+/// builds a `RenderState` (GPU context) for the effect-island bake: the same
 /// reason the raster `export_metal_tests` need Metal. A solid rect is lossless →
 /// a real `%PDF-` document (magic + `%%EOF`) with no degradations. The pool-level
 /// emitter test (`filled_rect_emits_valid_single_page_pdf_of_the_right_size` in
@@ -1243,7 +1243,7 @@ fn public_empty_slice_png_has_requested_dimensions_and_no_guide_pixels() {
 
 /// THE MODIFIER SNAPSHOT, stepped. `ExportJob` documents its overlay map as a
 /// snapshot rather than a live borrow, because a node export's `base` matrix
-/// was computed THROUGH the overlays at start — so a job that re-read the live
+/// was computed THROUGH the overlays at start, so a job that re-read the live
 /// map would paint a gesture's later position against an earlier matrix, and
 /// half the image would disagree with the other half.
 ///
@@ -1254,7 +1254,7 @@ fn public_empty_slice_png_has_requested_dimensions_and_no_guide_pixels() {
 /// The moved node is a CHILD of the exported frame, deliberately: translating
 /// the exported root itself moves its own export bounds with it, so the image
 /// is identical either way and the test would prove nothing. The `assert_ne!`
-/// is what makes the equality a claim — the two overlay positions must be
+/// is what makes the equality a claim: the two overlay positions must be
 /// tellable apart in the bytes before "it painted the snapshot" means anything.
 #[test]
 fn a_modifier_moved_between_two_steps_does_not_reach_the_job() {
@@ -1312,7 +1312,7 @@ fn a_modifier_moved_between_two_steps_does_not_reach_the_job() {
         "the job must still be in flight when the overlay moves",
     );
 
-    // The gesture continues while the export runs — the live case the native
+    // The gesture continues while the export runs: the live case the native
     // host and the engine's rAF loop both create.
     stepped.set_modifier(2, MOVED.0, MOVED.1);
 
@@ -1332,7 +1332,7 @@ fn a_modifier_moved_between_two_steps_does_not_reach_the_job() {
     );
 }
 
-/// A small PNG of one solid colour — real ENCODED bytes, so registering it
+/// A small PNG of one solid colour: real ENCODED bytes, so registering it
 /// takes the `Image::from_encoded` path the export's asset pass runs.
 fn tiny_png(rgba: u32) -> Vec<u8> {
     let mut surface = skia_safe::surfaces::raster_n32_premul((8, 8)).expect("raster surface");
@@ -1345,10 +1345,10 @@ fn tiny_png(rgba: u32) -> Vec<u8> {
     encode_export(&surface.image_snapshot(), None, EXPORT_FORMAT_PNG, 100).expect("png bytes")
 }
 
-/// THE ASSET PASS IS ONE UNIT PER STEP PAST A SPENT DEADLINE — the same shape
+/// THE ASSET PASS IS ONE UNIT PER STEP PAST A SPENT DEADLINE; the same shape
 /// as the walk / text / paint units next door, and for a bigger reason than
 /// any of them: its unit is `ensure_cpu_source`, i.e. `Image::from_encoded`,
-/// the crate's only decode site at 60–326 ms per image. Unbudgeted, one step
+/// the crate's only decode site at 60-326 ms per image. Unbudgeted, one step
 /// decodes the WHOLE referenced set, which on the web preview baker (encoded
 /// bytes registered, region export started with no `render()` in between) is
 /// every image in the workspace in a single macrotask on the main thread.
@@ -1356,13 +1356,13 @@ fn tiny_png(rgba: u32) -> Vec<u8> {
 /// The oracle is RESIDENCY, not a timer: `asset_cpu_source_retained` is
 /// exactly "this id has paid its decode", so the per-step delta IS the number
 /// of decodes that step performed. The instrument is the same one the sibling
-/// unit test uses — a budget with nothing to spend, so every deadline check is
+/// unit test uses: a budget with nothing to spend, so every deadline check is
 /// already past and everything a step does is by definition work past the
 /// deadline.
 ///
 /// TWO-SIDED, like the walk and paint units: a call always performs its first
 /// decode (the progress guarantee that makes the sweep converge) and stops
-/// after it, so the widest step must be exactly one — never more, and never
+/// after it, so the widest step must be exactly one, never more, and never
 /// zero while decodes remain.
 #[test]
 fn no_step_decodes_more_than_one_asset_past_a_spent_deadline() {
@@ -1441,7 +1441,7 @@ fn no_step_decodes_more_than_one_asset_past_a_spent_deadline() {
         let decoded = resident(&state) - before;
         assert!(
             decoded <= 1,
-            "step {steps} decoded {decoded} assets past a spent deadline — the \
+            "step {steps} decoded {decoded} assets past a spent deadline: the \
                  asset pass must yield after one, like every other export unit",
         );
         widest_step_decodes = widest_step_decodes.max(decoded);
@@ -1560,13 +1560,13 @@ fn no_spent_deadline_step_rescans_the_complete_export_asset_set() {
 /// consume the guaranteed slot would spend that slot on it again on every
 /// call, gate every asset sorted after it forever, and leave `export_step`
 /// reporting `Partial`
-/// for as long as anyone kept calling — falsifying the convergence its own doc
+/// for as long as anyone kept calling, falsifying the convergence its own doc
 /// promises "under ANY budget".
 ///
 /// The ORDER is the fixture: the malformed id sorts BEFORE the valid one, so
 /// the valid one is only ever reached by a cursor that declined to count the
 /// failure. Its sibling `an_export_converges_on_a_budget_with_nothing_to_spend`
-/// cannot see any of this — `mixed-1k` registers no assets at all.
+/// cannot see any of this: `mixed-1k` registers no assets at all.
 #[test]
 fn an_export_converges_past_an_asset_that_cannot_decode() {
     const MALFORMED: u32 = 0;
@@ -1634,7 +1634,7 @@ fn an_export_converges_past_an_asset_that_cannot_decode() {
         .resource_snapshot_remaining_bytes = 2 * 128 + peak(valid_len) + 16;
 
     // A budget with nothing to spend, so every deadline check inside every
-    // phase is already past — the instrument the sibling unit tests use, and
+    // phase is already past: the instrument the sibling unit tests use, and
     // the one under which a stalled sweep never finishes.
     let mut steps = 0usize;
     let final_sources;
@@ -1659,7 +1659,7 @@ fn an_export_converges_past_an_asset_that_cannot_decode() {
         steps += 1;
         assert!(
             steps < 100_000,
-            "the export never completed — the sweep stalled"
+            "the export never completed: the sweep stalled"
         );
     }
 
@@ -1673,7 +1673,7 @@ fn an_export_converges_past_an_asset_that_cannot_decode() {
         "the export produced no bytes"
     );
     // FIXTURE ADEQUACY: the failure is still a failure (nothing quietly
-    // "fixed" the malformed entry), and the asset behind it did get decoded —
+    // "fixed" the malformed entry), and the asset behind it did get decoded,
     // which is the whole claim.
     assert!(
         !final_sources.0,
@@ -1764,7 +1764,7 @@ fn bounded_scene_state() -> Option<RenderState> {
 /// THE BUDGET INVARIANT, stated in UNITS OF WORK rather than in milliseconds:
 /// no step overruns its budget by more than ONE indivisible unit.
 ///
-/// A unit is whatever a phase body refuses to split — one walk chunk
+/// A unit is whatever a phase body refuses to split: one walk chunk
 /// ([`EXPORT_WALK_POPS_PER_CHUNK`] pops), one text layout
 /// ([`EXPORT_TEXT_LAYOUTS_PER_STEP`], the batch's progress guarantee, which past
 /// a spent deadline is also its ceiling), one paint slice
@@ -1775,8 +1775,8 @@ fn bounded_scene_state() -> Option<RenderState> {
 /// The text phase is bounded TWICE because two different mechanisms hold it,
 /// and each fails on its own: the deadline gate bounds LAYOUTS, and the slice
 /// bounds CANDIDATES at [`MAX_TEXT_LAYOUTS_PER_FRAME`]. Assert only the second
-/// and a batch that stopped honouring its deadline entirely — running to the
-/// cap every step — is invisible.
+/// and a batch that stopped honouring its deadline entirely, running to the
+/// cap every step, is invisible.
 ///
 /// WHY THERE IS NO MILLISECOND CEILING HERE. "A step never exceeds its budget
 /// by more than N ms" needs a per-UNIT COST, and a unit's cost is a property of
@@ -1796,7 +1796,7 @@ fn bounded_scene_state() -> Option<RenderState> {
 /// paid for, which is not a bound this test can state without the per-unit cost
 /// it deliberately refuses to assume.
 ///
-/// The walk, paint and text-LAYOUT bounds are asserted TWO-SIDED — a step
+/// The walk, paint and text-LAYOUT bounds are asserted TWO-SIDED: a step
 /// yields only after a FULL unit, so the largest delta must be exactly the
 /// constant, never less and never more. Only the text-CANDIDATE arm is
 /// one-sided, and for a reason no constant governs: how many hot or non-text
@@ -1858,7 +1858,7 @@ fn no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline() {
             );
             // THE TEXT UNIT is `layouts`: the batch's gate fires the moment it
             // reaches EXPORT_TEXT_LAYOUTS_PER_STEP, so that is the arm carrying
-            // the DEADLINE, and it is the mutation-verified one — removing only
+            // the DEADLINE, and it is the mutation-verified one: removing only
             // the gate makes it report 64 layouts in one step.
             //
             // `batch` states the queue-consumption unit (a step consumes at
@@ -1866,14 +1866,14 @@ fn no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline() {
             // unbinding the slice alone leaves it passing, because past a spent
             // deadline `consumed` freezes at the first deferred candidate and
             // an unbounded slice consumes as little as a bounded one. It is
-            // falsified only by the COMBINED defect — slice cap and deadline
-            // both gone — where the layout arm catches it as well.
+            // falsified only by the COMBINED defect, slice cap and deadline
+            // both gone, where the layout arm catches it as well.
             //
             // `layouts` counts DISTINCT ids (`subtree_text` is a map), not
             // layout calls. `pending_text` can hold the same id twice, since the
             // walk pushes an `instance_variant` once per referencing instance,
             // so a defect laying one id out repeatedly inside a single batch
-            // would under-report here. Immaterial at a guarantee of one — the
+            // would under-report here. Immaterial at a guarantee of one: the
             // first layout already trips the assertion.
             assert!(
                 layouts <= EXPORT_TEXT_LAYOUTS_PER_STEP as usize,
@@ -1925,7 +1925,7 @@ fn no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline() {
     // The preparation deadline charges resolver and occurrence cursor work,
     // not just entered nodes. Node-count adequacy above remains independent.
     // A step yields only AFTER a full unit, so the widest one is the unit
-    // itself — a smaller figure would mean a phase gave up mid-unit and paid
+    // itself: a smaller figure would mean a phase gave up mid-unit and paid
     // for a resume it did not need.
     assert_eq!(
         widest_chunk, EXPORT_WALK_POPS_PER_CHUNK,
@@ -1943,7 +1943,7 @@ fn no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline() {
     // candidates a batch sweeps past before it reaches one that owes a layout
     // is a property of the document's walk order, not of any constant here.
     // These are maxima taken over DIFFERENT steps, so this is not "a batch
-    // consumes what it lays out" — with `widest_layouts` pinned just above it
+    // consumes what it lays out", with `widest_layouts` pinned just above it
     // says only that the text drain ran at all, which is what keeps the
     // candidate assertion inside the loop from having been vacuous.
     assert!(
@@ -1953,7 +1953,7 @@ fn no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline() {
 }
 
 /// Two root rects of different sizes, so exporting each one produces
-/// unmistakably different bytes — the oracle every queue test below compares
+/// unmistakably different bytes: the oracle every queue test below compares
 /// against.
 fn two_rect_state() -> Option<RenderState> {
     let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
@@ -1969,13 +1969,13 @@ fn two_rect_state() -> Option<RenderState> {
 }
 
 /// TWO REQUESTS, TWO EXPORTS. Both callers get the bytes of the node THEY
-/// asked for — the second waits for the first rather than displacing it.
+/// asked for: the second waits for the first rather than displacing it.
 ///
 /// The oracle is each request's output WITH THE SLOT TO ITSELF, so one
 /// assertion covers both halves of the claim: that the request ran at all,
 /// and that it ran as if nothing else had (a queued job inheriting any part
-/// of its predecessor's continuation — surface, `painted_roots`, `cleared`,
-/// `roots` — changes the image). The `assert_ne!` is what makes that
+/// of its predecessor's continuation (surface, `painted_roots`, `cleared`,
+/// `roots`) changes the image). The `assert_ne!` is what makes that
 /// comparison mean anything: the two requests must be tellable apart first.
 ///
 /// Before the queue moved into render-core this was a HOST concern, written
@@ -2040,8 +2040,8 @@ fn export_queue_preserves_valid_rejected_and_resource_pinned_turns() {
         contents_only: true,
         time_s: 0.0,
     });
-    // Leave it IN FLIGHT: a zero budget still advances once — every step makes
-    // progress before it checks the clock — and then yields.
+    // Leave it IN FLIGHT: a zero budget still advances once (every step makes
+    // progress before it checks the clock) and then yields.
     assert_eq!(state.export_step(0.0, &clock), FrameType::Partial);
     // A non-positive scale is rejected before anything is allocated.
     let rejected_id = state.begin_node_export(NodeExportRequest {

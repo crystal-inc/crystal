@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 /// A read-only view over the decoded images of an `AssetStore`, handed to the
 /// paint walk for one frame. Built by the `render()` pre-pass AFTER every
 /// referenced asset has been decoded, so a lookup is a pure `&Image` borrow
-/// (no `&mut` during paint — the borrow split the tile-paint closure needs).
+/// (no `&mut` during paint: the borrow split the tile-paint closure needs).
 pub(super) struct DecodedAssets<'a>(pub(super) &'a AssetStore);
 
 impl ImageProvider for DecodedAssets<'_> {
@@ -56,22 +56,22 @@ impl ImageProvider for ExportAssets<'_> {
 
 /// A read-only view over the RESOLVED-instance snapshots baked THIS frame (8d.3 +
 /// B.1a), handed to the paint walk. Each entry is the extracted snapshot `Image`
-/// plus the LOCAL rect it covers — the variant's box grown by its effect reach.
+/// plus the LOCAL rect it covers: the variant's box grown by its effect reach.
 /// The bake is zoom-stepped, so the image's PIXEL size is that rect × step, NOT
 /// the rect itself; `draw_instance` draws it into the rect, so the
 /// higher-resolution band's pixels resolve sharp.
 ///
 /// Two maps, both built by `snapshot_referenced_variants`:
-/// * `.0` — `(variant_id, props_hash) → (Image, local rect)`: the baked snapshots. An
+/// * `.0`, `(variant_id, props_hash) → (Image, local rect)`: the baked snapshots. An
 ///   override GROUP gets its own entry (distinct `props_hash`); the zero-override
 ///   key (`props_hash == 0`) is shared across every no-override instance of the
 ///   variant (TS parity: one texture per variant).
-/// * `.1` — `instance_id → props_hash`: the walk reads back the SAME hash the
+/// * `.1`, `instance_id → props_hash`: the walk reads back the SAME hash the
 ///   pre-pass grouped/baked by, so its `(variant, props_hash)` lookup key matches
 ///   the bake key exactly (referenced-only digest, computed ONCE in the pre-pass).
 ///
 /// The `Image` handles are extracted up front (a pool borrow can't coexist with
-/// the read-only paint provider) — so a per-tile lookup is a pure borrow with no
+/// the read-only paint provider), so a per-tile lookup is a pure borrow with no
 /// `&mut` contention.
 pub(super) struct RenderedInstances<'a>(
     pub(super) &'a std::collections::HashMap<(u32, u64), (Image, Rect)>,
@@ -97,13 +97,13 @@ impl InstanceProvider for RenderedInstances<'_> {
 /// A read-only view over a base-text `TextLayoutCache` (`.0`) + the CP-D
 /// per-(node, effective-occurrence-key) `OverrideTextLayoutCache` (`.1`), handed to the
 /// paint walk (mirrors `DecodedAssets` / `RenderedInstances`). Whoever laid the
-/// text out did so BEFORE the walk, so a lookup is a pure `&CachedText` borrow —
+/// text out did so BEFORE the walk, so a lookup is a pure `&CachedText` borrow:
 /// no `&mut` during paint.
 ///
 /// The caller chooses which base cache `.0` is, and that choice is load-bearing:
 /// a FRAME passes `state.text_layout` (the viewport-culled cache its pre-pass just
 /// filled), while an OFFSCREEN EXPORT passes its OWN map. An export is not
-/// viewport-culled and — for the raster export — is resumable, so it must neither
+/// viewport-culled and, for the raster export, is resumable, so it must neither
 /// read text the frame cache never laid out nor depend on entries the next frame's
 /// pre-pass is free to evict. Passing the frame cache as a fallback would
 /// reintroduce exactly that dependency, which is why there is no such fallback.
@@ -240,9 +240,9 @@ impl TextLayoutProvider for TextLayouts<'_> {
         self.0.get(&node_id)
     }
 
-    /// CP-D — the occurrence layout for `(node_id, text_hash)`, baked by
+    /// CP-D: the occurrence layout for `(node_id, text_hash)`, baked by
     /// the current ResourceNeeds generation. `None` (a miss) makes the walk fall back to the
-    /// node's own base text — so an un-overridden node paints exactly as before.
+    /// node's own base text, so an un-overridden node paints exactly as before.
     fn layout_override(
         &self,
         node_id: u32,

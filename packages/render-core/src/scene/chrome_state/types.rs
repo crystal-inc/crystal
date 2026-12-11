@@ -8,7 +8,7 @@
 ///
 /// Only the selection record outlines a NODE with a shear on the wire. A
 /// marquee is axis-aligned by construction and the remote-selection record has
-/// no `skew` field, so those default to `0.0` — the exact identity, which
+/// no `skew` field, so those default to `0.0`: the exact identity, which
 /// leaves their corners bit-for-bit what they were. Two chrome kinds are not
 /// boxes at all: the hover outline is a contour (see `ChromeContourVertex`) and
 /// a label is a placement (see `ChromeLabel`).
@@ -35,7 +35,7 @@ pub struct ChromeBox {
 /// is two rings, and a flat list that lost the boundary would draw a line
 /// joining them. Every ring is drawn CLOSED, and no "closed" flag says
 /// otherwise: the hit test closes an open subpath implicitly, so the closing
-/// edge really bounds the region one click takes — at the cost, on an open
+/// edge really bounds the region one click takes, at the cost, on an open
 /// path, of a short stretch of outline with no stroke painted under it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ChromeContourVertex {
@@ -80,7 +80,7 @@ pub struct SnapLine {
 /// "the name starts at the corner" and "the badge is centred under the box" are
 /// the same statement said twice with a different value.
 ///
-/// An unknown byte on the wire decodes to `Start` rather than being rejected —
+/// An unknown byte on the wire decodes to `Start` rather than being rejected:
 /// an alignment nobody here knows is still a label somebody wants to read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChromeLabelAlign {
@@ -95,7 +95,7 @@ pub enum ChromeLabelAlign {
 ///
 /// It is a resolved PLACEMENT rather than a box, and that is the point. While
 /// it was a box, TypeScript chose one corner of it to hit-test and lay out
-/// against, and this side independently chose another to paint from — two
+/// against, and this side independently chose another to paint from: two
 /// choices of the same thing, agreeing only while nothing was turned. A rotated
 /// frame's name was therefore drawn in one place and clickable in another.
 ///
@@ -107,8 +107,8 @@ pub enum ChromeLabelAlign {
 /// corner or side of its own, so there is nothing left for the two sides to
 /// disagree about.
 ///
-/// `gap_px` and `font_size` are CSS pixels and stay that size at every zoom —
-/// they scale with `dpr` and never with the canvas scale.
+/// `gap_px` and `font_size` are CSS pixels and stay that size at every zoom.
+/// They scale with `dpr` and never with the canvas scale.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChromeLabel {
     /// World point on the edge the label hangs off. The gap is NOT applied yet.
@@ -161,7 +161,7 @@ pub struct ChromeCursor {
 
 /// The corner-radius drag handles for the single eligible selected node: its
 /// world box (x/y top-left, w/h, rotation/skew in radians) plus the four effective
-/// corner radii (TL/TR/BR/BL). PURE WORLD — the chrome pass applies the screen-px
+/// corner radii (TL/TR/BR/BL). PURE WORLD: the chrome pass applies the screen-px
 /// 16px inset floor + the 3.5px circle + the 1px stroke render-side (constant-px).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChromeCornerHandles {
@@ -173,7 +173,7 @@ pub struct ChromeCornerHandles {
 /// One path-edit overlay vertex: the anchor + the two optional bezier control-
 /// handle ENDPOINTS, all in PURE WORLD space. TS applies the local→world affine
 /// (the bug-fix locus) so the handles ride the wire as absolute world points, NOT
-/// offsets — the chrome pass just projects. A FLAT list across all subpaths (the
+/// offsets: the chrome pass just projects. A FLAT list across all subpaths (the
 /// overlay draws independent per-vertex squares + handle stubs; no inter-vertex or
 /// curve lines, so subpath boundaries don't matter for the overlay).
 #[derive(Clone, Debug, PartialEq)]
@@ -193,7 +193,7 @@ pub struct ChromePathVertex {
 
 /// One live-measurement dimension line (7c.2): a world segment between the
 /// dragged box's edge and its nearest neighbor / parent edge, with short
-/// perpendicular end-ticks. PURE WORLD endpoints — the chrome pass projects with
+/// perpendicular end-ticks. PURE WORLD endpoints: the chrome pass projects with
 /// the SAME `world_to_device` as everything else, then strokes red + draws the
 /// constant-px ticks where `start_tick` / `end_tick` are set. The distance NUMBER
 /// rides the existing label path (red label anchored at the segment midpoint), not
@@ -213,7 +213,7 @@ pub struct ChromeMeasureLine {
 
 /// One remote collaborator's selection box (7f.3): a rotated world box drawn in
 /// THAT user's color. Distinct from the local `ChromeSelection` (which derives its
-/// color from flags + theme and carries handles) — a remote peer's selection is a
+/// color from flags + theme and carries handles): a remote peer's selection is a
 /// plain colored outline with no handles, so it rides its own per-record-color
 /// wire path and never disturbs the local-selection draw.
 #[derive(Clone, Debug, PartialEq)]
@@ -226,14 +226,14 @@ pub struct ChromeRemoteSelection {
 /// One pen-creation affordance (9b.12), all coords PURE WORLD, drawn in the
 /// selection color by the chrome pass. THREE shapes ride this one record,
 /// discriminated by flags:
-/// - `is_rubber_band` — a line from the last placed vertex `(x1,y1)` to the live
+/// - `is_rubber_band`: a line from the last placed vertex `(x1,y1)` to the live
 ///   cursor `(x2,y2)` (the transient rubber-band segment).
-/// - `is_hint` — a ring at `(x1,y1)` (the cursor-proximity "vertex here" hint);
+/// - `is_hint`: a ring at `(x1,y1)` (the cursor-proximity "vertex here" hint);
 ///   `x2`/`y2` unused.
-/// - `is_hint` + `is_connect` — additionally an amber `×` close-path cross at
+/// - `is_hint` + `is_connect`: additionally an amber `×` close-path cross at
 ///   `(x1,y1)`.
 ///
-/// The pen's vertex squares + bezier handles are NOT pen guides — they ride the
+/// The pen's vertex squares + bezier handles are NOT pen guides. They ride the
 /// `path_vertices` records (same shapes as path-edit), so this record covers only
 /// the rubber-band + hint/connect affordances.
 #[derive(Clone, Debug, PartialEq)]
@@ -251,7 +251,7 @@ pub struct ChromePenGuide {
 /// (x/y top-left, w/h) filled with the grid's own color. The TS producer
 /// (`collectLayoutGridsChrome`) projected the engine's frame-local
 /// `computeGridLines` bands to world by the frame's world offset (rotation NOT
-/// applied — bands are axis-aligned, the v1 limitation), so the chrome pass just
+/// applied: bands are axis-aligned, the v1 limitation), so the chrome pass just
 /// fills each rect at `world_to_device` (zoom-crisp, scales with content). No
 /// blob content. `w`/`h` are sanitized to `>= 0` at decode (the same
 /// wire-boundary guard the boxes get).
@@ -261,7 +261,7 @@ pub struct ChromeLayoutGrid {
     pub y: f32,
     pub w: f32,
     pub h: f32,
-    /// The grid's fill color (RGBA straight-alpha, `0xRRGGBBAA` — usually low alpha).
+    /// The grid's fill color (RGBA straight-alpha, `0xRRGGBBAA`: usually low alpha).
     pub color: u32,
 }
 
@@ -286,7 +286,7 @@ pub struct ChromeAutoLayoutMark {
 }
 
 /// The full decoded chrome snapshot for one frame. `Default` is empty chrome
-/// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
+/// (nothing to draw): the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChromeState {
     pub animations: Vec<crate::render::animations::player::AnimationInstance>,
@@ -301,7 +301,7 @@ pub struct ChromeState {
     ///
     /// A contour rather than a box because hover promises "this is what one
     /// click will select", and a click lands on the shape as drawn. An element
-    /// the hit test has no contour for — text, a slice, a group, an instance —
+    /// the hit test has no contour for (text, a slice, a group, an instance)
     /// arrives here as the four corners of its box, so this is the one shape to
     /// draw rather than a box and a list of exceptions.
     pub hover: Vec<ChromeContourVertex>,
@@ -321,11 +321,11 @@ pub struct ChromeState {
     /// Remote collaborators' selection boxes (7f.3), each in that user's color.
     /// Empty until multiplayer is live (no remote presences).
     pub remote_selections: Vec<ChromeRemoteSelection>,
-    /// Pen-creation affordances (9b.12) — the rubber-band segment + vertex hint
+    /// Pen-creation affordances (9b.12): the rubber-band segment + vertex hint
     /// ring / connect cross for the active pen gesture. Empty when not drawing.
     pub pen_guides: Vec<ChromePenGuide>,
-    /// Layout-grid overlay bands (L2b) — the column/row/grid overlay rects for
-    /// EVERY frame carrying a visible layout grid (not just the selection —
+    /// Layout-grid overlay bands (L2b): the column/row/grid overlay rects for
+    /// EVERY frame carrying a visible layout grid (not just the selection:
     /// mainstream-tool parity). Empty when no frame has a grid.
     pub layout_grids: Vec<ChromeLayoutGrid>,
     /// Persistent dashed wrappers for Component Sets with at least two variants.

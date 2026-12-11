@@ -5,11 +5,11 @@ use crate::scene::paint_data::ImageFit;
 use super::fit_dst;
 
 /// The device-pixel footprint a node ACTUALLY paints its image at, honoring the
-/// fit mode (FIX #7 — fit-aware footprint, 8e.2). Sizing the upload from the raw
+/// fit mode (FIX #7: fit-aware footprint, 8e.2). Sizing the upload from the raw
 /// node BOX under-resolves `cover`/`fill` in a box whose aspect doesn't match the
 /// source: `cover` scales the image up to COVER the box (the overflow is
 /// clipped, not absent), so the painted rect can be LARGER than the box in the
-/// axis that ISN'T dictating the scale — e.g. an 800×100 banner covered by a
+/// axis that ISN'T dictating the scale, e.g. an 800×100 banner covered by a
 /// 1000×1000 source scales by the width (800/1000 = 0.8) to an 800×800 `dst`,
 /// not the box's own 800×100. Sizing the upload from the box's raw AABB there
 /// starves the actually-sampled 800-tall region down to a fraction of what's
@@ -32,10 +32,10 @@ pub fn fit_device_footprint(
 /// box's two edges in device pixels (`device`), and the source's `native` pixel
 /// size. Every fit is honoured, so a source sampled at this size resolves the
 /// occurrence exactly as the native source would:
-///   * `fill` / `contain` / `cover` — the `fit_dst` rect the source maps onto;
-///   * `crop` — the box divided by the cropped fraction of the source, because
+///   * `fill` / `contain` / `cover`: the `fit_dst` rect the source maps onto;
+///   * `crop`: the box divided by the cropped fraction of the source, because
 ///     only that fraction is stretched across the box;
-///   * `tile` — one period, the native size × `tile_scale` in local units.
+///   * `tile`: one period, the native size × `tile_scale` in local units.
 ///
 /// Unlike the canvas' `fit_device_footprint`, which sizes a shared GPU texture
 /// and is stepped and capped for that, this answers an export, which draws one
@@ -109,23 +109,23 @@ pub fn export_raster_target(footprint: (f32, f32), native: (u32, u32)) -> Option
 /// this frame (8e.1 gated mipmaps + 8e.2 footprint-downscale). Two SEPARATE
 /// rollups are kept from the same per-node footprints, because they answer two
 /// different questions:
-///   * `max_w`/`max_h` — the LARGEST footprint. Drives the UPLOAD SIZE (Lever
+///   * `max_w`/`max_h`: the LARGEST footprint. Drives the UPLOAD SIZE (Lever
 ///     1): the ONE shared texture must be large enough to stay sharp for the
 ///     sharpest referencing use (a thumbnail sharing a hero's asset must not
 ///     starve the hero's resolution).
-///   * `min_w`/`min_h` — the SMALLEST footprint. Drives the MIPMAP GATE (FIX
+///   * `min_w`/`min_h`: the SMALLEST footprint. Drives the MIPMAP GATE (FIX
 ///     #6): mipmaps should attach iff ANY referencing node downscales the
-///     asset — that reduces to "the per-axis MIN footprint is below native",
+///     asset. That reduces to "the per-axis MIN footprint is below native",
 ///     NOT "the per-axis MAX footprint is below native" (the pre-fix bug).
 ///
 ///     Proof: `node_downscales_asset` per node is `dw < native_w || dh <
 ///     native_h`. ORing that over every referencing node factors as
 ///     `(OR_i dw_i < native_w) || (OR_i dh_i < native_h)` =
-///     `(min_i dw_i < native_w) || (min_i dh_i < native_h)` — EXACTLY
+///     `(min_i dw_i < native_w) || (min_i dh_i < native_h)`: EXACTLY
 ///     `node_downscales_asset(min_w, min_h, native_w, native_h)`. So a shared
-///     hero (upscaled, no downscale) + thumbnail (downscaled) asset — the
+///     hero (upscaled, no downscale) + thumbnail (downscaled) asset (the
 ///     pre-fix MAX-based check pinned the decision at the hero's at/above-native
-///     footprint and never saw the thumbnail's downscale — now correctly mips
+///     footprint and never saw the thumbnail's downscale) now correctly mips
 ///     via the MIN aggregate.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AssetFootprint {
@@ -162,7 +162,7 @@ impl AssetFootprint {
 
     /// Whether the mip gate should fire for this asset against a
     /// `(native_w, native_h)`-pixel source (FIX #6: the MIN-based "ANY node
-    /// downscales" check — see the struct doc for the proof).
+    /// downscales" check; see the struct doc for the proof).
     pub fn wants_mipmaps(&self, native_w: f32, native_h: f32) -> bool {
         node_downscales_asset(self.min_w, self.min_h, native_w, native_h)
     }
@@ -180,15 +180,15 @@ impl Default for AssetFootprint {
 ///
 /// Mipmaps only help when downscaling (minification): a destination footprint
 /// spanning many source texels aliases hard without a pre-averaged mip chain. At
-/// or above native size (magnification) there's nothing to pre-filter — a mip
+/// or above native size (magnification) there's nothing to pre-filter: a mip
 /// chain is +1/3 wasted VRAM. The decision is per-asset: the engine ORs this over
 /// every referencing visible node's footprint, so an asset shrunk by ANY of them
 /// is uploaded mipmapped (the conservative "if ever downscaled, mip" choice). The
 /// device footprint folds `scale × dpr` (the same factor a tile bakes at); the
-/// fit mode is irrelevant — `contain`/`cover` scale uniformly and `fill` can
+/// fit mode is irrelevant: `contain`/`cover` scale uniformly and `fill` can
 /// shrink either axis, so an either-axis below-native test covers all three.
 pub fn node_downscales_asset(device_w: f32, device_h: f32, native_w: f32, native_h: f32) -> bool {
-    // A degenerate native size (0px) can't be "below native" meaningfully — treat
+    // A degenerate native size (0px) can't be "below native" meaningfully: treat
     // as no-downscale (the placeholder/empty path handles 0px assets elsewhere).
     if native_w <= 0.0 || native_h <= 0.0 {
         return false;
@@ -215,7 +215,7 @@ pub fn resident_texture_serves(resident: (u32, u32), target: (u32, u32)) -> bool
 
 /// Hard ceiling on an UPLOADED image texture's longest edge in device pixels
 /// (8e.2 footprint-downscale). A node drawn larger than this still uploads at
-/// most a `MAX_IMAGE_UPLOAD_PX`-edge texture — the cap protects VRAM against a
+/// most a `MAX_IMAGE_UPLOAD_PX`-edge texture: the cap protects VRAM against a
 /// huge node (or a giant native asset shown at/above native) blowing the budget
 /// on one texture. 2048 is a sane working ceiling: it covers a full retina
 /// screen at 1:1 while keeping a single heavy image at ~16MB instead of ~48MB.
@@ -234,7 +234,7 @@ fn footprint_texels(footprint: f32) -> u32 {
 
 /// The device-pixel size to UPLOAD an asset's GPU texture at, for a node whose
 /// on-screen draw footprint is `(device_w, device_h)` against a `(native_w,
-/// native_h)`-pixel source (8e.2 footprint-downscale — Lever 1). This is THE
+/// native_h)`-pixel source (8e.2 footprint-downscale: Lever 1). This is THE
 /// VRAM lever: a 4000×3000 photo shown at 200px uploads a ~256² texture
 /// (~0.25MB) instead of the full ~48MB.
 ///
@@ -243,13 +243,13 @@ fn footprint_texels(footprint: f32) -> u32 {
 ///   * the upload edge is the footprint in whole texels (`footprint_texels`);
 ///     the footprint follows the bake scale, so a zoom re-uploads once it
 ///     settles, never per frame.
-///   * NEVER UPSCALE: the upload edge is capped at the native pixel size — a
+///   * NEVER UPSCALE: the upload edge is capped at the native pixel size; a
 ///     node drawn above native still only uploads the native texture (uploading
 ///     bigger than the source can't add detail, only waste VRAM).
 ///   * capped at `MAX_IMAGE_UPLOAD_PX` so one giant node/asset can't blow VRAM.
 ///   * ASPECT-PRESERVING: the capped factor is taken on the dimension
 ///     whose limit binds hardest and applied to BOTH axes, so the uploaded
-///     texture keeps the source's aspect ratio (no distortion — `draw_image`'s
+///     texture keeps the source's aspect ratio (no distortion: `draw_image`'s
 ///     fit math expects the source aspect).
 ///
 /// Returns the upload `(w, h)` in device pixels (≈ the displayed footprint,

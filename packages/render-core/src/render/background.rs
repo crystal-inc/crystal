@@ -1,14 +1,14 @@
 //! PRODUCTION canvas-background pass (9b.5).
 //!
 //! Two screen-space passes, split by Z-ORDER around the content tile blit:
-//!   • `paint_background` — the CANVAS BASELINE BEHIND all content: the page
+//!   • `paint_background`, the CANVAS BASELINE BEHIND all content: the page
 //!     background color + the dot grid. Painted BEFORE the content tile blit.
-//!   • `paint_pixel_grid_overlay` — the fine 1px pixel grid as a PRECISION
+//!   • `paint_pixel_grid_overlay`: the fine 1px pixel grid as a PRECISION
 //!     OVERLAY OVER the content (after the tile blit, before chrome), so at high
 //!     zoom the grid reads on TOP of elements, not just over empty canvas.
 //! The pixel-grid overlay fades IN (a quick "appear" animation) to full at
-//! `PIXEL_GRID_FULL`, and the dot grid fades OUT over `DOT_FADE_START`→`DOT_FADE_END`
-//! — how those two bands sit relative to each other sets the transition (a brief
+//! `PIXEL_GRID_FULL`, and the dot grid fades OUT over `DOT_FADE_START`→`DOT_FADE_END`:
+//! how those two bands sit relative to each other sets the transition (a brief
 //! overlap where both show, or a clean hand-off), tunable via the constants below.
 //! `DOT_SPACING`, the LOD thresholds, crossfade timing, and z-order below define
 //! the canonical background behavior.
@@ -16,7 +16,7 @@
 //! WHY A RENDER-CORE PASS, NOT A CSS LAYER (decision I4): the eyedropper (9b.7)
 //! reads pixels off the render-core WebGL canvas, so a CSS background under the
 //! canvas would make the eyedropper sample transparent over empty regions. One
-//! surface — the background is painted by Skia, into the same canvas as content.
+//! surface: the background is painted by Skia, into the same canvas as content.
 //!
 //! THE GRID INVARIANT (mirrors the chrome pass): dot radius + line widths are in
 //! DEVICE px (`* dpr`), constant-size at any zoom; only the SPACING tracks the
@@ -30,14 +30,14 @@ use skia_safe::{Canvas, Color, Paint, PaintStyle};
 
 mod constants;
 use constants::*;
-// ── Grid visibility policy — the "when", not the "how" ──────────────────────
+// ── Grid visibility policy: the "when", not the "how" ──────────────────────
 //
-// ARCHITECTURE NOTE (raised 2026-07; intentionally NOT acted on — documented only).
+// ARCHITECTURE NOTE (raised 2026-07; intentionally NOT acted on: documented only).
 // These constants + `pixel_grid_presence` / `dot_crossfade` below encode WHEN the
 // dot grid and pixel grid are visible as the zoom changes (a crossfade curve), not
 // just HOW they're drawn. Arguably the "when" is product/design POLICY that ought to
 // live ABOVE render-core (the TS shell, or a design-token source) and cross the wire
-// — like `bg_color` / `pattern` already do — leaving render-core to just draw at a
+// (like `bg_color` / `pattern` already do) leaving render-core to just draw at a
 // given alpha. It lives here today because: (1) the background is painted INSIDE the
 // Rust frame loop for the eyedropper (decision I4), so a per-frame alpha would add
 // wire chatter for something that's a pure fn of the scale Rust already holds;
@@ -48,7 +48,7 @@ use constants::*;
 
 /// The canvas-background pattern. Mirrors `CanvasBackgroundPattern` in
 /// `@repo/workspace` (`'dots' | 'plain'`). `'plain'` suppresses the dot grid (the
-/// pixel grid still appears at high zoom — it's a precision aid, not the pattern).
+/// pixel grid still appears at high zoom; it's a precision aid, not the pattern).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum BackgroundPattern {
     #[default]
@@ -58,7 +58,7 @@ pub enum BackgroundPattern {
 
 impl BackgroundPattern {
     /// Decode the wire byte: 0 = dots (default), 1 = plain. Any other value falls
-    /// back to dots (forward-compatible — an unknown pattern shows the default).
+    /// back to dots (forward-compatible: an unknown pattern shows the default).
     pub fn from_wire(b: u8) -> Self {
         match b {
             1 => BackgroundPattern::Plain,
@@ -71,7 +71,7 @@ impl BackgroundPattern {
 /// colors are 24-bit `0xRRGGBB` with no alpha channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BackgroundState {
-    /// Page background color, `0xRRGGBB` (opaque — fills the whole canvas).
+    /// Page background color, `0xRRGGBB` (opaque: fills the whole canvas).
     pub bg_color: u32,
     /// Dot / pixel-grid line color, `0xRRGGBB`. The per-frame alpha is the LOD fade.
     pub dot_color: u32,
@@ -119,7 +119,7 @@ fn rgb_color(rgb: u32) -> Color {
 /// place the crossfade math divides, so the one place that has to stay well-defined
 /// for every tuning of the CONSTANTS: the dividing branch is reached only for
 /// `lo < x < hi`, which forces `hi > lo`, so an empty or inverted band (`hi <= lo`)
-/// can't divide by zero — it degrades to a hard STEP at `hi` (a collapsed fade is a
+/// can't divide by zero. It degrades to a hard STEP at `hi` (a collapsed fade is a
 /// valid, NaN-free "instant" transition). A non-finite `x` still yields `NaN` (all
 /// comparisons false → the dividing branch); callers reject that downstream via
 /// their `> 0.0` guards.
@@ -135,7 +135,7 @@ fn ramp(x: f32, lo: f32, hi: f32) -> f32 {
 
 /// Pixel-grid presence at the given viewport scale: FULL (1) at/above
 /// `PIXEL_GRID_FULL`, fading IN linearly over the short band of width
-/// `PIXEL_GRID_FADE_SPAN` just below it, and 0 beneath that — a quick "appear"
+/// `PIXEL_GRID_FADE_SPAN` just below it, and 0 beneath that, a quick "appear"
 /// animation. The dot grid crossfades against this.
 pub(crate) fn pixel_grid_presence(scale: f32) -> f32 {
     ramp(
@@ -222,7 +222,7 @@ pub(crate) fn camera_grid(bg: &BackgroundState, viewport: &Viewport) -> CameraGr
 /// space, BEFORE the content blit: fill the whole surface with the page background
 /// color, then the dot grid (unless the pattern is `Plain`, faded out by the
 /// crossfade as the pixel-grid overlay fades in). The fine pixel grid is NOT
-/// painted here — it's the separate `paint_pixel_grid_overlay` pass, drawn OVER
+/// painted here. It's the separate `paint_pixel_grid_overlay` pass, drawn OVER
 /// content. All sizes are device px (`* dpr`); the spacing tracks the viewport so
 /// the dots land under the content with no swim (same `factor` the blit uses). A
 /// non-finite/zero `dpr` clamps to 1.
@@ -237,13 +237,13 @@ pub fn paint_background(canvas: &Canvas, bg: &BackgroundState, viewport: &Viewpo
     let screen_h = viewport.surface_h;
 
     // ── PAGE BACKGROUND COLOR (fills the whole surface) ─────────────────────
-    // `clear` writes the opaque bg color edge-to-edge — replaces the old
+    // `clear` writes the opaque bg color edge-to-edge: replaces the old
     // hardcoded grey clear so the document's `canvasBackground.color` is honored.
     canvas.clear(rgb_color(bg.bg_color));
 
     // ── DOT GRID (the background baseline, BEHIND content) ──────────────────
     // Hidden when the pattern is Plain; otherwise faded out over the
-    // DOT_FADE_START→DOT_FADE_END band — the dots hold full through normal working
+    // DOT_FADE_START→DOT_FADE_END band: the dots hold full through normal working
     // zoom, then dissolve as the pixel-grid overlay (drawn later, OVER content)
     // takes over. See the crossfade constants above for the exact timing.
     if bg.pattern != BackgroundPattern::Plain {
@@ -263,13 +263,13 @@ pub fn paint_background(canvas: &Canvas, bg: &BackgroundState, viewport: &Viewpo
     }
 }
 
-/// The fine 1px pixel-grid PRECISION OVERLAY — drawn OVER the content (after the
+/// The fine 1px pixel-grid PRECISION OVERLAY: drawn OVER the content (after the
 /// tile blit, before chrome) so at high zoom it reads on TOP of elements, not just
 /// over empty canvas. Screen-wide: one world-unit-spaced device lattice, faded in
 /// (`pixel_grid_presence`) over the short band below `PIXEL_GRID_FULL` and full at
 /// or above it. A no-op below the fade-in band, so at normal working zoom it
 /// costs a single comparison. Pattern-independent (a precision aid, not the page
-/// pattern) — it appears even when the pattern is `Plain`. The line color is the
+/// pattern). It appears even when the pattern is `Plain`. The line color is the
 /// document's `dot_color`; a non-finite/zero `dpr` clamps to 1.
 pub fn paint_pixel_grid_overlay(canvas: &Canvas, bg: &BackgroundState, viewport: &Viewport) {
     let dpr = if viewport.dpr.is_finite() && viewport.dpr > 0.0 {
@@ -278,7 +278,7 @@ pub fn paint_pixel_grid_overlay(canvas: &Canvas, bg: &BackgroundState, viewport:
         1.0
     };
     let presence = pixel_grid_presence(viewport.scale);
-    // Draw only for a POSITIVE presence — `presence > 0.0`, the same shape the dot
+    // Draw only for a POSITIVE presence: `presence > 0.0`, the same shape the dot
     // grid's `fade > 0.0` guard uses. This both skips the below-band no-op AND is
     // NaN-safe: a non-finite scale yields a NaN presence, and `NaN > 0.0` is false,
     // so nothing is drawn rather than feeding NaN into the alpha.
@@ -294,7 +294,7 @@ pub fn paint_pixel_grid_overlay(canvas: &Canvas, bg: &BackgroundState, viewport:
     }
 }
 
-/// The fine 1-world-unit pixel grid — visible only when the on-screen gap between
+/// The fine 1-world-unit pixel grid; visible only when the on-screen gap between
 /// lines (= viewport scale) is wide enough to read:
 /// device lines spaced one world unit apart (= `factor` device px), at an alpha of
 /// `presence × 0.15`, 1px-per-dpr. Lines start at the pan-aligned offset so they
@@ -339,13 +339,13 @@ fn draw_pixel_grid(
     }
 }
 
-/// The dot grid — a lattice of small constant-device-px circles at the LOD-folded
+/// The dot grid: a lattice of small constant-device-px circles at the LOD-folded
 /// spacing. The spacing doubles until it clears the LOD threshold, stays hidden
 /// below `DOT_MIN_SPACING`, and ramps alpha over the LOD band before being
 /// multiplied by the crossfade `fade`. Dots align to whole world coordinates via
 /// the pan offset.
 ///
-/// PERF NOTE (decision 8): a per-dot `draw_circle` loop — the grid is BEHIND
+/// PERF NOTE (decision 8): a per-dot `draw_circle` loop; the grid is BEHIND
 /// content + cheap (a 256² frame at the default band is a few hundred dots). The
 /// `drawAtlas` form (one batched call) is the profile-gated phase-8 optimization;
 /// correctness first.
@@ -543,8 +543,8 @@ mod tests {
     #[test]
     fn ramp_stays_nan_free_when_the_band_collapses() {
         // The one dividing helper must be well-defined for EVERY tuning of the
-        // constants: a zero-width or inverted band (hi <= lo) can't divide by zero —
-        // the dividing branch is reached only for lo < x < hi — so it degrades to a
+        // constants: a zero-width or inverted band (hi <= lo) can't divide by zero
+        // (the dividing branch is reached only for lo < x < hi) so it degrades to a
         // hard step, never NaN.
         for &(x, lo, hi) in &[
             (2.0_f32, 3.0, 3.0), // below a zero-width band

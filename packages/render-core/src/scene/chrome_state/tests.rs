@@ -5,7 +5,7 @@ use crate::scene::apply_delta_v2::DeltaError;
 /// Hand-build a chrome buffer with: 1 selection (component + primary +
 /// handles, handle_mask 0xFF), 1 snap line (axis 1), a marquee, 1 label
 /// "Frame 1" (selected), 1 cursor "Ann", then the trailing blob. This is the
-/// load-bearing decoder test — it pins the reader to the wire layout.
+/// load-bearing decoder test. It pins the reader to the wire layout.
 fn build_chrome_buffer() -> Vec<u8> {
     let mut buf = vec![0u8; CHROME_HEADER_SIZE];
 
@@ -80,9 +80,9 @@ fn build_chrome_buffer() -> Vec<u8> {
         .copy_from_slice(&8.0f32.to_le_bytes());
     buf.extend_from_slice(&marquee);
 
-    // (no hover — flag clear)
+    // (no hover: flag clear)
 
-    // Label record "Frame 1" (selected, not hovered) — a resolved placement on
+    // Label record "Frame 1" (selected, not hovered); a resolved placement on
     // a slanted edge: anchor (1,2), reading along (0.6,0.8), outward normal
     // (0.8,-0.6), a 6 CSS-px gap, aligned at the anchor, plain text.
     let label_text = "Frame 1";
@@ -610,7 +610,7 @@ fn label_visibility_defaults_to_lod_without_the_fit_flag() {
 }
 
 /// The wire-boundary guard on a placement: a non-finite number anywhere in it,
-/// or a direction that is the origin, keeps that label out of the paint pass —
+/// or a direction that is the origin, keeps that label out of the paint pass,
 /// where it would otherwise be normalized into NaN and land nowhere at all.
 ///
 /// The buffer stays valid and the OTHER label is still drawn, which is the
@@ -683,7 +683,7 @@ fn an_unknown_align_byte_falls_back_to_the_default() {
     assert_eq!(chrome.labels[0].align, ChromeLabelAlign::Start);
 }
 
-/// Every alignment byte the schema defines round-trips to its own variant —
+/// Every alignment byte the schema defines round-trips to its own variant:
 /// the fallback above must not be swallowing a real value.
 #[test]
 fn every_defined_align_byte_decodes_to_its_own_variant() {
@@ -707,7 +707,7 @@ fn every_defined_align_byte_decodes_to_its_own_variant() {
 
 /// The wire-boundary guard: one non-finite coordinate discards the whole
 /// outline rather than letting a corrupted or fuzzed value into the path
-/// builder. The handle endpoints are checked even where their flag is clear —
+/// builder. The handle endpoints are checked even where their flag is clear:
 /// a cleared flag is not a promise about the bytes beside it.
 #[test]
 fn a_non_finite_hover_vertex_drops_the_whole_outline() {
@@ -843,7 +843,7 @@ fn decode_leaves_ordinary_corner_handle_dimensions_untouched() {
 
 #[test]
 fn decode_clamps_negative_marquee_dimensions_to_zero() {
-    // The marquee box is NOT built via `read_box` (no rotation field) — a
+    // The marquee box is NOT built via `read_box` (no rotation field): a
     // separate call site the fix must also cover.
     let mut buf = vec![0u8; CHROME_HEADER_SIZE];
     buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]

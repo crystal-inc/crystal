@@ -1,7 +1,7 @@
 //! A zoomed-out photo shows the detail the source has at that size: no less,
 //! as vectors beside it keep theirs, and no more. It guards two failures:
 //! Skia's default `sharpen_mipmapped_textures` reads the larger mip level at
-//! 55–95 %, so fine detail turns into moiré that crawls with the zoom; and a
+//! 55-95 %, so fine detail turns into moiré that crawls with the zoom; and a
 //! texture larger than its footprint, or sampled bilinearly at a fractional
 //! pixel offset, draws the photo visibly soft. Rendered through a
 //! real `RenderState` on the canvas' own Metal context (`platform::metal`), so
@@ -145,7 +145,7 @@ fn detail(image: &[f32], stride: i32, n: i32) -> f32 {
 #[test]
 fn a_zoomed_out_photo_shows_the_detail_the_source_has_at_that_size() {
     let Some((ctx, screen)) = render_core::platform::metal::offscreen_pair(SURFACE, SURFACE) else {
-        eprintln!("image_zoom_sampling: no system-default Metal device — skipping");
+        eprintln!("image_zoom_sampling: no system-default Metal device, skipping");
         return;
     };
     let photo = zone_plate();

@@ -82,7 +82,7 @@ fn hold(state: &mut RenderState, clock: &ManualClock, scale: f32, frames: u32) -
 #[test]
 fn quiet_time_holds_the_settle_retile_however_many_frames_render() {
     let Some(mut state) = make_state() else {
-        eprintln!("zoom_settle_quiet: no system-default Metal device — skipping");
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
         return;
     };
     state.set_settle_quiet_ms(120.0);
@@ -108,7 +108,7 @@ fn quiet_time_holds_the_settle_retile_however_many_frames_render() {
 #[test]
 fn without_a_quiet_time_stable_frames_settle_as_before() {
     let Some(mut state) = make_state() else {
-        eprintln!("zoom_settle_quiet: no system-default Metal device — skipping");
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
         return;
     };
     let clock = ManualClock(Cell::new(0.0));
@@ -130,7 +130,7 @@ fn drain(state: &mut RenderState, clock: &ManualClock) -> FrameType {
 #[test]
 fn a_quiet_time_host_waits_for_rest_by_the_clock_instead_of_rendering_partials() {
     let Some(mut state) = make_state() else {
-        eprintln!("zoom_settle_quiet: no system-default Metal device — skipping");
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
         return;
     };
     state.set_settle_quiet_ms(120.0);
@@ -164,7 +164,7 @@ fn a_quiet_time_host_waits_for_rest_by_the_clock_instead_of_rendering_partials()
 #[test]
 fn a_quiet_time_zoom_is_due_at_the_end_of_its_window_and_settles_in_one_wake() {
     let Some(mut state) = make_state() else {
-        eprintln!("zoom_settle_quiet: no system-default Metal device — skipping");
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
         return;
     };
     state.set_settle_quiet_ms(120.0);
@@ -188,7 +188,7 @@ fn a_quiet_time_zoom_is_due_at_the_end_of_its_window_and_settles_in_one_wake() {
 #[test]
 fn a_tick_clock_host_keeps_partial_frames_and_never_sets_a_due_time() {
     let Some(mut state) = make_state() else {
-        eprintln!("zoom_settle_quiet: no system-default Metal device — skipping");
+        eprintln!("zoom_settle_quiet: no system-default Metal device, skipping");
         return;
     };
     let clock = ManualClock(Cell::new(0.0));

@@ -7,14 +7,14 @@ use super::CachedText;
 
 // ───────────────────────────── GEOMETRY READ-BACK (C.1) ────────────────────
 //
-// Three pure queries off a `&CachedText` — the `pos↔rect` primitive the editor
+// Three pure queries off a `&CachedText`: the `pos↔rect` primitive the editor
 // caret/selection overlay + the native OS IME position the caret from. They are
-// READS only (no relayout — the layout/paint split holds): each maps a node-level
+// READS only (no relayout: the layout/paint split holds): each maps a node-level
 // PM position to (paragraph, painted code-unit offset) via `pm_ranges`, queries
 // the already-laid-out `Paragraph` with `get_rects_for_range` /
 // `get_glyph_position_at_coordinate`, then offsets by the paragraph's
-// `x_origin` + `block_offset`. Coordinates are NODE-LOCAL PAINT space — the same
-// space `paint_text` draws in at origin (0,0) — WITHOUT the vertical-align shift
+// `x_origin` + `block_offset`. Coordinates are NODE-LOCAL PAINT space (the same
+// space `paint_text` draws in at origin (0,0)) WITHOUT the vertical-align shift
 // (`v_offset`), which is a node-box property the caller folds in (it's computed
 // from the node's box/auto-resize, identical to the paint walk).
 
@@ -41,7 +41,7 @@ fn locate_pm_pos(cached: &CachedText, pm_pos: u32) -> Option<(usize, usize)> {
             // Prefer the later paragraph at a shared boundary: keep scanning so a
             // pos equal to the next paragraph's start lands there.
         } else if pm_pos > end {
-            chosen = slot; // past this paragraph — remember it as the floor
+            chosen = slot; // past this paragraph: remember it as the floor
         }
     }
     let range = &cached.pm_ranges[chosen];
@@ -53,7 +53,7 @@ fn locate_pm_pos(cached: &CachedText, pm_pos: u32) -> Option<(usize, usize)> {
         None => src_offset,
     };
     // 9b.8 truncated-tail clamp: a PM pos inside an ellipsized paragraph's hidden
-    // tail maps past the painted glyphs — cap it at the painted last-visible-line
+    // tail maps past the painted glyphs; cap it at the painted last-visible-line
     // end so the caret lands on the visible trailing edge (never past / NaN).
     if let Some(cap) = range.painted_code_unit_len {
         painted_offset = painted_offset.min(cap as usize);
@@ -156,7 +156,7 @@ pub fn selection_rects_for(cached: &CachedText, from: u32, to: u32) -> Vec<(f32,
             None => (sel_hi - para_start) as usize,
         };
         // 9b.8 truncated-tail clamp: an ellipsized paragraph's painted text stops
-        // at the last visible line — clamp both ends so a selection reaching into
+        // at the last visible line; clamp both ends so a selection reaching into
         // the hidden tail bands to the visible trailing edge, not past the glyphs.
         if let Some(cap) = range.painted_code_unit_len {
             off_lo = off_lo.min(cap as usize);
@@ -214,7 +214,7 @@ pub fn selection_rects_for(cached: &CachedText, from: u32, to: u32) -> Vec<(f32,
 /// coordinate (`get_glyph_position_at_coordinate`), then maps the painted offset
 /// back to a SOURCE PM position via the inverse of the per-paragraph map (a
 /// search, since the source→painted map isn't generally invertible 1:1 for
-/// length changes — we pick the source offset whose painted offset is closest at
+/// length changes; we pick the source offset whose painted offset is closest at
 /// or below the hit). Identity when no transform.
 pub fn pm_pos_at_point(cached: &CachedText, x: f32, y: f32) -> u32 {
     if cached.pm_ranges.is_empty() {

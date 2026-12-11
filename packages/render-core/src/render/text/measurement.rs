@@ -12,8 +12,8 @@
 //! So the measurement instance is a font store and nothing else.
 //!
 //! **The semantics are shared, not reimplemented.** Registration derives its
-//! aliases from `font_family_alias` / `font_face_alias` — the same functions
-//! `FontRegistration` derives them from — and measurement calls
+//! aliases from `font_family_alias` / `font_face_alias`, the same functions
+//! `FontRegistration` derives them from, and measurement calls
 //! `measure_text_layout_payload`, the same entrypoint the painting instance
 //! uses. There is no second layout, alias scheme, or flag decoder here.
 
@@ -40,7 +40,7 @@ impl TextMeasurementStore {
     }
 
     /// Register one physical face, taking exactly the arguments the font
-    /// registration channel carries — the same `(family_id, face_id, bytes,
+    /// registration channel carries: the same `(family_id, face_id, bytes,
     /// weight, style, flags)` tuple `RenderState::register_font` takes, because
     /// both are fed by the same push from the same call site.
     ///
@@ -69,7 +69,7 @@ impl TextMeasurementStore {
     }
 
     /// Measure a TEXT delta section against a box, returning the encoded metrics
-    /// record — or a typed failure when admission or decoding rejected it. The
+    /// record, or a typed failure when admission or decoding rejected it. The
     /// caller must report that as "no measurement", never as a zero-sized box.
     pub fn measure(
         &self,

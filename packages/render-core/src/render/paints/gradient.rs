@@ -36,7 +36,7 @@ pub(super) fn ramp_stops(stops: &[GradientStop]) -> (Vec<Color4f>, Vec<f32>) {
 }
 
 /// Assemble a clamped, straight-sRGB (D11) `Gradient` spec over prepared
-/// (colors, positions) slices — shared by all four gradient builders, and by
+/// (colors, positions) slices: shared by all four gradient builders, and by
 /// the shader warm-up and test reference frame. The warm-up draws two opaque
 /// stops, so it compiles that program only; gradients with more stops or
 /// translucent ones compile others on first use.
@@ -48,7 +48,7 @@ pub(crate) fn clamped_straight_gradient<'a>(colors: &'a [Color4f], pos: &'a [f32
 }
 
 /// Linear gradient over the LOCAL box (helpers.ts:40-51): the angle's
-/// cos/sin sweep the unit box, then start/end map onto (w, h) —
+/// cos/sin sweep the unit box, then start/end map onto (w, h);
 /// `start = ((0.5 − cos·0.5)·w, (0.5 − sin·0.5)·h)`, `end` mirrored.
 ///
 /// On non-square bounds, px-space endpoints keep diagonal iso-lines
@@ -58,11 +58,11 @@ pub(crate) fn clamped_straight_gradient<'a>(colors: &'a [Color4f], pos: &'a [f32
 /// The engine `transform` maps NORMALIZED box space [0,1]² → gradient-unit
 /// space (row-major `[m00, m01, m02, m10, m11, m12]`). A Skia shader's local
 /// matrix maps SHADER (gradient-unit) space → USER (local px) space, so it is
-/// the inverse of the px→unit map `T · scale(1/w, 1/h)` — i.e.
+/// the inverse of the px→unit map `T · scale(1/w, 1/h)`, i.e.
 /// `scale(w, h) · T⁻¹`. Feeding a CANONICAL unit-space base gradient (linear
 /// 0→1 along x, unit circle centered 0.5, …) through this matrix reproduces the
 /// authored rotation / shear / scale faithfully. `None` when `T` is singular
-/// (degenerate authored matrix) — the caller then falls back to its
+/// (degenerate authored matrix): the caller then falls back to its
 /// axis-aligned geometry, never a panic.
 pub(super) fn gradient_transform_local(t: &[f32; 6], w: f32, h: f32) -> Option<Matrix> {
     // Row-major 2×3 → Skia's row-major 3×3 (last row [0, 0, 1]).
@@ -76,7 +76,7 @@ pub(super) fn gradient_transform_local(t: &[f32; 6], w: f32, h: f32) -> Option<M
 
 /// Radius guard matching the TS projection defaults, hardened for Rust: JS `||` only catches
 /// the falsy 0/NaN, but a non-finite or negative component here would feed
-/// NaN (or an inverted axis) into the local matrix — so ALL degenerate
+/// NaN (or an inverted axis) into the local matrix, so ALL degenerate
 /// values (non-finite or ≤ 0) collapse to the same fallback the zero guard
 /// uses, keeping the paint deterministic instead of panicking/garbage.
 pub(super) fn guard_radius(v: f32, fallback: f32) -> f32 {

@@ -4,14 +4,14 @@
 // region in front of the user first: tiles nearest the viewport center, the
 // visible region before the surrounding interest ring, and (within each region)
 // already-cached tiles before uncached ones. This module is the pure scheduler
-// that decides WHICH tile to rasterize next — no GPU, no Skia.
+// that decides WHICH tile to rasterize next: no GPU, no Skia.
 //
 // SPIRAL ORDER (load-bearing, documented + tested):
 //   `spiral_from(center)` emits tiles in NON-DECREASING Chebyshev distance
 //   `max(|dcol|, |drow|)` from `center`. Ring 0 is the center; ring `r` is the
 //   square shell of tiles at Chebyshev distance exactly `r` (8·r tiles for
 //   r ≥ 1). The within-ring traversal is fixed: ROW-MAJOR over the ring's
-//   bounding box, filtered to the shell — for ring `r`, iterate rows
+//   bounding box, filtered to the shell, for ring `r`, iterate rows
 //   `center.row - r ..= center.row + r`, and within each row cols
 //   `center.col - r ..= center.col + r`, emitting only tiles whose Chebyshev
 //   distance equals `r`. This is stable and deterministic; callers depend on it.
@@ -23,11 +23,11 @@
 use crate::tiles::grid::{Tile, TileRange};
 
 /// The four scheduling priority classes, in precedence order (highest first).
-/// `Ord` is derived so the enum's declaration order IS the precedence — lower
+/// `Ord` is derived so the enum's declaration order IS the precedence: lower
 /// discriminant = higher priority = scheduled earlier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TilePriority {
-    /// Inside the visible rect AND already cached — repaint these first.
+    /// Inside the visible rect AND already cached: repaint these first.
     VisibleCached,
     /// Inside the visible rect, not yet cached.
     VisibleUncached,
@@ -80,7 +80,7 @@ impl TileBatch {
 }
 
 /// Chebyshev distance between two tiles: `max(|dcol|, |drow|)`. Shared with the
-/// texture pool's farthest-from-view eviction (`pool.rs`) — one distance metric
+/// texture pool's farthest-from-view eviction (`pool.rs`): one distance metric
 /// across the tile subsystem.
 pub(crate) fn chebyshev(a: Tile, b: Tile) -> i32 {
     (a.0 - b.0).abs().max((a.1 - b.1).abs())
@@ -116,7 +116,7 @@ impl Iterator for TileSpiral {
             // Walk the ring's bounding box row-major, emitting only shell tiles
             // (those whose Chebyshev distance equals `ring`).
             if self.row > self.ring {
-                // Bounding box exhausted — advance to the next ring.
+                // Bounding box exhausted: advance to the next ring.
                 self.ring += 1;
                 self.row = -self.ring;
                 self.col = -self.ring;
@@ -186,7 +186,7 @@ fn classify(
 /// Construction classifies every dirty tile, drops the ones outside
 /// `visible ∪ interest`, and sorts the rest by `(priority class, Chebyshev
 /// distance from center, stable within-ring tiebreak)`. The result is fully
-/// deterministic — no `HashSet` iteration order leaks into the output.
+/// deterministic: no `HashSet` iteration order leaks into the output.
 pub struct PendingTiles {
     /// Tiles in scheduled order; `next()` pops from the front.
     ordered: std::collections::VecDeque<ScheduledTile>,
@@ -195,14 +195,14 @@ pub struct PendingTiles {
 impl PendingTiles {
     /// Build the schedule.
     ///
-    /// * `dirty` — the dirty tiles to schedule (any order; deduped here).
-    /// * `visible` — the viewport's visible tile rect.
-    /// * `interest` — the interest tile rect (the ring just outside visible;
+    /// * `dirty`: the dirty tiles to schedule (any order; deduped here).
+    /// * `visible`: the viewport's visible tile rect.
+    /// * `interest`: the interest tile rect (the ring just outside visible;
     ///   expected to contain `visible`).
-    /// * `is_cached` — predicate: is this tile already cached?
-    /// * `center` — the viewport center tile (drives the spiral ordering).
+    /// * `is_cached` (predicate): is this tile already cached?
+    /// * `center`: the viewport center tile (drives the spiral ordering).
     ///
-    /// Rect sizes are NOT hardcoded — the caller supplies both rects.
+    /// Rect sizes are NOT hardcoded: the caller supplies both rects.
     pub fn new(
         dirty: impl IntoIterator<Item = Tile>,
         visible: TileRange,
@@ -225,7 +225,7 @@ impl PendingTiles {
                 continue;
             }
             let Some(class) = classify(tile, &visible, &interest, &is_cached) else {
-                continue; // outside visible ∪ interest — skip entirely.
+                continue; // outside visible ∪ interest: skip entirely.
             };
             let dist = chebyshev(tile, center);
             // Within-ring tiebreak = row-major offset key (drow, dcol), matching

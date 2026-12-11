@@ -3,13 +3,13 @@
 //! reach used by BOTH twins (tile indexing + per-tile cull) so the dirty
 //! footprint and painted pixels can't drift.
 //!
-//! PER-SIDE + 3σ (audit BLOK 4 / P3 — a DELIBERATE departure from the engine's
+//! PER-SIDE + 3σ (audit BLOK 4 / P3: a DELIBERATE departure from the engine's
 //! `getEffectPadding` formula). Two corrections over the historical
 //! engine-parity scalar:
 //!
 //! * **Blur write-extent is 1.5·radius, not radius.** Our shadow/blur σ is
 //!   `radius / 2` (`shadow_sigma`, mainstream-tool-parity goldens) and a Gaussian writes
-//!   out to ~3σ — so the painted tail reaches `1.5 × radius` past the
+//!   out to ~3σ, so the painted tail reaches `1.5 × radius` past the
 //!   silhouette. Inflating by `radius` under-covered the faint 2σ..3σ band: a
 //!   large shadow whose box+radius ended just before a tile boundary was never
 //!   indexed into the next tile, and its outer tail was CLIPPED dead at the
@@ -23,7 +23,7 @@
 //!   by max for consumers that only need a bound.
 //!
 //! The engine's TS bounds (`bounds.ts getNodeRotatedVisualBounds`) keep their
-//! own formula for hit-test/selection — those care about the PERCEPTIBLE box,
+//! own formula for hit-test/selection. Those care about the PERCEPTIBLE box,
 //! not the filter's write extent, so the divergence is intentional and only
 //! affects render-core's internal dirty space.
 
@@ -37,34 +37,34 @@ use super::registry::{
 use crate::scene::shape::{Kind, Shape};
 
 /// A Gaussian blur's write extent past the silhouette: 3σ at σ = radius/2 (see
-/// `shadow_sigma` — kept in lockstep by the `blur_write_reach_is_three_sigma`
+/// `shadow_sigma`: kept in lockstep by the `blur_write_reach_is_three_sigma`
 /// test so the two can't drift).
 #[inline]
 fn blur_write_reach(radius: f32) -> f32 {
     radius * 1.5
 }
 
-/// Per-side painted reach in LOCAL units — `[left, top, right, bottom]`: how far
+/// Per-side painted reach in LOCAL units; `[left, top, right, bottom]`: how far
 /// this shape's paint extends past each edge of its transform box.
 ///
-/// * **stroke outset** — inside → 0, center → w/2, outside → w, max over
+/// * **stroke outset**: inside → 0, center → w/2, outside → w, max over
 ///   visible strokes; uniform (a stroke band rings the silhouette).
-/// * **drop shadow** — per side: `grow = spread + 1.5·radius` (the dilate +
+/// * **drop shadow**, per side: `grow = spread + 1.5·radius` (the dilate +
 ///   Gaussian write extent), then `left = max(0, −off.x + grow)`,
 ///   `right = max(0, off.x + grow)`, same for top/bottom with `off.y`; max
 ///   over visible drop shadows. The offset is LOCAL (it rides inside the
 ///   node's matrix scope), so callers inflate the LOCAL rect BEFORE mapping
-///   to a world AABB — under rotation the shadow rotates with the node.
-/// * **layer blur** — symmetric `1.5·radius` on every side, summed over
+///   to a world AABB: under rotation the shadow rotates with the node.
+/// * **layer blur**: symmetric `1.5·radius` on every side, summed over
 ///   sequential filters and added after the complete body reach (it wraps the
 ///   node's whole scope).
-/// * **inner shadow / backgroundBlur** — 0 outward: an inner shadow is
+/// * **inner shadow / backgroundBlur** (0 outward): an inner shadow is
 ///   SrcIn-clipped to the silhouette, and a backdrop filter draws only inside
 ///   it. A backdrop filter READS past the box, but reach is a WRITE-extent
-///   budget — its read is covered by the tile bleed margin instead.
+///   budget: its read is covered by the tile bleed margin instead.
 /// * **stroke + shadow SUM** (not max): a stroke-ring's shadow lands
 ///   `stroke_outset + shadow reach` past the box.
-/// * **text-stroke / arrowhead reach** — uniform, folded by max (see
+/// * **text-stroke / arrowhead reach**: uniform, folded by max (see
 ///   [`painted_outset`]'s doc).
 ///
 /// This is the shape's own LOCAL reach. Hierarchical indexing adds the
@@ -87,7 +87,7 @@ pub fn subtree_effect_outset_per_side(shape: &Shape) -> [f32; 4] {
     PaintReach::from(shape).subtree()
 }
 
-/// The subtree effects that SAMPLE neighbouring tile pixels — what the tile
+/// The subtree effects that SAMPLE neighbouring tile pixels: what the tile
 /// scratch margin must hold. An effect drawn from a node-local image of the
 /// subtree samples its own image, so it reads no tile margin; it still widens
 /// where its descendants' output may land (`subtree_effect_outset_per_side`).
@@ -214,7 +214,7 @@ fn painted_outset_per_side_where(
             }
             // Confined to the silhouette: an inner shadow is clipped into it and
             // a backdrop filter draws only inside it. A backdrop filter READS
-            // past the box, but reach is a WRITE-extent budget — its read is
+            // past the box, but reach is a WRITE-extent budget: its read is
             // covered by the tile bleed margin instead.
             ReachContribution::None => {}
         }
@@ -230,7 +230,7 @@ fn painted_outset_per_side_where(
     let mut reach = fx.map(|side| body_stroke_outset + side);
 
     // Text strokes (B.9) paint a stroked foreground over the glyphs, reaching
-    // ~stroke width outside the glyph edges on every side — an extra uniform
+    // ~stroke width outside the glyph edges on every side: an extra uniform
     // term maxed against the base (it isn't a `getNodeStrokeOutset` path).
     if include_body_reach && matches!(shape.kind, Kind::Text) {
         let text_stroke_reach = shape
@@ -245,7 +245,7 @@ fn painted_outset_per_side_where(
     }
 
     // Arrowheads draw past the polyline bbox (wings reach `ARROWHEAD_LENGTH`
-    // back from the tip at ±30°; circle dots r = length/2) — a conservative
+    // back from the tip at ±30°; circle dots r = length/2); a conservative
     // uniform term maxed against the base: heads are excluded from shadow
     // geometry in v1 (they cast no shadow), so their reach never needs to
     // stack on the effect extent.
@@ -265,7 +265,7 @@ fn painted_outset_per_side_where(
 }
 
 /// Scalar painted reach: the max over [`painted_outset_per_side`]'s four sides.
-/// The uniform bound for consumers that don't need per-edge precision — the
+/// The uniform bound for consumers that don't need per-edge precision: the
 /// sub-pixel cull, eviction interest classification, variant overlap, font
 /// visibility, and the content-invalidation regions (which operate on an
 /// ALREADY-MAPPED world AABB, where a per-side inflate would be wrong under

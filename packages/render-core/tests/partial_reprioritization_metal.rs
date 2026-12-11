@@ -3,18 +3,18 @@
 //!
 //! Two behaviors a carried `Partial` continuation must NOT break:
 //!
-//!   (a) REPRIORITIZATION — a pan mid-drain moves the visible rect; the very
+//!   (a) REPRIORITIZATION: a pan mid-drain moves the visible rect; the very
 //!       next frame's budget must go to the NEW viewport's visible tiles, not
 //!       to the old queue's scrolled-away remainder. Probe: after one frame at
 //!       the new viewport, its visible content is PAINTED (not background).
 //!
-//!   (b) SCROLL-BACK FRESHNESS — a tile whose content went dirty while cached
+//!   (b) SCROLL-BACK FRESHNESS: a tile whose content went dirty while cached
 //!       (the B2 keep-and-rebake-in-place rule) and then left visible∪interest
 //!       before its re-bake must NOT blit its stale texture when it scrolls
 //!       back in. The old carried-queue model eventually painted it off-screen;
 //!       a rebuilt schedule drops out-of-range tiles, so the stale texture must
 //!       be dropped WITH them (the same "off-screen costs nothing" rule
-//!       `invalidate_stale_textures` applies) — otherwise scroll-back flashes
+//!       `invalidate_stale_textures` applies); otherwise scroll-back flashes
 //!       the old content until the AA-settle sweep repairs it.
 //!
 //! Skipped (logged, not failed) on a headless box with no system-default Metal
@@ -180,13 +180,13 @@ fn different_pixels(left: &[u8], right: &[u8]) -> usize {
 /// (a) REPRIORITIZATION. A dense rect carpet spans world x 0..20480 (40 bake
 /// tiles wide). Frame 1 at the LEFT end runs with a deadline-per-tile clock →
 /// `Partial` (a long carried queue). The viewport then jumps to the FAR RIGHT
-/// end and frame 2 runs at full budget: its visible content must be PAINTED —
+/// end and frame 2 runs at full budget: its visible content must be PAINTED;
 /// a stale carried queue would spend the frame on the left end's (now
 /// off-screen) tiles and leave the right end blank until frame 3.
 #[test]
 fn pan_mid_drain_repaints_the_new_viewport_first() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("partial_reprioritization: no system-default Metal device — skipping");
+        eprintln!("partial_reprioritization: no system-default Metal device, skipping");
         return;
     };
     let mut state = fresh_state(ctx, screen);
@@ -218,7 +218,7 @@ fn pan_mid_drain_repaints_the_new_viewport_first() {
     }
     state.apply_deltas(&buf);
 
-    // Frame 1 — LEFT end, deadline-starved: a big per-call clock step burns the
+    // Frame 1, LEFT end, deadline-starved: a big per-call clock step burns the
     // frame budget after very few tiles → Partial with a long carried queue.
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     let starved = StepClock::new(40.0);
@@ -234,26 +234,26 @@ fn pan_mid_drain_repaints_the_new_viewport_first() {
     let generous = StepClock::new(0.0);
     state.render(1_000.0, &generous);
 
-    // The new viewport's interior must show the carpet — screen (512, 128) sits
+    // The new viewport's interior must show the carpet: screen (512, 128) sits
     // inside rect column 77 (world 19712+..19952, y 0..240 rows).
     let px = state.sample_pixels(512, 128, 1, 1);
     assert_eq!(px.len(), 4);
     assert!(
         is_greenish(&px),
         "one full-budget frame after the pan must paint the NEW visible region \
-         (got rgba={px:?} — the budget went to the old queue's scrolled-away tiles)"
+         (got rgba={px:?}: the budget went to the old queue's scrolled-away tiles)"
     );
 }
 
 /// (b) SCROLL-BACK FRESHNESS. A green rect's tile is baked, then the rect MOVES
-/// far away (its old tile stays cached with the stale pixels — the B2 visible
+/// far away (its old tile stays cached with the stale pixels: the B2 visible
 /// keep-and-rebake rule) and the viewport pans off before the re-bake. When the
 /// viewport returns, the first full-budget frame must show the rect GONE from
-/// its old position — not the stale cached texture.
+/// its old position, not the stale cached texture.
 #[test]
 fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("partial_reprioritization: no system-default Metal device — skipping");
+        eprintln!("partial_reprioritization: no system-default Metal device, skipping");
         return;
     };
     let mut state = fresh_state(ctx, screen);
@@ -315,7 +315,7 @@ fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
     }
 
     // Scroll BACK to A: the FIRST full-budget frame must not flash the stale
-    // texture — the rect moved away, so its old interior is page background.
+    // texture; the rect moved away, so its old interior is page background.
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1_000.0, &full);
     let after = state.sample_pixels(200, 200, 1, 1);
@@ -333,7 +333,7 @@ fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
 #[test]
 fn partial_multi_drag_never_presents_mixed_selected_positions() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("partial_multi_drag: no system-default Metal device — skipping");
+        eprintln!("partial_multi_drag: no system-default Metal device, skipping");
         return;
     };
     let mut state = fresh_state(ctx, screen);
@@ -413,7 +413,7 @@ fn partial_multi_drag_never_presents_mixed_selected_positions() {
 #[test]
 fn partial_400_drag_matches_a_fully_rendered_frame() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("partial_400_drag: no system-default Metal device — skipping");
+        eprintln!("partial_400_drag: no system-default Metal device, skipping");
         return;
     };
     let mut buf = header(401, HEADER_FLAG_BULK);
@@ -477,16 +477,16 @@ fn partial_400_drag_matches_a_fully_rendered_frame() {
 }
 
 /// MID-ZOOM DELTA SPACE-CONSISTENCY (the README "delta landing MID-ZOOM mixes
-/// spaces" caveat — pinned here to retire it). While a zoom sweep is IN FLIGHT
+/// spaces" caveat: pinned here to retire it). While a zoom sweep is IN FLIGHT
 /// (live scale ≠ the stable bake scale; no settle), an incremental delta moves
 /// a rect. The canonical tile index is SCALE-INVARIANT (C.8) and the schedule
 /// maps canonical dirt into the STABLE bake space, so the edit must paint at
-/// its new world position projected at the LIVE scale — softly (stale-stretch
+/// its new world position projected at the LIVE scale: softly (stale-stretch
 /// is fine), but at the CORRECT screen coords, before any settle re-tile.
 #[test]
 fn a_delta_landing_mid_zoom_paints_at_the_correct_live_position() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("mid_zoom_delta: no system-default Metal device — skipping");
+        eprintln!("mid_zoom_delta: no system-default Metal device, skipping");
         return;
     };
     let mut state = fresh_state(ctx, screen);
@@ -553,29 +553,29 @@ fn a_delta_landing_mid_zoom_paints_at_the_correct_live_position() {
     assert!(
         is_greenish(&at_new),
         "mid-zoom delta must paint at the NEW world position projected at the \
-         LIVE scale (screen 800,320), got rgba={at_new:?} — bake/live space mixing"
+         LIVE scale (screen 800,320), got rgba={at_new:?}: bake/live space mixing"
     );
     assert!(
         !is_greenish(&at_old),
         "the rect's OLD position must be cleared mid-sweep (screen 320,320), \
-         got rgba={at_old:?} — stale content at the pre-move coords"
+         got rgba={at_old:?}: stale content at the pre-move coords"
     );
 }
 
 /// F32 PRECISION ENVELOPE (backlog 07). World coordinates cross the wire as
-/// f32 and the tile CTM multiplies them by `scale·dpr` in f32 — far from the
+/// f32 and the tile CTM multiplies them by `scale·dpr` in f32: far from the
 /// origin the product quantizes (ULP(8e7) = 8 device px) and the STORAGE
 /// itself quantizes (ULP(5e6) = 0.5 world units), so an UNBOUNDED canvas
 /// jitters at deep zoom. The pragmatic industry envelope (Figma bounds its
 /// canvas to ±~65k) keeps everything sub-pixel: at ±131,072 world units the
 /// f32 ULP is 1/64 world unit → ≤0.25 device px at a 16× device factor. This
 /// pins that a rect at the envelope's edge paints within 1 device px of its
-/// exact position at deep zoom — the guarantee a document-coordinate clamp
+/// exact position at deep zoom: the guarantee a document-coordinate clamp
 /// (the Figma model) relies on, WITHOUT camera-relative rebase machinery.
 #[test]
 fn f32_precision_stays_subpixel_within_the_document_envelope() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("f32_envelope: no system-default Metal device — skipping");
+        eprintln!("f32_envelope: no system-default Metal device, skipping");
         return;
     };
     let mut state = fresh_state(ctx, screen);
@@ -602,19 +602,19 @@ fn f32_precision_stays_subpixel_within_the_document_envelope() {
     }
 
     // Expected edge at device x = 200 (CSS 100 × dpr 2). Probe 2px inside and
-    // 2px outside — a >1px quantization error flips one of them. Vertically the
+    // 2px outside: a >1px quantization error flips one of them. Vertically the
     // rect spans world y 100..150 → CSS (y+50)·8 = 1200..1600 … pan puts it at
     // CSS 400..800 → device 800..1600; probe at device y=900 (inside SURFACE).
     let inside = state.sample_pixels(202, 900, 1, 1);
     let outside = state.sample_pixels(197, 900, 1, 1);
     assert!(
         is_greenish(&inside),
-        "2px inside the expected edge must be rect content (got {inside:?}) — \
+        "2px inside the expected edge must be rect content (got {inside:?}): \
          f32 quantization pushed the edge past 1 device px inside the envelope"
     );
     assert!(
         !is_greenish(&outside),
-        "2px outside the expected edge must be background (got {outside:?}) — \
+        "2px outside the expected edge must be background (got {outside:?}): \
          f32 quantization pushed the edge past 1 device px inside the envelope"
     );
 }

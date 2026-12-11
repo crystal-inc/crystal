@@ -235,7 +235,7 @@ pub trait PdfImageResolver {
     fn resolve(&self, asset_id: u32) -> PdfImageResolution;
 }
 
-/// A resolver that never resolves — the default when a subtree has no images.
+/// A resolver that never resolves: the default when a subtree has no images.
 pub struct NoImages;
 
 impl PdfImageResolver for NoImages {

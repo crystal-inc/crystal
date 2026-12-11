@@ -241,7 +241,7 @@ pub(crate) async fn detached_renderer_register_asset_rgba(
     .map_err(|_| "detached-renderer: host-dead".to_owned())?
 }
 
-/// `{ status: "registered" | "refused", reason }` — `reason` says why
+/// `{ status: "registered" | "refused", reason }`: `reason` says why
 /// render-core refused the definition, `null` once it is registered.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

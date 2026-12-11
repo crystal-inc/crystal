@@ -14,7 +14,7 @@ pub use wire::{GuestSessionRequest, WireExecutionLimits, execute_session_wire};
 pub const ENGINE_VERSION: &str = "QuickJS-NG 0.18.0";
 
 // Native host embeddings call [`execute_session_wire`] directly (see
-// `platform::macos::service`) — there is no native C ABI. The wasm embedding
+// `platform::macos::service`). There is no native C ABI. The wasm embedding
 // exports the linear-memory shims below.
 
 #[cfg(target_arch = "wasm32")]

@@ -2,7 +2,7 @@
 //!
 //! The PR's headline: at high zoom the fine 1px pixel grid is a screen-wide OVERLAY
 //! drawn AFTER the content tile blit (before chrome), so it reads on TOP of
-//! elements — not behind them. The unit/golden tests exercise `paint_pixel_grid_
+//! elements, not behind them. The unit/golden tests exercise `paint_pixel_grid_
 //! overlay` in isolation; this drives a REAL `RenderState` frame (content delta →
 //! render at a zoom where the grid is full) and SAMPLES pixels to prove, end to
 //! end, that the grid tints the content pixels (grid over content) while the
@@ -34,9 +34,9 @@ use render_core::render::{Clock, RenderState, Viewport};
 
 const SURFACE: i32 = 1024;
 /// A zoom at/above `PIXEL_GRID_FULL` (5×) so the pixel-grid overlay is fully present
-/// (and, at 5×, the dot grid has crossfaded fully OUT — only content + grid paint).
+/// (and, at 5×, the dot grid has crossfaded fully OUT: only content + grid paint).
 const GRID_SCALE: f32 = 5.0;
-const RED: u32 = 0xFF0000FF; // opaque red content — the grey grid tints it visibly
+const RED: u32 = 0xFF0000FF; // opaque red content: the grey grid tints it visibly
 
 struct InstantClock {
     start: Instant,
@@ -146,7 +146,7 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
 #[test]
 fn pixel_grid_overlay_paints_over_content() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("pixel_grid_over_content: no system-default Metal device — skipping");
+        eprintln!("pixel_grid_over_content: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {

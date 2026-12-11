@@ -78,7 +78,7 @@ fn frame(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, fill: u32) -> Sha
     }
 }
 
-/// A body-less group container — no fills/strokes/clip on the wire; its
+/// A body-less group container: no fills/strokes/clip on the wire; its
 /// children paint THROUGH it (container is structure-driven, not per-kind).
 fn group(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
     Shape {
@@ -94,7 +94,7 @@ fn group(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
 }
 
 /// An unregistered image node (no `ImageProvider` entry → the opaque gray
-/// placeholder, `#E8E8E8`) — no fills/strokes, so this exercises the
+/// placeholder, `#E8E8E8`): no fills/strokes, so this exercises the
 /// image-specific drawable path in `effective_drawables`, not the
 /// fill/stroke count.
 fn image_node(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
@@ -135,7 +135,7 @@ fn test_viewport() -> Viewport {
 
 /// Build a small scene: a clipping frame with a colored body + 2 child rects
 /// (one of which has a per-corner radius), plus a free-standing rounded red
-/// rect. Child coordinates are LOCAL (parent-relative) — their WORLD
+/// rect. Child coordinates are LOCAL (parent-relative): their WORLD
 /// positions (frame origin + local) are identical to the original golden
 /// scene, so the committed golden image is unchanged by the local→world
 /// accumulation. All within tile (0,0) at scale 1, dpr 1.
@@ -149,7 +149,7 @@ fn build_scene() -> (ShapesPool, Viewport) {
     pool.upsert(f);
 
     // Child rect (solid blue), LOCAL (80,80) → WORLD (120,120); partly
-    // outside the frame — clip trims it.
+    // outside the frame: clip trims it.
     pool.upsert(rect(2, 1, 80.0, 80.0, 200.0, 60.0, 0x0D99FFFF));
 
     // Child rect (solid green), LOCAL (20,20) → WORLD (60,60); fully inside
@@ -186,14 +186,14 @@ fn paint_to_surface(pool: &ShapesPool, modifiers: &Modifiers, vp: &Viewport) -> 
         // Seed flags from the test viewport scale (no hysteresis) so the held
         // flags match the old raw `scale </>= threshold` checks exactly.
         crate::render::lod::lod_flags_for(vp.scale),
-        false, // fast_mode off — full fidelity
+        false, // fast_mode off: full fidelity
         None,
     );
     surface
 }
 
 /// Rasterize tile (0,0) with an explicit `fast_mode` flag (B1). At `true` the
-/// tile raster skips drop/inner shadows, layer blur, and edge AA — the
+/// tile raster skips drop/inner shadows, layer blur, and edge AA: the
 /// interaction fast path.
 fn paint_to_surface_fast(
     pool: &ShapesPool,
@@ -240,7 +240,7 @@ fn read_px(surface: &mut Surface, x: i32, y: i32) -> [u8; 4] {
     px
 }
 
-/// Per-channel closeness — blend/gradient composites are device-computed
+/// Per-channel closeness: blend/gradient composites are device-computed
 /// (premul round-trips), so pixel pins carry a small tolerance.
 fn assert_px_close(got: [u8; 4], want: [u8; 4], tol: i16, ctx: &str) {
     for (i, (&g, &w)) in got.iter().zip(want.iter()).enumerate() {
@@ -380,7 +380,7 @@ fn missing_image_fill_uses_the_existing_placeholder() {
 fn render_to_png() -> Vec<u8> {
     let (pool, vp) = build_scene();
     // `paint_tile` clears the tile to transparent itself; the golden is the
-    // tile's own (transparent-background) raster — exactly what the compose
+    // tile's own (transparent-background) raster, exactly what the compose
     // step blits over the screen.
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
 
@@ -405,10 +405,10 @@ fn paint_tile_matches_golden() {
         return;
     }
     // A missing golden FAILS (it is committed); regenerate explicitly with
-    // UPDATE_GOLDEN=1 — never silently, so a deleted baseline can't pass.
+    // UPDATE_GOLDEN=1, never silently, so a deleted baseline can't pass.
     assert!(
         path.exists(),
-        "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+        "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
         path.display()
     );
     let expected = std::fs::read(&path).expect("read golden");
@@ -420,7 +420,7 @@ fn paint_tile_matches_golden() {
 
 #[test]
 fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
-    // A 0.6×0.6 world-unit red rect at world (10,10) — a tiny leaf. The
+    // A 0.6×0.6 world-unit red rect at world (10,10): a tiny leaf. The
     // bench's flat-100k scene is thousands of these; zoomed far out each
     // maps to a fraction of a device pixel and contributes nothing visible.
     //
@@ -448,7 +448,7 @@ fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
         &crate::render::text::EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(low.scale),
-        false, // fast_mode off — full fidelity
+        false, // fast_mode off: full fidelity
         None,
     );
     assert_eq!(
@@ -456,14 +456,14 @@ fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
         0,
         "sub-pixel leaf must not be visited by the paint walk at low scale",
     );
-    // Its device pixel (≈ (0.5, 0.5)) is empty — nothing painted.
+    // Its device pixel (≈ (0.5, 0.5)) is empty. Nothing painted.
     assert_eq!(
         read_px(&mut surface, 0, 0),
         [0, 0, 0, 0],
         "sub-pixel leaf not drawn"
     );
 
-    // SAME scene at normal scale 1: the rect now spans 0.6 device px — still
+    // SAME scene at normal scale 1: the rect now spans 0.6 device px; still
     // below 1 px, so this very small node is skipped at scale 1 too. Bump it
     // to a normal-sized node to prove the skip is reversible / scale-driven.
     let mut pool = ShapesPool::new();
@@ -579,7 +579,7 @@ fn subpixel_node_with_large_shadow_is_not_skipped() {
         &crate::render::text::EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(low.scale),
-        false, // fast_mode off — full fidelity
+        false, // fast_mode off: full fidelity
         None,
     );
     let _ = &mut surface;
@@ -593,7 +593,7 @@ fn subpixel_node_with_large_shadow_is_not_skipped() {
 #[test]
 fn subpixel_container_with_large_child_is_not_skipped() {
     // CONTAINMENT-SAFETY pin: a 0.6×0.6 sub-pixel FRAME at world (10,10) with
-    // a child rect LOCAL (0,0) 50×50 (world (10,10)-(60,60)) — far larger than
+    // a child rect LOCAL (0,0) 50×50 (world (10,10)-(60,60)), far larger than
     // the parent. The frame's own footprint is sub-pixel at scale 1, but it is
     // a CONTAINER, so it must NOT be skipped: the recursion proceeds and the
     // large child paints. (`is_subpixel_leaf` returns false for any node with
@@ -682,11 +682,11 @@ fn horizontal_flip_and_its_composition_with_rotation_preserve_rounded_geometry()
         //   T(140,140): (180-py, 180-px)
         // So the rounded LOCAL top-left corner (0,0) lands at WORLD (180,180):
         // the cut shows at the world BOTTOM-RIGHT. Pixel (178,178) samples
-        // local ≈ (1.5,1.5) — outside the r=40 arc (distance from (40,40) ≈
+        // local ≈ (1.5,1.5): outside the r=40 arc (distance from (40,40) ≈
         // 54 > 40) → EMPTY. With rotation ONLY (no flip) the same pixel maps
-        // to local ≈ (78.5,1.5) — painted — so this pins the flip×rotation
+        // to local ≈ (78.5,1.5), painted, so this pins the flip×rotation
         // COMPOSITION, not either transform alone. The world bottom-left
-        // (102,178) maps to local ≈ (1.5,77.5) — an unrounded corner —
+        // (102,178) maps to local ≈ (1.5,77.5), an unrounded corner,
         // painted; the center stays painted.
         let mut r = rect(2, 0, 100.0, 220.0, 80.0, 80.0, 0xFF0000FF);
         r.rotation = 90.0;
@@ -709,7 +709,7 @@ fn horizontal_flip_and_its_composition_with_rotation_preserve_rounded_geometry()
 #[test]
 fn flip_under_rotated_parent_mirrors_gradient_in_local_space() {
     // B.7 golden (a): pins the R·F order of the A.4 local matrix on an
-    // ASYMMETRIC fill, under a rotated parent — the full chain
+    // ASYMMETRIC fill, under a rotated parent; the full chain
     // `parent_R · T·R_child·F·T⁻¹` at once. Parent frame (100,150)
     // 200×200 rotated 30° (center (200,250)), unfilled; child rect LOCAL
     // (20,80) 160×40 with rotation 90°, flip_horizontal, and a linear 0°
@@ -781,7 +781,7 @@ fn group_opacity_flattens_overlapping_children_d2() {
     // multiply baseline: a container at opacity < 1 with >1 child composes
     // its subtree as ONE half-transparent sheet via `save_layer` with
     // alpha = s.opacity, so overlapping children do NOT show through each
-    // other — the layer applies opacity ONCE on the flattened result.
+    // other; the layer applies opacity ONCE on the flattened result.
     //
     // Frame (50,50) 100×100, green fill, opacity 0.5, NO clip; child rect
     // LOCAL (40,40) 100×40 red, opacity 1 → world (90,90)-(190,130),
@@ -814,7 +814,7 @@ fn group_opacity_flattens_overlapping_children_d2() {
         "frame fill at 0.5",
     );
     // Child-only pixel OUTSIDE the frame body (no clip): red opaque inside
-    // the layer, halved once by the group layer — same 0.5 as the body.
+    // the layer, halved once by the group layer; same 0.5 as the body.
     assert_px_close(
         read_px(&mut surface, 170, 110),
         [255, 0, 0, 128],
@@ -830,7 +830,7 @@ fn group_opacity_flattens_through_single_subgroup_child_bug5() {
     // isolation layer → the sub-group's overlapping children composited per-leaf
     // (the overlap doubled) instead of flatten-then-fade.
     //
-    // Frame id=1 (50,50) 100×100, NO fill, opacity 0.5 — exactly the old
+    // Frame id=1 (50,50) 100×100, NO fill, opacity 0.5, exactly the old
     // `single_drawable_container` trap (1 direct child, no own drawable). Its one
     // child id=2 is a sub-group (no fill) of TWO OVERLAPPING opaque rects:
     //   green id=3 LOCAL (0,0) 80×80   → world (50..130)
@@ -873,7 +873,7 @@ fn group_opacity_flattens_through_single_subgroup_child_bug5() {
 fn nested_group_opacity_composes_without_overlap_bleed() {
     // NESTED isolation must COMPOSE (SVG/CSS isolation): an outer group at
     // opacity 0.5 holding a single inner group at opacity 0.5 (with two OVERLAPPING
-    // rects) shows the overlap as the TOP shape at the accumulated 0.25 — NO
+    // rects) shows the overlap as the TOP shape at the accumulated 0.25; NO
     // bleed-through. The outer's opacity must reach the inner's FLATTENED result,
     // not fold per-leaf into the inner's overlapping children (which would
     // composite green-through-red at ~0.75 before the fade).
@@ -917,7 +917,7 @@ fn nested_group_opacity_composes_without_overlap_bleed() {
 #[test]
 fn single_child_opacity_optimization_matches_always_layer_d2() {
     // D2 single-drawable OPTIMIZATION (Flutter `Layer.alpha`): a container
-    // with ONE child and NO own visible fill/stroke is a single drawable —
+    // with ONE child and NO own visible fill/stroke is a single drawable;
     // alpha propagates down the normal chain WITHOUT a layer, and the
     // result must be PIXEL-IDENTICAL to a (hypothetical) always-layer path.
     // We pin the equivalence by comparing against the SAME child painted
@@ -941,7 +941,7 @@ fn single_child_opacity_optimization_matches_always_layer_d2() {
     ref_pool.upsert(r);
     let mut reference = paint_to_surface(&ref_pool, &Modifiers::new(), &test_viewport());
 
-    // Equivalence across body + interior + edge — the opt path used no
+    // Equivalence across body + interior + edge: the opt path used no
     // layer, the reference is the same single drawable at 0.5.
     for &(x, y) in &[(100, 100), (60, 60), (140, 140)] {
         let a = read_px(&mut opt, x, y);
@@ -953,7 +953,7 @@ fn single_child_opacity_optimization_matches_always_layer_d2() {
             "single-drawable opt == lone child at product opacity",
         );
     }
-    // The product alpha is exactly 0.5 (128) — neither path double-applies.
+    // The product alpha is exactly 0.5 (128): neither path double-applies.
     assert_px_close(
         read_px(&mut opt, 100, 100),
         [255, 0, 0, 128],
@@ -966,10 +966,10 @@ fn single_child_opacity_optimization_matches_always_layer_d2() {
 fn group_opacity_isolates_overlapping_image_children() {
     // P0 AUDIT FIX #3: `effective_drawables` counted only fills/strokes, so
     // TWO overlapping IMAGE children (no fills/strokes of their own) always
-    // summed to 0 — the container's opacity<1 layer was wrongly elided, the
+    // summed to 0; the container's opacity<1 layer was wrongly elided, the
     // exact leak D2/bug#5 fixed for fills. Both images are unregistered (no
     // `ImageProvider` entry), so each paints the SAME opaque gray placeholder
-    // `#E8E8E8` — without isolation the overlap double-composites (higher
+    // `#E8E8E8`, without isolation the overlap double-composites (higher
     // alpha) than a single placeholder at the group's opacity.
     //
     // Frame id=1 (50,50) 100×100, NO fill, opacity 0.5. Two overlapping image
@@ -985,7 +985,7 @@ fn group_opacity_isolates_overlapping_image_children() {
 
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
 
-    // Reference: a LONE placeholder at the group's product opacity (0.5) —
+    // Reference: a LONE placeholder at the group's product opacity (0.5);
     // what the overlap must read once isolation folds the group to one
     // flattened sheet before fading (same color both images share, so a
     // correct isolation reads IDENTICAL to a single placeholder at 0.5;
@@ -996,10 +996,10 @@ fn group_opacity_isolates_overlapping_image_children() {
     ref_pool.upsert(single);
     let mut reference = paint_to_surface(&ref_pool, &Modifiers::new(), &test_viewport());
 
-    // Overlap world (85,125) — inside both images' overlap region (80..130,
+    // Overlap world (85,125): inside both images' overlap region (80..130,
     // 80..130) but well clear of the centered photo-icon glyph each
     // placeholder draws (icon geometry sits near each image's own center,
-    // (90,90) and (120,120) respectively — (85,125) is >30px from both).
+    // (90,90) and (120,120) respectively: (85,125) is >30px from both).
     assert_px_close(
             read_px(&mut surface, 85, 125),
             read_px(&mut reference, 85, 125),
@@ -1011,12 +1011,12 @@ fn group_opacity_isolates_overlapping_image_children() {
 #[test]
 fn pass_through_container_children_blend_against_backdrop_d4() {
     // C.4 D4 pass-through (the wire default for a "normal" frame/section):
-    // NO isolation layer — a child's blend composites against the content
+    // NO isolation layer; a child's blend composites against the content
     // BENEATH the container, not an isolated group.
     //
     // Backdrop: opaque white rect covering the tile. Container: a frame
     // (50,50) 200×200, NO fill, blend_mode PassThrough (default). Child:
-    // a red rect with fill blend MULTIPLY. multiply(red, white) = red — the
+    // a red rect with fill blend MULTIPLY. multiply(red, white) = red: the
     // child blends directly with the white backdrop through the
     // pass-through frame (no isolation breaks the blend).
     let mut pool = ShapesPool::new();
@@ -1119,7 +1119,7 @@ fn save_layer_telemetry_counts_d2_d4_and_blur_layers() {
 
     // Step 1b telemetry: the per-frame tally counts ONE layer per D2
     // flatten, ONE per D4 blend, and ONE per C.1 blur. This test owns the
-    // counter for its scope (reset → paint → read) — the thread_local is
+    // counter for its scope (reset → paint → read): the thread_local is
     // process-global, so we reset immediately before painting.
     let mut pool = ShapesPool::new();
     // (a) D2 flatten: frame opacity 0.5 with TWO children (>1 → layer).
@@ -1133,7 +1133,7 @@ fn save_layer_telemetry_counts_d2_d4_and_blur_layers() {
     blended.blend_mode = BlendMode::Multiply;
     pool.upsert(blended);
     pool.upsert(rect(5, 4, 0.0, 0.0, 80.0, 80.0, 0xFF0000FF));
-    // (c) C.1 blur layer on a leaf — with a visible STROKE so the leaf-solid
+    // (c) C.1 blur layer on a leaf, with a visible STROKE so the leaf-solid
     // fusion gate declines it (a fused solid leaf pushes NO layer by design;
     // the layered route remains for stroked/gradient/shadowed casters).
     let mut blurred = rect(6, 0, 300.0, 0.0, 80.0, 80.0, 0xFF0000FF);
@@ -1160,7 +1160,7 @@ fn save_layer_telemetry_counts_d2_d4_and_blur_layers() {
         border_contour: None,
     }];
     pool.upsert(blurred);
-    // (d) FUSED blur: a solid stroke-less leaf — the mask-filter fusion
+    // (d) FUSED blur: a solid stroke-less leaf; the mask-filter fusion
     // handles it with ZERO save_layers (backlog 19).
     let mut fused = rect(7, 0, 450.0, 0.0, 80.0, 80.0, 0x00FF00FF);
     fused.effects = vec![Effect {
@@ -1177,7 +1177,7 @@ fn save_layer_telemetry_counts_d2_d4_and_blur_layers() {
 
     reset_save_layer_count();
     let _ = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
-    // Exactly: 1 (D2 flatten) + 1 (D4 blend) + 1 (layered blur — stroked
+    // Exactly: 1 (D2 flatten) + 1 (D4 blend) + 1 (layered blur: stroked
     // leaf) = 3; the FUSED solid leaf adds none.
     assert_eq!(
         save_layer_count(),
@@ -1198,7 +1198,7 @@ fn world_aabb_matches_skia_matrix_map_rect_parity() {
     // Structural parity: the pool's hand-rolled Affine chain
     // (`ShapesPool::world_aabb`, the tile-indexing side) must equal Skia's
     // `Matrix::map_rect` over the SAME local-matrix chain (the paint
-    // side) — same-code-output parity instead of hand-pinned numbers.
+    // side); same-code-output parity instead of hand-pinned numbers.
     // Both sides run f32 in the same order, so drift is identical and a
     // 1e-3 tolerance holds. Combos: rot 0/37/90 × skew 0/±(non-zero) ×
     // flip on/off on the parent, one nesting level, with the child itself
@@ -1258,7 +1258,7 @@ fn world_aabb_matches_skia_matrix_map_rect_parity() {
 
     // Box-override case: a rotated box + translation overlay on the child
     // must produce the SAME AABB on the indexing (Affine) side as on the
-    // painting (Skia) side — the paint↔indexing twin for gesture overlays.
+    // painting (Skia) side, the paint↔indexing twin for gesture overlays.
     // The override REPLACES the shear and the mirror bit as well, and it is
     // given the OPPOSITE of each on purpose: the child is committed sheared
     // and mirrored, the override arrives sheared the other way and
@@ -1354,7 +1354,7 @@ fn local_matrix_axes_follow_the_skew_convention() {
 #[test]
 fn clipping_frame_outside_tile_skips_its_subtree() {
     // A clip_content frame fully outside tile (0,0) bounds everything it
-    // contains — even a child whose raw geometry would land in the tile
+    // contains, even a child whose raw geometry would land in the tile
     // (the clip trims it to nothing here, and the walk early-outs).
     let mut pool = ShapesPool::new();
     let mut f = frame(1, 0, 600.0, 600.0, 100.0, 100.0, 0xE8E8E8FF);
@@ -1475,7 +1475,7 @@ fn per_fill_blend_applies_in_array_order() {
     //   ARRAY order: multiply(red, white) = red, then SrcOver blue@128
     //     → (255·0.498, 0, 255·0.502) ≈ (127, 0, 128).
     //   Incorrect grouping (normal group first, multiply after): blue@128 over
-    //     white = (128, 128, 255), then multiply by red → (128, 0, 0) —
+    //     white = (128, 128, 255), then multiply by red → (128, 0, 0):
     //     the blue channel (128 vs 0) is the discriminator.
     let mut pool = ShapesPool::new();
     pool.upsert(rect(1, 0, 0.0, 0.0, 200.0, 200.0, 0xFFFFFFFF));
@@ -1537,7 +1537,7 @@ fn opacity_chain_world_times_fill_times_color_alpha() {
 
 #[test]
 fn invisible_fill_is_skipped_in_the_stack() {
-    // [visible red, INVISIBLE green]: the green never paints — center red.
+    // [visible red, INVISIBLE green]: the green never paints; center red.
     let mut pool = ShapesPool::new();
     let mut r = rect(1, 0, 0.0, 0.0, 100.0, 100.0, 0);
     r.fills = vec![
@@ -1592,10 +1592,10 @@ fn gradient_scene() -> ShapesPool {
 fn gradient_stays_live_until_its_shape_is_a_near_dot() {
     // PER-EFFECT DEVICE-SIZE flatten: a gradient flattens ONLY when the shape it
     // fills is a near-dot on screen. At scale 0.3 the 200×200 shape is 60 device
-    // px — far above the ~4 px dot threshold — so the gradient renders LIVE. This
+    // px, far above the ~4 px dot threshold, so the gradient renders LIVE. This
     // is the fix: the old zoom-only flatten wrongly solidified this at scale <
     // 0.35, even though a 60 px gradient is clearly visible. Probe near the RIGHT
-    // edge — device (55,30) → world x ≈ 185 → t = 0.925 → mostly blue.
+    // edge: device (55,30) → world x ≈ 185 → t = 0.925 → mostly blue.
     let pool = gradient_scene();
     let vp = Viewport {
         scale: 0.3,
@@ -1612,7 +1612,7 @@ fn gradient_stays_live_until_its_shape_is_a_near_dot() {
     // At extreme zoom the 200×200 shape shrinks to a few device px (200 × 0.015 =
     // 3 px < the ~4 px threshold): the ramp is imperceptible, so the gradient
     // flattens to its FIRST stop (red). A probe INSIDE the 3 px dot reads solid
-    // red — not the live-gradient purple its world position (t = 0.5) would give.
+    // red, not the live-gradient purple its world position (t = 0.5) would give.
     let vp = Viewport {
         scale: 0.015,
         ..test_viewport()
@@ -1625,7 +1625,7 @@ fn gradient_stays_live_until_its_shape_is_a_near_dot() {
 
 #[test]
 fn strokes_paint_after_fills_in_the_tile_walk() {
-    // Canonical paint order: fills first, then strokes — the
+    // Canonical paint order: fills first, then strokes; the
     // stroke's inner half must paint OVER the fill. Green-filled rect at
     // (50,50) 100×100 with a red w=8 center stroke (band x ∈ [46, 54] on
     // the left edge).
@@ -1737,7 +1737,7 @@ fn polyline_shape(
 fn ellipse_paints_fill_and_inside_stroke() {
     // 100×100 ellipse (= circle) at (50,50): center world (100,100), r=50.
     // Green fill + red w=8 INSIDE stroke → ring band dist ∈ [42, 50]
-    // (uniform inset — EllipseShape.ts insets both radii by the same
+    // (uniform inset: EllipseShape.ts insets both radii by the same
     // amount; on a circle that equals the clip-route band exactly).
     let mut s = rect(1, 0, 50.0, 50.0, 100.0, 100.0, 0x33CC66FF);
     s.kind = Kind::Ellipse;
@@ -1768,14 +1768,14 @@ fn ellipse_paints_fill_and_inside_stroke() {
         [0, 0, 0, 0],
         "outside outline"
     );
-    // Box corner (55,55): dist ≈ 62.9 > 50 → empty — pins that the
+    // Box corner (55,55): dist ≈ 62.9 > 50 → empty; pins that the
     // ellipse paints an oval, not its bounding rect.
     assert_eq!(read_px(&mut surface, 55, 55), [0, 0, 0, 0], "box corner");
 }
 
 #[test]
 fn section_paints_fill_and_never_clips_children() {
-    // Matrix §5: a section is a NON-clipping container — a child sticking
+    // Matrix §5: a section is a NON-clipping container; a child sticking
     // out past its bounds stays fully visible. The clip gate is keyed on
     // Kind::Frame, so even a (wire-contract-violating) clip_content flag
     // on a section must not clip (engine: sections always have
@@ -1803,7 +1803,7 @@ fn section_paints_fill_and_never_clips_children() {
         [0, 0, 255, 255],
         "child inside"
     );
-    // Child portion OUTSIDE the section bounds is fully visible — no clip.
+    // Child portion OUTSIDE the section bounds is fully visible: no clip.
     assert_eq!(
         read_px(&mut surface, 170, 150),
         [0, 0, 255, 255],
@@ -1813,12 +1813,12 @@ fn section_paints_fill_and_never_clips_children() {
 
 #[test]
 fn line_and_arrow_suppress_fills_and_paint_gradient_strokes() {
-    // Stroke-only kinds (B.5): a fill on a line/arrow must paint NOTHING —
+    // Stroke-only kinds (B.5): a fill on a line/arrow must paint NOTHING;
     // Skia would otherwise implicitly close the open polyline and fill the
     // enclosed region. The gradient stroke resolves against the local box
     // (`eff.w/h`).
     for kind in [Kind::Line, Kind::Arrow] {
-        // 3-point bent polyline at (50,50): local (0,0)→(50,50)→(100,0) —
+        // 3-point bent polyline at (50,50): local (0,0)→(50,50)→(100,0);
         // world vertices (50,50), (100,100), (150,50).
         let mut s = polyline_shape(
             kind.clone(),
@@ -1899,8 +1899,8 @@ fn arrows_paint_only_the_authored_endpoint_shape_with_the_shaft_paint() {
     {
         // ArrowShape.ts start head: drawArrowhead(first, second) → segment
         // angle atan2(first − second) = π for a +x shaft, so the wings run
-        // FORWARD from the start tip (50,50) to (58.66, 45) and (58.66, 55)
-        // — the head points outward (−x).
+        // FORWARD from the start tip (50,50) to (58.66, 45) and (58.66, 55),
+        // the head points outward (−x).
         let mut s = polyline_shape(
             Kind::Arrow,
             50.0,
@@ -1919,7 +1919,7 @@ fn arrows_paint_only_the_authored_endpoint_shape_with_the_shaft_paint() {
     {
         // Re-baseline (matrix §11 known-gap): TS never painted the `circle`
         // arrowhead. v2 paints it as a FILLED circle of radius
-        // ARROWHEAD_LENGTH / 2 = 5 centered on the endpoint — the natural
+        // ARROWHEAD_LENGTH / 2 = 5 centered on the endpoint: the natural
         // reading ("round" arrowheads are filled dots).
         let mut s = polyline_shape(
             Kind::Arrow,
@@ -1937,7 +1937,7 @@ fn arrows_paint_only_the_authored_endpoint_shape_with_the_shaft_paint() {
         pool.upsert(s);
     }
     {
-        // Matrix §11 bonus: the TS solid-only arrow restriction is gone — an
+        // Matrix §11 bonus: the TS solid-only arrow restriction is gone; an
         // arrow paints with ANY paint, and the heads use the SAME paint as
         // the stroke (the gradient resolves in the shape's local space, so a
         // wing pixel reads the gradient at ITS local x).
@@ -1972,7 +1972,7 @@ fn arrows_paint_only_the_authored_endpoint_shape_with_the_shaft_paint() {
 
     // Shaft mid-span.
     assert_px_close(read_px(&mut surface, 100, 50), [255, 0, 0, 255], 3, "shaft");
-    // GOLDEN WING PIXEL (145,52): center (145.5,52.5) — perpendicular
+    // GOLDEN WING PIXEL (145,52): center (145.5,52.5); perpendicular
     // distance to the lower wing line (tip (150,50) → (141.34,55)) is
     // ≈ 0.085 ≪ 1 (head halfwidth at w=2) → full coverage; y = 52.5 is
     // OUTSIDE the shaft band, so only the head can paint it.
@@ -2033,7 +2033,7 @@ fn arrows_paint_only_the_authored_endpoint_shape_with_the_shaft_paint() {
         3,
         "shaft red end",
     );
-    // Wing pixel (145,52): local (95.5, 2.5) → t = 0.955 → near-blue —
+    // Wing pixel (145,52): local (95.5, 2.5) → t = 0.955 → near-blue;
     // the head reads the gradient, not a flattened solid.
     assert_px_close(
         read_px(&mut surface, 145, 352),
@@ -2178,7 +2178,7 @@ fn clipping_frames_own_stroke_survives_its_clip() {
     // B.4 ride-along pin, end-to-end through the tile walk: a
     // clip_content frame's own stroke draws before its child-content clip is
     // pushed, so the stroke's outer half
-    // survives — while children ARE clipped.
+    // survives, while children ARE clipped.
     let mut f = frame(1, 0, 50.0, 50.0, 100.0, 100.0, 0xE8E8E8FF);
     f.clip_content = true;
     f.strokes = vec![solid_stroke(0xFF0000FF, 8.0, StrokePosition::Center)];
@@ -2190,7 +2190,7 @@ fn clipping_frames_own_stroke_survives_its_clip() {
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
 
     // Stroke outer half (47,100): center 47.5 ∈ [46,50] OUTSIDE the
-    // frame's outline — clipped away if the clip preceded the stroke.
+    // frame's outline; clipped away if the clip preceded the stroke.
     assert_px_close(
         read_px(&mut surface, 47, 100),
         [255, 0, 0, 255],
@@ -2227,10 +2227,10 @@ fn straight_vertex(x: f32, y: f32) -> PathVertex {
 }
 
 /// Ring geometry for the path goldens: an outer "square-ish bezier"
-/// sub-path — a 100×100 square whose TOP edge is a cubic bulging UP to
+/// sub-path (a 100×100 square whose TOP edge is a cubic bulging UP to
 /// local y = −15 at the midpoint (P1 = (30,−20), P2 = (70,−20):
-/// y(0.5) = (3·(−20) + 3·(−20))/8 = −15) — plus an inner straight square
-/// (25,25)–(75,75). Both sub-paths wind clockwise, so the fill rule is
+/// y(0.5) = (3·(−20) + 3·(−20))/8 = −15)) plus an inner straight square
+/// (25,25)-(75,75). Both sub-paths wind clockwise, so the fill rule is
 /// the only thing deciding whether the inner region is a hole.
 fn ring_path_data(rule: FillRule) -> PathData {
     PathData {
@@ -2287,7 +2287,7 @@ fn path_fill_rules_disagree_on_the_center_of_the_same_contour() {
         // End-to-end PATH golden through the FULL tile walk (geometry.rs has
         // unit tests for the path build; this pins the painted pixels).
         // RE-BASELINE (golden class 2): the even-odd HOLE replaces today's TS
-        // polyclip fallback — the hole comes from Skia's fill rule, no boolean
+        // polyclip fallback; the hole comes from Skia's fill rule, no boolean
         // op preprocessing.
         pool.upsert(ring_path_shape(FillRule::EvenOdd));
     }
@@ -2302,10 +2302,10 @@ fn path_fill_rules_disagree_on_the_center_of_the_same_contour() {
 
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
 
-    // Ring pixel (60,60): center (60.5,60.5) → local (10.5,10.5) — inside
+    // Ring pixel (60,60): center (60.5,60.5) → local (10.5,10.5); inside
     // the outer contour, outside the inner square → red.
     assert_eq!(read_px(&mut surface, 60, 60), [255, 0, 0, 255], "ring");
-    // HOLE center (100,100): local (50.5,50.5) — inside BOTH sub-paths →
+    // HOLE center (100,100): local (50.5,50.5); inside BOTH sub-paths →
     // even-odd punches it EMPTY. Exactly [0,0,0,0].
     assert_eq!(
         read_px(&mut surface, 100, 100),
@@ -2314,7 +2314,7 @@ fn path_fill_rules_disagree_on_the_center_of_the_same_contour() {
     );
     // Outside the outer contour (45,60): local (−4.5,10.5) → empty.
     assert_eq!(read_px(&mut surface, 45, 60), [0, 0, 0, 0], "outside");
-    // CUBIC pin (100,42): local (50.5,−7.5) — above the box top (y=0) but
+    // CUBIC pin (100,42): local (50.5,−7.5); above the box top (y=0) but
     // below the bulge apex (−15) → inside the cubic bulge → red. A
     // straight-edged (handles-ignored) implementation leaves this empty.
     assert_eq!(
@@ -2338,12 +2338,12 @@ fn path_fill_rules_disagree_on_the_center_of_the_same_contour() {
     );
 }
 
-// ── B.6 slice marker (SliceShape.ts parity — screen-stable dashes) ───
+// ── B.6 slice marker (SliceShape.ts parity: screen-stable dashes) ───
 
-/// #bbbbbb opaque, unpremul — SLICE_OUTLINE_COLOR from SliceShape.ts.
+/// #bbbbbb opaque, unpremul: SLICE_OUTLINE_COLOR from SliceShape.ts.
 const SLICE_GRAY: [u8; 4] = [0xBB, 0xBB, 0xBB, 0xFF];
 
-/// A slice at world (50.5, 50.5) 200×100 — half-integer placement aligns
+/// A slice at world (50.5, 50.5) 200×100: half-integer placement aligns
 /// the 1-device-px outline band exactly onto pixel rows/columns. DEFENSE
 /// fixture: the wire sends no fills/strokes for slices, but a stray red
 /// fill + thick blue stroke must be IGNORED by the marker pass.
@@ -2371,7 +2371,7 @@ fn slice_scene() -> ShapesPool {
 fn slice_paints_dashed_gray_outline_and_nothing_else() {
     // Hand-derived dash map at scale 1 (constants in DEVICE px = world
     // units here): r = 6 → the contour starts at the TL arc's end
-    // (56.5, 50.5) — `add_rrect` start_index 0 — and runs CW along the
+    // (56.5, 50.5), `add_rrect` start_index 0, and runs CW along the
     // top edge. Pattern [10, 5], phase 0:
     //   ON  x ∈ [56.5, 66.5)   OFF x ∈ [66.5, 71.5)   ON x ∈ [71.5, 81.5)
     // Thickness 1 centered on the outline → top band y ∈ [50, 51].
@@ -2387,7 +2387,7 @@ fn slice_paints_dashed_gray_outline_and_nothing_else() {
     // Thickness = 1 device px: the rows above/below the band are empty.
     assert_eq!(read_px(&mut surface, 60, 49), [0, 0, 0, 0], "above band");
     assert_eq!(read_px(&mut surface, 60, 51), [0, 0, 0, 0], "below band");
-    // Interior EMPTY — a slice has only the outline; the defended wire
+    // Interior EMPTY: a slice has only the outline; the defended wire
     // fill must not paint (TS parity: SliceShape draws no fill).
     assert_eq!(read_px(&mut surface, 150, 100), [0, 0, 0, 0], "interior");
 
@@ -2397,7 +2397,7 @@ fn slice_paints_dashed_gray_outline_and_nothing_else() {
     // with the same dash origin would paint its top band here.
     assert_eq!(read_px(&mut surface, 51, 50), [0, 0, 0, 0], "corner cut");
     // …and the arc itself paints somewhere in the corner quadrant, in
-    // slice gray (phase-robust scan — the dash boundary lands mid-arc, so
+    // slice gray (phase-robust scan: the dash boundary lands mid-arc, so
     // a fixed arc pixel would pin conic arc-length measurement noise).
     let mut painted = 0;
     for y in 50..=57 {
@@ -2417,9 +2417,9 @@ fn slice_paints_dashed_gray_outline_and_nothing_else() {
 
 #[test]
 fn slice_dash_stays_screen_stable_at_zoom_2() {
-    // SCREEN-STABILITY discriminator: at scale 2 (dpr 1 — screen px ==
+    // SCREEN-STABILITY discriminator: at scale 2 (dpr 1: screen px ==
     // device px here) the dash period must still be 15 screen px
-    // (10 on / 5 off) — i.e. 7.5 world units. A world-unit-fixed
+    // (10 on / 5 off), i.e. 7.5 world units. A world-unit-fixed
     // implementation would paint a 30-px period.
     // Slice at world (50.25, 50.25) → device top-left (100.5, 100.5);
     // r = 6 device px → contour start (106.5, 100.5), CW along the top:
@@ -2468,14 +2468,14 @@ fn slice_dash_stays_screen_stable_at_zoom_2() {
 #[test]
 fn slice_constants_are_css_px_on_high_dpr() {
     // CSS-pixel semantics discriminator: at scale 1,
-    // dpr 2 the canvas factor is 2, but slice constants stay in CSS px —
+    // dpr 2 the canvas factor is 2, but slice constants stay in CSS px;
     // dash 10 CSS px = 10 world units = 20 DEVICE px. Slice at world
     // (10.25, 10.25), r = 6 CSS px → contour start world (16.25, 10.25) →
     // device (32.5, 20.5), CW along the top. CSS pattern in device px:
     //   ON x ∈ [32.5, 52.5)   OFF x ∈ [52.5, 62.5)   ON x ∈ [62.5, 82.5)
     // A DEVICE-px reading (divide by scale×dpr) would halve EVERYTHING
     // incl. the radius (contour start device 26.5): ON [26.5,36.5)
-    // OFF [36.5,41.5) ON [41.5,51.5) OFF [51.5,56.5) ON [56.5,66.5) —
+    // OFF [36.5,41.5) ON [41.5,51.5) OFF [51.5,56.5) ON [56.5,66.5);
     // device x = 56 becomes a half-lit AA boundary pixel, never exactly
     // empty, so the exact-[0,0,0,0] assert still discriminates.
     let mut s = rect(1, 0, 10.25, 10.25, 200.0, 100.0, 0);
@@ -2490,7 +2490,7 @@ fn slice_constants_are_css_px_on_high_dpr() {
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
 
     // Thickness 1 CSS px = 2 device px, band y ∈ [19.5, 21.5): row 20 is
-    // fully covered under both readings — use it for the dash probes.
+    // fully covered under both readings; use it for the dash probes.
     assert_px_close(
         read_px(&mut surface, 36, 20),
         SLICE_GRAY,
@@ -2536,7 +2536,7 @@ fn invisible_shape_paints_nothing() {
 }
 
 // ── C.3 rounded / squircle frame clipping (re-baseline, matrix §5) ──────
-// Fixes the TS sharp-rect clip bug (traits/ClipRegion.ts:25 — `rect(...)`,
+// Fixes the TS sharp-rect clip bug (traits/ClipRegion.ts:25: `rect(...)`,
 // no radii): a clipContent frame with cornerRadius/cornerSmoothing must
 // clip its children by the ROUNDED / SQUIRCLE silhouette, not a sharp box.
 
@@ -2554,10 +2554,10 @@ fn child_clips_respect_rounding_smoothing_and_the_frame_transform() {
         //
         // Probe two pixels INSIDE the frame's top-left corner square (the
         // 24×24 box from the frame origin (40,40) to (64,64)):
-        //   • OUTSIDE the r=24 arc — local (2,2) from the corner, distance
+        //   • OUTSIDE the r=24 arc: local (2,2) from the corner, distance
         //     from arc center (24,24) ≈ 31 > 24 → CLIPPED (empty). A sharp-rect
         //     clip (today's TS bug) would paint this pixel.
-        //   • INSIDE the arc — near the corner-square's inner diagonal, e.g.
+        //   • INSIDE the arc: near the corner-square's inner diagonal, e.g.
         //     local (30,30), distance ≈ 8.5 < 24 → child VISIBLE.
         let mut f = frame(1, 0, 40.0, 40.0, 200.0, 200.0, 0);
         f.clip_content = true;
@@ -2570,7 +2570,7 @@ fn child_clips_respect_rounding_smoothing_and_the_frame_transform() {
         // The RED→GREEN test: today's clip (clip_rrect) IGNORES corner_smoothing
         // entirely, so a squircle frame clips with a plain circular-arc rrect.
         // After the cutover the clip routes through `silhouette`, which honors
-        // cornerSmoothing — the child is clipped by the SQUIRCLE, whose
+        // cornerSmoothing: the child is clipped by the SQUIRCLE, whose
         // edge-approach onset cuts inward MORE than the rrect arc (geometry.rs:
         // `squircle_transition_cuts_inside_the_plain_rrect`).
         //
@@ -2597,8 +2597,8 @@ fn child_clips_respect_rounding_smoothing_and_the_frame_transform() {
         // The frame's TOP-LEFT corner (local (0,0)) rotates to the LEFT vertex
         // of the diamond at world (120 − 60√2, 120) ≈ (35.1, 120). The rounded
         // clip cuts that vertex. Probe a pixel just inside that rotated vertex
-        // tip — empty (rounded cut on the rotated boundary) — and the rotated
-        // center — visible.
+        // tip (empty (rounded cut on the rotated boundary)) and the rotated
+        // center: visible.
         let mut f = frame(5, 0, 60.0, 320.0, 120.0, 120.0, 0);
         f.clip_content = true;
         f.corner_radius = [40.0; 4];
@@ -2658,7 +2658,7 @@ fn child_clips_respect_rounding_smoothing_and_the_frame_transform() {
 /// Simulate the pruned DFS that `paint_tile` / `paint_subtree` run, counting
 /// how many nodes are VISITED (recursed into) for a given `relevant` set. The
 /// predicate is identical to production: recurse into a root/child C iff
-/// `relevant.contains(C)`. Pure over the pool — no Skia, no canvas.
+/// `relevant.contains(C)`. Pure over the pool: no Skia, no canvas.
 fn count_visited(pool: &ShapesPool, relevant: &HashSet<u32>) -> usize {
     fn walk(pool: &ShapesPool, id: u32, relevant: &HashSet<u32>, n: &mut usize) {
         *n += 1;
@@ -2701,7 +2701,7 @@ fn relevant_set_includes_candidate_ancestors() {
 #[test]
 fn relevant_set_excludes_unrelated_subtrees() {
     // Two sibling subtrees under root. A tile candidate in subtree A must NOT
-    // pull subtree B into `relevant` — B's DFS is pruned entirely.
+    // pull subtree B into `relevant`: B's DFS is pruned entirely.
     let mut pool = ShapesPool::new();
     pool.upsert(frame(1, 0, 0.0, 0.0, 100.0, 100.0, 0)); // subtree A root
     pool.upsert(rect(2, 1, 0.0, 0.0, 50.0, 50.0, 0xFF0000FF)); // A child (candidate)
@@ -2726,7 +2726,7 @@ fn relevant_set_excludes_unrelated_subtrees() {
 fn one_tile_visit_count_is_sublinear_in_scene_size() {
     // The O(scene)-per-tile gap closer: 1024 rects, each in its OWN tile (a
     // 32×32 grid spaced > TILE_SIZE apart, all at root). Painting ONE tile
-    // visits only the handful of candidates the indexer placed there — NOT
+    // visits only the handful of candidates the indexer placed there: NOT
     // the whole 1024-node pool. We pin < 50 visits (one tile holds ~1 rect).
     let mut pool = ShapesPool::new();
     let mut id = 1u32;
@@ -2742,7 +2742,7 @@ fn one_tile_visit_count_is_sublinear_in_scene_size() {
     assert_eq!(pool.len(), 1024, "1024 separated rects");
 
     // The rect at grid (3,4) lives at world (≈1836, ≈2448). Its tile bucket
-    // (at scale 1, dpr 1) holds just that one id — simulate `grid.ids_in`.
+    // (at scale 1, dpr 1) holds just that one id: simulate `grid.ids_in`.
     let target_x = 3.0 * spacing;
     let target_y = 4.0 * spacing;
     // Find the id whose origin is at the target cell (the only candidate).
@@ -2759,7 +2759,7 @@ fn one_tile_visit_count_is_sublinear_in_scene_size() {
     let visited = count_visited(&pool, &relevant);
     assert!(
         visited < 50,
-        "one-tile paint visited {visited} nodes — must be sub-linear (< 50), not ~1024"
+        "one-tile paint visited {visited} nodes: must be sub-linear (< 50), not ~1024"
     );
     // For this flat scene it's exactly the lone candidate.
     assert_eq!(
@@ -2773,16 +2773,16 @@ fn pruned_walk_is_pixel_identical_to_full_walk_equivalence() {
     // EQUIVALENCE: painting `build_scene` with a correctly-derived `relevant`
     // set (every shape whose AABB touches tile (0,0), plus ancestors) must be
     // PIXEL-IDENTICAL to the unpruned (`None`) walk. This is the in-code proof
-    // that the prune is a pure optimization — the committed golden uses the
+    // that the prune is a pure optimization: the committed golden uses the
     // `None` path, so a divergence here would mean the prune drops a node that
     // should paint (a correctness bug).
     let (pool, vp) = build_scene();
 
-    // Full walk (None) — the golden's path.
+    // Full walk (None): the golden's path.
     let mut full = paint_to_surface(&pool, &Modifiers::new(), &vp);
 
     // Pruned walk: derive candidates as every shape whose mapped AABB touches
-    // tile (0,0) — exactly what the grid indexer would record — then add
+    // tile (0,0) (exactly what the grid indexer would record) then add
     // ancestors. (build_scene's shapes all fall in tile (0,0).)
     let candidates: HashSet<u32> = pool.ids().collect();
     let relevant = relevant_ids_for_tile(&candidates, &pool);
@@ -2799,12 +2799,12 @@ fn pruned_walk_is_pixel_identical_to_full_walk_equivalence() {
         &crate::render::text::EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(vp.scale),
-        false, // fast_mode off — full fidelity
+        false, // fast_mode off: full fidelity
         Some(&relevant),
     );
 
     // Compare a spread of probe pixels (frame body, clipped child, rounded
-    // child, free rect) — identical on both paths.
+    // child, free rect): identical on both paths.
     for &(x, y) in &[(60, 60), (130, 110), (70, 70), (350, 350), (10, 10)] {
         assert_eq!(
             read_px(&mut full, x, y),
@@ -2818,12 +2818,12 @@ fn pruned_walk_is_pixel_identical_to_full_walk_equivalence() {
 fn cross_tile_clip_child_inherits_frame_clip_under_prune() {
     // CORRECTNESS the ancestor inclusion protects: a clipping frame whose
     // BODY is in another tile must still clip a child that lands in THIS tile.
-    // Frame (1) clipContent at world (0,0) 600×600 — spans tiles (0,0) and
+    // Frame (1) clipContent at world (0,0) 600×600: spans tiles (0,0) and
     // (1,1). Child (2) at LOCAL (520,520) → world (520,520), 200×200: its body
     // straddles tile (1,1) but the clip trims it to the frame's 600×600 box,
     // so world (560,560) is INSIDE the frame and painted, world (605,605) is
     // OUTSIDE the frame and clipped away. We paint tile (1,1) with a `relevant`
-    // set derived from candidate {2} — which MUST pull in frame 1 so the clip
+    // set derived from candidate {2}, which MUST pull in frame 1 so the clip
     // applies. Without ancestor inclusion the child would paint UNCLIPPED.
     let mut pool = ShapesPool::new();
     let mut f = frame(1, 0, 0.0, 0.0, 600.0, 600.0, 0);
@@ -2852,7 +2852,7 @@ fn cross_tile_clip_child_inherits_frame_clip_under_prune() {
         &crate::render::text::EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(test_viewport().scale),
-        false, // fast_mode off — full fidelity
+        false, // fast_mode off: full fidelity
         Some(&relevant),
     );
     // Tile (1,1) maps world (512,512) to local (0,0). World (560,560) → tile
@@ -2875,10 +2875,10 @@ fn cross_tile_clip_child_inherits_frame_clip_under_prune() {
 /// Build the composite scene: ONE container (frame) carrying simultaneously
 /// every paint pass, over a transparent tile, plus an overflowing child.
 ///
-/// Frame (id 2) at WORLD (50,50) 200×200 — body box (50,50)-(250,250):
+/// Frame (id 2) at WORLD (50,50) 200×200; body box (50,50)-(250,250):
 ///   * own fill GREEN 0x00FF00FF;
 ///   * own center stroke RED w=8 (so the frame is NOT a single-drawable
-///     container — `has_own_drawable` is true — and the D2 alpha layer is
+///     container (`has_own_drawable` is true) and the D2 alpha layer is
 ///     forced even with one child);
 ///   * dropShadow BLACK offset (40,40), radius 0, spread 0 → a CRISP copy of
 ///     the frame silhouette translated to WORLD (90,90)-(290,290), painted
@@ -2892,12 +2892,12 @@ fn cross_tile_clip_child_inherits_frame_clip_under_prune() {
 ///     layer carrying both;
 ///   * clip_content true;
 ///   * child (id 3) at LOCAL (150,150) 200×200 → WORLD (200,200)-(400,400),
-///     BLUE fill — overflows the frame's (50,50)-(250,250) clip on the
+///     BLUE fill: overflows the frame's (50,50)-(250,250) clip on the
 ///     bottom-right.
 ///
 /// NO BACKDROP: the tile starts transparent. The MULTIPLY group layer
 /// composites against the transparent tile, where Porter-Duff multiply
-/// reduces to `src` (multiply(src, dst=0, dst_a=0) = src·(1−0) = src) — so
+/// reduces to `src` (multiply(src, dst=0, dst_a=0) = src·(1−0) = src), so
 /// the blend is PRESENT (counted in the save_layer tally) but acts as
 /// identity, keeping the pixel math computable: the flattened opaque subtree
 /// composites at α 0.5 → unpremul color unchanged, alpha = flat_alpha × 0.5.
@@ -2976,7 +2976,7 @@ fn composite_paint_order_holds_across_all_passes() {
     reset_save_layer_count();
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
 
-    // (1) SHADOW IS UNDER THE FILL — a drop-shadow-band pixel OUTSIDE the
+    // (1) SHADOW IS UNDER THE FILL: a drop-shadow-band pixel OUTSIDE the
     // body shows shadow, not fill. World (270,270): inside the offset shadow
     // band (90,90)-(290,290) but OUTSIDE the body (x=270>250) and outside
     // the child's clipped region (the child is trimmed at the frame's 250
@@ -2992,7 +2992,7 @@ fn composite_paint_order_holds_across_all_passes() {
 
     // (2) BODY SHOWS FILL, NOT SHADOW (the shadow is UNDER) AND the group
     // opacity flattened (alpha reflects 0.5). World (150,150): deep interior
-    // of the body — the shadow band ALSO covers it (band is (90,90)-(290,290)),
+    // of the body; the shadow band ALSO covers it (band is (90,90)-(290,290)),
     // but the green fill paints OVER the shadow → green wins. 100px from the
     // top edge so the inner shadow (offset (0,20) r8) has fallen off; ≥4px
     // from every edge so the σ=1 blur and the center stroke (≤4px from the
@@ -3006,11 +3006,11 @@ fn composite_paint_order_holds_across_all_passes() {
         "body interior shows fill over shadow; alpha 128 = group opacity 0.5",
     );
 
-    // (3) INNER SHADOW IS OVER THE FILL — a pixel just inside the top edge is
+    // (3) INNER SHADOW IS OVER THE FILL: a pixel just inside the top edge is
     // DARKENED by the inner shadow vs the pure fill. World (150,56): 6px below
     // the top edge (50), inside the body. The innerShadow (offset (0,20)) is
     // STRONGEST at the top edge it offsets FROM (the SrcOut chain inverts the
-    // shifted-down source alpha — see effects.rs), so the green fill here is
+    // shifted-down source alpha; see effects.rs), so the green fill here is
     // darkened toward black. The SrcOut/blur chain is hard to pin exactly
     // (the inner-shadow goldens use inequality asserts for the same reason),
     // so we assert the DIRECTION: the green channel is clearly below the pure
@@ -3031,7 +3031,7 @@ fn composite_paint_order_holds_across_all_passes() {
         "inner shadow over opaque fill keeps the group-flattened alpha: {top:?}"
     );
 
-    // (4) THE CLIP BOUNDS THE CHILD — a child pixel OUTSIDE the clip
+    // (4) THE CLIP BOUNDS THE CHILD: a child pixel OUTSIDE the clip
     // silhouette is empty. World (300,300): the child spans world
     // (200,200)-(400,400) but the frame clips to (50,50)-(250,250), so
     // x=300>250 AND y=300>250 are trimmed. The drop-shadow band also ends at
@@ -3053,7 +3053,7 @@ fn composite_paint_order_holds_across_all_passes() {
     );
 }
 
-/// Holistic golden for the composite scene — a backstop next to the
+/// Holistic golden for the composite scene: a backstop next to the
 /// order-discriminating pixel asserts above. Generate/refresh with
 /// UPDATE_GOLDEN=1; a missing committed golden FAILS (never silently passes).
 #[test]
@@ -3081,7 +3081,7 @@ fn composite_paint_order_matches_golden() {
     }
     assert!(
         path.exists(),
-        "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+        "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
         path.display()
     );
     let expected = std::fs::read(&path).expect("read golden");
@@ -3091,7 +3091,7 @@ fn composite_paint_order_matches_golden() {
 // ── B1: the TILE BAKE keeps effects in fast-mode (no cache poisoning) ─────
 // A tile bake writes the CACHE; a cached tile must be FULL-FIDELITY. Dropping an
 // effect during a gesture would bake an effect-LESS tile that persists until the
-// settle re-bake — the "blur, no blur" FLICKER the user reported. (Dropping
+// settle re-bake: the "blur, no blur" FLICKER the user reported. (Dropping
 // effects only works on a transient target that is never cached; we have no transient path,
 // so the bake stays full-fidelity in BOTH modes.) These pin that a fast-mode bake
 // paints the same drop shadow / layer blur as a rest bake.
@@ -3143,18 +3143,18 @@ fn rest_and_fast_bakes_keep_drop_shadows_and_layer_blur() {
     }
 }
 
-// ── B.1a — bidirectional per-instance visibility override ────────────────
+// ── B.1a: bidirectional per-instance visibility override ────────────────
 //
 // An instance paints its variant subtree through the override lens. A variant
 // child bound to a `visible` component-property resolves its EFFECTIVE
 // visibility from the instance's value, in BOTH directions:
 //   * a default-HIDDEN child (wire `visible == false`) is SHOWN when the
-//     instance sets the prop TRUE — the regression this pins (the old
+//     instance sets the prop TRUE: the regression this pins (the old
 //     `if !s.visible { return }` short-circuited before the lens could un-hide);
 //   * a default-SHOWN child is HIDDEN when the instance sets the prop FALSE.
 //
 // Below the snapshot promotion threshold (`EmptyInstanceProvider` → no baked
-// snapshot) the instance paints the variant subtree INLINE through the lens —
+// snapshot) the instance paints the variant subtree INLINE through the lens:
 // the exact production path for the bug.
 #[test]
 fn variant_root_drag_does_not_move_instance_content() {

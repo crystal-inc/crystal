@@ -1,4 +1,4 @@
-//! The ONE corner construction in the renderer — the Rust twin of
+//! The ONE corner construction in the renderer: the Rust twin of
 //! `@repo/engine`'s `src/geometry/cornerKernel.ts`.
 //!
 //! TypeScript is the oracle. This is a TRANSCRIPTION of that file, not a
@@ -16,7 +16,7 @@
 //! exactly the turn.
 //!
 //! Smoothing spends part of that sweep on a pair of zero-curvature transitions
-//! instead — the "Desperately seeking squircles" corner, whose curvature rises
+//! instead: the "Desperately seeking squircles" corner, whose curvature rises
 //! from nothing at the straight edge rather than jumping to `1/r` the instant
 //! the arc begins. `smoothing` is the fraction of the turn given away, split
 //! evenly into a tilt at each end, and the corner reaches `1 + smoothing`
@@ -45,8 +45,8 @@ const EPSILON: f64 = 1e-9;
 
 /// The corner's local frame: unit directions back along each edge, the interior
 /// angle they meet at, and the two derived quantities the construction needs.
-/// `None` for a degenerate corner — a zero-length edge, collinear neighbours or
-/// a collapsed spike — none of which has a corner to round.
+/// `None` for a degenerate corner (a zero-length edge, collinear neighbours or
+/// a collapsed spike) none of which has a corner to round.
 struct CornerFrame {
     e_in: (f64, f64),
     e_out: (f64, f64),
@@ -56,8 +56,8 @@ struct CornerFrame {
 }
 
 /// A length the construction can work with: finite, and long enough to be told
-/// apart from zero. Anything else — including a NaN that fails every
-/// comparison — leaves the corner sharp.
+/// apart from zero. Anything else, including a NaN that fails every
+/// comparison, leaves the corner sharp.
 fn is_usable_length(value: f64) -> bool {
     value.is_finite() && value > EPSILON
 }

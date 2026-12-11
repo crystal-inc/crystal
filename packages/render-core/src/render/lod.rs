@@ -8,10 +8,10 @@
 //! (`paint_chrome`'s container labels).
 //!
 //! Two design goals (identical to `lod.ts`):
-//!   1. Far-zoom-out savings WITHOUT changing normal-zoom appearance — every
-//!      threshold sits well below 0.5× so a user working at 0.5–2× sees the same
+//!   1. Far-zoom-out savings WITHOUT changing normal-zoom appearance: every
+//!      threshold sits well below 0.5× so a user working at 0.5-2× sees the same
 //!      pixels they always did.
-//!   2. No flag thrashing at a threshold — a flag is held across a small
+//!   2. No flag thrashing at a threshold: a flag is held across a small
 //!      hysteresis dead-band around its boundary, so panning/jittering exactly
 //!      at a threshold keeps the prior state instead of flipping every frame.
 //!
@@ -35,29 +35,29 @@ pub const HYSTERESIS: f32 = 0.05;
 /// constant; it is pinned by the test below. Chosen well under 0.5× so normal
 /// working zoom (and every golden, rendered at scale 1) drops ZERO vertices: at
 /// `scale >= LOD_PATH_SIMPLIFY` the threshold is exactly 0 (identity filter).
-/// 0.25× = the same band the shadows LOD uses — by the time the user is at
+/// 0.25× = the same band the shadows LOD uses, by the time the user is at
 /// quarter zoom, a single path vertex's contribution is comfortably sub-pixel.
 pub const LOD_PATH_SIMPLIFY: f32 = 0.25;
 
 /// Target device-space area (in device px², doubled-area units to match the
 /// stored VW weights, which are doubled triangle areas) below which a path
 /// vertex's contribution is considered sub-pixel and dropped. 2.0 doubled = 1.0
-/// real device px² — the standard "smaller than a pixel" cut, the same 1-px
+/// real device px²: the standard "smaller than a pixel" cut, the same 1-px
 /// reasoning as the 8c.2 sub-pixel leaf skip. The WORLD-space threshold handed to
 /// the filter is this divided by `factor²` (`factor = scale·dpr`), because a
-/// world triangle of doubled-area `A` projects to `A·factor²` device doubled-area
-/// — so `world_threshold = DEVICE / factor²` keeps the cut at a fixed device-pixel
+/// world triangle of doubled-area `A` projects to `A·factor²` device doubled-area,
+/// so `world_threshold = DEVICE / factor²` keeps the cut at a fixed device-pixel
 /// size across zoom.
 pub const PATH_SIMPLIFY_DEVICE_AREA: f32 = 2.0;
 
 /// The held LOD flags. Updated once per frame from the viewport scale (with
-/// hysteresis) and read by the paint walk + chrome pass — the raw per-tile
+/// hysteresis) and read by the paint walk + chrome pass: the raw per-tile
 /// threshold checks are replaced by these HELD flags so a flip is stable across
 /// the dead-band (no glyphs↔bar / shadow on↔off / label show↔hide thrash).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LodFlags {
-    /// Render text glyphs. The renderer no longer greeks or LOD-culls text — it
-    /// always paints real glyphs at every zoom — so this flag is not read by the
+    /// Render text glyphs. The renderer no longer greeks or LOD-culls text (it
+    /// always paints real glyphs at every zoom) so this flag is not read by the
     /// paint walk; it is kept only as a parity mirror of `lod.ts`'s `showText`.
     pub show_text: bool,
     /// Build shadow effect structures (drop / inner shadows). Blur is NOT gated.
@@ -69,7 +69,7 @@ pub struct LodFlags {
     /// hysteresis-held like the others). When ON, the paint walk derives the
     /// world-space area threshold from the live `factor` (`PATH_SIMPLIFY_DEVICE_
     /// AREA / factor²`) and drops sub-threshold path vertices; when OFF the
-    /// threshold is 0 (identity — full path). The boolean (not the float) is what
+    /// threshold is 0 (identity: full path). The boolean (not the float) is what
     /// holds with hysteresis, so a scale at a band edge doesn't flicker the
     /// simplification on/off; the float varies continuously within the active
     /// band, which is fine (vertices fade as you keep zooming out, no thrash at a
@@ -117,7 +117,7 @@ impl Default for LodFlags {
 /// ON (scale was at-or-above the threshold) only turns OFF once the scale drops
 /// below `threshold * (1 - H)`; an OFF flag only turns ON once the scale rises
 /// above `threshold * (1 + H)`. In the dead-band `[T*(1-H), T*(1+H)]` the
-/// previous state is held — so jittering exactly at the threshold never flips.
+/// previous state is held, so jittering exactly at the threshold never flips.
 ///
 /// `ge` semantics: the flag means "scale >= threshold". For "scale < threshold"
 /// semantics (`simplify_paths`) the caller inverts (see `next_lod_flags`).
@@ -130,7 +130,7 @@ fn next_ge_flag(prev: bool, scale: f32, threshold: f32) -> bool {
 }
 
 /// Derive LOD flags from a viewport scale with NO hysteresis (the first read /
-/// seed). Pure — the same scale always yields the same flags. Same thresholds +
+/// seed). Pure: the same scale always yields the same flags. Same thresholds +
 /// directions as `lodFlagsFor` in `lod.ts`.
 pub fn lod_flags_for(scale: f32) -> LodFlags {
     LodFlags {
@@ -146,7 +146,7 @@ pub fn lod_flags_for(scale: f32) -> LodFlags {
 /// (`nextLodFlags` in `lod.ts`). Each flag is held across a small dead-band
 /// around its threshold so a scale oscillating at a boundary keeps the prior
 /// flag instead of flipping every frame. Flags are derived from the RAW scale
-/// (not the coarse zoom ladder) so each threshold gets its own boundary — the
+/// (not the coarse zoom ladder) so each threshold gets its own boundary: the
 /// ladder is for effect-cache / re-tile resolution stepping, not flag thresholds.
 pub fn next_lod_flags(prev: LodFlags, scale: f32) -> LodFlags {
     LodFlags {
@@ -162,7 +162,7 @@ pub fn next_lod_flags(prev: LodFlags, scale: f32) -> LodFlags {
 
 /// The WORLD-space doubled-area threshold the path-simplification filter uses
 /// this frame (8c.3). When the held `simplify_paths` flag is OFF the threshold is
-/// `0.0` — the IDENTITY filter (no vertex dropped), so normal/golden zoom paints
+/// `0.0`: the IDENTITY filter (no vertex dropped), so normal/golden zoom paints
 /// the full path. When ON, the device-pixel cut `PATH_SIMPLIFY_DEVICE_AREA` is
 /// converted to world units by dividing by `factor²` (`factor = scale·dpr`): a
 /// world triangle of doubled-area `A` projects to `A·factor²` device doubled-area,
@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn seed_flags_have_no_hysteresis() {
         // At-or-above the threshold the ge-flags are ON. Path simplification is OFF
-        // at scale 1 (normal/golden zoom — full path).
+        // at scale 1 (normal/golden zoom: full path).
         let f = lod_flags_for(1.0);
         assert!(f.show_text && f.show_shadows && f.show_labels);
         assert!(!f.simplify_paths, "no path simplification at normal zoom");

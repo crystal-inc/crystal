@@ -18,14 +18,14 @@ use crate::tiles::grid::TileGrid;
 ///      variant, an instance, or any variant descendant is dirty).
 ///   2. Every on-screen INSTANCE blitting that snapshot must re-rasterize. The
 ///      instances live ELSEWHERE on the canvas, so the edited subtree's own
-///      `update_subtree_tiles` never dirtied their tiles — without this they keep
+///      `update_subtree_tiles` never dirtied their tiles, without this they keep
 ///      blitting the now-invalidated (or about-to-be-rebaked) snapshot's OLD pixels.
 ///
 /// The owning variant roots come from two sources because a REMOVED node's ancestor
 /// chain is already gone from the pool: UPSERTED ids walk up live
 /// (`owning_variants_of`), REMOVED ids were captured at OP_REMOVE while the chain
 /// was intact (`applied.dirty_variants`). `owning_variants_of` collects only TRUE
-/// variant roots (keys an instance references), so this is precise — no ancestor
+/// variant roots (keys an instance references), so this is precise: no ancestor
 /// over-collection. The variant snapshots live in the unified `SnapshotPool`.
 pub(super) fn invalidate_variants_and_repaint_instances(
     state: &mut RenderState,
@@ -115,24 +115,24 @@ fn invalidate_changed_variants(
 
 impl RenderState {
     /// Apply a TS delta buffer onto the scene pool, then re-index ONLY the touched
-    /// shapes' tiles (plus their descendants — a moved/reparented container shifts
+    /// shapes' tiles (plus their descendants: a moved/reparented container shifts
     /// every descendant's WORLD position, and the delta carries only the changed
     /// node; same pattern as the engine-side SpatialIndexSystem). A BULK buffer
     /// rebuilds the grid from scratch. Single-source dirty: the tile grid's
-    /// `update`/`remove` is what marks tiles dirty — there is NO second diff pass.
+    /// `update`/`remove` is what marks tiles dirty. There is NO second diff pass.
     ///
     /// STATUS-CODE CONTRACT (render-core-audit P0 #19). Returns `0` on success, or
     /// a NEGATIVE `DeltaError::code()` (see that enum's doc comment for the fixed
     /// mapping) when `apply_delta_v2` rejected the buffer. Two failure shapes:
     ///
-    /// - **Header-level** (`Magic` / `Version`) — the buffer is rejected BEFORE any
+    /// - **Header-level** (`Magic` / `Version`): the buffer is rejected BEFORE any
     ///   mutation; the pool and grid are untouched.
-    /// - **Body-level** (everything else) — a non-BULK buffer can fail on record N
+    /// - **Body-level** (everything else): a non-BULK buffer can fail on record N
     ///   after records 1..N-1 already mutated the pool (`apply_delta_v2` applies
     ///   records as it walks them; it is not transactional). This method does NOT
     ///   re-index the tile grid in that case, so the pool and grid can disagree
     ///   with each other AND with the TS scene. **The only legal next call after a
-    ///   negative return is a BULK buffer** — it unconditionally clears + rebuilds
+    ///   negative return is a BULK buffer**. It unconditionally clears + rebuilds
     ///   both the pool and the grid from scratch (see the `applied.bulk` branch
     ///   below), so the caller never needs to reconcile a partial apply
     ///   field-by-field. Callers MUST NOT keep sending non-BULK deltas after a
@@ -140,7 +140,7 @@ impl RenderState {
     ///
     /// On error this also bumps the session-lifetime `metrics::delta_error_count`
     /// and, on the FIRST such error this session, emits a one-shot `eprintln!`
-    /// diagnostic (never per-call — a caller retry-looping the same rejected
+    /// diagnostic (never per-call: a caller retry-looping the same rejected
     /// buffer must not spam the console; see `metrics::bump_delta_error_count`).
     pub fn apply_deltas(&mut self, buf: &[u8]) -> i32 {
         self.apply_deltas_with_change(buf).0
@@ -192,7 +192,7 @@ impl RenderState {
                     // its own recovery must never turn into per-call console spam.
                     eprintln!(
                         "render-core: apply_deltas rejected a delta buffer \
-                         (code={code}, variant={}, buf_len={}) — the pool may be \
+                         (code={code}, variant={}, buf_len={}); the pool may be \
                          partially applied; the only legal recovery is a BULK \
                          re-apply. (This message prints once per session.)",
                         err.name(),
@@ -233,11 +233,11 @@ impl RenderState {
         }
         // A scene mutation may change which component-property def-ids a variant
         // subtree references, whether one reads the backdrop, or what text it
-        // draws, so the cached per-variant facts are stale — the passes that read
+        // draws, so the cached per-variant facts are stale: the passes that read
         // them rebuild lazily. (A pan/zoom applies no delta, so the cache stays
         // warm across a whole zoom sweep.)
         //
-        // This is the BLANKET answer — drop every entry — and it is raised BEFORE
+        // This is the BLANKET answer, drop every entry, and it is raised BEFORE
         // the apply on purpose: a body-level failure can leave records 1..N-1
         // already written, including the very edits the cache summarises, and
         // there is no `applied` to say which variants those were. A successful
@@ -297,7 +297,7 @@ impl RenderState {
             self.growth_inputs_pending = false;
             self.scene_reveal_region.clear();
             self.resource_needs = Default::default();
-            // Full reset: new id space, new scene — rebuild the grid wholesale
+            // Full reset: new id space, new scene; rebuild the grid wholesale
             // and drop any Partial continuation (it was scheduled against the
             // previous scene's dirty set).
             // The text-layout cache (B.1): a BULK is a new id space,
@@ -318,7 +318,7 @@ impl RenderState {
             self.snapshot_pool.clear();
             // A BULK is a NEW scene (page switch / document load): the old scene's
             // BAKED TILES can never be valid for it. Keeping them GHOSTS the previous
-            // page — at the same zoom + dpr the old tiles share the current bake factor,
+            // page, at the same zoom + dpr the old tiles share the current bake factor,
             // so the factor-only ghost-prune can't drop them and `blit_visible` composes
             // them under/over the new page (worst case: switching to an EMPTY page shows
             // the whole previous one). Drop the texture pool + its companion factor /
@@ -329,7 +329,7 @@ impl RenderState {
             self.fast_baked_tiles.clear();
             self.tile_content_versions.clear();
             self.content_hash_cache.clear();
-            // Drop any retained previous-generation snapshots too — they belong to the
+            // Drop any retained previous-generation snapshots too. They belong to the
             // OLD page; keeping them would let the settle under-layer ghost the previous
             // scene until the coverage-drain caught up.
             self.retained_prev.clear();
@@ -372,7 +372,7 @@ impl RenderState {
         }
 
         // Incremental: O(touched subtrees), not O(scene). A root-level REORDER
-        // (parent 0) is bounded too — the REORDER apply reports only the moved
+        // (parent 0) is bounded too: the REORDER apply reports only the moved
         // ids (9b.2), so even a full-list root reorder re-tiles O(moved).
         {
             #[cfg(debug_assertions)]
@@ -468,7 +468,7 @@ impl RenderState {
         }
         // C.7 + #2/#3: a change inside a variant subtree drops the variant's shared
         // snapshot AND re-rasterizes every on-screen instance that blits it (the
-        // instances sit elsewhere on the canvas — the edited subtree's own tile-dirty
+        // instances sit elsewhere on the canvas: the edited subtree's own tile-dirty
         // above never reaches them). TS parity with InstanceRenderer's per-variant
         // regeneration, extended to the instance tiles the snapshot-only path missed.
         let local_material = dirty_variants.is_empty();
@@ -476,15 +476,15 @@ impl RenderState {
         // REORDER changes paint order only (membership + geometry untouched), so
         // the MOVED children's tiles must re-rasterize to show the new z-order.
         // `apply_delta_v2` already diffed old vs new order and handed us exactly
-        // the ids whose index shifted (9b.2), so we re-derive only those subtrees
-        // — `grid.update` dirties even on an unchanged range, which is precisely
+        // the ids whose index shifted (9b.2), so we re-derive only those subtrees:
+        // `grid.update` dirties even on an unchanged range, which is precisely
         // what a paint-order-only change needs. A full-list root REORDER that
         // bumps ONE node now re-tiles O(moved), not O(roots): the old branch
         // walked EVERY root for `parent == 0`, the 67ms blocker the gate surfaced.
         update_subtrees_tiles(self, &applied.reordered_moved);
         // NOTE: incremental ranges are derived at the LIVE viewport scale. If a
         // delta lands MID-ZOOM (grid baked at a stale band) the touched entries
-        // mix spaces until the settle re-tile bumps `bake_scale` to the live band —
+        // mix spaces until the settle re-tile bumps `bake_scale` to the live band:
         // the same accepted mid-sweep caveat as the stale-scale blit (see `render`).
         // Whole-subtree outputs (variants, program effects) drop everything.
         // Otherwise keep the traversal when provably unaffected, else the next
@@ -866,7 +866,7 @@ mod tests {
     #[test]
     fn editing_a_nested_component_makes_the_outer_one_stale() {
         // The outer variant draws the inner one, so its result depends on content
-        // the ancestor walk alone never reaches — the inner variant is not an
+        // the ancestor walk alone never reaches: the inner variant is not an
         // ancestor of the outer, it is used by it.
         let pool = nested_component_scene();
 
@@ -881,7 +881,7 @@ mod tests {
 
     #[test]
     fn editing_the_outer_component_leaves_the_inner_one_alone() {
-        // Staleness flows one way — from what is drawn to whoever draws it. An
+        // Staleness flows one way, from what is drawn to whoever draws it. An
         // over-eager set would repaint every component in the file on any edit.
         let mut pool = nested_component_scene();
         pool.upsert(node(12, 10)); // more content in the OUTER variant

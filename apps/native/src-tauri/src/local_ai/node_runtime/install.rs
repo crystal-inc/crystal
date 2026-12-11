@@ -1,7 +1,7 @@
 //! Unpacking and verifying the runtime tree.
 //!
 //! The published archive holds exactly `bin/node`, the `bin/npm` and `bin/npx` launchers and
-//! npm under `lib/node_modules/npm/` — the official Node layout, without symlinks. Its identity
+//! npm under `lib/node_modules/npm/`: the official Node layout, without symlinks. Its identity
 //! is the tree digest pinned in the catalog: a sha256 over one line per regular file,
 //! `<path>\t<x|->\t<sha256>\n` in byte order of the path. `nodeRuntime.ts` computes the same digest
 //! when it builds the archive, so a tree that verifies is byte-for-byte the published one.
@@ -106,7 +106,7 @@ pub fn stage(
             write(&mut output, &buffer[..count])?;
         }
         // No per-file fsync: on macOS it is a full flush (~10 ms) for each of ~2,000 files. A
-        // tree torn by a crash never runs — it fails verification and is installed again.
+        // tree torn by a crash never runs. It fails verification and is installed again.
         let executable = entry.header().mode().map_err(|_| unsafe_archive())? & 0o111 != 0;
         fs::set_permissions(
             &destination,

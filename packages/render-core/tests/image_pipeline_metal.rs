@@ -2,15 +2,15 @@
 //! driven through a real `RenderState` over an offscreen Metal surface (mirrors
 //! `eviction_metal.rs`). Two guarantees:
 //!
-//!   (1) MIPMAP GATE — an image a visible node draws BELOW its native pixel size
+//!   (1) MIPMAP GATE: an image a visible node draws BELOW its native pixel size
 //!       uploads WITH a mip chain (`asset_mipmapped` true); an image drawn at/
 //!       above native size uploads PLAIN (no mip chain → −1/3 VRAM). The VRAM
 //!       report for the at-native asset is LOWER than the mipmapped one of the
 //!       same native size, proving the saving.
 //!
-//!   (2) PLACEHOLDER-THEN-UPGRADE — the first frame a never-decoded image becomes
+//!   (2) PLACEHOLDER-THEN-UPGRADE: the first frame a never-decoded image becomes
 //!       visible paints the GRAY PLACEHOLDER (the decode is deferred past paint),
-//!       and the NEXT frame — with NO new decode — pops to the real image pixels.
+//!       and the NEXT frame, with NO new decode, pops to the real image pixels.
 //!
 //! Skipped (logged, not failed) on a headless box with no system-default Metal
 //! device, exactly like the golden/bench/eviction native tests.
@@ -49,7 +49,7 @@ impl Clock for InstantClock {
     }
 }
 
-/// A solid `ASSET_PX`-square PNG of one RGB color — a real decodable asset.
+/// A solid `ASSET_PX`-square PNG of one RGB color: a real decodable asset.
 fn solid_png(color: Color) -> Vec<u8> {
     let mut surface = surfaces::raster_n32_premul((ASSET_PX, ASSET_PX)).expect("raster");
     surface.canvas().clear(color);
@@ -94,7 +94,7 @@ fn image_section_fit(asset_id: u32, fit: u8) -> Vec<u8> {
 }
 
 /// One UPSERT record (CORE + IMAGE section) appended to a BULK delta buffer
-/// under construction — the shared per-node building block the multi-node
+/// under construction: the shared per-node building block the multi-node
 /// tests below use instead of the single-node `one_image_scene`.
 fn push_image_upsert(buf: &mut Vec<u8>, id: u32, x: f32, y: f32, w: f32, h: f32, section: Vec<u8>) {
     let core = image_core(id, x, y, w, h);
@@ -105,7 +105,7 @@ fn push_image_upsert(buf: &mut Vec<u8>, id: u32, x: f32, y: f32, w: f32, h: f32,
     buf.extend_from_slice(&section);
 }
 
-/// A BULK delta header (magic + version + `count` ops + BULK flag) — the
+/// A BULK delta header (magic + version + `count` ops + BULK flag): the
 /// shared prefix every multi-node scene builder below writes before appending
 /// its own `push_image_upsert` calls.
 fn bulk_header(count: u32) -> Vec<u8> {
@@ -186,12 +186,12 @@ fn render_once(state: &mut RenderState) {
 
 /// (1) MIPMAP GATE: a 200px-native asset drawn into an 80×80 box (downscale) is
 /// uploaded mipmapped; the SAME asset drawn into a 300×300 box (upscale, at/above
-/// native) is uploaded plain — and the plain texture's VRAM share is the −1/3
+/// native) is uploaded plain, and the plain texture's VRAM share is the −1/3
 /// lower (no mip chain).
 #[test]
 fn mipmap_gate_mips_downscaled_and_not_at_native() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("mipmap_gate: no system-default Metal device — skipping");
+        eprintln!("mipmap_gate: no system-default Metal device, skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
@@ -228,7 +228,7 @@ fn mipmap_gate_mips_downscaled_and_not_at_native() {
 
     // The mip OVERHEAD (+1/3) is verified like-for-like on each texture's own
     // upload size (8e.2 footprint-downscale means the two assets no longer upload
-    // at the SAME size — the downscaled one is now SMALLER too, so a raw
+    // at the SAME size: the downscaled one is now SMALLER too, so a raw
     // cross-state VRAM compare would conflate two savings). For each, derive the
     // expected per-texel estimate from its actual uploaded dims and assert the
     // mipmapped one carries the +1/3 while the plain one does not.
@@ -251,18 +251,18 @@ fn mipmap_gate_mips_downscaled_and_not_at_native() {
     // Plain texture's VRAM share = exactly its texels (no mip chain).
     assert_eq!(
         image_est_plain, plain_texels,
-        "at-native image VRAM is plain (no +1/3 mip overhead — the gated saving)"
+        "at-native image VRAM is plain (no +1/3 mip overhead: the gated saving)"
     );
 }
 
 /// (2) PLACEHOLDER-THEN-UPGRADE: a never-decoded visible image paints the gray
 /// placeholder on the FIRST frame (its decode queued off the render thread),
 /// then pops to the real pixels on the first frame after the decode finished,
-/// which takes it with no decode of its own — and no later frame decodes again.
+/// which takes it with no decode of its own, and no later frame decodes again.
 #[test]
 fn placeholder_first_frame_then_real_image_pops_next_frame() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("placeholder_pop: no system-default Metal device — skipping");
+        eprintln!("placeholder_pop: no system-default Metal device, skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
@@ -303,7 +303,7 @@ fn placeholder_first_frame_then_real_image_pops_next_frame() {
         "(2) frame 2 POPS to the real red image, got {px2:?}"
     );
 
-    // ── FRAME 3: the asset is hot — NO new decode.
+    // ── FRAME 3: the asset is hot; NO new decode.
     render_once(&mut state);
     assert_eq!(
         frame_metrics().image_decodes,
@@ -315,7 +315,7 @@ fn placeholder_first_frame_then_real_image_pops_next_frame() {
     );
 }
 
-/// A solid `ASSET_PX`-square block of UNPREMULTIPLIED RGBA8 — the off-thread
+/// A solid `ASSET_PX`-square block of UNPREMULTIPLIED RGBA8: the off-thread
 /// decode product the web shell hands to `register_asset_rgba` (no PNG header).
 fn solid_rgba(color: Color) -> (Vec<u8>, u32, u32) {
     let (r, g, b) = (color.r(), color.g(), color.b());
@@ -326,10 +326,10 @@ fn solid_rgba(color: Color) -> (Vec<u8>, u32, u32) {
     (px, ASSET_PX as u32, ASSET_PX as u32)
 }
 
-/// (2b — THE off-thread-decode regression) The web fast path decodes images OFF
+/// (2b: THE off-thread-decode regression) The web fast path decodes images OFF
 /// the render thread and lands them via `register_asset_rgba` (which seats
 /// `cpu_source`) AFTER the scene's tiles are already painted + cached, with only a
-/// bare `markDirty()` — NO scene delta. Before the fix, `decode_referenced_assets`
+/// bare `markDirty()`: NO scene delta. Before the fix, `decode_referenced_assets`
 /// uploaded the texture but never dirtied the referencing node's cached tiles, so
 /// the image stayed a gray placeholder until an unrelated viewport change happened
 /// to re-raster it (the "images only appear after I scroll, all-or-nothing" bug).
@@ -338,13 +338,13 @@ fn solid_rgba(color: Color) -> (Vec<u8>, u32, u32) {
 #[test]
 fn rgba_asset_registered_after_paint_pops_same_frame_without_scroll() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("rgba_post_paint_pop: no system-default Metal device — skipping");
+        eprintln!("rgba_post_paint_pop: no system-default Metal device, skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
     render_core::testing::configure_test_background(&mut state);
 
-    // The scene references asset 7, but it is NOT registered yet — exactly the
+    // The scene references asset 7, but it is NOT registered yet, exactly the
     // real flow: the node commits before its off-thread decode resolves.
     state.apply_deltas(&one_image_scene(10, 0.0, 0.0, 200.0, 200.0, 7));
 
@@ -358,12 +358,12 @@ fn rgba_asset_registered_after_paint_pops_same_frame_without_scroll() {
     );
 
     // The off-thread decode resolves: the web shell hands raw RGBA in. This is a
-    // bare register with NO delta — the only signal is `markDirty()` (the loop wakes
+    // bare register with NO delta: the only signal is `markDirty()` (the loop wakes
     // and renders the next frame), so render-core itself must dirty the tiles.
     let (rgba, w, h) = solid_rgba(Color::from_rgb(30, 30, 220));
     state.register_asset_rgba(7, rgba, w, h);
 
-    // ── FRAME 2: NO viewport change, NO delta — just the next render after the
+    // ── FRAME 2: NO viewport change, NO delta; just the next render after the
     // asset landed. The fix dirties the node's tiles in `decode_referenced_assets`
     // (before the schedule's `take_dirty`), so they re-raster THIS frame and the
     // probed pixel pops to blue.
@@ -383,14 +383,14 @@ fn rgba_asset_registered_after_paint_pops_same_frame_without_scroll() {
     );
 }
 
-/// (3 — Lever 1) FOOTPRINT DOWNSCALE: a 200px-native asset drawn into a small
+/// (3: Lever 1) FOOTPRINT DOWNSCALE: a 200px-native asset drawn into a small
 /// 50×50 box uploads a SMALL texture (≈ the displayed footprint, stepped), NOT
-/// the full 200×200 native — the core VRAM lever. Asserts the uploaded dims are
+/// the full 200×200 native, the core VRAM lever. Asserts the uploaded dims are
 /// well below native AND the image VRAM is a fraction of a full-size upload.
 #[test]
 fn upload_downscales_a_large_asset_to_its_small_footprint() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("footprint_downscale: no system-default Metal device — skipping");
+        eprintln!("footprint_downscale: no system-default Metal device, skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
@@ -415,7 +415,7 @@ fn upload_downscales_a_large_asset_to_its_small_footprint() {
     // FAR below native (200). This is THE Lever-1 assertion: dims ≈ footprint.
     assert!(
         uw <= 64 && uh <= 64,
-        "uploaded texture ≈ footprint (≤64), not native — got {uw}×{uh}"
+        "uploaded texture ≈ footprint (≤64), not native: got {uw}×{uh}"
     );
     assert!(
         uw < nw && uh < nh,
@@ -435,17 +435,17 @@ fn upload_downscales_a_large_asset_to_its_small_footprint() {
     );
 }
 
-/// (3 — Lever 3) UPLOAD TIMESLICE: a single frame newly referencing MANY
+/// (3: Lever 3) UPLOAD TIMESLICE: a single frame newly referencing MANY
 /// never-decoded images keeps its (re)uploads within the per-frame budget
 /// (`MAX_IMAGE_UPLOADS_PER_FRAME` uploads, `MAX_IMAGE_UPLOAD_BYTES_PER_FRAME`
-/// bytes) — the rest defer to later frames (placeholder meanwhile), so one frame
+/// bytes); the rest defer to later frames (placeholder meanwhile), so one frame
 /// can never freeze on a pathological batch. Renders repeatedly and asserts NO
 /// frame ever exceeds the budget, and that the working set fully resolves across
 /// frames.
 #[test]
 fn per_frame_image_uploads_are_capped_by_the_budget() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("upload_timeslice: no system-default Metal device — skipping");
+        eprintln!("upload_timeslice: no system-default Metal device, skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
@@ -506,7 +506,7 @@ fn per_frame_image_uploads_are_capped_by_the_budget() {
         "the full {N}-image working set resolved across frames (timeslice drained)"
     );
     // Each first decode is prepared off the render thread and uploads on a
-    // later frame — so MORE than one frame did the work, never all in one.
+    // later frame, so MORE than one frame did the work, never all in one.
     assert!(
         frames_to_resolve > 1,
         "the batch spread across multiple frames (not one freeze), took {frames_to_resolve}"
@@ -519,13 +519,13 @@ fn per_frame_image_uploads_are_capped_by_the_budget() {
 /// (FIX #6) SHARED-ASSET MIPMAP GATE: a hero node draws an asset UPSCALED (no
 /// downscale) while a thumbnail node draws the SAME asset DOWNSCALED. Before
 /// the fix, the per-asset footprint aggregate was the MAX across referencing
-/// nodes — so the gate saw only the hero's at/above-native footprint and never
+/// nodes, so the gate saw only the hero's at/above-native footprint and never
 /// mipmapped, leaving the thumbnail aliased forever. The fix aggregates via
 /// MIN for the mip decision, so ANY downscaling referencing node wins.
 #[test]
 fn mipmap_gate_uses_any_downscaling_referencing_node_not_the_largest() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("shared_asset_mipmap: no system-default Metal device — skipping");
+        eprintln!("shared_asset_mipmap: no system-default Metal device, skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
@@ -554,14 +554,14 @@ fn mipmap_gate_uses_any_downscaling_referencing_node_not_the_largest() {
 
 /// (FIX #7) COVER-FIT FOOTPRINT: a WIDE, SHORT box (200×25) covers a SQUARE
 /// (250×250) native asset. Cover scales by the axis that DICTATES the
-/// max-scale — here the width (200/250 = 0.8) — producing a 200×200 painted
+/// max-scale (here the width (200/250 = 0.8)) producing a 200×200 painted
 /// dst, not the box's own 200×25. Before the fix the upload footprint was the
 /// raw AABB box (200×25), starving the upload to a ~32px-tall texture for a
 /// region that's actually sampled at ~200px tall.
 #[test]
 fn cover_fit_footprint_follows_the_dst_rect_not_the_raw_box() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("cover_footprint: no system-default Metal device — skipping");
+        eprintln!("cover_footprint: no system-default Metal device, skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
@@ -608,12 +608,12 @@ fn cover_fit_footprint_follows_the_dst_rect_not_the_raw_box() {
     // The fixed footprint (≈200×200, stepped/capped at native 250×250) is FAR
     // taller than the pre-fix AABB-based one would have been (height ≈32, the
     // stepped target for a raw 25px-tall box). Assert the fixed height clears
-    // that pre-fix ceiling by a wide margin — a tight >=100 bound that only
+    // that pre-fix ceiling by a wide margin: a tight >=100 bound that only
     // the fit-aware footprint (not the raw box) can satisfy.
     assert!(
         uh >= 100,
         "cover's dst-rect footprint must size the upload from the ~200px-tall \
-         painted region, not the box's own 25px height — got {uw}×{uh}"
+         painted region, not the box's own 25px height: got {uw}×{uh}"
     );
     eprintln!("{{\"event\":\"cover_footprint\",\"upload_px\":[{uw},{uh}]}}");
 }
@@ -622,12 +622,12 @@ fn cover_fit_footprint_follows_the_dst_rect_not_the_raw_box() {
 /// (real wall time, too fast/variable for a tiny test asset's decode to
 /// reliably exhaust a budget), this reproduces the REAL cost asymmetry the
 /// production pipeline has: the pre-pass's per-footprint check
-/// (`decode_referenced_assets`) is CHEAP (a HashMap/Vec op — no decode), while
+/// (`decode_referenced_assets`) is CHEAP (a HashMap/Vec op: no decode), while
 /// the post-paint upgrade's per-item work (`ensure_asset_uploaded`, when it
-/// decodes) is the EXPENSIVE part (60–326 ms in production). The first
-/// `switch_after` calls advance by `pre_step` (cheap — lets the pre-pass queue
+/// decodes) is the EXPENSIVE part (60-326 ms in production). The first
+/// `switch_after` calls advance by `pre_step` (cheap: lets the pre-pass queue
 /// the WHOLE batch into `deferred` well within its own half-budget deadline);
-/// every call after that advances by `post_step` (expensive — trips the
+/// every call after that advances by `post_step` (expensive: trips the
 /// post-paint budget quickly, so only a few items decode before it stops).
 /// A FRESH instance is used for every `render()` call in the test (the clock
 /// carries no state `RenderState` itself depends on across frames), so each
@@ -656,20 +656,20 @@ impl Clock for StepClock {
 
 /// (FIX #22) DECODE BUDGET: a batch of NEWLY-referenced images (never decoded)
 /// all become visible on the same frame. Before the fix, the post-paint
-/// upgrade pass decoded EVERY one of them in a single `render()` call — no
+/// upgrade pass decoded EVERY one of them in a single `render()` call: no
 /// deadline, only the (post-decode) upload COUNT was budgeted (the sibling
 /// `per_frame_image_uploads_are_capped_by_the_budget` test above only checks
-/// `image_uploads`, which is why it didn't catch this — `image_decodes` was
+/// `image_uploads`, which is why it didn't catch this: `image_decodes` was
 /// unbounded even though `image_uploads` was fine). With a step-clock
 /// simulating a tight shared per-frame budget, one `render()` call must decode
-/// ONLY PART of the batch (progress guaranteed, never zero — see the pure
-/// `upgrade_budget_tests` in `assets.rs` — but never the WHOLE batch either);
-/// repeated renders drain the rest, and every asset eventually resolves —
-/// nothing is permanently lost.
+/// ONLY PART of the batch (progress guaranteed, never zero (see the pure
+/// `upgrade_budget_tests` in `assets.rs`) but never the WHOLE batch either);
+/// repeated renders drain the rest, and every asset eventually resolves.
+/// Nothing is permanently lost.
 #[test]
 fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("decode_budget: no system-default Metal device — skipping");
+        eprintln!("decode_budget: no system-default Metal device, skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
@@ -680,7 +680,7 @@ fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
     for i in 0..N {
         state.register_asset(i + 1, solid_png(Color::from_rgb((i * 5) as u8, 100, 200)));
         // Tiny (4×4) nodes packed tightly near the origin so the whole batch
-        // lands in a handful of tiles — keeps paint's OWN clock checks (a
+        // lands in a handful of tiles: keeps paint's OWN clock checks (a
         // batch boundary every 16 painted tiles) out of the picture.
         push_image_upsert(
             &mut buf,
@@ -715,9 +715,9 @@ fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
         "a tight budget must NOT decode the WHOLE batch in one frame, got {decodes_frame1}/{N}"
     );
 
-    // Repeated renders (the SAME tight per-frame shape every time — a fresh
+    // Repeated renders (the SAME tight per-frame shape every time: a fresh
     // clock per call, since nothing in `RenderState` depends on clock state
-    // surviving across frames) eventually resolve the WHOLE batch — nothing
+    // surviving across frames) eventually resolve the WHOLE batch. Nothing
     // lost, just spread across frames.
     for _ in 0..300 {
         state.render(budget_ms, &make_clock());
@@ -742,7 +742,7 @@ fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
 #[test]
 fn a_settled_zoom_uploads_the_image_once_at_its_footprint() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("settled_zoom_upload: no system-default Metal device — skipping");
+        eprintln!("settled_zoom_upload: no system-default Metal device, skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
@@ -788,7 +788,7 @@ fn a_settled_zoom_uploads_the_image_once_at_its_footprint() {
 #[test]
 fn a_settled_zoom_bakes_the_image_tiles_once_with_the_new_texture() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("settled_zoom_once: no system-default Metal device — skipping");
+        eprintln!("settled_zoom_once: no system-default Metal device, skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());

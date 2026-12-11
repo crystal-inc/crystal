@@ -8,8 +8,8 @@ use crate::render::Viewport;
 use crate::scene::chrome_state::ChromeRemoteSelection;
 use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 
-/// Paint only corner squares (bits 0–3). Side resize remains available along
-/// entire edges; its capability bits (4–7) do not create midpoint squares.
+/// Paint only corner squares (bits 0-3). Side resize remains available along
+/// entire edges; its capability bits (4-7) do not create midpoint squares.
 pub(super) fn draw_handles(
     canvas: &Canvas,
     corners: &[(f32, f32); 4],
@@ -17,7 +17,7 @@ pub(super) fn draw_handles(
     accent: Color,
     dpr: f32,
 ) {
-    // Constant device-px half-extent — independent of viewport.scale.
+    // Constant device-px half-extent: independent of viewport.scale.
     let half = HANDLE_PX * dpr * 0.5;
 
     let mut fill = Paint::default();
@@ -43,20 +43,20 @@ pub(super) fn draw_handles(
 
 /// BLOK 3.4: cap on the SECONDARY (non-primary, handle-less) per-node outline
 /// boxes drawn per frame. With hundreds of nodes selected the per-node outlines
-/// are visual noise anyway — the primary, handle-bearing boxes (always drawn)
+/// are visual noise anyway: the primary, handle-bearing boxes (always drawn)
 /// carry the selection; a stable first-N subset avoids any frame-to-frame
 /// blinking.
 pub const MAX_SECONDARY_SELECTION_BOXES: usize = 128;
 
 /// The bounded draw plan for the selection pass: indices into `selection` that
 /// actually stroke this frame, preserving order. Rules:
-///   * OFF-SCREEN boxes are culled (their device AABB misses the surface — a
+///   * OFF-SCREEN boxes are culled (their device AABB misses the surface: a
 ///     rotated box is culled by the AABB of its rotated corners, conservative);
 ///   * PRIMARY / handle-bearing / drop-target boxes always draw (bounded by
-///     nature — one primary per transform scope, a handful of drop targets);
-///   * secondary outlines draw up to `cap` (stable first-N — no blinking).
+///     nature: one primary per transform scope, a handful of drop targets);
+///   * secondary outlines draw up to `cap` (stable first-N: no blinking).
 ///
-/// Pure — unit-tested without a GPU.
+/// Pure: unit-tested without a GPU.
 pub fn selection_draw_plan(
     selection: &[crate::scene::chrome_state::ChromeSelection],
     viewport: &Viewport,
@@ -94,7 +94,7 @@ pub fn selection_draw_plan(
 }
 
 /// Draw one remote collaborator's selection box: a rotated world box stroked in
-/// THAT user's color (constant device-px width). No fill, no handles — a plain
+/// THAT user's color (constant device-px width). No fill, no handles: a plain
 /// colored outline so a peer's selection reads distinctly from the local one
 /// without disturbing the local-selection draw. Projects through the SAME
 /// `device_corners` as everything else (no swim).

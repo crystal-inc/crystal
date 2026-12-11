@@ -2,19 +2,19 @@
 //! docs/render-core-audit/03-tiling.md): `set_viewport` had NO finiteness guard,
 //! unlike `world_to_tiles` (`tiles/grid.rs`), which already fails safe on
 //! NaN/inf. A non-finite `scale`/`x`/`y`/`w`/`h`/`dpr` saturates the tile-space
-//! casts downstream — worst case, an `inf` pan can make `visible_interest_rects`'
+//! casts downstream: worst case, an `inf` pan can make `visible_interest_rects`'
 //! `min_x`/`max_x` collapse to DIFFERENT i32 extremes once `ceil_exclusive_tile`'s
-//! `- 1` is folded in, producing a `TileRange` spanning ~i32::MIN..=i32::MAX —
+//! `- 1` is folded in, producing a `TileRange` spanning ~i32::MIN..=i32::MAX:
 //! `range.tiles()` then tries to iterate ~i32² tiles on the very next `render()`,
 //! wedging the render thread. This drives a REAL `RenderState` through a Metal
 //! offscreen surface (`set_viewport` alone doesn't reach `visible_interest_
-//! rects` — the schedule rebuild inside `render()` does), so — unlike P0 #14's
-//! pure-CPU repro — this needs the `metal` feature, like the other `_metal.rs`
+//! rects`; the schedule rebuild inside `render()` does), so, unlike P0 #14's
+//! pure-CPU repro, this needs the `metal` feature, like the other `_metal.rs`
 //! integration tests.
 //!
 //! Also proves the "keep the previous viewport" contract: after a corrupt
 //! `set_viewport` call, a FOLLOW-UP good `set_viewport` + `render()` must still
-//! paint correctly — the corrupt call must not have left `RenderState` in a
+//! paint correctly; the corrupt call must not have left `RenderState` in a
 //! broken/partial state.
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
@@ -50,7 +50,7 @@ impl Clock for InstantClock {
 }
 
 /// Make a Metal context + an offscreen surface of `(w, h)`. Mirrors
-/// `tests/resize_surface_metal.rs` — kept local (each `tests/*.rs` file
+/// `tests/resize_surface_metal.rs`: kept local (each `tests/*.rs` file
 /// compiles as its own independent crate; there is no shared `tests/common/`
 /// module in this crate today).
 fn make_metal(w: i32, h: i32) -> Option<(gpu::DirectContext, Surface)> {
@@ -138,7 +138,7 @@ fn bulk_header(count: u32) -> Vec<u8> {
 
 const RED: u32 = 0xFF0000FF;
 
-/// A single RED rect at (40,40)-(160,160) — small enough that a 256² viewport
+/// A single RED rect at (40,40)-(160,160): small enough that a 256² viewport
 /// keeps it comfortably centered.
 fn one_rect_scene() -> Vec<u8> {
     let mut buf = bulk_header(1);
@@ -208,7 +208,7 @@ fn assert_returns_within_after_setup<Setup, Action, State>(
         Ok(Err(payload)) => panic::resume_unwind(payload),
         Err(mpsc::RecvTimeoutError::Timeout) => {
             panic!(
-                "HANG DETECTED (regression — P0 #15, `set_viewport` finiteness \
+                "HANG DETECTED (regression: P0 #15, `set_viewport` finiteness \
                  guard): {what} did not return within {timeout:?}. This was fixed \
                  by rejecting a non-finite x/y/scale/w/h/dpr in \
                  `render::engine::input::RenderState::set_viewport`; something \
@@ -227,28 +227,28 @@ const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(2);
 /// A full `set_viewport` argument tuple: `(x, y, scale, w, h, dpr)`.
 type ViewportArgs = (f32, f32, f32, f32, f32, f32);
 
-/// A sane, all-finite baseline — used for both the pre-corruption paint and
+/// A sane, all-finite baseline: used for both the pre-corruption paint and
 /// the post-corruption recovery check.
 const BASELINE: ViewportArgs = (0.0, 0.0, 1.0, 256.0, 256.0, 1.0);
 
 /// Corrupt-call cases. Each overrides ONE field of a NONZERO-pan baseline
 /// (`x = 50, y = 30`) so a bad `scale` (or a directly bad `x`/`y`) propagates
-/// as a genuinely INFINITE `pan_dx = tx · factor` — `tx = 0` would silently
+/// as a genuinely INFINITE `pan_dx = tx · factor`: `tx = 0` would silently
 /// neutralize `0 · inf` to `NaN` (which casts safely to tile `0`, no
 /// explosion), masking the exact bug the audit describes. A bad `w` needs no
-/// such trick — `visible_interest_rects`' `max_x = surface_w - pan_dx`
+/// such trick: `visible_interest_rects`' `max_x = surface_w - pan_dx`
 /// propagates it directly.
 ///
 /// Traced mechanism (confirmed by hand before writing this): with a genuinely
 /// infinite `pan_dx`, `min_x`/`max_x` collapse to `-inf`/`-inf` (or `+inf` on
 /// the other sign), whose `(coord / TILE_SIZE).floor() as i32` casts
-/// SATURATE — Rust's float→int cast maps `+inf → i32::MAX`, `-inf → i32::MIN`,
+/// SATURATE; Rust's float→int cast maps `+inf → i32::MAX`, `-inf → i32::MIN`,
 /// `NaN → 0`. A bad `w`/`h` alone drives `max_x` to `+inf` while `min_x` stays
 /// finite, so the range's `max_col` saturates to `i32::MAX` while `min_col`
-/// stays small — a `TileRange` spanning billions of columns.
+/// stays small: a `TileRange` spanning billions of columns.
 /// `count_blank_visible` (`render/engine/frame.rs`, called unconditionally at
 /// the TOP of `render()`, before any budget check) walks `visible.tiles()`
-/// once — that walk alone is the hang, before the schedule/bake budget ever
+/// once. That walk alone is the hang, before the schedule/bake budget ever
 /// gets a chance to run.
 fn corrupt_cases() -> Vec<(&'static str, ViewportArgs)> {
     vec![
@@ -264,7 +264,7 @@ fn corrupt_cases() -> Vec<(&'static str, ViewportArgs)> {
             "x = +inf (pan-driven)",
             (f32::INFINITY, 30.0, 1.0, 256.0, 256.0, 1.0),
         ),
-        // Absurd-but-FINITE surface size, sane everything else — does NOT trip
+        // Absurd-but-FINITE surface size, sane everything else: does NOT trip
         // `is_finite()`, and (unlike a pan/scale-driven corruption, where the
         // SAME shift moves both `min_x`/`max_x` together) inflates only the
         // `max` side, so `MAX_SANE_SCALE` alone would not catch it either.
@@ -290,7 +290,7 @@ fn corrupt_cases() -> Vec<(&'static str, ViewportArgs)> {
             "scale = 1e30, nonzero pan",
             (50.0, 30.0, 1.0e30, 256.0, 256.0, 1.0),
         ),
-        // `x` alone at an absurd-but-finite magnitude, with a SANE scale — the
+        // `x` alone at an absurd-but-finite magnitude, with a SANE scale: the
         // `MAX_SANE_SCALE` gate in `set_viewport` does NOT catch this (scale is
         // fine), so this case exercises `visible_interest_rects`'s saturating
         // arithmetic as the sole remaining defense.
@@ -299,7 +299,7 @@ fn corrupt_cases() -> Vec<(&'static str, ViewportArgs)> {
             (1.0e30, 30.0, 1.0, 256.0, 256.0, 1.0),
         ),
         // `dpr` multiplies into `factor = scale · dpr` exactly like `scale`, so a
-        // huge FINITE dpr reaches the same tile-space casts a huge scale would —
+        // huge FINITE dpr reaches the same tile-space casts a huge scale would:
         // needs its own `MAX_SANE_DPR` gate (review tightening of P0 #15).
         (
             "dpr = 1e30 (absurd-but-finite)",
@@ -319,17 +319,17 @@ fn corrupt_cases() -> Vec<(&'static str, ViewportArgs)> {
 
 /// For each corrupt case, drive the REAL sequence the audit named dangerous
 /// ("set_viewport(...) + a frame"): construct a fresh `RenderState` (built
-/// INSIDE the closure — a Metal `DirectContext`/`Surface` aren't `Send`, so it
+/// INSIDE the closure: a Metal `DirectContext`/`Surface` aren't `Send`, so it
 /// can't be built outside and moved in), paint a baseline frame, corrupt the
-/// viewport, render again (the actual hang site — `visible_interest_rects` /
+/// viewport, render again (the actual hang site: `visible_interest_rects` /
 /// `count_blank_visible` run inside `render()`, NOT inside `set_viewport`
 /// itself), then recover with a good `set_viewport` and confirm the SAME
-/// baseline pixel still paints — proving the corrupted call left `RenderState`
+/// baseline pixel still paints, proving the corrupted call left `RenderState`
 /// usable, not just "didn't crash this one call".
 #[test]
 fn corrupt_viewport_does_not_hang_and_leaves_the_state_usable() {
     if make_metal(64, 64).is_none() {
-        eprintln!("viewport_finite_cap: no system-default Metal device — skipping");
+        eprintln!("viewport_finite_cap: no system-default Metal device, skipping");
         return;
     }
 
@@ -363,7 +363,7 @@ fn corrupt_viewport_does_not_hang_and_leaves_the_state_usable() {
                     "baseline frame must paint red, got {baseline:?}"
                 );
 
-                // Corrupt: the audit's exact scenario — `set_viewport` with a
+                // Corrupt: the audit's exact scenario; `set_viewport` with a
                 // non-finite/absurd field, then a frame. Pre-fix, this is the hang
                 // site (or an OOB / saturated-cast panic for some inputs).
                 let (x, y, scale, w, h, dpr) = corrupt;
@@ -373,7 +373,7 @@ fn corrupt_viewport_does_not_hang_and_leaves_the_state_usable() {
                 };
                 state.render(1000.0, &clock);
 
-                // Recovery: a subsequent GOOD `set_viewport` must still work — the
+                // Recovery: a subsequent GOOD `set_viewport` must still work; the
                 // corrupt call must have been REJECTED (keeping the last-known-good
                 // viewport), not partially applied.
                 let (x, y, scale, w, h, dpr) = BASELINE;

@@ -2,7 +2,7 @@ use super::*;
 use skia_safe::{surfaces, Color, EncodedImageFormat, Surface};
 
 /// Encode a tiny PNG: a 2×2 checkerboard of RED (top-left, bottom-right) and
-/// BLUE (top-right, bottom-left) — a known asset whose halves let fit math
+/// BLUE (top-right, bottom-left); a known asset whose halves let fit math
 /// be probed (which color lands where after scale+center). Built with Skia
 /// so the bytes are a real, decodable PNG (the "tiny 4×4 PNG literal" the
 /// task asks for, produced deterministically rather than hardcoded).
@@ -24,7 +24,7 @@ fn checker_png() -> Vec<u8> {
         .to_vec()
 }
 
-/// A solid `w`×`h` PNG of one RGB color — for fit positioning probes where a
+/// A solid `w`×`h` PNG of one RGB color, for fit positioning probes where a
 /// uniform color reads cleanly inside vs outside the painted dst rect.
 fn solid_png(w: i32, h: i32, color: Color) -> Vec<u8> {
     let mut surface = surfaces::raster_n32_premul((w, h)).expect("raster solid");
@@ -193,21 +193,21 @@ fn contain_letterboxes_where_cover_fills_and_clips() {
         0.0,
         1.0,
     );
-    // Left letterbox band — empty (white).
+    // Left letterbox band: empty (white).
     assert_close(
         read_px(&mut surface, 10, 50),
         [255, 255, 255, 255],
         4,
         "contain left band",
     );
-    // Center — the green image.
+    // Center: the green image.
     assert_close(
         read_px(&mut surface, 100, 50),
         [0, 200, 0, 255],
         6,
         "contain center",
     );
-    // Right letterbox band — empty.
+    // Right letterbox band: empty.
     assert_close(
         read_px(&mut surface, 190, 50),
         [255, 255, 255, 255],
@@ -226,7 +226,7 @@ fn contain_letterboxes_where_cover_fills_and_clips() {
         0.0,
         1.0,
     );
-    // Corners + center inside the box — all green (full cover).
+    // Corners + center inside the box: all green (full cover).
     assert_close(read_px(&mut surface, 5, 5), [0, 200, 0, 255], 6, "cover TL");
     assert_close(
         read_px(&mut surface, 195, 95),
@@ -240,7 +240,7 @@ fn contain_letterboxes_where_cover_fills_and_clips() {
         6,
         "cover center",
     );
-    // Below the box (y = 110) — clipped → still white.
+    // Below the box (y = 110): clipped → still white.
     assert_close(
         read_px(&mut surface, 100, 110),
         [255, 255, 255, 255],
@@ -303,7 +303,7 @@ fn missing_asset_paints_the_gray_placeholder_and_its_icon() {
     );
     // The icon frame stroke runs the rect at x = cx - icon_size = 50 (width
     // 1.5, anti-aliased over the #E8E8E8 placeholder). The stroke DARKENS
-    // the gray toward #AAAAAA — assert it's meaningfully darker than the
+    // the gray toward #AAAAAA: assert it's meaningfully darker than the
     // placeholder fill (an exact #AAAAAA pin would land on the AA edge band).
     let stroke_px = read_px(&mut surface, 50, 100);
     assert!(
@@ -332,8 +332,8 @@ fn mipmaps_downscale_without_hard_aliasing() {
     // A 64×64 checkerboard of 1px red/blue cells drawn into a tiny 8×8 box
     // (8:1 downscale → each dest pixel's footprint spans an 8×8 block of
     // alternating cells). With mipmaps + linear sampling the footprint is
-    // AVERAGED to a red+blue mid-purple — both R and B carry meaningful
-    // values everywhere — instead of the hard per-pixel red/blue speckle a
+    // AVERAGED to a red+blue mid-purple, both R and B carry meaningful
+    // values everywhere, instead of the hard per-pixel red/blue speckle a
     // nearest-neighbor sample would produce. Sanity (not pixel-exact): the
     // whole box reads averaged, no pure-channel cell survives.
     let n = 64;
@@ -360,7 +360,7 @@ fn mipmaps_downscale_without_hard_aliasing() {
 
     let eff = box_eff(8.0, 8.0, [0.0; 4]);
     let mut surface = paint_to_surface(8, 8, &eff, Some((&img, true)), ImageFit::Fill, 0.0, 1.0);
-    // Every box pixel must be an averaged red+blue — neither pure red
+    // Every box pixel must be an averaged red+blue: neither pure red
     // ([255,0,*]) nor pure blue ([0,0,255]) survives the downscale.
     for y in 0..8 {
         for x in 0..8 {
@@ -400,7 +400,7 @@ fn at_native_non_mipmapped_image_paints_its_color() {
     // The at/above-native path: a 50×50 asset uploaded WITHOUT mipmaps
     // (`mipmapped = false`, the gate's plain-upload branch) drawn 1:1 into a
     // 50×50 box. With no mip chain + `MipmapMode::None` the base level is
-    // sampled directly — the solid color must paint cleanly, proving the
+    // sampled directly: the solid color must paint cleanly, proving the
     // non-mipmapped path renders correctly (no reliance on a mip chain it
     // doesn't carry).
     let img = decode(&solid_png(50, 50, Color::from_rgb(0, 200, 0)));
@@ -431,9 +431,9 @@ fn downscale_decision_mips_when_any_node_shrinks_below_native() {
     );
 
     // Mixed footprints across nodes, run through the PRODUCTION aggregation
-    // (`AssetFootprint`) — NOT a hand-rolled `.any()` composed independently
+    // (`AssetFootprint`): NOT a hand-rolled `.any()` composed independently
     // of the real code path. A test that composes its own aggregation can
-    // pass while the production aggregation (which used MAX, not MIN — FIX
+    // pass while the production aggregation (which used MAX, not MIN: FIX
     // #6) computes something else entirely; routing through `AssetFootprint`
     // is what actually exercises the bug/fix.
     let mut mixed = AssetFootprint::new();
@@ -480,7 +480,7 @@ fn mip_gate_uses_min_footprint_so_any_downscaling_node_wins() {
     // would wrongly say "no mip" (the hero's footprint is at/above native).
     assert!(
         !node_downscales_asset(agg.max_w, agg.max_h, native.0, native.1),
-        "the old MAX-based decision is the wrong answer here — pins the bug this fix removes"
+        "the old MAX-based decision is the wrong answer here: pins the bug this fix removes"
     );
 }
 
@@ -489,11 +489,11 @@ fn mip_gate_uses_min_footprint_so_any_downscaling_node_wins() {
 #[test]
 fn fit_device_footprint_uses_the_cover_dst_rect_not_the_raw_box() {
     // An 800×100 banner box covered by a 1000×1000 native asset scales by
-    // the WIDTH (800/1000 = 0.8 — the axis that dictates cover's max-scale)
+    // the WIDTH (800/1000 = 0.8: the axis that dictates cover's max-scale)
     // to an 800×800 dst, NOT the box's own 800×100. The footprint used to
     // size the upload must reflect the 800×800 dst (what's actually
     // painted, even though only the center 100px-tall strip survives the
-    // clip) — sizing from the raw box would starve the height axis to a
+    // clip): sizing from the raw box would starve the height axis to a
     // small fraction of what's sampled.
     let (dw, dh) = fit_device_footprint(ImageFit::Cover, 800.0, 100.0, 1000.0, 1000.0, 1.0);
     assert_eq!(
@@ -504,13 +504,13 @@ fn fit_device_footprint_uses_the_cover_dst_rect_not_the_raw_box() {
     assert_ne!(
         (dw, dh),
         (800.0, 100.0),
-        "must NOT equal the raw AABB box — the pre-fix bug"
+        "must NOT equal the raw AABB box: the pre-fix bug"
     );
 }
 
 #[test]
 fn fit_device_footprint_applies_the_device_factor() {
-    // Same cover geometry, but at a 2× device factor (scale × dpr) — the
+    // Same cover geometry, but at a 2× device factor (scale × dpr): the
     // dst rect scales linearly with it, same as the pre-fix AABB path did.
     let (dw, dh) = fit_device_footprint(ImageFit::Cover, 800.0, 100.0, 1000.0, 1000.0, 2.0);
     assert_eq!((dw, dh), (1600.0, 1600.0));
@@ -518,7 +518,7 @@ fn fit_device_footprint_applies_the_device_factor() {
 
 #[test]
 fn fit_device_footprint_fill_matches_the_box_exactly() {
-    // `fill` maps exactly to the box regardless of native size — the
+    // `fill` maps exactly to the box regardless of native size: the
     // AABB-based footprint was never wrong for this fit mode.
     let (dw, dh) = fit_device_footprint(ImageFit::Fill, 200.0, 80.0, 500.0, 500.0, 1.0);
     assert_eq!((dw, dh), (200.0, 80.0));
@@ -658,8 +658,8 @@ fn world_opacity_fades_both_image_and_placeholder() {
 
 // ── (P2/P3) tone adjustments / crop / tile ───────────────────────────────
 
-/// A 2×2 PNG with four distinct quadrant colours — TL red, TR green,
-/// BL blue, BR yellow — so a crop to a corner reads a single known colour.
+/// A 2×2 PNG with four distinct quadrant colours (TL red, TR green,
+/// BL blue, BR yellow) so a crop to a corner reads a single known colour.
 fn quad_png() -> Vec<u8> {
     let mut surface = surfaces::raster_n32_premul((2, 2)).expect("raster 2x2");
     let canvas = surface.canvas();
@@ -680,7 +680,7 @@ fn quad_png() -> Vec<u8> {
         .to_vec()
 }
 
-/// A `w`×`h` PNG split into a top `top` band and bottom `bottom` band — for
+/// A `w`×`h` PNG split into a top `top` band and bottom `bottom` band, for
 /// the tile test, whose repetition shows as a repeating horizontal band.
 fn top_bottom_png(w: i32, h: i32, top: Color, bottom: Color) -> Vec<u8> {
     let mut surface = surfaces::raster_n32_premul((w, h)).expect("raster split");
@@ -701,7 +701,7 @@ fn top_bottom_png(w: i32, h: i32, top: Color, bottom: Color) -> Vec<u8> {
         .to_vec()
 }
 
-/// Read the whole surface as unpremultiplied RGBA — used for exact
+/// Read the whole surface as unpremultiplied RGBA: used for exact
 /// byte-for-byte pixel comparison.
 fn read_all(surface: &mut Surface, w: i32, h: i32) -> Vec<u8> {
     let image = surface.image_snapshot();
@@ -930,10 +930,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// A `HashMap`-backed `ImageProvider` for tests (the asset channel's role,
-/// minus the FFI + decode-on-first-paint — the goldens decode up front).
+/// minus the FFI + decode-on-first-paint: the goldens decode up front).
 /// Each entry carries the decoded `Image` + its mipmapped flag (8e.1). The
-/// golden scene registers its asset mipmapped (`true`) — a referencing node
-/// downscales it (contain min-scale 0.8) — so the trilinear sampling matches
+/// golden scene registers its asset mipmapped (`true`) (a referencing node
+/// downscales it (contain min-scale 0.8)) so the trilinear sampling matches
 /// the pre-8e.1 blanket-mipmap baseline byte-for-byte.
 struct MapProvider(HashMap<u32, (Image, bool)>);
 impl ImageProvider for MapProvider {
@@ -970,11 +970,11 @@ fn image_fit_golden_path() -> PathBuf {
 
 /// Render an image scene through the FULL paint walk (the `Kind::Image`
 /// dispatch in `paint_subtree`): four 100×100 image boxes laid across tile
-/// (0,0) — one per fit (fill / contain / cover) of a 100×100 solid-green
+/// (0,0); one per fit (fill / contain / cover) of a 100×100 solid-green
 /// asset, plus one referencing an UNREGISTERED asset (→ placeholder + icon).
 /// The contain box uses a wide 200×80 box so its letterbox bands show; the
 /// cover + rounded box pins the mask. This is the integration twin of the
-/// unit tests above — it proves the wire `ImageRef` → provider → draw_image
+/// unit tests above. It proves the wire `ImageRef` → provider → draw_image
 /// path, not just `draw_image` in isolation.
 fn render_image_scene_png() -> Vec<u8> {
     let mut pool = ShapesPool::new();
@@ -1029,7 +1029,7 @@ fn render_image_scene_png() -> Vec<u8> {
         &crate::render::programs::NoPrograms,
         // Full detail at scale 1.0 (no hysteresis on the test seed).
         crate::render::lod::lod_flags_for(vp.scale),
-        false, // fast_mode off — full fidelity
+        false, // fast_mode off: full fidelity
         None,
     );
 
@@ -1056,7 +1056,7 @@ fn image_scene_matches_golden() {
     }
     assert!(
         path.exists(),
-        "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+        "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
         path.display()
     );
     let expected = std::fs::read(&path).expect("read golden");
@@ -1072,15 +1072,15 @@ fn adjust_crop_tile_golden_path() -> PathBuf {
 /// Render three image boxes through the FULL paint walk, one per P2/P3
 /// feature, so the golden proves the wire `ImageRef` (tone/crop/tile) →
 /// provider → `draw_image` path end-to-end:
-///   * box 1 — TONE: the quad asset with a warm, high-contrast, punchy
+///   * box 1 (TONE): the quad asset with a warm, high-contrast, punchy
 ///     adjust (exposure/contrast/saturation/temperature all positive).
-///   * box 2 — CROP: the quad asset cropped to its bottom-right (yellow)
+///   * box 2 (CROP): the quad asset cropped to its bottom-right (yellow)
 ///     quadrant → a solid yellow box.
-///   * box 3 — TILE: a 10×10 red/blue split asset tiled across a wide box.
+///   * box 3 (TILE): a 10×10 red/blue split asset tiled across a wide box.
 fn render_adjust_crop_tile_scene_png() -> Vec<u8> {
     let mut pool = ShapesPool::new();
 
-    // TONE — asset 7 (quad) with a non-neutral adjust.
+    // TONE: asset 7 (quad) with a non-neutral adjust.
     let mut toned = image_node(1, 10.0, 10.0, 180.0, 120.0, 7, ImageFit::Fill);
     toned.image = Some(ImageRef {
         asset_id: 7,
@@ -1091,7 +1091,7 @@ fn render_adjust_crop_tile_scene_png() -> Vec<u8> {
     });
     pool.upsert(toned);
 
-    // CROP — asset 7 cropped to the bottom-right (yellow) quadrant.
+    // CROP: asset 7 cropped to the bottom-right (yellow) quadrant.
     let mut cropped = image_node(2, 10.0, 150.0, 180.0, 120.0, 7, ImageFit::Crop);
     cropped.image = Some(ImageRef {
         asset_id: 7,
@@ -1101,7 +1101,7 @@ fn render_adjust_crop_tile_scene_png() -> Vec<u8> {
     });
     pool.upsert(cropped);
 
-    // TILE — asset 8 (10×10 red/blue split) tiled at scale 2.
+    // TILE: asset 8 (10×10 red/blue split) tiled at scale 2.
     let mut tiled = image_node(3, 220.0, 10.0, 200.0, 200.0, 8, ImageFit::Tile);
     tiled.image = Some(ImageRef {
         asset_id: 8,
@@ -1171,7 +1171,7 @@ fn adjust_crop_tile_scene_matches_golden() {
     }
     assert!(
         path.exists(),
-        "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+        "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
         path.display()
     );
     let expected = std::fs::read(&path).expect("read golden");

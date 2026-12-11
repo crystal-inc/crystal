@@ -55,8 +55,8 @@ pub(super) fn live_drawers(state: &mut RenderState, source: ProgramInput) -> Rc<
         .nodes_using(|wire| is_live(&state.programs, wire));
     // A program effect samples its whole subtree, so a live program anywhere
     // under it changes the effect's entire output: the effect's node is live
-    // too — its bake is redone this frame and all of its tiles repaint.
-    // A host's CONTENT is live only when a live program is drawn inside it — a
+    // too; its bake is redone this frame and all of its tiles repaint.
+    // A host's CONTENT is live only when a live program is drawn inside it: a
     // descendant, the host's own fills, or an override record. A host live
     // through its own effect alone re-runs that effect over its cached content
     // (its tiles still repaint below) and is not baked again.

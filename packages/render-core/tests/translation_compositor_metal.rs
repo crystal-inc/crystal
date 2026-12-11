@@ -362,7 +362,7 @@ fn settle(state: &mut RenderState, clock: &InstantClock) {
 #[test]
 fn shared_root_translation_reuses_pixels_until_commit() {
     let Some(mut live) = make_state() else {
-        eprintln!("translation compositor: no Metal device — skipping");
+        eprintln!("translation compositor: no Metal device, skipping");
         return;
     };
     let Some(mut committed_reference) = make_state() else {

@@ -6,7 +6,7 @@ pub type ExportRequestId = u32;
 /// Text-layout working memory one raster export admits unless its caller asks
 /// for another budget: every constructed paragraph is charged a conservative
 /// allowance (see `text_layout_working_bytes`), so this admits ~500
-/// paragraphs — sized for the editor's interactive exports.
+/// paragraphs; sized for the editor's interactive exports.
 pub const DEFAULT_EXPORT_TEXT_WORKING_BYTES: usize = 32 * 1024 * 1024;
 /// The most text-layout working memory any caller may ask one export to admit.
 pub const MAX_EXPORT_TEXT_WORKING_BYTES: usize = 512 * 1024 * 1024;

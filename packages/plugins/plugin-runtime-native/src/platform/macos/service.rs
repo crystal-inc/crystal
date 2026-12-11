@@ -1,4 +1,4 @@
-//! The macOS XPC **service** — the `.xpc` helper's entry point.
+//! The macOS XPC **service**: the `.xpc` helper's entry point.
 //!
 //! `run()` hands `xpc_main` a connection handler; each peer gets a per-connection
 //! event handler that owns one session secret. The handshake:
@@ -10,7 +10,7 @@
 //!   the verbatim [`UNAUTHORIZED_JSON`] as `error`; otherwise it runs the request
 //!   through [`execute_session_wire`] and replies the bytes as `response`.
 //!
-//! The guest runs IN-PROCESS here (a direct [`execute_session_wire`] call) — there
+//! The guest runs IN-PROCESS here (a direct [`execute_session_wire`] call). There
 //! is no C ABI between the service and the engine.
 
 use std::ffi::CStr;
@@ -55,8 +55,8 @@ fn handle_event(
     session: &Mutex<Option<[u8; SECRET_LEN]>>,
     event: xpc_object_t,
 ) {
-    // Connection-error events (interruption / invalidation) carry the error type —
-    // there is nothing to answer; the connection is tearing down.
+    // Connection-error events (interruption / invalidation) carry the error type.
+    // There is nothing to answer; the connection is tearing down.
     // SAFETY: `event` is a live object delivered to this handler.
     if unsafe { xpc_get_type(event) } == xpc_type_error() {
         return;
@@ -99,7 +99,7 @@ fn handle_event(
                 }
             });
         }
-        // Unknown op — no reply.
+        // Unknown op: no reply.
         _ => {}
     }
 }
@@ -108,7 +108,7 @@ fn handle_event(
 fn try_bind_session(session: &Mutex<Option<[u8; SECRET_LEN]>>, event: xpc_object_t) -> bool {
     let mut guard = session.lock().expect("session mutex poisoned");
     if guard.is_some() {
-        return false; // already bound — reject a second authenticate
+        return false; // already bound: reject a second authenticate
     }
     match read_secret(event) {
         Some(secret) => {

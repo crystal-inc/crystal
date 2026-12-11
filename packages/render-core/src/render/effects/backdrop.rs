@@ -1,4 +1,4 @@
-//! Background blur — the frosted-glass layer a node pushes over the content
+//! Background blur: the frosted-glass layer a node pushes over the content
 //! already painted beneath it. Unlike the other effects in this module it is not
 //! a function of the node's own pixels: it reads what is UNDER the node. The
 //! paint walk gives it exactly that for free, because it reaches a node only
@@ -18,14 +18,14 @@ use super::shadow_sigma;
 // A backdrop filter blurs the COMPOSITED CONTENT BENEATH the node and draws the
 // node's own translucent body over the result. The paint walk already visits
 // nodes in paint order, so at the moment it reaches a backdrop node the tile
-// surface holds precisely what is behind it — the blur input is simply there.
+// surface holds precisely what is behind it: the blur input is simply there.
 //
 // So this is an ordinary in-tile effect, pushed like the layer-blur layers next
 // to it: clip to the node's silhouette, `save_layer` with a backdrop blur image
 // filter, paint the body into that layer, restore. Being ordinary tile content
 // is what makes it behave: it is baked into the tile texture, invalidated by the
 // same dirty-tile bookkeeping as every other effect, and rendered identically by
-// a tile paint and an offscreen export — both of which hold the content behind
+// a tile paint and an offscreen export; both of which hold the content behind
 // the node. A variant snapshot does NOT: it is an isolated surface with nothing
 // behind it, which is why a variant whose subtree carries this effect is kept off
 // the snapshot path entirely (`SnapshotFidelity::RequiresLiveBackdrop`).
@@ -35,7 +35,7 @@ use super::shadow_sigma;
 // outside too, so a frosted frame's children sit sharp on top of the frost
 // rather than being blurred by their own parent.
 //
-// σ = radius / 2 — the SAME mapping the other blurs use (`shadow_sigma`) — and
+// σ = radius / 2 (the SAME mapping the other blurs use (`shadow_sigma`)) and
 // capped by the caller's tile bleed margin exactly like a layer blur, so the
 // blur can never sample past the content the tile actually baked. That bound is
 // the one real limitation: a σ wide enough to reach beyond the bleed margin
@@ -70,7 +70,7 @@ pub fn push_background_blur(
     let Some(radius) = max_visible_background_blur_radius(shape) else {
         return 0;
     };
-    // No fillable silhouette (e.g. a line) — nothing to frost.
+    // No fillable silhouette (e.g. a line). Nothing to frost.
     let Some(path) = silhouette(shape, eff) else {
         return 0;
     };
@@ -80,7 +80,7 @@ pub fn push_background_blur(
         return 0;
     }
     let Some(blur) = image_filters::blur((sigma, sigma), None, None, None) else {
-        return 0; // filter failed to build — paint the plain body rather than wrong pixels
+        return 0; // filter failed to build: paint the plain body rather than wrong pixels
     };
 
     canvas.save();

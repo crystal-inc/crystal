@@ -1,12 +1,12 @@
-//! Apple-native Metal context + surface creation — the SINGLE Metal creation
+//! Apple-native Metal context + surface creation: the SINGLE Metal creation
 //! path shared by the offscreen golden/bench harnesses and the interactive
 //! `metal_window` example. Everything here is creation-only (the platform
 //! boundary the spec mandates); the render loop that consumes these surfaces is
 //! platform-agnostic.
 //!
 //! Lifted verbatim (same objc2 calls, same skia-safe calls, same pixel formats)
-//! from the previously-duplicated inline sites — offscreen = RGBA8888 / Premul /
-//! TopLeft, on-screen screen = BGRA8888 / TopLeft (the swapchain format) — so
+//! from the previously-duplicated inline sites (offscreen = RGBA8888 / Premul /
+//! TopLeft, on-screen screen = BGRA8888 / TopLeft (the swapchain format)) so
 //! pixels are byte-identical to before this dedup.
 
 use std::collections::VecDeque;
@@ -81,7 +81,7 @@ pub fn make_context() -> Option<MetalContext> {
     })
 }
 
-/// Build an offscreen render-target `Surface` on an existing context —
+/// Build an offscreen render-target `Surface` on an existing context:
 /// RGBA8888 / Premul / TopLeft, `Budgeted::Yes`. Replaces the
 /// `ImageInfo`+`render_target` tail duplicated across `bench.rs:214-230` and the
 /// golden creation sites.
@@ -109,7 +109,7 @@ pub fn offscreen_surface(
 }
 
 /// Run the idle pipeline warm-up (`render::pipeline_warmup`) on a context of
-/// its own over the system-default device — the device every host here uses —
+/// its own over the system-default device, the device every host here uses,
 /// on a new low-priority thread. Returns `false` when this process already ran
 /// (or is running) the pass, or the thread could not start; the gate then
 /// simply never gets a reader.
@@ -171,7 +171,7 @@ pub fn layer_surface_resize(
     })
 }
 
-/// `make_context()` + `offscreen_surface()` — the offscreen `(context, surface)`
+/// `make_context()` + `offscreen_surface()`: the offscreen `(context, surface)`
 /// pair the bench and the golden tests build. Returns `None` on a headless box.
 /// Replaces `bench.rs`'s `make_metal_surface` and all of `golden_metal.rs`'s
 /// offscreen creation helpers.
@@ -270,7 +270,7 @@ fn present_observed(
 ///
 /// A bracket resolves within a frame or two; four is slack for a stalled queue
 /// without letting an unresponsive GPU accumulate command buffers indefinitely.
-/// Overflow is COUNTED (as a drop) rather than silently forgotten — a queue that
+/// Overflow is COUNTED (as a drop) rather than silently forgotten: a queue that
 /// never completes is a finding.
 const MAX_PENDING_BRACKETS: usize = 4;
 
@@ -287,7 +287,7 @@ struct Bracket {
 ///
 /// # Why two markers rather than one command buffer
 ///
-/// The obvious reading — time the PRESENTING command buffer — measures the wrong
+/// The obvious reading, time the PRESENTING command buffer, measures the wrong
 /// thing. That buffer carries `presentDrawable` and nothing else; the frame's
 /// actual drawing was recorded by Skia and submitted by `flush_and_submit`, into
 /// command buffers this crate never sees a handle to. Its `GPUEndTime −
@@ -297,7 +297,7 @@ struct Bracket {
 /// documentation recommends: "use GPUStartTime in the first command buffer of
 /// your frame rendering and GPUEndTime of your last frame rendering". Two empty
 /// command buffers are committed on the SAME queue Skia was handed at context
-/// creation — one before the frame draws anything, one after its work and its
+/// creation: one before the frame draws anything, one after its work and its
 /// present have been committed. Command buffers execute in commit order on a
 /// queue, so the open marker's `GPUStartTime` is when the GPU reached this
 /// frame, and the close marker's `GPUEndTime` is when it finished with it.
@@ -318,12 +318,12 @@ struct Bracket {
 ///
 /// Both timestamps are documented to return zero until the buffer has completed,
 /// so a bracket is POLLED (`status()`) on later frames rather than read where it
-/// was made — which is also why a sample says how many frames back it reaches.
+/// was made, which is also why a sample says how many frames back it reaches.
 /// Polling on the render thread is deliberate: a completion handler would deliver
 /// on a Metal-internal thread and buy synchronization we have no other use for.
 pub struct MetalGpuTimer {
     enabled: bool,
-    /// Frames this target has ENDED, bracketed or not — so a sample's
+    /// Frames this target has ENDED, bracketed or not, so a sample's
     /// `frames_ago` stays in frame units across a spell with the channel off.
     ended_frames: u64,
     /// The open marker of the frame currently being rendered.
@@ -365,7 +365,7 @@ impl MetalGpuTimer {
         }
     }
 
-    /// Open the frame's bracket — immediately after the target has its surface and
+    /// Open the frame's bracket: immediately after the target has its surface and
     /// before anything is drawn into it.
     pub fn open_frame(&mut self, queue: &ProtocolObject<dyn MTLCommandQueue>) {
         if !self.enabled {
@@ -378,12 +378,12 @@ impl MetalGpuTimer {
             self.dropped = self.dropped.saturating_add(1);
         }
         // Under device pressure `commandBuffer()` returns nil. The frame then goes
-        // unmeasured, which is the same outcome as the channel being off — the
+        // unmeasured, which is the same outcome as the channel being off: the
         // present path is untouched either way.
         self.open = queue.commandBuffer().inspect(|buffer| buffer.commit());
     }
 
-    /// Close the frame's bracket — after its GPU work and its present have been
+    /// Close the frame's bracket, after its GPU work and its present have been
     /// committed. Called on EVERY ended frame so the frame counter stays honest
     /// while the channel is off.
     pub fn close_frame(&mut self, queue: &ProtocolObject<dyn MTLCommandQueue>) {
@@ -464,7 +464,7 @@ impl MetalGpuTimer {
 /// built from a context whose queue it dropped, and a queue is the only thing a
 /// GPU bracket can be committed on. Sharing one target between the two would mean
 /// either giving the platform-free type a Metal field or leaving the offscreen
-/// path — which is where the bench, the goldens and the host tests live —
+/// path (which is where the bench, the goldens and the host tests live)
 /// permanently unable to answer the question this task exists for.
 pub struct TimedOffscreenTarget {
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
@@ -516,7 +516,7 @@ impl crate::native_api::FrameTarget for TimedOffscreenTarget {
     }
 }
 
-/// `make_context()` + `offscreen_surface()` + a queue-keeping target — the
+/// `make_context()` + `offscreen_surface()` + a queue-keeping target: the
 /// offscreen triple a GPU-timed headless driver needs. `offscreen_pair` stays as
 /// it was for every caller that only wants pixels.
 pub fn offscreen_timed(
@@ -637,7 +637,7 @@ struct PendingCopy {
 
 impl LayerTarget {
     /// `layer` + `queue` are constructed on the render thread inside the host
-    /// builder (both are !Send, so the target itself is !Send — only the builder
+    /// builder (both are !Send, so the target itself is !Send: only the builder
     /// closure crosses the thread boundary).
     pub fn new(layer: SendLayer, queue: Retained<ProtocolObject<dyn MTLCommandQueue>>) -> Self {
         #[cfg(target_os = "macos")]
@@ -691,7 +691,7 @@ impl LayerTarget {
     }
 
     /// DEBUG-ONLY device-parity check, run once when the first scene is prepared.
-    /// The command queue and the layer MUST belong to the same `MTLDevice` — a
+    /// The command queue and the layer MUST belong to the same `MTLDevice`: a
     /// cross-device pairing has undefined present ordering.
     #[cfg(debug_assertions)]
     fn debug_assert_device_parity(&mut self) {
@@ -909,7 +909,7 @@ impl LayerTarget {
         // The acquired copy exists only after the scene's final Skia flush.
         // Keep drawable ownership free of all further Skia calls.
         let presented = self.pending.take().is_some_and(|copy| {
-            // The present's command buffer is autoreleased — drain it here.
+            // The present's command buffer is autoreleased: drain it here.
             autoreleasepool(|_| {
                 let Some(command) = self.queue.commandBuffer() else {
                     return false;

@@ -1,4 +1,4 @@
-//! crystal native shell — the Tauri entry point.
+//! crystal native shell: the Tauri entry point.
 //!
 //! This crate is deliberately THIN: it opens the native product frontend in a
 //! transparent webview and injects a `CAMetalLayer` behind it that a render-core
@@ -313,7 +313,7 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
 /// iOS kills an app that touches the GPU while backgrounded, so a naive
 /// always-on render loop would be a crash risk. This shell is safe by
 /// construction WITHOUT an explicit pause hook: the render-core `RenderHost`
-/// loop is render-on-demand — it parks on its channel `recv` when idle and only
+/// loop is render-on-demand. It parks on its channel `recv` when idle and only
 /// wakes on a command that implies a visual change. When iOS resigns-active the
 /// WKWebView suspends its JS, so no `apply_deltas`/`set_viewport`/… commands are
 /// dispatched and the render thread naturally parks (zero frames) until the app
@@ -325,7 +325,7 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
 /// `shutdown`), and adding one is out of scope for this shell. If the in-flight
 /// window ever proves to matter on a physical device, the fix is a pause
 /// `AtomicBool` on the render loop in render-core, wired here from a Tauri
-/// `RunEvent` — recorded as a follow-up, not built for the simulator-verified v1.
+/// `RunEvent`: recorded as a follow-up, not built for the simulator-verified v1.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Desktop background policy and isolated E2E storage are applied before
@@ -534,7 +534,7 @@ pub fn run() {
                     *webview_owner.state::<AppState>().native_webview.lock().unwrap_or_else(|e| e.into_inner()) = Some(webview.inner() as usize);
                 })?;
                 let scale = window.scale_factor().unwrap_or(2.0);
-                // `inner_size` is device (physical) pixels — the drawable, the
+                // `inner_size` is device (physical) pixels: the drawable, the
                 // screen surface, and the viewport all work in device px.
                 let size = window.inner_size().expect("inner size");
                 let dev_w = size.width as f64;
@@ -613,7 +613,7 @@ pub fn run() {
                         );
                         // The render thread never started, so the injected
                         // zero-size layer would be orphaned in the view. Remove it
-                        // (main-thread-safe here — setup runs on the main thread) so
+                        // (main-thread-safe here: setup runs on the main thread) so
                         // nothing remains visible behind the product canvas.
                         // SAFETY: setup and this failure cleanup both run on the
                         // main thread; removal is a main-role layer-tree mutation.
@@ -671,7 +671,7 @@ pub fn run() {
             // `windowDidResize:` fires DURING it, by which point the autoresizing
             // mask has already grown the layer.
             //
-            // `ScaleFactorChanged` rides along — a density change resizes the
+            // `ScaleFactorChanged` rides along: a density change resizes the
             // framebuffer without moving a single point coordinate.
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if matches!(

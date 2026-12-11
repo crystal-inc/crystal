@@ -2,8 +2,8 @@
 //!
 //! libxpc ships inside `libSystem` (linked by default), so no `#[link]` is needed.
 //! Objects are opaque `xpc_object_t` pointers; owned objects (e.g. a dictionary we
-//! create, or a reply) are `+1` and must be released — [`Xpc`] is the RAII owner.
-//! Objects delivered TO a handler (events, messages) are borrowed — never released.
+//! create, or a reply) are `+1` and must be released: [`Xpc`] is the RAII owner.
+//! Objects delivered TO a handler (events, messages) are borrowed, never released.
 //!
 //! The three block-typed entry points (`xpc_main`, `xpc_connection_set_event_handler`,
 //! `xpc_connection_send_message_with_reply`) take blocks; `block2` supplies them from Rust.
@@ -14,9 +14,9 @@ use std::ptr::NonNull;
 
 use block2::Block;
 
-/// An XPC object (dictionary, data, connection error, …) — opaque pointer.
+/// An XPC object (dictionary, data, connection error, …): opaque pointer.
 pub type xpc_object_t = *mut c_void;
-/// An XPC connection — opaque pointer.
+/// An XPC connection: opaque pointer.
 pub type xpc_connection_t = *mut c_void;
 /// An XPC type descriptor, as returned by [`xpc_get_type`].
 pub type xpc_type_t = *const c_void;
@@ -75,17 +75,17 @@ unsafe extern "C" {
     pub fn xpc_release(object: xpc_object_t);
 
     /// A global concurrent dispatch queue (`identifier = 0`, `flags = 0` → default
-    /// priority) — the queue the client's async reply handler runs on.
+    /// priority): the queue the client's async reply handler runs on.
     pub fn dispatch_get_global_queue(identifier: isize, flags: usize) -> *mut c_void;
 
     // The error TYPE sentinel: `XPC_TYPE_ERROR` is the ADDRESS of this global.
     // Any delivered object of this type is a connection error (interrupted or
-    // invalidated) — both terminal for us, so we don't distinguish the specific
+    // invalidated): both terminal for us, so we don't distinguish the specific
     // `XPC_ERROR_CONNECTION_*` values.
     static _xpc_type_error: c_void;
 }
 
-/// `XPC_TYPE_ERROR` — the type of a delivered connection-error object.
+/// `XPC_TYPE_ERROR`: the type of a delivered connection-error object.
 ///
 /// Address-of an extern static (never dereferenced), so no `unsafe` is required.
 #[inline]

@@ -1,6 +1,6 @@
 //! THE LOAD-BEARING GUARANTEE of the budgeted export: a stepped export is
-//! BYTE-IDENTICAL to a single-step one. Everything else about the job — the
-//! phase split, the walk chunking, the text batch, the per-slice paint — is an
+//! BYTE-IDENTICAL to a single-step one. Everything else about the job (the
+//! phase split, the walk chunking, the text batch, the per-slice paint) is an
 //! implementation detail that is only allowed to exist because it cannot move a
 //! single byte of the encoded output.
 //!
@@ -96,7 +96,7 @@ fn stepped_export_preserves_bytes_and_leaves_the_last_frame_metrics_unchanged() 
         let whole_id = whole.begin_region_export(REQUEST);
         let (single, single_steps) = drive(&mut whole, whole_id, f64::INFINITY);
         // An unbounded budget spends nothing on budget yields, and stops exactly
-        // once — at the encode boundary, which exists to hand the host a
+        // once, at the encode boundary, which exists to hand the host a
         // scheduling point before the codec runs (it cannot be divided, so it
         // must not start on a step that already spent its time). Two steps, and
         // the second is only that terminal work.
@@ -138,7 +138,7 @@ fn stepped_export_preserves_bytes_and_leaves_the_last_frame_metrics_unchanged() 
             );
             assert!(
                 after.text_nodes_laid_out <= after.text_nodes_scanned,
-                "laid_out ({}) exceeded scanned ({}) — the counters no longer describe a frame",
+                "laid_out ({}) exceeded scanned ({}): the counters no longer describe a frame",
                 after.text_nodes_laid_out,
                 after.text_nodes_scanned,
             );
@@ -235,7 +235,7 @@ fn assert_interleaved_export_preserves_bytes(expected: &[u8]) {
 
 /// A budget with NOTHING TO SPEND must still make progress. `NaN` leaves
 /// `remaining_budget_ms` at zero (`f64::max` discards the NaN), so a step that
-/// checked the clock BEFORE advancing would return `Partial` having done no work —
+/// checked the clock BEFORE advancing would return `Partial` having done no work,
 /// and would do so forever. `drive`'s 100_000-step ceiling is what catches that;
 /// this trips it on the pre-fix code and completes on the current one.
 #[test]
@@ -254,7 +254,7 @@ fn an_export_converges_on_a_budget_with_nothing_to_spend() {
 }
 
 /// "Empty bytes = no export" is the contract every host decodes, and a REJECTED
-/// request must honour it EVEN WHILE AN EARLIER EXPORT IS STILL IN FLIGHT — on
+/// request must honour it EVEN WHILE AN EARLIER EXPORT IS STILL IN FLIGHT, on
 /// its own turn, after that export has been answered with its own bytes.
 ///
 /// Both halves are how a caller is protected. Answering the rejection early would
@@ -269,9 +269,9 @@ fn a_rejected_request_yields_no_bytes_after_the_in_flight_export_it_queued_behin
     };
     let clock = InstantClock::default();
 
-    // Start an export and leave it IN FLIGHT. A zero budget still advances once —
-    // every step makes progress before it checks the clock, so a caller handing out
-    // no budget cannot spin forever — and then yields, mid-Prepare.
+    // Start an export and leave it IN FLIGHT. A zero budget still advances once
+    // (every step makes progress before it checks the clock, so a caller handing out
+    // no budget cannot spin forever) and then yields, mid-Prepare.
     let running_id = state.begin_region_export(REQUEST);
     assert_eq!(state.export_step(0.0, &clock), FrameType::Partial);
 
@@ -306,7 +306,7 @@ fn a_rejected_request_yields_no_bytes_after_the_in_flight_export_it_queued_behin
 
 /// A QUEUED REQUEST STARTS CLEAN. The job ahead of it is answered from its own
 /// continuation and leaves NOTHING behind, so the request behind it paints the
-/// same image it would have painted alone — this is what says so in behaviour,
+/// same image it would have painted alone. This is what says so in behaviour,
 /// driven through the region (preview) starter.
 ///
 /// The oracle is BYTES, because every way one job could leak into the next is a
@@ -318,7 +318,7 @@ fn a_rejected_request_yields_no_bytes_after_the_in_flight_export_it_queued_behin
 /// requests must be tellable apart before "its own bytes" is a claim at all.
 ///
 /// QUEUEING AT ONE POINT WOULD NOT DO. A second request arriving during `Prepare`
-/// is the benign case — the first job's continuation there is a half-drained walk
+/// is the benign case: the first job's continuation there is a half-drained walk
 /// over the SAME scene, so inheriting it would finish the same walk and produce
 /// the same bytes, and the test would pass on code that shared everything. Only a
 /// hand-off once the job has painted (or encoded) makes a leak visible. So the

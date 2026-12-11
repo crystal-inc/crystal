@@ -8,7 +8,7 @@ use skia_safe::{Image, Rect};
 /// box of the four mapped corners, clamped to [0, 1] and scaled to pixels, is
 /// the sampled rect. This is EXACT for an axis-aligned crop (the common case:
 /// `b == c == 0`) and degrades to the bounding region for a rotated/skewed crop
-/// (a documented v1 limitation — no rotated sub-image sampling yet).
+/// (a documented v1 limitation: no rotated sub-image sampling yet).
 pub(super) fn crop_src_rect(image: &Image, crop: Option<[f32; 6]>) -> Rect {
     let iw = image.width() as f32;
     let ih = image.height() as f32;
@@ -19,7 +19,7 @@ pub(super) fn crop_src_rect(image: &Image, crop: Option<[f32; 6]>) -> Rect {
     let mut t = min_y * ih;
     let mut r = max_x * iw;
     let mut btm = max_y * ih;
-    // Guard against a degenerate (zero-area) crop — fall back to at least a
+    // Guard against a degenerate (zero-area) crop: fall back to at least a
     // 1px-wide/high sampled rect so Skia has a valid source region.
     if r <= l {
         l = l.min((iw - 1.0).max(0.0));

@@ -8,10 +8,10 @@
 //! THREE phases, not five. Surface allocation costs 0.01 ms on every bench scene,
 //! so it earns neither a phase nor a resume point: fixed crops allocate at job
 //! start, while node exports allocate atomically at the end of `Prepare`, after
-//! their owned text layouts exist. The walk costs 0.1–6.0 ms and is folded into
+//! their owned text layouts exist. The walk costs 0.1-6.0 ms and is folded into
 //! the phase whose data it produces. What is left is one large divisible cost
 //! (text layout, 198 of 245 ms on `text-5k`), one medium divisible cost (paint),
-//! and one atomic tail (encode — 2–4 ms as JPEG, 15–19 ms if a user asked for
+//! and one atomic tail (encode: 2-4 ms as JPEG, 15-19 ms if a user asked for
 //! PNG).
 //!
 //! ASSET SNAPSHOTTING IS BUDGETED INSIDE `Prepare`: one selected registration is
@@ -22,8 +22,8 @@
 //! the complete dependency list.
 //!
 //! PAINT DIVISIBILITY IS A PROPERTY OF THE DOCUMENT, NOT A GUARANTEE THIS CODE
-//! MAKES. The paint phase yields between ROOTS — [`EXPORT_PAINT_ROOTS_PER_SLICE`]
-//! of them per slice — and `paint_subtree` recurses through everything beneath a
+//! MAKES. The paint phase yields between ROOTS, [`EXPORT_PAINT_ROOTS_PER_SLICE`]
+//! of them per slice, and `paint_subtree` recurses through everything beneath a
 //! root with no resume point, so a unit of paint can never be SMALLER than one
 //! root's whole subtree. How many roots a document has is the author's choice:
 //! the bench fixtures run from 1005 (`mixed-1k`) to 100000 (`flat-100k`), but a
@@ -33,14 +33,14 @@
 //! THE BOUND on one paint unit is therefore THE WHOLE DOCUMENT'S PAINT. Measured
 //! here (release, Metal, the 960×600 preview preset): a scene's complete paint
 //! phase, summed over its slices, costs 1.3 ms on `mixed-1k` and 35.2 ms on
-//! `flat-100k`, while the widest SINGLE slice any of them produces is 0.04–0.54
+//! `flat-100k`, while the widest SINGLE slice any of them produces is 0.04-0.54
 //! ms. The slice is thus comfortably sub-frame on every scene we have, and the
 //! risk is not that it is mis-sized: it is that a one-root document makes ONE
-//! STEP cost what the whole phase costs above — on `flat-100k`'s worth of
+//! STEP cost what the whole phase costs above (on `flat-100k`'s worth of
 //! content, 35.2 ms in a single step rather than the 0.06 ms its widest slice
-//! actually takes — and no slice size can divide a unit that is already one root.
+//! actually takes) and no slice size can divide a unit that is already one root.
 //!
-//! TO RE-MEASURE ASSET SNAPSHOTTING, register real encoded bytes first — every figure
+//! TO RE-MEASURE ASSET SNAPSHOTTING, register real encoded bytes first: every figure
 //! taken over the fixtures alone measures the absence of assets.
 //!
 //! TO RE-MEASURE (the numbers above are one box's, and belong to a build): load a
@@ -49,15 +49,15 @@
 //! and sum the wall time of the steps taken while `phase == ExportPhase::Paint`.
 //! Each such step paints exactly one slice at that budget (which is what
 //! `no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline` pins), so
-//! the sum is the phase and the max is the widest slice — with one caveat on the
+//! the sum is the phase and the max is the widest slice, with one caveat on the
 //! max: the FIRST paint step also carries the one `canvas.clear`, so it is a slice
 //! plus phase entry, not a slice.
-//! Build in RELEASE — the debug figures are several times larger and not
+//! Build in RELEASE: the debug figures are several times larger and not
 //! comparable.
 //!
 //! No measured document exhibits the one-root shape, so nothing is built for it.
 //! IF one ever does, the fix is to split `paint_subtree`'s recursion into an
-//! explicit stack the job holds across steps — the same iterator-frame shape
+//! explicit stack the job holds across steps: the same iterator-frame shape
 //! the resource walk already persists below.
 //!
 //! Cancellation and rejection are queue outcomes, not continuation phases. The
@@ -88,11 +88,11 @@ pub(super) const EXPORT_WALK_POPS_PER_CHUNK: usize = 256;
 pub(super) const EXPORT_PAINT_ROOTS_PER_SLICE: usize = 16;
 
 /// Text layouts one export batch is guaranteed to complete BEFORE it honours its
-/// deadline — the `min_progress` the export hands `layout_text_batch`. It is what
+/// deadline: the `min_progress` the export hands `layout_text_batch`. It is what
 /// makes the drain converge (a batch allowed to lay out nothing would re-examine
 /// the same prefix forever), and past a SPENT deadline it is also the ceiling: the
-/// batch's gate fires the moment `laid_out` reaches it, so this — not the
-/// candidate slice — is the export's indivisible unit of text.
+/// batch's gate fires the moment `laid_out` reaches it, so this, not the
+/// candidate slice, is the export's indivisible unit of text.
 ///
 /// ONE, not the render pre-pass's eight-node floor: the export keeps its own queue
 /// and resumes, so it needs a progress guarantee rather than a per-frame floor
@@ -113,7 +113,7 @@ pub(crate) enum ExportPhase {
     Paint,
     /// Forces one host scheduling boundary before the atomic terminal work.
     EncodeBoundary,
-    /// `image_snapshot` + `encode_export`. ATOMIC — there is no dividing a
+    /// `image_snapshot` + `encode_export`. ATOMIC: there is no dividing a
     /// codec, which is precisely why the preview bake encodes JPEG.
     Encode,
     /// The bytes are ready in `bytes` (or encoding failed and they are `None`).
@@ -159,7 +159,7 @@ pub(crate) enum ExportFramingPlan {
 ///
 /// SELF-CONTAINED BY CONSTRUCTION. A job outlives the call that started it, so
 /// anything it reads from `RenderState` mid-flight can be mutated underneath it by
-/// a `render()` in between — and a job that painted half against one state and
+/// a `render()` in between, and a job that painted half against one state and
 /// half against another is precisely what the byte-identity guarantee forbids.
 /// Every logical input the phases need is selected through `pin`; mutable decoded
 /// assets and typefaces are materialized into export-local stores.
@@ -179,8 +179,8 @@ pub(crate) struct ExportJob {
     /// node requests allocate at the end of `Prepare` from export-owned layouts.
     ///
     /// `None` before deferred node framing and from `Encode` onwards. COST is why:
-    /// this is a real GPU render target held across however many frames remain —
-    /// up to ~67 MB at the 4096² `MAX_EXPORT_PX` cap (RGBA8888) — allocated
+    /// this is a real GPU render target held across however many frames remain
+    /// (up to ~67 MB at the 4096² `MAX_EXPORT_PX` cap (RGBA8888)) allocated
     /// `Budgeted::Yes`, so it counts in the `resource_bytes` that
     /// `run_priority_eviction_if_over_target` sizes its eviction against WITHOUT
     /// ever being a candidate for it. Every byte is therefore charged to the tile
@@ -202,7 +202,7 @@ pub(crate) struct ExportJob {
     pub modifiers: Modifiers,
     /// Encoder selection, carried from whichever starter created the job. The
     /// region bake fixes JPEG at the preview quality; the node export carries the
-    /// USER's choice — the two must never share a quality decision.
+    /// USER's choice: the two must never share a quality decision.
     pub format: u32,
     pub quality: u32,
     /// The program time (seconds) every program of the job draws at: the node
@@ -238,7 +238,7 @@ pub(crate) struct ExportJob {
     /// reached through several effective occurrences.
     pub pending_text_keys: std::collections::HashSet<u32>,
     /// How much of `pending_text` the layout batches have consumed. The resume
-    /// point is `pending_text[laid_out_text..]` — the queue is SLICED rather than
+    /// point is `pending_text[laid_out_text..]`: the queue is SLICED rather than
     /// re-handed whole, because each batch walks its entire candidate slice to
     /// build its deferred list, so re-handing the remainder would cost
     /// O(n² / max_layouts) across the drain.

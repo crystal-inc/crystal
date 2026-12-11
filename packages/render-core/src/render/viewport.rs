@@ -1,4 +1,4 @@
-//! `Viewport` — the camera state the paint + compose steps read. A cross-cutting
+//! `Viewport`: the camera state the paint + compose steps read. A cross-cutting
 //! render-layer type (the paint walk, tiling, chrome, background, effects, the wasm
 //! compose step all read it), so it lives on its own rather than inside the paint walk.
 
@@ -6,7 +6,7 @@
 /// units; `scale` is the zoom factor; `dpr` the device-pixel ratio; `surface_w`
 /// / `surface_h` the backing surface size in device pixels.
 ///
-/// NOTE: `paint_tile` uses ONLY `scale` + `dpr` (the device factor) — pan is
+/// NOTE: `paint_tile` uses ONLY `scale` + `dpr` (the device factor); pan is
 /// deliberately absent from the per-tile transform so a cached tile stays valid
 /// across pans. Pan is consumed by the compose/blit step in `wasm_api`.
 #[derive(Clone, Copy, Debug)]

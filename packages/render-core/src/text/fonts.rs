@@ -50,7 +50,7 @@ impl FontFlags {
 }
 
 /// THE run→family alias. A text span on the wire carries only a numeric
-/// `font_id`, and a face resolves for that span if — and only if — it was
+/// `font_id`, and a face resolves for that span if, and only if, it was
 /// registered under the alias this function derives. It is therefore not a
 /// formatting detail but the join between the font channel and the scene: a
 /// second spelling of it registers faces nothing will ever look up.
@@ -89,7 +89,7 @@ struct RegisteredFace {
 /// from system fonts is impossible and `set_asset_font_manager` is unreliable).
 /// The typeface is registered into a `TypefaceFontProvider` under an explicit
 /// alias, and the provider is wrapped as the collection's DEFAULT manager. Every
-/// font — text, fallback chain, emoji — goes through here; OS family names are
+/// font (text, fallback chain, emoji) goes through here; OS family names are
 /// never consulted.
 pub struct FontStore {
     /// Decode-only manager. Never resolves families; just `new_from_bytes`.
@@ -490,12 +490,12 @@ impl FontStore {
         &self.collection
     }
 
-    /// A store seeded with the bundled Inter slots — the first-paint guarantee:
+    /// A store seeded with the bundled Inter slots; the first-paint guarantee:
     /// every doc paints real-script Latin on frame 1 with no JS-side font fetch.
     /// One VARIABLE Inter file backs all four weight/style aliases; B.2 applies
     /// the `wght` (and `ital`/`slnt`) axes via `set_font_arguments` at TextStyle
     /// time, so a single file covers regular/bold/italic/bold-italic.
-    /// CJK / non-Inter families / emoji are NOT bundled (size — a full CJK Noto is
+    /// CJK / non-Inter families / emoji are NOT bundled (size: a full CJK Noto is
     /// ~5 MB each, would blow the D8 wasm budget); they load on demand via
     /// `register_font` with is_fallback/is_emoji flags; the web host fetches
     /// non-bundled subsets from its font providers on demand.
@@ -507,7 +507,7 @@ impl FontStore {
         store.register(inter, "inter-400-italic", FontFlags::default());
         store.register(inter, "inter-700-italic", FontFlags::default());
         // Keep a decoded handle to Inter regular for single-line label measuring
-        // (C.2 `measure_label`) — avoids re-resolving the provider per call.
+        // (C.2 `measure_label`): avoids re-resolving the provider per call.
         store.inter_typeface = store.decoder.new_from_bytes(inter, None);
         store
     }
@@ -524,8 +524,8 @@ impl FontStore {
         self.label_glyphs(font, text, font_px).metrics
     }
 
-    /// A chrome label in the bundled Inter at `font_px` device units — its
-    /// metrics and its glyph run — shaped once per `(text, size)`.
+    /// A chrome label in the bundled Inter at `font_px` device units, its
+    /// metrics and its glyph run, shaped once per `(text, size)`.
     pub fn label_glyphs(&self, font: &skia_safe::Font, text: &str, font_px: f32) -> LabelGlyphs {
         let key = (text.to_owned(), font_px.to_bits());
         if let Some(glyphs) = self.label_metrics.borrow().get(&key) {
@@ -557,8 +557,8 @@ impl FontStore {
 
 /// Pure single-line label width: the advance width of `text` rendered with
 /// `typeface` at `font_size` device units. Backs the C.2 `measure_label`
-/// read-back (container-label collision avoidance). Uses `SkFont::measure_str` —
-/// one short line, no SkParagraph layout needed — so it's cheaper than a full
+/// read-back (container-label collision avoidance). Uses `SkFont::measure_str`
+/// (one short line, no SkParagraph layout needed) so it's cheaper than a full
 /// layout pass. Empty `text` is 0.0.
 pub fn measure_label_width(typeface: &Typeface, text: &str, font_size: f32) -> f32 {
     if text.is_empty() || !font_size.is_finite() || font_size <= 0.0 {
@@ -947,7 +947,7 @@ mod tests {
             1,
             "Drop releases every owned byte witness"
         );
-        // CJK + emoji are NOT bundled (size) — they arrive via register_font (A.4).
+        // CJK + emoji are NOT bundled (size). They arrive via register_font (A.4).
     }
 
     #[test]

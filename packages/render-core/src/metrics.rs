@@ -1,11 +1,11 @@
-// Per-frame measurement counters (phase 8a.1) — the first piece of the
+// Per-frame measurement counters (phase 8a.1): the first piece of the
 // measurement harness that gates the whole phase.
 //
 // PURE OBSERVABILITY. None of these counters is a render-correctness signal:
 // they are `u32`/`u8` tallies the render loop bumps at the existing work sites
 // and the (later) export/bench reads ONCE per frame. The render loop NEVER
 // branches on them. This is the SAME contract as the pre-existing
-// `render::paint::save_layer_count` telemetry — which this module generalizes
+// `render::paint::save_layer_count` telemetry, which this module generalizes
 // (the `save_layers` field folds in that tally; see `paint.rs`
 // `bump_save_layer_count`).
 //
@@ -27,7 +27,7 @@ use std::cell::{Cell, RefCell};
 /// `Default`-zeroed at frame start. A `Copy` snapshot is handed out by
 /// `frame_metrics()` so the consumer reads a stable value with no borrow held.
 ///
-/// FIELD SEMANTICS (each is bumped at one existing work site — see the bump
+/// FIELD SEMANTICS (each is bumped at one existing work site; see the bump
 /// call in `render::engine` / `render::paint` / `render::effects` /
 /// `tiles::pool`):
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,12 +37,12 @@ pub struct FrameMetrics {
     pub frame_type: u8,
     /// Tiles actually painted this frame (the `run_frame` painted count).
     pub tiles_painted: u32,
-    /// Tiles still scheduled but unpainted when the frame ended (`pending.len()`
-    /// — `0` on a `Full` frame).
+    /// Tiles still scheduled but unpainted when the frame ended (`pending.len()`:
+    /// `0` on a `Full` frame).
     pub tiles_pending_remaining: u32,
     /// Per-tile cache HITS: a SCHEDULED tile whose texture was already resident
     /// before the paint closure ran. COUNTING SEMANTICS: only tiles that reach
-    /// `paint_one_tile` (i.e. are scheduled/re-baked this frame) are counted — a
+    /// `paint_one_tile` (i.e. are scheduled/re-baked this frame) are counted; a
     /// warm cached + clean tile is BLITTED straight to the screen without being
     /// scheduled, so it's counted as NEITHER a hit nor a miss. A fully warm-idle
     /// frame therefore shows `hits == misses == 0` (everything blitted, nothing
@@ -50,7 +50,7 @@ pub struct FrameMetrics {
     pub cache_hits: u32,
     /// Per-tile cache MISSES: a SCHEDULED tile with no resident texture (a fresh
     /// rasterization). Non-zero on the cold first frame. Same scheduled-only
-    /// counting semantics as `cache_hits` — a warm blitted tile reaches neither
+    /// counting semantics as `cache_hits`: a warm blitted tile reaches neither
     /// counter.
     pub cache_misses: u32,
     /// Tiles actually rasterized this frame (the paint closure ran). Today this
@@ -60,15 +60,15 @@ pub struct FrameMetrics {
     pub tiles_rerastered: u32,
     /// Texture-pool evictions (`TexturePool::evict_farthest`) this frame.
     pub evictions: u32,
-    /// `save_layer` calls the paint walk made this frame — the SAME tally as the
+    /// `save_layer` calls the paint walk made this frame: the SAME tally as the
     /// legacy `save_layer_count` (folded in via `paint.rs::bump_save_layer_count`).
     pub save_layers: u32,
     /// LIVE effect filter chains built this frame (drop/inner shadow chains +
     /// layer-blur `save_layer`s), summed over every painted tile. Effects bake
-    /// INTO tiles (audit BLOK 4 / P4 — no per-leaf snapshot cache), so this is
+    /// INTO tiles (audit BLOK 4 / P4: no per-leaf snapshot cache), so this is
     /// the re-filter volume: ~0 at rest (tiles cached), spikes on a fresh bake.
     pub effect_rebakes: u32,
-    /// Variant SNAPSHOTS baked this frame (8d.3) — one per variant subtree
+    /// Variant SNAPSHOTS baked this frame (8d.3): one per variant subtree
     /// actually re-rendered into an offscreen surface. A cache HIT (a within-band
     /// blit of an existing snapshot, shared across instances) does NOT bump this,
     /// so it counts re-bakes: the cold frame bakes once per referenced variant, a
@@ -87,13 +87,13 @@ pub struct FrameMetrics {
     /// Image-asset GPU-texture (re)uploads performed this frame (8e.2 Lever 3).
     /// Gated by `MAX_IMAGE_UPLOADS_PER_FRAME` so a pathological batch (a fast
     /// pan over many heavy images) spreads its uploads across frames instead of
-    /// freezing one frame for seconds. Distinct from `image_decodes` — a
+    /// freezing one frame for seconds. Distinct from `image_decodes`: a
     /// re-upload after eviction / a zoom-band crossing uploads WITHOUT decoding.
     pub image_uploads: u32,
     /// Bytes those uploads copied to the GPU, mip chains included; the
     /// per-frame budget is `MAX_IMAGE_UPLOAD_BYTES_PER_FRAME`.
     pub image_upload_bytes: u64,
-    /// Visible tiles with NO cached texture at this frame's schedule time — the
+    /// Visible tiles with NO cached texture at this frame's schedule time: the
     /// content the user SEES blank until the frame paints it (dev-tools). A
     /// non-zero value on a frame that wakes after a long idle gap is the
     /// "tiles only appear on interaction" symptom made measurable; 0 on a settled
@@ -102,29 +102,29 @@ pub struct FrameMetrics {
     pub blank_visible_tiles: u32,
     /// Blit STRETCH × 1000 (dev-tools): `live_scale / bake_scale × 1000`. The
     /// stale-scale blit upscales tiles baked at `bake_scale` to the live scale, so
-    /// this is the DIRECT blur proxy — 1000 = baked at the live scale (perfectly
+    /// this is the DIRECT blur proxy: 1000 = baked at the live scale (perfectly
     /// sharp), > 1000 = upscaled (blurry, e.g. 1400 = 1.4× soft), < 1000 = downscaled
     /// (sharp/supersampled). Stuck > 1000 across a settled view = a re-tile that
     /// should have fired but didn't (cross-check with `reindex_active`).
     pub blit_stretch_milli: u32,
     // ── GHOST / STALE-TILE DETECTION (bake_scale-mismatch bug) ───────────────
     /// Total cached tiles composed to the screen in `blit_visible` this frame
-    /// (after the off-screen cull) — the denominator for `stale_tiles_blitted`.
+    /// (after the off-screen cull): the denominator for `stale_tiles_blitted`.
     pub tiles_blitted: u32,
     /// Of `tiles_blitted`, how many were drawn with a STALE bake factor
     /// (`|bake_factor − bake_scale·dpr| > 1e-3`): tiles baked at a DIFFERENT scale
     /// than the current band, stretch-blitted at their own projection. Non-zero
     /// DURING a zoom is expected (the stale-scale blit fills while the re-bake
     /// catches up); non-zero on the LAST frame before the loop sleeps = the screen
-    /// is STUCK showing ghosts (the "larger element reappears" bug) — the
+    /// is STUCK showing ghosts (the "larger element reappears" bug): the
     /// ghost-prune runs AFTER this blit and render-on-demand never re-composes.
     pub stale_tiles_blitted: u32,
     /// Tiles the post-paint ghost-prune dropped this frame (stale bake factor,
     /// `reindex_cursor` idle). Steady churn at rest = ghosts that keep coming back.
     pub ghosts_pruned: u32,
-    /// `bake_scale × 1000` — the scale the grid is indexed at + tiles are baked at.
+    /// `bake_scale × 1000`: the scale the grid is indexed at + tiles are baked at.
     pub bake_scale_milli: u32,
-    /// `viewport.scale × 1000` — the live (on-screen) scale. `blit_stretch_milli`
+    /// `viewport.scale × 1000`: the live (on-screen) scale. `blit_stretch_milli`
     /// ≈ `live_scale_milli / bake_scale_milli × 1000`; these give the absolutes.
     pub live_scale_milli: u32,
     // ── CONTENT-STALENESS DETECTION (drag-trail / "ślad" bug) ────────────────
@@ -132,24 +132,24 @@ pub struct FrameMetrics {
     /// scene this frame: the per-tile content fingerprint (node-set + effective
     /// geometry covering its world footprint) stamped at bake ≠ recomputed now.
     /// A node moved / resized inside the tile's region but the tile was never
-    /// re-baked, so it blits stale pixels — THE direct signal for a drag trail
+    /// re-baked, so it blits stale pixels: THE direct signal for a drag trail
     /// or "weird trail left behind". Non-zero on the LAST frame before the loop
     /// sleeps = a trail is STUCK on screen (re-bake never fired for that tile).
     pub stale_content_tiles: u32,
-    /// Total cached tiles projecting onto the live screen this frame — the
+    /// Total cached tiles projecting onto the live screen this frame: the
     /// denominator for `stale_content_tiles` (e.g. "3 / 28 tiles stale").
     pub visible_cached_tiles: u32,
     // ── PHANTOM-PIXEL DETECTION (general correctness probe, opt-in) ───────────
     /// GENERAL phantom-content count: pixels where a visible cached tile differs
     /// from a FRESH, clean re-bake of the same tile (beyond an AA threshold). A
     /// non-zero value means the screen shows content a correct render would NOT
-    /// produce — a drag/pan TRAIL, a ghost, stale residue, or (inversely) missing
+    /// produce: a drag/pan TRAIL, a ghost, stale residue, or (inversely) missing
     /// content. Unlike the scene/scale/content-hash metrics, this compares actual
     /// PIXELS, so it catches paint-correctness bugs invisible to those. Computed
     /// only while the `phantom_check` toggle is on AND the view is at rest (a
     /// mid-zoom stale-scale tile legitimately differs, so motion frames are
     /// skipped). Tiles with ASYNC content (images decoding, text during FOUT,
-    /// instance / effect snapshots) are EXCLUDED — their cached state lawfully lags
+    /// instance / effect snapshots) are EXCLUDED: their cached state lawfully lags
     /// a fresh re-bake, which would otherwise read as a false phantom. So the count
     /// reflects SYNCHRONOUS content (shapes / paths / fills). 0 when the toggle off.
     pub phantom_pixels: u32,
@@ -159,7 +159,7 @@ pub struct FrameMetrics {
     pub phantom_checked: u32,
     /// Wall-clock µs spent in the phantom-pixel probe this frame (re-bake every
     /// visible sync tile + two GPU read-backs per tile). It is REAL main-thread
-    /// work, so it counts toward the per-pass render cost — but as its OWN pass, NOT
+    /// work, so it counts toward the per-pass render cost, but as its OWN pass, NOT
     /// folded into `tile_paint_us` (the probe runs after the tile-paint timer is
     /// stamped). 0 when the toggle is off. Without this split, enabling the probe
     /// made `tile_paint_us` balloon (e.g. 76 ms) and read as scene-paint cost.
@@ -174,10 +174,10 @@ pub struct FrameMetrics {
     // ── PER-PASS FRAME TIMING (dev-tools profiler foundation) ────────────────
     //
     // Wall-clock microseconds spent in each MAJOR pass of one `render()` call,
-    // measured at pass boundaries only (a handful of `now_us()` reads per frame —
+    // measured at pass boundaries only (a handful of `now_us()` reads per frame,
     // never inside a hot per-node loop, so the overhead is negligible). Uses a
     // REAL monotonic clock (`now_us`, backed by `std::time::Instant`), NOT the
-    // injected deterministic `Clock` the timeslice uses — that would report fake
+    // injected deterministic `Clock` the timeslice uses. That would report fake
     // µs. Each field is the time of ONE pass; `total_frame_us` is the whole
     // `render()` and ≈ the sum of the passes (within a small slop for the
     // unattributed glue between them). `delta_apply_us` (above) is the matching
@@ -192,7 +192,7 @@ pub struct FrameMetrics {
     /// ~0 when no instances reference an un-snapshotted variant.
     pub instance_snapshot_us: u32,
     /// µs laying out text nodes in the pre-pass (`layout_text_nodes`). ~0 when no
-    /// text node's layout is missing/stale. DISJOINT from `override_text_us` —
+    /// text node's layout is missing/stale. DISJOINT from `override_text_us`:
     /// the instance-override text pass is timed separately (see below), so the
     /// two never double-count.
     pub text_layout_us: u32,
@@ -201,7 +201,7 @@ pub struct FrameMetrics {
     /// compare their combined cost when assessing preparation changes. Base text
     /// layout is timed separately by `text_layout_us`.
     pub override_text_us: u32,
-    /// µs in the per-tile paint loop (`run_frame` → `paint_one_tile`) — the BIG
+    /// µs in the per-tile paint loop (`run_frame` → `paint_one_tile`): the BIG
     /// one. ~0 on a pure pan (everything blitted from cache, nothing scheduled).
     pub tile_paint_us: u32,
     /// µs composing cached tiles onto the screen (`blit_visible`, incl. the
@@ -214,7 +214,7 @@ pub struct FrameMetrics {
     pub flush_submit_us: u32,
     /// µs upgrading DEFERRED image assets after submit (`upgrade_deferred_assets`).
     /// The placeholder-then-upgrade path decodes a never-decoded asset AFTER the
-    /// visible frame is submitted, and the FIRST such decode is budget-exempt — so
+    /// visible frame is submitted, and the FIRST such decode is budget-exempt, so
     /// this pass can run into the hundreds of milliseconds on the frame that
     /// introduces a heavy image, while every other timer stays small. ~0 once the
     /// referenced assets are resident.
@@ -233,11 +233,11 @@ pub struct FrameMetrics {
     pub eviction_us: u32,
     /// µs in the CONTENT-STALENESS diagnostic scan (`count_content_staleness`) that
     /// produces `stale_content_tiles` / `visible_cached_tiles`. Pure observability
-    /// work charged to every frame — measured so the instrument's own cost is
+    /// work charged to every frame: measured so the instrument's own cost is
     /// visible rather than hidden inside the frame total.
     pub staleness_us: u32,
     /// µs for the WHOLE `render()` call (start to return). ≈ the sum of the
-    /// per-pass fields, plus the unattributed glue between them — which is now
+    /// per-pass fields, plus the unattributed glue between them, which is now
     /// reported explicitly as `unattributed_frame_us`.
     pub total_frame_us: u32,
     /// µs of `total_frame_us` that NO pass timer accounts for:
@@ -253,16 +253,16 @@ pub struct FrameMetrics {
     /// BETWEEN frames (inside `apply_deltas`), outside the `render()` bracket that
     /// `total_frame_us` covers, so subtracting it would under-report the residual.
     pub unattributed_frame_us: u32,
-    /// Per-frame paint breakdown — WHAT the tile-paint walk drew, by node KIND and
+    /// Per-frame paint breakdown: WHAT the tile-paint walk drew, by node KIND and
     /// draw OPERATION. See `PaintBreakdown`. Not surfaced in the profiler by default
     /// (streamed for AI; revealed on a spike click). Bumped at each draw site.
     pub paint: PaintBreakdown,
     /// TEXT PRE-PASS INSTRUMENTATION (layout-cull investigation). Text nodes the
-    /// `layout_text_nodes` pre-pass ITERATED this frame — the O(N) scan cost driver.
+    /// `layout_text_nodes` pre-pass ITERATED this frame: the O(N) scan cost driver.
     pub text_nodes_scanned: u32,
     /// Of `text_nodes_scanned`, how many were actually (re)LAID OUT this frame
     /// (cache-miss). A frame with `scanned` large but `laid_out` ~0 is PURE scan
-    /// overhead — the pre-pass paying O(all text) to lay out O(0). The direct proof
+    /// overhead: the pre-pass paying O(all text) to lay out O(0). The direct proof
     /// for the "text cost is unconditional, not proportional to work" diagnosis.
     pub text_nodes_laid_out: u32,
     /// Resource-discovery steps taken this frame (`prepare_resource_needs`):
@@ -270,7 +270,7 @@ pub struct FrameMetrics {
     /// count, so a camera move that re-walks unchanged roots shows here.
     pub resource_discovery_steps: u32,
     /// RETAIN INSTRUMENTATION (coverage-aware retain). Previous-generation tile
-    /// snapshots still live at frame end — the `retained_prev` under-layer that
+    /// snapshots still live at frame end: the `retained_prev` under-layer that
     /// bridges the zoom-settle so the periphery never blanks. > 0 during a settle =
     /// the retain is active + covering; 0 while `blank_visible_tiles` > 0 = the retain
     /// isn't populating (settle path not firing, or a stale WASM without this code).
@@ -312,10 +312,10 @@ pub struct FrameMetrics {
 impl FrameMetrics {
     /// Σ of every per-pass timer that measures work INSIDE one `render()` call.
     ///
-    /// The passes are DISJOINT by construction — each brackets a contiguous region
+    /// The passes are DISJOINT by construction: each brackets a contiguous region
     /// of `render` and none nests inside another (`phantom_us` is stamped after
     /// `tile_paint_us` closes; `override_text_us` is stamped separately from
-    /// `text_layout_us`) — so the sum is a decomposition, not an over-count.
+    /// `text_layout_us`), so the sum is a decomposition, not an over-count.
     ///
     /// EXCLUDES `delta_apply_us`, which times `apply_deltas` BETWEEN frames, i.e.
     /// outside the bracket `total_frame_us` measures.
@@ -343,7 +343,7 @@ impl FrameMetrics {
         .fold(0u32, |acc, &v| acc.saturating_add(v))
     }
 
-    /// `total_frame_us − attributed_pass_us()`, saturating at 0 — the frame time no
+    /// `total_frame_us − attributed_pass_us()`, saturating at 0: the frame time no
     /// pass timer explains. Saturating rather than signed: the passes are read from
     /// the same monotonic clock as the total, so a negative can only come from
     /// clock granularity (each pass rounds its own sub-µs tail up), and a "-3 µs"
@@ -355,11 +355,11 @@ impl FrameMetrics {
 }
 
 /// PER-FRAME PAINT ATTRIBUTION ("what made this frame expensive"). Counts, summed
-/// over every tile painted this frame, of WHAT the paint walk drew — every node
+/// over every tile painted this frame, of WHAT the paint walk drew: every node
 /// `Kind` plus the cost-driving draw operations. Cheap saturating increments at each
 /// draw site (the same `with_metrics` path as `paint_walk_nodes`). Per-(node, tile):
 /// a node painted into N tiles counts N times, so totals reflect paint COST, not
-/// unique node count. The drill-down behind a tile-paint spike — "76ms = 5000 glyphs
+/// unique node count. The drill-down behind a tile-paint spike: "76ms = 5000 glyphs
 /// + 1200 gradients".
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaintBreakdown {
@@ -379,11 +379,11 @@ pub struct PaintBreakdown {
     // ── per draw OPERATION (the cost drivers) ──
     /// Solid (single-colour) fills drawn.
     pub solid_fills: u32,
-    /// Gradient fills drawn (linear/radial/angular/diamond — far costlier than solid).
+    /// Gradient fills drawn (linear/radial/angular/diamond: far costlier than solid).
     pub gradient_fills: u32,
     /// Stroke passes drawn (incl. dashed).
     pub strokes: u32,
-    /// Text runs rasterized (one per `paint_text` run — the glyph-paint cost).
+    /// Text runs rasterized (one per `paint_text` run: the glyph-paint cost).
     pub glyph_runs: u32,
     /// Image draws (a `Kind::Image` blit or an image FILL).
     pub image_draws: u32,
@@ -486,10 +486,10 @@ thread_local! {
 }
 
 /// A wall-clock instant for per-pass frame timing. THIS is the REAL monotonic
-/// clock — distinct from the injected deterministic `render::Clock` the timeslice
+/// clock: distinct from the injected deterministic `render::Clock` the timeslice
 /// budget uses (a test clock would report fake µs). `std::time::Instant` is the
 /// monotonic source on BOTH native and `wasm32-unknown-emscripten` (emscripten's
-/// libc backs `Instant` with its high-res monotonic clock — the SAME source the
+/// libc backs `Instant` with its high-res monotonic clock: the SAME source the
 /// already-shipping `apply_deltas` timing reads, see `render::engine`).
 ///
 /// Returns the elapsed microseconds since `start`, saturated into a `u32` (a
@@ -512,7 +512,7 @@ pub fn now() -> std::time::Instant {
 /// frame start (before any tile paint) so a snapshot reflects exactly ONE
 /// frame's work. EXCEPTION: `delta_apply_us` accumulates BETWEEN frames too (a
 /// delta can land between two render frames), but `render`'s reset still zeroes
-/// it at frame start — the timing it captures is the work done since the last
+/// it at frame start; the timing it captures is the work done since the last
 /// reset, attributed to the frame that consumes it.
 pub fn reset_frame_metrics() {
     let delta_apply_us = PENDING_DELTA_APPLY_US.with(Cell::take);
@@ -540,7 +540,7 @@ pub fn frame_metrics() -> FrameMetrics {
     FRAME_METRICS.with(|m| *m.borrow())
 }
 
-/// Mutate the thread-local counters in place. The single write path — every
+/// Mutate the thread-local counters in place. The single write path: every
 /// `bump_*`/`set_*` helper and every work site routes through this so the
 /// thread-local access stays in one spot.
 pub fn with_metrics(f: impl FnOnce(&mut FrameMetrics)) {
@@ -550,11 +550,11 @@ pub fn with_metrics(f: impl FnOnce(&mut FrameMetrics)) {
 // ──────────────────── DELTA-APPLY ERROR TALLY (render-core-audit P0 #19) ─────
 //
 // A SESSION-LIFETIME counter, deliberately NOT part of `FrameMetrics` (which
-// `reset_frame_metrics` zeroes every `render()` call) — a rejected delta is a
+// `reset_frame_metrics` zeroes every `render()` call): a rejected delta is a
 // rare, cross-frame diagnostic event, not a per-frame render statistic. It is
 // also NOT part of the `read_frame_metrics` wasm read-back's fixed byte layout
 // (growing that wire format needs a matching TS parser change + a new field
-// slot, which is out of scope for this fix — the caller already gets full
+// slot, which is out of scope for this fix: the caller already gets full
 // context from `apply_deltas`'s own `i32` return value; this counter exists
 // only to let `RenderState::apply_deltas` log ONCE instead of once per failed
 // call, in case a caller keeps resending the same malformed buffer).
@@ -581,16 +581,16 @@ pub fn delta_error_count() -> u32 {
     DELTA_ERROR_COUNT.with(|c| c.get())
 }
 
-/// One VRAM snapshot (phase 8a.2) — the GPU memory the renderer holds.
+/// One VRAM snapshot (phase 8a.2): the GPU memory the renderer holds.
 ///
 /// GROUND TRUTH vs ATTRIBUTED. `resource_count` / `resource_bytes` /
-/// `purgeable_bytes` come straight from Skia's `DirectContext` resource cache —
-/// they cover EVERY GPU resource Skia allocated in this context (tile textures,
+/// `purgeable_bytes` come straight from Skia's `DirectContext` resource cache.
+/// They cover EVERY GPU resource Skia allocated in this context (tile textures,
 /// instance snapshots, decoded images, Skia text resources, plus
 /// Skia's own internal buffers). `resource_bytes` is the number the GATE caps
 /// against. The remaining four fields are a per-pool ATTRIBUTED estimate the
 /// caller fills from its own pool sizes; the last (`text_atlas_residual`) is the
-/// leftover after subtracting the three known pools and is DIAGNOSTIC-ONLY — it
+/// leftover after subtracting the three known pools and is DIAGNOSTIC-ONLY. It
 /// may go negative (clamped to 0) and must NEVER gate anything.
 ///
 /// TILE-POOL BUDGETED VERDICT (the load-bearing 8b question). The tile texture
@@ -600,27 +600,27 @@ pub fn delta_error_count() -> u32 {
 /// …)`), so EVERY cached tile texture IS counted inside `resource_bytes`. The
 /// `tiles::pool` "independent + additive" comment refers to the pool's OWN
 /// byte-budget bookkeeping (`byte_usage()`), which is a SEPARATE cap from Skia's
-/// resource-cache budget — it does not mean the textures live in a different
+/// resource-cache budget. It does not mean the textures live in a different
 /// allocator. Consequence for 8b: a unified VRAM budget reading `resource_bytes`
 /// already INCLUDES tiles (instance snapshots + decoded images too), so summing
 /// `resource_bytes + tile_pool.byte_usage()` would DOUBLE-COUNT the tiles. The
 /// `bench` proves this by reading `resource_bytes` before vs after the tile pool
-/// fills — the delta tracks `tile_est`.
+/// fills: the delta tracks `tile_est`.
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct VramReport {
     /// Skia resource-cache live resource COUNT (ground truth).
     pub resource_count: usize,
-    /// Skia resource-cache live BYTES — the GATE number. Covers tiles +
+    /// Skia resource-cache live BYTES: the GATE number. Covers tiles +
     /// instances + images + text atlases + Skia internals.
     pub resource_bytes: usize,
     /// Skia resource-cache PURGEABLE bytes (resources not currently locked; the
     /// cache can free them under pressure). A subset of `resource_bytes`.
     pub purgeable_bytes: usize,
-    /// Attributed tile-pool bytes: `tile_count × TILE_BYTES` (EXACT — every slot
+    /// Attributed tile-pool bytes: `tile_count × TILE_BYTES` (EXACT: every slot
     /// is a 512² RGBA8 1 MiB texture).
     pub tile_est: usize,
     /// Attributed instance-snapshot bytes (8d.3): the `SnapshotPool`'s
-    /// `Variant`-keyed share (`variant_byte_usage()`) — Σ over cached variant
+    /// `Variant`-keyed share (`variant_byte_usage()`); Σ over cached variant
     /// snapshots of `snapshot_w × snapshot_h × 4`, recorded exactly at bake.
     pub instance_est: usize,
     /// Attributed decoded-image bytes: Σ over decoded assets of
@@ -629,7 +629,7 @@ pub struct VramReport {
     pub image_est: usize,
     /// Attributed RETAINED previous-generation tile-snapshot bytes (FIX #18): Σ
     /// over `retained_prev` entries of `w × h × 4`. The zoom-settle anti-blank
-    /// under-layer — previously invisible here (its bytes landed in the misleading
+    /// under-layer: previously invisible here (its bytes landed in the misleading
     /// `text_atlas_residual`), which hid a transient pinned spike of up to the
     /// whole visible set exactly in the settle frame the eviction decides on.
     /// UPPER BOUND: a snapshot whose live tile surface was not yet rewritten
@@ -645,7 +645,7 @@ pub struct VramReport {
     pub program_state_est: usize,
     /// DIAGNOSTIC residual: `resource_bytes − (tile + instance + image)`,
     /// clamped at 0. A rough proxy for the text-atlas + Skia-internal share.
-    /// MAY be 0 when the known pools over-estimate vs Skia's packing — never
+    /// MAY be 0 when the known pools over-estimate vs Skia's packing, never
     /// gate on it.
     pub text_atlas_residual: usize,
     /// DIAGNOSTIC COUNTS (not bytes): `snapshot_variant_count` = cached
@@ -656,7 +656,7 @@ pub struct VramReport {
     pub effect_node_count: usize,
 }
 
-/// Read the GROUND-TRUTH VRAM numbers from a Skia GPU `DirectContext` — the
+/// Read the GROUND-TRUTH VRAM numbers from a Skia GPU `DirectContext`: the
 /// live resource count + bytes the cache holds, plus the purgeable subset. This
 /// is the authoritative VRAM figure (it sees every texture Skia allocated:
 /// tiles, instance snapshots, decoded images, text atlases). The caller layers
@@ -677,14 +677,14 @@ pub fn bump_paint_walk_nodes() {
 }
 
 /// Mutate this frame's `PaintBreakdown` (the per-kind + per-op draw tally). The
-/// callers (paint walk, strokes, effects, text) bump exactly the field they drew —
+/// callers (paint walk, strokes, effects, text) bump exactly the field they drew:
 /// `with_paint(|p| p.gradient_fills = p.gradient_fills.saturating_add(1))`.
 pub fn with_paint(f: impl FnOnce(&mut PaintBreakdown)) {
     with_metrics(|m| f(&mut m.paint));
 }
 
 /// Add `n` to the `save_layers` tally (the generalized counterpart of
-/// `save_layer_count`'s bump — kept in lockstep with it from `paint.rs`).
+/// `save_layer_count`'s bump: kept in lockstep with it from `paint.rs`).
 pub fn bump_save_layers(n: u32) {
     with_metrics(|m| m.save_layers = m.save_layers.saturating_add(n));
 }
@@ -695,7 +695,7 @@ pub fn bump_effect_rebakes(n: u32) {
     with_metrics(|m| m.effect_rebakes = m.effect_rebakes.saturating_add(n));
 }
 
-/// Add one variant snapshot bake to `instance_rebakes` (8d.3) — bumped per ACTUAL
+/// Add one variant snapshot bake to `instance_rebakes` (8d.3): bumped per ACTUAL
 /// variant re-render in the snapshot pre-pass (a cache hit / shared blit doesn't
 /// reach the bake closure, so it isn't counted).
 pub fn bump_instance_rebakes() {
@@ -724,7 +724,7 @@ pub fn bump_image_decodes() {
     with_metrics(|m| m.image_decodes = m.image_decodes.saturating_add(1));
 }
 
-/// Add one GPU-texture (re)upload to `image_uploads` (8e.2 Lever 3 — bumped per
+/// Add one GPU-texture (re)upload to `image_uploads` (8e.2 Lever 3: bumped per
 /// ACTUAL upload, the per-frame budget gates on this).
 pub fn bump_image_uploads(bytes: u64) {
     with_metrics(|m| {
@@ -738,7 +738,7 @@ pub fn image_uploads_this_frame() -> u32 {
     frame_metrics().image_uploads
 }
 
-/// Record the text-pre-pass SCAN count (nodes iterated this frame) — set once by
+/// Record the text-pre-pass SCAN count (nodes iterated this frame): set once by
 /// `layout_text_nodes` after it builds the job list.
 pub fn set_text_scanned(n: u32) {
     with_metrics(|m| m.text_nodes_scanned = n);
@@ -748,7 +748,7 @@ pub fn set_text_scanned(n: u32) {
 ///
 /// Takes a count because the budgeted layout loop it measures is SHARED with the
 /// offscreen export, which runs between frames and must not write to a frame's
-/// counters — so the loop reports what it laid out and only `layout_text_nodes`
+/// counters, so the loop reports what it laid out and only `layout_text_nodes`
 /// adds it here, in one call per batch.
 pub fn bump_text_laid_out(n: u32) {
     with_metrics(|m| m.text_nodes_laid_out = m.text_nodes_laid_out.saturating_add(n));
@@ -853,7 +853,7 @@ mod tests {
         assert_eq!(m.staleness_us, 25);
     }
 
-    /// The residual is the frame total minus every pass — and `delta_apply_us` is
+    /// The residual is the frame total minus every pass, and `delta_apply_us` is
     /// NOT a pass: it times work between frames, outside the `render()` bracket
     /// `total_frame_us` measures, so subtracting it would under-report the residual.
     #[test]
@@ -883,7 +883,7 @@ mod tests {
         assert_eq!(m.compute_unattributed_frame_us(), 95);
     }
 
-    /// Fully-attributed and over-attributed frames both report a sane residual —
+    /// Fully-attributed and over-attributed frames both report a sane residual:
     /// a sub-µs rounding tail must read as 0, never as a wrapped-around u32.
     #[test]
     fn unattributed_saturates_instead_of_wrapping() {

@@ -1,14 +1,14 @@
-//! FRAME-COMMIT decoding — one engine frame's ordered command log.
+//! FRAME-COMMIT decoding: one engine frame's ordered command log.
 //!
 //! WHY THIS WIRE EXISTS. The native host is message-based, and the render loop
 //! arms a repaint on every message it handles, painting as soon as its queue
 //! drains. The TS queue sends the next command only after the previous
 //! round-trip settles, so the queue DOES drain between two commands of the same
-//! frame — and a frame could be observed half-applied. At the end of a drag that
+//! frame, and a frame could be observed half-applied. At the end of a drag that
 //! meant the committed transform had already advanced to the drop position while
 //! the gesture overlay still carried the full drag delta: the node painted at
 //! `target + delta` for one frame before snapping back (the "element disappears
-//! and reappears on drop" report). Reversing the order does not help — it lands
+//! and reappears on drop" report). Reversing the order does not help. It lands
 //! on the START position instead. The frame has to arrive as ONE message.
 //!
 //! The WASM host needs no equivalent: its calls all land inside a single
@@ -19,7 +19,7 @@
 //! keeps the semantics byte-identical to the WASM path and leaves modifier
 //! DIFFING in the TS bridge, which deliberately avoids re-sending unchanged
 //! overlays (re-applying them every frame would re-dirty tiles at the committed
-//! position — the ping-pong that bridge exists to prevent).
+//! position: the ping-pong that bridge exists to prevent).
 //!
 //! LAYOUT (little-endian). A 12-byte header, then `record_count` records whose
 //! framing (`tag u8 + pad u8×3 + body_len u32`) mirrors the scene-delta record
@@ -39,7 +39,7 @@ use crate::trace::generated_schema_v2::decode_compact_frame_context_v2;
 #[cfg(any(debug_assertions, feature = "input-presentation-probe"))]
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 
-/// `'GLZF'` read as a little-endian u32 — the frame magic.
+/// `'GLZF'` read as a little-endian u32: the frame magic.
 pub const FRAME_MAGIC: u32 = 0x465a_4c47;
 
 /// The causal frame wire emitted once a compact context is available.
@@ -52,7 +52,7 @@ const FRAME_HEADER_SIZE: usize = 12;
 /// Per-record tag bytes before the body (`tag u8 + pad u8×3 + body_len u32`).
 const FRAME_RECORD_TAG_SIZE: usize = 8;
 
-// Record tags. Mirrored by the TS encoder's `FRAME_RECORD` — keep in lockstep.
+// Record tags. Mirrored by the TS encoder's `FRAME_RECORD`: keep in lockstep.
 pub(crate) const TAG_APPLY_DELTAS: u8 = 1;
 pub(crate) const TAG_SET_VIEWPORT: u8 = 2;
 pub(crate) const TAG_SET_CHROME: u8 = 3;
@@ -105,8 +105,8 @@ fn f32_at(buf: &[u8], off: usize) -> f32 {
 /// Apply one validated frame's records to `state`, in order.
 ///
 /// # Returns
-/// * `0` — the whole frame applied and every delta inside it was accepted.
-/// * a NEGATIVE delta status (`-1..=-8`) — the FIRST delta record the scene
+/// * `0`: the whole frame applied and every delta inside it was accepted.
+/// * a NEGATIVE delta status (`-1..=-8`): the FIRST delta record the scene
 ///   mirror rejected. Later records still apply (the frame is a log, and the
 ///   remaining camera/chrome pushes are independent of the rejected delta), so
 ///   the caller gets the same "one status per delta push" contract the
@@ -650,13 +650,13 @@ mod tests {
             (42, 1.5, -2.5, 30.0, 40.0, 33.0, -24.0, true)
         );
 
-        // A zero in the flip slot is no mirror — the bit is the only thing that
+        // A zero in the flip slot is no mirror: the bit is the only thing that
         // slot means.
         body[4..8].copy_from_slice(&0u32.to_le_bytes());
         assert!(!modifier_box_args(&body).flip);
     }
 
-    /// A body one field short must be rejected BEFORE anything is applied —
+    /// A body one field short must be rejected BEFORE anything is applied:
     /// `modifier_box_args` reads a fixed 32 bytes and would otherwise walk into
     /// the next record.
     #[test]
@@ -687,7 +687,7 @@ mod tests {
 
     #[test]
     fn rejects_a_fixed_record_whose_body_len_is_wrong() {
-        // A viewport record must carry exactly 6 f32 — a short body would make
+        // A viewport record must carry exactly 6 f32: a short body would make
         // `f32_at` read past its own record into the next one.
         let buf = frame(&[(TAG_SET_VIEWPORT, vec![0; 20])]);
         assert_eq!(decode_frame(&buf).unwrap_err(), FRAME_ERR_BODY_LEN);

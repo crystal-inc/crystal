@@ -86,7 +86,7 @@ use crate::render::animations::transition::{FadeCurve, TintFade, WorldPlacementT
 /// (the first five f32s), so one helper covers them; pass the record's own
 /// offset consts so a future layout shuffle stays correct.
 ///
-/// `off_skew` is `None` for the records whose layout has no shear field — the
+/// `off_skew` is `None` for the records whose layout has no shear field: the
 /// remote-selection record outlines no node of ours, so its box reads a shear
 /// of `0.0`, the exact identity.
 #[allow(clippy::too_many_arguments)]
@@ -110,7 +110,7 @@ fn read_box(
         // inside the drawing code"). Without it, a corrupted/fuzzed negative
         // (or NaN) `w`/`h` reaches `render/chrome.rs::draw_corner_handles`
         // unchanged: `max_radius = w.min(h) * 0.5` goes negative (or NaN), and
-        // the very next line, `radii[i].clamp(0.0, max_radius)`, panics —
+        // the very next line, `radii[i].clamp(0.0, max_radius)`, panics;
         // `f32::clamp` unconditionally `assert!(min <= max)`, in every build
         // profile including wasm (confirmed reproducible via the
         // `corner_handle_with_negative_*`/`_with_nan_dimensions_does_not_
@@ -126,7 +126,7 @@ fn read_box(
     }
 }
 
-/// Every coordinate a contour vertex carries is finite — the guard that keeps a
+/// Every coordinate a contour vertex carries is finite: the guard that keeps a
 /// corrupted buffer out of the path builder. Handle endpoints are checked even
 /// when their flag is clear, because a cleared flag is not a promise about the
 /// bytes beside it.
@@ -135,7 +135,7 @@ fn read_box(
 /// third copy of the other two: `@repo/engine`'s `nodeHitContour` guards the
 /// contour's own local box before anything is placed, and the renderer's
 /// `hoverContour.ts` guards the vertices once an affine has placed them. Both
-/// run in the producer, which this side does not get to trust — a decoder
+/// run in the producer, which this side does not get to trust: a decoder
 /// checks the bytes it is handed, whatever was true where they were written.
 fn read_contour(c: &mut Cursor<'_>, count: usize) -> Result<Vec<ChromeContourVertex>, DeltaError> {
     let mut hover = Vec::with_capacity(count);
@@ -169,7 +169,7 @@ fn hover_vertex_is_finite(v: &ChromeContourVertex) -> bool {
 /// A label placement is usable: every number it carries is finite, and both of
 /// its directions are directions rather than the origin.
 ///
-/// Same wire-boundary line `read_box` and `hover_vertex_is_finite` hold — a
+/// Same wire-boundary line `read_box` and `hover_vertex_is_finite` hold: a
 /// decoder checks the bytes it is handed, whatever was true where they were
 /// written. The zero-length check is the extra one a placement needs: the paint
 /// pass normalizes both vectors, and normalizing `(0, 0)` yields NaN, which
@@ -208,8 +208,8 @@ fn label_align(byte: u8) -> ChromeLabelAlign {
     }
 }
 
-/// A pill this build cannot paint — an unknown style byte, or metrics that are
-/// not finite and non-negative — degrades to plain glyphs: the name is still
+/// A pill this build cannot paint (an unknown style byte, or metrics that are
+/// not finite and non-negative) degrades to plain glyphs: the name is still
 /// worth reading, and refusing the buffer would freeze every chrome element.
 fn label_pill(rec: &[u8]) -> Option<ChromeLabelPill> {
     if rec[CHROME_LABEL_OFFSET_STYLE] != CHROME_LABEL_STYLE_PILL {
@@ -289,7 +289,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     // as we read each record so the blob walk below stays a single linear pass.
     //
     // A label's entry is `None` when its placement failed the wire-boundary
-    // check — the blob length is kept either way, because the blob is indexed by
+    // check: the blob length is kept either way, because the blob is indexed by
     // record ORDER and a skipped record still owns its slice. Consuming it is
     // what keeps every LATER label's text its own.
     let mut label_claims: Vec<(Option<ChromeLabel>, usize)> = Vec::with_capacity(label_count);
@@ -348,9 +348,9 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
-    // -- marquee rect (gated on flag) — axis-aligned, no rotation or shear ---
-    // The ONE `ChromeBox` NOT built via `read_box` (no rotation field to read)
-    // — `.max(0.0)` on w/h repeats that helper's P0 #16 guard by hand so the
+    // -- marquee rect (gated on flag) (axis-aligned, no rotation or shear ---
+    // The ONE `ChromeBox` NOT built via `read_box` (no rotation field to read))
+    // `.max(0.0)` on w/h repeats that helper's P0 #16 guard by hand so the
     // "one boundary" claim holds for every box kind, not five of six.
     if has_marquee {
         let rec = c.take(CHROME_MARQUEE_RECT_SIZE)?;
@@ -375,7 +375,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let hover = read_contour(&mut c, hover_vertex_count)?;
     // The wire-boundary guard `read_box` gives every box: a corrupted or fuzzed
     // non-finite coordinate never reaches the path builder. One bad vertex
-    // discards the whole outline — a contour with a hole punched in it is not a
+    // discards the whole outline: a contour with a hole punched in it is not a
     // shape anyone asked to see.
     if has_hover && hover.iter().all(hover_vertex_is_finite) {
         state.hover = hover;
@@ -741,7 +741,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         decode_frame_growth(&mut c, &mut state)?;
     }
     // -- trailing UTF-8 blob: label texts then cursor names, in record order
-    // EVERY label record's slice is taken, kept or not — the blob is positional,
+    // EVERY label record's slice is taken, kept or not; the blob is positional,
     // so skipping one would hand the next label the wrong name.
     state.labels.reserve(label_claims.len());
     for (label, len) in label_claims {
