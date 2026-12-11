@@ -57,10 +57,8 @@ describe.each(['yjs', 'compact'] as const)(
         [...saved.doc.nodes.values()].flatMap((node) => node.attrs.src ?? []),
       ).toEqual(urls);
       expect(restoreAssets(doc, opened, saved.doc)).toEqual([]);
-      const recovery = await doc.captureRecoverySnapshot();
-      expect(recovery.missingOverrideImages).toEqual([]);
       const copy = await WorkspaceDoc.createEphemeralFromSnapshot(
-        recovery.snapshot,
+        await doc.captureEmbeddedSnapshot(),
         { imageStore: null },
       );
       try {
@@ -86,7 +84,7 @@ describe.each(['yjs', 'compact'] as const)(
           },
         }),
       );
-      await expect(doc.captureRecoverySnapshot()).rejects.toThrow(paintKey);
+      await expect(doc.captureEmbeddedSnapshot()).rejects.toThrow(paintKey);
       const missing = ['blob:https://example.org/expired', 'logo.png'];
       for (const src of missing)
         graph.addNode(createNode('image', { image: { src, fit: 'fill' } }));
@@ -179,9 +177,6 @@ describe.each(['yjs', 'compact'] as const)(
         parse(packed.text, { mode: 'strict' }).doc.nodes.get('inst')?.attrs
           .overrides,
       ).toEqual(overrides);
-      expect(
-        (await doc.captureRecoverySnapshot()).missingOverrideImages,
-      ).toEqual(['other']);
       const other = new Uint8Array([2]);
       doc.addImage('other', other);
       expect((await archive()).images).toEqual(
@@ -199,7 +194,7 @@ describe.each(['yjs', 'compact'] as const)(
       doc.ydoc
         .getMap<Uint8Array>('images')
         .set('other', encodeStoredImageRef(computeImageHash(other)));
-      await expect(doc.captureRecoverySnapshot()).rejects.toThrow('other');
+      await expect(doc.captureEmbeddedSnapshot()).rejects.toThrow('other');
       expect((await archive()).images).toEqual(new Map());
       const diskError = new Error('Image storage failed');
       vi.spyOn(doc, 'loadImage').mockRejectedValueOnce(diskError);

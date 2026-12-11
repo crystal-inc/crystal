@@ -7,7 +7,6 @@ import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 import { UnavailableScreen } from '@/shared/app-shell/layouts/UnavailableScreen';
 import { flushSync } from 'react-dom';
 import { OverlayProvider } from '@repo/ui-kit/overlays';
-import { reportMissingRecoveryImages } from '@/features/local-library/reportMissingRecoveryImages';
 import { LocalHostUnavailable } from '@/features/product-access/LocalHostUnavailable';
 import { ProductIdentityBoundary } from '@/features/product-access/ProductIdentityBoundary';
 import { createProductSessionLifecycle } from '@/features/auth/productSessionLifecycle';
@@ -761,16 +760,10 @@ function ProductServiceAcquisition({
             );
             retireQueries();
             if (transitions)
-              transitions.retain(
-                async () => {
-                  await stoppingDeviceServices;
-                  await services.dispose?.();
-                },
-                async () => {
-                  const missing = await services.exportRecovery?.();
-                  if (missing) reportMissingRecoveryImages(missing);
-                },
-              );
+              transitions.retain(async () => {
+                await stoppingDeviceServices;
+                await services.dispose?.();
+              });
             else
               void stoppingDeviceServices
                 .then(() => services.dispose?.())

@@ -113,7 +113,7 @@ function LocalWorkspaceAcquisition({
       <LocalWorkspaceTransportScope>
         <WorkspaceDocProvider value={resource.doc}>
           {children}
-          <LocalLibraryFailure doc={resource.doc} reference={resource.ref} />
+          <LocalLibraryFailure doc={resource.doc} />
         </WorkspaceDocProvider>
       </LocalWorkspaceTransportScope>
     </WorkspaceDocumentBindingProvider>

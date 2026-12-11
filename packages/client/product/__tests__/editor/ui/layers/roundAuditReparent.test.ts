@@ -29,7 +29,7 @@ it.each(['https://example.org/logo.png', '../media/logo.png'])(
       );
       const results = await Promise.allSettled([
         collectAssets(doc, fromWorkspace(doc)),
-        doc.captureRecoverySnapshot(),
+        doc.captureEmbeddedSnapshot(),
       ]);
       console.log(
         results.map((x) =>

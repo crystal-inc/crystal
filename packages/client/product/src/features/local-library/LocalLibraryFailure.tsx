@@ -4,12 +4,8 @@ import { AlertCircle } from '@repo/ui-kit/icons';
 import {
   getLocalWorkspaceCatalogBinding,
   type WorkspaceDoc,
-  type WorkspaceRef,
 } from '@repo/workspace';
 import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
-import { createLocalDocumentRecovery } from './localDocumentRecovery';
-import { reportMissingRecoveryImages } from './reportMissingRecoveryImages';
-import { saveLocalRecovery } from './saveLocalRecovery';
 
 export function localFailureMessage(error: Error): string {
   let cause: unknown = error;
@@ -31,11 +27,9 @@ export function localFailureMessage(error: Error): string {
 export function LocalLibraryFailureView({
   error,
   retry,
-  recover,
 }: {
   error: Error;
   retry: () => Promise<void>;
-  recover: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false),
     [actionError, setActionError] = useState<string>();
@@ -47,7 +41,7 @@ export function LocalLibraryFailureView({
       await run();
     } catch {
       setActionError(
-        'Storage is still unavailable. Keep Crystal open and choose another location for a recovery copy.',
+        'Storage is still unavailable. Keep Crystal open and try again.',
       );
     } finally {
       setBusy(false);
@@ -75,7 +69,7 @@ export function LocalLibraryFailureView({
         </p>
         <p className='mt-1 text-[13px] leading-5 text-foreground-muted'>
           Editing is paused. Your pending changes are kept in this window. Keep
-          Crystal open until storage recovers or you export a recovery copy.
+          Crystal open until storage recovers.
         </p>
         {actionError ? (
           <p className='mt-2 text-[12px] leading-4 text-foreground-subtle'>
@@ -90,21 +84,12 @@ export function LocalLibraryFailureView({
           >
             Retry storage
           </Button>
-          <Button disabled={busy} onClick={() => void action(recover)}>
-            Export recovery copy
-          </Button>
         </div>
       </div>
     </aside>
   );
 }
-export function LocalLibraryFailure({
-  doc,
-  reference,
-}: {
-  doc: WorkspaceDoc;
-  reference: WorkspaceRef;
-}) {
+export function LocalLibraryFailure({ doc }: { doc: WorkspaceDoc }) {
   const error = useSyncExternalStore(
     (listener) => doc.subscribePersistence(listener),
     () => doc.getPersistenceSnapshot().error,
@@ -122,16 +107,6 @@ export function LocalLibraryFailure({
     <LocalLibraryFailureView
       error={error}
       retry={() => doc.flushPersistence()}
-      recover={async () => {
-        const file = await createLocalDocumentRecovery(doc, reference);
-        reportMissingRecoveryImages(
-          await saveLocalRecovery(
-            file,
-            'Recovered file.crystal-recovery',
-            'application/x-crystal-recovery',
-          ),
-        );
-      }}
     />
   );
 }

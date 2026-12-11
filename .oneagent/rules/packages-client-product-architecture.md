@@ -1113,7 +1113,7 @@ The Pro agent origin owns one combined cancellation signal per verified hosted s
 
 `createProductServices` owns capability admission and origin-aware document services. UI capabilities, HTTP, realtime, resource links and AI all use the same access lifetime; the server independently enforces its current revision. A downgrade drains native work and retires cloud/AI lifetimes. A protected native library identity permits reopening its exact account/library offline without fabricating an authenticated cloud session.
 
-The macOS local catalog exposes its library location, retained trash, explicit legacy-browser migration and recovery import. Migration copies a claimed source into a separate verified native library and retains the original. Full-document emergency exports import as separate idempotent files; pending-state archives require the original account, library and bootstrap. Regular edits save continuously; only real storage failures present Retry and recovery actions.
+The macOS local catalog exposes its library location and retained trash. Regular edits save continuously; a real storage failure pauses editing, keeps pending changes in the window and offers Retry.
 
 Native imports and editor views share the resource owner of the exact pooled
 document. Its storage lease survives catalog closure and import handoff. An

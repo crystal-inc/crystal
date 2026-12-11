@@ -29,9 +29,6 @@ export interface WorkspaceDocumentService {
   restore(reference: StoredWorkspaceRef | string): WorkspaceRef;
   assertCanExport(reference: WorkspaceRef): Promise<void>;
   open(ref: WorkspaceRef, signal: AbortSignal): Promise<OpenedWorkspace>;
-  localRecoveryDocuments?(): Promise<
-    readonly { doc: WorkspaceDoc; ref: WorkspaceRef }[]
-  >;
   flush(): Promise<void>;
   readonly hostedLifecycle: DocumentLifecycle;
   /** Ends with the account the service was made for. */

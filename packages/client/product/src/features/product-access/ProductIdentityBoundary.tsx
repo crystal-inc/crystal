@@ -36,7 +36,6 @@ export function ProductIdentityBoundary({
         <LocalLibraryFailureView
           error={current.error}
           retry={() => transitions.drain()}
-          recover={() => transitions.exportRecovery()}
         />
       );
     if (current?.changing)
@@ -71,7 +70,6 @@ export function ProductIdentityBoundary({
         <LocalLibraryFailureView
           error={current.error}
           retry={() => transitions.drain()}
-          recover={() => transitions.exportRecovery()}
         />
       ) : current?.changing ? (
         <LoadingScreen label='Finishing local changes…' />
