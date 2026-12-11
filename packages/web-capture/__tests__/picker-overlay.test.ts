@@ -195,9 +195,8 @@ describe('picker overlay', () => {
       selected.style.height,
     ]).toEqual(['100px', '100px', '200px', '50px']);
     // Horizontal radii, then vertical; a percentage resolves against the box's own sides.
-    expect(selected.style.borderRadius).toBe(
-      '12px 0px 100px 0px / 12px 0px 25px 0px',
-    );
+    // CSSOM drops a bottom-left radius equal to the top-right one.
+    expect(selected.style.borderRadius).toBe('12px 0px 100px / 12px 0px 25px');
     expect(selected.style.clipPath).toBe('inset(1px round 4px)');
     const content = piece(selected, 'content');
     expect([
@@ -207,9 +206,7 @@ describe('picker overlay', () => {
       content.style.height,
     ]).toEqual(['22px', '12px', '156px', '26px']);
     // The content box's corners are the border box's minus the band.
-    expect(content.style.borderRadius).toBe(
-      '0px 0px 78px 0px / 0px 0px 13px 0px',
-    );
+    expect(content.style.borderRadius).toBe('0px 0px 78px / 0px 0px 13px');
     const band = piece(selected, 'padding');
     expect(band.style.display).toBe('block');
     expect(band.style.backgroundColor).toMatch(ACCENT);
@@ -260,10 +257,10 @@ describe('picker overlay', () => {
     expect(hoverTint).toBeGreaterThanOrEqual(0.15);
     expect(selectedTint).toBeGreaterThan(hoverTint * 1.5);
     expect(piece(selected, 'edge').style.boxShadow).toMatch(
-      /^inset 0(px)? 0(px)? 0(px)? 2px rgb\(124, ?91, ?245\)/,
+      /^rgb\(124, ?91, ?245\) 0(px)? 0(px)? 0(px)? 2px inset/,
     );
     expect(piece(hover, 'edge').style.boxShadow).toMatch(
-      /^inset 0(px)? 0(px)? 0(px)? 1\.5px rgba\(124, ?91, ?245, ?0?\.\d+\)/,
+      /^rgba\(124, ?91, ?245, ?0?\.\d+\) 0(px)? 0(px)? 0(px)? 1\.5px inset/,
     );
     expect(piece(hover, 'edge').style.boxShadow).toMatch(
       /rgba?\(255, ?255, ?255/,
@@ -504,9 +501,7 @@ describe('picker overlay: the painted area', () => {
     // The card's padding box: its border box less the 4px border.
     expect(box(clip)).toEqual(['104px', '204px', '392px', '292px']);
     // Inner corners: 24px less the 4px border.
-    expect(clip.style.borderRadius).toBe(
-      '20px 20px 20px 20px / 20px 20px 20px 20px',
-    );
+    expect(clip.style.borderRadius).toBe('20px');
     // The square fill sits inside, placed relative to the clip.
     expect(box(fillOf('selected'))).toEqual([
       '-14px',
@@ -519,9 +514,7 @@ describe('picker overlay: the painted area', () => {
       '[data-kind="selected"] [data-part="edge"]',
     )!;
     expect(box(edge)).toEqual(['104px', '204px', '392px', '292px']);
-    expect(edge.style.borderRadius).toBe(
-      '20px 20px 20px 20px / 20px 20px 20px 20px',
-    );
+    expect(edge.style.borderRadius).toBe('20px');
     // The halo rides the outline, not the clipped fill.
     expect(edge.style.boxShadow).toMatch(WHITE);
     expect(fillOf('selected').style.boxShadow).toBe('');
