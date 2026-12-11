@@ -24,8 +24,6 @@ set -euo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/links.manifest.sh
 source scripts/links.manifest.sh
-# shellcheck source=scripts/sub-git.sh
-source scripts/sub-git.sh
 
 allowed_uninitialized=()
 # CI without access to a private repository names its submodules here, since the
@@ -153,24 +151,6 @@ if [ "${#uninitialized[@]}" -gt 0 ]; then
     echo "[links] run \`pnpm setup:submodules --bootstrap\` first." >&2
     status=1
   fi
-fi
-
-# A manifest link whose PATH lives inside a submodule (the nested back-link) is
-# a symlink locally but tracked, as a gitlink, in that submodule's own index;
-# skip-worktree keeps `git status` inside the submodule from erroring on it.
-# Derived from the manifest, so a new submodule's back-link is covered by its
-# data line alone. Untracked in-submodule links (node_modules) are skipped.
-if [ "${#SUBMODULES[@]}" -gt 0 ] && [ "${#LINKS[@]}" -gt 0 ]; then
-  for sub in "${SUBMODULES[@]}"; do
-    [ -e "$sub/.git" ] || continue
-    for entry in "${LINKS[@]}"; do
-      link="${entry%%|*}"
-      case "$link" in "$sub"/*) ;; *) continue ;; esac
-      rel="${link#"$sub"/}"
-      sub_git "$sub" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1 || continue
-      sub_git "$sub" update-index --skip-worktree -- "$rel" 2>/dev/null || true
-    done
-  done
 fi
 
 exit "$status"

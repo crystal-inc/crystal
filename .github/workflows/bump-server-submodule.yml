@@ -80,11 +80,10 @@ jobs:
           repositories: crystal-server
           permission-contents: read
 
-      - name: Initialize crystal-server submodule (non-recursive)
+      - name: Initialize crystal-server submodule
         env:
           CRYSTAL_SERVER_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          git config submodule.recurse false
           git -c "url.https://x-access-token:${CRYSTAL_SERVER_TOKEN}@github.com/.insteadOf=git@github.com:" \
               submodule update --init .private/crystal-server
 
