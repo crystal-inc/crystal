@@ -1,4 +1,4 @@
-//! The agent store on disk: `<root>/<registry id>/<version>/<arch | npm>` holds an installed
+//! The agent store on disk: `<root>/<registry id>/<version>/<arch | npm-node<major>>` holds an installed
 //! agent next to its receipt, `<root>/<registry id>/<version>/.used` records its last use, and
 //! `<root>/<registry id>/.staging-*` is an install in progress. Nothing here touches the
 //! provider-tools store.
@@ -19,7 +19,9 @@ use std::time::{Duration, SystemTime};
 
 pub(super) const RECEIPT: &str = ".agent.json";
 const USED: &str = ".used";
-const NPM: &str = "npm";
+/// An npm tree is built for one Node major: apps pinning different majors share the store, so
+/// each keeps its own folder and never replaces another's.
+const NPM_PREFIX: &str = "npm-node";
 const RECEIPT_LIMIT: u64 = 16 * 1024;
 /// A version used this recently is kept even when it is not the newest.
 pub(super) const KEEP_USED_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -43,13 +45,31 @@ pub(super) struct Receipt {
     pub node_major: Option<u32>,
 }
 
-/// The folder of one installed tree for this machine: the architecture for a binary, `npm`.
+/// The folder of one installed tree for this machine: the architecture for a binary,
+/// `npm-node<major>` of this app's Node for npm.
 pub(super) fn tree(agent_dir: &Path, version: &str, npm: bool) -> PathBuf {
-    agent_dir.join(version).join(if npm {
-        NPM
-    } else {
-        crate::local_ai::node_runtime::architecture()
+    tree_for(
+        agent_dir,
+        version,
+        npm.then(crate::local_ai::node_runtime::major),
+    )
+}
+
+fn tree_for(agent_dir: &Path, version: &str, npm_major: Option<u32>) -> PathBuf {
+    agent_dir.join(version).join(match npm_major {
+        Some(major) => format!("{NPM_PREFIX}{major}"),
+        None => crate::local_ai::node_runtime::architecture().to_owned(),
     })
+}
+
+/// The Node major an npm tree folder was made for; `None` for any other folder (a binary's, or
+/// an unversioned `npm` folder of an earlier build, which is never bound).
+fn folder_major(tree: &Path) -> Option<u32> {
+    tree.file_name()?
+        .to_str()?
+        .strip_prefix(NPM_PREFIX)?
+        .parse()
+        .ok()
 }
 
 /// The binding of an installed tree, when its receipt is complete and names a file that is
@@ -70,9 +90,9 @@ pub(super) fn bound(tree: &Path, version: &str) -> Option<Binding> {
     if receipt.version != version {
         return None;
     }
-    // An npm tree installed for another Node major is reinstalled, not run.
+    // The receipt must agree with the folder's Node major; a tree that does not is damaged.
     if receipt.runtime == Runtime::Node
-        && receipt.node_major != Some(crate::local_ai::node_runtime::major())
+        && (receipt.node_major.is_none() || receipt.node_major != folder_major(tree))
     {
         return None;
     }
@@ -167,14 +187,37 @@ fn versions(agent_dir: &Path) -> Vec<String> {
     found
 }
 
-/// The newest version with a complete install for this machine.
+/// The newest version with a complete install for this machine and this app's Node.
 pub(super) fn newest(agent_dir: &Path) -> Option<(String, Binding)> {
+    newest_for(agent_dir, crate::local_ai::node_runtime::major())
+}
+
+pub(super) fn newest_for(agent_dir: &Path, major: u32) -> Option<(String, Binding)> {
     versions(agent_dir).into_iter().find_map(|version| {
-        [false, true]
+        [None, Some(major)]
             .into_iter()
-            .find_map(|npm| bound(&tree(agent_dir, &version, npm), &version))
+            .find_map(|npm| bound(&tree_for(agent_dir, &version, npm), &version))
             .map(|binding| (version, binding))
     })
+}
+
+/// The Node majors that have an npm tree under this agent, this app's included.
+fn node_majors(agent_dir: &Path) -> Vec<u32> {
+    let mut majors = vec![crate::local_ai::node_runtime::major()];
+    for version in versions(agent_dir) {
+        for entry in fs::read_dir(agent_dir.join(&version))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if let Some(major) = folder_major(&entry.path()) {
+                if !majors.contains(&major) {
+                    majors.push(major);
+                }
+            }
+        }
+    }
+    majors
 }
 
 /// Decision 10. Keeps, per agent, the newest installed version, any version used within seven
@@ -224,8 +267,13 @@ fn sweep_agent(
     let Some(_lock) = locks::lock(root, &lock_name(id), libc::LOCK_EX | libc::LOCK_NB)? else {
         return Ok(());
     };
-    // The newest *installed* version: an empty or half-written folder never takes its place.
-    let kept = newest(agent_dir).map(|(version, _)| version);
+    // The newest *installed* version, for each Node major that has a tree: an empty or
+    // half-written folder never takes its place, and an app on another Node keeps its own.
+    let kept: Vec<String> = node_majors(agent_dir)
+        .into_iter()
+        .filter_map(|major| newest_for(agent_dir, major))
+        .map(|(version, _)| version)
+        .collect();
     let mut first_error = None;
     for entry in fs::read_dir(agent_dir).map_err(io_error)?.flatten() {
         let Ok(name) = entry.file_name().into_string() else {
@@ -235,9 +283,7 @@ fn sweep_agent(
         let removable = if name.starts_with(".staging-") {
             !modified_within(&path, now, STALE_STAGING)
         } else if Version::new(&name).is_ok() && entry.file_type().is_ok_and(|k| k.is_dir()) {
-            kept.as_deref() != Some(name.as_str())
-                && !used_recently(&path, now)
-                && !running.runs_from(&path)
+            !kept.contains(&name) && !used_recently(&path, now) && !running.runs_from(&path)
         } else {
             false
         };

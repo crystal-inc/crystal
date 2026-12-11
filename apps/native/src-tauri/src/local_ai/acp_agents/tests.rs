@@ -284,9 +284,10 @@ async fn installs_an_npm_package_with_the_bundled_node() {
     let binding = fixture.prepare(Some(plan()), &tool).await.unwrap();
     assert_eq!(
         binding.path,
-        fixture
-            .store()
-            .join("tool/2.0.0/npm/node_modules/pkg/bin/cli.js")
+        fixture.store().join(format!(
+            "tool/2.0.0/{}/node_modules/pkg/bin/cli.js",
+            npm_folder()
+        ))
     );
     assert_eq!(
         (binding.runtime, binding.source, binding.verified),
@@ -389,10 +390,11 @@ fn sweep_keeps_newest_recent_running_and_locked_versions_and_removes_the_rest() 
     let hour = Duration::from_secs(60 * 60);
     let version = |agent: &str, version: &str, used: Duration| {
         let dir = store.join(agent).join(version);
-        fs::create_dir_all(dir.join("npm")).unwrap();
-        fs::write(dir.join("npm/file"), "x").unwrap();
+        let tree = dir.join(npm_folder());
+        fs::create_dir_all(&tree).unwrap();
+        fs::write(tree.join("file"), "x").unwrap();
         store::write_receipt(
-            &dir.join("npm"),
+            &tree,
             &store::Receipt {
                 executable: "file".into(),
                 runtime: Runtime::Node,
@@ -428,7 +430,10 @@ fn sweep_keeps_newest_recent_running_and_locked_versions_and_removes_the_rest() 
     fs::write(&download, "x").unwrap();
     age(&download, now, 2 * hour);
 
-    let running = Running::of([fs::canonicalize(&running_tree).unwrap().join("npm/agent")]);
+    let running = Running::of([fs::canonicalize(&running_tree)
+        .unwrap()
+        .join(npm_folder())
+        .join("agent")]);
     let agents = AcpAgents::new((root.path().into(), root.path().into()), Arc::default());
     assert_eq!(
         agents.data,
@@ -612,7 +617,7 @@ fn sweep_keeps_the_newest_installed_version_not_the_newest_folder() {
     fs::create_dir_all(&cache).unwrap();
     let now = SystemTime::now();
     let day = Duration::from_secs(24 * 60 * 60);
-    let complete = store.join("gemini/1.0.0/npm");
+    let complete = store.join("gemini/1.0.0").join(npm_folder());
     fs::create_dir_all(&complete).unwrap();
     store::write_receipt(
         &complete,
@@ -718,12 +723,12 @@ async fn a_receipt_written_by_another_app_version_with_extra_fields_is_still_bou
 async fn never_deletes_an_unbound_tree_that_a_process_runs_from() {
     let mut fixture = Fixture::new();
     let tool = agent("tool");
-    let target = fixture.store().join("tool/2.0.0/npm");
-    fs::create_dir_all(target.join("node_modules/pkg/bin")).unwrap();
+    let target = fixture.store().join("tool/2.0.0").join(npm_folder());
+    // A native program shipped inside an npm package (what a process really runs from).
+    let program_dir = target.join("node_modules/@scope/pkg-native/bin");
+    fs::create_dir_all(&program_dir).unwrap();
     // No receipt: not bound, so an install would normally replace it.
-    let running = fs::canonicalize(&target)
-        .unwrap()
-        .join("node_modules/pkg/bin/cli.js");
+    let running = fs::canonicalize(&program_dir).unwrap().join("agent");
     fs::write(&running, "in use").unwrap();
     fake_node(&fixture, "new");
     let executables = vec![running.clone()];
@@ -738,13 +743,76 @@ async fn never_deletes_an_unbound_tree_that_a_process_runs_from() {
     assert_eq!(fs::read_to_string(&running).unwrap(), "in use");
 }
 
+fn npm_folder() -> String {
+    format!("npm-node{}", crate::local_ai::node_runtime::major())
+}
+
+/// A complete npm tree as another app, pinned to `major`, would have installed it.
+fn other_major_tree(fixture: &Fixture, version: &str, major: u32) -> PathBuf {
+    let tree = fixture
+        .store()
+        .join("tool")
+        .join(version)
+        .join(format!("npm-node{major}"));
+    fs::create_dir_all(&tree).unwrap();
+    fs::write(tree.join("agent"), "other").unwrap();
+    store::write_receipt(
+        &tree,
+        &store::Receipt {
+            executable: "agent".into(),
+            runtime: Runtime::Node,
+            verified: false,
+            version: version.into(),
+            node_major: Some(major),
+        },
+    )
+    .unwrap();
+    tree
+}
+
 #[tokio::test]
-async fn reinstalls_an_npm_tree_made_for_another_node_major() {
+async fn npm_trees_for_different_node_majors_coexist() {
+    let fixture = Fixture::new();
+    let tool = agent("tool");
+    let mine = crate::local_ai::node_runtime::major();
+    let other = other_major_tree(&fixture, "2.0.0", mine + 1);
+    // The other app is on a newer version, which only it can run.
+    let newer_other = other_major_tree(&fixture, "3.0.0", mine + 1);
+    fake_node(&fixture, "mine");
+
+    let binding = fixture.prepare(Some(npm_plan(&tool)), &tool).await.unwrap();
+
+    assert!(binding
+        .path
+        .starts_with(fixture.store().join("tool/2.0.0").join(npm_folder())));
+    assert_eq!(fs::read_to_string(other.join("agent")).unwrap(), "other");
+    assert!(fixture
+        .store()
+        .join("tool/2.0.0")
+        .join(npm_folder())
+        .is_dir());
+    let agent_dir = fixture.store().join("tool");
+    // Each major picks its own newest installed version.
+    assert_eq!(store::newest(&agent_dir).unwrap().0, "2.0.0");
+    assert_eq!(store::newest_for(&agent_dir, mine + 1).unwrap().0, "3.0.0");
+    assert!(store::bound(&newer_other, "3.0.0").is_some());
+    // The sweep keeps the newest of every major's trees.
+    let now = SystemTime::now();
+    store::sweep(&fixture.store(), &fixture.cache(), &Running::of([]), now).unwrap();
+    assert_eq!(entries(&agent_dir), ["2.0.0", "3.0.0"]);
+}
+
+#[tokio::test]
+async fn reinstalls_an_npm_tree_whose_receipt_names_another_node_major() {
     let mut fixture = Fixture::new();
     let tool = agent("tool");
     fake_node(&fixture, "old");
     let first = fixture.prepare(Some(npm_plan(&tool)), &tool).await.unwrap();
-    let receipt = fixture.store().join("tool/2.0.0/npm/.agent.json");
+    let receipt = fixture
+        .store()
+        .join("tool/2.0.0")
+        .join(npm_folder())
+        .join(".agent.json");
     let mut json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&receipt).unwrap()).unwrap();
     assert_eq!(json["nodeMajor"], crate::local_ai::node_runtime::major());
