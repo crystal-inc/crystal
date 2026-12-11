@@ -381,11 +381,8 @@ export type WebImportLayerNode =
       text: z.infer<typeof WebImportTextSchema>;
     });
 
-export const WebImportLayerNodeSchema: z.ZodType<
-  WebImportLayerNode,
-  z.ZodTypeDef,
-  unknown
-> = z.lazy(() =>
+export const WebImportLayerNodeSchema: z.ZodType<WebImportLayerNode, unknown> =
+  z.lazy(() =>
   z.discriminatedUnion('kind', [
     BaseNode.extend({
       kind: z.literal('frame'),
