@@ -25,7 +25,13 @@ describe('welcome canvas', () => {
     const names = (doc.childOrder.get(parentKey('welcome', null)) ?? []).map(
       (id) => doc.nodes.get(id)?.attrs.name,
     );
-    expect(names).toEqual(['Cover', 'Mark', 'Palette']);
+    expect(names).toEqual([
+      'Cover',
+      'Mark',
+      'Light lockup',
+      'Dark lockup',
+      'Palette',
+    ]);
     expect([...(doc.programs?.keys() ?? [])]).toEqual([COBALT_FIELD_ID]);
     expect(doc.tokenSets.map((set) => set.id)).toEqual(['brand']);
   });

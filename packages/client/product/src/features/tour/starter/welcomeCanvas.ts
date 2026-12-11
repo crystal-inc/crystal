@@ -78,9 +78,9 @@ function lockup(id: string, markSize: number, fill: string, size: string) {
 const TOKENS = `<Tokens id="brand" name="Brand">
   color brand.color { cobalt: #2A3BD6; deep: #101B6B; mist: #B3BCF4; paper: #F6F6F3; ink: #0E0F14; white: #FFFFFF; }
   fontFamily brand.font { sans: "Inter"; }
-  fontSize brand.size { display: 96; title: 28; label: 13; }
+  fontSize brand.size { display: 96; lockup: 64; title: 28; label: 13; }
   fontWeight brand.weight { regular: 400; semibold: 600; }
-  borderRadius brand.radius { swatch: 20; }
+  borderRadius brand.radius { card: 28; swatch: 20; }
 </Tokens>`;
 
 const HEADLINE_LINE = (line: string) =>
@@ -93,6 +93,17 @@ const COVER = `<Frame id="cover" name="Cover" x={0} y={0} w={1440} h={900} fill=
 
 const MARK = `<Frame id="brand-mark" name="Mark" x={1520} y={0} w={900} h={900} fill={${cobaltFieldFill({ lightAngle: 140, light: 40, scale: 640, warp: 120 })}} layout="column" justify="center" align="center" gap={0} padding={0} wSizing="fixed" hSizing="fixed" clip={true}>
     ${mark('brand-mark-glyph', 220, '{brand.color.white}')}
+  </Frame>`;
+
+const lockupCard = (
+  id: string,
+  name: string,
+  y: number,
+  background: string,
+  ink: string,
+) =>
+  `<Frame id="${id}" name="${name}" x={2500} y={${y}} w={640} h={430} fill="${background}" radius="{brand.radius.card}" layout="row" justify="center" align="center" gap={0} padding={0} wSizing="fixed" hSizing="fixed">
+    ${lockup(`${id}-lockup`, 56, ink, '{brand.size.lockup}')}
   </Frame>`;
 
 const SWATCHES = [
@@ -118,7 +129,7 @@ const PALETTE = `<Frame id="palette" name="Palette" x={0} y={980} w={1440} h={26
     }).join('\n    ')}
   </Frame>`;
 
-/** The welcome canvas as `.crystal` text: a cover, the mark and the palette. */
+/** The welcome canvas as `.crystal` text: a cover, the mark, both lockups and the palette. */
 export function welcomeCanvasText(): string {
   return `<Crystal version="1" baseFontSize={16}>
 ${TOKENS}
@@ -128,6 +139,8 @@ ${TOKENS}
 <Page id="welcome" name="Welcome">
   ${COVER}
   ${MARK}
+  ${lockupCard('lockup-light', 'Light lockup', 0, '{brand.color.paper}', '{brand.color.ink}')}
+  ${lockupCard('lockup-dark', 'Dark lockup', 470, '{brand.color.deep}', '{brand.color.white}')}
   ${PALETTE}
 </Page>
 </Crystal>
