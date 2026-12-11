@@ -29,7 +29,7 @@ interface TokenGroupBlockViewProps {
 
 /** Why a group's edits are unavailable: they act on ONE Set's Tokens. */
 const MULTI_SET_REASON =
-  'This group spans several sets — open a set in Manage Sets & Themes to edit it';
+  'This group spans several sets. Open a set in Manage Sets & Themes to edit it';
 
 /**
  * One dot-path block of a type Section: an 11px muted sub-heading (with a

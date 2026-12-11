@@ -1,10 +1,10 @@
 /**
  * Differential property test: the history manager against `Y.UndoManager`.
  *
- * Random action sequences — atomic and coalesced writes over nodes,
+ * Random action sequences: atomic and coalesced writes over nodes,
  * collections, text bodies, pages, Token Sets and Tokens, rolled-back
  * actions, editing-session effects, interleaved remote edits with explicit
- * sync windows, undo and redo — run in two lockstep worlds (see
+ * sync windows, undo and redo: run in two lockstep worlds (see
  * `_historyWorlds.ts`). In one `Y.UndoManager` performs undo (the oracle of
  * the behaviour production had before the history manager took over); in
  * the other the manager performs it, as in production. After every action

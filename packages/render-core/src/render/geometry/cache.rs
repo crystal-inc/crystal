@@ -11,7 +11,7 @@ use super::{radial_path, rounded_rect_path};
 use crate::scene::shape::RadialShapeData;
 
 /// Cache key for the rounded-rect/squircle silhouette family: the f32 bit
-/// patterns of (w, h, radii[4], smoothing). Bit-exact keying — two calls with
+/// patterns of (w, h, radii[4], smoothing). Bit-exact keying: two calls with
 /// byte-identical inputs share one path; any wobble rebuilds (cheap, correct).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SilhouetteKey([u32; 7]);
@@ -90,7 +90,7 @@ impl SilhouetteCache {
     }
 
     /// The cached rounded-rect/squircle path for these parameters, building
-    /// it on first request. Returns a clone (Skia paths are copy-on-write —
+    /// it on first request. Returns a clone (Skia paths are copy-on-write:
     /// the clone shares the immutable path data).
     pub fn rounded_rect(&mut self, w: f32, h: f32, radii: [f32; 4], smoothing: f32) -> Path {
         let key = SilhouetteKey::new(w, h, radii, smoothing);
@@ -98,7 +98,7 @@ impl SilhouetteCache {
             return path.clone();
         }
         // Bound the memo. Keys are LOCAL-space geometries (scale-independent), so a
-        // doc has at most a few thousand distinct ones — the cap is a safety valve,
+        // doc has at most a few thousand distinct ones: the cap is a safety valve,
         // almost never hit. Clear-on-overflow (vs a full LRU) keeps it simple; the
         // rebuild after a rare clear is cheap and self-heals on the next frame.
         self.clear_if_full();
@@ -150,7 +150,7 @@ impl SilhouetteCache {
 
 thread_local! {
     /// Process-wide (per render thread) silhouette memo. Keys are LOCAL-space
-    /// geometries — scale-INDEPENDENT — so an entry is correct forever (a path for
+    /// geometries, scale-INDEPENDENT, so an entry is correct forever (a path for
     /// 200×120 r8 is always that path) and, crucially, STABLE across a zoom: the
     /// fill/clip silhouette of a shape spanning N tiles is built ONCE and reused for
     /// every tile and every frame of the zoom, instead of rebuilt per-shape-per-tile

@@ -10,7 +10,7 @@ export const AGENTS_CHAT_ATTRIBUTE = 'data-agents-chat';
 
 /**
  * ⌘E toggles the chat: closes it when it is open, otherwise opens the chat it
- * last showed — a new one when none was opened yet. Whenever the chat opens or
+ * last showed; a new one when none was opened yet. Whenever the chat opens or
  * switches conversation, its prompt takes focus at once.
  *
  * Inside the chat's own prompt ⌘E still closes it; any other field (canvas

@@ -10,7 +10,7 @@ import type { TransformComponent } from '../nodes/types';
 import type { Scope, ScopeMember } from './types';
 
 /**
- * Where one node's INTERIOR sits in the scope's space — the frame the boxes
+ * Where one node's INTERIOR sits in the scope's space: the frame the boxes
  * nested inside it are measured against.
  *
  * TWO SIDES, BECAUSE THE FRAME ITSELF MOVES. A descendant's patch has to come
@@ -18,7 +18,7 @@ import type { Scope, ScopeMember } from './types';
  * occupied before: the parent is being transformed too, and a patch measured
  * against the old frame would be read against the new one, counting the
  * parent's own displacement twice. Freezing a single frame and using it on both
- * sides looks right and IS right for exactly one family of matrices — those
+ * sides looks right and IS right for exactly one family of matrices. Those
  * whose fixed point is the container's own origin, which is what a
  * corner-anchored drag produces and therefore what any fixture written by hand
  * would check. Alt-anchored drags hold a different point still and are where it
@@ -32,7 +32,7 @@ interface Frame {
 }
 
 /**
- * The scope's own parent — the frame every SELECTED member is expressed
+ * The scope's own parent: the frame every SELECTED member is expressed
  * against. It is the identity on both sides, and both sides being the identity
  * is what makes a selection-only scope produce, bit for bit, the numbers a
  * plain `matrix · local` produced before frames existed
@@ -47,13 +47,13 @@ const SCOPE_PARENT_FRAME: Frame = {
  * Apply a scope's matrix to each of its members and read the result back out as
  * box fields.
  *
- * THE ONE PLACE A GESTURE MEETS A MEMBER. Every selection gesture — move,
- * resize, scale, rotate, flip — reduces to a single matrix in the scope's parent
+ * THE ONE PLACE A GESTURE MEETS A MEMBER. Every selection gesture (move,
+ * resize, scale, rotate, flip) reduces to a single matrix in the scope's parent
  * space, so composing it onto an element is always the same act. Rotation, shear
  * and mirroring are therefore handled once, here, instead of once per gesture,
  * and a new gesture only has to say what its matrix is.
  *
- * EACH MEMBER IS CONJUGATED THROUGH ITS OWN FRAME — `A⁻¹ · M · A · L`, where `A`
+ * EACH MEMBER IS CONJUGATED THROUGH ITS OWN FRAME: `A⁻¹ · M · A · L`, where `A`
  * carries the member's parent space into the scope's. For a selected member `A`
  * is the identity and this is the plain `M · L` it has always been. For a member
  * carried inside another (a `CarriedMember`) it is the chain of boxes it is
@@ -64,7 +64,7 @@ const SCOPE_PARENT_FRAME: Frame = {
  * when the gesture began, so this needs no graph and a scene change mid-gesture
  * cannot alter the answer. Every frame is likewise rebuilt from that snapshot
  * composed with a freshly-supplied matrix, never from the previous frame's
- * output — so however long a drag runs, a member's box is decomposed and
+ * output, so however long a drag runs, a member's box is decomposed and
  * recomposed exactly once, and there is no round-trip for error to accumulate
  * over. (Read against the transformer implementations that recompute their
  * start state from live nodes each frame: that is the same formula with the
@@ -75,7 +75,7 @@ const SCOPE_PARENT_FRAME: Frame = {
  * whatever built the matrix.
  *
  * `matrix` is expressed in the scope's parent space, and so are the patches that
- * come back — they are local transforms, ready to be written to the node.
+ * come back. They are local transforms, ready to be written to the node.
  */
 export function applyScopeTransform(
   scope: Scope,

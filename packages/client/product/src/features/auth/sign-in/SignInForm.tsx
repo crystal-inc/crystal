@@ -19,7 +19,7 @@ export interface SignInFormProps {
 
 /**
  * Presentation only: the actions arrive as callbacks and the form renders what they resolve to.
- * A successful sign-in needs no step of its own here — the session it opened is what switches
+ * A successful sign-in needs no step of its own here: the session it opened is what switches
  * the product in.
  */
 export function SignInForm({

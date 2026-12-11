@@ -34,7 +34,7 @@ type Kind = 'hover' | 'selected';
 /**
  * How each target is painted ON the element rather than around it: a tint over its content
  * box, a flat, fainter tint over its padding + border, and an edge. Both tints are flat and
- * translucent — no stripes or pattern ever crosses the element's content — so text stays
+ * translucent, no stripes or pattern ever crosses the element's content, so text stays
  * legible on light and dark elements alike: over light content the wash darkens slightly
  * toward violet, over dark content it lifts slightly toward violet, and the contrast between
  * a glyph and its own background is scaled, never broken. The content box reads apart from
@@ -518,8 +518,8 @@ function paintedOutline(
 }
 
 /**
- * One target's paint. The FILL — the padding band and the content tint over the element's
- * border box, following its corners and its own clip-path — is nested in one container per
+ * One target's paint. The FILL (the padding band and the content tint over the element's
+ * border box, following its corners and its own clip-path) is nested in one container per
  * clipping ancestor, so it is cut where the page cuts the element. The EDGE and the two-tone
  * halo trace the painted outline instead, as a sibling outside those containers: an edge drawn
  * on the fill would be cut away along a rounded ancestor's corners, and a halo on a clip-path'd

@@ -4,9 +4,9 @@
  * listener fan-out. Split out of `WorkspaceDoc` so the lifecycle root stays a
  * thin composition layer while all page CRUD + reconciliation lives here.
  *
- * The manager takes injected collaborators (a `WorkspacePagesHost` — the owning
+ * The manager takes injected collaborators (a `WorkspacePagesHost` (the owning
  * `WorkspaceDoc`, used as the transaction origin + for `WorkspacePage`
- * construction + the cross-page index hooks — plus a late-bound `yPages`
+ * construction + the cross-page index hooks) plus a late-bound `yPages`
  * accessor because the registry Y.Map only exists after schema hydration).
  * Consistent with how `PluginDataStore` / `WorkspacePage` already take `this`.
 
@@ -43,7 +43,7 @@ import type { PluginDataStore } from '../plugin-data/PluginDataStore';
 /**
  * The subset of `WorkspaceDoc` the pages manager depends on. The host is ALSO
  * the transaction origin (page CRUD writes go `transact(ydoc, host, …)`) and
- * the `WorkspacePage` origin — the manager passes it straight through so the
+ * the `WorkspacePage` origin: the manager passes it straight through so the
  * history's tracked-origin identity is preserved.
  */
 export interface WorkspacePagesHost {
@@ -150,7 +150,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
    * Per-page shallow observers for metadata changes (name, order, first-use
    * state). Attached in `bootstrapPage`, detached in `reconcilePages` when a
    * page is removed.
-   * Must be `observe` (not `observeDeep`) on each yPage — using `observeDeep`
+   * Must be `observe` (not `observeDeep`) on each yPage, using `observeDeep`
    * on the yPages registry poisons the SceneGraph's `yNodes.observeDeep` by
    * turning its event paths into absolute paths (Yjs quirk: when an ancestor
    * is observeDeep, inner observers receive paths relative to the ancestor
@@ -262,7 +262,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
   /**
    * Deep-clone a page with fresh node ids. Walks every entry in the source
    * page's `yNodes` and rebuilds each node Y.Map by copying primitives and
-   * recreating nested Y-types (Y.Map, Y.Array, Y.Text) — nested Y-types
+   * recreating nested Y-types (Y.Map, Y.Array, Y.Text): nested Y-types
    * cannot be attached to two parents.
    *
    * Node ids are regenerated via `crypto.randomUUID()` and `SYS_PARENT_ID`
@@ -337,7 +337,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
 
   /**
    * Bootstrap every existing yPage + attach the registry-level page observer.
-   * Called on the init path BEFORE the doc builds the undo scope — so the
+   * Called on the init path BEFORE the doc builds the undo scope, so the
    * `if (this.undo)` guard in `bootstrapPage` is a NO-OP here (undo is still
    * unattached); initial pages are scoped via the doc's `scope` array instead.
    */
@@ -419,7 +419,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
   }
 
   private notifyPageListListeners(): void {
-    // Invalidate sort cache — rename or reorder can change the order.
+    // Invalidate sort cache: rename or reorder can change the order.
     this.sortedPagesCache.current = null;
     for (const cb of [...this.pageListListeners]) cb();
   }

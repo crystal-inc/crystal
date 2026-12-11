@@ -237,7 +237,7 @@ function sourceIdentity(
 /**
  * A cheap partition of color identity: equal identities always share it, so
  * only rows inside one bucket are compared field by field. The full canonical
- * key is built once per distinct color, never per occurrence — a large
+ * key is built once per distinct color, never per occurrence: a large
  * selection repeats a handful of colors across every layer it holds.
  */
 function colorBucket(

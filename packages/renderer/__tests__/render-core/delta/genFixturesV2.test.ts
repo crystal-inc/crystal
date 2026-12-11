@@ -5,8 +5,8 @@
  * `DeltaSerializerV2`, and emits committed fixture pairs under the render-core
  * crate:
  *
- *   tests/fixtures/v2-<name>[.<step>].bin   — the delta bytes TS produced
- *   tests/fixtures/v2-<name>.expected.json  — canonical pool dump (post-apply)
+ *   tests/fixtures/v2-<name>[.<step>].bin, the delta bytes TS produced
+ *   tests/fixtures/v2-<name>.expected.json, canonical pool dump (post-apply)
  *
  * The `.expected.json` is computed by DECODING the very bytes TS just wrote
  * (the `_deltaDecodeV2` mirror of the Rust v2 reader), so it is a genuine
@@ -56,18 +56,18 @@ const UPDATE = process.env.UPDATE_FIXTURES === '1';
 
 /** One generated fixture: an ordered list of `.bin` files + the expected dump. */
 interface Fixture {
-  /** Ordered (filename, bytes) pairs — applied left-to-right by the Rust test. */
+  /** Ordered (filename, bytes) pairs: applied left-to-right by the Rust test. */
   bins: { file: string; buf: ArrayBuffer }[];
   /** Canonical pool dump after applying every bin in order. */
   expectedJson: string;
 }
 
-/** Fail loudly on a missing committed fixture (outside UPDATE_FIXTURES=1) — a
+/** Fail loudly on a missing committed fixture (outside UPDATE_FIXTURES=1): a
  * deleted file must not silently regenerate-and-pass. */
 function assertCommitted(path: string, file: string): void {
   expect(
     existsSync(path),
-    `missing committed fixture ${file} — run with UPDATE_FIXTURES=1 to (re)generate`,
+    `missing committed fixture ${file}: run with UPDATE_FIXTURES=1 to (re)generate`,
   ).toBe(true);
 }
 
@@ -112,21 +112,21 @@ function reconcileFixture(name: string, fixture: Fixture): void {
 // ---------------------------------------------------------------------------
 
 /**
- * `v2-mixed-kinds` — one node of EVERY serializable kind, each carrying
+ * `v2-mixed-kinds`, one node of EVERY serializable kind, each carrying
  * representative sections:
  *
  *   frame (clipContent, blend 'normal' → pass-through 0) ─ child rect with an
  *     ANGULAR gradient fill;
- *   rect — three fills (INVISIBLE solid, linear gradient with a TRANSPARENT
+ *   rect: three fills (INVISIBLE solid, linear gradient with a TRANSPARENT
  *     stop, half-opacity solid), inside stroke, dropShadow, corner-radius
  *     TUPLE + smoothing, blend 'multiply', non-zero rotation AND skew;
- *   ellipse — RADIAL gradient fill, flipHorizontal, OUTSIDE stroke, blur
+ *   ellipse: RADIAL gradient fill, flipHorizontal, OUTSIDE stroke, blur
  *     effect;
- *   line — explicit 3-point polyline + circle/arrow endpoints;
- *   arrow — factory defaults (points + none/arrow endpoints + center stroke);
- *   path — 2 sub-paths (closed + open), a null handle mid-path, evenodd,
+ *   line: explicit 3-point polyline + circle/arrow endpoints;
+ *   arrow: factory defaults (points + none/arrow endpoints + center stroke);
+ *   path: 2 sub-paths (closed + open), a null handle mid-path, evenodd,
  *     DIAMOND gradient fill;
- *   slice — bare marker;
+ *   slice: bare marker;
  *   section (factory default fill + inside stroke, backgroundBlur effect) ─
  *     child image with fit 'cover', scalar corner radius, innerShadow.
  *
@@ -164,7 +164,7 @@ function buildMixedKinds(): Fixture {
   g.addNode(frameChild, frame.id);
 
   const rect = createNode('rect', {
-    // Rotation AND skew both non-zero, with opposite signs — the CORE block's
+    // Rotation AND skew both non-zero, with opposite signs: the CORE block's
     // only cross-language proof that the two are independent fields at
     // independent offsets (a swapped/aliased pair would still round-trip if
     // they matched).
@@ -258,7 +258,7 @@ function buildMixedKinds(): Fixture {
               },
               { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
             ],
-            // A non-identity 2×3 transform (rotation + shear) — exercises the
+            // A non-identity 2×3 transform (rotation + shear): exercises the
             // present-transform wire path cross-language (TS write → Rust read).
             transform: [0.8, 0.2, 0.05, -0.15, 0.9, 0.1],
           },
@@ -387,7 +387,7 @@ function buildMixedKinds(): Fixture {
   const image = createNode('image', {
     transform: { x: 20, y: 20, width: 64, height: 48, rotation: 0 },
     // fit 'crop' with a non-identity cropTransform AND non-neutral tone
-    // adjustments — exercises the P2/P3 variable-length ImageRef (ADJUST|CROP
+    // adjustments: exercises the P2/P3 variable-length ImageRef (ADJUST|CROP
     // flags → a 60-byte record) through the REAL Rust reader in
     // fixtures_roundtrip, not just the TS round-trip.
     image: {
@@ -427,7 +427,7 @@ function buildMixedKinds(): Fixture {
 }
 
 /**
- * `v2-reorder-after-bulk` — bulk a frame with three sectioned children plus a
+ * `v2-reorder-after-bulk`: bulk a frame with three sectioned children plus a
  * root sibling, then `reorderChildren` on the frame AND a root-level move →
  * one incremental buffer with TWO REORDER records (frame parent + parent 0).
  * The expected dump is the pool state after BOTH buffers; the dump's `roots` +
@@ -482,7 +482,7 @@ function buildReorderAfterBulk(): Fixture {
 }
 
 /**
- * `v2-remove-cascade-with-sections` — bulk a frame whose children carry
+ * `v2-remove-cascade-with-sections`: bulk a frame whose children carry
  * token sections (multi-fill rect, polyline line), plus a surviving root
  * sibling; then `removeNode(frame)` → incremental buffer whose REMOVE must
  * cascade the sectioned children on the reader side. Expected dump = only the
@@ -566,13 +566,13 @@ function buildRemoveCascadeWithSections(): Fixture {
 }
 
 /**
- * `v2-instance-snapshot` (C.7) — a componentSet with one variant (a green
+ * `v2-instance-snapshot` (C.7): a componentSet with one variant (a green
  * rect child), plus an instance pointing at that variant. The bulk serializes
  * set → variant → variant-child as frame/frame/rect, then the instance as
  * kind=instance with `_reserved` = the interned variant id. The cross-language
  * dump pins: the instance's `kind` is `instance` (not frame), its
  * `instance_variant` carries the variant's id, and every other node's
- * `instance_variant` is null — proving the Rust reader decodes `_reserved` for
+ * `instance_variant` is null, proving the Rust reader decodes `_reserved` for
  * the instance kind only.
  */
 function buildInstanceSnapshot(): Fixture {
@@ -616,7 +616,7 @@ function buildInstanceSnapshot(): Fixture {
 }
 
 /**
- * `v2-text` (A.7) — a single text node with TWO paragraphs of mixed marks:
+ * `v2-text` (A.7), a single text node with TWO paragraphs of mixed marks:
  *   P1: a bold red run + an italic run (differing font tuples → distinct
  *       fontIds; the italic run also carries a percent line-height + wavy
  *       underline);
@@ -626,7 +626,7 @@ function buildInstanceSnapshot(): Fixture {
  * (autoResize/verticalAlign/truncation/maxLines), per-paragraph header
  * (align/listStyle/spacing/indent/level), every span field (fontId, pmStart,
  * color, the tagged-unit line-height/letter-spacing, decoration), and the
- * trailing UTF-8 blob decoded back to each span's text — proving TS's encoder
+ * trailing UTF-8 blob decoded back to each span's text, proving TS's encoder
  * and the Rust reader (A.8) agree byte-for-byte.
  */
 function buildText(): Fixture {
@@ -698,18 +698,18 @@ function buildText(): Fixture {
 }
 
 /**
- * `v2-advanced-sections` — exercises the four wire fields whose cross-language
+ * `v2-advanced-sections`, exercises the four wire fields whose cross-language
  * round-trip was previously untested (verified only on ONE side each):
  *
- *   * a DASHED stroke — `dashCap: 'round'` + a `[6, 3]` dash pattern +
- *     `dashOffset` (phase) 2 — pins stroke `cap` / `dash` intervals / `dash_phase`;
- *   * a `linear-dodge` blend dropShadow — pins the per-effect `blend_mode` byte;
- *   * an image with `fit: 'tile'` + `tileScale` 2.5 — pins the IMAGE `TILE` flag
+ *   * a DASHED stroke (`dashCap: 'round'` + a `[6, 3]` dash pattern +
+ *     `dashOffset` (phase) 2) pins stroke `cap` / `dash` intervals / `dash_phase`;
+ *   * a `linear-dodge` blend dropShadow: pins the per-effect `blend_mode` byte;
+ *   * an image with `fit: 'tile'` + `tileScale` 2.5: pins the IMAGE `TILE` flag
  *     block (previously only `crop` fixtures existed);
  *   * a componentSet (boolean + text + instanceSwap defs) → a variant → a
  *     variant-CHILD binding `visible` (componentProps REFS role) + an INSTANCE
  *     carrying `componentProperties` values (bool + text + swap-ref → all three
- *     PropValue kinds) — pins the componentProps section (bit 128), both roles.
+ *     PropValue kinds): pins the componentProps section (bit 128), both roles.
  *
  * Each field now appears in the canonical dump BOTH sides must agree on, so a
  * wrong reader offset diverges the dump instead of passing by mutual omission.
@@ -806,7 +806,7 @@ function buildAdvancedSections(): Fixture {
   });
   g.addNode(variantChild, variant.id);
 
-  // INSTANCE carrying values for all three defs — bool + text + swap (→ ref).
+  // INSTANCE carrying values for all three defs: bool + text + swap (→ ref).
   const instance = createInstanceNode({
     transform: { x: 300, y: 200, width: 80, height: 60, rotation: 0 },
     componentSetId: set.id,
@@ -825,11 +825,11 @@ function buildAdvancedSections(): Fixture {
 }
 
 /**
- * `v2-radial-shapes` — a parametric polygon + star whose compact parameters are
+ * `v2-radial-shapes`, a parametric polygon + star whose compact parameters are
  * transported through RADIAL, tagged with their own wire kinds:
  *
- *   polygon — a sharp 5-gon with a solid red fill (`pointCount=5`, no ratio);
- *   star — a 6-point star (innerRatio 0.45) with a ROUNDED corner radius +
+ *   polygon: a sharp 5-gon with a solid red fill (`pointCount=5`, no ratio);
+ *   star: a 6-point star (innerRatio 0.45) with a ROUNDED corner radius +
  *     smoothing (`pointCount=6`, `innerRatio=0.45`) + a solid blue fill + an
  *     inside stroke.
  *
@@ -875,14 +875,14 @@ function buildRadialShapes(): Fixture {
 }
 
 /**
- * `v2-perside-stroke` (task 4.7) — a rounded rect with a PER-SIDE stroke
+ * `v2-perside-stroke` (task 4.7): a rounded rect with a PER-SIDE stroke
  * (top 12 / right 4 / bottom 8 / left 6, inside-aligned, corner radius 16). The
  * serializer derives the stroke's `[outer, inner]` even-odd border contour via
  * the engine `borderRegion` and transports it through the PATH section AFTER the
  * paint (per-side flag @18 = 1). render-core decodes it into
  * `Stroke::border_contour` and FILLS it. The cross-language dump pins that the
  * TS writer and the Rust reader agree on the per-side wire (flag + trailing
- * contour block) — the `fixtures_roundtrip` test additionally asserts the
+ * contour block): the `fixtures_roundtrip` test additionally asserts the
  * decoded contour is two closed sub-paths.
  */
 function buildPerSideStroke(): Fixture {
@@ -913,7 +913,7 @@ function buildPerSideStroke(): Fixture {
 }
 
 /**
- * `v2-programs` — program paints and effects (schema v16). A rect carries a
+ * `v2-programs`: program paints and effects (schema v16). A rect carries a
  * program fill whose four kinds of knob (number clamped to its max, colour,
  * point, toggle) flatten in spec order, a program stroke at its defaults and a
  * program effect between two built-in ones; a second rect names a program the
@@ -1052,7 +1052,7 @@ function buildPrograms(): Fixture {
 }
 
 /**
- * `v2-autolayout-resolved` (EXT-2) — layout policy remains TypeScript-only.
+ * `v2-autolayout-resolved` (EXT-2): layout policy remains TypeScript-only.
  * The real geometry projection resolves a constrained wrapping row, including
  * wrapped lines, and ONLY those resulting
  * transforms and the established child order cross the existing v2 wire.
@@ -1137,7 +1137,7 @@ function buildAutolayoutResolved(): Fixture {
 }
 
 /**
- * `v2-autolayout-transformed` — a current-Flex hug container whose single
+ * `v2-autolayout-transformed`: a current-Flex hug container whose single
  * 100×80 child is rotated 45°. The parent-axis reservation is 90√2 square;
  * the corrected child origin makes the painted diamond touch all four sides.
  * Rust consumes this exact TS-resolved bulk buffer in a CPU raster test.
@@ -1202,7 +1202,7 @@ function buildAutolayoutTransformed(): Fixture {
 }
 
 /**
- * `chrome` — the chrome CHANNEL fixture (a SEPARATE wire from the scene delta).
+ * `chrome`: the chrome CHANNEL fixture (a SEPARATE wire from the scene delta).
  * Encodes a known `FlatChromeState` (a marquee + a two-ring hover contour +
  * 2 snap lines + a label "Frame 1"
  * + a cursor "Ann" + a corner-handle record + a path-vertex record + two measure
@@ -1212,7 +1212,7 @@ function buildAutolayoutTransformed(): Fixture {
  * via the TS `serializeChrome` encoder. The Rust `chrome_roundtrip` integration test reads
  * these bytes,
  * `decode_chrome`s them,
- * and asserts the decoded content — the TS-encode ↔ Rust-decode proof for the
+ * and asserts the decoded content: the TS-encode ↔ Rust-decode proof for the
  * chrome boundary.
  */
 function buildChromeState(): FlatChromeState {
@@ -1264,7 +1264,7 @@ function buildChromeState(): FlatChromeState {
       { axis: 1, value: 42, from: 0, to: 500, contacts: [] },
     ],
     marquee: { x: 5, y: 6, w: 7, h: 8 },
-    // A populated hover CONTOUR — exercises the variable-length hover group
+    // A populated hover CONTOUR: exercises the variable-length hover group
     // POPULATED across the wire. Two rings, so the ring boundary rides the wire
     // too: a curved outer one whose first vertex carries both handles, and a
     // straight inner one (the hole) whose vertices carry none. Handle endpoints
@@ -1377,7 +1377,7 @@ function buildChromeState(): FlatChromeState {
     ],
     measureLines: [
       { x1: 50, y1: 60, x2: 150, y2: 60, startTick: true, endTick: true },
-      // An equal-spacing segment (7c.3): the equalMark flag bit set — pins the
+      // An equal-spacing segment (7c.3): the equalMark flag bit set; pins the
       // TS-write ↔ Rust-decode of the new bit cross-language.
       {
         x1: 50,
@@ -1389,13 +1389,13 @@ function buildChromeState(): FlatChromeState {
         equalMark: true,
       },
     ],
-    // Remote collaborators' selection boxes (7f.3), each in their own color — pins
+    // Remote collaborators' selection boxes (7f.3), each in their own color: pins
     // the TS-write ↔ Rust-decode of the new remoteSelectionRecord cross-language.
     remoteSelections: [
       { x: 70, y: 80, w: 60, h: 40, rotation: 0.3, color: 0x33cc88ff },
     ],
     // Pen-creation affordances (9b.12): a rubber-band segment + a hint+connect
-    // affordance — pins the TS-write ↔ Rust-decode of the new penGuideRecord
+    // affordance; pins the TS-write ↔ Rust-decode of the new penGuideRecord
     // cross-language.
     penGuides: [
       {
@@ -1417,7 +1417,7 @@ function buildChromeState(): FlatChromeState {
         isConnect: true,
       },
     ],
-    // Layout-grid overlay bands (L2b): a 2-column grid's two vertical world bands —
+    // Layout-grid overlay bands (L2b): a 2-column grid's two vertical world bands;
     // pins the TS-write ↔ Rust-decode of the new APPENDED layoutGridRecord group
     // cross-language (proving the append sits at the position the Rust reader walks).
     layoutGrids: [
@@ -1452,7 +1452,7 @@ function buildChromeState(): FlatChromeState {
 
 describe('cross-language chrome fixture (generator + drift guard)', () => {
   it(`chrome: ${UPDATE ? 'writes' : 'matches committed'} fixture`, () => {
-    // The chrome channel is not a scene-delta pool dump — emit only the .bin.
+    // The chrome channel is not a scene-delta pool dump: emit only the .bin.
     reconcileBinary('chrome.bin', serializeChrome(buildChromeState()));
   });
 });

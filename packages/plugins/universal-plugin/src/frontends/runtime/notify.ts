@@ -10,7 +10,7 @@ import type {
  * plugin-facing {@link PluginNotify} the figma / penpot session façades read off
  * `runtime.notify`.
  *
- * NEUTRAL by construction — no `@repo/*` import. The only work here is a boundary
+ * NEUTRAL by construction: no `@repo/*` import. The only work here is a boundary
  * RENAME: figma's `timeout` (the plugin-facing NotifyOptions field) is handed to
  * the port as `timeoutMs` (the host toast speaks milliseconds explicitly), so the
  * two vocabularies can't silently drift.

@@ -1,6 +1,6 @@
 import type { ProfilerFrame } from '../profilerReducers';
 
-/** The raw counters line — tiles, save_layers, rebakes, walk, reindex, VRAM, mode. */
+/** The raw counters line: tiles, save_layers, rebakes, walk, reindex, VRAM, mode. */
 export function CountersStrip({
   frame,
   phantomEnabled,

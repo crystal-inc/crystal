@@ -28,12 +28,12 @@ enum ShadowGeometry {
     /// `draw_rrect` + a NORMAL blur MASK filter. Ganesh serves this with the
     /// analytic nine-patch `GrRRectBlurEffect` (no offscreen mask, profile
     /// texture cached in the resource cache) whenever the view matrix is
-    /// scale-translate and the corners are simple-circular — and falls back
+    /// scale-translate and the corners are simple-circular, and falls back
     /// internally (still correct) for rotation / huge σ / mixed radii. The
     /// old image-filter route rasterized a silhouette offscreen and gaussian-
     /// blurred the bitmap for EVERY shadow (measured ~12× a plain fill on
     /// dense fields); the mask route deletes that for the dominant caster
-    /// class (the mainstream-tool/Skia analytic-shadow model — see madebyevan.com's
+    /// class (the mainstream-tool/Skia analytic-shadow model; see madebyevan.com's
     /// fast rounded-rectangle shadows; Skia implements the same idea).
     MaskRRect(RRect),
     /// Spread is baked into the path geometrically (rect/rrect/squircle/
@@ -48,7 +48,7 @@ enum ShadowGeometry {
 /// re-baseline). `None` = this shape paints nothing that casts a shadow (or
 /// the spread shrank it away).
 fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<ShadowGeometry> {
-    // Line/arrow suppress fills entirely (B.5 — stroke-only kinds), so any
+    // Line/arrow suppress fills entirely (B.5: stroke-only kinds), so any
     // fill data they carry casts nothing.
     let has_visible_fill =
         !body_is_stroke_only(&shape.kind) && shape.fills.iter().any(|f| f.visible);
@@ -58,7 +58,7 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
             // Instance (C.7) is grouped with the rect family for exhaustiveness;
             // it carries no own fills/effects on the wire, so this arm is dead
             // for it (the `has_visible_fill` guard is false). Group (body-less
-            // pass-through) likewise carries no fills — same dead-but-exhaustive
+            // pass-through) likewise carries no fills: same dead-but-exhaustive
             // arm.
             Kind::Rect
             | Kind::Frame
@@ -106,12 +106,12 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
                     ellipse_path(w, h).with_offset((-spread, -spread)),
                 ))
             }
-            // Arbitrary beziers have no closed-form offset — morphology
+            // Arbitrary beziers have no closed-form offset: morphology
             // fallback (the ONLY dilate route, see the module D3 note). Text
             // (phase 5) has no fill silhouette, so `silhouette` returns None and
-            // this short-circuits to None — no fill shadow.
+            // this short-circuits to None: no fill shadow.
             // Polygon / star (task 4.3) have arbitrary bezier contours like a
-            // path — same morphology dilate route (no closed-form offset).
+            // path: same morphology dilate route (no closed-form offset).
             Kind::Path | Kind::Text | Kind::Polygon | Kind::Star => {
                 Some(ShadowGeometry::Morphology(silhouette(shape, eff)?, spread))
             }
@@ -120,7 +120,7 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
     }
 
     // No visible fill → shadow the stroke geometry (re-baseline; v1: widest
-    // visible stroke only — see the module STROKE-ONLY note).
+    // visible stroke only; see the module STROKE-ONLY note).
     let widest = shape
         .strokes
         .iter()
@@ -133,7 +133,7 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
     if ring_width <= 0.0 {
         return None;
     }
-    // Open contours degrade inside/outside to center — same rule as the
+    // Open contours degrade inside/outside to center: same rule as the
     // stroke pass itself (matrix §3).
     let position = if silhouette_is_closed(shape) {
         widest.position
@@ -155,7 +155,7 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
     Some(ShadowGeometry::Geometric(ring))
 }
 
-/// The fill path of `path` stroked at `width` (centered) — Skia's
+/// The fill path of `path` stroked at `width` (centered): Skia's
 /// `fill_path_with_paint`. `None` when Skia reports a hairline (nothing
 /// fillable at this width).
 fn stroke_fill_path(path: &Path, width: f32, endpoints: Option<&PointsData>) -> Option<Path> {
@@ -167,14 +167,14 @@ fn stroke_fill_path(path: &Path, width: f32, endpoints: Option<&PointsData>) -> 
 
 /// Draw every VISIBLE dropShadow of `shape` into `canvas` (whose matrix
 /// already carries the tile transform AND the shape's world matrix), in LOCAL
-/// space, UNDER the body — the caller invokes this BEFORE fills/strokes.
-/// Shadows paint in ARRAY order, bottom-most first (TS parity — see the
+/// space, UNDER the body: the caller invokes this BEFORE fills/strokes.
+/// Shadows paint in ARRAY order, bottom-most first (TS parity; see the
 /// module EFFECT ORDER note). InnerShadow paints in its own pass
 /// (`draw_inner_shadows`, OVER the body); blur/backgroundBlur are not
 /// shadows and are handled elsewhere.
 ///
 /// Opacity chain: shadow alpha = effect color's packed alpha × the
-/// accumulated `world_opacity` — the same ancestor chain fills use.
+/// accumulated `world_opacity`, the same ancestor chain fills use.
 pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, world_opacity: f32) {
     for effect in &shape.effects {
         if !effect.visible || effect.kind != EffectKind::DropShadow {
@@ -185,7 +185,7 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
         };
         let (path, morphology) = match geometry {
             // MASK-FILTER FAST PATH: draw the caster rrect with a NORMAL blur
-            // mask filter — Ganesh's analytic nine-patch handles it with no
+            // mask filter; Ganesh's analytic nine-patch handles it with no
             // offscreen mask when eligible (and falls back internally when
             // not). `respect_ctm` default keeps σ in LOCAL units like the
             // image-filter route, so the two paths stay visually equivalent.
@@ -223,7 +223,7 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
         paint.set_anti_alias(true);
         apply_user_blend(&mut paint, effect.blend_mode);
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
-        // Morphology (path-kind spread) runs FIRST, then the Gaussian — the
+        // Morphology (path-kind spread) runs FIRST, then the Gaussian: the
         // CSS order (spread expands the silhouette the blur sees).
         let filter = if effect.radius > 0.0 {
             let sigma = shadow_sigma(effect.radius);
@@ -239,7 +239,7 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
         canvas.restore();
         // PAINT BREAKDOWN: one drop-shadow filter pass drawn.
         crate::metrics::with_paint(|p| p.drop_shadows = p.drop_shadows.saturating_add(1));
-        // Effects bake INTO tiles (audit BLOK 4 / P4) — every live chain build is
+        // Effects bake INTO tiles (audit BLOK 4 / P4): every live chain build is
         // the re-filter volume `effect_rebakes` now measures (~0 at rest, since a
         // cached tile holds the final pixels and never re-runs the filter).
         crate::metrics::bump_effect_rebakes(1);

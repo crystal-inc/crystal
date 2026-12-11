@@ -19,8 +19,8 @@ import {
 
 const OPACITY = libraryTokenOfType('opacity').path;
 
-describe('editor tokens — component instance ownership', () => {
-  it('TOK-INSTANCE-001 — an instance-descendant binding propagates only to its override', async () => {
+describe('editor tokens: component instance ownership', () => {
+  it('TOK-INSTANCE-001: an instance-descendant binding propagates only to its override', async () => {
     await runTokensCase(async (harness) => {
       await prepareTokensLibrary(harness);
       await selectNode(harness, [TOKENS_FIXTURE.instanceA]);

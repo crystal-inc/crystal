@@ -21,7 +21,7 @@ import {
  * another. A host that renders previews differently supplies its own.
  */
 export interface PreviewFontSource {
-  /** Best effort — a face that cannot be loaded falls back to a bundled one. */
+  /** Best effort: a face that cannot be loaded falls back to a bundled one. */
   ensureResident(
     usages: readonly UsedFontUsage[],
     options?: Readonly<{ signal: AbortSignal }>,
@@ -44,8 +44,8 @@ interface PreviewFontFace {
 /**
  * The browser source, backed by the SAME residency operation the editor uses.
  *
- * Reimplementing it here would skip the IndexedDB font cache — a preview would
- * re-fetch faces already on disk — which is exactly what a second copy of a
+ * Reimplementing it here would skip the IndexedDB font cache (a preview would
+ * re-fetch faces already on disk) which is exactly what a second copy of a
  * loading strategy costs.
  */
 type EditorPreviewFontSource = PreviewFontSource & {

@@ -10,7 +10,7 @@ import { editLabelFor } from '@/features/editor/core/constants/editLabels';
 import { captureEditedTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
 /**
- * Internal logic for applyParagraphAttr — pure work, no atomic boundary.
+ * Internal logic for applyParagraphAttr: pure work, no atomic boundary.
  * Use `applyParagraphAttr` (without underscore) from external callers.
  */
 function _applyParagraphAttr(
@@ -39,7 +39,7 @@ function _applyParagraphAttr(
 }
 
 /**
- * Canonical applyParagraphAttr — writes a paragraph-level attribute
+ * Canonical applyParagraphAttr: writes a paragraph-level attribute
  * (textAlign, paragraphSpacing, paragraphIndent) into each target text node's
  * Y.XmlFragment. Label comes from `editLabelFor(attrName)`. Nodes without a
  * text component are skipped silently.
@@ -47,8 +47,8 @@ function _applyParagraphAttr(
  * Note: this writes the attr across every paragraph in the fragment. For
  * selection-scoped paragraph attr writes (when the user is actively editing
  * the text and the panel should apply only to selected paragraphs), use the
- * engine's PM command primitives (e.g. `setTextAlign`) against the live view
- * — see `setTextAlignFromActiveContext` for the dual-path wrapper.
+ * engine's PM command primitives (e.g. `setTextAlign`) against the live view;
+ * see `setTextAlignFromActiveContext` for the dual-path wrapper.
  */
 export async function applyParagraphAttr(
   input: ApplyParagraphAttrInput,

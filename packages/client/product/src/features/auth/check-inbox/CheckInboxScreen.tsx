@@ -19,7 +19,7 @@ const SENT_AGAIN =
   'If that address is waiting to be confirmed, a new link is on its way.';
 
 /**
- * Reached in-app right after sign-up, the only moment the address is known — it never goes into
+ * Reached in-app right after sign-up, the only moment the address is known. It never goes into
  * the URL, where it would end up in history, logs and `Referer`. A cold load (a refresh, the
  * "send a new link" way out of an expired confirmation) therefore arrives without one and asks
  * for it: signing in cannot help here, because an unconfirmed account has no password yet.

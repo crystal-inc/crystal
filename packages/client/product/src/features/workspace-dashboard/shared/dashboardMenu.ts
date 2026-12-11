@@ -1,6 +1,6 @@
 /**
  * A menu in the dashboard's design, laid over the shared menu component: the Import menu's card
- * — `bg.raised`, `radius.xl`, the raised shadow, 4px padding — and its rows — 32px, `radius.lg`,
+ * (`bg.raised`, `radius.xl`, the raised shadow, 4px padding) and its rows: 32px, `radius.lg`,
  * 13/400 in the primary text, transparent until hovered or reached by the keyboard. The shared
  * menu draws its card and rows its own way, so the dashboard restates them here, once, for every
  * menu it opens. It renders in a portal, so it carries the dashboard's token scope itself.

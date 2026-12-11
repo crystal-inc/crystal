@@ -85,7 +85,7 @@ const RATE_LIMIT_COOLDOWN_MS = 60_000;
 
 /**
  * A rejection is reported only when its reason is one the contract's CLOSED set names; anything
- * else — an apply reason the set does not carry, the client-only `provider-error` — is a bare
+ * else (an apply reason the set does not carry, the client-only `provider-error`) is a bare
  * `rejected`.
  */
 function reportableRejection(
@@ -100,7 +100,7 @@ const errorMessage = (error: unknown): string =>
 
 const encoder = new TextEncoder();
 
-/** The UTF-8 size of the text fields the contract bounds together — the same sum the server checks. */
+/** The UTF-8 size of the text fields the contract bounds together: the same sum the server checks. */
 function requestTextBytes(request: InsertRequest | EditRequest): number {
   const fields =
     request.shape === 'insert'
@@ -115,7 +115,7 @@ function requestTextBytes(request: InsertRequest | EditRequest): number {
 /**
  * One suggestion at a time for one document: debounce a trigger, ask the model, validate and vote
  * the replies, show the winner as a ghost, and settle what the user did with it. Every outcome is
- * reported with the request id and a decision only — never design content.
+ * reported with the request id and a decision only, never design content.
  */
 export function createAutocompleteSession(
   deps: SessionDeps,
@@ -217,7 +217,7 @@ export function createAutocompleteSession(
 
   /**
    * The window always expands the focus subtree in full, so a large artboard can print past the
-   * token budget — or past the contract's byte ceiling, which the server would refuse. Neither is
+   * token budget, or past the contract's byte ceiling, which the server would refuse. Neither is
    * worth asking: the request is skipped here, where the size is known, rather than failing there.
    */
   const buildRequest = (

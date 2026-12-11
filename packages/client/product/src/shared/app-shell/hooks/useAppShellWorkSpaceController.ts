@@ -13,7 +13,7 @@ interface AppShellWorkSpaceControllerOptions {
 /**
  * Width and open state for a work space docked beside the canvas.
  *
- * `side: 'left'` is not about where the space sits in the window — it is the
+ * `side: 'left'` is not about where the space sits in the window. It is the
  * resize semantic: the handle rides the space's inner (right) edge and dragging
  * right grows it, which is exactly what a left-side panel does.
  *

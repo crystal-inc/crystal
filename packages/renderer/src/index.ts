@@ -84,7 +84,7 @@ export {
   type LodFlags,
 } from './core/lod';
 
-// Render-core engine — the SOLE production renderer (drives @repo/render-core:
+// Render-core engine: the SOLE production renderer (drives @repo/render-core:
 // WASM/WebGL in a browser, native Metal over IPC in Tauri). The host injects the
 // loaded render-core handle.
 export {
@@ -182,8 +182,8 @@ export {
   createStubExportChannel,
   // A host that speaks its OWN transport (the detached native session has its
   // own session-scoped Tauri commands) supplies an `ExportTransport` and builds
-  // the channel from it. Publishing the interface without this factory — and
-  // without `TransportOutcome`, which a ticket must resolve to — left the seam
+  // the channel from it. Publishing the interface without this factory (and
+  // without `TransportOutcome`, which a ticket must resolve to) left the seam
   // unusable from outside the package.
   createExportChannel,
   type TransportOutcome,
@@ -330,14 +330,14 @@ export {
   isCodepointCovered,
 } from './shapes/text/harfbuzzjs/fontRegistry';
 export type { RegisteredFont } from './shapes/text/harfbuzzjs/fontRegistry';
-// CSS font-family string helper — quotes the family + appends the same
+// CSS font-family string helper: quotes the family + appends the same
 // Inter / sans-serif fallback chain `buildCanvasFontString` uses. Surface
 // from the barrel so apps that set fontFamily on DOM elements (PM
 // contenteditable, font-picker preview rows) stay in lockstep with the
 // renderer's canvas-side measurement and avoid metric drift when a font
 // hasn't loaded yet.
 export { fontFamilyWithFallback } from './shapes/text/fontString';
-// Narrowed export surface — only the font-registry symbols the client product actually
+// Narrowed export surface: only the font-registry symbols the client product actually
 // uses are part of the public renderer API. Internal callers import from the
 // deep path directly, so nothing inside the package depends on the barrel
 // for these.
@@ -349,7 +349,7 @@ export {
 } from './shapes/text/harfbuzzjs/fontRegistry';
 
 // Lazy font catalog + loader + document pre-scan. Apps/web composes these
-// at workspace boot — the manifest is host-supplied (Google Fonts subset,
+// at workspace boot: the manifest is host-supplied (Google Fonts subset,
 // brand library, on-prem mirror), the loader is the lazy fetcher, and the
 // scanner extracts every (family, weight, italic) tuple the open doc
 // references so they can be warmed in parallel before first render.
@@ -373,7 +373,7 @@ export { attachFontLoadObserver } from './shapes/text/fonts/fontLoadObserver';
 /**
  * Eagerly start loading harfbuzzjs. Apps that know they'll render text
  * should call this at workspace mount to overlap module init with font
- * fetches + initial render — without it, harfbuzzjs only initializes
+ * fetches + initial render, without it, harfbuzzjs only initializes
  * inside the first `registerFont`, serializing the two steps.
  */
 export { loadHarfBuzz, getHarfBuzz } from './shapes/text/harfbuzzjs/loader';

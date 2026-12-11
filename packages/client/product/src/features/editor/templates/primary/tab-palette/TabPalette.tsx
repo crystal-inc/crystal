@@ -19,8 +19,8 @@ import { WorkspaceCanvasDocument } from '@/features/editor/core/workspace/Worksp
 import { subscribeTabPalette } from '@/features/editor/core/editor-tabs/tabPalette';
 import { TabPaletteRow } from './TabPaletteRow';
 
-/** The editor's floating surface — the toolbar's fill, shadow and the
- *  canvas container's radius — so the palette reads as part of the chrome. */
+/** The editor's floating surface: the toolbar's fill, shadow and the
+ *  canvas container's radius, so the palette reads as part of the chrome. */
 const TAB_PALETTE_SURFACE_STYLE: CSSProperties = {
   background: 'var(--floating-bg)',
   boxShadow: 'var(--floating-shadow)',
@@ -37,8 +37,8 @@ function OpenTabPalette({ onClose }: { onClose(): void }) {
   const actions = useEditorTabActions();
   const doc = useWorkspaceDoc();
   const layout = useWorkSurfaceLayout(WORK_SURFACE_PANE_INSET);
-  // Centred on the whole content container — every canvas and browser pane,
-  // split or not — never on the window, which the chat and tokens panels
+  // Centred on the whole content container (every canvas and browser pane,
+  // split or not) never on the window, which the chat and tokens panels
   // beside it would skew.
   const bounds = layout
     ? {

@@ -3,7 +3,7 @@
  * grouped by concrete registry type. Token Sets and Theme groups are managed in
  * the Table.
  *
- * Trophy-style — a real `WorkspaceDoc` plus a ready workspace catalog, driven
+ * Trophy-style: a real `WorkspaceDoc` plus a ready workspace catalog, driven
  * the way a designer drives it, asserting the resulting document state rather
  * than callback spies.
  */
@@ -99,8 +99,8 @@ async function renderTable(setup?: (doc: WorkspaceDoc) => void) {
  * The Table's Set column, where Token Sets live.
  *
  * Set queries are scoped to it because a Set's name and a Token's leaf name are
- * drawn from different vocabularies that can coincide — a Set called `brand`
- * and the Token `color.brand` both read as "brand" — and every assertion here
+ * drawn from different vocabularies that can coincide (a Set called `brand`
+ * and the Token `color.brand` both read as "brand") and every assertion here
  * is about the SET.
  */
 function setsRegion() {
@@ -131,10 +131,10 @@ function isBefore(earlier: Element, later: Element): boolean {
 /**
  * §10.1 item 1 was a spec error: it named "Team", but every other level of this
  * panel is a Token concept and the user corrected it to Token Theme Group. The
- * panel therefore has no Team affordance at all — its top level is Token Theme
+ * panel therefore has no Team affordance at all: its top level is Token Theme
  * Groups, one row each (`ThemeGroupControls`).
  */
-describe('Tokens panel — no Team affordance', () => {
+describe('Tokens panel: no Team affordance', () => {
   afterEach(resetPanelStores);
 
   it('renders no Team control', async () => {
@@ -163,7 +163,7 @@ describe('Tokens panel — no Team affordance', () => {
  * Switching Themes is `ThemeGroupControls` (its own suite). What stays here is
  * Theme and Theme Group management, which lives in the Table.
  */
-describe('Tokens panel — Themes', () => {
+describe('Tokens panel: Themes', () => {
   afterEach(resetPanelStores);
 
   const themesRegion = () =>
@@ -201,7 +201,7 @@ describe('Tokens panel — Themes', () => {
     await user.click(
       brand.getByRole('button', {
         name: 'Off',
-        description: 'Off — this Theme leaves the Set off',
+        description: 'Off: this Theme leaves the Set off',
         pressed: false,
       }),
     );
@@ -209,7 +209,7 @@ describe('Tokens panel — Themes', () => {
     await user.click(
       brand.getByRole('button', {
         name: 'Included',
-        description: 'Included — this Theme turns the Set on',
+        description: 'Included: this Theme turns the Set on',
         pressed: false,
       }),
     );
@@ -269,7 +269,7 @@ describe('Tokens panel — Themes', () => {
   });
 });
 
-describe('Tokens panel — Token Sets', () => {
+describe('Tokens panel: Token Sets', () => {
   afterEach(resetPanelStores);
 
   it('selects a Set from its row without changing its status', async () => {
@@ -496,12 +496,12 @@ describe('Tokens panel — Token Sets', () => {
 
 /**
  * §10.2/§10.3: with Token Themes from several Groups active, a Set's displayed
- * status is the UNION of what those Token Themes grant — `enabled` beats
+ * status is the UNION of what those Token Themes grant; `enabled` beats
  * `reference-only` beats `disabled`, whatever order the Groups happen to
  * iterate in. The Table's Set column must read that from the canonical resolution,
  * never from per-row state.
  */
-describe('Tokens panel — effective Set status union', () => {
+describe('Tokens panel: effective Set status union', () => {
   afterEach(resetPanelStores);
 
   /** One Set plus two active Token Theme Groups that grant it `a` and `b`. */
@@ -570,7 +570,7 @@ describe('Tokens panel — effective Set status union', () => {
   });
 });
 
-describe('Tokens panel — Token type catalog', () => {
+describe('Tokens panel: Token type catalog', () => {
   afterEach(resetPanelStores);
 
   it('creates the first Token from "Create first token", lazily creating Global', async () => {

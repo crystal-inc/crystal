@@ -42,16 +42,16 @@ interface PropertyInputProps {
   /** Multi-selection: render empty value with `"Mixed"` placeholder. */
   mixed?: boolean;
   /** Optional popover contents (e.g. per-node value list) shown when the input
-   * is focused while `mixed` is true. Focus-transparent — never steals focus. */
+   * is focused while `mixed` is true. Focus-transparent: never steals focus. */
   mixedDetails?: ReactNode;
   /** Idle text for composite values; edits still start from the numeric `value`. */
   displayValueOverride?: string;
   /** Optional domain text command, handled before numeric/source parsing. */
   onSpecialTextCommit?: (text: string) => boolean;
-  /** Accessible name for the input element — falls back to a string `label`
+  /** Accessible name for the input element: falls back to a string `label`
    * if present. Forwarded to `<Input.Value aria-label=…>` so DOM tests can
    * query via `getByLabelText`. (Camel-cased to match idiomatic React prop
-   * APIs — `aria-*` on the wire, `ariaLabel` on the boundary.) */
+   * APIs: `aria-*` on the wire, `ariaLabel` on the boundary.) */
   ariaLabel?: string;
   /** Id of the element describing this field; set on the input itself. */
   ariaDescribedBy?: string;
@@ -99,7 +99,7 @@ export function PropertyInput({
   const stringLabel = typeof label === 'string' ? label : undefined;
 
   // A field is "sourceable" only when it carries both a node id and a binding
-  // target — then advanced values (math, units, refs) and Token binding make
+  // target, then advanced values (math, units, refs) and Token binding make
   // sense. Without a target the plain-number fast path stays.
   const sourceable = !!(nodeId && target);
   const fieldName =
@@ -129,7 +129,7 @@ export function PropertyInput({
   //
   // A labelled field puts the trigger over the empty left edge of its
   // right-aligned value, reserving no width. A field with no label (a paint's
-  // opacity) is too narrow for that — the value would run under it — so its
+  // opacity) is too narrow for that (the value would run under it) so its
   // trigger keeps a small slot of its own where a label would sit.
   const labelled = Boolean(label);
   const pill = boundPath !== null && !field.fromComposite;

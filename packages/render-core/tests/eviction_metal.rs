@@ -6,23 +6,23 @@
 //! the cold (scrolled-past) working set must be shed each frame.
 //!
 //! `forced_cross_pool_eviction_holds_the_line_in_pool_order` stresses the IMAGE pool
-//! (slot 3 — where eviction has a real GPU-texture lever, and a `report.images`
+//! (slot 3: where eviction has a real GPU-texture lever, and a `report.images`
 //! count). `forced_effect_snapshot_eviction_*` stresses the EFFECT-LEAF SNAPSHOT
 //! pool (slot 4, `Level2Layers`), the other pool that grows unbounded over a long
 //! session.
 //!
 //! The IMAGE test asserts the 8b.2 guarantees:
 //!
-//!   (a) LINE HELD — `resource_bytes` stays ≤ cap across the script (app eviction
+//!   (a) LINE HELD: `resource_bytes` stays ≤ cap across the script (app eviction
 //!       holds the line before the Skia backstop has to).
-//!   (b) POOL ORDER — cold image textures are evicted while NO visible tile is
+//!   (b) POOL ORDER: cold image textures are evicted while NO visible tile is
 //!       evicted (`report.images > 0 && report.tiles == 0`): the cross-pool
 //!       priority sheds a cold off-screen image before touching a visible tile.
-//!   (c) RE-UPLOAD WITHOUT RE-DECODE — an evicted asset, re-referenced by panning
+//!   (c) RE-UPLOAD WITHOUT RE-DECODE: an evicted asset, re-referenced by panning
 //!       it back on-screen, re-uploads from the retained CPU source: its GPU
 //!       texture comes back AND the frame's `image_decodes` stays 0 (no
 //!       `from_encoded`).
-//!   (d) VISIBLE NOT EVICTED — the visible image's GPU texture stays resident the
+//!   (d) VISIBLE NOT EVICTED: the visible image's GPU texture stays resident the
 //!       whole time, and a pixel probe confirms it still paints after eviction.
 //!
 //! Skipped (logged, not failed) on a headless box with no system-default Metal
@@ -52,7 +52,7 @@ use render_core::metrics::frame_metrics;
 use render_core::render::{Clock, FrameType, RenderState, Viewport};
 
 /// Offscreen surface size (device px). A small window so only the top-left few
-/// images are visible — the rest are cold candidates.
+/// images are visible: the rest are cold candidates.
 const SURFACE: i32 = 512;
 
 /// The FORCED tiny cap: 48 MiB. Soft target = 48 × 0.8 = 38.4 MiB. The scene's
@@ -63,7 +63,7 @@ const TINY_CAP: usize = 48 * 1024 * 1024;
 const ASSET_PX: i32 = 512;
 
 /// Number of image nodes / assets in the scene. ~40 × 1.4 MB ≈ 56 MB of image
-/// textures alone — comfortably past the 38.4 MB soft target, so the cold ones
+/// textures alone: comfortably past the 38.4 MB soft target, so the cold ones
 /// must be shed.
 const N_IMAGES: u32 = 40;
 
@@ -76,7 +76,7 @@ impl Clock for InstantClock {
     }
 }
 
-/// A solid `ASSET_PX`-square PNG of one RGB color — a real decodable asset.
+/// A solid `ASSET_PX`-square PNG of one RGB color: a real decodable asset.
 fn solid_png(color: Color) -> Vec<u8> {
     let mut surface = surfaces::raster_n32_premul((ASSET_PX, ASSET_PX)).expect("raster");
     surface.canvas().clear(color);
@@ -116,7 +116,7 @@ fn image_section(asset_id: u32) -> Vec<u8> {
 }
 
 /// A BULK delta carrying `N_IMAGES` image nodes laid out in a column down the
-/// world: node `i` at `(0, i × 600)`, `ASSET_PX`-square (AT NATIVE — so the 8e.2
+/// world: node `i` at `(0, i × 600)`, `ASSET_PX`-square (AT NATIVE, so the 8e.2
 /// footprint-downscale uploads them FULL-SIZE, preserving the eviction stress
 /// this test forces), referencing asset id `i`. Only the top few fall inside the
 /// 512² viewport at the origin; the rest are off-screen cold candidates.
@@ -148,7 +148,7 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
     make_metal_sized(SURFACE)
 }
 
-/// Like `make_metal` but with an explicit surface size — the retained-layer
+/// Like `make_metal` but with an explicit surface size: the retained-layer
 /// tests need a LARGER screen (more visible tiles) so the settle's fresh-scale
 /// coverage cannot complete inside one timesliced frame (the clock is checked
 /// every `NODE_BATCH` tiles, so even a ~0 budget paints ~16).
@@ -179,7 +179,7 @@ fn make_metal_sized(px: i32) -> Option<(gpu::DirectContext, skia_safe::Surface)>
 #[test]
 fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("forced_cross_pool_eviction: no system-default Metal device — skipping");
+        eprintln!("forced_cross_pool_eviction: no system-default Metal device, skipping");
         return;
     };
 
@@ -216,7 +216,7 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
 
     // PAN DOWN the column so each of the N images scrolls on-screen in turn and
     // its texture uploads. Cold (already-scrolled-past) textures accumulate
-    // resident until the soft target is crossed — then the cross-pool policy
+    // resident until the soft target is crossed, then the cross-pool policy
     // sheds the coldest off-screen image textures, never the visible tiles. This
     // is the long-session leak the task describes, compressed into one pan.
     let mut peak_bytes = 0usize;
@@ -232,7 +232,7 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
         if report.images > 0 {
             saw_image_eviction = true;
             // POOL ORDER (structural): on the SAME frame a cold image is evicted,
-            // the visible tiles must still be cached — the cross-pool policy sheds
+            // the visible tiles must still be cached; the cross-pool policy sheds
             // cold off-screen pools (images, cold tiles) but NEVER a visible tile.
             // A cold-TILE eviction (`report.tiles > 0`) is legitimate priority-1
             // work; what must hold is that the VISIBLE working set survives.
@@ -267,7 +267,7 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
 
     // (b) POOL ORDER: cold image textures WERE evicted, and on every such frame
     // the VISIBLE tiles survived (the policy sheds cold off-screen pools, never a
-    // visible tile — instances/images go before any on-screen content).
+    // visible tile: instances/images go before any on-screen content).
     assert!(
         saw_image_eviction,
         "(b) pool order: the forced scene must have triggered a cold IMAGE eviction"
@@ -277,8 +277,8 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
         "(b) pool order: the visible tiles must survive every eviction frame (never shed before cold pools)"
     );
 
-    // The visible image (asset 1, at the origin, on-screen) must still be resident
-    // — it was never a cold candidate.
+    // The visible image (asset 1, at the origin, on-screen) must still be resident.
+    // It was never a cold candidate.
     assert!(
         state.asset_texture_resident(1),
         "(d) the visible image's GPU texture stays resident through eviction"
@@ -287,7 +287,7 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     // After the pan, an EARLY image (visited near the start, so the COLDEST by
     // LRU, and far off-screen at the origin) must have had its GPU texture
     // dropped while its CPU source was RETAINED (the keep-source contract). Pick
-    // id 5 — at world y = 2400, well off the 512² origin viewport, and one of the
+    // id 5: at world y = 2400, well off the 512² origin viewport, and one of the
     // first uploaded so it ages out first.
     let cold_id = 5u32;
     assert!(
@@ -301,7 +301,7 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
 
     // (c) RE-UPLOAD WITHOUT RE-DECODE: pan the cold asset back on-screen. Its node
     // is at y = (cold_id-1) × 600; pan so it lands in the viewport. The re-paint
-    // must re-upload from the CPU source — texture resident again — with ZERO
+    // must re-upload from the CPU source, texture resident again, with ZERO
     // `image_decodes` this frame (no `from_encoded`).
     let cold_world_y = (cold_id as f32 - 1.0) * 600.0;
     state.set_viewport(0.0, -cold_world_y, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -317,7 +317,7 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     );
     assert_eq!(
         decodes_on_reupload, 0,
-        "(c) re-upload used the retained CPU source — NO re-decode (image_decodes must be 0), got {decodes_on_reupload}"
+        "(c) re-upload used the retained CPU source: NO re-decode (image_decodes must be 0), got {decodes_on_reupload}"
     );
 
     // (d) VISIBLE-NOT-EVICTED pixel check: pan back to the origin and confirm the
@@ -349,7 +349,7 @@ const SNAP_CAP: usize = 24 * 1024 * 1024;
 /// Number of shadowed RECT leaves in the snapshot-domination scene, laid out down a
 /// world column. Each is a 320×320 rect with a big drop shadow → its padded snapshot
 /// is ~(320 + 2·reach)² × 4 ≈ 0.9 MB; ~50 of them ≈ 45 MB of POTENTIAL snapshot
-/// bytes — well past the 19.2 MB soft target if they were all resident at once.
+/// bytes: well past the 19.2 MB soft target if they were all resident at once.
 const N_LEAVES: u32 = 50;
 
 /// One FILL item with a solid paint, count-prefixed.
@@ -434,13 +434,13 @@ fn shadow_heavy_pan_holds_the_vram_line_under_a_small_cap() {
     // as it scrolls on-screen; the cold scrolled-past snapshots must be SHED so total
     // VRAM stays under the cap. Asserts: (a) the line holds across the pan, (b) the
     // resident effect-leaf snapshot bytes (`snapshot_est`) never reach the
-    // all-leaves-resident sum — cold snapshots WERE evicted — yet (c) a small WARM
+    // all-leaves-resident sum, cold snapshots WERE evicted, yet (c) a small WARM
     // working set is always resident (the visible leaf's snapshot survives), and the
     // floor is the irreducible warm set, NOT zero (honest: app eviction holds the
-    // cap down to the warm working set, then the Skia backstop is the last resort —
+    // cap down to the warm working set, then the Skia backstop is the last resort;
     // it does NOT drive the cap arbitrarily low).
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("forced_effect_snapshot_eviction: no system-default Metal device — skipping");
+        eprintln!("forced_effect_snapshot_eviction: no system-default Metal device, skipping");
         return;
     };
 
@@ -458,7 +458,7 @@ fn shadow_heavy_pan_holds_the_vram_line_under_a_small_cap() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&many_shadowed_leaves_scene());
 
-    // Settle a frame at the origin so the first leaf's snapshot bakes — gives a real
+    // Settle a frame at the origin so the first leaf's snapshot bakes: gives a real
     // per-snapshot byte size to reason about the all-resident upper bound.
     let render_at = |state: &mut RenderState, ty: f32| {
         // Hold the viewport a few frames so the bake pre-pass (which skips during a
@@ -473,7 +473,7 @@ fn shadow_heavy_pan_holds_the_vram_line_under_a_small_cap() {
     };
 
     // PAN DOWN the column so each leaf scrolls on-screen in turn (baking its
-    // tiles — effects bake INTO tiles, audit BLOK 4 / P4) and then off (its tiles
+    // tiles: effects bake INTO tiles, audit BLOK 4 / P4) and then off (its tiles
     // becoming cold candidates). Track the peak VRAM across the whole pan.
     render_at(&mut state, 0.0);
     let mut peak_bytes = 0usize;
@@ -491,7 +491,7 @@ fn shadow_heavy_pan_holds_the_vram_line_under_a_small_cap() {
         peak_bytes,
     );
 
-    // LINE HELD: peak resource_bytes stayed at or below the cap across the pan —
+    // LINE HELD: peak resource_bytes stayed at or below the cap across the pan,
     // with no per-leaf snapshot pool, the shadow pixels live ONLY in the tile
     // textures, and the tile pool's own budget + cross-pool eviction hold the cap.
     // (This is the bake-together replacement for the old effect-snapshot eviction
@@ -719,7 +719,7 @@ fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
     // ATTRIBUTION CONSISTENCY at every observed frame: vram_report's
     // `retained_est` must equal `retained_tiles × TILE_BYTES` exactly (incl.
     // the 0 == 0 case). NOTE: a >0 bridging frame is no longer observable on a
-    // test-sized surface — the fresh visible set (16 tiles at 2048²) fits one
+    // test-sized surface; the fresh visible set (16 tiles at 2048²) fits one
     // frame's bake cap, so the coverage-drain empties the layer the SAME frame
     // the settle populates it. The pre-fix version of this assert only stayed
     // >0 through the drain leak (off-screen cover tiles pinning entries).
@@ -741,7 +741,7 @@ fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
         );
     }
     // DRAIN TO REST. With the PER-TILE deadline (the heavy-mixed 50 ms
-    // tile_paint fix) a 0.01 ms budget paints exactly ONE tile per frame — the
+    // tile_paint fix) a 0.01 ms budget paints exactly ONE tile per frame: the
     // old per-batch cadence overshot to a full 16-tile batch, which this test
     // implicitly relied on to finish the drain within the 8 frames above.
     // Drive bounded extra frames until the visible set re-bakes.
@@ -759,7 +759,7 @@ fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
         extra += 1;
     }
     // LEAK-FREE (the coverage-drain fix): at rest after the settle, NOTHING may
-    // stay pinned — the pre-fix drain left entries whose covering bake tiles
+    // stay pinned; the pre-fix drain left entries whose covering bake tiles
     // fell OFF-SCREEN (never scheduled → never "covered" → pinned until a pan).
     assert_eq!(
         frame_metrics().retained_tiles,

@@ -21,7 +21,7 @@ interface PagePreviewUrl {
 
 /**
  * Owner: the page previews of one open document. Valid while a page's record
- * keeps its fingerprint — a new one replaces (and revokes) the URL. Capacity:
+ * keeps its fingerprint: a new one replaces (and revokes) the URL. Capacity:
  * the document's pages, pruned by `retain` after every listing.
  */
 export function createPagePreviewUrls(

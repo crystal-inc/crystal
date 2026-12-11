@@ -32,7 +32,7 @@ function makeTextNodeWithContent(text: string) {
   return { node, ydoc };
 }
 
-describe('cloneNode — stroke dash', () => {
+describe('cloneNode: stroke dash', () => {
   it('copies dashes independently and keeps the adjacent solid stroke undashed', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -66,13 +66,13 @@ describe('cloneNode — stroke dash', () => {
     expect(clonedStroke.dashOffset).toBe(1);
     expect(cloned.components.strokes!.strokes[1]!.dashPattern).toBeUndefined();
 
-    // Independent array — mutating the clone leaves the source untouched.
+    // Independent array: mutating the clone leaves the source untouched.
     clonedStroke.dashPattern![0] = 99;
     expect(node.components.strokes!.strokes[0]!.dashPattern).toEqual([8, 4]);
   });
 });
 
-describe('cloneNode — text component', () => {
+describe('cloneNode: text component', () => {
   it('copies text and container fields into a private document with the same node ID', () => {
     const { node, ydoc } = makeTextNodeWithContent('Hello');
     const text = node.components.text!;
@@ -133,7 +133,7 @@ describe('cloneNode — text component', () => {
   });
 });
 
-describe('cloneNode — non-text components unaffected', () => {
+describe('cloneNode: non-text components unaffected', () => {
   it('copies a plain rect transform and leaves its optional components absent', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -151,7 +151,7 @@ describe('cloneNode — non-text components unaffected', () => {
   });
 });
 
-describe('cloneNode — valueSources component', () => {
+describe('cloneNode: valueSources component', () => {
   it('copies value-source entries and isolates changes to their color modifiers', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -250,7 +250,7 @@ describe('cloneNode — valueSources component', () => {
   });
 });
 
-describe('cloneNode — exportSettings component', () => {
+describe('cloneNode: exportSettings component', () => {
   it('deep-clones the settings array as a distinct array of distinct entries', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -287,7 +287,7 @@ describe('cloneNode — exportSettings component', () => {
   });
 });
 
-describe('cloneNode — layoutChild component', () => {
+describe('cloneNode: layoutChild component', () => {
   it('deep-clones the current physical per-child layout state', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -305,14 +305,14 @@ describe('cloneNode — layoutChild component', () => {
       participation: 'flow',
       bounds: { horizontal: { min: 3 }, vertical: {} },
     });
-    // distinct object — mutating the clone must not touch the original
+    // distinct object: mutating the clone must not touch the original
     expect(cloned.components.layoutChild).not.toBe(node.components.layoutChild);
     cloned.components.layoutChild!.bounds.horizontal.min = 99;
     expect(node.components.layoutChild!.bounds.horizontal.min).toBe(3);
   });
 });
 
-describe('cloneNode — gradient transform', () => {
+describe('cloneNode: gradient transform', () => {
   it('deep-clones a gradient transform tuple (independent array, mutation does not leak)', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -382,7 +382,7 @@ describe('cloneNode — gradient transform', () => {
   });
 });
 
-describe('cloneNode — image adjustments / crop / tile', () => {
+describe('cloneNode: image adjustments / crop / tile', () => {
   it('deep-clones the image node adjustments + crop tuple (independent objects)', () => {
     const node = createNode('image', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -412,7 +412,7 @@ describe('cloneNode — image adjustments / crop / tile', () => {
     expect(dst.cropTransform).toEqual(src.cropTransform);
     expect(dst.fit).toBe('crop');
     expect(dst.tileScale).toBe(1);
-    // But independent references — mutating the clone can't touch the source.
+    // But independent references: mutating the clone can't touch the source.
     expect(dst.adjustments).not.toBe(src.adjustments);
     expect(dst.cropTransform).not.toBe(src.cropTransform);
   });
@@ -430,7 +430,7 @@ describe('cloneNode — image adjustments / crop / tile', () => {
   });
 });
 
-describe('cloneNode — behavior component', () => {
+describe('cloneNode: behavior component', () => {
   const entries = [
     {
       id: 'e1',
@@ -460,7 +460,7 @@ describe('cloneNode — behavior component', () => {
   );
 });
 
-describe('cloneNode — program paints and effects', () => {
+describe('cloneNode: program paints and effects', () => {
   it('clonePaint deep-copies program inputs', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },

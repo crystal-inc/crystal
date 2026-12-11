@@ -7,7 +7,7 @@ function children(node: BaseNode): BaseNode[] {
   return (node as { _children?: BaseNode[] })._children ?? [];
 }
 
-describe('walker — direct nodes', () => {
+describe('walker: direct nodes', () => {
   it('emits one path per path, rectangle or circle in source order', async () => {
     const { tree } =
       await parseSvg(`<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
@@ -51,7 +51,7 @@ describe('walker — direct nodes', () => {
   });
 });
 
-describe('walker — geometry and projections', () => {
+describe('walker: geometry and projections', () => {
   it('preserves local geometry when baking a group and nested groups', async () => {
     const { tree } = await parseSvg(`<svg viewBox="0 0 100 100">
       <g transform="translate(50 50)">
@@ -118,7 +118,7 @@ describe('walker — geometry and projections', () => {
   });
 });
 
-describe('walker — paint', () => {
+describe('walker: paint', () => {
   it('resolves independent explicit, inherited, referenced and filtered appearances', async () => {
     const { tree } = await parseSvg(`<svg viewBox="0 0 100 100">
       <defs>
@@ -160,7 +160,7 @@ describe('walker — paint', () => {
   });
 });
 
-describe('walker — <use> circular ref', () => {
+describe('walker: <use> circular ref', () => {
   it('does not infinite-loop on a circular <use> reference', async () => {
     const svg = `<svg viewBox="0 0 100 100">
       <g id="A">
@@ -175,7 +175,7 @@ describe('walker — <use> circular ref', () => {
   });
 });
 
-describe('walker — skip report', () => {
+describe('walker: skip report', () => {
   it('reports a broken <use> reference', async () => {
     const svg = `<svg viewBox="0 0 100 100"><use href="#missing"/></svg>`;
     const { skipReport } = await parseSvg(svg);

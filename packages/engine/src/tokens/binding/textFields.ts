@@ -15,17 +15,17 @@ export type UnitKind = 'auto' | 'px' | 'percent';
  *
  *  - `tokenType`: token type a binding to this field must have.
  *  - `inTypography`: whether composite `typography` binding fans out to this
- *    field. (`content` is excluded — string text content isn't part of a
+ *    field. (`content` is excluded: string text content isn't part of a
  *    typography token.)
  *  - `storage`: where the bound value is physically stored in the PM model.
- *    - `'mark'`           — stamped as a run-level mark via `applyMarkToYFragment`
- *    - `'paragraph-attr'` — written as a paragraph node attr via `applyParagraphAttrToYFragment`
- *    - `'container'`      — written to the TextComponent bag via `graph.updateComponent`
- *    - `'content'`        — text content write-back (no-op on the typography path)
+ *    - `'mark'`: stamped as a run-level mark via `applyMarkToYFragment`
+ *    - `'paragraph-attr'`: written as a paragraph node attr via `applyParagraphAttrToYFragment`
+ *    - `'container'`: written to the TextComponent bag via `graph.updateComponent`
+ *    - `'content'`: text content write-back (no-op on the typography path)
  *  - `units` (optional): when the field's stored value is a tagged unit union
  *    (e.g. `lineHeight`, `letterSpacing`), lists the unit tags the field
  *    accepts. Plain numeric fields (`fontSize`, `paragraphSpacing`, ...) omit
- *    `units` — they're implicit px.
+ *    `units`. They're implicit px.
  *
  * @example
  * TEXT_FIELD_SCHEMA = {

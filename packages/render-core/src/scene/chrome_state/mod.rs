@@ -5,7 +5,7 @@
 //
 // The chrome channel is a SEPARATE buffer from the scene delta (no `sectionBit`,
 // not a node section). It is pushed each frame the chrome changes and is sized
-// to the current chrome snapshot. All coords are WORLD-space — the chrome pass
+// to the current chrome snapshot. All coords are WORLD-space: the chrome pass
 // projects to screen at draw time.
 //
 // WIRE ORDER (the encoder/decoder contract, mirrored from delta-v2.json's

@@ -66,7 +66,7 @@ export function parseLiteral(
     const rgba = cssToRgba(source);
     if (!rgba) return null;
     // TODO(token-color-opacity): a standalone colour Token has no opacity
-    // CONCEPT — the authoring field takes six hex digits, so alpha cannot be
+    // CONCEPT; the authoring field takes six hex digits, so alpha cannot be
     // typed into one. It is not refused HERE, though, and that distinction is
     // load-bearing: this grammar also serves a shadow's `color` part, whose
     // whole point is alpha (the registry's own default shadow is `#00000040`).
@@ -108,7 +108,7 @@ export function parseLiteral(
  * A finite number written the way `parseLiteral` reads it back.
  *
  * `String(n)` switches to exponential notation below 1e-6 (`String(1e-7)` is
- * `"1e-7"`), and the dimension grammar has no exponent — so a caller that
+ * `"1e-7"`), and the dimension grammar has no exponent, so a caller that
  * stringifies a small number hands the parser something it must reject, and the
  * edit that produced it is dropped. A percent field reaches that range as soon
  * as someone types `0.00001`, since the field divides by a hundred.

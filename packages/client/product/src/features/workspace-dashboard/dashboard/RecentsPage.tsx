@@ -10,7 +10,7 @@ import { WorkspaceGrid } from '../workspace-collection/WorkspaceGrid';
 const TITLE = 'Recents';
 
 /**
- * Every file the person has opened lately, most recent first — the whole of what the home
+ * Every file the person has opened lately, most recent first: the whole of what the home
  * screen's Recents band pages through.
  */
 export function RecentsPage() {

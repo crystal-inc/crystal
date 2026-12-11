@@ -2,7 +2,7 @@ import type { Point } from '@repo/engine/geometry';
 import type { FlatChromeContourVertex } from '../../../src/render-core/chrome/encodeChrome';
 
 /**
- * The anchor points of a wire contour, in order — the hover outline read back as
+ * The anchor points of a wire contour, in order: the hover outline read back as
  * the shape it describes.
  *
  * A vertex carries its bezier handles ABSOLUTE alongside its anchor, so every

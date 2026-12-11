@@ -9,7 +9,7 @@ import { ProgramEffectRow } from './ProgramEffectRow';
 import { EFFECT_PRESENTATION } from '../../values/effect/effectPresentation';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
-/** The node's effects, added from the section header's "+" menu — the same
+/** The node's effects, added from the section header's "+" menu: the same
  *  menu the Component section grows from. */
 export function EffectsInputs({
   selection,
@@ -59,7 +59,7 @@ export function EffectsInputs({
       }
     >
       <Properties.Stack>
-        {/* Index key (deliberately NOT `referenceId ?? i`) — the same reasoning
+        {/* Index key (deliberately NOT `referenceId ?? i`): the same reasoning
             FillInputs and StrokeInputs already record: an effect gains its
             `referenceId` mid-session, the first time a Token is bound to any of
             its fields, so a referenceId-derived key FLIPS exactly then →

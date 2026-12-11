@@ -20,7 +20,7 @@ export interface DocumentCacheRecord {
   /**
    * Set when a database written before this registry existed was first seen: `owner` is then
    * the session it was seen under, not one it is known to belong to. Such a database is kept for
-   * that session and only collected after it ends — the worst case is one re-download.
+   * that session and only collected after it ends: the worst case is one re-download.
    */
   readonly adopted?: true;
 }

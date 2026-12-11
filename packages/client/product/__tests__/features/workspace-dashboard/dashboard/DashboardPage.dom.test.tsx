@@ -114,7 +114,7 @@ describe('Dashboard page', () => {
     renderDashboard(fake.catalog);
 
     // Recents fill the screen; projects live in the SIDEBAR, which is on
-    // every dashboard screen — a project is one click from anywhere, not
+    // every dashboard screen: a project is one click from anywhere, not
     // only from a band on this one.
     expect(await screen.findByText('Atlas')).toBeTruthy();
     const recents = screen.getByRole('region', { name: 'Recents' });
@@ -135,7 +135,7 @@ describe('Dashboard page', () => {
     const launch = within(sidebar).getByRole('button', { name: 'Launch' });
     expect(launch.getAttribute('aria-current')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Projects' })).toBeNull();
-    // Identity anchors the sidebar's foot — the signed-in account, and its menu.
+    // Identity anchors the sidebar's foot: the signed-in account, and its menu.
     const account = within(sidebar).getByRole('button', {
       name: 'Account menu',
     });

@@ -1,13 +1,13 @@
 /**
  * A landing converges on the mirror a one-shot insert gives.
  *
- * Invariant — for any scene, any large arrival (on the page root or inside a
+ * Invariant: for any scene, any large arrival (on the page root or inside a
  * plain frame, with or without an explicit scope) and any edits made while it
  * is staged (moves, removals, reparenting into and out of the landing, its
  * roots removed as an undo would): every frame's mirror is wire-legal and
  * shows no staged node, and once every landing settled the mirror equals one
  * whole bulk of the final graph, and the spatial index (whose boxes a landing
- * prepares ahead of its reveal) equals one built from the final graph — also
+ * prepares ahead of its reveal) equals one built from the final graph, also
  * when the edits land after the boxes were prepared, while the reveal is held.
  */
 import { afterAll, describe, expect } from 'vitest';

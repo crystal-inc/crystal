@@ -12,7 +12,7 @@ import { humanizeKey } from '@/shared/utils/humanizeKey';
  *
  * Every Tokens workflow consumes ONE value-editor vocabulary. That vocabulary is `TokenTypeSummary.authoring` (which control a
  * type is authored with) plus `TokenTypeSummary.value` (which fields a
- * composite type carries) — never a hand-maintained per-type list in the
+ * composite type carries), never a hand-maintained per-type list in the
  * product. Adding a Token type to the engine registry is what teaches both
  * surfaces to author it; nothing here has to change.
  */
@@ -39,7 +39,7 @@ export function findTokenTypeSummary(
  *
  * The strict read, for AUTHORING. The registry is exhaustive over `TokenType`
  * (pinned at compile time in the engine), so a lookup for a well-formed type
- * always hits — and an authoring surface has nothing honest to render for a
+ * always hits, and an authoring surface has nothing honest to render for a
  * type the registry never declared, so this throws rather than invent a shape.
  */
 export function tokenTypeSummary(type: TokenType): TokenTypeSummary {
@@ -55,14 +55,14 @@ export function tokenTypeSummary(type: TokenType): TokenTypeSummary {
  * way (`TypographyParts.fontFamily?: string`, …). Saying `string` here instead
  * would leave this type genuinely non-overlapping with the engine's, which is
  * what forced callers into a double assertion rather than a single narrowing
- * one — a cast that says "trust me" where the types actually disagreed.
+ * one: a cast that says "trust me" where the types actually disagreed.
  */
 export type CompositeEntry = Readonly<Record<string, string | undefined>>;
 
 /**
  * A composite Token's value as the editors read it.
  *
- * Either a whole-composite `{reference}` or the parts — and every PART is a
+ * Either a whole-composite `{reference}` or the parts, and every PART is a
  * source string whatever its declared type, which is what lets one editor serve
  * Typography, Stroke and Effect. The engine's per-type `parts` shapes are
  * this record narrowed per type.
@@ -90,7 +90,7 @@ export type CompositeFieldControl =
 
 /**
  * The control for one composite field, taken from the field's own declaration
- * and then from its Token type's authoring schema — so a field is authored the
+ * and then from its Token type's authoring schema, so a field is authored the
  * same way the standalone Token of that type is.
  *
  * A field declaring `options` is enumerated regardless of its type: that is the
@@ -123,7 +123,7 @@ export function compositeFieldControl(
     case 'fields':
       // A composite-typed field. Every composite PART is stored as a single
       // source string, so the only content it can hold is a literal or a
-      // `{reference}` — which is exactly what the text source input authors.
+      // `{reference}`, which is exactly what the text source input authors.
       return { kind: 'text' };
   }
 }
@@ -133,8 +133,8 @@ export function compositeFieldControl(
  *
  * An OPTIONAL field falls back to nothing: a part the author never filled in
  * must create no binding at all, so "cleared" has to mean absent
- * rather than empty. A REQUIRED field falls back to the registry's own default
- * — an enumerated one to its first option, everything else to its type's
+ * rather than empty. A REQUIRED field falls back to the registry's own default:
+ * an enumerated one to its first option, everything else to its type's
  * default source.
  */
 export function defaultCompositeFieldSource(

@@ -1,7 +1,7 @@
 //! Skia → krilla primitive converters shared by the walk / body / text / paint
 //! passes: affine matrices, path geometry (with conic→quad approximation), colors
 //! (rgb + straight alpha), the `NormalizedF32` clamp, and the line-cap map. No
-//! bezier math is re-derived here — Skia's own `convert_conic_to_quads` is reused.
+//! bezier math is re-derived here: Skia's own `convert_conic_to_quads` is reused.
 
 use krilla::color::rgb;
 use krilla::geom::{Path as KPath, PathBuilder as KPathBuilder, Transform as KTransform};
@@ -14,7 +14,7 @@ use crate::scene::paint_data::StrokeCap;
 
 /// Subdivision power for approximating a Skia conic (rounded-rect / ellipse arcs)
 /// as quads when translating to krilla, which has no native conic. `4` → up to 16
-/// quads per conic — well under a pixel of error at any export size.
+/// quads per conic: well under a pixel of error at any export size.
 const CONIC_POW2: usize = 4;
 
 /// Convert a Skia affine `Matrix` to a krilla `Transform`. `local_matrix` is pure
@@ -33,7 +33,7 @@ pub(super) fn matrix_to_krilla(m: &Matrix) -> KTransform {
 /// Convert a Skia `Path` to a krilla `Path`, reusing render-core's own silhouette
 /// / bezier geometry verbatim. Skia conics (rounded-rect / ellipse arcs) have no
 /// krilla analog, so they are approximated as quads via Skia's own
-/// `convert_conic_to_quads` — no bezier math is re-derived here. `None` for an
+/// `convert_conic_to_quads`: no bezier math is re-derived here. `None` for an
 /// empty path.
 pub(super) fn path_to_krilla(path: &Path) -> Option<KPath> {
     if path.is_empty() {
@@ -89,7 +89,7 @@ pub(super) fn path_to_krilla(path: &Path) -> Option<KPath> {
     pb.finish()
 }
 
-/// A krilla `rgb::Color` from a straight-alpha `0xRRGGBBAA` (alpha dropped — it
+/// A krilla `rgb::Color` from a straight-alpha `0xRRGGBBAA` (alpha dropped: it
 /// rides on the fill/stroke/stop opacity instead).
 pub(super) fn rgb_of(rgba: u32) -> rgb::Color {
     rgb::Color::new(

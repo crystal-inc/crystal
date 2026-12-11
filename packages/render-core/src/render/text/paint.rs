@@ -13,18 +13,18 @@ use super::CachedText;
 
 /// PER-TILE PAINT (CHEAP): draw the already-laid-out paragraphs at node-local
 /// origin `(x, y)`, shifted by the vertical-align offset `v_offset` (B.7; 0.0
-/// in B.1). Reuses the cached glyph blobs — the tile clip on the canvas
+/// in B.1). Reuses the cached glyph blobs: the tile clip on the canvas
 /// discards the off-tile parts. Does NO layout, including list markers.
 ///
 /// NODE OPACITY (P0 #2 fix): `opacity` is the node's own accumulated paint-walk
-/// opacity (`body_opacity` in `walk.rs` — same value every other leaf draw call
+/// opacity (`body_opacity` in `walk.rs`: same value every other leaf draw call
 /// folds in). `SkParagraph::paint` takes no `Paint`/alpha argument, so unlike
 /// fills/strokes (which multiply the alpha directly into the `Paint` they draw
-/// with) there is no per-call alpha to fold into — the fix mirrors
+/// with) there is no per-call alpha to fold into; the fix mirrors
 /// `paint_text_shadows` below (and the D2 group-opacity layer in `walk.rs`):
 /// the WHOLE body (fill/stroke glyphs, list markers, decoration overlays) paints
 /// into one alpha `save_layer` when `opacity < 1.0`. At `opacity == 1.0` (the
-/// overwhelming common case, and every existing golden) no layer is pushed —
+/// overwhelming common case, and every existing golden) no layer is pushed:
 /// byte-identical to the pre-fix path.
 pub fn paint_text(
     canvas: &Canvas,
@@ -63,7 +63,7 @@ pub fn paint_text(
             paint_fill_paragraph(canvas, cached, i, origin);
         }
     };
-    // List markers (bullets / numbers) in the gutter — part of the visible fill,
+    // List markers (bullets / numbers) in the gutter: part of the visible fill,
     // never stroked. Painted once with the fill.
     let paint_prefixes = || {
         for (i, prefix) in cached.prefixes.iter().enumerate() {
@@ -105,7 +105,7 @@ pub fn paint_text(
             paint_fill_paras();
             paint_stroke(stroke_paras);
         }
-        // OUTSIDE: the doubled stroke UNDER the fill — the fill glyphs hide its
+        // OUTSIDE: the doubled stroke UNDER the fill; the fill glyphs hide its
         // inner half, leaving the outer band. Opaque-fill correct; a translucent
         // fill would let the inner half bleed (the DstOut-knockout variant is a
         // follow-up tightening).
@@ -135,7 +135,7 @@ pub fn paint_text(
             canvas.restore(); // composite group
             paint_prefixes();
         }
-        // No visible stroke — plain fill.
+        // No visible stroke: plain fill.
         None => {
             paint_prefixes();
             paint_fill_paras();
@@ -145,7 +145,7 @@ pub fn paint_text(
     // D5: blit the cached self-painted underline segments (offset runs). The
     // line sits at the run's baseline + the requested offset, in the SAME space
     // the glyphs were painted (node origin + the paragraph's block offset). This
-    // is pure draw — geometry was measured in `layout_text`, none here.
+    // is pure draw: geometry was measured in `layout_text`, none here.
     for ov in &cached.decoration_overlays {
         let px = x + cached.x_origins[ov.paragraph];
         let py = y + v_offset + cached.block_offsets[ov.paragraph];
@@ -188,12 +188,12 @@ fn paint_fill_decorations(canvas: &Canvas, cached: &CachedText, x: f32, y: f32) 
 }
 
 /// PAINT a node-level drop shadow CAST BY THE TEXT GLYPHS (B.9). The generic
-/// `effects::draw_drop_shadows` path can't shadow text — a text node's
+/// `effects::draw_drop_shadows` path can't shadow text: a text node's
 /// `geometry::silhouette` is `None` (no box outline), so its drop-shadow geometry
 /// short-circuits to nothing. The shadow of TEXT is the shadow of its painted
 /// glyphs, so we re-paint the cached paragraphs INTO a `save_layer` whose paint
 /// carries a `drop_shadow_only` image filter (the SHADOW of the layer content,
-/// without the content itself) — Skia produces the blurred + offset glyph
+/// without the content itself): Skia produces the blurred + offset glyph
 /// silhouette, the body glyphs then paint on top in `paint_text`. σ = radius / 2
 /// (matching `effects::shadow_sigma`).
 ///

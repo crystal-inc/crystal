@@ -94,7 +94,7 @@ import { EVALUATED_SCENE_PRESENCE } from '../../rendering/helpers/visibleSceneRe
  * The box is a DRAG surface, so the press selected nothing; if the pointer never
  * travels, the release has to select whatever a press on that point WOULD have
  * selected had the box not been there. That answer is resolved once, at the
- * press, by the very steps a press outside the box takes — the selection cannot
+ * press, by the very steps a press outside the box takes: the selection cannot
  * change in between, so re-resolving at the release would be the same read of
  * the same graph, taken later.
  */
@@ -141,12 +141,12 @@ function primaryTarget(
 }
 
 /**
- * SelectionHandler — selection input dispatch.
+ * SelectionHandler: selection input dispatch.
  *
  * THE SELECTION BOX IS A DRAG SURFACE, NOT A SELECTION SURFACE. A pointerdown
  * inside a drawn selection box changes no selection: it only opens the
  * possibility of dragging the whole selection. A pointerup that never moved
- * behaves exactly as if the box were not there — it selects whatever is under
+ * behaves exactly as if the box were not there. It selects whatever is under
  * the cursor, or clears. Everything the user sees follows from that one rule
  * with no case of its own: clicking a selected element collapses the selection
  * onto it, clicking the empty space between two far-apart selected elements
@@ -155,7 +155,7 @@ function primaryTarget(
  *
  * WHY THE RELEASE AND NOT THE PRESS. At the press it is not yet known whether
  * this is a click or a drag. Collapsing there would make grabbing one member of
- * a multi-selection collapse the selection and drag that member alone —
+ * a multi-selection collapse the selection and drag that member alone,
  * destroying the far commoner gesture to serve the rarer one.
  *
  * The ONLY pointing adapter: which element a press is on, what it selects and
@@ -376,7 +376,7 @@ export class SelectionHandler extends BaseInputHandler {
    * same object, which is why the classification is asked per event rather than
    * declared once.
    *
-   * A pointer-up ends the drag, so the layer asks BEFORE dispatching — see
+   * A pointer-up ends the drag, so the layer asks BEFORE dispatching; see
    * `InteractionLayer.route`. Reading `activeInteraction` afterwards would
    * report the release of a drag as a selection.
    */
@@ -385,7 +385,7 @@ export class SelectionHandler extends BaseInputHandler {
   }
   readonly priority = 50;
   /**
-   * Controls painted ON TOP of the selection box — path vertices, corner-radius
+   * Controls painted ON TOP of the selection box: path vertices, corner-radius
    * handles, resize/rotate handles. They are offered the press first, so a
    * handle sitting on the box's own edge is a resize and not a drag of the box.
    */
@@ -443,7 +443,7 @@ export class SelectionHandler extends BaseInputHandler {
 
   /**
    * The scene as it is currently DRAWN, and the search for what a gesture has
-   * carried away from where the spatial index files it — see `drawnScene`.
+   * carried away from where the spatial index files it; see `drawnScene`.
    *
    * Every pointing question this handler asks goes through here, so what the
    * pointer is over and what the canvas outlines are one picture rather than
@@ -571,7 +571,7 @@ export class SelectionHandler extends BaseInputHandler {
     });
     if (!tree) return null;
     // The layers inside an instance get the SAME allowance as anything else on
-    // the canvas — `hitTestGrab` has already forgiven that much reaching the
+    // the canvas: `hitTestGrab` has already forgiven that much reaching the
     // instance itself, and a user cannot see the boundary that would explain
     // why the hairline inside one is harder to point at than the hairline
     // beside it.
@@ -874,7 +874,7 @@ export class SelectionHandler extends BaseInputHandler {
       // ABOVE the body (outside the hit-test), so arm the move gesture on it
       // directly through the same primitive the body hit funnels into. A plain
       // click stays a pure select (a zero-move drag commits nothing); a drag
-      // moves the container — label and body share one drag path.
+      // moves the container: label and body share one drag path.
       if (this.context.state.getActiveTool().activeTool === 'move') {
         this.armDrag(labelHitId, worldPoint);
       }
@@ -975,7 +975,7 @@ export class SelectionHandler extends BaseInputHandler {
     // A GUARDED hit takes this branch on every press, not only the first.
     // Shift's target is the guarded parent, and a second Shift press inside the
     // double-click window would otherwise fall past here and be spent entering
-    // the child — which is the one thing Shift must never do.
+    // the child, which is the one thing Shift must never do.
     if (
       event.shiftKey &&
       hitTarget &&
@@ -990,10 +990,10 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    // Click outside edited node — exit editing.
+    // Click outside edited node: exit editing.
     // Clicks inside the edited node are handled natively by the PM EditorView
     // overlay (the product text-editor feature). No call into a renderer-side
-    // text-editing manager — that was the pre-refactor architecture; PM now
+    // text-editing manager. That was the pre-refactor architecture; PM now
     // owns the text-editing surface.
     if (
       editingState.nodeId &&
@@ -1013,13 +1013,13 @@ export class SelectionHandler extends BaseInputHandler {
     // gesture when this press turns out to be a drag or is cancelled.
     //
     // It reads `>= 2` where the plain double-click below reads `=== 2`. The
-    // shared counter and its window are untouched — but that counter advances
+    // shared counter and its window are untouched, but that counter advances
     // on every PRESS, and a press that was cancelled or became a drag is
     // exactly the one this guard refuses to call a click. Reading the count
     // loosely is what keeps those presses from consuming the pair.
     //
     // It also requires the parent to ALREADY hold the selection, which is what
-    // a first click leaves behind — by this guard, or by the ordinary drill
+    // a first click leaves behind, by this guard, or by the ordinary drill
     // that bubbles to a group or an instance root. Without it a primary-
     // modifier press, which bypasses to the child and still advances the
     // counter, would leave the next ordinary click looking like a pair's second.
@@ -1093,7 +1093,7 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    // Neither a control nor the selection — grab the element under the pointer…
+    // Neither a control nor the selection: grab the element under the pointer…
     if (this.tryGrabBody(rawHitId, worldPoint, modifiers)) return;
 
     // …or rubber-band from empty canvas.
@@ -1195,8 +1195,8 @@ export class SelectionHandler extends BaseInputHandler {
    * a surface at all: a shift-press keeps its deferred toggle over a hit element
    * and its marquee-extend over empty space, both untouched by this path.
    *
-   * WHICH ELEMENT LEADS THE MOVE. A drag needs one node as its primary — the one
-   * whose reparenting is previewed — and every other selected node follows by the
+   * WHICH ELEMENT LEADS THE MOVE. A drag needs one node as its primary (the one
+   * whose reparenting is previewed) and every other selected node follows by the
    * same delta. The element under the pointer leads when it is itself selected,
    * which keeps grabbing a member of a multi-selection exactly the gesture it has
    * always been; otherwise the grabbed box's first member leads, because a press
@@ -1394,7 +1394,7 @@ export class SelectionHandler extends BaseInputHandler {
     }
     this.updateAutoLayoutPointer({ x: canvasX, y: canvasY });
 
-    // Skip hover entirely when the user is in a non-move tool — creation,
+    // Skip hover entirely when the user is in a non-move tool: creation,
     // pen, pencil all have their own preview UX. Reads activeTool through
     // CanvasStateProvider so the renderer doesn't depend on the web tool store.
     if (state.getActiveTool().activeTool !== 'move') {
@@ -1402,7 +1402,7 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
-    // The scene as DRAWN — see `pointingScene`. Hover is the reason it exists:
+    // The scene as DRAWN; see `pointingScene`. Hover is the reason it exists:
     // the outline is built from the live gesture, so the question of what is
     // under the pointer has to be asked of the same picture.
     const scene = this.pointingScene();
@@ -1490,7 +1490,7 @@ export class SelectionHandler extends BaseInputHandler {
       (ordinaryId === null ? null : nodeSceneTarget(ordinaryId));
     // Hover promises what a click delivers, so it goes through the SAME guard
     // the press does. For a coinciding pair the outline lands on the identical
-    // box either way — but the node behind it decides the component accent the
+    // box either way, but the node behind it decides the component accent the
     // outline is drawn in, and whether the container's name lights up. Naming
     // the child there would advertise both for an element the click is not
     // going to take.
@@ -1560,7 +1560,7 @@ export class SelectionHandler extends BaseInputHandler {
       ) {
         this.context.state.toggleSelect(pendingTarget, 'preview');
         // A toggle moves the selection too, so it moves the hover answer with
-        // it — see the note on the same call below.
+        // it; see the note on the same call below.
         this.refreshHoverInPlace(event, canvas);
       }
       return;
@@ -1685,7 +1685,7 @@ export class SelectionHandler extends BaseInputHandler {
 
   /**
    * Both settlements below are owed to a press that turned out to be a plain
-   * CLICK — it never travelled and was not cancelled.
+   * CLICK. It never travelled and was not cancelled.
    */
   private settleClick(
     completedClick: boolean,

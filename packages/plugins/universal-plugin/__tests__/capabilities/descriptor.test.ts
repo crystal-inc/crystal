@@ -41,7 +41,7 @@ describe('capability descriptor SSOT', () => {
   it('node.gradientFill reports conservative-accurate stances: figma degrades (radial → Unavailable), penpot/crystal map natively', () => {
     // The neutral IR expresses only linear + radial gradients (no angular/diamond).
     // Linear maps on all three hosts; radial degrades on figma but is native on
-    // penpot/crystal — so the single widened `fills` row is worst-case-accurate.
+    // penpot/crystal, so the single widened `fills` row is worst-case-accurate.
     expect(supportFor('node.gradientFill', 'figma')).toBe('degrade');
     expect(supportFor('node.gradientFill', 'penpot')).toBe('map');
     expect(supportFor('node.gradientFill', 'crystal')).toBe('map');
@@ -80,7 +80,7 @@ describe('capability descriptor SSOT', () => {
   });
 
   it('runtime.events (R2) maps on all three hosts and is an extended (not core) runtime row', () => {
-    // Event subscription — the neutral intersection (selectionchange + pagechange
+    // Event subscription: the neutral intersection (selectionchange + pagechange
     // + merged documentchange) maps on all three; the full host kind sets diverge
     // (penpot has no documentchange/themechange stream), so it's `extended`.
     for (const h of HOST_IDS)
@@ -142,13 +142,13 @@ describe('capability descriptor SSOT', () => {
     }
   });
 
-  it('node.export.* (D): every encoded format maps on all hosts — descriptor-honest', () => {
+  it('node.export.* (D): every encoded format maps on all hosts; descriptor-honest', () => {
     // A row per format so the per-host cell reflects what the adapter ACTUALLY does.
     for (const fmt of ['png', 'jpg', 'svg', 'pdf'] as const) {
       for (const h of HOST_IDS)
         expect(supportFor(`node.export.${fmt}`, h)).toBe('map');
     }
-    // Export is a READ — extended tier, no write op, no create-config field.
+    // Export is a READ: extended tier, no write op, no create-config field.
     for (const fmt of ['png', 'jpg', 'svg', 'pdf'] as const) {
       const d = CAPABILITIES.find((c) => c.method === `node.export.${fmt}`);
       expect(d?.tier).toBe('extended');
@@ -178,7 +178,7 @@ describe('capability descriptor SSOT', () => {
   });
 
   it('node.componentProperties: typed props map on figma/crystal, unavailable on penpot (penpot#7518)', () => {
-    // Distinct from node.variantProps — the typed BOOLEAN/TEXT/INSTANCE_SWAP model.
+    // Distinct from node.variantProps: the typed BOOLEAN/TEXT/INSTANCE_SWAP model.
     // figma componentPropertyDefinitions + setProperties map 1:1; crystal has the
     // native typed carriers (BOOLEAN authorable + resolved end-to-end via CP-C);
     // penpot's plugin surface has no typed component-property model → unavailable.
@@ -223,13 +223,13 @@ describe('capability descriptor SSOT', () => {
     expect(supportFor('node.solidStroke', 'figma')).toBe('map');
     expect(supportFor('node.solidStroke', 'penpot')).toBe('map');
 
-    // Still an Extended row — dash-preset loss on penpot is captured by the
+    // Still an Extended row: dash-preset loss on penpot is captured by the
     // separate `node.strokeDash` row, so `solidStroke` mapping doesn't over-claim.
     const d = CAPABILITIES.find((c) => c.method === 'node.solidStroke');
     expect(d?.tier).toBe('extended');
   });
 
-  it('node.perSideStroke: figma + crystal map, penpot degrades (no individual stroke widths) — mirrors node.strokeDash', () => {
+  it('node.perSideStroke: figma + crystal map, penpot degrades (no individual stroke widths); mirrors node.strokeDash', () => {
     // Per-side stroke width rides the shared set-strokes operation. figma exposes
     // strokeTop/Right/Bottom/LeftWeight and crystal the native per-side StrokeWeight
     // (both map); penpot has only one strokeWidth → a loud collapse-to-uniform degrade.

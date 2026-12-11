@@ -16,7 +16,7 @@ import {
  * password here, and doing so signs them in.
  *
  * NOTHING happens on arrival. The token is spent only by the button, never by opening the page,
- * because mail providers and link scanners fetch links they find — a page that confirmed on load
+ * because mail providers and link scanners fetch links they find: a page that confirmed on load
  * would let a scanner use up the link before its owner ever saw it.
  *
  * Success needs no step of its own: `confirm` reads the new session through the one bootstrap

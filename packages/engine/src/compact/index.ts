@@ -1,5 +1,5 @@
 /**
- * `@repo/engine/compact` — the client core of the compact document model
+ * `@repo/engine/compact`, the client core of the compact document model
  * (stage S4): a {@link CompactDocument} holding the committed, server-ordered
  * state plus this client's pending batches, the {@link CompactSceneGraph}
  * that implements the scene-graph contract over it, its native history

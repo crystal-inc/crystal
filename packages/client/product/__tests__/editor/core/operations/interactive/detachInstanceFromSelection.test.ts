@@ -67,10 +67,10 @@ describe('detachInstanceFromSelection', () => {
 
     expect(isInstance(graph, instanceA)).toBe(false);
     expect(isInstance(graph, instanceB)).toBe(false);
-    // One gesture, one entry — not one per instance.
+    // One gesture, one entry, not one per instance.
     expect(doc.undo.undoStackLength).toBe(before + 1);
     // The frame was in the same selection: a non-instance is skipped, not an
-    // error that would have stopped the instances beside it — and detaching is
+    // error that would have stopped the instances beside it, and detaching is
     // not something that can be done TO it, so it gains no cloned children.
     expect(graph.getNode(plainFrame)).toBeDefined();
     expect(graph.getChildIds(plainFrame)).toEqual([]);
@@ -119,7 +119,7 @@ describe('detachInstanceFromSelection', () => {
 
     await detachInstanceFromSelection();
 
-    // An empty step in the history is worse than no action at all — and an
+    // An empty step in the history is worse than no action at all, and an
     // empty selection is not a failure to report either.
     expect(doc.undo.undoStackLength).toBe(before);
     expect(getToastsSnapshot()).toEqual([]);

@@ -27,8 +27,8 @@ async function installStoredPayload(serialized: string): Promise<Harness> {
   return harness;
 }
 
-describe('editor text creation properties — session storage failures', () => {
-  it('TXT-DEF-040 — unavailable reads fall back atomically to the baseline', async () => {
+describe('editor text creation properties: session storage failures', () => {
+  it('TXT-DEF-040: unavailable reads fall back atomically to the baseline', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareBaselineTextSession(harness);
       await harness.app.session.reloadCurrentSession();
@@ -47,7 +47,7 @@ describe('editor text creation properties — session storage failures', () => {
     });
   });
 
-  it('TXT-DEF-040 — unavailable writes keep the captured snapshot in memory until reload', async () => {
+  it('TXT-DEF-040: unavailable writes keep the captured snapshot in memory until reload', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
 
@@ -116,7 +116,7 @@ describe('editor text creation properties — session storage failures', () => {
       }),
     },
   ]) {
-    it(`TXT-DEF-040 — ${invalidPayload.name} falls back as one invalid payload`, async () => {
+    it(`TXT-DEF-040: ${invalidPayload.name} falls back as one invalid payload`, async () => {
       const harness = await installStoredPayload(invalidPayload.serialized);
       try {
         await createTextAndExpectProperties(harness, BASELINE_TEXT_PROPERTIES, {

@@ -11,8 +11,8 @@ export const MAX_KEPT_CAPTURE_BYTES = 32_000_000;
 const MAX_DEPTH = 256;
 
 /**
- * What a successful capture holds in memory: the UTF-8 size of its layer tree as JSON — its
- * embedded images and fonts (data URLs) and every other string, key and number in it —
+ * What a successful capture holds in memory: the UTF-8 size of its layer tree as JSON (its
+ * embedded images and fonts (data URLs) and every other string, key and number in it)
  * measured by walking the tree rather than serializing it. A result whose tree is not shaped
  * like a capture still weighs what it holds; it fails validation before anything uses it.
  */

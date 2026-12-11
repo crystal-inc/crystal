@@ -12,7 +12,7 @@ const TONE_ICON_CLASS: Record<StatusMessageTone, string> = {
 
 /**
  * The one way the product says a screen cannot be shown: said once and quietly in the middle, as
- * an empty collection is — a mark, what happened in the primary text, what to do about it in the
+ * an empty collection is; a mark, what happened in the primary text, what to do about it in the
  * tertiary, then the actions. `children` holds anything the reader chooses from (a list of copies)
  * between the explanation and the actions.
  */

@@ -51,7 +51,7 @@ const SEED_RECT = {
   locked: false,
 } as const;
 
-describe('createCrystalBackend — op stream → deferred surface.* (buffer-then-flush)', () => {
+describe('createCrystalBackend: op stream → deferred surface.* (buffer-then-flush)', () => {
   it.each([
     ['rect', 100, 100],
     ['text', 100, 20],
@@ -233,7 +233,7 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
 
     // ONE node, materialized by exactly ONE insertNode. A fresh NEW-node create
     // carries transform / appearance / cornerRadius / fills in the insertNode's
-    // component bag — it does NOT dribble them in via later updateComponent calls.
+    // component bag. It does NOT dribble them in via later updateComponent calls.
     expect(fake.nodes.length).toBe(1);
     expect(fake.updateComponentCalls.length).toBe(0);
 
@@ -251,7 +251,7 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
       throw new Error('expected linear-gradient');
     expect(paint.angle).toBe(90);
     expect(paint.stops.length).toBe(2);
-    // RGBA stops (0..1 channels) — stop 0 red-ish, stop 1 blue-ish
+    // RGBA stops (0..1 channels): stop 0 red-ish, stop 1 blue-ish
     expect(paint.stops[0]!.color).toEqual({ r: 1, g: 0, b: 0, a: 1 });
     expect(paint.stops[1]!.color).toEqual({ r: 0, g: 0, b: 1, a: 1 });
   });
@@ -308,8 +308,8 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     });
   });
 
-  it('renders a radial-gradient fill NATIVELY — the capability figma degrades to Unavailable', async () => {
-    // radial is native on crystal (like penpot) — figma would throw Unavailable here.
+  it('renders a radial-gradient fill NATIVELY: the capability figma degrades to Unavailable', async () => {
+    // radial is native on crystal (like penpot): figma would throw Unavailable here.
     const fake = createFakeCrystal();
     const universal = createUniversal(createCrystalBackend(fake.surface));
 
@@ -325,10 +325,10 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     });
 
     const comps = componentsOf(fake.nodes[0]!);
-    expect(comps.fills![0]!.paint.type).toBe('radial-gradient'); // NOT a throw — the win over figma
+    expect(comps.fills![0]!.paint.type).toBe('radial-gradient'); // NOT a throw: the win over figma
   });
 
-  it('renders a NON-EMPTY stroke NATIVELY — the capability figma / penpot both defer to Unavailable', async () => {
+  it('renders a NON-EMPTY stroke NATIVELY: the capability figma / penpot both defer to Unavailable', async () => {
     // crystal is the ONE host with a real stroke converter: a solid-color stroke
     // maps to a solid-paint crystal stroke. figma and penpot both reject this
     // exact op with a typed Unavailable (no stroke converter yet).
@@ -346,7 +346,7 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
   });
 
   it('buffers effects NATIVELY onto the insertNode component bag (drop/inner/blur/backgroundBlur all map)', async () => {
-    // crystal mirrors @repo/paint's Effect 1:1, so EVERY neutral effect kind maps —
+    // crystal mirrors @repo/paint's Effect 1:1, so EVERY neutral effect kind maps,
     // including backgroundBlur, which penpot rejects. A fresh NEW-node create rides
     // the effects on the insertNode bag (no per-component updateComponent).
     const fake = createFakeCrystal();
@@ -384,7 +384,7 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     });
   });
 
-  it('creates a LINE natively — the primitive penpot rejects with Unavailable', async () => {
+  it('creates a LINE natively: the primitive penpot rejects with Unavailable', async () => {
     // crystal's node kinds are the neutral kinds 1:1, so `line` is native. penpot
     // has no line primitive and throws Unavailable for the SAME universal call.
     const fake = createFakeCrystal();
@@ -396,7 +396,7 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     expect(fake.nodes[0]!.type).toBe('line');
   });
 
-  it('carries blendMode onto the appearance component (identity string — neutral 16 ⊆ crystal set)', async () => {
+  it('carries blendMode onto the appearance component (identity string: neutral 16 ⊆ crystal set)', async () => {
     // blendMode routes to the `appearance` component with no converter: the neutral
     // 16 lowercase CSS modes are a subset of crystal's `AppearanceComponent.blendMode`
     // set, so the string passes straight through and rides the insertNode bag.
@@ -411,7 +411,7 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
   });
 
   it('carries clipContent onto the children component of a FRAME (container clip toggle)', async () => {
-    // clipContent routes to the `children` component — the container's clip toggle.
+    // clipContent routes to the `children` component: the container's clip toggle.
     // A frame carries a `children` component, so the write is faithful and rides the
     // insertNode bag.
     const fake = createFakeCrystal();
@@ -424,11 +424,11 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     expect(comps.children!.clipContent).toBe(true);
   });
 
-  it('rejects a clipContent write on a NON-container (rect) with Unavailable — never a silent no-op', async () => {
+  it('rejects a clipContent write on a NON-container (rect) with Unavailable, never a silent no-op', async () => {
     // A hand-crafted set-scalar clipContent targeting a rect: the rect has no
     // `children` component, so native crystal would drop the write. The adapter's
     // container guard throws instead (fires at apply, since container-ness is a
-    // live-handle fact — assertScalar passes pre-flight).
+    // live-handle fact: assertScalar passes pre-flight).
     const fake = createFakeCrystal();
     const backend = createCrystalBackend(fake.surface);
     const ref = nodeId('r-1');
@@ -493,7 +493,7 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
   });
 });
 
-describe('createCrystalBackend — node name is carried through insertNode (never silently dropped)', () => {
+describe('createCrystalBackend: node name is carried through insertNode (never silently dropped)', () => {
   it('carries an EXPLICIT name through insertNode', async () => {
     const fake = createFakeCrystal();
     const universal = createUniversal(createCrystalBackend(fake.surface));
@@ -505,7 +505,7 @@ describe('createCrystalBackend — node name is carried through insertNode (neve
     expect(fake.nodes[0]!.name).toBe('Hero');
   });
 
-  it('carries the DEFAULT name (Rectangle) through insertNode — every create names its node', async () => {
+  it('carries the DEFAULT name (Rectangle) through insertNode: every create names its node', async () => {
     const fake = createFakeCrystal();
     const universal = createUniversal(createCrystalBackend(fake.surface));
 
@@ -530,7 +530,7 @@ describe('createCrystalBackend — node name is carried through insertNode (neve
   });
 });
 
-describe('createCrystalBackend — set-fills / set-strokes on an EXISTING node is REPLACE, never a silent append', () => {
+describe('createCrystalBackend: set-fills / set-strokes on an EXISTING node is REPLACE, never a silent append', () => {
   it('replaces fills on an existing node through the canonical replace surface', async () => {
     const fake = createFakeCrystal();
     fake.seed({ id: 'a', ...SEED_RECT });
@@ -606,10 +606,10 @@ describe('createCrystalBackend — set-fills / set-strokes on an EXISTING node i
   });
 });
 
-describe('createCrystalBackend — text.characters is a READ-ONLY getter (descriptor honesty)', () => {
+describe('createCrystalBackend: text.characters is a READ-ONLY getter (descriptor honesty)', () => {
   it('rejects a hand-crafted set-scalar "characters" write (never a silent no-op)', async () => {
     // `characters` has no entry in crystal's SCALAR_ROUTING allowlist, so the shared
-    // engine's atomic pre-flight (adapter.assertScalar) throws — proving the
+    // engine's atomic pre-flight (adapter.assertScalar) throws: proving the
     // descriptor row does NOT advertise a settable scalar the adapter can't honour.
     const fake = createFakeCrystal();
     fake.seed({ id: 'a', ...SEED_RECT });
@@ -624,7 +624,7 @@ describe('createCrystalBackend — text.characters is a READ-ONLY getter (descri
   });
 });
 
-describe('createCrystalBackend — canonical tree and text surfaces', () => {
+describe('createCrystalBackend: canonical tree and text surfaces', () => {
   it('moves an existing node through moveNode', async () => {
     const fake = createFakeCrystal();
     fake.seed({ id: 'child', ...SEED_RECT });

@@ -6,6 +6,6 @@ cd "$(git rev-parse --show-toplevel)"
 . .githooks/_lib.sh
 
 ensure_links
-# `|| true`: same belt as post-checkout — a hook must never report failure just
+# `|| true`: same belt as post-checkout; a hook must never report failure just
 # because a private submodule is out of reach.
 reconcile_changed_submodules ORIG_HEAD HEAD || true

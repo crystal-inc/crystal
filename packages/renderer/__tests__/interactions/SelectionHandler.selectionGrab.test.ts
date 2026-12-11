@@ -7,12 +7,12 @@ import { graphGeometryRead } from '../../src/systems/sceneGeometry/readPlan';
 import { applyEditIntentsToGraph } from './_testCanvasStateProvider';
 import { canvasStateFixture } from '../_canvasStateFixture';
 /**
- * SelectionHandler — the selection box as a DRAG surface.
+ * SelectionHandler: the selection box as a DRAG surface.
  *
  * The contract, in one sentence: a pointerdown inside a selection box does NOT
  * change the selection, it only opens the possibility of dragging the whole
  * selection; a pointerup that never moved behaves exactly as if the box were
- * not there — hit-test whatever is under the cursor and select that, or
+ * not there: hit-test whatever is under the cursor and select that, or
  * nothing.
  *
  * The whole matrix is pinned here, both directions, because each half passes an
@@ -22,7 +22,7 @@ import { canvasStateFixture } from '../_canvasStateFixture';
  *
  * The fixture places the two selected elements FAR APART so the box has a large
  * interior that belongs to no element, and puts a THIRD, UNSELECTED element in
- * that interior — a fixture whose elements touch cannot express the empty-space
+ * that interior: a fixture whose elements touch cannot express the empty-space
  * cases at all.
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -286,7 +286,7 @@ function pointerEvent(
   });
 }
 
-/** Press and release at one point without moving — a CLICK. */
+/** Press and release at one point without moving: a CLICK. */
 async function click(
   s: Setup,
   point: { x: number; y: number },
@@ -307,7 +307,7 @@ async function click(
 }
 
 /**
- * Press, move well past the drag threshold, release — a DRAG. The 2-unit
+ * Press, move well past the drag threshold, release: a DRAG. The 2-unit
  * lead-in crosses the threshold, so the gesture is driven by a stream of
  * samples rather than one.
  */
@@ -355,7 +355,7 @@ function cursorAfter(grab: Point, pivot: Point, deltaDeg: number): Point {
   };
 }
 
-describe('SelectionHandler — linear segment endpoints', () => {
+describe('SelectionHandler: linear segment endpoints', () => {
   function lineSetup() {
     const s = setup(['a']);
     for (const id of ['a', 'b', 'c', 'd']) s.graph.removeNode(id);
@@ -618,7 +618,7 @@ describe('SelectionHandler — linear segment endpoints', () => {
   );
 });
 
-describe('SelectionHandler — thin object grab', () => {
+describe('SelectionHandler: thin object grab', () => {
   it('uses inward resizing only for a selected element outside its move surface', async () => {
     const s = setup([]);
     try {
@@ -859,7 +859,7 @@ describe('SelectionHandler — thin object grab', () => {
   });
 });
 
-describe('SelectionHandler — rotation continuation ownership', () => {
+describe('SelectionHandler: rotation continuation ownership', () => {
   it('reuses one pivot across consecutive rotations handled by the same selection handler', async () => {
     const s = setup(['a', 'b']);
     s.graph.updateComponent('a', 'transform', {
@@ -934,7 +934,7 @@ async function rotateSelection(
   );
 }
 
-describe('SelectionHandler — the selection box is a drag surface, not a selection surface', () => {
+describe('SelectionHandler: the selection box is a drag surface, not a selection surface', () => {
   describe('a pointerup WITHOUT movement selects what is under the cursor', () => {
     it('settles selected, unselected and empty-box presses without moving the scene', async () => {
       const s = setup(['a', 'b']);
@@ -1254,7 +1254,7 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
     it('shift-drag from empty space inside the box still marquee-extends', async () => {
       const s = setup(['a', 'b']);
 
-      // From empty space inside the box down-right across `b` — a marquee, not
+      // From empty space inside the box down-right across `b`; a marquee, not
       // a move: `b` must not have travelled and `d` must not have joined.
       await drag(s, EMPTY_INSIDE_BOX, { dx: 200, dy: 260 }, { shiftKey: true });
 

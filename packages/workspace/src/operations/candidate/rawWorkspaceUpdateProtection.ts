@@ -11,8 +11,8 @@ const RAW_WORKSPACE_STRUCT_INSPECTIONS_PER_DEFAULT_BUDGET = 250_000;
 
 /**
  * Inspection work is bounded in proportion to the bytes the caller admits. A
- * fixed count would refuse a legitimate seed that fits its byte budget — an
- * imported design is many small structs — while the per-byte rate keeps a
+ * fixed count would refuse a legitimate seed that fits its byte budget (an
+ * imported design is many small structs) while the per-byte rate keeps a
  * hostile update's work as bounded as before.
  */
 function maxStructInspections(maxUpdateBytes: number): number {
@@ -106,7 +106,7 @@ interface DecodedUpdateRoots {
  * The authority's pending structs of the clients this update writes for. Yjs
  * keeps structs that start past a gap pending and integrates them when a later
  * update fills the gap, so whether they land in a root is decided by the
- * update that fills it — judged together with them, not on its own.
+ * update that fills it: judged together with them, not on its own.
  */
 function pendingStructsOf(
   doc: Y.Doc,
@@ -315,7 +315,7 @@ function inspectDecodedUpdateRoots(
   // update applies: a client's structs integrate contiguously from the clock
   // the document already holds, and anything past a gap waits as pending. An
   // update that fills a gap integrates the authority's pending structs behind
-  // it, so those are judged with it — otherwise content refused here could
+  // it, so those are judged with it; otherwise content refused here could
   // enter by arriving first, past a gap, and being integrated by a later
   // update that is judged on its own.
   const pending = pendingStructsOf(
@@ -398,8 +398,8 @@ function inspectDecodedUpdateRoots(
  * changed parent types already name every root it wrote or deleted in, so no
  * clone is needed: re-applying a local update to a copy of the document is
  * O(document) per edit and decides nothing the transaction does not say.
- * Bytes whose origin is not this document's own transaction — anything
- * received or restored — still go through
+ * Bytes whose origin is not this document's own transaction (anything
+ * received or restored) still go through
  * {@link inspectRawWorkspaceUpdateProtection}.
  */
 export function inspectLocalWorkspaceTransaction(
@@ -439,7 +439,7 @@ export function inspectLocalWorkspaceTransaction(
  * append/publication. It reads the authoritative document in place and never
  * changes it: every struct and deletion the update carries is resolved to the
  * root it lands in, through the update itself or the authority's store. Its
- * cost is the update's, not the document's — copying the document to apply the
+ * cost is the update's, not the document's, copying the document to apply the
  * update to a probe made validating a 38-byte edit of a 90 MB file take seconds.
  */
 export function inspectRawWorkspaceUpdateProtection(
@@ -455,7 +455,7 @@ export function inspectRawWorkspaceUpdateProtection(
 }
 
 /**
- * The same verdict against any authority's Y.Doc — for a complete snapshot
+ * The same verdict against any authority's Y.Doc, for a complete snapshot
  * that is an empty one, so the snapshot is judged exactly like the update that
  * would create it, without building the document it describes.
  */

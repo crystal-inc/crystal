@@ -62,8 +62,8 @@ interface SidebarModuleHeightOptions {
   /**
    * What a drag starts from before the region has reported its own height.
    *
-   * A seed for the first frame only — a `ResizeObserver` reports the moment it
-   * is attached — so it matters only where there is no observer to attach: a
+   * A seed for the first frame only (a `ResizeObserver` reports the moment it
+   * is attached) so it matters only where there is no observer to attach: a
    * server render, and jsdom.
    */
   seedHeight: number;
@@ -74,7 +74,7 @@ interface SidebarModuleHeightOptions {
    * the clearance the column keeps at its own bottom, plus the CLAIM and the
    * gap of every module under this one.
    *
-   * Declared numbers, summed by the column — never a measurement of a sibling.
+   * Declared numbers, summed by the column, never a measurement of a sibling.
    * See `reservedBelow` in `SidebarHomeView`, which is where the column's shape
    * is known and where the summing therefore belongs.
    */
@@ -96,7 +96,7 @@ interface SidebarModuleHeightOptions {
    *
    * A module with no content offers no rule, so it is never pinned and renders
    * no height of its own. A height it was pinned to while it HAD content is
-   * ignored rather than forgotten — the content can come back, and the reader's
+   * ignored rather than forgotten: the content can come back, and the reader's
    * arrangement should come back with it.
    */
   resizable?: boolean;
@@ -109,8 +109,8 @@ interface SidebarModuleHeightOptions {
  *
  * ## Automatic until pinned
  *
- * The column's automatic behaviour — content-driven, ceilinged, Layers last to
- * give way — is CSS the modules already carry. Nothing here reproduces it;
+ * The column's automatic behaviour (content-driven, ceilinged, Layers last to
+ * give way) is CSS the modules already carry. Nothing here reproduces it;
  * `height` is simply `null` until a drag, and a caller renders no height for
  * `null`. So an untouched column is the column that was there before, to the
  * pixel, and pinning is a thing added on top rather than a second sizing model
@@ -124,7 +124,7 @@ interface SidebarModuleHeightOptions {
  *
  * `usePanelController` holds a number at all times, and while a module sizes
  * itself that number is a default nobody chose. The drag reads it at
- * pointerdown to measure its delta from — so, left alone, the first press
+ * pointerdown to measure its delta from, so, left alone, the first press
  * would snap the card from the height it is at to that default before the
  * pointer had moved a pixel.
  *
@@ -146,7 +146,7 @@ interface SidebarModuleHeightOptions {
  * `dragRange` is measured at POINTERDOWN and held for the whole drag; every
  * pointer move is arithmetic against the frozen numbers and reads no layout at
  * all. That is not an optimisation. The bound depends on where this module's
- * top edge sits, and a drag can move that edge — so a bound re-derived per move
+ * top edge sits, and a drag can move that edge, so a bound re-derived per move
  * would be measured against the layout the same gesture is producing, and a
  * bound that chases its own drag walks the card down to its floor without the
  * reader asking for it.
@@ -198,7 +198,7 @@ export function useSidebarModuleHeight({
   });
 
   const [measured, setMeasured] = useState(seedHeight);
-  // Held for the whole life of the element, pinned or not — the measurement
+  // Held for the whole life of the element, pinned or not: the measurement
   // stops at pinning, but the range below needs the region's POSITION every
   // time the reader starts asking for a new height.
   const region = useRef<HTMLElement | null>(null);
@@ -234,7 +234,7 @@ export function useSidebarModuleHeight({
    * away is the fix rather than a tidy-up: a ceiling is a statement about how
    * much of a module anyone would WANT to see, and a reader dragging a rule is
    * overriding exactly that. Measured, the old ceilings stopped a Tasks drag at
-   * 480 on a 1400px window with 668px of column left visibly empty below it —
+   * 480 on a 1400px window with 668px of column left visibly empty below it:
    * a control that refuses to move, next to the space it refuses to move into,
    * and no way to find out why. Taste still governs the AUTOMATIC height, where
    * nobody has said otherwise; see `TASKS_MAX_HEIGHT` / `TOKENS_MAX_HEIGHT`.
@@ -242,14 +242,14 @@ export function useSidebarModuleHeight({
    * Two things it must NOT be. It must not be a declared constant: where a
    * module's top edge sits is a fact about the document above it and the window
    * around it, and no constant knows either. And it must not be measured
-   * against the WINDOW's bottom — the column stops short of that to clear the
+   * against the WINDOW's bottom: the column stops short of that to clear the
    * toolbar, and a pinned module paints past its region, so a bound taken to
    * the window ran the card over the toolbar and over whatever sits under it in
    * the column.
    *
    * What lies below is DECLARED rather than measured: each module states its
    * claim, and this leaves the sum of them alone. No module measures another,
-   * so a drag cannot be bounded by a neighbour's current content — which would
+   * so a drag cannot be bounded by a neighbour's current content, which would
    * be the same layout-chases-gesture mistake one card further along.
    */
   const dragRange = useCallback((): SidebarModuleDragRange => {
@@ -257,7 +257,7 @@ export function useSidebarModuleHeight({
       return { min: minSize, max: minSize };
     }
     // A module that has not reported a box yet is measured as though it sat at
-    // the very top of the window — the most room any module in this column
+    // the very top of the window: the most room any module in this column
     // could have. It is a BOUND rather than a guess, so the first real
     // measurement narrows it and never widens it.
     const top = region.current?.getBoundingClientRect().top ?? 0;
@@ -265,7 +265,7 @@ export function useSidebarModuleHeight({
       window.innerHeight - top - reservedBelow - PANEL_RESIZE_HANDLE_THICKNESS;
     // Floored, because a top edge is fractional and everything downstream of
     // this is not: the height it bounds is written to a style, read back as a
-    // whole number, persisted, and — the reason it matters here — SPOKEN, and
+    // whole number, persisted, and, the reason it matters here, SPOKEN, and
     // "maximum 748.40625" is not a thing to say to anybody. Down rather than
     // up, so the number promised is one the column can actually give.
     return { min: minSize, max: Math.max(minSize, Math.floor(reach)) };
@@ -285,7 +285,7 @@ export function useSidebarModuleHeight({
   // below.
   //
   // Seeded at the floor, which is the only honest thing to say before anything
-  // has been measured — and never seen, because the first of those three
+  // has been measured, and never seen, because the first of those three
   // moments is a LAYOUT effect and so lands before the first paint.
   const [range, setRange] = useState<SidebarModuleDragRange>(() => ({
     min: minSize,
@@ -309,14 +309,14 @@ export function useSidebarModuleHeight({
    * A drag is clamped as it happens, but a pinned height refuses to shrink, so
    * it goes on standing over space the column no longer has the moment its
    * range moves under it. This is the one validation for that, and it measures
-   * through the SAME `dragRange` the gesture does — two statements of one bound
+   * through the SAME `dragRange` the gesture does: two statements of one bound
    * would agree until the day one of them was edited.
    *
    * It is the TRIGGERS that decide whether it is any good, and there are three
    * (below): the terms of the bound changed, the window changed, or this
    * module's own box was re-laid-out. Between them they cover the two halves of
-   * the bound — what the column leaves below, and where this module's top edge
-   * sits — so neither half can move without the other side of the rule hearing
+   * the bound (what the column leaves below, and where this module's top edge
+   * sits) so neither half can move without the other side of the rule hearing
    * about it.
    *
    * ## Why a correction settles rather than chasing itself
@@ -325,13 +325,13 @@ export function useSidebarModuleHeight({
    * this again. It stops, for three reasons that hold together:
    *
    *   - It is IDEMPOTENT at a fixed top edge. `max` is measured from this
-   *     module's TOP, and a module's own height cannot move its own top — what
+   *     module's TOP, and a module's own height cannot move its own top: what
    *     is above it did not change. So the re-run finds `pinnedHeight === max`,
    *     the strict `>` fails, and nothing is written.
    *   - A viewport correction only shrinks the stored height, so a chain of
    *     corrections is monotone and bounded.
    *   - It cannot start one below it. Shrinking this card RELEASES space, so a
-   *     module further down sees its `max` GROW — and a grown `max` is never a
+   *     module further down sees its `max` GROW, and a grown `max` is never a
    *     trigger, because the condition is one-sided.
    */
   const enforceRange = () => {
@@ -353,19 +353,19 @@ export function useSidebarModuleHeight({
   });
 
   /**
-   * 1. The TERMS of the bound changed — including the first time they were
+   * 1. The TERMS of the bound changed, including the first time they were
    *    stated.
    *
    * `reservedBelow` is what the column leaves for the modules under this one,
    * and it moves without anything on screen resizing: a module appears below
    * or is dismissed, or one of them is pinned to a height smaller than the
-   * floor it would otherwise have claimed. `resizable` is the other term — a
+   * floor it would otherwise have claimed. `resizable` is the other term: a
    * module with nothing to scale publishes no range, and the range it should
    * publish the moment content arrives is not the one it had while empty.
    *
    * Measured before this existed: with Tokens shown under a pinned Layers, the
    * Layers rule went on reporting `aria-valuemax="830"` while its drag enforced
-   * 664 — the reserve had grown by 166 and nothing had told the rule. A rule
+   * 664; the reserve had grown by 166 and nothing had told the rule. A rule
    * that advertises a control the reader does not have is worst for the reader
    * who can ONLY hear the advertisement.
    *
@@ -383,7 +383,7 @@ export function useSidebarModuleHeight({
     if (gestureRange.current !== null) return;
     latestEnforceRange.current();
   }, [columnLayoutVersion]);
-  // 2. The window it had to fit in is not the window any more — which moves the
+  // 2. The window it had to fit in is not the window any more, which moves the
   //    column's bottom, and so every module's range at once.
   useWindowEvent('resize', enforceRange);
 
@@ -394,7 +394,7 @@ export function useSidebarModuleHeight({
    * moves whenever the column redistributes: a chat arrives and grows Tasks,
    * the Tasks/Layers rule is dragged, Tokens appears or is dismissed. None of
    * the three is a window resize, and until this trigger existed none of them
-   * re-validated anything — the pinned card simply went on standing over space
+   * re-validated anything: the pinned card simply went on standing over space
    * it no longer had, which is Layers pushed past Tokens.
    *
    * ## Why one observer is not enough, and why the broadcast is honest
@@ -443,14 +443,14 @@ export function useSidebarModuleHeight({
   };
   // The observer outlives the render that attached it, so it calls through a
   // ref rather than closing over one render's answer. A stale closure would
-  // check last render's height against last render's range — the one thing
+  // check last render's height against last render's range: the one thing
   // this trigger exists to stop being true.
   //
   // Kept current after commit rather than during render, which is the rule
   // React's own lint states and the shape `DragProvider` already uses for its
   // manager. A LAYOUT effect, though, not a passive one: a passive effect is
   // flushed on the scheduler's terms, while a `ResizeObserver` fires once the
-  // browser has recalculated layout and before it paints — so the commit that
+  // browser has recalculated layout and before it paints, so the commit that
   // MOVED this box could deliver its own callback ahead of the update that told
   // it what moved.
   const latestRegionResize = useRef(onRegionResize);
@@ -467,7 +467,7 @@ export function useSidebarModuleHeight({
     const observe = new ResizeObserver(() => latestRegionResize.current());
     observe.observe(element);
     // React 19 calls a ref callback's return value on detach, so the observer's
-    // life is exactly the element's — and this callback has no dependencies, so
+    // life is exactly the element's, and this callback has no dependencies, so
     // that life is the whole of it rather than one per pinned/automatic state.
     // `region.current` is left as it is: React hands the next element over
     // before it would matter, and clearing it here would race a detach against
@@ -514,11 +514,11 @@ export function useSidebarModuleHeight({
           endResize,
           resize: (size: number) => {
             // Nothing to scale means no rule, so nothing should be calling
-            // this — refusing here is what makes "cannot be pinned" a fact
+            // this: refusing here is what makes "cannot be pinned" a fact
             // about the module rather than about the column drawing it.
             if (!resizable) return;
             // The gesture's own range while one is running; a fresh measurement
-            // otherwise, which is what a keyboard step gets — one press is a
+            // otherwise, which is what a keyboard step gets: one press is a
             // discrete act, not a gesture, so it may read the layout it starts
             // from. This is the ONLY bound: the controller behind it declares a
             // floor and no ceiling, so nothing downstream can quietly hold the
@@ -531,7 +531,7 @@ export function useSidebarModuleHeight({
             resizeShared(next);
           },
         },
-        // The range the drag ENFORCES, not the one taste declares — so the rule
+        // The range the drag ENFORCES, not the one taste declares, so the rule
         // reports the control the reader actually has.
         meta: { minSize: visibleRange.min, maxSize: visibleRange.max },
       },

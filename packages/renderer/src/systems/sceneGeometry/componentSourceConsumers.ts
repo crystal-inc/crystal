@@ -67,8 +67,8 @@ export function owningComponentSetIds(
 }
 
 /** Active-page instances whose geometry reads a changed source: the instances of
- * the sets (or of an index `change`), then — an occurrence renders the instances
- * nested in its source — those of every set a consumer sits in, to a fixpoint. */
+ * the sets (or of an index `change`), then, an occurrence renders the instances
+ * nested in its source, those of every set a consumer sits in, to a fixpoint. */
 export function componentSourceConsumers(
   scope: {
     readonly pageId: string;

@@ -46,7 +46,7 @@ function rectWith(skew?: number) {
 }
 
 /** Reopen the persisted state in a second document, the way a collaborator or
- *  a reload would — no shadow from the writing session can mask a lost field. */
+ *  a reload would: no shadow from the writing session can mask a lost field. */
 function withReopened(ydoc: Y.Doc, inspect: (graph: SceneGraph) => void): void {
   const clone = new Y.Doc();
   Y.applyUpdate(clone, Y.encodeStateAsUpdate(ydoc));
@@ -63,7 +63,7 @@ function withReopened(ydoc: Y.Doc, inspect: (graph: SceneGraph) => void): void {
   }
 }
 
-describe('transform skew — Yjs round-trip', () => {
+describe('transform skew: Yjs round-trip', () => {
   it('persists creation skew, keeps fractional angles, and omits the zero default on cold read', () => {
     const { ydoc, yNodes, graph } = freshGraph();
     try {
@@ -139,7 +139,7 @@ describe('transform skew — Yjs round-trip', () => {
   });
 });
 
-describe('transform rotation — canonical write boundary', () => {
+describe('transform rotation: canonical write boundary', () => {
   it('writes every rotation as its expected canonical angle on an unrotated node', () => {
     const { ydoc, graph } = freshGraph();
     try {
@@ -197,7 +197,7 @@ describe('transform rotation — canonical write boundary', () => {
  * through `parseTransformGeometry`: the partial update, and bytes that arrive
  * already persisted (a reload, or a remote peer's edit over the CRDT).
  */
-describe('transform skew — fail-closed at the Yjs boundary', () => {
+describe('transform skew: fail-closed at the Yjs boundary', () => {
   const SINGULAR = MAX_ABS_SKEW_DEG;
 
   it('createNode rejects a singular skew, so the authoring path never starts', () => {
@@ -242,7 +242,7 @@ describe('transform skew — fail-closed at the Yjs boundary', () => {
     expect(() =>
       graph.updateComponent(node.id, 'transform', { x: 42, skew: SINGULAR }),
     ).toThrow(SceneSchemaError);
-    // Fail closed means the whole patch is refused, not partly applied — the
+    // Fail closed means the whole patch is refused, not partly applied: the
     // valid sibling field must not have been written on the way to the throw.
     expect(graph.getNode(node.id)?.components.transform.x).toBe(0);
     withReopened(ydoc, (reloaded) => {

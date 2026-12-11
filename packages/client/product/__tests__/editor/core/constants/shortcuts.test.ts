@@ -53,7 +53,7 @@ describe('matchesShortcut', () => {
 
   it('matches shortcut with modifiers', () => {
     const shortcut = SHORTCUTS.find((s) => s.key === 'k')!;
-    // `ctrl` in a shortcut definition means Cmd on Apple, Ctrl elsewhere —
+    // `ctrl` in a shortcut definition means Cmd on Apple, Ctrl elsewhere:
     // read from the same helper the matcher uses, so the two can't disagree.
     const modifiers = isApplePlatform
       ? { metaKey: true, shiftKey: true }
@@ -68,7 +68,7 @@ describe('matchesShortcut', () => {
     expect(matchesShortcut(fakeKeyEvent({ key: 'k' }), shortcut)).toBe(false);
   });
 
-  describe('the G family — one key, four distinct verbs', () => {
+  describe('the G family: one key, four distinct verbs', () => {
     // Resolution is what `useToolShortcuts` actually does: the FIRST entry the
     // event matches wins. Asserting through `.find` rather than against a
     // hand-picked entry is what makes these tests able to catch a collision.
@@ -88,7 +88,7 @@ describe('matchesShortcut', () => {
       expect(match?.subTool).toBe('wrap-in-frame');
     });
 
-    it('macOS ⌥G types “©” — the physical key still resolves to wrap-in-frame', () => {
+    it('macOS ⌥G types “©”: the physical key still resolves to wrap-in-frame', () => {
       // With Alt held, macOS rewrites `e.key`; `matchesShortcut` falls back to
       // `e.code` for any non-plain-alphanumeric key. Without that fallback this
       // shortcut would be unreachable on a Mac, which is its primary platform.

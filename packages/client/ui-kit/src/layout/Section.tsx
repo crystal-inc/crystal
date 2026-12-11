@@ -20,7 +20,7 @@ interface SectionProps {
   /**
    * Draws the hairline under the section (suppressed on the last one). On by
    * default: a stack of sections reads as a list because of it. A surface that
-   * separates its sections some other way — spacing, its own card — opts out
+   * separates its sections some other way (spacing, its own card) opts out
    * so the rule does not double up.
    */
   showSeparator?: boolean;
@@ -31,7 +31,7 @@ interface SectionProps {
    */
   labelSize?: 'section' | 'label';
   /**
-   * Item count shown after the label, decorative for assistive tech — the
+   * Item count shown after the label, decorative for assistive tech: the
    * body carries the items.
    */
   count?: number;

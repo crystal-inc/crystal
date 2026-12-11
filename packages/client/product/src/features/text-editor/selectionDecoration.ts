@@ -45,13 +45,13 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
  * Painting stays on DOM (overlay divs with `.crystal-caret` / `.crystal-text-selection`
  * classes); only the geometry source changed.
  *
- * Caret (collapsed selection) — single 1px-wide div positioned via
+ * Caret (collapsed selection): single 1px-wide div positioned via
  * `mapPMPosToLayout` against the engine layout. CSS handles the blink; the
  * overlay-wipe-and-rebuild pattern means each new caret div restarts the
  * animation at `opacity: 1`, so typing/arrow-nav keeps the caret solid for
  * the first blink cycle.
  *
- * Selection range — one `.crystal-text-selection` div per line touched by the
+ * Selection range: one `.crystal-text-selection` div per line touched by the
  * range, geometry from `buildSelectionRects` against the same engine layout.
  * Non-last lines get flow extension to the container's inline-end so wrapped
  * selections visually flow to the editable edge. Empty paragraphs the range
@@ -64,7 +64,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 
 /**
  * Subset of the editing node that this plugin needs. Threaded through a
- * callback so the plugin doesn't depend on the editor store — `EditorMount`
+ * callback so the plugin doesn't depend on the editor store: `EditorMount`
  * owns the `nodeId` and reads from the live scene graph each frame.
  */
 export interface EditingNodeSnapshot {
@@ -78,7 +78,7 @@ export interface SelectionDecorationPluginContext {
   /**
    * Returns a snapshot of the currently-edited node, or null if no node is
    * available (transition mid-unmount, page swap, etc.). Called on every
-   * render — DO NOT cache; always read from the live graph.
+   * render: DO NOT cache; always read from the live graph.
    */
   getNode(): EditingNodeSnapshot | null;
   /**
@@ -142,7 +142,7 @@ function resolveEditingLayout(
  * mistaken for the rotated node's local origin.
  *
  * Throws when the scene graph isn't bootstrapped yet (`requireGraph`)
- * or when the node has been removed from under us — callers wrap in
+ * or when the node has been removed from under us: callers wrap in
  * try/catch and fall back to `return false` so PM defaults run.
  */
 function buildScreenToLocal(nodeId: string, host: HTMLElement): ScreenToLocal {
@@ -343,7 +343,7 @@ export function selectionDecorationPlugin(
             const liveNode = ctx.getNode();
             const liveNodeId = ctx.getNodeId();
             if (liveNode === null || liveNodeId === null) return;
-            // Re-derive screenToLocal each move — viewport (pan/zoom) AND
+            // Re-derive screenToLocal each move: viewport (pan/zoom) AND
             // the node's world transform (parent rotation, etc.) can change
             // mid-drag, so a cached callback would drift.
             let liveScreenToLocal: ScreenToLocal;
@@ -460,7 +460,7 @@ class SelectionDecorationView {
    * Last rendered doc identity. PM allocates a fresh `Node` for every
    * doc-changing transaction, so identity comparison correctly detects
    * content changes. Tracking this alongside `lastFrom/lastTo` invalidates
-   * the cache when the doc mutates without moving the cursor — e.g. an IME
+   * the cache when the doc mutates without moving the cursor, e.g. an IME
    * composition end that lands at the same offset, or a remote/undo edit
    * that rewrites text under the caret. Without this, the overlay would
    * paint stale geometry against the new layout.
@@ -797,7 +797,7 @@ class SelectionDecorationView {
  * caret mapper accepts the structural subset {@link CaretMarkLike} so it
  * doesn't grow a `prosemirror-model` dependency. The structural fields
  * (`type.name`, `attrs`) match PM's `Mark` shape exactly, so this is a
- * widening — no `as any` / `as unknown as`.
+ * widening: no `as any` / `as unknown as`.
  */
 function toCaretMarks(
   marks: readonly Mark[] | null,

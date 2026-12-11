@@ -2,8 +2,8 @@
  * THE catalogue of what a user can type into a Token's value field, and what
  * that must resolve to.
  *
- * One table, one runner. A case is a sentence — "typing X as a `spacing`
- * gives 24" — so the list reads as the product contract rather than as
+ * One table, one runner. A case is a sentence, "typing X as a `spacing`
+ * gives 24", so the list reads as the product contract rather than as
  * exercised code paths, and a disagreement about behaviour is settled by
  * editing one row.
  *
@@ -67,7 +67,7 @@ export interface ValueParsingCase {
   readonly parts?: Record<string, string>;
   /**
    * The base font size of the document this row is authored in. Omitted, the
-   * row is resolved against a bare token map — no document — which is worth
+   * row is resolved against a bare token map, no document, which is worth
    * `BASE_FONT_SIZE`.
    */
   readonly baseFontSize?: number;
@@ -139,7 +139,7 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         input: '1em',
         type: 'spacing',
         expect: { is: 16 },
-        because: 'em is read as rem — there is no cascade to measure against',
+        because: 'em is read as rem. There is no cascade to measure against',
       },
       { input: '.5rem', type: 'spacing', expect: { is: 8 } },
       { input: '-8', type: 'spacing', expect: { is: -8 } },
@@ -369,7 +369,7 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         type: 'color',
         expect: { is: { r: 1, g: 0, b: 0, a: 0.5019607843137255 } },
         because:
-          'alpha is read LAST, per CSS — Tokens Studio documents this string ' +
+          'alpha is read LAST, per CSS: Tokens Studio documents this string ' +
           'as alpha-first, so a file authored against its docs imports rotated',
       },
       {
@@ -377,7 +377,7 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         type: 'color',
         expect: { is: { r: 1, g: 0, b: 0, a: 0.5 } },
         because:
-          'the colour FIELD takes six digits so this cannot be authored — but ' +
+          'the colour FIELD takes six digits so this cannot be authored, but ' +
           'a shadow part carries alpha and must keep it',
       },
       { input: '#gggggg', type: 'color', expect: { fails: 'Invalid' } },
@@ -472,7 +472,7 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         modifier: { type: 'alpha', value: '{dim.missing}', space: 'srgb' },
         expect: { fails: 'Invalid' },
         because:
-          'an unresolvable amount must not fall back to a default — Tokens ' +
+          'an unresolvable amount must not fall back to a default: Tokens ' +
           'Studio silently returns BLACK here, which is the failure mode this ' +
           'whole table exists to prevent',
       },
@@ -489,7 +489,7 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         expect: { fails: 'Invalid' },
         because:
           'an amount is a ratio, and 1.5 of something is not a stronger ' +
-          'version of it — clamping would invent a colour silently',
+          'version of it: clamping would invent a colour silently',
       },
       {
         input: '#808080',
@@ -515,7 +515,7 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
             a: 0,
           },
         },
-        because: 'both ends of the range are legal — it is a closed interval',
+        because: 'both ends of the range are legal. It is a closed interval',
       },
       {
         input: '#808080',
@@ -641,7 +641,7 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
   {
     // Every row here is the same row as one in group A/B/C/G, authored in a
     // document whose base font size is 20 rather than in no document at all.
-    // The point is not that 20 is interesting — it is that each of the four
+    // The point is not that 20 is interesting. It is that each of the four
     // ways a `rem` can reach the resolver (a literal, a reference hop, an
     // expression term, a composite part) reads the SAME setting. Each of those
     // four was a separate place the setting was being dropped.
@@ -661,7 +661,7 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         type: 'spacing',
         baseFontSize: 20,
         expect: { is: 16 },
-        because: 'a px is a px — the setting moves rem, not everything',
+        because: 'a px is a px: the setting moves rem, not everything',
       },
       {
         input: '50%',

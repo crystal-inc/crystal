@@ -1,19 +1,19 @@
 /**
- * coverageSplit — turn each `UnwrappedRun` into one or more sub-runs whose
+ * coverageSplit: turn each `UnwrappedRun` into one or more sub-runs whose
  * font is guaranteed to cover every codepoint in the sub-run's text. Where
  * the primary font lacks coverage for a grapheme cluster, the sub-run for
  * that cluster swaps to a fallback font (Inter same weight+italic for
  * Latin-ext/Cyrillic/Greek/Vietnamese, existing Noto Sans JP/SC/KR chain
  * for CJK).
  *
- * Cluster-aware (NOT per-codepoint) — necessary for combining marks.
+ * Cluster-aware (NOT per-codepoint): necessary for combining marks.
  * "â" decomposed as `a + combining-circumflex` must stay in ONE font; if
  * we split between the base and the combining mark, the mark renders as a
  * floating glyph in the wrong x-position. `Intl.Segmenter` (via the
  * existing `graphemeBoundaries` helper) groups codepoints into UAX#29
  * grapheme clusters which also handle:
  *
- *   - Variation selectors (text vs emoji presentation — VS15/VS16)
+ *   - Variation selectors (text vs emoji presentation: VS15/VS16)
  *   - Emoji ZWJ sequences (`👨‍👩‍👧` = woman + ZWJ + woman + ZWJ + girl)
  *   - Hangul Jamo clusters
  *   - Surrogate pairs (harfbuzzjs `font.nominalGlyph(cp)` handles natively)
@@ -23,7 +23,7 @@
  * applied per-cluster fallback during measurement. The resulting
  * `glyphAdvances` (computed downstream in wrap.ts) carries Inter's
  * actual width for `ż` when the primary font lacked it. Splitting the
- * UnwrappedRun is a pure text slice — wrap.ts re-measures each sub-run
+ * UnwrappedRun is a pure text slice: wrap.ts re-measures each sub-run
  * with its own font and we get matching widths because the browser used
  * the same font during the parent measurement.
  *
@@ -61,7 +61,7 @@ export function splitRunsByCoverage(
       continue;
     }
     // Resolve the primary typeface. If the family isn't registered yet
-    // (cold start, lazy fetch in flight), we can't check coverage — emit
+    // (cold start, lazy fetch in flight), we can't check coverage: emit
     // the run unchanged until font registration invalidates geometry.
     const italicBool = run.fontStyle === 'italic';
     const primary = getRegistered(run.fontFamily, run.fontWeight, italicBool);
@@ -71,7 +71,7 @@ export function splitRunsByCoverage(
     }
 
     // Walk grapheme clusters. Each cluster is identified by its first
-    // codepoint for coverage purposes — if the first codepoint is missing,
+    // codepoint for coverage purposes. If the first codepoint is missing,
     // the whole cluster falls back (combining marks must stay with their
     // base; ZWJ sequences with their components).
     const boundaries = graphemeBoundaries(run.text);
@@ -80,9 +80,9 @@ export function splitRunsByCoverage(
       continue;
     }
 
-    // Collect codepoints per cluster — ALL of them, not just the first.
+    // Collect codepoints per cluster: ALL of them, not just the first.
     // A cluster like `n + combining-tilde` falls back to a different font
-    // only if BOTH the base AND the mark are missing from primary — or
+    // only if BOTH the base AND the mark are missing from primary, or
     // either way, CSS Fonts L4 § 5.3 says the cluster must fall back if
     // primary fails to cover ANY codepoint in it (the mark wouldn't
     // combine correctly with a base glyph from a different font).
@@ -115,7 +115,7 @@ export function splitRunsByCoverage(
 
     // Batched coverage query across ALL registered subsets of the family.
     // fontsource-fetched fonts register one entry per subset (latin,
-    // latin-ext, cyrillic, …) — Lobster's Polish chars (ż, ą, ć) live in
+    // latin-ext, cyrillic, …): Lobster's Polish chars (ż, ą, ć) live in
     // the latin-ext subset's typeface, NOT in the latin subset's. Checking
     // only the first/canonical entry would falsely report them as missing
     // and trigger spurious cross-family fallback to Inter even though the
@@ -147,7 +147,7 @@ export function splitRunsByCoverage(
     }
 
     if (flatCoverage.every((c) => c === null)) {
-      // Cold-start path — harfbuzzjs isn't loaded yet. Pass through unchanged;
+      // Cold-start path: harfbuzzjs isn't loaded yet. Pass through unchanged;
       // next recompute after the loader resolves will produce real splits.
       out.push(run);
       continue;
@@ -155,7 +155,7 @@ export function splitRunsByCoverage(
 
     // Reconstruct per-cluster coverage: cluster is "covered" iff every
     // codepoint in it is covered (true). `null` (cache miss after the
-    // cold-start branch above — shouldn't happen with batched fill)
+    // cold-start branch above: shouldn't happen with batched fill)
     // treats as covered to avoid spurious splits.
     const clusterCovered: boolean[] = new Array(clusters.length);
     {
@@ -222,7 +222,7 @@ export function splitRunsByCoverage(
       fallback: currentFallback,
     });
 
-    // Fast path — single group spanning the whole run. No split needed.
+    // Fast path: single group spanning the whole run. No split needed.
     if (groups.length === 1 && groups[0]!.fallback === null) {
       out.push(run);
       continue;
@@ -246,7 +246,7 @@ export function splitRunsByCoverage(
         text: slicedText,
         fontFamily: fb?.family ?? run.fontFamily,
         fontWeight: fb?.weight ?? run.fontWeight,
-        // italic from fallback (when present) — preserves caller's italic
+        // italic from fallback (when present): preserves caller's italic
         // intent through the fallback chain since resolveFallbackFont
         // queried Inter at primary's italic.
         fontStyle: fb ? (fb.italic ? 'italic' : 'normal') : run.fontStyle,

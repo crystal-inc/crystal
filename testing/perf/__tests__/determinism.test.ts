@@ -76,7 +76,7 @@ function wheel(
  * MEASURE, then DISTURB, in that order: a scenario that only measures proves nothing about
  * leakage, since it would agree with itself regardless of whether singletons carry over. This
  * one ends by panning the camera hard through real wheel input, so the NEXT run boots into a
- * deliberately polluted editor — matching numbers are then a statement about
+ * deliberately polluted editor: matching numbers are then a statement about
  * `resetModuleGlobals`, not a coincidence. Measures via CLICKING because `chromeBytes` responds
  * to the camera (where the pointer lands in world space depends on it).
  */

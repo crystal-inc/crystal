@@ -8,7 +8,7 @@ import { makeFakeEvents } from '../frontends/runtime/_fakeEvents';
 /** Flush pending microtasks + one macrotask (the events hub's batch-flush + a pump turn). */
 export const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-/** Poll `pred` across macrotasks until it holds (or `tries` elapse) — for the fire-and-forget event → action → commit chain. */
+/** Poll `pred` across macrotasks until it holds (or `tries` elapse), for the fire-and-forget event → action → commit chain. */
 export async function settle(pred: () => boolean, tries = 50): Promise<void> {
   for (let i = 0; i < tries; i++) {
     if (pred()) return;

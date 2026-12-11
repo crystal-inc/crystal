@@ -10,7 +10,7 @@ import {
 } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
- * Internal logic for reorderChildren — pure work, no atomic boundary.
+ * Internal logic for reorderChildren: pure work, no atomic boundary.
  * Use `reorderChildren` (without underscore) from external callers.
  */
 async function _reorderChildren(
@@ -23,7 +23,7 @@ async function _reorderChildren(
     // non-null parent and validates each child's `sys:parentId === parentId`,
     // so passing null would never match a root node. Root reordering IS
     // achievable via a `moveNode(id, null, i)` fallback that re-computes each
-    // node's sys:index (see `NodeDragInteraction` for that path) — this op
+    // node's sys:index (see `NodeDragInteraction` for that path). This op
     // just doesn't wire it up yet, so reject upfront rather than silently
     // no-op. (`getChildIds` below DOES accept null, so the permutation check
     // would still work for the validation message.)
@@ -37,7 +37,7 @@ async function _reorderChildren(
       };
     }
     // Validate `orderedChildIds` is a permutation of the parent's current
-    // children — same set, same length. The engine primitive skips ids that
+    // children: same set, same length. The engine primitive skips ids that
     // don't belong to the parent (so a foreign id silently drops out), which
     // would leave a partial / divergent order; pre-validating keeps "valid
     // permutation or no mutation". Surface ops return OperationResult rather
@@ -80,14 +80,14 @@ async function _reorderChildren(
 }
 
 /**
- * Canonical reorderChildren — reorders a parent's children into the given
+ * Canonical reorderChildren: reorders a parent's children into the given
  * permutation. `orderedChildIds` must be a permutation of the parent's current
  * children (same set, same length); otherwise it fails without mutating.
  *
  * Root reordering (`parentId === null`) is rejected for now: the engine's
  * `reorderChildren` requires a non-null parent. It's not structurally
- * impossible — root order can be set via a `moveNode(id, null, i)` fallback
- * (see `NodeDragInteraction`) — this op just doesn't wire that path up yet.
+ * impossible (root order can be set via a `moveNode(id, null, i)` fallback
+ * (see `NodeDragInteraction`)) this op just doesn't wire that path up yet.
  */
 export async function reorderChildren(
   input: ReorderChildrenInput,

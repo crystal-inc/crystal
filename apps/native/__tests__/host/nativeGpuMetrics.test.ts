@@ -4,7 +4,7 @@
  * The claim under test is the one the whole native-honesty thread turns on:
  * absence is not zero. A target that cannot bracket a command buffer, and one
  * that can but has not finished a bracket yet, must both be distinguishable from
- * a GPU that spent no time — which is what a bare `0 ms` would say.
+ * a GPU that spent no time, which is what a bare `0 ms` would say.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -70,7 +70,7 @@ describe('parseNativeGpuMetrics', () => {
       304,
     );
 
-    // Not `0` — that would read as a GPU which cost nothing.
+    // Not `0`: that would read as a GPU which cost nothing.
     expect(block?.gpuMs).toBeNull();
     expect(block?.state).toBe(GPU_TIMING_UNSUPPORTED);
   });

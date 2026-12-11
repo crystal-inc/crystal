@@ -68,8 +68,8 @@ export function cornerReaches(
  * The tolerance is RELATIVE because a reach is recovered by subtracting two
  * coordinates: a radius of `1e-9` on a box 4000 across simply cannot come back
  * bit-exact, and that arithmetic is the probe's, not the contour's. It stays
- * tight enough that any real disagreement — a corner cut to half its edge, or
- * grown by a stroke it should not have been — is orders of magnitude outside.
+ * tight enough that any real disagreement (a corner cut to half its edge, or
+ * grown by a stroke it should not have been) is orders of magnitude outside.
  */
 export function sameLength(actual: number, expected: number): boolean {
   return (

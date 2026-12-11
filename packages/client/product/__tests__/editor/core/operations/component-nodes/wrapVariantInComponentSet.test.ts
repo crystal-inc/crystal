@@ -8,7 +8,7 @@ import { wrapVariantInComponentSet } from '@/features/editor/core/operations/com
  * The synthetic Set must sit exactly where the variant sits.
  *
  * This used to be a field-by-field copy, which is a copy that silently loses
- * whatever field it was not told about — it had already lost `skew`. The
+ * whatever field it was not told about. It had already lost `skew`. The
  * assertion is therefore written against the WHOLE placement rather than field
  * by field: restating the fields here would go stale in exactly the same way the
  * code did.

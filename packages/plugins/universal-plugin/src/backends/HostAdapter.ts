@@ -72,10 +72,10 @@ export interface HostCommitContext<NodeHandle, SetHandle, VariableHandle> {
  * Each validator MUST throw EXACTLY what its paired mutator would throw.
  *
  * Each `set*` mutator returns the SOFT losses it incurred as {@link DegradeDetail}[]
- * (empty when lossless) — the engine's apply pass enriches each with `{ host, ref }`
+ * (empty when lossless): the engine's apply pass enriches each with `{ host, ref }`
  * and returns them from `commit`. A HARD "can't map" stays a thrown `Unavailable`,
  * caught by pre-flight; a soft loss lands the write AND reports the nuance. A new
- * degrade producer is a converter returning a non-empty array — no engine change.
+ * degrade producer is a converter returning a non-empty array: no engine change.
  */
 export interface HostAdapter<
   Handle,
@@ -104,7 +104,7 @@ export interface HostAdapter<
   setFills(handle: Handle, paints: Paint[]): DegradeDetail[];
   setStrokes(handle: Handle, strokes: Stroke[]): DegradeDetail[];
   /**
-   * Replace the WHOLE effect array on a handle (the neutral `Effect[]` — every
+   * Replace the WHOLE effect array on a handle (the neutral `Effect[]`: every
    * kind). figma → `node.effects = [...]` (native ambient `Effect[]`); penpot →
    * PARTITIONS into `shape.shadows` + a single `shape.blur` (its two disjoint
    * effect surfaces); crystal → buffers the `effects` collection. A neutral
@@ -159,9 +159,9 @@ export interface HostAdapter<
   assertGroup(count: number, index?: number): void;
   assertUngroup(): void;
   /**
-   * Mirror {@link setScalar} — throw EXACTLY what its mutator would, WITHOUT a
+   * Mirror {@link setScalar}: throw EXACTLY what its mutator would, WITHOUT a
    * handle. Validates BOTH the prop NAME (the adapter's scalar allowlist) AND the
-   * VALUE (via the shared `assertScalarValue` seam — today the neutral-16 blendMode
+   * VALUE (via the shared `assertScalarValue` seam: today the neutral-16 blendMode
    * domain), so a constrained-domain scalar with a bad value is rejected in
    * pre-flight, before any node is written. Handle-dependent facts (a `clipContent`
    * target's container-ness) still surface at apply.
@@ -170,7 +170,7 @@ export interface HostAdapter<
   assertFills(paints: Paint[]): void;
   assertStrokes(strokes: Stroke[]): void;
   /**
-   * Mirror {@link setEffects} — throw EXACTLY what its mutator would, WITHOUT a
+   * Mirror {@link setEffects}: throw EXACTLY what its mutator would, WITHOUT a
    * handle (a `backgroundBlur` on penpot, a >1-blur set on penpot). Handle-free,
    * so it runs in pre-flight before any node is materialized.
    */
@@ -180,11 +180,11 @@ export interface HostAdapter<
   assertFlexLayout(value: FlexLayoutConfig): void;
   assertFlexChild(value: FlexChildLayoutConfig): void;
   assertCorner(value: CornerRadius): void;
-  /** Mirror {@link setConstraints} — throw EXACTLY what its mutator would (nothing today: always mappable). */
+  /** Mirror {@link setConstraints}: throw EXACTLY what its mutator would (nothing today: always mappable). */
   assertConstraints(value: Constraints): void;
-  /** Mirror {@link setLayoutGrids} — throw EXACTLY what its mutator would (a bad grid pattern/color). */
+  /** Mirror {@link setLayoutGrids}: throw EXACTLY what its mutator would (a bad grid pattern/color). */
   assertLayoutGrids(value: LayoutGrid[]): void;
-  /** Mirror {@link setComponentProperty} — throw EXACTLY what its mutator would. */
+  /** Mirror {@link setComponentProperty}: throw EXACTLY what its mutator would. */
   assertComponentProperty(defId: string, value: string | boolean): void;
   /** Read-only validation that depends on an already-resolved live target. */
   assertTarget?(handle: Handle, op: Operation): void;
@@ -217,10 +217,10 @@ export interface HostAdapter<
     ctx: HostCommitContext<Handle, SetHandle, VariableHandle>,
   ): Promise<void>;
 
-  // --- optional: RICH read port (R1) — only session / reading hosts implement it ---
+  // --- optional: RICH read port (R1); only session / reading hosts implement it ---
   //
   // The one-shot recorder path (figma / penpot adapters today) never reads richer
-  // than the scalar `hydrate`, so it OMITS these — the existing sync run is
+  // than the scalar `hydrate`, so it OMITS these: the existing sync run is
   // untouched. A reading host (crystal) implements them; an unmappable host paint /
   // stroke / effect on read throws a typed `Unavailable` (never a silent drop).
   /** The rich snapshot of one existing node, or `null` when absent. */

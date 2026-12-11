@@ -290,14 +290,14 @@ describe('ThemeStore', () => {
 
     expect(themes.getTokenThemes().size).toBe(0);
     expect(themes.getTokenTheme('dark')).toBeUndefined();
-    // The record is still there — this is a read filter, not a delete.
+    // The record is still there. This is a read filter, not a delete.
     expect(tokens.getTokenThemes().has('dark')).toBe(true);
   });
 
   /**
    * Membership has two sides. A low-level `groupId` write that left the old
    * Group still listing the Token Theme used to violate the integrity invariant that
-   * gates EVERY mutation here — including the deletes that would repair it.
+   * gates EVERY mutation here, including the deletes that would repair it.
    */
   it('keeps both sides of membership together when a Theme changes Group', () => {
     const tokens = createStandaloneTokenStore();
@@ -322,7 +322,7 @@ describe('ThemeStore', () => {
     expect(tokens.getTokenThemeGroup('scheme')?.themeIds).toEqual([]);
     expect(tokens.getTokenThemeGroup('density')?.themeIds).toEqual(['dark']);
     expect(themes.getTokenTheme('dark')?.groupId).toBe('density');
-    // The store is still mutable — the invariant holds, so nothing is wedged.
+    // The store is still mutable: the invariant holds, so nothing is wedged.
     // `dark` was the Group's only Token Theme, so the Group goes with it.
     expect(themes.deleteTokenTheme('dark')).toEqual({
       ok: true,
@@ -332,7 +332,7 @@ describe('ThemeStore', () => {
 
   /**
    * A Token Theme Group IS the set of alternatives a designer picks between, so a
-   * Group holding none is not a neutral leftover — it still stands in the
+   * Group holding none is not a neutral leftover. It still stands in the
    * switcher and still owns an active slot nothing can ever fill.
    */
   it('takes an emptied Theme Group with the last Theme, and says which', () => {

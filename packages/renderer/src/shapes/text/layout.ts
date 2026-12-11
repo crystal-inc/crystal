@@ -59,14 +59,14 @@ export function layoutTextDoc(
   // The autoResize mode decides whether we wrap and against what width.
   // `auto-height` and `fixed` wrap at boxWidth; `auto-width` and `auto-both`
   // render single-line / no-wrap. In `auto-width` we additionally stop after
-  // the first paragraph's first line — the mode means "label-style single
+  // the first paragraph's first line: the mode means "label-style single
   // line", so multi-paragraph content gets clipped to its first visible line.
   const shouldWrap =
     options.autoResize === 'fixed' || options.autoResize === 'auto-height';
   // A NaN / non-positive boxWidth (corrupt transform) would make availableWidth
   // NaN or 0 and collapse the layout to one grapheme per line (NaN: every fit
   // check is `<= NaN` = false; 0: nothing ever fits). Treat an invalid wrap
-  // width as "no wrap" — a clean single line beats garbage.
+  // width as "no wrap": a clean single line beats garbage.
   const validWrapWidth =
     Number.isFinite(options.boxWidth) && options.boxWidth > 0;
   const wrapWidth =
@@ -88,9 +88,9 @@ export function layoutTextDoc(
       isFirstParagraphInListItem,
       pmContentStart,
     } = paragraphs[pIdx]!;
-    // Step 1 — extract a flat sequence of runs from PM content (one
+    // Step 1: extract a flat sequence of runs from PM content (one
     // UnwrappedRun per text node, each carrying its resolved marks).
-    // Step 2 — split runs by font coverage. Where the primary font lacks
+    // Step 2: split runs by font coverage. Where the primary font lacks
     // a glyph for a grapheme cluster, the cluster swaps to a fallback
     // font (Inter same weight+italic for most cases; Noto Sans JP/SC/KR
     // for CJK). Cluster-aware (combining marks, ZWJ emoji, variation
@@ -113,7 +113,7 @@ export function layoutTextDoc(
 
     // First line of paragraph uses paragraphIndent; subsequent wrapped lines
     // start flush. The available width also varies with paragraphIndent for
-    // the first line — wider lines get less room for the same content.
+    // the first line: wider lines get less room for the same content.
     const availableWidth = isFinite(wrapWidth)
       ? Math.max(0, wrapWidth - listIndent)
       : wrapWidth;
@@ -124,7 +124,7 @@ export function layoutTextDoc(
     // wrap budget. Since the wrap algorithm treats availableWidth as global,
     // we approximate: when paragraphIndent > 0 AND wrapping AND it would
     // cause a first-line break, the algorithm naturally moves overflow to
-    // line 2 which has full width — acceptable approximation for v1.
+    // line 2 which has full width; acceptable approximation for v1.
     const wrapped = wrapRunsIntoLines(
       unwrappedRuns,
       availableWidth,
@@ -155,7 +155,7 @@ export function layoutTextDoc(
         : availableWidth;
 
       // List prefix only on the first line of the list_item's first
-      // paragraph — wrapped continuation lines are flush with the list's
+      // paragraph: wrapped continuation lines are flush with the list's
       // hanging indent (already baked into listIndent).
       const listPrefix =
         listInfo && isFirst && isFirstParagraphInListItem
@@ -167,17 +167,17 @@ export function layoutTextDoc(
       let spacingAbove = 0;
       if (isFirst) {
         if (listInfo && isFirstParagraphInListItem) {
-          // First paragraph of a list_item — gap is listSpacing (skipped on
+          // First paragraph of a list_item: gap is listSpacing (skipped on
           // the very first item in its parent list).
           spacingAbove = listInfo.isFirstItemInList ? 0 : listSpacing;
         } else if (pIdx > 0) {
-          // First line of a non-first paragraph — paragraphSpacing applies.
+          // First line of a non-first paragraph: paragraphSpacing applies.
           spacingAbove = paragraphSpacing;
         }
       }
 
       // Lines with runs derive their pm-range from first/last run. Empty
-      // lines (empty paragraph) inherit the paragraph's content position —
+      // lines (empty paragraph) inherit the paragraph's content position:
       // pmStart === pmEnd because there are no glyphs to span.
       const pmStart =
         wrappedLine.runs.length > 0
@@ -222,7 +222,7 @@ export function layoutTextDoc(
       });
     }
 
-    // In auto-width mode, stop after the first paragraph's first line —
+    // In auto-width mode, stop after the first paragraph's first line:
     // single-line label semantics. The collectParagraphs walker already
     // emitted further paragraphs but we slice them off here.
     if (options.autoResize === 'auto-width' && lines.length >= 1) {
@@ -241,7 +241,7 @@ export function layoutTextDoc(
     cursorBlock += line.blockSize;
   }
 
-  // Compute the available-width function used by truncation's ellipsizer —
+  // Compute the available-width function used by truncation's ellipsizer:
   // matches alignment's slot width.
   const lineAvailWidth = (line: LayoutLine): number => {
     const widthFromBox = isFinite(wrapWidth) ? wrapWidth : line.inlineSize;
@@ -348,7 +348,7 @@ function defaultEmptyLineHeight(
 /**
  * Compute the horizontal X offset at which a line's first non-prefix glyph
  * should be placed within the text box, given its alignment. Used by the
- * renderer at emit time — keeps the layout pure and lets the renderer apply
+ * renderer at emit time: keeps the layout pure and lets the renderer apply
  * transforms in a single pass.
  */
 export function lineStartX(line: LayoutLine, boxWidth: number): number {

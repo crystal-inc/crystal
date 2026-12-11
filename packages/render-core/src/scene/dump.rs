@@ -1,15 +1,15 @@
 // Deterministic, cross-language pool dump. Emits the SAME canonical JSON string
-// that the TS side produces from the same delta bytes — the equality of these
+// that the TS side produces from the same delta bytes: the equality of these
 // two strings is the cross-language proof (TS writer ↔ Rust reader agree).
 //
 // Canonical form (must match `genFixturesV2.test.ts` byte-for-byte):
-//   * top level `{"roots":[ordered root ids],"shapes":[…]}` — `roots` (and each
+//   * top level `{"roots":[ordered root ids],"shapes":[…]}`: `roots` (and each
 //     shape's `children`) carry the pool's ORDERED child lists, so a REORDER's
 //     effect is part of the canonical state, not just parent links;
 //   * `shapes` sorted ASCENDING by `id`, each object built by hand, keys in a
 //     FIXED order, COMPACT (no spaces);
 //   * every float is emitted as its f32 BITS reinterpreted as an unsigned u32
-//     (`f32::to_bits`), never a decimal string — bits are exact and immune to
+//     (`f32::to_bits`), never a decimal string: bits are exact and immune to
 //     f32-vs-f64 decimal-formatting divergence;
 //   * `kind` is the lowercase string; enum bytes dump as their wire values.
 
@@ -93,7 +93,7 @@ fn write_stops(out: &mut String, stops: &[GradientStop]) {
 }
 
 /// Emit `,"transform_bits":[b0,…,b5]` ONLY when the gradient carries a
-/// transform. An absent transform emits nothing — so every existing
+/// transform. An absent transform emits nothing, so every existing
 /// axis-aligned-gradient fixture dumps byte-identically to before.
 fn write_gradient_transform(out: &mut String, transform: &Option<[f32; 6]>) {
     if let Some(t) = transform {
@@ -214,7 +214,7 @@ fn write_stroke(out: &mut String, stroke: &Stroke) {
     out.push_str(",\"width_bits\":");
     push_bits(out, stroke.width);
     // Dash pattern: intervals as an f32-bits array (empty = solid), then the
-    // phase — mirrors the TS `strokeJson` twin so the dumps agree on the NEW
+    // phase; mirrors the TS `strokeJson` twin so the dumps agree on the NEW
     // bytes rather than passing by mutual omission.
     out.push_str(",\"dash_bits\":");
     write_f32_bits_array(out, &stroke.dash);
@@ -230,7 +230,7 @@ fn write_effect(out: &mut String, effect: &Effect) {
     push_u32(out, effect.kind.to_byte() as u32);
     out.push_str(",\"visible\":");
     push_bool(out, effect.visible);
-    // How the effect result composites (absent → normal, like fills/strokes) —
+    // How the effect result composites (absent → normal, like fills/strokes):
     // dumped so the wire byte is under cross-language test, not mutually omitted.
     out.push_str(",\"blend_mode\":");
     push_u32(out, effect.blend_mode.to_byte() as u32);
@@ -332,7 +332,7 @@ fn write_image(out: &mut String, image: &ImageRef) {
     push_u32(out, image.asset_id);
     out.push_str(",\"fit\":");
     push_u32(out, image.fit.to_byte() as u32);
-    // Optional tone / crop / tile blocks — floats dumped as their f32 bit
+    // Optional tone / crop / tile blocks: floats dumped as their f32 bit
     // pattern (like every other float here), so the TS `imageJson` twin can
     // byte-match without float-formatting ambiguity. `null` when absent.
     out.push_str(",\"adjust_bits\":");
@@ -353,7 +353,7 @@ fn write_image(out: &mut String, image: &ImageRef) {
     out.push('}');
 }
 
-/// One componentProps VALUE (B.1a) — `{"kind":<byte>,…}` keyed by the wire kind
+/// One componentProps VALUE (B.1a): `{"kind":<byte>,…}` keyed by the wire kind
 /// byte (bool 0 / text 1 / ref 2), matching the TS `propValueJson` twin.
 fn write_prop_value(out: &mut String, value: &PropValue) {
     out.push_str("{\"kind\":");
@@ -377,7 +377,7 @@ fn write_prop_value(out: &mut String, value: &PropValue) {
     out.push('}');
 }
 
-/// Append `[b0,b1,…]` — each element as its f32 bit pattern (`push_bits`).
+/// Append `[b0,b1,…]`: each element as its f32 bit pattern (`push_bits`).
 fn write_f32_bits_array(out: &mut String, values: &[f32]) {
     out.push('[');
     for (i, v) in values.iter().enumerate() {
@@ -389,7 +389,7 @@ fn write_f32_bits_array(out: &mut String, values: &[f32]) {
     out.push(']');
 }
 
-/// Append a JSON string literal (quotes + escapes) — mirrors `JSON.stringify`
+/// Append a JSON string literal (quotes + escapes): mirrors `JSON.stringify`
 /// of a string so the span `text` dumps byte-identically to the TS side.
 fn push_json_string(out: &mut String, s: &str) {
     out.push('"');
@@ -496,7 +496,7 @@ fn write_text(out: &mut String, text: &TextData) {
     out.push_str(",\"text_truncation\":");
     push_u32(out, text.truncation.to_byte() as u32);
     out.push_str(",\"max_lines\":");
-    // `None` is the sentinel "no cap" — dumped as the wire `-1` so it round-trips
+    // `None` is the sentinel "no cap": dumped as the wire `-1` so it round-trips
     // the i32 the TS side emits.
     match text.max_lines {
         Some(n) => out.push_str(&n.to_string()),
@@ -604,7 +604,7 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
         None => out.push_str("null"),
     }
 
-    // C.7 — the interned variant id an instance snapshots (null for every other
+    // C.7: the interned variant id an instance snapshots (null for every other
     // kind, and for an instance whose variant isn't in the serializable scene).
     out.push_str(",\"instance_variant\":");
     match s.instance_variant {
@@ -612,7 +612,7 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
         None => out.push_str("null"),
     }
 
-    // B.1a — the interned `[visible, characters, mainComponent]` def-ids this node
+    // B.1a: the interned `[visible, characters, mainComponent]` def-ids this node
     // binds (null when the node carries no refs; each slot null when unbound).
     out.push_str(",\"component_prop_refs\":");
     match &s.component_prop_refs {
@@ -631,7 +631,7 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
             out.push(']');
         }
     }
-    // B.1a — an instance's resolved componentProps VALUES ((def-id, value) pairs
+    // B.1a: an instance's resolved componentProps VALUES ((def-id, value) pairs
     // in wire order); null for every non-instance node.
     out.push_str(",\"component_props\":");
     match &s.component_props {
@@ -663,12 +663,12 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
 /// so a REORDER's effect is part of the canonical state.
 ///
 /// NOT subject to the parent-link-cycle hang/stack-overflow class (P0 #13):
-/// this walks `pool.ids()` — a flat, non-hierarchical iteration over every
-/// live id exactly once — and `write_shape_v2` only LISTS each shape's
+/// this walks `pool.ids()` (a flat, non-hierarchical iteration over every
+/// live id exactly once) and `write_shape_v2` only LISTS each shape's
 /// `children_of(id)` as raw numbers (`write_id_list`), it never recurses INTO
 /// them. A self-parent or A→B→A cycle changes what numbers get printed, not
 /// how many times this function visits a node, so no hop-cap/visited-set is
-/// needed here (verified by reading the call graph — confirmed independently
+/// needed here (verified by reading the call graph: confirmed independently
 /// of the audit note that originally flagged this function as a bonus item).
 pub fn dump_json_v2(pool: &ShapesPool) -> String {
     let mut ids: Vec<u32> = pool.ids().collect();

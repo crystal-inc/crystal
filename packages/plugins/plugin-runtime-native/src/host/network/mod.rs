@@ -2,7 +2,7 @@
 //!
 //! [`execute`] takes an already-resolved [`NetworkPolicy`] (the host app derives it
 //! from the plugin's installed manifest + grants) and one [`NetworkRequest`], and
-//! returns a [`NetworkResponse`] — enforcing exact-origin allow-listing, DNS +
+//! returns a [`NetworkResponse`], enforcing exact-origin allow-listing, DNS +
 //! public-address checks (no SSRF into private ranges), method / size / timeout
 //! ceilings, request-header sanitization, and bounded redirect handling.
 

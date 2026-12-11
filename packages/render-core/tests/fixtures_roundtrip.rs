@@ -47,8 +47,8 @@ fn assert_fixture_v2(bins: &[&str], expected_stem: &str) {
     assert_eq!(
         got,
         expected.trim(),
-        "Rust pool dump diverged from the TS-authored expected.json for `{expected_stem}` \
-         — the writer and reader disagree on the delta boundary"
+        "Rust pool dump diverged from the TS-authored expected.json for `{expected_stem}`: \
+         the writer and reader disagree on the delta boundary"
     );
 }
 
@@ -56,13 +56,13 @@ fn assert_fixture_v2(bins: &[&str], expected_stem: &str) {
 fn v2_mixed_kinds() {
     // One node of every serializable kind, all five paint types, all four
     // effect types, an outside stroke, the corner tuple + smoothing,
-    // flipHorizontal and blend bytes — in one bulk buffer.
+    // flipHorizontal and blend bytes, in one bulk buffer.
     assert_fixture_v2(&["v2-mixed-kinds.bin"], "v2-mixed-kinds");
 }
 
 #[test]
 fn v2_reorder_after_bulk() {
-    // Bulk, then an incremental with a frame-level AND a root-level REORDER —
+    // Bulk, then an incremental with a frame-level AND a root-level REORDER:
     // the expected dump's ordered `children` / `roots` lists pin the
     // post-reorder order.
     assert_fixture_v2(
@@ -77,7 +77,7 @@ fn v2_reorder_after_bulk() {
 #[test]
 fn v2_remove_cascade_with_sections() {
     // Bulk with a frame holding sectioned children, then a REMOVE of the
-    // frame — the cascade must drop the children; only the sibling survives.
+    // frame: the cascade must drop the children; only the sibling survives.
     assert_fixture_v2(
         &[
             "v2-remove-cascade-with-sections.bulk.bin",
@@ -172,12 +172,12 @@ fn v2_perside_stroke() {
     // transported it through the PATH section AFTER the paint (per-side flag @18);
     // the Rust reader decodes the flag + trailing contour, and the dump (which
     // OMITS the border on both sides, like the uniform path) must still match the
-    // TS-authored expected.json — proving the two agree on the per-side wire.
+    // TS-authored expected.json, proving the two agree on the per-side wire.
     assert_fixture_v2(&["v2-perside-stroke.bin"], "v2-perside-stroke");
 
     // Direct structural assertion: the decoded stroke carries its transported
     // border contour as two CLOSED sub-paths (outer + inner) with the even-odd
-    // fill rule — the ring render-core FILLS instead of Skia-stroking.
+    // fill rule; the ring render-core FILLS instead of Skia-stroking.
     let buf = std::fs::read(fixtures_dir().join("v2-perside-stroke.bin")).expect("read bin");
     let mut pool = ShapesPool::new();
     let applied = apply_delta_v2(&mut pool, &buf).expect("per-side delta applies");
@@ -393,7 +393,7 @@ fn chrome_roundtrip() {
             w: 7.0,
             h: 8.0,
             rotation: 0.0,
-            // A marquee is axis-aligned by construction — its record carries
+            // A marquee is axis-aligned by construction: its record carries
             // neither angle, so both decode to the exact identity.
             skew: 0.0,
         })
@@ -445,8 +445,8 @@ fn chrome_roundtrip() {
     // Labels are RESOLVED PLACEMENTS, and this pins the whole of one
     // cross-language: the world anchor on the edge, the readable tangent, the
     // outward normal, the CSS-px gap and font size, and the alignment and kind
-    // bytes. The two records are deliberately unlike each other — a plain name
-    // on a slanted edge, and a size badge centred on a horizontal one — so a
+    // bytes. The two records are deliberately unlike each other (a plain name
+    // on a slanted edge, and a size badge centred on a horizontal one) so a
     // decoder reading a field at the wrong offset cannot pass both.
     assert_eq!(chrome.labels.len(), 2);
 
@@ -546,7 +546,7 @@ fn chrome_roundtrip() {
 
     // Remote-collaborator selection box (7f.3): a rotated world box in the peer's
     // color. The TS encoder wrote the dedicated remoteSelectionRecord; the Rust
-    // decoder reads it back — proving the new wire path round-trips cross-language.
+    // decoder reads it back, proving the new wire path round-trips cross-language.
     assert_eq!(chrome.remote_selections.len(), 1);
     assert_eq!(
         chrome.remote_selections[0],
@@ -558,7 +558,7 @@ fn chrome_roundtrip() {
                 h: 40.0,
                 rotation: 0.3,
                 // No shear field on the remote-selection record (see
-                // `ChromeBox`) — it decodes to the identity.
+                // `ChromeBox`). It decodes to the identity.
                 skew: 0.0,
             },
             color: 0x33CC88FF,
@@ -567,7 +567,7 @@ fn chrome_roundtrip() {
 
     // Pen-creation guides (9b.12): a rubber-band segment + a hint+connect
     // affordance. The TS encoder wrote the dedicated penGuideRecord; the Rust
-    // decoder reads it back — proving the new wire path round-trips cross-language.
+    // decoder reads it back, proving the new wire path round-trips cross-language.
     assert_eq!(chrome.pen_guides.len(), 2);
     assert_eq!(
         chrome.pen_guides[0],
@@ -596,7 +596,7 @@ fn chrome_roundtrip() {
 
     // Layout-grid overlay bands (L2b): a 2-column grid's two vertical world bands.
     // The TS encoder wrote the dedicated layoutGridRecord group (APPENDED after the
-    // pen guides); the Rust decoder reads it back at that position — proving the
+    // pen guides); the Rust decoder reads it back at that position, proving the
     // appended wire path round-trips cross-language + sits where the reader walks.
     assert_eq!(chrome.layout_grids.len(), 2);
     assert_eq!(
@@ -668,7 +668,7 @@ fn chrome_auto_layout_marks_roundtrip() {
 #[test]
 fn v2_instance_snapshot() {
     // An instance node (kind=instance) carries its variant's interned id in the
-    // CORE `_reserved` slot — this pins the Rust reader's `_reserved` →
+    // CORE `_reserved` slot. This pins the Rust reader's `_reserved` →
     // `instance_variant` decode against the TS writer cross-language.
     assert_fixture_v2(&["v2-instance-snapshot.bin"], "v2-instance-snapshot");
 }

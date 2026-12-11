@@ -1,15 +1,15 @@
 import { create } from 'zustand';
 
 /**
- * Frame Lock — generic store for node-frame locking.
+ * Frame Lock: generic store for node-frame locking.
  *
  * One lock per node at a time (most recent operation wins).
  *
- * kind='escape' — node was dragged OUT of a frame via the layers panel.
+ * kind='escape': node was dragged OUT of a frame via the layers panel.
  *   Canvas drag must not pull it back in until the cursor leaves the frame body.
  *   Checked by findDropTargetContainer via isEscapeBlocked().
  *
- * kind='enter'  — node was dragged INTO a frame via the layers panel.
+ * kind='enter': node was dragged INTO a frame via the layers panel.
  *   Canvas drag must not pull it back out until the cursor enters the frame body.
  *   Checked by NodeDragInteraction via isEnterBlocked().
  */
@@ -26,7 +26,7 @@ interface FrameLockState {
   setLock: (nodeId: string, frameId: string, kind: LockKind) => void;
   clearLock: (nodeId: string) => void;
   clearLocks: (nodeIds: readonly string[]) => void;
-  /** Generic check — true when node has a lock of the given kind for frameId */
+  /** Generic check: true when node has a lock of the given kind for frameId */
   isLocked: (nodeId: string, frameId: string, kind: LockKind) => boolean;
   /** Node has escaped frameId and is locked out of re-entering (used by findDropTargetContainer) */
   isEscapeLocked: (nodeId: string, frameId: string) => boolean;

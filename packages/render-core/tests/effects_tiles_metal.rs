@@ -3,22 +3,22 @@
 //! and asserts the cache's behavior END-TO-END (the unit tests cover the pool +
 //! bake/blit in isolation; this proves the wiring through `render`):
 //!
-//!   (a) COLD FRAME BAKES — the first render of a shadowed-leaf scene bakes each
+//!   (a) COLD FRAME BAKES: the first render of a shadowed-leaf scene bakes each
 //!       eligible leaf once: `effect_rebakes == leaf_count` and `snapshot_est > 0`.
-//!   (b) WARM IDLE IS A HIT — a second identical render re-bakes NOTHING
+//!   (b) WARM IDLE IS A HIT: a second identical render re-bakes NOTHING
 //!       (`effect_rebakes == 0`): every leaf is a cache hit, blitted not rebuilt.
 //!       This is the effects-2k win (re-bakes drop to ~0 after the warm frame).
-//!   (c) CONTAINER NOT CACHED — a shadowed FRAME contributes no snapshot (caching
+//!   (c) CONTAINER NOT CACHED: a shadowed FRAME contributes no snapshot (caching
 //!       a container would freeze its live child into the texture).
-//!   (d) OVER-4096² FALLS BACK — a leaf whose padded box exceeds the cap at the
+//!   (d) OVER-4096² FALLS BACK: a leaf whose padded box exceeds the cap at the
 //!       current step is NOT cached (it paints live).
-//!   (e) CONTENT CHANGE RE-BAKES — an incremental delta touching a cached leaf
+//!   (e) CONTENT CHANGE RE-BAKES: an incremental delta touching a cached leaf
 //!       drops its snapshot, so the next render re-bakes exactly it.
-//!   (f) GPU PIXEL EQUALITY — the cached bake→blit path (through the real
+//!   (f) GPU PIXEL EQUALITY: the cached bake→blit path (through the real
 //!       `gpu::surfaces::render_target` + `image_snapshot` GPU round-trip) is
 //!       pixel-equal (tight tolerance) to the SAME leaf painted through the LIVE
 //!       effect filter chain. Proves the GPU blit (premultiply, sampling) matches
-//!       the live filter — the round-trip the raster unit tests can't see.
+//!       the live filter: the round-trip the raster unit tests can't see.
 //!
 //! Skipped (logged, not failed) on a headless box with no system-default Metal
 //! device, exactly like the golden/bench/eviction native tests.
@@ -177,7 +177,7 @@ fn effects_scene() -> Vec<u8> {
         &core_bytes(3, 0, KIND_RECT, 20.0, 200.0, 120.0, 80.0, mask),
         &fills_and_effects(RED),
     );
-    // A shadowed FRAME — a container, never cached.
+    // A shadowed FRAME: a container, never cached.
     write_upsert(
         &mut buf,
         &core_bytes(4, 0, KIND_FRAME, 400.0, 20.0, 100.0, 100.0, mask),
@@ -194,7 +194,7 @@ fn effects_scene() -> Vec<u8> {
 }
 
 /// An INCREMENTAL delta that re-upserts leaf 1 with a different fill (a content
-/// change) — drops its cached snapshot so the next render re-bakes it.
+/// change): drops its cached snapshot so the next render re-bakes it.
 fn touch_leaf_1() -> Vec<u8> {
     let mut buf = Vec::new();
     buf.extend_from_slice(&DELTA_MAGIC_BYTES);
@@ -242,7 +242,7 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
 }
 
 fn render_once(state: &mut RenderState) {
-    // Keep the viewport fixed (no zoom) so the snapshot step never crosses — a
+    // Keep the viewport fixed (no zoom) so the snapshot step never crosses: a
     // re-bake then means content change only, isolating the cache-hit assertion.
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     let clock = InstantClock {
@@ -256,11 +256,11 @@ fn warm_idle_reuses_effect_pixels_and_fingerprints_until_content_changes() {
     // BAKE-TOGETHER (audit BLOK 4 / P4): effects paint INTO tiles, so the tile
     // cache holds the FINAL pixels. The cold frame builds the live filter chains
     // (effect_rebakes > 0, once per touched tile); a warm IDLE frame re-rasters
-    // nothing and therefore rebuilds NO chains — the static-view-is-free
+    // nothing and therefore rebuilds NO chains: the static-view-is-free
     // guarantee the per-leaf snapshot cache used to provide, now held by the
     // tile cache alone.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("warm_idle_no_chains: no system-default Metal device — skipping");
+        eprintln!("warm_idle_no_chains: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -318,7 +318,7 @@ fn warm_idle_reuses_effect_pixels_and_fingerprints_until_content_changes() {
         );
     }
 
-    // An edit that touches a shadowed leaf re-bakes ONLY its tiles — the chains
+    // An edit that touches a shadowed leaf re-bakes ONLY its tiles: the chains
     // come back for exactly that work, proving the counter tracks re-filter volume.
     state.apply_deltas(&touch_leaf_1());
     render_once(&mut state);
@@ -343,7 +343,7 @@ fn warm_idle_reuses_effect_pixels_and_fingerprints_until_content_changes() {
 fn resizing_an_instance_keeps_its_variant_shadow_across_tiles() {
     use render_core::delta::generated_layout_v2::{KIND_INSTANCE, OFFSET__RESERVED};
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("instance resize shadow: no system-default Metal device — skipping");
+        eprintln!("instance resize shadow: no system-default Metal device, skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, Viewport::default());
@@ -380,7 +380,7 @@ fn resizing_an_instance_keeps_its_variant_shadow_across_tiles() {
 #[test]
 fn far_reaching_shadow_tail_paints_past_the_tile_boundary() {
     // P3 (per-side painted reach). A drop shadow's Gaussian WRITES out to 3σ =
-    // 1.5·radius past the silhouette (σ = radius/2, see `shadow_sigma`) — but the
+    // 1.5·radius past the silhouette (σ = radius/2, see `shadow_sigma`), but the
     // shared reach used by the tile-indexing + cull twins historically inflated by
     // `radius` only (engine-formula parity). A node whose box+radius ends BEFORE a
     // tile boundary while its true 3σ tail crosses it was never indexed into the
@@ -391,9 +391,9 @@ fn far_reaching_shadow_tail_paints_past_the_tile_boundary() {
     // The box is 400 wide so the 2D coverage at the probe isn't slashed by the
     // finite lateral extent (halfwidth 200 = 2σ → lateral factor ~0.95).
     // The probe pixel sits in tile row 1 at 2.15σ below the silhouette (~1.6%
-    // coverage → alpha ≈ 4/255) — nonzero ONLY when row 1 is indexed + culled in.
+    // coverage → alpha ≈ 4/255): nonzero ONLY when row 1 is indexed + culled in.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("far_shadow_tail: no system-default Metal device — skipping");
+        eprintln!("far_shadow_tail: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -455,12 +455,12 @@ fn wide_layer_blur_does_not_seam_at_the_tile_boundary() {
     // the bleed margin bounds how far past the tile edge sampled content can
     // come from. With a fixed 128px margin, a blur whose write extent
     // (1.5·radius) exceeds it MISSES contributions from content sitting in the
-    // 128..reach band beyond the edge — the two tiles sharing a boundary then
+    // 128..reach band beyond the edge: the two tiles sharing a boundary then
     // disagree about the same world pixels (one saw the feature, one didn't) =
     // a visible SEAM.
     //
     // Scene: a blurred (radius 80 → 3σ reach 120 → bucket 128) white container
-    // spanning the x=512 tile boundary, with a BLACK stripe at x 582..622 —
+    // spanning the x=512 tile boundary, with a BLACK stripe at x 582..622;
     // 70..110 past the boundary: INSIDE the 128px margin, but historically
     // NEVER PAINTED into tile (0,0)'s scratch because the per-node cull used
     // the EXACT tile rect (margin-band content was pruned at the tile edge).
@@ -468,7 +468,7 @@ fn wide_layer_blur_does_not_seam_at_the_tile_boundary() {
     // (~9/255) that tile (1,0) has → a step exactly at x = 512. The adaptive
     // path culls by the PADDED rect, so the stripe is sampled on both sides.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("wide_layer_blur_seam: no system-default Metal device — skipping");
+        eprintln!("wide_layer_blur_seam: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -493,7 +493,7 @@ fn wide_layer_blur_does_not_seam_at_the_tile_boundary() {
     );
     // Node 2: a BLACK stripe as a CHILD of the blurred container (the blur's
     // save_layer wraps the whole subtree, so the stripe IS sampled by it) at
-    // world x 582..622 — in the margin band past the x=512 boundary (local to
+    // world x 582..622, in the margin band past the x=512 boundary (local to
     // the container at 200,100: x 382).
     let stripe = fills_section(0x000000FF);
     write_upsert(
@@ -521,13 +521,13 @@ fn wide_layer_blur_does_not_seam_at_the_tile_boundary() {
     assert!(
         step_across <= slope_inside + 2,
         "layer-blur seam at the tile boundary: step across {step_across} vs local slope \
-         {slope_inside} (bg {bg}) — the tile's bleed margin under-covered the blur's \
+         {slope_inside} (bg {bg}), the tile's bleed margin under-covered the blur's \
          3σ sampling reach"
     );
 }
 
 /// A BULK scene of `count` small shadowed RECT leaves packed in a dense grid so a
-/// large fraction is VISIBLE at once at any working zoom — the heavy-effects field
+/// large fraction is VISIBLE at once at any working zoom: the heavy-effects field
 /// that, on a zoom SETTLE, used to re-bake EVERY visible leaf in one frame (the
 /// 600 ms continuous-zoom stutter BUG#5 follow-up targets). Dense enough that the
 /// settle re-raster covers more tiles than one frame's tile-bake budget allows.
@@ -623,14 +623,14 @@ fn render_at(state: &mut RenderState, scale: f32) -> render_core::metrics::Frame
 fn settle_bake_storm_is_capped_per_frame_and_drains_over_frames() {
     // BUG#5 follow-up (continuous-zoom stutter), re-anchored on bake-together
     // (audit BLOK 4 / P4): effects paint INTO tiles, so the storm bound is the
-    // per-frame TILE bake cap — a heavy shadow field, zoomed continuously then
+    // per-frame TILE bake cap; a heavy shadow field, zoomed continuously then
     // settled, must never re-raster more than MAX_TILE_BAKES_PER_FRAME tiles in
     // one frame (the deferred tiles spread across Partial frames instead of
     // stalling one). And the cache MUST still fully populate: after enough
     // settled frames every visible tile is baked (re-rasters AND effect-chain
     // builds drop to 0), proving the budget defers rather than drops work.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("settle_bake_storm_cap: no system-default Metal device — skipping");
+        eprintln!("settle_bake_storm_cap: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -643,12 +643,12 @@ fn settle_bake_storm_is_capped_per_frame_and_drains_over_frames() {
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     render_core::testing::configure_test_background(&mut state);
 
-    // ~150 shadowed leaves — well over the 64/frame budget, so a single-frame bake of
+    // ~150 shadowed leaves: well over the 64/frame budget, so a single-frame bake of
     // all of them would be the storm. All visible in the 1024² viewport at scale ~1.
     const LEAVES: u32 = 150;
     state.apply_deltas(&many_shadowed_leaves(LEAVES));
 
-    // Warm cold idle at scale 1 (the first frame is allowed to bake — it caps at the
+    // Warm cold idle at scale 1 (the first frame is allowed to bake; it caps at the
     // budget too). Then a CONTINUOUS zoom sweep (scale moving each frame → the
     // mid-sweep skip defers ALL bakes), then a SETTLE (scale held → the deferred
     // bakes resume, capped per frame). We assert the cap across EVERY frame.
@@ -682,15 +682,15 @@ fn settle_bake_storm_is_capped_per_frame_and_drains_over_frames() {
     );
     assert!(
         any_chains > 0,
-        "the scene IS effect-heavy — some frame must have built effect chains (sanity)"
+        "the scene IS effect-heavy: some frame must have built effect chains (sanity)"
     );
     assert_eq!(
         last_tiles, 0,
-        "after the settle drains, the tile cache is fully populated — a warm frame re-rasters nothing (deferred, not dropped)"
+        "after the settle drains, the tile cache is fully populated: a warm frame re-rasters nothing (deferred, not dropped)"
     );
     assert_eq!(
         last_chains, 0,
-        "no tile re-raster ⇒ no effect-chain rebuild — the static view pays zero filter work"
+        "no tile re-raster ⇒ no effect-chain rebuild: the static view pays zero filter work"
     );
 }
 
@@ -704,7 +704,7 @@ fn settle_bake_storm_is_capped_per_frame_and_drains_over_frames() {
 #[test]
 fn per_pass_timing_attributes_work_to_the_right_pass() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("per_pass_timing: no system-default Metal device — skipping");
+        eprintln!("per_pass_timing: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -732,7 +732,7 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
         cold.total_frame_us
     );
 
-    // (b) PURE PAN: pan the viewport (no zoom — bake space unchanged; only the
+    // (b) PURE PAN: pan the viewport (no zoom: bake space unchanged; only the
     // freshly-revealed edge tiles re-raster). The screen is recomposed every
     // frame → blit_visible_us > 0.
     state.set_viewport(50.0, 50.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -750,7 +750,7 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
     // (c) TOTAL ≈ Σ passes. The sum of the timed passes must be within the total
     // (a pass can never out-measure the whole) and the total must not wildly
     // exceed the sum (the unattributed glue + eviction is small). We assert the
-    // sum is a healthy fraction of the total — never more than the total (clamped
+    // sum is a healthy fraction of the total, never more than the total (clamped
     // by construction) and at least half of it (the passes ARE the frame's work).
     let sum = cold.reindex_us
         + cold.decode_us
@@ -762,28 +762,28 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
         + cold.flush_submit_us;
     assert!(
         sum <= cold.total_frame_us,
-        "Σ per-pass µs ({sum}) must not exceed the total ({}) — a pass can't out-time the whole frame",
+        "Σ per-pass µs ({sum}) must not exceed the total ({}): a pass can't out-time the whole frame",
         cold.total_frame_us
     );
     // The passes account for the bulk of the frame; allow generous slop for the
     // glue + post-paint eviction (and timer granularity on a fast frame).
     assert!(
         sum * 2 >= cold.total_frame_us,
-        "Σ per-pass µs ({sum}) should account for the bulk of the total ({}) — too much unattributed time",
+        "Σ per-pass µs ({sum}) should account for the bulk of the total ({}): too much unattributed time",
         cold.total_frame_us
     );
 }
 
 /// BLOK-4 precondition (Penpot's `EFFECT_BLEED_PX` model): a layer blur whose
 /// 3σ write extent EXCEEDS the largest bleed bucket (128 px) must not SEAM at
-/// a tile boundary — instead its effective σ is CAPPED to margin/3, trading a
+/// a tile boundary; instead its effective σ is CAPPED to margin/3, trading a
 /// slightly tighter (but CONTINUOUS) blur for the discontinuity. Same seam
 /// metric as `wide_layer_blur_does_not_seam_at_the_tile_boundary`, with a
 /// radius far past the clamp: radius 200 → σ 100 → 3σ reach 300 ≫ 128.
 #[test]
 fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("giant_sigma_cap: no system-default Metal device — skipping");
+        eprintln!("giant_sigma_cap: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -799,10 +799,10 @@ fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
     let mut buf = bulk_header(2);
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     // The blurred WHITE container spans the x=512 tile boundary; the BLACK
-    // stripe child sits at world x 700..740 — 188..228 PAST the boundary,
+    // stripe child sits at world x 700..740; 188..228 PAST the boundary,
     // fully inside the 128..300 band the 128px margin MISSES: tile (1,0)
     // samples it, tile (0,0)'s scratch cuts at 512+128=640 and does not. At
-    // σ=100 its gaussian contribution at the boundary is ~6/255 — above the
+    // σ=100 its gaussian contribution at the boundary is ~6/255: above the
     // rounding threshold, so an uncapped σ shows a step exactly at x=512.
     let mut blurred = fills_section(0xFFFFFFFF);
     blurred.extend_from_slice(&effects_section_kind(
@@ -837,27 +837,27 @@ fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
     assert!(
         step_across <= slope_inside + 2,
         "giant-σ layer blur seams at the tile boundary: step across {step_across} vs local \
-         slope {slope_inside} — σ must be capped to margin/3 on the scratch path so the \
+         slope {slope_inside}; σ must be capped to margin/3 on the scratch path so the \
          sampled reach never exceeds the bleed margin"
     );
 }
 
 /// SETTLED HIGH-ZOOM CORRECTNESS (backlog 17). No prior gate covered scale > 2
-/// (corpus max zoom-1x, mid-gesture sweep ≤ 2.0) — this pins it at the source:
+/// (corpus max zoom-1x, mid-gesture sweep ≤ 2.0). This pins it at the source:
 /// after a zoom sweep past the stretch-cap re-tile (1.0 → 2.1, dpr 2) and a
 /// full settle, a rect's interior is its fill color, the grid gap stays
 /// background, and a second settled read is identical (deterministic).
-/// HISTORY: the first version went red on its OWN math twice — `Viewport.tx`
+/// HISTORY: the first version went red on its OWN math twice; `Viewport.tx`
 /// is WORLD-space pan ((world+tx)·factor), not the TS shell's CSS convention
 /// (the shell converts via pushCamera's x/scale), and `set_background` takes
 /// 0xRRGGBB (no alpha byte). The renderer was correct both times.
 #[test]
 fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("settled_high_zoom: no system-default Metal device — skipping");
+        eprintln!("settled_high_zoom: no system-default Metal device, skipping");
         return;
     };
-    // dpr 2 — the browser environment the probe reproduced in (factor = 2·s).
+    // dpr 2: the browser environment the probe reproduced in (factor = 2·s).
     let dpr = 2.0f32;
     let viewport = Viewport {
         scale: 1.0,
@@ -921,7 +921,7 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
         state.render(1000.0, &clock);
     }
 
-    // Screen positions — RUST convention: `Viewport.tx` is WORLD-space pan,
+    // Screen positions (RUST convention): `Viewport.tx` is WORLD-space pan,
     // screen_device = (world + tx) · factor (see viewport.rs). The first
     // version of this test mixed in the TS shell's CSS convention
     // (world·s + tx) and went red on its own math, not on the renderer.
@@ -938,7 +938,7 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
         (p[0], p[1], p[2])
     };
 
-    // DIAG: horizontal green-run scan at world y=50 (device row) — actual edges
+    // DIAG: horizontal green-run scan at world y=50 (device row); actual edges
     // vs expected (rect0 world 0..100 → device 80..500; rect1 140..240 → 668..1088).
     {
         let (_, y_dev) = at(50.0, 50.0);
@@ -968,14 +968,14 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
     let gap = read(&mut state, 120.0, 50.0);
     assert!(
         control.1 > 150 && control.0 < 100,
-        "settled 2.1× rect interior must be its green fill, got {control:?} — \
+        "settled 2.1× rect interior must be its green fill, got {control:?}: \
          the shared tile cache painted wrong content after the zoom sweep"
     );
     let gap_delta =
         (gap.0 as i32 - 0x1E).abs() + (gap.1 as i32 - 0x1E).abs() + (gap.2 as i32 - 0x1E).abs();
     assert!(
         gap_delta < 60,
-        "settled 2.1× grid gap must stay near the page background, got {gap:?} — \
+        "settled 2.1× grid gap must stay near the page background, got {gap:?}: \
          effect/content bled far past its painted reach"
     );
 
@@ -986,13 +986,13 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
     assert_eq!(
         (control, gap),
         (control2, gap2),
-        "two reads of the SAME settled state disagree — nondeterministic settled frame"
+        "two reads of the SAME settled state disagree: nondeterministic settled frame"
     );
 }
 
-/// MID-SWEEP TRANSIENT SHADOW BOUND (backlog 17 — the reported ms-flicker:
+/// MID-SWEEP TRANSIENT SHADOW BOUND (backlog 17 (the reported ms-flicker):
 /// "drop shadow briefly ENLARGES while zooming"). During a live sweep the
-/// screen mixes fast-mode re-baked tiles (no shadows — a DIP is expected and
+/// screen mixes fast-mode re-baked tiles (no shadows: a DIP is expected and
 /// allowed) with stale-stretched and retained-generation blits. What must
 /// NEVER happen is the shadow reading LARGER than its painted reach: per
 /// frame, the measured extent below the rect (same column scan as the settled
@@ -1000,7 +1000,7 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
 #[test]
 fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("mid_sweep_shadow: no system-default Metal device — skipping");
+        eprintln!("mid_sweep_shadow: no system-default Metal device, skipping");
         return;
     };
     let dpr = 2.0f32;
@@ -1051,7 +1051,7 @@ fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
         state.render(1000.0, &clock);
     }
 
-    // Sweep up past the stretch cap and back down — measuring EVERY frame.
+    // Sweep up past the stretch cap and back down, measuring EVERY frame.
     let mut steps: Vec<f32> = Vec::new();
     let mut s = 1.0f32;
     while s < 2.1 {
@@ -1103,14 +1103,14 @@ fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
     assert!(
         worst.1 <= MAX_EXTENT_WORLD,
         "mid-sweep shadow extent exceeded its painted reach: {:.1} world px at scale {:.2} \
-         (allowed ≤ {MAX_EXTENT_WORLD}) — the reported transient shadow-enlargement flicker",
+         (allowed ≤ {MAX_EXTENT_WORLD}), the reported transient shadow-enlargement flicker",
         worst.1,
         worst.0
     );
 }
 
 /// MID-SWEEP TRANSIENT BOUND UNDER TIMESLICING (backlog 17, part 2). The
-/// full-budget variant above renders every sweep frame to Full — but the
+/// full-budget variant above renders every sweep frame to Full, but the
 /// browser runs ~12 ms budgets, so mid-sweep frames are PARTIAL mixes of
 /// fast-mode re-bakes, stale-stretched blits, and the retained generation.
 /// Scene: a dense shadowed-leaf field (real bake load, forces Partial) with
@@ -1120,7 +1120,7 @@ fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
 #[test]
 fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("mid_sweep_partial: no system-default Metal device — skipping");
+        eprintln!("mid_sweep_partial: no system-default Metal device, skipping");
         return;
     };
     let dpr = 2.0f32;
@@ -1135,7 +1135,7 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
     render_core::testing::configure_test_background(&mut state);
     state.set_background(0x1E1E1E, 0x444444, 0);
 
-    // Dense field: 480 small shadowed leaves (16 cols × 30 rows, pitch 40) —
+    // Dense field: 480 small shadowed leaves (16 cols × 30 rows, pitch 40);
     // covers world 0..640 × 0..1200. Then CARVE a clear pocket by placing the
     // GREEN probe rect far right of the field (world x 800..900) with nothing
     // below or beside it for 100+ world px.
@@ -1143,7 +1143,7 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
     // Rebuild the header count to 481 and append the probe rect.
     let probe_id = 481u32;
     {
-        // many_shadowed_leaves wrote its own count header — patch it.
+        // many_shadowed_leaves wrote its own count header: patch it.
         let count_off = DELTA_MAGIC_BYTES.len() + 2;
         buf[count_off..count_off + 4].copy_from_slice(&481u32.to_le_bytes());
     }
@@ -1172,7 +1172,7 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
         state.render(12.0, &clock);
     }
 
-    // Sweep with the REAL 12 ms budget — partial frames galore.
+    // Sweep with the REAL 12 ms budget: partial frames galore.
     let mut steps: Vec<f32> = Vec::new();
     let mut s = 1.0f32;
     while s < 2.1 {
@@ -1224,31 +1224,31 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
     // asserted against a vacuous (always-Full) run.
     assert!(
         partial_frames >= 3,
-        "the sweep never went Partial ({partial_frames} frames) — tighten the budget or \
+        "the sweep never went Partial ({partial_frames} frames): tighten the budget or \
          densify the scene so the invariant is tested against real timesliced mixes"
     );
     assert!(
         worst.1 <= MAX_EXTENT_WORLD,
         "PARTIAL-frame sweep: shadow extent exceeded its painted reach: {:.1} world px at \
-         scale {:.2} (allowed ≤ {MAX_EXTENT_WORLD}) — the reported transient enlargement",
+         scale {:.2} (allowed ≤ {MAX_EXTENT_WORLD}), the reported transient enlargement",
         worst.1,
         worst.0
     );
 }
 
-/// ZOOM-END DOUBLE-COMPOSITE (backlog 17 — the user's "shadow enlarges for a
+/// ZOOM-END DOUBLE-COMPOSITE (backlog 17: the user's "shadow enlarges for a
 /// split second WHEN I STOP zooming"). On the settle re-tile frame the compose
 /// draws the RETAINED generation (the outgoing band snapshot) AND the live
-/// STALE-factor tiles of that same generation — identical content, drawn
+/// STALE-factor tiles of that same generation: identical content, drawn
 /// twice. Opaque bodies hide it (top draw wins), but SEMI-TRANSPARENT effect
-/// pixels (shadow tails, blur halos, AA edges) composite twice and DARKEN —
+/// pixels (shadow tails, blur halos, AA edges) composite twice and DARKEN:
 /// a one-frame "shadow got bigger/stronger" flash at zoom end. This pins the
 /// deep-shadow pixel on the first post-re-tile frame against the settled
 /// value: they must match within rounding.
 #[test]
 fn zoom_end_retile_frame_does_not_double_composite_the_shadow() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("zoom_end_double: no system-default Metal device — skipping");
+        eprintln!("zoom_end_double: no system-default Metal device, skipping");
         return;
     };
     let dpr = 2.0f32;
@@ -1263,10 +1263,10 @@ fn zoom_end_retile_frame_does_not_double_composite_the_shadow() {
     render_core::testing::configure_test_background(&mut state);
     state.set_background(0x1E1E1E, 0x444444, 0);
 
-    // DENSE field (the browser repro ran on effects-2k): 480 shadowed leaves —
+    // DENSE field (the browser repro ran on effects-2k): 480 shadowed leaves;
     // the post-stop drain spans MULTIPLE frames, so an edge tile keeps showing
     // the retained+stale sandwich for a while (the spiral re-bakes center
-    // first). Probe the deep shadow of the leaf at world (200, 80) — near the
+    // first). Probe the deep shadow of the leaf at world (200, 80): near the
     // edge of the s=1.9 visible rect.
     state.apply_deltas(&many_shadowed_leaves(480));
 
@@ -1302,7 +1302,7 @@ fn zoom_end_retile_frame_does_not_double_composite_the_shadow() {
         state.render(12.0, &clock);
     }
     // Zoom STOPS: render single frames at the final scale and probe EVERY one
-    // until the drain completes — no post-re-tile frame may double-darken.
+    // until the drain completes; no post-re-tile frame may double-darken.
     let mut worst_delta = 0i32;
     for _ in 0..12 {
         state.set_viewport(40.0, 40.0, 1.9, SURFACE as f32, SURFACE as f32, dpr);
@@ -1316,19 +1316,19 @@ fn zoom_end_retile_frame_does_not_double_composite_the_shadow() {
     assert!(
         worst_delta <= 6,
         "a post-zoom-end frame DARKENED the deep-shadow pixel by {worst_delta}/255 vs the \
-         settled value {settled:?} — the retained generation and the stale-factor tiles \
+         settled value {settled:?}: the retained generation and the stale-factor tiles \
          composited the same semi-transparent shadow twice (the reported zoom-end flash)"
     );
 }
 
 /// DIAGNOSTIC (run manually: `-- --ignored effect_cost_split`): attribute the
 /// per-tile bake cost between plain fills / drop shadows / layer blurs on the
-/// SAME dense grid — the number that ranks the optimization candidates.
+/// SAME dense grid; the number that ranks the optimization candidates.
 #[test]
 #[ignore = "diagnostic timing split, run manually"]
 fn effect_cost_split() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("effect_cost_split: no Metal device — skipping");
+        eprintln!("effect_cost_split: no Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -1510,7 +1510,7 @@ fn effect_zoom_cost_split() {
         ("layer-blur", EffectProbe::LayerBlur),
     ] {
         let Some((ctx, screen)) = make_metal() else {
-            eprintln!("effect_zoom_cost_split: no Metal device — skipping");
+            eprintln!("effect_zoom_cost_split: no Metal device, skipping");
             return;
         };
         let viewport = Viewport {
@@ -1594,7 +1594,7 @@ fn effect_zoom_cost_split() {
 #[test]
 fn fused_leaf_blur_matches_gaussian_properties() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("fused_blur: no system-default Metal device — skipping");
+        eprintln!("fused_blur: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -1608,7 +1608,7 @@ fn fused_leaf_blur_matches_gaussian_properties() {
     render_core::testing::configure_test_background(&mut state);
     state.set_background(0x000000, 0x444444, 0);
 
-    // One GREEN solid leaf, layer blur radius 16 (σ 8) — the fused route.
+    // One GREEN solid leaf, layer blur radius 16 (σ 8): the fused route.
     let mut buf = bulk_header(1);
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     let mut sec = fills_section(0x00FF00FF);

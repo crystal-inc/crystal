@@ -216,7 +216,7 @@ describe('mapping text positions and caret geometry', () => {
       NO_WRAP_OPTS,
     );
     expect(layout.lines.length).toBe(100);
-    // Pick paragraphs at start, middle, end — all should resolve to correct line.
+    // Pick paragraphs at start, middle, end: all should resolve to correct line.
     const first = mapPMPosToLayout({
       pmPos: layout.lines[0]!.pmStart + 1,
       layout,
@@ -340,7 +340,7 @@ describe('mapping text positions and caret geometry', () => {
 
   // jsdom ships no canvas, so this suite measures through the fixed-ratio
   // stand-in in `__tests__/_setup/canvasTextMeasurement.ts`. It reports a
-  // uniform per-glyph advance — `length * averageCharWidth` — so proportional
+  // uniform per-glyph advance, `length * averageCharWidth`, so proportional
   // font metrics ('W' wider than 'i') cannot be observed in this environment.
   // The helper itself indexes per-glyph via `glyphAdvances`, so the moment it
   // runs against real canvas metrics (browser / node-canvas), proportional

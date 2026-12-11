@@ -3,8 +3,8 @@
  *
  * The grab resolver MEASURES a node with `nodeHitDistance` and then PROBES
  * `hitTest` at exactly the number it got back. Nothing about that round trip is
- * obvious — the two paths take the same measurement twice, through separate
- * calls, with the answer of the first standing as the ceiling of the second —
+ * obvious (the two paths take the same measurement twice, through separate
+ * calls, with the answer of the first standing as the ceiling of the second)
  * and it has already been wrong twice, in two different ways: once because the
  * cheap reject measured the node's world box while the answer was built in its
  * local space, and once because the ceiling set the flattening tolerance, so
@@ -73,7 +73,7 @@ function sceneWith(
   return { graph, id: node.id };
 }
 
-describe('the allowance — measuring a node and admitting it are one question', () => {
+describe('the allowance: measuring a node and admitting it are one question', () => {
   it.prop([arbNodeType, arbPlacement, arbPoint], RUNS)(
     'a node found at some distance is admitted at exactly that distance',
     (type, placement, point) => {

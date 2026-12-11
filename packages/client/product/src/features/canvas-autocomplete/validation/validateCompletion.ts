@@ -25,11 +25,11 @@ export interface ValidationInput {
   readonly shape: AutocompleteShape;
   readonly window: WindowView;
   readonly candidateText: string;
-  /** `nodeId:attr` pairs the user authored this session — a model may not overwrite them. */
+  /** `nodeId:attr` pairs the user authored this session: a model may not overwrite them. */
   readonly authored: ReadonlySet<string>;
   /**
    * The insert hole's parent (`InsertRequest.parentId`); ignored for edit. When given, every
-   * top-level add must land in exactly this parent — the one case the text alone cannot decide.
+   * top-level add must land in exactly this parent: the one case the text alone cannot decide.
    */
   readonly parentId?: string | null;
   /** Sibling boundary of the insert hole, from the same printed revision as `window`. */
@@ -163,7 +163,7 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
   )
     return reject('unparseable', parsed.diagnostics[0]?.message);
   // Lenient parsing DROPS an invalid value, and against the window a dropped attribute diffs as an
-  // `unset` — it would silently reset what the user had. A malformed value is the model's error.
+  // `unset`. It would silently reset what the user had. A malformed value is the model's error.
   const invalid = parsed.diagnostics.find((d) => d.code === 'invalid-attr');
   if (invalid)
     return reject(
@@ -328,7 +328,7 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
       }
     }
   }
-  // Placement: every add is checked against its parent the same way the graph writers will —
+  // Placement: every add is checked against its parent the same way the graph writers will;
   // `applyPatch` runs `canAcceptChildInGraph`, whose relational validators (an instance may not
   // enter its own set's tree) need ancestors and descendants. `candidateDoc` holds the whole chain.
   const engineCache = new Map<string, BaseNode | null>();
@@ -470,8 +470,8 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
     )
       return reject('collision', op.id);
   }
-  // The ghost and its caption render from this document, so it is what Tab will write — the
-  // window with the KEPT patch — never the model's raw text, which still has the cut attributes.
+  // The ghost and its caption render from this document, so it is what Tab will write, the
+  // window with the KEPT patch, never the model's raw text, which still has the cut attributes.
   return {
     kind: 'patch',
     patch: finalPatch,

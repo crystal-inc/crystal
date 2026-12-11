@@ -10,7 +10,7 @@ const MAX_PARAM_STRING_LENGTH = 48;
 /**
  * Whether two runtime entries run the same way: same code, node, enabled flag
  * and param/reference values (absent records equal empty ones). The ONE
- * identity the twin and behavior runtime diff entries by — a value edit
+ * identity the twin and behavior runtime diff entries by: a value edit
  * re-runs the entry with its new `crystal.params` and `crystal.refs`.
  */
 export function sameTwinBehaviorEntry(
@@ -44,7 +44,7 @@ function sameValues(
 /**
  * Untrusted `params` of a manifest or patch entry: a fresh record of at most
  * `MAX_BEHAVIOR_PARAMS` slug keys, each a finite number, a bounded string or a
- * boolean — or null when the value is not one. Never throws.
+ * boolean, or null when the value is not one. Never throws.
  */
 export function readTwinBehaviorParams(
   value: unknown,

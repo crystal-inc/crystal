@@ -6,7 +6,7 @@ import { perSideValue, uniformValue } from '@repo/shared';
 import type { BaseNode } from '../../src/nodes/types';
 
 /**
- * `nodeShapeDistance` answers with a NUMBER — how far the pointer is from the
+ * `nodeShapeDistance` answers with a NUMBER: how far the pointer is from the
  * shape. Every reading below that only cares whether the pointer is ON the
  * shape asks for it at reach zero, where the distance and the old yes/no are
  * the same statement.
@@ -23,7 +23,7 @@ function distanceAt(node: BaseNode, x: number, y: number): number | null {
 
 const SQUARE = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
 
-describe('nodeShapeDistance — the shape, not the box around it', () => {
+describe('nodeShapeDistance: the shape, not the box around it', () => {
   it('uses a rotated rectangle’s drawn edges for hits, distances, and finite reach', () => {
     const rect = createNode('rect', {
       transform: { ...SQUARE, rotation: 45 },
@@ -135,7 +135,7 @@ describe('nodeShapeDistance — the shape, not the box around it', () => {
   });
 });
 
-describe('nodeShapeDistance — stroke widens it, effects do not', () => {
+describe('nodeShapeDistance: stroke widens it, effects do not', () => {
   function withStroke(
     position: 'inside' | 'center' | 'outside',
     weight: number,
@@ -209,7 +209,7 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
 
   it('keeps a per-side stroke’s reach asymmetric once the element is turned', () => {
     // Turned 45°, "above the top edge" is a direction in the element's own
-    // frame, not on the canvas — and the element's world bounding box now
+    // frame, not on the canvas, and the element's world bounding box now
     // contains plenty of room the border does not reach.
     const turned = topBorderOnly(45);
     const affine = nodeLocalAffine(turned);
@@ -220,8 +220,8 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
     const above = at(50, -10);
     const below = at(50, 110);
 
-    // Both probes are 10 units off the outline — the SAME distance from the
-    // shape as a bare contour — so only the side each one sits on can separate
+    // Both probes are 10 units off the outline, the SAME distance from the
+    // shape as a bare contour, so only the side each one sits on can separate
     // them, and it does: the border is drawn above and nowhere else.
     expect(nodeShapeDistance(turned, affine, above)).toBe(0);
     expect(nodeShapeDistance(turned, affine, below)).toBeCloseTo(10, 6);
@@ -232,7 +232,7 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
     // Drawn above, so clickable above.
     expect(hitAt(topOnly, 50, -15)?.hit).toBe(true);
     expect(hitAt(topOnly, 50, -25)?.hit).toBe(false);
-    // Drawn nowhere else, so clickable nowhere else — the widest side does not
+    // Drawn nowhere else, so clickable nowhere else: the widest side does not
     // become a halo on the three sides that carry no border at all.
     expect(hitAt(topOnly, 50, 115)?.hit).toBe(false);
     expect(hitAt(topOnly, 115, 50)?.hit).toBe(false);
@@ -242,12 +242,12 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
 
     // 25 above the top edge with a 20-unit border under it: 5 to go.
     expect(distanceAt(topOnly, 50, -25)).toBeCloseTo(5, 6);
-    // 15 below the bottom edge, where no border is drawn: 15 — the widest
+    // 15 below the bottom edge, where no border is drawn: 15; the widest
     // side's reach is not a halo the other three sides get for free.
     expect(distanceAt(topOnly, 50, 115)).toBeCloseTo(15, 6);
     expect(distanceAt(topOnly, 115, 50)).toBeCloseTo(15, 6);
     // Diagonally off the border's own corner, it is the straight line to that
-    // corner — 9 to the left of it and 12 above it is 15 away, not 12.
+    // corner: 9 to the left of it and 12 above it is 15 away, not 12.
     expect(distanceAt(topOnly, -9, -32)).toBeCloseTo(15, 6);
   });
 
@@ -278,7 +278,7 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
   });
 });
 
-describe('nodeShapeDistance — a reach the caller forgives', () => {
+describe('nodeShapeDistance: a reach the caller forgives', () => {
   it('reports Infinity rather than a number past the reach it was asked about', () => {
     const rect = createNode('rect', { transform: SQUARE });
     const affine = nodeLocalAffine(rect);
@@ -299,7 +299,7 @@ describe('nodeShapeDistance — a reach the caller forgives', () => {
  * by two lists of types staying in step. These readings hold the two together:
  * wherever the distance has nothing to say, the contour is absent as well.
  */
-describe('nodeHitContour — the one gate both the click and the outline read', () => {
+describe('nodeHitContour: the one gate both the click and the outline read', () => {
   it('is the shape as drawn, in the node own space', () => {
     const rect = createNode('rect', { transform: SQUARE });
     const contour = nodeHitContour(rect)!;
@@ -408,8 +408,8 @@ describe('nodeHitContour — the one gate both the click and the outline read', 
   });
 });
 
-describe('nodeShapeDistance — a path node brings its own fill rule', () => {
-  /** A 100×100 ring with a 40×40 ring inside it, wound the SAME way — so which
+describe('nodeShapeDistance: a path node brings its own fill rule', () => {
+  /** A 100×100 ring with a 40×40 ring inside it, wound the SAME way, so which
    *  rule the node carries is the only thing that decides whether the middle is
    *  a hole. */
   function ringedPath(fillRule: 'nonzero' | 'evenodd'): BaseNode {
@@ -446,7 +446,7 @@ describe('nodeShapeDistance — a path node brings its own fill rule', () => {
   }
 
   it('uses each fill rule inside the hole while both stay solid between the rings', () => {
-    // ONE probe, ONE geometry, TWO rules, TWO answers — which is what makes the
+    // ONE probe, ONE geometry, TWO rules, TWO answers, which is what makes the
     // node's own `fillRule` the thing being read, rather than the maths that
     // consumes it.
     const evenOdd = ringedPath('evenodd');
@@ -458,7 +458,7 @@ describe('nodeShapeDistance — a path node brings its own fill rule', () => {
   });
 });
 
-describe('nodeShapeDistance — a rounded rectangle is round', () => {
+describe('nodeShapeDistance: a rounded rectangle is round', () => {
   it('refuses the square corner a radius has cut away', () => {
     const rect = createNode('rect', { transform: SQUARE });
     const rounded: BaseNode = {

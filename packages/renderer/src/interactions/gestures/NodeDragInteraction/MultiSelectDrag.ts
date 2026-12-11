@@ -17,7 +17,7 @@ export interface DragStartBox {
  * Tracks other selected nodes during multi-selection drag.
  * Caches each non-primary node's world-space start position on init; the
  * owning gesture reads them via `getStartPositions()` to build per-node
- * presence translation overrides every frame (overlay model — no graph write).
+ * presence translation overrides every frame (overlay model: no graph write).
  */
 export class MultiSelectDrag {
   private startPositions = new Map<string, { x: number; y: number }>();

@@ -1,6 +1,6 @@
 /**
  * The ONLY module in the repo that imports `@floating-ui/react`. Everything
- * else — ui-kit components AND apps/web features — imports overlay primitives
+ * else, ui-kit components AND apps/web features, imports overlay primitives
  * from here (via `@repo/ui-kit/overlays`), so the positioning engine has one
  * swap point. Curated (not `export *`) to keep this an intentional public API.
  */

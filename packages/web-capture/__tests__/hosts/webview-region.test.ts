@@ -21,8 +21,8 @@ import {
 } from '../_webviewSession';
 
 /**
- * Region grabs through `createWebViewCaptureHost` in real WebKit — the engine the native capture
- * session runs — with the session's commands answered the way `capture_session.rs` answers them:
+ * Region grabs through `createWebViewCaptureHost` in real WebKit (the engine the native capture
+ * session runs) with the session's commands answered the way `capture_session.rs` answers them:
  * a snapshot photographs only what is in the viewport at the page's own scroll, and never
  * scrolls. Each region below is taller than the 800 × 600 viewport and sits below the fold, so
  * it is grabbed as two tiles, neither of which is in view where the page was left.
@@ -51,7 +51,7 @@ const POSITIONED = `<!doctype html><body style="margin:0">
 /**
  * A static card whose overlay and badge have no positioned ancestor: they are laid out against
  * the initial containing block, at the top of the page, far from the card. A translate on the
- * card — or on `<html>` — would make it their containing block and pull them onto the card.
+ * card, or on `<html>`, would make it their containing block and pull them onto the card.
  */
 const STATIC = `<!doctype html><body style="margin:0">
 <div style="height:2000px"></div>
@@ -225,7 +225,7 @@ describe('webview visual region sessions', () => {
     expect(at(100, 750)).toEqual(BLUE);
     expect(at(25, 875)).toEqual(RED);
     expect(at(25, 855)).toEqual(BLUE);
-    // The page never scrolled, and every style is back — with no transition started by it.
+    // The page never scrolled, and every style is back, with no transition started by it.
     expect(await pageState(page)).toEqual(before);
     expect(before).toMatchObject({ scrollY: 0, scrolls: null, animations: 0 });
     const session = host.createVisualRegionSession!();
@@ -312,7 +312,7 @@ describe('webview region grabs below the fold', () => {
       expect(at(x, y), `(${x}, ${y})`).toEqual(BLUE);
     const after = await pageState(page);
     // Such a region cannot be moved under the viewport without moving those elements onto it,
-    // so it is scrolled to instead — and the scroll put back.
+    // so it is scrolled to instead, and the scroll put back.
     expect({ ...after, scrolls: null }).toEqual(before);
     await page.close();
   });

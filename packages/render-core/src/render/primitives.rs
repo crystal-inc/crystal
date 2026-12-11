@@ -50,7 +50,7 @@ pub(crate) fn draw_dashed_rounded_rect(canvas: &Canvas, props: &DashedRoundedRec
     paint.set_alpha_f(paint.alpha_f() * props.opacity.clamp(0.0, 1.0));
     // No dash path effect: dashes are laid out below. Handed a dashed curve,
     // Ganesh has no GPU renderer for it and rasterizes a CPU coverage mask of
-    // the whole outline, then uploads it — on every frame the outline is drawn,
+    // the whole outline, then uploads it, on every frame the outline is drawn,
     // and chrome is redrawn on every frame of a zoom or pan. Pre-dashing the
     // path does not help: an anti-aliased stroke of an arbitrary path takes the
     // same software route. A stroked line and a stroked circular arc are both

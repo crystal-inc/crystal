@@ -1,10 +1,10 @@
 // Paint-data → `skia_safe::Paint` conversion: solid colors + the four
 // gradient kinds (linear / radial / angular / diamond), in LOCAL shape space
-// `(0, 0, w, h)` — D10 puts placement on the canvas matrix, so gradient
+// `(0, 0, w, h)`; D10 puts placement on the canvas matrix, so gradient
 // geometry never sees x/y/rotation.
 //
-// COLOR SEMANTICS (D11 — pinned, not incidental): gradient stops interpolate
-// in STRAIGHT (unpremultiplied) sRGB — `Interpolation { in_premul: No,
+// COLOR SEMANTICS (D11: pinned, not incidental): gradient stops interpolate
+// in STRAIGHT (unpremultiplied) sRGB; `Interpolation { in_premul: No,
 // color_space: Destination, hue_method: Shorter }` is set EXPLICITLY on every
 // gradient. Straight (not premultiplied) is the shared semantic across all
 // four gradient types: a red→transparent-blue gradient drags the blue
@@ -13,7 +13,7 @@
 //
 // OPACITY MODEL: stop alphas are STRAIGHT `0xRRGGBBAA` channels and live in
 // the shader; the fill/stroke-level `opacity` is applied as the PAINT's alpha.
-// `Paint::set_alpha_f` SETS the color's alpha (it does not multiply) — for a
+// `Paint::set_alpha_f` SETS the color's alpha (it does not multiply), for a
 // shader paint that alpha multiplies the shader output (exactly the
 // fill-opacity semantic), while for a solid paint we fold
 // `packed_alpha × opacity` ourselves before `set_color4f`.
@@ -43,7 +43,7 @@ use shaders::{angular_shader, diamond_shader, linear_shader, radial_shader};
 
 /// Attach a gradient shader + the fill-level opacity. `set_alpha_f` SETS the
 /// paint color's alpha; with a shader attached that alpha multiplies the
-/// shader output — stop alphas stay in the shader, opacity rides on the paint.
+/// shader output: stop alphas stay in the shader, opacity rides on the paint.
 /// A degenerate gradient (no stops, or shader construction failure) flattens
 /// to its first stop's solid color (the same flatten rule the LOD
 /// `flatten_gradients` path uses), or fully transparent with no stops at all.
@@ -67,17 +67,17 @@ fn apply_gradient(paint: &mut Paint, shader: Option<Shader>, stops: &[GradientSt
 
 /// Convert one `Paint` data value into a ready-to-draw `skia_safe::Paint`.
 ///
-/// * `opacity` — the fill/stroke-level opacity in [0, 1] (NOT baked into stop
+/// * `opacity`: the fill/stroke-level opacity in [0, 1] (NOT baked into stop
 ///   colors; see the module's opacity model).
-/// * `w` / `h` — the shape's LOCAL bounds; gradient geometry (angle box,
+/// * `w` / `h`: the shape's LOCAL bounds; gradient geometry (angle box,
 ///   normalized centers/radii) is resolved against them.
-/// * `flatten_gradients` — the per-effect device-size LOD decision (computed per
+/// * `flatten_gradients`, the per-effect device-size LOD decision (computed per
 ///   shape in the paint walk via `gradient_below_perceptible`): when set (the
 ///   gradient's shape is a near-dot on screen), every gradient kind paints as a
 ///   SOLID of its first stop (the same degenerate-shader path `apply_gradient`
-///   already takes — opacity folded, transparent when stop-less). Solids are
+///   already takes: opacity folded, transparent when stop-less). Solids are
 ///   unaffected.
-/// * `anti_alias` — INTERACTION FAST-MODE gate (B1): `true` at rest (the
+/// * `anti_alias` (INTERACTION FAST-MODE gate (B1)): `true` at rest (the
 ///   byte-identical golden path), `false` while a
 ///   pan/zoom/drag is in flight so the body paint skips edge anti-aliasing (the
 ///   per-frame cost the heavy-scene jank came from). Restored to `true` on

@@ -5,7 +5,7 @@
  * projects with (`scene/`, `layout/`, instance resolution in `scene/`) read
  * node components and the LocalScene only. A Token change reaches them solely
  * through the values propagation writes into consumers, which the node
- * journal names — the scoped projection of a Token frame relies on that.
+ * journal names: the scoped projection of a Token frame relies on that.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

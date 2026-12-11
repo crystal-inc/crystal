@@ -1,5 +1,5 @@
 /**
- * `liveGestureCandidates` — the stand-in index for the nodes the real one is
+ * `liveGestureCandidates`: the stand-in index for the nodes the real one is
  * WRONG about while a gesture holds them somewhere else.
  *
  * It is asked in the terms the spatial index is asked in: a rect goes in, the

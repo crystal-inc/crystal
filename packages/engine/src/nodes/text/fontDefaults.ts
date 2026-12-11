@@ -1,5 +1,5 @@
 /**
- * fontDefaults — canonical default font marks for the text schema.
+ * fontDefaults: canonical default font marks for the text schema.
  *
  * Single source of truth for the `fontFamily` / `fontWeight` / `fontStyle`
  * mark defaults. `schema.ts` declares the corresponding marks via

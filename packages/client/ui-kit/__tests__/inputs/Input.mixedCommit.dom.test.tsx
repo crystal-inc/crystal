@@ -1,11 +1,11 @@
 /**
- * Committing out of the MIXED branch — once on Enter, never on Escape.
+ * Committing out of the MIXED branch. Once on Enter, never on Escape.
  *
  * Both keys leave the field by calling `blur()`, so the blur handler runs in the
  * same tick with a closure captured BEFORE the key handler cleared the draft. It
  * therefore used to see the value that had just been committed (or just been
- * abandoned) and act on it a second time: Enter fired two writes, and Escape —
- * which must not write at all — fired one.
+ * abandoned) and act on it a second time: Enter fired two writes, and Escape
+ * (which must not write at all) fired one.
  *
  * A duplicated write is not merely wasteful. Downstream a write is a labelled
  * workspace action, and a second one opening while the first is still in flight

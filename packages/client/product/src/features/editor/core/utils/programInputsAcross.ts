@@ -9,7 +9,7 @@ import {
 } from '@repo/paint';
 import { MIXED } from './mixed';
 
-/** One program usage — a program fill's paint or a program effect. */
+/** One program usage: a program fill's paint or a program effect. */
 export interface ProgramItem {
   readonly programId: string;
   readonly inputs: Readonly<Record<string, ProgramInputValue>>;
@@ -32,7 +32,7 @@ function equalInputValue(a: ProgramInputValue, b: ProgramInputValue): boolean {
 
 /**
  * What the panel shows for one knob across items: the common value, `MIXED`
- * when they disagree, or — for a point — a pair whose axes are each a value or
+ * when they disagree, or, for a point, a pair whose axes are each a value or
  * `MIXED`, so an axis the layers share keeps showing it.
  */
 export type ProgramKnobValue =
@@ -73,8 +73,8 @@ export function withProgramKnobEdit(
 /**
  * The effective value of every knob across items using one program: the value
  * when every item reads the same (after `readProgramInput` clamps it to the
- * spec), `MIXED` when they disagree — per axis for a point, so a shared axis
- * is not hidden. `null` when the items use different programs — their knobs
+ * spec), `MIXED` when they disagree, per axis for a point, so a shared axis
+ * is not hidden. `null` when the items use different programs: their knobs
  * are not the same knobs.
  */
 export function commonProgramInputs(
@@ -107,7 +107,7 @@ export function commonProgramInputs(
 
 /**
  * Two fill lists that the panel can show as the same rows: equal fill by fill,
- * except that two program paints at one position always match — their program
+ * except that two program paints at one position always match; their program
  * and knobs are reconciled per row instead (`commonProgramInputs`).
  */
 export function equalFillListsAcrossPrograms(

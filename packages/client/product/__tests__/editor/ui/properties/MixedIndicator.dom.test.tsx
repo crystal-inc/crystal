@@ -14,11 +14,11 @@ afterEach(() => cleanup());
 // Smoke test for the Mixed-indicator plumbing chain:
 //   section → PropertyInput → Input.Provider.mixed → "Mixed" placeholder.
 // Renders TransformInputs directly to avoid the PropertiesPanel provider
-// stack — TransformInputs is the load-bearing consumer of the prop.
+// stack: TransformInputs is the load-bearing consumer of the prop.
 //
 // X label is a string in TransformInputs, so PropertyInput forwards it as
 // the input's accessible name → `getByLabelText('X')` works idiomatically.
-describe('TransformInputs — Mixed indicator', () => {
+describe('TransformInputs: Mixed indicator', () => {
   it('updates the X input between mixed and common selections', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `t-${crypto.randomUUID()}`,
@@ -169,7 +169,7 @@ describe('TransformInputs — Mixed indicator', () => {
   });
 });
 
-describe('TransformInputs — linear position display', () => {
+describe('TransformInputs: linear position display', () => {
   it('updates whole-number endpoint X/Y and rotation across linear selections', async () => {
     const cases = [
       {

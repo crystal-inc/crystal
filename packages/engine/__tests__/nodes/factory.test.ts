@@ -19,7 +19,7 @@ import {
 } from '../../src/nodes/typeConfig/accessors';
 
 // Enumerated via a `satisfies Record<NodeType, true>` so adding a NodeType
-// fails THIS list to compile until it's added here too — the test can never
+// fails THIS list to compile until it's added here too: the test can never
 // silently skip a new type.
 const ALL_NODE_TYPES = Object.keys({
   frame: true,

@@ -13,7 +13,7 @@ import type {
  * Pipeline: `.transform(t)` applies the SVG transform string,
  * `.abs()` makes commands absolute, `.unarc()` converts arcs to cubics,
  * `.unshort()` expands shorthand `S`/`T` to `C`/`Q`. After this, we only
- * see `M`, `L`, `Q`, `C`, `Z`, `H`, `V` — note that `.abs()` makes commands
+ * see `M`, `L`, `Q`, `C`, `Z`, `H`, `V`: note that `.abs()` makes commands
  * absolute but does NOT collapse `H`/`V` to `L`. We handle them explicitly.
  *
  * `Q` segments are converted to cubic for `PathComponent`'s cubic-only model.

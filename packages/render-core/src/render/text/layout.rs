@@ -22,7 +22,7 @@ use super::textcase::build_pm_range;
 use super::{CachedText, ListPrefix, ParagraphPmRange, TextStroke};
 
 /// The constraint width to lay out at, by the node's auto-resize mode. Auto-width
-/// modes hug the content (no wrapping — break only on hard newlines) by laying
+/// modes hug the content (no wrapping: break only on hard newlines) by laying
 /// out at an effectively unbounded width; fixed / auto-height modes wrap inside
 /// the box width. The pre-pass keys staleness on this EFFECTIVE width, not the
 /// raw box width, so toggling auto-width re-lays-out.
@@ -35,7 +35,7 @@ pub fn layout_width(mode: AutoResize, box_w: f32) -> f32 {
 
 /// The constraint `(box_w, box_h)` a text node lays out at, honoring an ACTIVE
 /// RESIZE MODIFIER box. During a resize gesture the renderer writes a per-id box
-/// override (`set_modifier_box`) every frame with the LIVE width/height — the
+/// override (`set_modifier_box`) every frame with the LIVE width/height: the
 /// graph isn't mutated until commit. The text layout must re-wrap to that live
 /// width so wrapping updates per frame; without this the
 /// paragraph stays wrapped to the COMMITTED width until pointerup.
@@ -44,7 +44,7 @@ pub fn layout_width(mode: AutoResize, box_w: f32) -> f32 {
 /// gesture box's `(w, h)` (`None` when no resize/scale/rotate gesture is on this
 /// node). When a modifier is active its dimensions win; otherwise the committed
 /// dimensions are used. The returned width is run through `layout_width` so the
-/// auto-resize mode (auto-width hugs content) still governs wrapping — a resized
+/// auto-resize mode (auto-width hugs content) still governs wrapping: a resized
 /// auto-width box keeps laying out unbounded, a resized fixed box re-wraps to the
 /// dragged width. The height is the effective box height verbatim (drives the
 /// truncation height-fit budget + staleness key, same as the committed path).
@@ -238,19 +238,19 @@ pub(crate) fn text_layout_working_bytes(text: &TextData, has_stroke: bool) -> Op
 
 /// PRE-PASS (EXPENSIVE): lay out `text` at constraint width `box_w` × `box_h`,
 /// stamping `version` onto the result. Builds + lays out one `SkParagraph` per
-/// logical paragraph. Call ONLY when a node's cache is missing or stale — NEVER
+/// logical paragraph. Call ONLY when a node's cache is missing or stale: NEVER
 /// from `paint_text`.
 ///
 /// TRUNCATION (B.8): when `text.truncation == Ending`, the layout is a TWO-PASS
 /// fit. Pass 1 lays out every paragraph unbounded (as before) to learn each
 /// paragraph's line count + height; from those we derive a NODE-LEVEL line
 /// budget = `min(max_lines, lines-that-fit-in-box_h).max(1)`. Pass 2 distributes
-/// the budget across paragraphs in order — paragraphs fully within the budget are
+/// the budget across paragraphs in order: paragraphs fully within the budget are
 /// kept as-is, the paragraph where the budget runs out is REBUILT with
 /// `set_max_lines(remaining) + set_ellipsis("…")` and re-laid-out (so the "…"
 /// lands on its last visible line), and paragraphs entirely beyond the budget are
 /// DROPPED from the cache. With `truncation == None` this reduces to the original
-/// single-pass behavior (the common case + every non-truncated node — they get
+/// single-pass behavior (the common case + every non-truncated node; they get
 /// `box_h` but ignore it). The truncated paragraphs are what's cached, so
 /// `paint_text` stays layout-free.
 // TODO: Add text-on-path projection after the text editing model is approved.
@@ -266,7 +266,7 @@ pub fn layout_text(
     let mut cached = assemble(fonts, text, version, box_w, box_h, laid);
     // STROKE PASS (B.9, D15): build a parallel paragraph set whose runs carry a
     // stroked foreground paint, at the SAME box width so positions match the
-    // fill paragraphs. Only the laid-out `Paragraph`s are needed — overlays /
+    // fill paragraphs. Only the laid-out `Paragraph`s are needed: overlays /
     // prefixes / metrics are painted with the FILL pass, so the stroke set is a
     // pure visual underlay. The line budget that truncation produced is mirrored
     // by capping each stroke paragraph at the matching fill paragraph's line
@@ -346,7 +346,7 @@ fn build_stroke_paragraphs(
 /// Build a stroked-foreground `TextStyle` from a fill run's `base` style: clone
 /// it (so font / size / spacing / variation axes are preserved) and replace its
 /// foreground paint with a Stroke-style `SkPaint` of exactly `width`. The caller
-/// (`build_stroke_paragraphs`) passes the position-adjusted width — raw for
+/// (`build_stroke_paragraphs`) passes the position-adjusted width: raw for
 /// center, doubled for inside/outside (the doubled band is masked by the fill in
 /// `paint_text`). No blend mode here: `paint_text` does the per-position layering.
 fn stroke_text_style(base: &TextStyle, stroke_color: u32, width: f32) -> TextStyle {
@@ -361,7 +361,7 @@ fn stroke_text_style(base: &TextStyle, stroke_color: u32, width: f32) -> TextSty
 }
 
 /// One paragraph laid out, plus the geometry `layout_text` derives from it. Kept
-/// internal — `layout_text` stacks these into the public `CachedText`.
+/// internal: `layout_text` stacks these into the public `CachedText`.
 /// The paragraph geometry shared by painting, readback and logical measurement.
 pub(super) struct LaidParagraph {
     pub(super) paragraph: Paragraph,
@@ -549,7 +549,7 @@ fn painted_last_visible_end(paragraph: &Paragraph) -> Option<u32> {
 /// the rest dropped.
 ///
 /// MULTI-PARAGRAPH BEHAVIOR (documented choice): the budget is a single line
-/// count shared across the stacked paragraphs, consumed in document order — so a
+/// count shared across the stacked paragraphs, consumed in document order, so a
 /// node with several short paragraphs ellipsizes on whichever paragraph the line
 /// budget runs out in, and later paragraphs vanish entirely. The
 /// height-fit count walks the SAME stacked heights the paint uses (each
@@ -590,12 +590,12 @@ fn apply_truncation(
     let mut kept: Vec<LaidParagraph> = Vec::with_capacity(laid.len());
     for lp in laid.drain(..) {
         if remaining == 0 {
-            // Budget exhausted — this and every later paragraph is dropped.
+            // Budget exhausted: this and every later paragraph is dropped.
             break;
         }
         let line_count = lp.paragraph.get_line_metrics().len();
         if line_count <= remaining {
-            // Fits whole — keep it and consume its lines.
+            // Fits whole: keep it and consume its lines.
             remaining -= line_count;
             kept.push(lp);
         } else {
@@ -611,7 +611,7 @@ fn apply_truncation(
     *laid = kept;
 }
 
-/// Stack the laid-out paragraphs into the public `CachedText` — compute block
+/// Stack the laid-out paragraphs into the public `CachedText`: compute block
 /// offsets (gap-above + measured height), the widest content, and gather the
 /// per-paragraph fields. The same for the truncated and non-truncated paths.
 fn assemble(

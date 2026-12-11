@@ -12,8 +12,8 @@ export interface ColorStop {
  * A 2×3 affine gradient transform, row-major: `[m00, m01, m02, m10, m11, m12]`
  * mapping the node's NORMALIZED [0,1]² box space INTO the gradient's parametric
  * unit space (a point maps via `x' = m00·x + m01·y + m02`,
- * `y' = m10·x + m11·y + m12`). This is the FULL affine — rotation + shear +
- * scale + translate — the axis-aligned `angle`/`center`/`radius` fields can't
+ * `y' = m10·x + m11·y + m12`). This is the FULL affine, rotation + shear +
+ * scale + translate, the axis-aligned `angle`/`center`/`radius` fields can't
  * represent. When present it is the source of truth for the gradient's
  * orientation (the renderer applies it as the Skia local matrix); the
  * `angle`/`center`/`radius` fields remain the axis-aligned geometry that the
@@ -77,7 +77,7 @@ export type ImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
 /**
  * An image paint. `imageHash` is a content hash that resolves the image bytes
  * against the document's image registry (`WorkspaceDoc.getImage`). The bytes
- * themselves never live on the paint — only the handle. `scaleMode` controls
+ * themselves never live on the paint: only the handle. `scaleMode` controls
  * how the resolved texture fits the node's box (a `ScaleMode`, lower-cased to
  * match the rest of the engine's paint vocabulary).
  */

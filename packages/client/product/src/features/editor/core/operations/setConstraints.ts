@@ -7,12 +7,12 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 
 export interface SetConstraintsInput {
   nodeIds: readonly string[];
-  /** A partial patch — the untouched axis keeps its current value. */
+  /** A partial patch: the untouched axis keeps its current value. */
   patch: Partial<ConstraintsComponent>;
 }
 
 /**
- * Internal logic for setConstraints — pure work, no atomic boundary. Merges the
+ * Internal logic for setConstraints: pure work, no atomic boundary. Merges the
  * patch onto each node's CURRENT constraints (an absent component defaults to
  * `min/min`), so a single-axis write never clobbers the other axis.
  * Use `setConstraints` (without underscore) from external callers.
@@ -29,7 +29,7 @@ export function _setConstraints(input: SetConstraintsInput): OperationResult {
 }
 
 /**
- * Canonical constraints write — sets/merges the per-axis pin/scale behaviour on
+ * Canonical constraints write: sets/merges the per-axis pin/scale behaviour on
  * every listed node. A component write (not a `@repo/workspace/operations`
  * `Operation` union member); follows the `updateComponent`-family pattern.
  * Wrapped in one labeled workspace action so a multi-node write is a single undo entry.

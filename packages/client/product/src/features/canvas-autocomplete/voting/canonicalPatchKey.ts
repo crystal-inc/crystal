@@ -8,7 +8,7 @@ import type { CrystalAttrValue, CrystalPatchOp } from '@repo/crystal-format';
 import type { ValidCompletion } from '../types';
 
 /**
- * The key compares values, it never admits them — so, as in `@repo/crystal-format`'s own
+ * The key compares values, it never admits them, so, as in `@repo/crystal-format`'s own
  * canonical helper, a string may be as long as anything the engine's serialized document could
  * carry (a long text run, a data-URL image `src`), not the 16 384 default of an ordinary field.
  */
@@ -17,7 +17,7 @@ const BUDGET: CanonicalJsonStringBudget = {
 };
 
 /**
- * Geometry agrees to the unit; a fraction (opacity, smoothing, a colour channel) to 0.01 —
+ * Geometry agrees to the unit; a fraction (opacity, smoothing, a colour channel) to 0.01:
  * rounding those to the unit would make two disagreeing replies vote together.
  */
 const roundNumber = (v: number): number =>

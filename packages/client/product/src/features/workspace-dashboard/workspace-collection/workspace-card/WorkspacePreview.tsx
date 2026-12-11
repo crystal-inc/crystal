@@ -17,8 +17,8 @@ export function WorkspacePreview({
     <WorkspacePreviewImage
       key={theme}
       workspaceId={workspace.id}
-      // Hover deepens the sheet's own shadow — the page lifts a little toward
-      // the hand, the same physical answer the shell's raised tiles give —
+      // Hover deepens the sheet's own shadow (the page lifts a little toward
+      // the hand, the same physical answer the shell's raised tiles give)
       // while the press stays with the link's scale, which this scales along
       // with.
       // The design's file card: 248 × 156, the ring + drop shadow.

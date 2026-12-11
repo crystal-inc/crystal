@@ -50,10 +50,10 @@ export interface PasteContext {
 
 /**
  * The selection's meaning for a paste, decided once for every pasted item:
- *  - `into`: one container is selected — paste inside it, as its last child;
- *  - `after`: anything else is selected — paste beside it, directly after
+ *  - `into`: one container is selected; paste inside it, as its last child;
+ *  - `after`: anything else is selected; paste beside it, directly after
  *    `anchorId` (in an auto layout parent, next in the flow);
- *  - `original`: nothing usable is selected — paste where the source sat.
+ *  - `original`: nothing usable is selected; paste where the source sat.
  */
 export type PasteTarget =
   | { readonly kind: 'into'; readonly containerId: string }
@@ -115,8 +115,8 @@ type DestinationCandidate =
  * in order and each must pass `canAcceptChildInGraph`: the target itself, then
  * beside the selected container, then the source's own parent, then the page.
  *
- * `after` follows `afterId` — the anchor for the first item, the previously
- * pasted root for the next — so a multi-item paste keeps its order after the
+ * `after` follows `afterId` (the anchor for the first item, the previously
+ * pasted root for the next) so a multi-item paste keeps its order after the
  * anchor. Positions (all in the destination's local space):
  *  - into a container: the source's own relative position when the root fits
  *    inside the container, otherwise centred in it (an auto layout container

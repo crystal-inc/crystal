@@ -14,7 +14,7 @@ import type {
  * Array-backed components on a node, as a VALUE so callers can iterate them.
  *
  * Every consumer that walks "all the collections" walks this one list, and the
- * type below is derived from it — so a fourth collection is added in one place
+ * type below is derived from it, so a fourth collection is added in one place
  * and cannot be missed by a loop or a test fixture that spelled the set out by
  * hand. The branch that added instance overrides shipped exactly that bug: an
  * arbitrary generated two of the three, leaving the third never exercised.
@@ -22,7 +22,7 @@ import type {
 export const COLLECTION_KEYS = ['fills', 'strokes', 'effects'] as const;
 
 /** Array-backed components on a node. Individual entries must be edited
- *  through the dedicated `*CollectionItem` methods — generic
+ *  through the dedicated `*CollectionItem` methods: generic
  *  `updateComponent` does NOT patch these. */
 export type CollectionKey = (typeof COLLECTION_KEYS)[number];
 
@@ -80,14 +80,14 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   // --- Text bodies (declared on `SceneTextBodyAccess`) ---
   //
   // A text node's rich-text body is reached ONLY through these four verbs:
-  //   editTextBody(nodeId, edit) — edit the body in place through a
+  //   editTextBody(nodeId, edit): edit the body in place through a
   //     `TextBodyHandle`. Runs inside the caller's open transaction and marks
   //     the node changed with a `textBody` fact, exactly as any nested body
   //     write does. `false` when the node has no body.
-  //   readTextBody(nodeId) — the body's content as PM JSON.
-  //   getTextBodyRevision(nodeId) — changes with every body change from any
+  //   readTextBody(nodeId): the body's content as PM JSON.
+  //   getTextBodyRevision(nodeId): changes with every body change from any
   //     writer; caches key on `(nodeId, revision)`, never fragment identity.
-  //   textBodyFragment(nodeId) — the live fragment, for binding an editor
+  //   textBodyFragment(nodeId): the live fragment, for binding an editor
   //     (ySyncPlugin) and for read-only position helpers. Never write to it.
   // `node.components.text.doc` on a node VALUE is for reading only.
 
@@ -112,7 +112,7 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
    *  same-transaction mutations. Pass `null` for the root list. */
   getChildIds(parentId: string | null): readonly string[];
   /**
-   * LIVE child ids of `parentId` — correct even mid-write-batch, BEFORE the
+   * LIVE child ids of `parentId`: correct even mid-write-batch, BEFORE the
    * observer has rebuilt the `byParent` shadow index. Reads the authoritative
    * parent-link state directly when inside an outer transaction, so a caller
    * that just moved/removed a child within a coalescing `doc.atomic` sees the
@@ -156,7 +156,7 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   ): void;
   removeNode(id: string): void;
   /**
-   * Delete only this node's own Y.Map entry — does NOT traverse or delete
+   * Delete only this node's own Y.Map entry: does NOT traverse or delete
    * descendants. Safe to call when all children have already been moved away
    * (e.g. inside `unwrapContainer`), including inside an outer Yjs transaction
    * where the `byParent` shadow index is stale and `removeNode` would
@@ -187,8 +187,8 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   removeComponentPropertyValue(id: string, defId: string): void;
 
   /*
-   * Collection items (fills, strokes, effects) are addressed by IDENTITY —
-   * their `referenceId` — never by sorted position: a position is one
+   * Collection items (fills, strokes, effects) are addressed by IDENTITY,
+   * their `referenceId`, never by sorted position: a position is one
    * replica's view and names a neighbour once a peer inserts or removes a
    * sibling. Every stored item carries an id; see `collectionItems.ts` for
    * minting and for legacy rows persisted without one.
@@ -196,7 +196,7 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
 
   /**
    * Patch the item `itemId` inside an array-backed component. Individual-field
-   * updates preserve CRDT semantics — concurrent peer edits to other items /
+   * updates preserve CRDT semantics: concurrent peer edits to other items /
    * other fields of the same item merge cleanly. `undefined` values are
    * skipped; the id itself is immutable (a `referenceId` in the patch is
    * ignored). No-op when no item carries the id.
@@ -216,7 +216,7 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
     items: readonly CollectionItem<K>[],
   ): void;
   /** Insert a new item at sort-order `index` (appended when omitted) and
-   *  return the id it was stored under — its own `referenceId` unless absent
+   *  return the id it was stored under: its own `referenceId` unless absent
    *  or already used by a sibling, in which case a fresh one is minted.
    *  `undefined` when the node does not exist. */
   insertCollectionItem<K extends CollectionKey>(
@@ -241,8 +241,8 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
     field: keyof CollectionItem<K> & string,
   ): void;
   /**
-   * Resolve the item at sort-order `index` — the position a caller's VIEW
-   * shows it at — to its id, reading the live CRDT state. A legacy row stored
+   * Resolve the item at sort-order `index`, the position a caller's VIEW
+   * shows it at, to its id, reading the live CRDT state. A legacy row stored
    * without an id is stamped first: with `preferredId` when given and unused
    * by a sibling, otherwise with an id every replica derives identically.
    * Returns the row's id (which differs from `preferredId` when the row was
@@ -258,7 +258,7 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
     preferredId?: string,
   ): string | undefined;
   /**
-   * Read the item `itemId` from the live CRDT state — so it reflects writes
+   * Read the item `itemId` from the live CRDT state, so it reflects writes
    * queued earlier in the SAME transaction (the shadow hasn't rebuilt yet).
    * Use it when a write must compose on top of an earlier same-transaction
    * write, or to ask whether an item exists right now. `undefined` when no

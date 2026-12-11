@@ -87,7 +87,7 @@ const sameInk = (a: Raster, b: Raster) =>
   Math.abs(a.height - b.height) <= 2 && Math.abs(a.width - b.width) <= 2;
 
 describe('Live text collaboration', () => {
-  it('COLLAB-005 — peer text glyphs, transient caret/range and held font sizes', async () => {
+  it('COLLAB-005: peer text glyphs, transient caret/range and held font sizes', async () => {
     await withLiveCollaboration(async (pair) => {
       const { h, ui, guest, workspaceId, linkId } = pair;
       const { start, ownerStart, collaboratorColour } = pair;

@@ -3,7 +3,7 @@
  *
  * A marquee drag calls `setSelection(...)` on every pointermove. If one such
  * write re-renders every mounted layer row, the cost of a pointermove scales
- * with the document rather than with what the pointer actually did — which is
+ * with the document rather than with what the pointer actually did, which is
  * what freezes a large page even when the marquee is over empty space and
  * selects nothing at all.
  *
@@ -60,7 +60,7 @@ afterEach(() => {
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
-/** A page holding ROW_COUNT sibling rects at the root — every one a mounted row. */
+/** A page holding ROW_COUNT sibling rects at the root: every one a mounted row. */
 async function renderWideTree() {
   const rendered = await renderWithDoc(<div />);
   const graph = rendered.doc.getPages()[0]!.sceneGraph;
@@ -123,7 +123,7 @@ describe('layers selection fan-out', () => {
     );
     expect(repeat).toBe(0);
 
-    // Seed a 10-row marquee, then extend it by one — the shape of a drag that
+    // Seed a 10-row marquee, then extend it by one: the shape of a drag that
     // is sweeping across the page picking up elements as it goes.
     act(() =>
       useSelectionStore

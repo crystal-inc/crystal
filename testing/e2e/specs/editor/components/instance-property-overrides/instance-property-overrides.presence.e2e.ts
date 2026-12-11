@@ -14,8 +14,8 @@ import {
   setStrokes,
 } from './_instancePropertyOverridesTestKit.ts';
 
-describe('editor component instance property overrides — presence', () => {
-  it('CMP-OVR-004 — setting an inherited fill to its visible value is a no-op', async () => {
+describe('editor component instance property overrides: presence', () => {
+  it('CMP-OVR-004: setting an inherited fill to its visible value is a no-op', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await changeHistorySentinelWidth(harness, 121);
       await selectInstance(harness, 'Instance A');
@@ -30,7 +30,7 @@ describe('editor component instance property overrides — presence', () => {
     });
   });
 
-  it('CMP-OVR-005 — manually restoring main stroke values retains the override', async () => {
+  it('CMP-OVR-005: manually restoring main stroke values retains the override', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
       await setStrokes(harness, OVERRIDE_COLLECTIONS.customStrokesB);
@@ -42,7 +42,7 @@ describe('editor component instance property overrides — presence', () => {
     });
   });
 
-  it('CMP-OVR-006 — temporary equality with main effects retains the override', async () => {
+  it('CMP-OVR-006: temporary equality with main effects retains the override', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
       await setEffects(harness, OVERRIDE_COLLECTIONS.customEffectsB);

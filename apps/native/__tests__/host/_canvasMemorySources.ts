@@ -101,7 +101,7 @@ export async function seedMemoryDocument(
     { transform: { x: 140, y: 16, width: 300, height: 80 } },
     {
       content: {
-        textContent: 'Text payload — geometry remains explicitly unmeasured',
+        textContent: 'Text payload: geometry remains explicitly unmeasured',
       },
     },
   );

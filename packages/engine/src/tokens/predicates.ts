@@ -14,7 +14,7 @@ export function hasSource<T extends TokenValue>(
 }
 
 /**
- * True when the value carries inline `parts` (composites only — typography,
+ * True when the value carries inline `parts` (composites only: typography,
  * stroke, effect). Composites with whole-source references return false.
  */
 export function hasParts<T extends TokenValue>(

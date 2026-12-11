@@ -49,7 +49,7 @@ export class MissingFontFaceError extends GeometryResourcePendingError {
 /**
  * The face resolved, but its bytes are not a font HarfBuzz can measure.
  *
- * HarfBuzz does not fail on garbage — it falls back to a nominal advance and returns a plausible
+ * HarfBuzz does not fail on garbage. It falls back to a nominal advance and returns a plausible
  * number. The sentinel bytes this codebase used to ship (`[70,48,4,0]`) measure within 3% of real
  * Inter that way, while carrying no `head` table and zero mapped codepoints.
  */
@@ -75,7 +75,7 @@ interface ParsedFont {
 
 /**
  * Parse the shorthand `buildCanvasFontString` writes: `[italic ]<weight> <size>px "<family>", …`.
- * Not a general CSS parser — it reads exactly what this codebase writes, and refuses anything else
+ * Not a general CSS parser. It reads exactly what this codebase writes, and refuses anything else
  * rather than inventing a default.
  */
 function parseFontShorthand(value: string): ParsedFont | null {
@@ -201,7 +201,7 @@ function readHheaMetrics(
 /**
  * Process-wide, keyed by content hash. A factory closure would not do: the projection environment
  * is rebuilt per request, so a closure-scoped cache prepares every face again on every request and
- * the WASM heap it allocates is never reclaimed — harfbuzzjs exposes no `destroy()` and its
+ * the WASM heap it allocates is never reclaimed; harfbuzzjs exposes no `destroy()` and its
  * `FinalizationRegistry` does not fire in practice.
  */
 // Candidate imports rebuild their projection environment per request, so this
@@ -274,7 +274,7 @@ function shapeAdvancePx(
  * canonical canvas sizing uses `TextLayoutMetricsProvider` separately.
  *
  * The pipeline creates a context per paragraph and per flushed line, and preparing an 862 KB face
- * each time costs ~12× the measurement — so the prepared face comes from the module-scope cache
+ * each time costs ~12× the measurement, so the prepared face comes from the module-scope cache
  * above, not from anything this factory owns.
  */
 export function createFontTableMeasureContextFactory(

@@ -5,14 +5,14 @@ Crystal is a professional design tool: a pnpm + Turborepo monorepo with shipped 
 ## Architecture
 
 ```
-apps/web · apps/native  — composition roots: install a ClientHost, render ProductApp
-    └── @repo/product         — the editor: React UI + Zustand stores (orchestrator)
-            └── @repo/renderer      — render-core host, interactions, chrome projection
-                    └── @repo/engine      — pure TypeScript domain model
+apps/web · apps/native  # composition roots: install a ClientHost, render ProductApp
+    └── @repo/product         # the editor: React UI + Zustand stores (orchestrator)
+            └── @repo/renderer      # render-core host, interactions, chrome projection
+                    └── @repo/engine      # pure TypeScript domain model
 ```
 
-- `@repo/engine` must remain pure TypeScript — no framework imports. It uses data-structure libraries (`yjs`, ProseMirror, `zod`, `rbush`), never React, Zustand or a platform API.
-- `@repo/renderer` must never import Zustand or any state management — all state flows through `CanvasStateProvider`, and `@repo/product` supplies the adapter over its stores.
+- `@repo/engine` must remain pure TypeScript: no framework imports. It uses data-structure libraries (`yjs`, ProseMirror, `zod`, `rbush`), never React, Zustand or a platform API.
+- `@repo/renderer` must never import Zustand or any state management: all state flows through `CanvasStateProvider`, and `@repo/product` supplies the adapter over its stores.
 - The apps are endpoints. "The editor does X" belongs in `@repo/product`; an app changes only for genuinely per-platform behaviour, through `ClientHost` or a `.web` / `.tauri` module.
 
 Every package's README is its architecture rule, loaded automatically for files under it. Supporting packages: `@repo/workspace` (Y.Docs, pages, Tokens, undo, persistence), `@repo/crystal-format` (the `.crystal` format agents read and write), `@repo/document-ops` (compact document model), `@repo/design-render` (rendering a design off the canvas), `@repo/render-core` (Rust/Skia rasterizer), `@repo/ui-kit`, `@repo/paint`, `@repo/shared`, `@repo/api-contracts`, `@repo/web-capture`. `apps/server` is a private submodule: with access, `apps/server/README.md` is its architecture rule, read in place; without access it stays empty, so say the submodule is missing and stop rather than recreating its files.
@@ -35,4 +35,4 @@ Every package's README is its architecture rule, loaded automatically for files 
 - Composition over inheritance; small, focused components; state colocated with its use.
 - `@repo/product` layers: hooks (`core/hooks/`, wrap stores) → compounds (UI structure only, zero domain logic, `{ state, actions, meta }` context) → templates (layouts). Components never import stores directly.
 - React 19: `use()` for context, ref as a prop.
-- Don't add `Object.freeze` by default — `readonly` types already express immutability. Use it only when there is genuinely no other way to protect shared runtime state.
+- Don't add `Object.freeze` by default: `readonly` types already express immutability. Use it only when there is genuinely no other way to protect shared runtime state.

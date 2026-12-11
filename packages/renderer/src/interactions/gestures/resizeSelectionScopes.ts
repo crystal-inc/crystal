@@ -23,7 +23,7 @@ import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBo
 import { selectionBoxPlacement } from '../selectionBoxPlacement';
 
 /** What snapping needs from the scene, or `null` while the gesture is not
- *  snapping at all — the Control bypass, or a scale. */
+ *  snapping at all: the Control bypass, or a scale. */
 export interface ResizeSnapInput {
   readonly targets: SnapTarget[];
   /** Snap radius, already converted from screen pixels to world units. */
@@ -48,7 +48,7 @@ export function resizeSelectionScopes(
   readonly guides: SnapLine[];
 } {
   // TODO(S4): this mapping reproduces today's behaviour. The audit probe for
-  // Shift / Alt on a multi-element selection has not confirmed it yet — when it
+  // Shift / Alt on a multi-element selection has not confirmed it yet. When it
   // lands, THESE TWO LINES change, not the geometry.
   const anchor = modifiers.alt ? 'center' : 'opposite';
   const coupling = modifiers.shift || modifiers.scale ? 'uniform' : 'free';
@@ -89,8 +89,8 @@ export function resizeSelectionScopes(
     : { correction: IDENTITY_AFFINE, guides: [] as SnapLine[] };
 
   const updates = applySelectionTransform(
-    // The correction rides on the LEFT — it acts on where the gesture already
-    // put the selection — and is carried into the scope's own space on the way,
+    // The correction rides on the LEFT (it acts on where the gesture already
+    // put the selection) and is carried into the scope's own space on the way,
     // because that is the space every matrix in this module speaks. With no
     // snap in range the correction is the identity and this reproduces `matrix`
     // cell for cell.

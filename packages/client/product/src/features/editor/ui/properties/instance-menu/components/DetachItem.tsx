@@ -7,7 +7,7 @@ import { formatShortcutKeys } from '@/shared/utils/keyboard';
 import { useInstanceMenu } from '../context/InstanceMenuContext';
 
 /**
- * "Detach instance" — the hint is read from the shortcut table rather than
+ * "Detach instance": the hint is read from the shortcut table rather than
  * spelled out here, so rebinding the key rebinds the label with it. Indexed by
  * the same constant the table entry is written with, so the lookup cannot miss.
  */

@@ -35,7 +35,7 @@ export class BatchSiblingAllocator {
    *  writes in the open transaction. */
   private readonly readLiveParents: () => ReadonlyMap<string, string | null>;
   /** True while the open transaction has written no hierarchy yet and the
-   *  committed index is exact — then a parent's committed children ARE its
+   *  committed index is exact, then a parent's committed children ARE its
    *  live children. */
   private readonly committedIsLive: () => boolean;
 
@@ -115,7 +115,7 @@ export class BatchSiblingAllocator {
   }
 
   /**
-   * Run `fn` after checking whether a transaction was already open — if
+   * Run `fn` after checking whether a transaction was already open. If
    * so, increment `nestedTxDepth` for its duration so `computeIndexAt`
    * knows to bypass the shadow (which won't rebuild until the outer
    * transact commits). For lone ops (no transaction open at entry), `fn`
@@ -135,7 +135,7 @@ export class BatchSiblingAllocator {
     // Fast path: outside any outer transaction the shadow reflects the
     // pre-op state, which is exactly the input we want for one append.
     // Slow path: nested inside a `batchUpdate` / external `doc.atomic`
-    // the shadow misses prior writes in the same batch — scan `yNodes`
+    // the shadow misses prior writes in the same batch; scan `yNodes`
     // directly so consecutive moves to the same parent don't collide on
     // `sys:index` (the canonical case: `wrapInContainer` moving N pre-
     // sorted ids into a freshly added wrapper).
@@ -221,7 +221,7 @@ export class BatchSiblingAllocator {
     return this.groupOf(parentId)?.entries ?? this.writableGroupOf(parentId);
   }
 
-  /** True when the batch sibling cache belongs to the CURRENT transaction —
+  /** True when the batch sibling cache belongs to the CURRENT transaction:
    *  the mutator hooks below only maintain a live cache; with no cache (or a
    *  stale one from a previous batch) they no-op and the next
    *  `batchSiblingsOf` re-seeds from live `yNodes`. */
@@ -231,7 +231,7 @@ export class BatchSiblingAllocator {
   }
 
   /** Record `id`'s freshly-written `sys:index` under `parentId` in the batch
-   *  sibling cache (sorted insert; appends — the bulk-import case — hit the
+   *  sibling cache (sorted insert; appends, the bulk-import case, hit the
    *  O(1) push fast path). Also establishes groups for parents created after
    *  the initial scan. Invalidated reorders are re-read on next allocation. */
   record(parentId: string | null, id: string, sysIndex: string): void {

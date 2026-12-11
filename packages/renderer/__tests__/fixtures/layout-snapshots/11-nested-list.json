@@ -1,6 +1,6 @@
 {
   "id": "11-nested-list",
-  "description": "Bullet list with a nested sub-list — checks two-deep listIndent + parent/child prefix glyphs.",
+  "description": "Bullet list with a nested sub-list: checks two-deep listIndent + parent/child prefix glyphs.",
   "fragmentJson": {
     "type": "doc",
     "content": [

@@ -10,7 +10,7 @@ import { buildTextCreationMarks } from './buildTextCreationMarks';
  *
  * The initial doc has one empty paragraph carrying the preset's paragraph attrs.
  * Run-level marks live in the editor's `storedMarks` (set at editor-mount time
- * from the same preset plus optional creation snapshot), NOT in the fragment —
+ * from the same preset plus optional creation snapshot), NOT in the fragment:
  * empty PM text can't carry marks. The first character typed picks up
  * storedMarks; subsequent characters inherit from the previous (PM's default
  * behavior).

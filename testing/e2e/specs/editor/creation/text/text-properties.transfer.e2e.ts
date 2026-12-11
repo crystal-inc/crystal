@@ -42,8 +42,8 @@ async function expectSelectedMixedSourceTypography(
   await expectTextProperties(harness, SIZE_18_TEXT_PROPERTIES);
 }
 
-describe('editor text creation properties — transfer', () => {
-  it('TXT-DEF-032 — duplicate preserves the source typography instead of applying sticky properties', async () => {
+describe('editor text creation properties: transfer', () => {
+  it('TXT-DEF-032: duplicate preserves the source typography instead of applying sticky properties', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedBold30(harness);
@@ -57,7 +57,7 @@ describe('editor text creation properties — transfer', () => {
     });
   });
 
-  it('TXT-DEF-032 — internal copy and paste preserves the source typography', async () => {
+  it('TXT-DEF-032: internal copy and paste preserves the source typography', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedBold30(harness);
@@ -72,7 +72,7 @@ describe('editor text creation properties — transfer', () => {
     });
   });
 
-  it('TXT-DEF-036 — external rich paste on canvas creates plain text with global properties', async () => {
+  it('TXT-DEF-036: external rich paste on canvas creates plain text with global properties', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedBold30(harness);
@@ -92,7 +92,7 @@ describe('editor text creation properties — transfer', () => {
     });
   });
 
-  it('TXT-DEF-036 — external rich paste in active editing uses and captures the local typing style', async () => {
+  it('TXT-DEF-036: external rich paste in active editing uses and captures the local typing style', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedBold30(harness);

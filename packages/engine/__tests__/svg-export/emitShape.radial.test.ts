@@ -10,7 +10,7 @@ const redFill: Fill = {
   visible: true,
 };
 
-describe('serializeNodeToSvg — radial primitive', () => {
+describe('serializeNodeToSvg: radial primitive', () => {
   it('serializes a polygon to a <path d> derived from the radial contour', () => {
     const graph = createStandaloneSceneGraph();
     const polygon = createNode('polygon', {

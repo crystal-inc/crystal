@@ -60,7 +60,7 @@ import type {
 } from '../../rendering/helpers/boxLabelPlacement';
 
 /**
- * Pure encoder for the chrome channel — the SEPARATE per-frame wire that pushes
+ * Pure encoder for the chrome channel: the SEPARATE per-frame wire that pushes
  * editor chrome (selection boxes + handles, snap guides, marquee, hover outline,
  * container labels, remote cursors) to render-core. It mirrors the Rust
  * `decode_chrome` reader (`scene/chrome_state.rs`); ONE schema (`delta-v2.json`'s
@@ -80,8 +80,8 @@ import type {
  * holding each label's text then each cursor's name in record order (slice = its
  * `textByteLen` / `nameByteLen`). Corner-handle, path-vertex, measure-line,
  * remote-selection, pen-guide, layout-grid, Component Set outline and Auto Layout records
- * carry NO blob content —
- * they sit after the cursors, before the blob (corner handles, then path
+ * carry NO blob content.
+ * They sit after the cursors, before the blob (corner handles, then path
  * vertices, then measure lines, then remote selections, then pen guides, then
  * layout grids, then Component Set outlines, then Auto Layout marks).
  *
@@ -95,7 +95,7 @@ import type {
  * Convert the engine's degrees (the unit of every `TransformComponent.rotation`
  * / `getEffectiveWorldTransform().rotation`) into the RADIANS the chrome wire +
  * the Rust paint pass consume (`b.rotation.sin_cos()`). The producers of a
- * `FlatChromeBox` MUST call this — the wire contract is radians, the engine
+ * `FlatChromeBox` MUST call this: the wire contract is radians, the engine
  * speaks degrees, and `set_chrome` is the boundary between the two.
  */
 export const degToRad = (deg: number): number => (deg * Math.PI) / 180;
@@ -106,7 +106,7 @@ export const degToRad = (deg: number): number => (deg * Math.PI) / 180;
  *
  * The shear is not decoration. A multi-selection resize stretches its members
  * along the selection box's axes, so a member sitting at an angle to that box
- * becomes a parallelogram — and an outline that carried rotation alone would
+ * becomes a parallelogram, and an outline that carried rotation alone would
  * draw a rotated RECTANGLE around it, with its handles off the shape's corners.
  * `skew` is the same angle the engine's `TransformComponent.skew` holds and the
  * same one the body's D10 matrix paints with, in radians like `rotation`.
@@ -122,7 +122,7 @@ export interface FlatChromeBox {
 
 /**
  * One vertex of a chrome contour: a world-space anchor plus the ABSOLUTE world
- * endpoints of its two bezier handles (not offsets — the producer has already
+ * endpoints of its two bezier handles (not offsets: the producer has already
  * mapped them through the node's effective world affine, so render-core only
  * projects). A handle that is absent leaves its endpoint fields at zero and its
  * flag clear; the reader substitutes the anchor, which is the degenerate cubic
@@ -151,7 +151,7 @@ export interface FlatChromeContourVertex {
  * It is a contour rather than a box because hover promises "this is what one
  * click will select", and since a click lands on the shape as drawn, an outline
  * that followed the box would be showing the wrong promise. An element the hit
- * test has no contour for — text, a slice, a group, an instance — hands over
+ * test has no contour for (text, a slice, a group, an instance) hands over
  * the four corners of its box through this same field, so there is one shape on
  * the wire and one thing to draw rather than a list of types.
  *
@@ -159,7 +159,7 @@ export interface FlatChromeContourVertex {
  * otherwise. That is the settled rule "hover mirrors the hit test" taken
  * literally: the hit test closes an open subpath implicitly, because a fill
  * closes what the outline leaves open, so the closing edge really is a boundary
- * of the region one click takes. It costs one thing, and it is worth knowing —
+ * of the region one click takes. It costs one thing, and it is worth knowing,
  * on an OPEN path there is a short stretch of outline with no stroke painted
  * under it. Drawing that ring open instead would mean outlining less than the
  * click takes, which is the promise this whole outline exists to keep.
@@ -203,14 +203,14 @@ export interface FlatChromeRect {
 export type FlatChromeMarquee = FlatChromeRect;
 
 /**
- * A label attached to something on the canvas — a container's name, a
+ * A label attached to something on the canvas: a container's name, a
  * selection's size badge, a measurement number. `text` lands in the trailing
  * blob.
  *
  * The record is a RESOLVED PLACEMENT rather than a box. TypeScript owns which
  * visual edge the label hangs off, which way it reads and where along that edge
  * it sits (`@repo/renderer`'s `boxLabelPlacement`); what crosses the wire is the
- * answer — a world anchor ON that edge, the readable unit tangent, the outward
+ * answer: a world anchor ON that edge, the readable unit tangent, the outward
  * unit normal, and the clearance in CSS px. Render-core projects the anchor with
  * the live viewport, keeps the directions (the projection is a positive uniform
  * scale, so it maps a direction to itself), applies the gap in screen pixels and
@@ -222,7 +222,7 @@ export type FlatChromeMarquee = FlatChromeRect;
  * second time at the other end.
  */
 export interface FlatChromeLabel {
-  /** World anchor on the source edge — the gap is NOT applied yet. */
+  /** World anchor on the source edge: the gap is NOT applied yet. */
   anchorX: number;
   anchorY: number;
   /** Readable unit tangent in world space; the text runs along it. */
@@ -244,7 +244,7 @@ export interface FlatChromeLabel {
   fitBasedVisibility?: boolean;
   /**
    * Draw the glyphs inside a bordered tag (a section's name). Absent: plain
-   * glyphs — a frame's name, a selection's dimensions, a measurement. The gap
+   * glyphs, a frame's name, a selection's dimensions, a measurement. The gap
    * is then the clearance to the tag's near side.
    */
   pill?: ChromeLabelPill;
@@ -263,7 +263,7 @@ export interface ChromeLabelPill {
   radiusPx: number;
 }
 
-/** The placement half of a label record — everything `boxLabelPlacement` decides. */
+/** The placement half of a label record. Everything `boxLabelPlacement` decides. */
 export type FlatChromeLabelPlacement = Pick<
   FlatChromeLabel,
   | 'anchorX'
@@ -279,8 +279,8 @@ export type FlatChromeLabelPlacement = Pick<
 /**
  * Spell a resolved placement onto the record's flat fields.
  *
- * Both producers that hang a label off a box — the container name and the size
- * badge — carry the placement across UNCHANGED, so the flattening is written
+ * Both producers that hang a label off a box, the container name and the size
+ * badge, carry the placement across UNCHANGED, so the flattening is written
  * once here rather than as two identical lists of eight fields that would then
  * have to be kept in step. It takes the WORLD placement deliberately: a screen
  * one is not assignable, and the wire carries world.
@@ -316,7 +316,7 @@ export interface FlatChromeCursor {
  * A remote collaborator's selection box (7f.3): a rotated world box drawn in THAT
  * user's color. Separate from the local `FlatChromeSelection` (which derives color
  * from flags + theme + carries handles) so the remote-peer path never disturbs the
- * local-selection draw — a remote box is a plain colored outline, no handles.
+ * local-selection draw: a remote box is a plain colored outline, no handles.
  */
 export interface FlatRemoteSelection {
   x: number;
@@ -324,10 +324,10 @@ export interface FlatRemoteSelection {
   w: number;
   h: number;
   /**
-   * Rotation in RADIANS (the wire contract — same as every `FlatChromeBox`). This
+   * Rotation in RADIANS (the wire contract: same as every `FlatChromeBox`). This
    * record has NO production producer yet (multiplayer not live); when the
    * flip-time producer lands, it MUST pass the peer's world rotation (engine
-   * DEGREES) through `degToRad` before writing this field — exactly the trap
+   * DEGREES) through `degToRad` before writing this field, exactly the trap
    * commit e03f50e2 fixed for the local selection record. A raw-degrees value
    * here paints the remote box at the wrong angle.
    */
@@ -338,8 +338,8 @@ export interface FlatRemoteSelection {
 
 /**
  * The corner-radius drag handles for the single eligible selected node: its world
- * box (x/y top-left, w/h, rotation/skew in RADIANS — producers go through `degToRad`)
- * plus the four effective corner radii (TL/TR/BR/BL) in world units. PURE WORLD —
+ * box (x/y top-left, w/h, rotation/skew in RADIANS: producers go through `degToRad`)
+ * plus the four effective corner radii (TL/TR/BR/BL) in world units. PURE WORLD:
  * the render-core chrome pass applies the 16px screen-floor + the 3.5px circle +
  * the 1px stroke render-side (constant-px), so the raw radii (not the inset
  * offsets) ride the wire.
@@ -349,9 +349,9 @@ export interface FlatCornerHandles {
   y: number;
   w: number;
   h: number;
-  /** Rotation in radians (the wire contract — see `degToRad`). */
+  /** Rotation in radians (the wire contract; see `degToRad`). */
   rotation: number;
-  /** Shear in radians (the wire contract — see `degToRad`). */
+  /** Shear in radians (the wire contract; see `degToRad`). */
   skew: number;
   /** Effective corner radii in world units, TL/TR/BR/BL order. */
   radii: [number, number, number, number];
@@ -393,7 +393,7 @@ export interface FlatMeasureLine {
   endTick: boolean;
   /**
    * Equal-spacing affordance (7c.3): when set, the render-core pass draws a small
-   * `=` marker at the segment midpoint — the "distribute evenly" cue for gaps
+   * `=` marker at the segment midpoint; the "distribute evenly" cue for gaps
    * that have equalized during a drag. Optional (defaults to false on the wire).
    */
   equalMark?: boolean;
@@ -404,14 +404,14 @@ export interface FlatMeasureLine {
  * selection color by the render-core chrome pass. THREE shapes ride the one
  * record, discriminated by flags:
  *
- * - `isRubberBand` — a line from the last placed vertex `(x1,y1)` to the live
+ * - `isRubberBand`: a line from the last placed vertex `(x1,y1)` to the live
  *   cursor `(x2,y2)` (the transient rubber-band segment).
- * - `isHint` — a ring at `(x1,y1)` (the "there's a vertex here" cursor-proximity
+ * - `isHint`: a ring at `(x1,y1)` (the "there's a vertex here" cursor-proximity
  *   hint); `x2`/`y2` unused.
- * - `isHint` + `isConnect` — additionally an amber `×` close-path cross at
+ * - `isHint` + `isConnect`: additionally an amber `×` close-path cross at
  *   `(x1,y1)` ("click here will close/connect").
  *
- * The pen's vertex squares + bezier control handles are NOT pen guides — they
+ * The pen's vertex squares + bezier control handles are NOT pen guides. They
  * reuse the `pathVertices` records (same screen-space shapes as path-edit).
  */
 export interface FlatPenGuide {
@@ -429,10 +429,10 @@ export interface FlatPenGuide {
  * (x/y top-left, w/h) plus its fill color. The producer
  * (`collectLayoutGridsChrome`) projects the engine's frame-local
  * `computeGridLines` bands to world by the frame's world offset (rotation is not
- * applied — bands are axis-aligned, the documented v1 limitation), so this rides
+ * applied: bands are axis-aligned, the documented v1 limitation), so this rides
  * the wire as a plain world rect. The render-core chrome pass fills each rect at
  * `world_to_device` (zoom-crisp, scales with content). `color` is the grid's own
- * RGBA packed straight (`0xRRGGBBAA`) — its own (usually low) alpha carries the
+ * RGBA packed straight (`0xRRGGBBAA`): its own (usually low) alpha carries the
  * translucent overlay look, no extra alpha applied render-side.
  */
 export interface FlatLayoutGrid {
@@ -440,7 +440,7 @@ export interface FlatLayoutGrid {
   y: number;
   w: number;
   h: number;
-  /** 0xRRGGBBAA straight — the grid's own (usually low-alpha) fill color. */
+  /** 0xRRGGBBAA straight: the grid's own (usually low-alpha) fill color. */
   color: number;
 }
 
@@ -463,7 +463,7 @@ export interface FlatSceneReveal {
   opacity: number;
 }
 
-/** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
+/** The full chrome snapshot for one frame: mirrors the Rust `ChromeState`. */
 export interface FlatChromeState {
   sceneReveals?: readonly FlatSceneReveal[];
   animations?: readonly CanvasAnimationSnapshotInstance[];
@@ -731,7 +731,7 @@ export function encodeChrome(
     }
   }
 
-  // -- marquee rect (gated on flag) — axis-aligned, no rotation field ----
+  // -- marquee rect (gated on flag): axis-aligned, no rotation field ----
   if (state.marquee !== null) {
     view.setFloat32(off + CHROME_MARQUEE_OFFSETS.x, state.marquee.x, true);
     view.setFloat32(off + CHROME_MARQUEE_OFFSETS.y, state.marquee.y, true);

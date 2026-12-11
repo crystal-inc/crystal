@@ -14,7 +14,7 @@ const hoveredNodeId = () => {
 };
 
 /**
- * Any camera move — pan OR zoom — slides content under a stationary cursor, so the
+ * Any camera move, pan OR zoom, slides content under a stationary cursor, so the
  * hover set on the last pointermove goes stale. `setViewport` is the single choke
  * point every pan/zoom routes through (wheel/pinch + Cmd/Ctrl +/- + trackpad
  * scroll), so clearing hover here covers them all. Only a true no-op leaves it.

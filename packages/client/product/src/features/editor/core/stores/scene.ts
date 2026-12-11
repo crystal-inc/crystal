@@ -1,5 +1,5 @@
 /**
- * Scene Zustand store — thin reactive shim over the active page's
+ * Scene Zustand store: thin reactive shim over the active page's
  * `SceneGraph` (from `@repo/workspace`). The SceneGraph is the owner; this
  * store just holds the reactive `graph` reference and bumps `version` /
  * `structuralVersion` counters when the adapter's `subscribeAll` fires.
@@ -28,7 +28,7 @@ export interface SceneState {
   /**
    * Live reference to the active page's SceneGraph. `null` during the
    * brief window between app mount and `attachSceneGraph` running for
-   * the first page — after that, always a real graph until the doc is
+   * the first page, after that, always a real graph until the doc is
    * torn down. Callers reading imperatively may use `requireGraph()` as
    * a non-null shorthand.
    */
@@ -137,7 +137,7 @@ export const createSceneStore = () =>
 export const useSceneStore = createSceneStore();
 /**
  * Non-null imperative accessor for the active SceneGraph. Throws if no
- * graph is mounted — callers running outside the editor (picker, boot
+ * graph is mounted: callers running outside the editor (picker, boot
  * screen) should never reach this path.
  */
 export function requireGraph(): SceneGraph {
@@ -151,10 +151,10 @@ export function requireGraph(): SceneGraph {
  * Bypasses the Zustand `version` selector which interacts poorly with
  * React Compiler's auto-memoization (selector is stable, primitive number
  * may be cached, downstream hooks can miss updates). Direct subscription
- * fires only when THIS node changes — no spurious re-renders for sibling
+ * fires only when THIS node changes: no spurious re-renders for sibling
  * node mutations either.
  *
- * Use this instead of subscribing to a global version selector — that
+ * Use this instead of subscribing to a global version selector. That
  * pattern interacts poorly with React Compiler's auto-memoization (the
  * primitive snapshot may be cached across version bumps, causing the
  * component to render with stale data).

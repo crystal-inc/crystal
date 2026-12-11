@@ -30,7 +30,7 @@ import { useOwnedLayoutEditSession } from '@/features/editor/core/workspace/useL
  * The transform fields a panel field writes ONE NUMBER onto.
  *
  * Deliberately narrower than `keyof TransformComponent`: that type also admits
- * `flipHorizontal`, which is a boolean, and `skew`, which has no field — and a
+ * `flipHorizontal`, which is a boolean, and `skew`, which has no field, and a
  * computed key over the wider type would let a number land in either without the
  * checker saying a word.
  */
@@ -51,7 +51,7 @@ const QUARTER_TURN_DEGREES = 90;
 /**
  * Reactive transform bindings for a selection.
  *
- * Every write — single or multi, scrub or typed — produces exact transform
+ * Every write (single or multi, scrub or typed) produces exact transform
  * property intents and hands them to the live-edit binding: a scrub previews
  * each batch on the LocalScene overlay every frame and
  * collapses to ONE labeled undo entry on release (pause-proof); a typed edit
@@ -64,7 +64,7 @@ const QUARTER_TURN_DEGREES = 90;
  * sets it on each selected element independently: three elements at 10°, 45° and
  * 80° all become 30° when 30 is typed, each spinning about its own centre and
  * none of them moving; and typing one X STACKS the whole selection on that
- * coordinate, so two elements 300 apart end up on top of one another. MEASURED —
+ * coordinate, so two elements 300 apart end up on top of one another. MEASURED:
  * probe N1 (X and width, with numbers) and R4 (rotation, in prose);
  * `__tests__/.../__goldens__/panelTransformFields.ts` carries the readings.
  *
@@ -72,7 +72,7 @@ const QUARTER_TURN_DEGREES = 90;
  * route through the selection-scope pipeline that `@repo/renderer` drives. A
  * rotate DRAG snaps the orientation of the scope whose handle is held and gives
  * every other scope the same delta; a rotate FIELD writes one absolute value to
- * everything. Two verbs, deliberately — R3c measured the drag landing on 30 and
+ * everything. Two verbs, deliberately: R3c measured the drag landing on 30 and
  * 29 where an absolute rule would have given 30 and 30. A field that reached for
  * a pivot would be answering the drag's question.
  *
@@ -80,14 +80,14 @@ const QUARTER_TURN_DEGREES = 90;
  * WRITES share a unit. Every one of these fields has always READ per element
  * (`MIXED` when the selection disagrees), while W and H used to write the
  * selection BOX's size and X and Y used to translate the whole selection until
- * its box's edge landed on the typed number — so a user looking at `100` and
+ * its box's edge landed on the typed number, so a user looking at `100` and
  * typing `200` halved both elements, and a user typing an X moved elements to
  * coordinates none of them displayed.
  *
  * A SCRUB SHARES THESE SETTERS and needs no rule of its own: `useScrub` adds its
  * travel to the value it captured at pointer-down and hands over the ABSOLUTE
  * result, so a drag is the same write a typed number is. It cannot run on a
- * MIXED field at all — there is no value to scrub from, and `Input.Provider`
+ * MIXED field at all. There is no value to scrub from, and `Input.Provider`
  * refuses the gesture rather than starting it from the 0 the panel passes as a
  * display fallback, which would have flung the whole selection to the origin on
  * the first frame.

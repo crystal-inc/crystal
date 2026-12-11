@@ -411,7 +411,7 @@ async function main(): Promise<void> {
   // `--pan` drives trackpad-rate wheel streams (one event per frame) and
   // stops: pans at three zooms, then a zoom out and in with Meta held.
   // With `--profile <dir> --heap` each stream records EVERY allocation it
-  // made, collected or not — what decides how often a full GC comes.
+  // made, collected or not: what decides how often a full GC comes.
   if (process.argv.includes('--pan')) {
     const wheel = (deltaX: number, deltaY: number, metaKey: boolean): void => {
       booted.canvas.dispatchEvent(

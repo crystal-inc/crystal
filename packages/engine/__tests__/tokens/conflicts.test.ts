@@ -462,7 +462,7 @@ describe('local set, collection, and mode name uniqueness', () => {
       }).ok,
     ).toBe(true);
 
-    // Same name, same Group — refused.
+    // Same name, same Group: refused.
     expect(
       store.addTokenTheme({
         id: 'dark-z',
@@ -476,7 +476,7 @@ describe('local set, collection, and mode name uniqueness', () => {
       conflictingIds: ['dark-a'],
     });
 
-    // Same name, a different Group — allowed, and reported as no conflict.
+    // Same name, a different Group: allowed, and reported as no conflict.
     expect(
       store.addTokenTheme({
         id: 'dark-z',
@@ -670,7 +670,7 @@ describe('offline conflict convergence', () => {
         conflictingIds: ['set-a', 'set-z'],
       },
     ];
-    // The two Groups collide by NAME, but each owns its own "Dark" — Token
+    // The two Groups collide by NAME, but each owns its own "Dark": Token
     // Theme names are scoped to a Group by ID, so same-named Token Themes in
     // different Groups are not a conflict. Under the old name-scoped model the
     // two Groups shared one scope, so these two collided.
@@ -683,8 +683,8 @@ describe('offline conflict convergence', () => {
 
   // A CRDT merge can leave two Tokens on one path; the local store keeps both
   // readable by identity and reports the conflict. The canonical store codec
-  // refuses to import that document rather than silently dropping one of them
-  // — 'duplicate path' is one of the stable diagnostic categories.
+  // refuses to import that document rather than silently dropping one of them:
+  // 'duplicate path' is one of the stable diagnostic categories.
   it('keeps both IDs readable on a duplicate path and refuses the import structurally', () => {
     const baseline = openStore();
     baseline.store.addSet({ id: 'set', name: 'Tokens', tokens: {} });
@@ -898,7 +898,7 @@ describe('deterministic conflict derivation', () => {
    * silently during a rename; this pins it.
    *
    * A Token Theme conflict is ordered by its Group ID and then by the Token
-   * Theme's name — the same shape as a Token conflict's `setId` then `path`.
+   * Theme's name: the same shape as a Token conflict's `setId` then `path`.
    * Ordering by the Group's NAME would mean copying that name onto the record,
    * and a Group rename does not rebuild these records, so the copy would go
    * stale.

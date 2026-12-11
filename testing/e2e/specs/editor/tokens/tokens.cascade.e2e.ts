@@ -16,8 +16,8 @@ import {
   waitForTokenBinding,
 } from './_tokensTestKit.ts';
 
-describe('editor tokens — resolution', () => {
-  it('TOK-RESOLVE-002 — set order and theme activation update an existing binding', async () => {
+describe('editor tokens: resolution', () => {
+  it('TOK-RESOLVE-002: set order and theme activation update an existing binding', async () => {
     await runTokensCase(async (harness) => {
       await prepareTokensScenario(harness);
       for (const [set, color] of [

@@ -1,7 +1,7 @@
 import type { AccessibleSceneRole, NodeType } from '../../src/nodes';
 
 /**
- * Exhaustive semantic corpus — one row per canvas {@link NodeType} pinning the
+ * Exhaustive semantic corpus: one row per canvas {@link NodeType} pinning the
  * accessible `role` and default `name` a freshly created node projects through
  * `describeAccessibleNode`.
  *

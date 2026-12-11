@@ -21,7 +21,7 @@ use crate::scene::shapes_pool::ShapesPool;
 
 use super::{base_shape, contains, is_pdf, page_and_base, BLUE, RED};
 
-/// Emit with a pre-baked effect-island map (Task 5.5) — the same map shape
+/// Emit with a pre-baked effect-island map (Task 5.5): the same map shape
 /// production/parity wire, so the effect-isolation path is exercised without a
 /// Skia surface in these pure unit tests.
 fn emit_fx(
@@ -70,7 +70,7 @@ fn effect_of(kind: EffectKind, radius: f32) -> Effect {
     }
 }
 
-/// A linear-gradient fill — its PRESENCE as a vector emit is detectable via a PDF
+/// A linear-gradient fill: its PRESENCE as a vector emit is detectable via a PDF
 /// `Shading` object, so an ABSENT `Shading` is a clean witness that the node's
 /// subtree was raster-isolated (not also vector-emitted → no double-paint).
 fn gradient_fill() -> Fill {
@@ -95,7 +95,7 @@ fn gradient_fill() -> Fill {
     }
 }
 
-/// A pre-baked island map for `id` — a tiny opaque-red 4×4 raster over a chosen
+/// A pre-baked island map for `id`: a tiny opaque-red 4×4 raster over a chosen
 /// local rect. Enough to prove the emitter embeds it as an image XObject.
 fn island_map(id: u32, local_rect: (f32, f32, f32, f32)) -> HashMap<u32, RasterIsland> {
     let mut map = HashMap::new();
@@ -193,13 +193,13 @@ fn layer_blur_node_raster_isolates_and_records() {
 ///
 /// It is not rasterized: an island bakes the node's own subtree, and a backdrop
 /// filter reads everything outside it, so isolation would trade the node's
-/// vector fidelity for a blur of an empty backdrop. Dropping the body instead —
-/// which is what "omit the backdrop" used to do — exported a hole where a
+/// vector fidelity for a blur of an empty backdrop. Dropping the body instead
+/// (which is what "omit the backdrop" used to do) exported a hole where a
 /// frosted panel is.
 #[test]
 fn background_blur_node_emits_its_body_and_reports_the_lost_frost() {
     let pool = effect_rect(effect_of(EffectKind::BackgroundBlur, 10.0));
-    // No island needed — the body is vector, only the frost is unrepresentable.
+    // No island needed: the body is vector, only the frost is unrepresentable.
     let (bytes, report) = emit_fx(&pool, 1, &NoEffects).expect("emit");
     assert!(is_pdf(&bytes));
     assert!(
@@ -223,7 +223,7 @@ fn background_blur_node_emits_its_body_and_reports_the_lost_frost() {
     );
 }
 
-/// Regression guard: a node with NO effects is unchanged — its gradient fill
+/// Regression guard: a node with NO effects is unchanged; its gradient fill
 /// vector-emits (a `Shading` is present) and neither effect degradation appears.
 #[test]
 fn plain_node_without_effects_is_unchanged_vector_output() {
@@ -293,7 +293,7 @@ fn a_node_with_both_effects_rasterizes_and_still_reports_the_lost_frost() {
 }
 
 /// An INSTANCE has no vector form here yet, but dropping it left a hole where a
-/// component was — and a sibling instance that happened to carry an effect
+/// component was, and a sibling instance that happened to carry an effect
 /// rendered in full, because the effect branch isolated it first. Both routes
 /// isolate now.
 #[test]
@@ -372,7 +372,7 @@ fn effect_disposition_classifies_each_kind() {
 }
 
 /// The isolation region is MINIMAL: exactly the node box ⊕ its per-side effect
-/// outset — NOT the whole page. Keyed off `painted_outset_per_side` (the same
+/// outset; NOT the whole page. Keyed off `painted_outset_per_side` (the same
 /// reach the raster export uses) by NAME, so a reach retune never edits this.
 #[test]
 fn effect_island_geometry_is_the_node_box_plus_outset_not_the_page() {
@@ -394,13 +394,13 @@ fn effect_island_geometry_is_the_node_box_plus_outset_not_the_page() {
         (lh - (h + t + b)).abs() < 1e-3,
         "island height = box + top + bottom reach"
     );
-    // Minimal: bounded to box+outset — orders of magnitude below a whole document
+    // Minimal: bounded to box+outset; orders of magnitude below a whole document
     // page, never `page`-sized.
     assert!(
         lw < w + l + r + 1.0 && lh < h + t + b + 1.0,
         "no over-inflation past box+outset"
     );
-    // Device size = ceil(local × scale), capped — the single isolation-size source.
+    // Device size = ceil(local × scale), capped: the single isolation-size source.
     assert_eq!(geo.dev_w, (lw * scale).ceil() as i32);
     assert_eq!(geo.dev_h, (lh * scale).ceil() as i32);
 

@@ -1,5 +1,5 @@
 /**
- * `CompactDocumentState` — the authoritative compact document: entities, their
+ * `CompactDocumentState`, the authoritative compact document: entities, their
  * per-property last-writer-wins cells and the opaque text-body updates.
  *
  * Entities are addressed by `(kind, id)`: each kind is its own id space.
@@ -25,7 +25,7 @@ import {
   type Placement,
 } from './types';
 
-/** `(seq, op)` — server sequence, then op index within the batch. */
+/** `(seq, op)`: server sequence, then op index within the batch. */
 export interface Clock {
   readonly seq: number;
   readonly op: number;
@@ -159,8 +159,8 @@ export function isDeleted(
  * Whether a tombstone above `(kind, id)` deletes it. A page, page group or
  * Token Set takes everything it owns with it; a NODE's tombstone does not
  * reach the nodes placed under it. Deleting a node tombstones its subtree node
- * by node, so a node under a tombstoned parent is an ORPHAN — a child a peer
- * added while the parent was being deleted — and it stays live as a root of
+ * by node, so a node under a tombstoned parent is an ORPHAN (a child a peer
+ * added while the parent was being deleted) and it stays live as a root of
  * the page its placement chain reaches, exactly as the engine projects an
  * orphan (the Yjs graph's rooted forest, the compact client's own-tombstone
  * liveness). The walk is bounded so a corrupted (cyclic) chain answers `true`
@@ -192,7 +192,7 @@ function emptyKindMaps<T>(): Record<EntityKind, Map<string, T>> {
 export class CompactDocumentState implements DocumentView {
   /** The sequence of the newest batch this state holds. */
   headSeq = 0;
-  /** Records by kind, then id — every kind is its own id space. */
+  /** Records by kind, then id: every kind is its own id space. */
   readonly entities: Readonly<Record<EntityKind, Map<string, EntityRecord>>> =
     emptyKindMaps();
   /** Text-body updates of nodes, by node id, in clock order. */
@@ -247,7 +247,7 @@ export class CompactDocumentState implements DocumentView {
 
   /**
    * An independent copy with every cell, clock, ABSENT write, uncreated record
-   * and text update — the same `canonicalCells()` as this state, as an
+   * and text update: the same `canonicalCells()` as this state, as an
    * encode with clocks and a decode would give, without either. Cells, clocks,
    * values and text updates are immutable and shared; the maps and per-node
    * update lists that writes change are the copy's own.
@@ -334,7 +334,7 @@ export class CompactDocumentState implements DocumentView {
   /**
    * Re-base the state as a SNAPSHOT at `seq`: ABSENT cells and uncreated
    * records are dropped, and every remaining cell (and text update) takes a
-   * clock at `seq` that any later batch beats — exactly what decoding an
+   * clock at `seq` that any later batch beats, exactly what decoding an
    * encoded snapshot of this state produces. A migration builds a state with
    * its own internal sequence, then settles it at the document's real one.
    */
@@ -372,7 +372,7 @@ export class CompactDocumentState implements DocumentView {
   }
 
   /**
-   * Every cell with its clock, canonically ordered — what two states that must
+   * Every cell with its clock, canonically ordered: what two states that must
    * have CONVERGED are compared on (an encoded snapshot drops clocks and ABSENT
    * cells, so it compares only the live view).
    */

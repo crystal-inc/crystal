@@ -1,7 +1,7 @@
 /**
  * Property-based invariants for the caret-position helpers.
  *
- * Philosophy: derive properties from the SPEC — "for any document, any valid
+ * Philosophy: derive properties from the SPEC; "for any document, any valid
  * PM position produces a caret with X". If the implementation has a bug, the
  * invariant fails; if the implementation gets a measurement backend upgrade,
  * the invariant still passes because it doesn't pin pixel values.
@@ -21,7 +21,7 @@ function docEnd(layout: ReturnType<typeof layoutTextDoc>): number {
   return layout.lines.reduce((acc, l) => Math.max(acc, l.pmEnd), 0);
 }
 
-describe('mapPMPosToLayout — invariants', () => {
+describe('mapPMPosToLayout: invariants', () => {
   it.prop([arbAsciiText])(
     'caret.inlineStart is finite and non-negative for any valid pmPos',
     (text) => {
@@ -89,11 +89,11 @@ describe('mapPMPosToLayout — invariants', () => {
   it.prop([arbAsciiText])(
     "within a single line, inlineStart is monotonically non-decreasing across the line's own PM range",
     (text) => {
-      // Spec — for any PM position `p` that lands INSIDE a line's own range
+      // Spec: for any PM position `p` that lands INSIDE a line's own range
       // (`p ∈ [line.pmStart, line.pmEnd]`), walking p forward never moves the
       // caret left in the inline axis. Structural positions BEFORE the first
       // run's pmStart (e.g. the pre-paragraph-open token at pmPos=0) sit at
-      // the line's leading edge — covered directly by the pinning tests in
+      // the line's leading edge: covered directly by the pinning tests in
       // `caretPosition.test.ts`; this invariant focuses on the in-line walk.
       const layout = layoutTextDoc(
         makeFragmentFromPlainText(text),
@@ -196,7 +196,7 @@ describe('mapPMPosToLayout — invariants', () => {
   it.prop([fc.string({ minLength: 50, maxLength: 200 })])(
     'mapPMPosToLayout returns valid line indices across varying doc sizes (binary-search hint)',
     (text) => {
-      // `findLineForPos` switched from linear scan to binary search — this
+      // `findLineForPos` switched from linear scan to binary search. This
       // property scans positions across moderately large docs to catch any
       // bin-search off-by-one. Real O(log n) verification needs micro-benchmarks;
       // this just ensures correctness under varying input sizes.
@@ -220,7 +220,7 @@ describe('mapPMPosToLayout — invariants', () => {
   );
 });
 
-describe('locatePMPosAtInline — invariants', () => {
+describe('locatePMPosAtInline: invariants', () => {
   it.prop([arbAsciiText, fc.float({ min: -100, max: 500, noNaN: true })])(
     'returns a pmPos within [line.pmStart, line.pmEnd] for any targetInlineStart',
     (text, inline) => {
@@ -229,7 +229,7 @@ describe('locatePMPosAtInline — invariants', () => {
         NO_WRAP_OPTS,
       );
       const line = layout.lines[0];
-      if (!line) return true; // empty doc — vacuously true
+      if (!line) return true; // empty doc: vacuously true
       const pos = locatePMPosAtInline({
         line,
         targetInlineStart: inline,
@@ -240,7 +240,7 @@ describe('locatePMPosAtInline — invariants', () => {
   );
 
   it.prop([arbAsciiText])(
-    'monotonic in targetInlineStart — larger inline never yields smaller pmPos',
+    'monotonic in targetInlineStart: larger inline never yields smaller pmPos',
     (text) => {
       const layout = layoutTextDoc(
         makeFragmentFromPlainText(text),

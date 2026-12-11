@@ -4,7 +4,7 @@
 //! Every other test of this instrument would agree with the encoder by
 //! construction: a recorder fed made-up spans reports the spans it was fed. What
 //! nothing else can answer is whether Metal's `GPUStartTime` / `GPUEndTime`
-//! actually come back on a pair of EMPTY marker command buffers — the documented
+//! actually come back on a pair of EMPTY marker command buffers: the documented
 //! wording is "returns zero if it has not started", and a driver that elides an
 //! empty buffer would satisfy that wording while making the whole bracket
 //! unusable. So these tests drive a live `RenderHost` over a Metal surface and
@@ -57,7 +57,7 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
 }
 
 /// Locate a magic-tagged block by scanning the appendix, exactly the way the
-/// TypeScript decoder does — deliberately NOT by asking the crate where it put
+/// TypeScript decoder does: deliberately NOT by asking the crate where it put
 /// it, which would pin the reader to the writer's own arithmetic.
 fn find_block(reply: &[u8], magic: u32, block_bytes: usize) -> Option<usize> {
     let shared = render_core::render::engine::FRAME_METRICS_BYTES;
@@ -90,7 +90,7 @@ fn present_block(reply: &[u8]) -> Option<PresentBlock> {
     })
 }
 
-/// A scene with enough real drawing in it that the GPU has something to do — one
+/// A scene with enough real drawing in it that the GPU has something to do: one
 /// grid of filled rects rather than the single-rect fixture, so `gpu_us` is a
 /// measurement of painting and not of an empty pass.
 fn busy_scene_delta() -> Vec<u8> {
@@ -138,7 +138,7 @@ fn poll_until_measured(host: &RenderHost, timeout: Duration) -> (GpuBlock, Prese
     let mut nudge = 0.0f32;
     loop {
         // Move the camera a hair to keep the loop producing frames. A viewport
-        // push is the cheapest honest way to stay dirty — it is what a user
+        // push is the cheapest honest way to stay dirty. It is what a user
         // panning does.
         nudge += 1.0;
         host.set_viewport(nudge, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0)
@@ -163,8 +163,8 @@ fn poll_until_measured(host: &RenderHost, timeout: Duration) -> (GpuBlock, Prese
 }
 
 /// THE TEST THIS TASK EXISTS FOR. A pair of empty marker command buffers, polled
-/// for completion on the render thread, must come back with real host timestamps
-/// — and their difference must be a plausible GPU time for a frame that painted a
+/// for completion on the render thread, must come back with real host timestamps,
+/// and their difference must be a plausible GPU time for a frame that painted a
 /// grid of rects: non-zero, and not a wild number that would betray an unfilled
 /// timestamp read as an epoch.
 #[test]
@@ -206,7 +206,7 @@ fn metal_reports_real_gpu_time_for_a_frame_it_painted() {
 
 /// A measurement only exists once the command buffers have COMPLETED, which is
 /// after the frame it describes has gone. So the sample must be attributed
-/// BACKWARDS — to a frame that already presented, not to the one that read it.
+/// BACKWARDS: to a frame that already presented, not to the one that read it.
 /// A `lag_frames` of zero would mean the GPU answered about a frame the CPU had
 /// not finished submitting, which is not a thing that can happen.
 #[test]
@@ -228,7 +228,7 @@ fn a_gpu_measurement_is_attributed_to_an_earlier_frame_than_the_one_reading_it()
     // one and a reader asking: a loop that stalls under contention lands on a
     // lag of zero, which made this assertion fail about one run in four on a
     // busy machine. What IS invariant is that a completion-based clock never
-    // answers about a frame that has not finished — so the sample can only ever
+    // answers about a frame that has not finished, so the sample can only ever
     // name a frame at or behind the presented count, never ahead of it.
     assert!(
         gpu.frame_id <= present.presented_frames,
@@ -254,7 +254,7 @@ fn a_gpu_measurement_is_attributed_to_an_earlier_frame_than_the_one_reading_it()
 
 /// ABSENCE IS NOT ZERO. A target with no command queue cannot bracket anything,
 /// and the block must say "unsupported" rather than report a frame the GPU spent
-/// no time on — the exact collapse T13 removed from the overlay.
+/// no time on: the exact collapse T13 removed from the overlay.
 #[test]
 fn a_target_without_a_queue_reports_unsupported_rather_than_a_free_gpu() {
     let Ok(host) = RenderHost::spawn(
@@ -283,7 +283,7 @@ fn a_target_without_a_queue_reports_unsupported_rather_than_a_free_gpu() {
     host.set_background(0xF6F7F8, 0xE0E0E0, 1).unwrap();
     assert!(host.apply_deltas(busy_scene_delta()).unwrap() >= 0);
 
-    // Several reads and several frames — long enough that a channel which was
+    // Several reads and several frames: long enough that a channel which was
     // going to warm up would have.
     let mut block = None;
     for _ in 0..10 {
@@ -304,7 +304,7 @@ fn a_target_without_a_queue_reports_unsupported_rather_than_a_free_gpu() {
 /// The block must ride on the FIRST reply too, before anything has been measured,
 /// and say which of the two absences it is. A reader that only learns the channel
 /// exists once it has answered cannot tell "warming up" from "this host has no
-/// such number" — and those want different responses.
+/// such number", and those want different responses.
 #[test]
 fn the_first_reply_already_carries_the_block_in_its_warming_up_state() {
     // No frame may race the first read: target capability is known at creation.

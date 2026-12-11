@@ -43,8 +43,8 @@ const SHELL_META = {};
 
 /**
  * The account's onboarding: a step in the product between signing up and using it, drawn in the
- * editor's own clothes — its frame, the titlebar whose tabs are the steps, the Tasks card where the
- * left column sits, a canvas and a tools row — with no document behind any of it. Finishing it
+ * editor's own clothes (its frame, the titlebar whose tabs are the steps, the Tasks card where the
+ * left column sits, a canvas and a tools row) with no document behind any of it. Finishing it
  * leaves for wherever the reader was going, the dashboard for a new account.
  *
  * The frame is the editor loading surface's (`EditorLoadingSurface`), so the shell does not move

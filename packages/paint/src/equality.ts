@@ -82,7 +82,7 @@ function equalImageAdjustments(
  * Structural equality on Paint values. Dispatches on `type` first, then
  * compares the shape-specific fields. Two paints of different types are
  * never equal even when one is a single-stop gradient that visually matches
- * a solid color — equality here is on the data model, not on appearance.
+ * a solid color: equality here is on the data model, not on appearance.
  */
 export function equalPaint(a: Paint, b: Paint): boolean {
   if (a.type !== b.type) return false;
@@ -144,8 +144,8 @@ export function equalPaint(a: Paint, b: Paint): boolean {
 }
 
 /**
- * Structural equality on Fill values. `referenceId` is intentionally ignored
- * — it is the item's identity, not part of what the fill looks like.
+ * Structural equality on Fill values. `referenceId` is intentionally ignored.
+ * It is the item's identity, not part of what the fill looks like.
  * Two fills with different `referenceId` but otherwise identical fields are
  * considered the same fill for purposes like "select all with same fill".
  */
@@ -166,7 +166,7 @@ export function equalStroke(a: Stroke, b: Stroke): boolean {
   if (a.visible !== b.visible) return false;
   if (a.position !== b.position) return false;
   if (a.blendMode !== b.blendMode) return false;
-  // Dash — a change here re-tessellates the stroke, so it's part of identity.
+  // Dash: a change here re-tessellates the stroke, so it's part of identity.
   // Absent and empty patterns are both "solid", so they compare equal.
   if ((a.dashCap ?? 'butt') !== (b.dashCap ?? 'butt')) return false;
   if ((a.dashOffset ?? 0) !== (b.dashOffset ?? 0)) return false;

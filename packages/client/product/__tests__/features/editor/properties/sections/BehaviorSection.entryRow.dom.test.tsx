@@ -94,7 +94,7 @@ afterEach(() => {
   useBehaviorRewriteStore.setState({ byEntry: {} });
 });
 
-describe('BehaviorSection — entry row', () => {
+describe('BehaviorSection: entry row', () => {
   it('keeps detail and code disclosures scoped to the currently opened entry', async () => {
     const { user, read } = await renderEntries();
     const lift = row(1);

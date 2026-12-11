@@ -11,7 +11,7 @@ import {
 import { findScenePage } from '../../engine/scenePage';
 import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 /**
- * Add / edit / remove a structured color modifier on a color — token-bound
+ * Add / edit / remove a structured color modifier on a color: token-bound
  * OR plain. Plus `setColorBase` to rewrite a modified color's base hex while
  * keeping the modifier.
  *
@@ -22,25 +22,25 @@ import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContex
  *
  *  - **Bound color:** `source` is a pure reference (`{brand}`). The modifier
  *    rides on the entry; the base is the resolved token color.
- *  - **Plain color:** no entry today — the hex lives directly on the fill paint.
+ *  - **Plain color:** no entry today: the hex lives directly on the fill paint.
  *    To add a modifier we CREATE an entry `{ source: '<currentHex>', modifier }`
  *    (the hex as a literal color source). The literal resolves via
  *    `resolveTokenSource` (color literal → base RGBA), then `applyColorModifier`.
  *
  * Capabilities (each one labeled `runWorkspaceAction(doc, 'Edit color modifier', …)`):
  *
- *  1. Add/edit modifier, entry EXISTS (bound or already-has-entry) — keep
+ *  1. Add/edit modifier, entry EXISTS (bound or already-has-entry): keep
  *     `source`, set `modifier`, resolve.
- *  2. Add modifier, NO entry (plain color) — `baseSource` given → create
+ *  2. Add modifier, NO entry (plain color): `baseSource` given → create
  *     `{ source: baseSource, modifier }`, resolve.
- *  3. Remove modifier — pure-reference source (bound) → keep the entry
+ *  3. Remove modifier: pure-reference source (bound) → keep the entry
  *     `{ source }`; literal source (plain) → DROP the entry entirely (the
  *     resolved component paint is already the base hex).
  *
  * `setColorBase` (separate op) covers the picker's onChange while a modifier
  * exists: rewrite the entry's `source` to a new hex, keep the modifier, resolve.
  *
- * Mirrors `setValueSource.ts` / `apply.ts` wiring — `requireGraph()` for the
+ * Mirrors `setValueSource.ts` / `apply.ts` wiring: `requireGraph()` for the
  * scene, `getCurrentDoc()` for the atomic boundary + flat context + base font
  * size (read BEFORE entering the pure `_op`).
  */
@@ -93,7 +93,7 @@ interface ResolveEnv {
 }
 
 /**
- * Internal logic for `setColorModifier` — pure work, no atomic boundary. Use
+ * Internal logic for `setColorModifier`: pure work, no atomic boundary. Use
  * `setColorModifier` (without underscore) from external callers.
  */
 function _setColorModifier(
@@ -114,7 +114,7 @@ function _setColorModifier(
   const sources = node.components.valueSources?.sources ?? {};
   const entry = getBindingForTarget(sources, target);
 
-  // No entry yet — a PLAIN color. Adding a modifier creates an entry from the
+  // No entry yet: a PLAIN color. Adding a modifier creates an entry from the
   // current hex (baseSource). Removing on a plain color is a no-op (nothing to
   // remove). Editing a plain color with no baseSource has nothing to attach to.
   if (!entry || !entry.source) {
@@ -143,13 +143,13 @@ function _setColorModifier(
     return { ok: true };
   }
 
-  // An entry exists — bound (pure reference) or already-modified plain (literal).
+  // An entry exists: bound (pure reference) or already-modified plain (literal).
   if (modifier === null) {
     // Bound: keep the binding entry (just drop the modifier key). Plain literal:
-    // drop the entry entirely — restoring a plain fill paint at the base hex.
+    // drop the entry entirely, restoring a plain fill paint at the base hex.
     if (asPureReference(entry.source) === null) {
       // Resolve the bare base source FIRST, while the entry (and the fill item's
-      // `referenceId`) still exist — `writeResolvedValue` locates the collection
+      // `referenceId`) still exist: `writeResolvedValue` locates the collection
       // item by that `referenceId`. Clearing the entry strips the orphan
       // `referenceId`, so a resolve AFTER the clear would fail its lookup and
       // leave the darkened paint in place.
@@ -167,7 +167,7 @@ function _setColorModifier(
       return { ok: true };
     }
 
-    // Bound — keep the source, drop the modifier. `writeValueSourceEntries` with
+    // Bound: keep the source, drop the modifier. `writeValueSourceEntries` with
     // `modifier: undefined` omits the field, so re-build the entry explicitly.
     const next = { ...sources };
     next[bindingTargetKey(target)] = {
@@ -204,14 +204,14 @@ function _setColorModifier(
     env.context,
     env.baseFontSize,
     modifier,
-    // See note above — keep the subField pass-through symmetric with the clear path.
+    // See note above: keep the subField pass-through symmetric with the clear path.
     entry.subField,
   );
   return { ok: true };
 }
 
 /**
- * Internal logic for `setColorBase` — pure work, no atomic boundary.
+ * Internal logic for `setColorBase`: pure work, no atomic boundary.
  */
 function _setColorBase(
   input: SetColorBaseInput,
@@ -334,7 +334,7 @@ function readEnv(scene?: WorkspaceSceneContext): ResolveEnv | null {
 }
 
 /**
- * Canonical `setColorModifier` — edit / add / remove the structured modifier on
+ * Canonical `setColorModifier`: edit / add / remove the structured modifier on
  * a bound OR plain color, then re-resolve the component paint. One labeled undo
  * step.
  */
@@ -382,7 +382,7 @@ export async function setColorModifier(
 }
 
 /**
- * Canonical `setColorBase` — rewrite a modified color's base hex while keeping
+ * Canonical `setColorBase`: rewrite a modified color's base hex while keeping
  * its modifier, then re-resolve. One labeled undo step. Used by the color
  * picker's onChange when a modifier is present (editing the base, not the
  * resolved color).

@@ -1,5 +1,5 @@
 /**
- * hitTestGrab — the body grab resolver. Every element is grabbable from within
+ * hitTestGrab: the body grab resolver. Every element is grabbable from within
  * `GRAB_HIT_PADDING` SCREEN px (constant at any zoom) OF THE SHAPE IT DRAWS, so
  * anything is easy to grab. Twin of `hitTestLabel`; both share the one
  * `GRAB_HIT_PADDING` knob. Assertions are relative to the constant so they hold
@@ -38,7 +38,7 @@ const vp1: ViewportState = { x: 0, y: 0, scale: 1 };
 const none = new Set<string>();
 const RIGHT = 100; // the rect's right edge (world x)
 
-describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
+describe('hitTestGrab: GRAB_HIT_PADDING widens the hit region', () => {
   it('grabs straight edges and rounded corners within ten screen pixels', () => {
     const { graph, spatialIndex } = setup();
     for (const scale of [0.1, 1, 2]) {
@@ -70,7 +70,7 @@ describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
 
     // Off the bottom-right corner by the SAME amount on each axis. The allowance
     // is a DISTANCE to the shape, so what decides is the straight line from the
-    // corner — not the larger of the two axes. `beyond` is comfortably within
+    // corner, not the larger of the two axes. `beyond` is comfortably within
     // the padding on each axis, which is exactly what a rectangular pad used to
     // grant and what a distance refuses.
     const within = (GRAB_HIT_PADDING * 0.9) / Math.SQRT2;
@@ -97,7 +97,7 @@ describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
   });
 
   it('does not let a small shape be grabbed from far away', () => {
-    // A 2×2 speck. The allowance is the same as everywhere else — it is not a
+    // A 2×2 speck. The allowance is the same as everywhere else. It is not a
     // proportion of the element, so a tiny thing does not get a big target.
     const graph = createStandaloneSceneGraph();
     graph.addNode({
@@ -129,7 +129,7 @@ describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
   });
 });
 
-describe('hitTestGrab — an element is grabbed where it is drawn', () => {
+describe('hitTestGrab: an element is grabbed where it is drawn', () => {
   function turned(rotation: number, width: number, height: number) {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
@@ -145,7 +145,7 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
 
   it('grabs a turned element far outside the box it would occupy unturned', () => {
     // A 400×20 bar turned 45°: its own far end sits ~64 units below the box the
-    // bar occupies unturned — many times the pick padding — and the pointer is
+    // bar occupies unturned, many times the pick padding, and the pointer is
     // squarely ON the bar there.
     const { graph, spatialIndex } = turned(45, 400, 20);
     expect(
@@ -194,7 +194,7 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
    * A point `distance` units outside the upper-left edge of a 45°-turned
    * 100×100 square centred on (50,50), along that edge's own normal. The edge
    * crosses the up-left diagonal at the centre less the 50-unit apothem, and
-   * stepping `d` along the diagonal moves `d·cos45` off the edge — so the
+   * stepping `d` along the diagonal moves `d·cos45` off the edge, so the
    * offset is scaled to make `distance` the real perpendicular reach.
    */
   function offTurnedEdge(distance: number): { x: number; y: number } {
@@ -237,7 +237,7 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
     ).toBeNull();
 
     // A 100×100 square turned 45° about (50,50) reaches its topmost point at
-    // (50, 50 − 50·√2) — a corner with nothing behind it, like a star's tip.
+    // (50, 50 − 50·√2): a corner with nothing behind it, like a star's tip.
     const tip = 50 - 50 * Math.SQRT2;
     expect(
       hitTestGrab(
@@ -270,7 +270,7 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
   });
 
   it('grabs a star by the tip of an arm, from just outside it', () => {
-    // The topmost arm of a 200×200 star ends at (100, 0) — a point, with no
+    // The topmost arm of a 200×200 star ends at (100, 0): a point, with no
     // area behind it to widen the target. The allowance is what makes it
     // grabbable, and it is the same allowance every other shape gets.
     const graph = createStandaloneSceneGraph();
@@ -301,7 +301,7 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
         none,
       ),
     ).toBeNull();
-    // Diagonally off the tip, the reach is the straight line to it — the same
+    // Diagonally off the tip, the reach is the straight line to it: the same
     // rounded corner an edge gets, on a vertex the shape narrows to.
     const diagonal = (GRAB_HIT_PADDING * 1.1) / Math.SQRT2;
     expect(diagonal).toBeLessThan(GRAB_HIT_PADDING);
@@ -379,7 +379,7 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
         none,
       ),
     ).toBe('a');
-    // Beyond it, nothing — and past its end, nothing either.
+    // Beyond it, nothing, and past its end, nothing either.
     expect(
       hitTestGrab(
         graph,
@@ -401,7 +401,7 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
   });
 });
 
-describe('hitTestGrab — a node that draws no contour keeps its box', () => {
+describe('hitTestGrab: a node that draws no contour keeps its box', () => {
   /**
    * The four world corners a 200 × 40 block at (100, 100) turned 45° is drawn
    * with. Worked out from the placement by hand rather than read back out of
@@ -518,7 +518,7 @@ describe('hitTestGrab — a node that draws no contour keeps its box', () => {
     const presence = dragPresence(graph, 't', 500, 100);
     const wtc = new WorldTransformCache();
 
-    // What hover traces — the production collector, not a re-derivation of it.
+    // What hover traces: the production collector, not a re-derivation of it.
     const liveOutline = collectHoverChrome({
       hoveredId: 't',
       tool: 'move',
@@ -564,7 +564,7 @@ describe('hitTestGrab — a node that draws no contour keeps its box', () => {
   });
 });
 
-describe('hitTestGrab — a slice keeps its own outline allowance', () => {
+describe('hitTestGrab: a slice keeps its own outline allowance', () => {
   function withSlice() {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
@@ -599,7 +599,7 @@ describe('hitTestGrab — a slice keeps its own outline allowance', () => {
         none,
       ),
     ).toBe('s');
-    // Out to the far edge of the band — which is WIDER than the body allowance,
+    // Out to the far edge of the band, which is WIDER than the body allowance,
     // so the candidate pre-filter has to be sized by it and not by the pad.
     expect(
       hitTestGrab(
@@ -627,7 +627,7 @@ describe('hitTestGrab — a slice keeps its own outline allowance', () => {
   });
 });
 
-describe('hitTestGrab — the NEAREST element wins where two paddings overlap', () => {
+describe('hitTestGrab: the NEAREST element wins where two paddings overlap', () => {
   // A on the left (right edge x=100), B on the right (left edge x=106): a 6-unit
   // gap, narrower than 2×GRAB_HIT_PADDING, so both haloes cover the middle. B is
   // added LAST → topmost in z-order, which a plain padded hit-test would return
@@ -710,9 +710,9 @@ describe('hitTestGrab — the NEAREST element wins where two paddings overlap', 
   });
 });
 
-describe('hitTestGrab — a frame with a child, beside a rect: nearest OUTER edge wins', () => {
+describe('hitTestGrab, a frame with a child, beside a rect: nearest OUTER edge wins', () => {
   // Frame 'f' [0,0,100,100] holding a child 'c', and a standalone rect 'r'
-  // [106,0,100,100] to the right — a 6-unit gap, both haloes covering the middle.
+  // [106,0,100,100] to the right: a 6-unit gap, both haloes covering the middle.
   // A pointer in the gap grabs whichever OUTER edge is closer; the child stays deep
   // inside 'f' and never wins from outside. 'r' is added last → topmost, so this
   // also confirms nearest beats z-order across a frame/rect pair.

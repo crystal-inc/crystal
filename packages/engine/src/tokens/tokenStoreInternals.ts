@@ -6,14 +6,14 @@
  * The change-batch machinery stays FACADE-owned: ops/observers trigger a change
  * ONLY through `bumpAndNotify` / `batchNotifications`. `pendingChange`, the
  * version counters, and the ResolutionCache invalidation cadence never leave the
- * facade — this interface exposes the entry points, not the state behind them.
+ * facade. This interface exposes the entry points, not the state behind them.
  *
  * CONTRACT for op authors: the raw `ySets`/`yTokenThemes`/`yTokenThemeGroups`/…
  * handles below are exposed for direct CRDT mutation, but a write to any of them
  * is only half an operation. Every mutation that changes canonical state MUST
  * be paired with a `bumpAndNotify(...)` (directly, or inside a
  * `batchNotifications(...)` wrapper) so the version counter advances and the
- * ResolutionCache invalidates — a silent Y.Map write that skips it leaves
+ * ResolutionCache invalidates: a silent Y.Map write that skips it leaves
  * resolvers reading a stale snapshot (the snapshot-cache key embeds the version
  * counter). Nothing here structurally enforces this; it is the discipline the
  * change-batch owner relies on.
@@ -60,7 +60,7 @@ export interface TokenStoreInternals {
   /** Decoded flat records + per-Set membership (mutated in place). */
   readonly flatTokens: FlatTokenState;
 
-  // --- reassignable shadow maps (get/set — the facade owns the field) ---
+  // --- reassignable shadow maps (get/set: the facade owns the field) ---
   getSetSnapshots(): PersistentOrderedMap<string, MaterializedTokenSet>;
   setSetSnapshots(
     next: PersistentOrderedMap<string, MaterializedTokenSet>,

@@ -34,7 +34,7 @@ export function captureAgentChatLaunch(
   };
 }
 
-/** A new chat: its session pinned to `model`, then its first message — what "New chat" + Send means. */
+/** A new chat: its session pinned to `model`, then its first message; what "New chat" + Send means. */
 export async function startAgentChat(
   service: AgentSessionService,
   input: Readonly<{

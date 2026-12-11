@@ -257,7 +257,7 @@ describe('MainCanvasLoadingPlaceholder', () => {
     const placeholder = screen.getByRole('status', { name: 'Loading canvas' });
     expect(placeholder.classList.contains('pointer-events-none')).toBe(true);
 
-    // Ready is engine initialization — nothing is drawn yet.
+    // Ready is engine initialization. Nothing is drawn yet.
     act(() =>
       useRendererStatusStore.getState().setRendererStatus({ kind: 'ready' }),
     );

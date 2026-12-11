@@ -5,7 +5,7 @@
 //! someone installs it (its install lock is held; we hold it while removing). Beyond that, the
 //! app's kind decides (`downloads::retention::AppKind`):
 //!
-//! - **Release**: once its own runtime is verified, every other version goes — at the next helper
+//! - **Release**: once its own runtime is verified, every other version goes, at the next helper
 //!   launch at the latest when a process still ran from it. An older release returning later
 //!   downloads its runtime again.
 //! - **Development** (dev slots, E2E builds): a tree goes only after no app used it for

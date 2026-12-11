@@ -26,12 +26,12 @@ export type RenderCorePresentedScene = Readonly<{
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
  * backend. It is the structural subset of the concrete backend
  * `RenderCoreCanvasEngine` drives, declared HERE so the renderer package stays
- * free of the wasm import + the `@repo/render-core` dependency — the web host loads
+ * free of the wasm import + the `@repo/render-core` dependency: the web host loads
  * the module and injects a handle that satisfies this shape.
  *
  * Implementations:
  *   - the WASM wrapper (web host, sync and in-process),
- *   - `TauriRenderCoreHost` (IPC to the native RenderHost — per-frame pushes
+ *   - `TauriRenderCoreHost` (IPC to the native RenderHost: per-frame pushes
  *     buffered into one frame commit, value reads answered from a
  *     background-warmed cache).
  *
@@ -60,7 +60,7 @@ export interface RenderCoreHost {
   readonly textLayoutSnapshotAvailability?: 'render-boundary' | 'async-cache';
   /**
    * GPU timing, where the host can offer it. Absent on a host that cannot
-   * measure the GPU at all — which is not the same as a GPU that costs nothing,
+   * measure the GPU at all, which is not the same as a GPU that costs nothing,
    * the distinction this whole metrics surface is built around.
    *
    * The PROBE, not the channel: the engine drains ready samples and reports the
@@ -82,7 +82,7 @@ export interface RenderCoreHost {
    * `DeltaError` code (see `deltaApplyStatus.ts`) when the buffer was rejected,
    * or `-9` if the core isn't initialized. An IPC host may return a
    * `Promise<number>` instead (the value arrives after the round-trip);
-   * `RenderCoreCanvasEngine` owns the recovery ladder either way — callers of
+   * `RenderCoreCanvasEngine` owns the recovery ladder either way: callers of
    * `applyDeltas` never branch on the return value beyond forwarding it.
    */
   applyDeltas(buf: ArrayBuffer): number | Promise<number>;
@@ -100,9 +100,9 @@ export interface RenderCoreHost {
   /**
    * Recreate the on-screen surface at a new framebuffer size (`width`/`height` in
    * device px), reusing the GL context + every cache. The shell calls this AFTER
-   * resizing the canvas backing store on a container resize — `setViewport` alone
+   * resizing the canvas backing store on a container resize: `setViewport` alone
    * only updates the cull math, leaving Skia drawing into the init-time-sized
-   * target (content stops tracking the canvas). Optional — an older build / test
+   * target (content stops tracking the canvas). Optional: an older build / test
    * stub omits it, in which case the engine skips the re-wrap (a graceful degrade).
    * A numeric result is 0 on success and nonzero on failure; IPC hosts can return
    * a promise. A failed size remains eligible for a later observer retry.
@@ -115,8 +115,8 @@ export interface RenderCoreHost {
   setDebugTiles?(on: boolean): void;
   /**
    * Pause (true) or resume program animation. Paused, every program draws its
-   * first frame — time 0, no pointer, a stateful fill's first state — and no
-   * program wakes the loop. Optional — a host without it always animates.
+   * first frame (time 0, no pointer, a stateful fill's first state) and no
+   * program wakes the loop. Optional: a host without it always animates.
    */
   setProgramsPaused?(paused: boolean): void;
   /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe. Optional. */
@@ -127,8 +127,8 @@ export interface RenderCoreHost {
    *
    * In-process, this IS the frame: the core paints within `budgetMs` and reports
    * whether the tile schedule drained, which is what `settleToFull` drives and
-   * what re-arms a Partial. An IPC host cannot answer that question — the render
-   * thread owns its own timeslicing on the far side — so it treats this as the
+   * what re-arms a Partial. An IPC host cannot answer that question (the render
+   * thread owns its own timeslicing on the far side) so it treats this as the
    * FRAME BOUNDARY (shipping the frame it buffered) and always reports Full.
    * Consumers that need a drained schedule must therefore be in-process, or ask
    * the far side for one explicitly; `settleToFull` is a no-op on an IPC host by
@@ -140,7 +140,7 @@ export interface RenderCoreHost {
   /**
    * The pointer agent-written programs read, in WORLD space; `flags` bit 0 a
    * pointer is over the canvas, bit 1 the primary button is held. Part of the
-   * frame: render-core samples it once per logical frame. Optional — a host
+   * frame: render-core samples it once per logical frame. Optional: a host
    * without it draws pointer-reading programs with no pointer.
    */
   setProgramPointer?(worldX: number, worldY: number, flags: number): void;
@@ -148,7 +148,7 @@ export interface RenderCoreHost {
    * Whether a pointer-reading program was on screen at render-core's last
    * logical frame, so a pointer change would repaint something. While false
    * the engine does not wake its loop for a pointer move. An autonomous host
-   * may answer from an earlier frame. Optional — absent means never.
+   * may answer from an earlier frame. Optional: absent means never.
    */
   programPointerLive?(): boolean;
   /** Push the per-frame chrome buffer (encoded by `serializeChrome`). Empty clears. */
@@ -163,7 +163,7 @@ export interface RenderCoreHost {
   updateModifierGroup?(tx: number, ty: number): void;
   /**
    * Set a per-node full-box override (interned id, LOCAL box + rotation° +
-   * shear° + mirror bit) — the resize / rotate / scale gesture in flight.
+   * shear° + mirror bit): the resize / rotate / scale gesture in flight.
    * REPLACES the committed local box wholesale: a multi-selection resize shears
    * a member that sits at an angle to the selection box and mirrors it once the
    * drag passes the anchor, so a box without those two fields would preview a
@@ -207,7 +207,7 @@ export interface RenderCoreHost {
   ): void;
   /**
    * Register an image asset's ENCODED bytes (PNG/JPEG/…) under the serializer's
-   * `assetId` (the asset channel — bytes do NOT travel in the scene delta, only
+   * `assetId` (the asset channel: bytes do NOT travel in the scene delta, only
    * the id). The core copies the bytes off the heap and lazily decodes them at
    * first paint; re-registering an id replaces it (stale-asset recovery).
    */
@@ -217,7 +217,7 @@ export interface RenderCoreHost {
    * (`encodeProgramDefinition`) carries its wire id, the number the scene
    * delta's program usages name it by. Re-registering an id replaces the
    * definition and repaints its users. Ordered before any delta that uses the
-   * id. Optional — a host without it draws no program usage.
+   * id. Optional: a host without it draws no program usage.
    */
   registerProgram?(bytes: Uint8Array): void;
   /** Drop the definition behind `wireId`; its usages then draw nothing. */
@@ -258,7 +258,7 @@ export interface RenderCoreHost {
   ): void;
   /**
    * Read the LAST `render` frame's per-frame metrics + VRAM report (8a.3). The
-   * dev-tools profiler sink polls this AFTER each `render`. Optional — the host's
+   * dev-tools profiler sink polls this AFTER each `render`. Optional: the host's
    * `loadRenderCore` provides it; when absent the engine emits no metrics.
    */
   readFrameMetrics?(): FrameMetricsSnapshot;
@@ -266,7 +266,7 @@ export interface RenderCoreHost {
    * Synchronous glyph-complete layout snapshot BYTES of a text node BY ITS
    * INTERNED numeric id (the wire the engine decodes via `decodeLayoutSnapshot`).
    * `null` on a cache miss (the node hasn't been laid out by render-core's render
-   * pre-pass yet — the first-edit-frame race), at which point the editor
+   * pre-pass yet: the first-edit-frame race), at which point the editor
    * caret/selection consumers fall back to in-thread layout THAT frame.
    */
   layoutSnapshot(nodeId: number): Uint8Array | null;
@@ -309,7 +309,7 @@ export interface RenderCoreHost {
   /**
    * Raster-export exports (`export_node` / `export_status` / `export_take`) the
    * host injects so `RenderCoreCanvasEngine.getExportChannel()` can build an
-   * `ExportChannel`. Optional — a host that can't export a node subtree (e.g. an
+   * `ExportChannel`. Optional: a host that can't export a node subtree (e.g. an
    * older build) omits it and `getExportChannel()` degrades to `null`.
    */
   rasterExport?: RenderCoreExportExports;

@@ -67,7 +67,7 @@ function summary(thread: CommentThread) {
  * `CommentStore`: its validation, author rule and write guard all apply. On
  * top of the store's rule (only the agent's own messages may change), edit and
  * delete are confined to the messages THIS connection wrote, so one agent
- * cannot rewrite another's — or a hand-off's — words.
+ * cannot rewrite another's, or a hand-off's, words.
  */
 export function createCommentsMcpTool(
   doc: WorkspaceDoc,

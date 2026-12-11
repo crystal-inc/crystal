@@ -45,6 +45,6 @@ export {
   openSnapshot,
 } from './codec';
 export type { EncodeSnapshotOptions, SnapshotReader } from './snapshot/v2';
-/** CDS1 encoder — for compatibility tests and measurement only; new snapshots are CDS2. */
+/** CDS1 encoder: for compatibility tests and measurement only; new snapshots are CDS2. */
 export { encodeSnapshotV1 } from './snapshot/v1';
 export { decodeBase64, encodeBase64 } from './base64';

@@ -3,7 +3,7 @@ import { Unavailable } from '../../errors';
 
 /**
  * Penpot ⇄ neutral constraint value maps. Penpot splits the two axes into
- * separate props with axis-specific edge names — horizontal
+ * separate props with axis-specific edge names: horizontal
  * (`left|right|leftright|center|scale`) and vertical
  * (`top|bottom|topbottom|center|scale`). `leftright`/`topbottom` == neutral
  * `stretch`; `left`/`top` → `min`; `right`/`bottom` → `max`. Same 5-value model,

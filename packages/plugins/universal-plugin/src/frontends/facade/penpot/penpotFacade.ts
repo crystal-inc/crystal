@@ -28,7 +28,7 @@ import type {
   PluginViewport,
 } from '../../session/types';
 
-/** The penpot event types `penpot.on` accepts (the full host set — unmapped ones throw at call time). */
+/** The penpot event types `penpot.on` accepts (the full host set: unmapped ones throw at call time). */
 export type PenpotEventType =
   | 'selectionchange'
   | 'pagechange'
@@ -44,7 +44,7 @@ export type PenpotEventCallback = (event?: unknown) => void;
  * penpot event type → the neutral hub kind it maps to. `themechange` has NO
  * theme stream on the workspace surface (a `reads.getTheme` snapshot exists, but
  * no event), and `filechange` / `contentsave` / `shapechange` have no neutral
- * backing in R2 — all ABSENT here → the façade throws `Unimplemented('penpot.on:<type>')`.
+ * backing in R2: all ABSENT here → the façade throws `Unimplemented('penpot.on:<type>')`.
  */
 const PENPOT_EVENT_KIND: Partial<Record<PenpotEventType, NeutralEventKind>> = {
   selectionchange: 'selectionchange',
@@ -75,28 +75,28 @@ export interface PenpotLike {
   group(shapes: readonly PenpotShape[]): PenpotShape;
   ungroup(group: PenpotShape): readonly PenpotShape[];
   readonly selection: readonly PenpotShape[];
-  /** Rich run only — the page root shape (`null` for an empty page). Throws `Unimplemented` on the one-shot path. */
+  /** Rich run only: the page root shape (`null` for an empty page). Throws `Unimplemented` on the one-shot path. */
   readonly root: PenpotShape | null;
-  /** Rich run only — the current page's shape lookups. */
+  /** Rich run only: the current page's shape lookups. */
   readonly currentPage: {
     getShapeById(id: string): PenpotShape | null;
     findShapes(criteria?: FindShapesCriteria): PenpotShape[];
   };
   /**
-   * Session run only — subscribe to a scene event, returning a listener id passed
+   * Session run only: subscribe to a scene event, returning a listener id passed
    * to {@link off}. Throws `Unimplemented` on the one-shot path or for an unmapped
    * type. (Penpot's real `on` takes a third `props` arg for `shapechange`; that
    * kind is unmapped in R2, so the signature omits it.)
    */
   on(type: PenpotEventType, callback: PenpotEventCallback): symbol;
-  /** Session run only — remove the listener identified by the id `on` returned. */
+  /** Session run only: remove the listener identified by the id `on` returned. */
   off(listenerId: symbol): void;
 }
 
 /**
  * Bind penpot's `on` / `off` onto the neutral {@link EventsHub}. Unlike figma,
  * penpot's `on` RETURNS a listener id (a `symbol`) and `off(id)` removes by that
- * id — so this tracks an unsubscribe thunk per minted symbol. The adapter
+ * id, so this tracks an unsubscribe thunk per minted symbol. The adapter
  * reshapes each neutral payload to penpot's callback arg: `selectionchange`
  * delivers the selected id array, `pagechange` the neutral active-page id. An
  * unmapped type throws `Unimplemented('penpot.on:<type>')` at the access site.
@@ -137,7 +137,7 @@ function penpotEventBinding(
  * name map onto the recorder tx: the `create*` methods stage a node (carrying its
  * NEUTRAL kind so the proxy can expose `type`), and `selection` re-stages the run's
  * selection ids. Penpot's frame primitive is the BOARD, so `createBoard` maps to
- * the neutral `createFrame`. There is intentionally NO `createLine` — penpot has
+ * the neutral `createFrame`. There is intentionally NO `createLine`: penpot has
  * no line primitive, so `penpot.createLine` falls through to the strict proxy and
  * throws `Unimplemented`.
  *
@@ -153,7 +153,7 @@ function penpotEventBinding(
 export function penpotFacade(ctx: FacadeContext): PenpotLike {
   const rich = ctx.rich;
 
-  // Every shape proxy carries the (session-only) export capability off the context —
+  // Every shape proxy carries the (session-only) export capability off the context:
   // `mk` threads it so `shape.export` resolves through `runtime.export`; on the
   // one-shot path `ctx.export` is undefined → `shape.export` throws `Unimplemented`.
   const mk = (staged: StagedAll, kind?: ReadableNodeKind): PenpotShape =>
@@ -274,10 +274,10 @@ export function runPenpotPluginRich<R>(
 }
 
 /**
- * Penpot's `ui` channel — URL-mounted (`open(name, url, opts)`), PASS-THROUGH
+ * Penpot's `ui` channel: URL-mounted (`open(name, url, opts)`), PASS-THROUGH
  * message passing (penpot's iframe reads `event.data` directly and posts a raw
  * payload, so there is NO `{ pluginMessage }` envelope, unlike figma). Penpot has
- * NO `ui.close` — a plugin closes its UI via `penpot.closePlugin()`; reaching for
+ * NO `ui.close`: a plugin closes its UI via `penpot.closePlugin()`; reaching for
  * `penpot.ui.close` falls through the strict proxy and throws `Unimplemented`.
  */
 export interface PenpotSessionUI {
@@ -292,10 +292,10 @@ export interface PenpotSessionUI {
 }
 
 /**
- * Notify options a penpot plugin may pass — the NON-button subset of figma's
+ * Notify options a penpot plugin may pass: the NON-button subset of figma's
  * options. Penpot has no notify concept, so its notify is a crystal-hosted DEGRADE
  * (a buttonless toast); omitting `button` from the type makes the degrade
- * structural — a penpot plugin can never request an action button.
+ * structural: a penpot plugin can never request an action button.
  */
 export interface PenpotNotifyOptions {
   timeout?: number;
@@ -308,7 +308,7 @@ export interface PenpotNotifyOptions {
  * rich `ImageData { id, width, height, mtype, keepAspectRatio, data() }`; the
  * crystal content-addressed registry supplies only the content hash (as `id`) + the
  * bytes back via `data()`. `width`/`height`/`keepAspectRatio` are DROPPED (crystal
- * doesn't decode dimensions here) — the recorded shape divergence.
+ * doesn't decode dimensions here): the recorded shape divergence.
  */
 export interface PenpotUploadedMedia {
   /** Penpot uses `id`; crystal's content hash stands in here (divergence). */
@@ -319,10 +319,10 @@ export interface PenpotUploadedMedia {
 }
 
 /**
- * Penpot's `fonts` surface — a DEGRADED view. Penpot's real `FontsContext`
+ * Penpot's `fonts` surface: a DEGRADED view. Penpot's real `FontsContext`
  * (`all: Font[]` sync, `findByName`/`findById` returning rich `Font` objects with
  * `applyToText`/`variants`) has no neutral equivalent; penpot ALSO loads fonts
- * implicitly (no `loadFontAsync`). So only the available-family listing crosses —
+ * implicitly (no `loadFontAsync`). So only the available-family listing crosses:
  * asynchronously, as lightweight `{ family, style }`, without the apply methods.
  */
 export interface PenpotSessionFonts {
@@ -333,10 +333,10 @@ export interface PenpotSessionFonts {
  * The long-lived penpot global a SESSION plugin's `main` receives. Scene ops
  * mirror {@link PenpotLike} (delegating to the live action); the long-lived surface
  * adds `ui` (URL-mounted), `viewport`, `closePlugin`, and the session `on` / `off`,
- * plus the R5 side-channels penpot can serve: `notify` (DEGRADE — buttonless crystal
- * toast; penpot has no native notify), `uploadMediaData` (DEGRADE — crystal image
- * registry, see {@link PenpotUploadedMedia}), and `fonts` (DEGRADE — see
- * {@link PenpotSessionFonts}). Penpot has NO `clientStorage` — reaching for it falls
+ * plus the R5 side-channels penpot can serve: `notify` (DEGRADE: buttonless crystal
+ * toast; penpot has no native notify), `uploadMediaData` (DEGRADE: crystal image
+ * registry, see {@link PenpotUploadedMedia}), and `fonts` (DEGRADE: see
+ * {@link PenpotSessionFonts}). Penpot has NO `clientStorage`, reaching for it falls
  * through the strict proxy and throws `Unimplemented('penpot.clientStorage')`
  * (never-silent, per Rule 2; the capability is NEVER constructed here).
  */
@@ -365,7 +365,7 @@ export interface PenpotSessionLike {
 }
 
 /**
- * The SESSION variant of the penpot façade (R3 + R5) — the STABLE `penpot` global a
+ * The SESSION variant of the penpot façade (R3 + R5): the STABLE `penpot` global a
  * long-lived plugin holds. Scene ops delegate to the `actionRunner`'s CURRENT
  * inner façade; `on` / `off` map onto `runtime.events` with each handler dispatch
  * wrapped in its own `runAction` (penpot's implicit per-batch undo grouping ==
@@ -379,10 +379,10 @@ export interface PenpotSessionLike {
  *  - `uploadMediaData` → `runtime.image.create`, reshaped to {@link PenpotUploadedMedia}
  *    (crystal content hash as `id`; width/height dropped).
  *  - `fonts.all()` → `runtime.fonts.list()` (family listing only; no apply methods).
- * There is deliberately NO `clientStorage` — penpot has none, so it's never
+ * There is deliberately NO `clientStorage`: penpot has none, so it's never
  * constructed and falls through the strict proxy to `Unimplemented`.
  *
- * The one-shot `runPenpotPlugin` path is UNTOUCHED. Wrapped in `makeStrictProxy` —
+ * The one-shot `runPenpotPlugin` path is UNTOUCHED. Wrapped in `makeStrictProxy`:
  * unmapped root APIs throw.
  */
 export function penpotSessionFacade(
@@ -394,7 +394,7 @@ export function penpotSessionFacade(
   });
 
   // Pass-through in both directions (no envelope) + never-silent on unmapped
-  // members (`penpot.ui.close` throws — penpot closes via `closePlugin`).
+  // members (`penpot.ui.close` throws: penpot closes via `closePlugin`).
   const ui = makeStrictProxy<PenpotSessionUI>(
     {
       open: (name, url, opts) =>
@@ -440,7 +440,7 @@ export function penpotSessionFacade(
     get viewport() {
       return runtime.viewport;
     },
-    // DEGRADE: buttonless toast — the non-button opts subset only reaches the port.
+    // DEGRADE: buttonless toast, the non-button opts subset only reaches the port.
     notify: (message: string, opts?: PenpotNotifyOptions): NotifyHandle =>
       runtime.notify.show(message, opts),
     // DEGRADE: crystal image registry; width/height/keepAspectRatio dropped, hash → id.

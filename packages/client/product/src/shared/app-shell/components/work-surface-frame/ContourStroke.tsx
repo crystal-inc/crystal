@@ -11,7 +11,7 @@ import {
 /**
  * The shadow as three strokes of one path, widest and faintest first, clipped
  * to the OUTSIDE of the outline: a soft falloff of about 3.5px onto the shell,
- * darkest at the edge, and nothing on the white card itself — the card's edge
+ * darkest at the edge, and nothing on the white card itself; the card's edge
  * stays clean, as in Chrome or Dia. No filter is needed for the softness.
  */
 const STROKE_LAYERS = [
@@ -30,7 +30,7 @@ const STROKE_REACH = STROKE_LAYERS[0].width / 2;
  *
  * The gradient spans the region rather than the window on purpose. Spanned
  * over the window, a fade of 0 puts two stops on each END offset, and WebKit
- * pads past a doubled end stop with the wrong one — which once hid the
+ * pads past a doubled end stop with the wrong one, which once hid the
  * frame's edge left of the strip and leaked the tab's outline right of it.
  * Here the window's edges are always interior stops, where a doubled offset
  * is an unambiguous hard edge, and both ends are plainly "outside".
@@ -72,8 +72,8 @@ interface ContourStrokeProps {
  * one shape against the shell. Depth comes from that tone difference; this
  * line only sharpens the edge.
  *
- * A plain SVG stroke. No filter — an SVG filter is what WebKit re-rasterizes
- * in software on every layout — so moving or resizing the frame only redraws
+ * A plain SVG stroke. No filter (an SVG filter is what WebKit re-rasterizes
+ * in software on every layout) so moving or resizing the frame only redraws
  * a path.
  *
  * When the tab strip clips the tab, the tab's outline is shown only within the
@@ -101,7 +101,7 @@ export function ContourStroke({
   const flatPath = viewport ? createWorkSurfaceContourPath(contour) : null;
   const top = topInset - height;
   // The strokes straddle the path, so a mask region that ended at the path's
-  // own extent would cut off their outer half — along the tab's top edge, for
+  // own extent would cut off their outer half: along the tab's top edge, for
   // one. The region reaches past the widest of them on every side.
   const regionX = -STROKE_REACH;
   const regionY = top - STROKE_REACH;

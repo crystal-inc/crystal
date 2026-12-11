@@ -5,7 +5,7 @@
  * action and publishes the preview and selection from its callback. That must
  * settle inside the input's microtask checkpoint, so the node upsert, the
  * geometry preview and the selection chrome reach the host together on the
- * very next frame — for the first creation in a document and for later ones.
+ * very next frame, for the first creation in a document and for later ones.
  *
  * Browser order per input is event task → microtask checkpoint → rAF. A
  * `setTimeout(0)` queued right after dispatch drains exactly the microtasks the

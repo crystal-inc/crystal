@@ -1,14 +1,14 @@
 /**
  * One-shot initial hydration for `TokenStore`. Rebuilds the per-set shadow +
  * snapshots, the Token Theme / Token Theme Group / active-Token Theme shadows,
- * and the ownership + dependency indexes from the five backing Y.Maps — the
+ * and the ownership + dependency indexes from the five backing Y.Maps: the
  * exact work the facade constructor did inline, lifted whole so the constructor
  * stays small. Fills the passed `setStates` map and rebuilds the passed indexes
  * IN PLACE (they are the facade's own fields); returns the four immutable
  * shadow maps for the facade to assign.
  *
  * Tokens come from BOTH layouts: the flat root (current) and each Set's legacy
- * nested map. Nothing is migrated on open — hydration never writes, so a
+ * nested map. Nothing is migrated on open: hydration never writes, so a
  * read-only or not-yet-authoritative document stays byte-identical.
  */
 

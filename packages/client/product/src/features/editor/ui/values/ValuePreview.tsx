@@ -29,7 +29,7 @@ function isExpression(value: TokenValue): boolean {
   );
 }
 
-/** Compact value preview for a token — color swatch, number, ref arrow, etc. */
+/** Compact value preview for a token: color swatch, number, ref arrow, etc. */
 export function ValuePreview({ token }: ValuePreviewProps) {
   const { value, type } = token;
 
@@ -42,7 +42,7 @@ export function ValuePreview({ token }: ValuePreviewProps) {
   }
 
   // A literal colour carrying its own modifier. The stored source is the BASE,
-  // so showing it would be showing a colour this Token never paints — the
+  // so showing it would be showing a colour this Token never paints: the
   // resolved swatch is the modified one, and the word "modifier" alone (which
   // is all this said before) told the designer a mechanism instead of a value.
   if (type === 'color' && 'modifier' in value && value.modifier) {
@@ -180,7 +180,7 @@ function ExpressionPreview({
  * A literal colour row has always led with a swatch; a referenced one led with
  * an arrow and left the reader to picture the colour from a hex code. Renders
  * nothing for a Token that is not a colour, and nothing when the colour cannot
- * be resolved — the row's own red "unresolved" badge is already saying so, and
+ * be resolved: the row's own red "unresolved" badge is already saying so, and
  * a second marker beside it would only be louder, not clearer.
  */
 function ResolvedColorDot({ value }: { value: TokenValue }) {

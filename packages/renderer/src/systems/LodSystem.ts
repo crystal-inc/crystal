@@ -26,7 +26,7 @@ export class LodSystem implements EngineSystem {
   init(context: SharedEngineContext): void {
     this.context = context;
     // Seed flags from the initial viewport (no hysteresis on the first read) so
-    // the first frame's shapes redraw against the correct LOD — e.g. a
+    // the first frame's shapes redraw against the correct LOD, e.g. a
     // persisted far-zoom-out viewport restored from localStorage.
     const scale = context.state.getViewport().scale;
     this.current = lodFlagsFor(scale);

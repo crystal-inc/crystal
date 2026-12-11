@@ -10,7 +10,7 @@ import {
 // HarfBuzz runs in node; we only need to stub the browser FontFace API so
 // `registerFont` can populate the registry without a real DOM.
 
-// Stub the DOM FontFace API — registerFont's `addToBrowserFonts` is gated
+// Stub the DOM FontFace API: registerFont's `addToBrowserFonts` is gated
 // on its presence at globalThis.
 class StubFontFace {
   constructor(
@@ -183,7 +183,7 @@ describe('attachFontLoadObserver', () => {
   it("takes the caller's scan of the page instead of reading every text again", async () => {
     // Opening a page scans its text once for the warm-up; the observer's
     // attach-time probe asks the same question of the same scene. Handed that
-    // scan, it reads no text document at attach — on modern-100k each full
+    // scan, it reads no text document at attach, on modern-100k each full
     // read was ~0.2-0.5 s of the open.
     const scene = makeScene();
     const node = makeTextNode('t1', 'Roboto', 700, true, 'Hé');
@@ -457,7 +457,7 @@ describe('attachFontLoadObserver', () => {
     await yieldToFontProbe();
     expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(1);
     // 3) LRU eviction drops the registry slot while the text is still on
-    //    screen. The probe MUST re-fetch — before the fix the stale `attempted`
+    //    screen. The probe MUST re-fetch, before the fix the stale `attempted`
     //    entry left it stuck on fallback / blank forever.
     clearFontRegistry();
     scene.fire(['t1']);

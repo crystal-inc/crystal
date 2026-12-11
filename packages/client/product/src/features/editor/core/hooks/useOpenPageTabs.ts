@@ -12,7 +12,7 @@ import { usePageActions, usePages } from './usePage';
 import { neighborPageId } from '../operations/pages/neighborPageId';
 
 /**
- * The reader's open page tabs for this workspace — the strip's contents.
+ * The reader's open page tabs for this workspace: the strip's contents.
  *
  * A page that becomes ACTIVE by any route (a tab, the pages list, a layer
  * reveal, an agent zooming to a frame) is opened, so where the reader is

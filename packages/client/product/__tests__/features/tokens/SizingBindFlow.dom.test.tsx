@@ -2,7 +2,7 @@
  * Full flow: bind a `sizing` token (e.g. "asd.d" = 102px) to a node's
  * width via the picker, expect `transform.width` to update to 102.
  * Guards both arms of `applyToken`: the binding-entry write AND the
- * resolved-value write must fire — a regression that wrote only the
+ * resolved-value write must fire; a regression that wrote only the
  * binding entry would leave the original width in place.
  */
 import { describe, expect, it, afterEach } from 'vitest';
@@ -15,7 +15,7 @@ import { renderWithDoc } from '../../_test-utils';
 import { DIMENSION_CASES } from '@engine-test/tokens/_dimensionCases';
 import { addTestSet } from '../../_tokenTestUtils';
 
-describe('binding sizing token to a node width — full flow', () => {
+describe('binding sizing token to a node width: full flow', () => {
   afterEach(() => cleanup());
 
   it('REGRESSION: writes value even if currentDoc pointer is unset (e.g. bootstrap race)', async () => {
@@ -35,7 +35,7 @@ describe('binding sizing token to a node width — full flow', () => {
       },
     });
 
-    // Deliberately do NOT call setCurrentDoc here — exercise the failure
+    // Deliberately do NOT call setCurrentDoc here: exercise the failure
     // mode where the module-level doc pointer is null at bind time.
     setCurrentDoc(null);
     const page = doc.getPages()[0]!;
@@ -62,7 +62,7 @@ describe('binding sizing token to a node width — full flow', () => {
     expect(stored?.components.valueSources?.sources).toMatchObject({
       'transform:width': { source: '{asd.d}' },
     });
-    // And the resolved value must land — the failure mode is W stays at
+    // And the resolved value must land: the failure mode is W stays at
     // its original value while the binding pill renders.
     expect(stored?.components.transform.width).toBe(102);
   });

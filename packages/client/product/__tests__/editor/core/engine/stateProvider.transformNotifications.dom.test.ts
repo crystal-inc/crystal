@@ -38,7 +38,7 @@ afterEach(() => {
   useSelectionStore.getState().clearSelection();
 });
 
-describe('CanvasStateProvider transform notifications — real canvas gestures', () => {
+describe('CanvasStateProvider transform notifications: real canvas gestures', () => {
   it('publishes one final graph snapshot for a multi-member rotation', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'state-provider-rotate',

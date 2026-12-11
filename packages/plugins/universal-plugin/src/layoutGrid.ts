@@ -1,7 +1,7 @@
 import type { Hex } from './paint';
 
 /**
- * The neutral layout-grid model — the SUPERSET both Figma
+ * The neutral layout-grid model: the SUPERSET both Figma
  * (`RowsColsLayoutGrid`/`GridLayoutGrid`) and Penpot
  * (`GuideColumn`/`GuideRow`/`GuideSquare`) map to losslessly. A layout grid is a
  * frame-level design overlay: repeating columns / rows / uniform cells.

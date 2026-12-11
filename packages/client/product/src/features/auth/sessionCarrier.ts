@@ -17,7 +17,7 @@ export const hostSessionCarrier: ResolveSessionCarrier = () =>
 /**
  * What `fetch` sends along on its own. A cookie carrier needs the browser to attach the cookie
  * across origins. A bearer carrier sends nothing: the server answers a native origin's CORS
- * preflight WITHOUT allowing credentials, so a credentialed request would be refused outright —
+ * preflight WITHOUT allowing credentials, so a credentialed request would be refused outright,
  * and a cookie riding beside the bearer would be a second, unintended way in.
  */
 export function carrierRequestCredentials(

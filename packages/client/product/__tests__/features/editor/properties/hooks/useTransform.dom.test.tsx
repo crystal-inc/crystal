@@ -261,7 +261,7 @@ describe('useTransform', () => {
       () => useTransform(useResolvedNodeTargets(['a'])),
       { wrapper },
     );
-    // Outside a scrub, a setter is a discrete `doc.atomic` — async (drained by
+    // Outside a scrub, a setter is a discrete `doc.atomic`: async (drained by
     // `await act`), one undo entry.
     await act(async () => {
       result.current.setX(50);
@@ -368,8 +368,8 @@ describe('useTransform', () => {
       result.current.setY(-80);
     });
 
-    // Each element's DISPLAYED position — its endpoint bounds, in its OWN
-    // parent — takes the typed number. The two parents sit hundreds of units
+    // Each element's DISPLAYED position (its endpoint bounds, in its OWN
+    // parent) takes the typed number. The two parents sit hundreds of units
     // apart, so a single world-space translation could not put both there.
     for (const id of [line.id, arrow.id]) {
       const panel = getNodePanelPosition(page.sceneGraph.getNode(id)!);
@@ -476,7 +476,7 @@ describe('useTransform', () => {
     await act(async () => {
       result.current.setX(500);
     });
-    // X is a LOCAL coordinate, written absolutely — so the field lands on 500 in
+    // X is a LOCAL coordinate, written absolutely, so the field lands on 500 in
     // each element's own parent, and the OTHER local axis is untouched.
     for (const id of [line.id, arrow.id]) {
       const panel = getNodePanelPosition(page.sceneGraph.getNode(id)!);
@@ -487,7 +487,7 @@ describe('useTransform', () => {
     // translation: a parent turned 31 degrees carries a move along ITS x-axis
     // into world Y as well, so typing an X moves these elements diagonally on
     // the canvas. Under the replaced rule the world Y was the quantity held
-    // fixed — the exact opposite claim.
+    // fixed: the exact opposite claim.
     for (const id of [line.id, arrow.id]) {
       expect(
         getNodePositionBoundsInWorld(page.sceneGraph, id).y,
@@ -546,8 +546,8 @@ describe('useTransform', () => {
       result.current.setY(400);
     });
 
-    // Two node kinds whose panel position is read two different ways — the line
-    // from its endpoint bounds, the rect from its transform origin — and BOTH
+    // Two node kinds whose panel position is read two different ways (the line
+    // from its endpoint bounds, the rect from its transform origin) and BOTH
     // land on the typed pair. Asserting the selection's combined bounds instead
     // would prove nothing: the minimum of two coordinates is the typed number
     // whether both moved onto it or only the leftmost one did.
@@ -639,7 +639,7 @@ describe('useTransform', () => {
 
     // A scrub sweeps through intermediate widths; only the last one survives.
     // The field writes PER ELEMENT, so both nodes take the final 60 and neither
-    // origin moves — what this case is here for is the SESSION, not the
+    // origin moves; what this case is here for is the SESSION, not the
     // arithmetic: nothing lands mid-scrub and the whole sweep collapses into one
     // undo entry. (The per-element rule itself is pinned against the audit in
     // `properties/sections/TransformInputs.perElementFields.dom.test.tsx`,
@@ -823,7 +823,7 @@ describe('useTransform', () => {
     // The engine proves `flipTransform` negates skew; this proves the panel
     // actually HANDS it the node's skew and persists what comes back. Without
     // that one argument the helper defaults to 0 and the spread that builds the
-    // patch writes it — silently shearing a skewed node flat on every flip,
+    // patch writes it: silently shearing a skewed node flat on every flip,
     // with every engine test still green.
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
@@ -850,8 +850,8 @@ describe('useTransform', () => {
     );
 
     // Flip back on the VERTICAL axis rather than the horizontal one. The wire
-    // is axis-independent — `writeFlip` takes `axis` as a pure pass-through and
-    // this layer has no axis branch — so the assertion above already catches
+    // is axis-independent (`writeFlip` takes `axis` as a pure pass-through and
+    // this layer has no axis branch) so the assertion above already catches
     // the argument going missing, and this is NOT a second test of the
     // negation. What it covers is the other public entry point:
     // `toggleFlipVertical` is a separate export, and only this half fails if

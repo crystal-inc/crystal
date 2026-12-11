@@ -10,7 +10,7 @@ const request = () =>
     maxChars: 100_000,
   })!;
 
-describe('admitCompletion — interrupted insert', () => {
+describe('admitCompletion: interrupted insert', () => {
   it('under a stop label, keeps only complete additions and never invents one', () => {
     const window = request();
     const verdict = admitCompletion(

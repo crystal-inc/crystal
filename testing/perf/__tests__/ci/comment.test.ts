@@ -19,7 +19,7 @@ import {
 } from '../../src/metrics/result';
 
 /** Builds a raw `<!-- perf-bot-results:... -->` line from an arbitrary
- *  payload — lets a test embed a wrong version or shape without going
+ *  payload: lets a test embed a wrong version or shape without going
  *  through `renderComment`, which always stamps the running version. */
 function embedRaw(payload: unknown): string {
   const b64 = gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString(
@@ -70,7 +70,7 @@ const base = {
   headResults: [] as PerfResult[],
 };
 
-/** Slices off everything before the first `<details>` — a reader sees this
+/** Slices off everything before the first `<details>`: a reader sees this
  *  much without expanding anything. */
 function visiblePrefix(md: string): string {
   const i = md.indexOf('<details>');
@@ -78,7 +78,7 @@ function visiblePrefix(md: string): string {
 }
 
 // The four metrics `collect.ts`'s `UNAVAILABLE_METRICS` always reports as
-// unavailable — see result.ts / result's `UnavailablePerfResult` doc comment.
+// unavailable; see result.ts / result's `UnavailablePerfResult` doc comment.
 const ALWAYS_UNAVAILABLE = new Set([
   'geometryPatches',
   'geometryPasses',
@@ -131,7 +131,7 @@ describe('renderComment', () => {
   });
 
   // Measured on PR #161's first live run: every metric rendered as a "new" row,
-  // 385 of them, 59,415 chars — 91% of GitHub's 65,536 limit.
+  // 385 of them, 59,415 chars; 91% of GitHub's 65,536 limit.
   it('renders no table at all when there is no baseline', () => {
     const many = compare(
       [],
@@ -200,9 +200,9 @@ describe('renderComment', () => {
     );
   });
 
-  // A metric unavailable on both sides carries no information — it must not
+  // A metric unavailable on both sides carries no information. It must not
   // become a table row, only a one-line footnote (see compare.ts's `notMeasured`).
-  it('does not list a metric unavailable on both sides — reports it as a footnote instead', () => {
+  it('does not list a metric unavailable on both sides: reports it as a footnote instead', () => {
     const comparison = compare([unavailableRec()], [unavailableRec()]);
     const md = renderComment({ ...base, comparison });
     expect(md).not.toContain('| Action |');
@@ -227,8 +227,8 @@ describe('renderComment', () => {
   });
 
   // Still real information (went from unmeasured to measured), just not a
-  // regression — no prior number for `12` to have grown from.
-  it('still lists a metric unavailable on exactly one side — that is real information', () => {
+  // regression: no prior number for `12` to have grown from.
+  it('still lists a metric unavailable on exactly one side. That is real information', () => {
     const comparison = compare(
       [unavailableRec()],
       [
@@ -292,7 +292,7 @@ describe('renderComment', () => {
     const visible = visiblePrefix(md);
     expect(visible).toContain('worse metric');
     expect(visible).not.toContain('better metric');
-    // The improvement is still present somewhere — just behind the triangle.
+    // The improvement is still present somewhere: just behind the triangle.
     expect(md).toContain('better metric');
   });
 
@@ -324,7 +324,7 @@ describe('renderComment', () => {
     const md = renderComment({ ...base, comparison });
     const visible = visiblePrefix(md);
 
-    // One row for the group — not two.
+    // One row for the group, not two.
     const occurrences = visible.split('data sent to the renderer').length - 1;
     expect(occurrences).toBe(1);
     expect(visible).toContain('cold 100 → 80');
@@ -384,10 +384,10 @@ describe('renderComment', () => {
     const md = renderComment({ ...base, comparison });
     const visible = visiblePrefix(md);
 
-    // hover spans two scenes in this comment — both rows are distinguishable.
+    // hover spans two scenes in this comment: both rows are distinguishable.
     expect(visible).toContain('mixed-1506');
     expect(visible).toContain('mixed-4506');
-    // resize appears under exactly one scene here — no noise added.
+    // resize appears under exactly one scene here: no noise added.
     const resizeLine = visible
       .split('\n')
       .find((line) => line.includes('resizing a selected element'));
@@ -473,7 +473,7 @@ describe('renderComment', () => {
 
   it('drops the embedded block and says so when the comment would exceed the limit', () => {
     // High-entropy per-record ids so gzip can't collapse this the way the
-    // realistic run's repetitive values do — forces the size past the limit.
+    // realistic run's repetitive values do: forces the size past the limit.
     const results: PerfResult[] = Array.from({ length: 6000 }, () =>
       rec({ scene: `mixed-${randomUUID()}` }),
     );

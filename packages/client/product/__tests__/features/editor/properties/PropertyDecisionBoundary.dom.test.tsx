@@ -41,7 +41,7 @@ describe('PropertyDecisionBoundary', () => {
       description: 'Controlled by the main component',
     });
     expect(group.hasAttribute('title')).toBe(false);
-    // The group renders as `display: contents` — it paints no box, so its own
+    // The group renders as `display: contents`. It paints no box, so its own
     // opacity would dim nothing. The disabled look must target its children.
     expect(group.className).toContain('[&:disabled>*]:opacity-50');
     expect(group.className).not.toMatch(/(^|\s)disabled:opacity-50/);

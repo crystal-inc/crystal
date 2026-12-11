@@ -35,7 +35,7 @@ describe('auth and profile routes', () => {
     ['/auth/confirm', 'confirm'],
     ['/auth/reset', 'reset-password'],
   ] as const)(
-    '%s — the mailed link carries its token in the QUERY',
+    '%s: the mailed link carries its token in the QUERY',
     (path, screen) => {
       it('round-trips ordinary and URL-encoded query tokens', () => {
         expect(parseRoute(path, '?token=abc123')).toEqual({

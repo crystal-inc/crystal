@@ -28,7 +28,7 @@ const VERTICAL_ALIGN: { value: VAlign; Icon: typeof AlignLeft }[] = [
 
 /** Renders horizontal and vertical text alignment as two segmented controls,
  *  side by side in the section's two equal columns. Both alignments are
- *  `WithMixed` — multi-selection (or within-node MIXED) selects no segment. */
+ *  `WithMixed`: multi-selection (or within-node MIXED) selects no segment. */
 export function TextAlignButtons({
   textAlign,
   verticalAlign,

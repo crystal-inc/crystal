@@ -5,14 +5,14 @@ import {
 /**
  * The realtime client of a COMPACT document (protocol v4, `@repo/api-contracts`
  * `workspace-realtime/compact`). The v3 client (`workspaceRealtimeClient`) keeps
- * Yjs documents; this one keeps a compact document — `@repo/engine/compact`
+ * Yjs documents; this one keeps a compact document (`@repo/engine/compact`
  * `CompactDocument`, or anything with the same five members
- * ({@link CompactRealtimeDocument}) — in step with the server's op log.
+ * ({@link CompactRealtimeDocument})) in step with the server's op log.
  *
  * It IS the document's `CompactOutbox` ({@link CompactRealtimeClient.outbox}):
  * a finished batch is sent at once while the socket is live, and every batch
- * the document still holds as pending is (re)sent, in order, after each hello
- * — the server makes a resend idempotent by `opId`. Answers come back as
+ * the document still holds as pending is (re)sent, in order, after each hello;
+ * the server makes a resend idempotent by `opId`. Answers come back as
  * `acknowledge` / `reject` / `applyRemote`, applied OUTSIDE the document's
  * transactions (an answer that arrives during one waits for it to close).
  *
@@ -750,7 +750,7 @@ export function createCompactRealtimeClient(
 
   /**
    * The server refused a batch for its rate: stop sending, then resend every
-   * pending batch in order — the refused one stays pending (never dropped),
+   * pending batch in order; the refused one stays pending (never dropped),
    * and holding the later ones keeps their order.
    */
   const pauseForRateLimit = (): void => {

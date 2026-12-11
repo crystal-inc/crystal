@@ -12,7 +12,7 @@ import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 
 /**
- * Internal logic for addVariant — pure work, no atomic boundary.
+ * Internal logic for addVariant: pure work, no atomic boundary.
  * Use `addVariant` (without underscore) from external callers.
  */
 async function _addVariant(

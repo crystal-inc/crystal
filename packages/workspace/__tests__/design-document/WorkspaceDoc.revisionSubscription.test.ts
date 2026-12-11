@@ -79,7 +79,7 @@ describe('WorkspaceDoc revision subscriptions', () => {
 
     // Observation fires on every keystroke and every layout frame, so it must
     // stay independent of document size. `captureSnapshot` serializes the whole
-    // document — reaching for it here is what made the hot path O(document).
+    // document: reaching for it here is what made the hot path O(document).
     expect(captureSnapshot).not.toHaveBeenCalled();
 
     unsubscribe();

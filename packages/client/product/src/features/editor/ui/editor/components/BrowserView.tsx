@@ -265,7 +265,7 @@ function BrowserControls({
       }}
       onFocusCapture={focus}
     >
-      {/* The header: the toolbar, and beside it — in a split — the tile
+      {/* The header: the toolbar, and beside it, in a split, the tile
           switching or closing this half, ruled off from the page below. */}
       <div
         className='flex shrink-0 items-start gap-1.5 border-b border-[var(--panel-separator)]'
@@ -461,7 +461,7 @@ function BrowserControls({
       {state.notice ? (
         <BrowserBanner role='status'>{state.notice}</BrowserBanner>
       ) : null}
-      {/* The native page fills this box and copies its bottom rounding —
+      {/* The native page fills this box and copies its bottom rounding:
           see `useBrowserSurface`. */}
       <div
         ref={startup === undefined ? surfaceRef : undefined}

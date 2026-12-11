@@ -11,7 +11,7 @@ import { FULL_PRODUCT_CONTEXT } from './features/product-access/_fullProductAcce
  * pre-configured `userEvent` instance and the underlying `doc` so tests
  * can read/write the token store directly when asserting persistence.
  *
- * Tests should query through accessible roles/labels — never `getByTestId`,
+ * Tests should query through accessible roles/labels, never `getByTestId`,
  * which is reserved for elements with no semantic alternative.
  */
 
@@ -54,7 +54,7 @@ export interface RenderWithDocOptions extends Omit<RenderOptions, 'wrapper'> {
    * Every render otherwise gets a fresh random id, which is what keeps
    * unrelated tests out of each other's per-workspace state. Name one to
    * RE-OPEN a workspace an earlier render in the same test left something
-   * behind for — a preference stored per document, say. The in-memory doc is
+   * behind for: a preference stored per document, say. The in-memory doc is
    * still built from scratch each time; only the identity is shared.
    */
   workspaceId?: string;
@@ -64,7 +64,7 @@ export interface RenderWithDocOptions extends Omit<RenderOptions, 'wrapper'> {
    * Reach for `{ delay: null }` in a TYPING-HEAVY suite: `userEvent` awaits a
    * macrotask between keystrokes by default, which a test filling a dozen
    * fields pays for once per character. Dropping the wait keeps the full key
-   * sequence — the reason we use `userEvent` at all — and only stops the test
+   * sequence, the reason we use `userEvent` at all, and only stops the test
    * yielding between them, which is what pushes such a file past the dom
    * project's 5s default under parallel load.
    */

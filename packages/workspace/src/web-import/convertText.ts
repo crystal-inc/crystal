@@ -20,7 +20,7 @@ function effectiveLineHeightPx(
     if (lineHeight.unit === 'percent')
       return (fontSize * lineHeight.value) / 100;
   }
-  // No captured line-height — approximate the CSS `normal` line box.
+  // No captured line-height: approximate the CSS `normal` line box.
   return fontSize * 1.25;
 }
 
@@ -78,7 +78,7 @@ function convertRun(
       attrs: { value: 'italic', tokenRef: null },
     });
   // The contract carries lineHeight/letterSpacing as `{ unit: 'px'|'percent', value }`,
-  // which is already a valid engine tagged-dimension value — pass it through.
+  // which is already a valid engine tagged-dimension value: pass it through.
   if (lineHeight)
     marks.push({
       type: 'lineHeight',

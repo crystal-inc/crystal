@@ -12,8 +12,8 @@ use crate::scene::shapes_pool::ShapesPool;
 
 #[test]
 fn instance_component_props_values_round_trip() {
-    // An instance (kind=instance) carrying THREE componentProperties values —
-    // one of each wire kind — round-trips onto `component_props`. Only Bool is
+    // An instance (kind=instance) carrying THREE componentProperties values,
+    // one of each wire kind, round-trips onto `component_props`. Only Bool is
     // read by paint (B.1a), but Text + Ref decode so CP-D / CP-E ride the same
     // wire without a re-bump.
     let mut buf = Vec::new();
@@ -48,7 +48,7 @@ fn instance_component_props_values_round_trip() {
 
 #[test]
 fn nested_instance_carries_both_main_component_ref_and_values() {
-    // CP-E — a NESTED instance is BOTH swap-controlled (a `mainComponent` ref,
+    // CP-E: a NESTED instance is BOTH swap-controlled (a `mainComponent` ref,
     // slot 2) AND an instance with its own values. Both decode: the refs land on
     // `component_prop_refs` (slots 0/1 unbound), the values on `component_props`.
     let mut buf = Vec::new();

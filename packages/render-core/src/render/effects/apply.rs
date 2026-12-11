@@ -2,7 +2,7 @@
 //!
 //! The walk says WHEN ("I am about to paint the body", "I have finished the
 //! children"); the registry says which effects belong there. Nothing here names
-//! a kind to decide placement — that lives in `registry::definitions` — so
+//! a kind to decide placement (that lives in `registry::definitions`) so
 //! giving a new effect a different position is a one-word change there rather
 //! than an edit to the recursive paint walk.
 
@@ -33,7 +33,7 @@ fn acts_here(
 /// Paint the DRAWN effects that act at `scope`.
 ///
 /// Each painter still walks the shape's own effect array and filters to its
-/// kind, which is what preserves authored stacking order within a kind — and
+/// kind, which is what preserves authored stacking order within a kind, and
 /// lets an inner shadow build its silhouette once for all of its effects
 /// instead of once per effect.
 pub fn draw_effects_at(
@@ -53,8 +53,8 @@ pub fn draw_effects_at(
         match kind {
             EffectKind::DropShadow => draw_drop_shadows(canvas, shape, eff, world_opacity),
             EffectKind::InnerShadow => draw_inner_shadows(canvas, shape, eff, world_opacity),
-            // Layered kinds never reach here — `acts_here` filtered on the
-            // application axis — but the arm is spelled out so a kind that
+            // Layered kinds never reach here, `acts_here` filtered on the
+            // application axis, but the arm is spelled out so a kind that
             // changes axis cannot slip through silently.
             EffectKind::Blur | EffectKind::BackgroundBlur => {}
             // A program effect is a layered, node-image effect: the walk

@@ -1,5 +1,5 @@
 /**
- * `Select`'s two selection modes are mutually exclusive AT THE TYPE LEVEL — a
+ * `Select`'s two selection modes are mutually exclusive AT THE TYPE LEVEL: a
  * caller cannot hand it a single value and a value set at once, so the
  * component never has to decide which one wins at runtime.
  *
@@ -31,7 +31,7 @@ describe('SelectProps', () => {
   });
 
   it('rejects the two modes together', () => {
-    // @ts-expect-error — `values`/`onToggle` cannot accompany `value`/`onChange`
+    // @ts-expect-error: `values`/`onToggle` cannot accompany `value`/`onChange`
     const mixed: SelectProps = {
       options: OPTIONS,
       value: 'a',
@@ -43,7 +43,7 @@ describe('SelectProps', () => {
   });
 
   it('rejects a single value smuggled into the multiple mode', () => {
-    // @ts-expect-error — `value` is not part of the multiple mode
+    // @ts-expect-error: `value` is not part of the multiple mode
     const smuggled: SelectProps = {
       options: OPTIONS,
       multiple: true,
@@ -55,7 +55,7 @@ describe('SelectProps', () => {
   });
 
   it('rejects the multiple mode without its value set', () => {
-    // @ts-expect-error — `multiple` requires `values` + `onToggle`
+    // @ts-expect-error: `multiple` requires `values` + `onToggle`
     const incomplete: SelectProps = {
       options: OPTIONS,
       multiple: true,
@@ -64,7 +64,7 @@ describe('SelectProps', () => {
   });
 
   it('keeps the trigger summary out of the single-value mode', () => {
-    // @ts-expect-error — `summary` belongs to the multiple mode only
+    // @ts-expect-error: `summary` belongs to the multiple mode only
     const summarised: SelectProps = {
       options: OPTIONS,
       value: 'a',

@@ -280,8 +280,8 @@ pub(super) struct ResourceNeeds {
 impl ResourceNeeds {
     /// Record a scene edit that took the pool from revision `from` to its
     /// current one. Consecutive edits accumulate. Nothing is recorded when no
-    /// catch-up could use it — no query at `from`, a query with a bleed
-    /// margin, or a `direct` translation drag — and a journal that outgrows
+    /// catch-up could use it (no query at `from`, a query with a bleed
+    /// margin, or a `direct` translation drag) and a journal that outgrows
     /// `SCENE_EDIT_LIMIT` is dropped: the next plan then queries afresh.
     pub(super) fn note_scene_edit(
         &mut self,
@@ -339,8 +339,8 @@ impl ResourceNeeds {
     /// re-testing only the nodes edits and grid membership changes touched,
     /// returning them. `None` when that cannot give exactly what a fresh query
     /// would: the query's raster inputs differ, an edit is unaccounted for, or
-    /// the bleed margin — which decides the region every node is tested
-    /// against — may have changed.
+    /// the bleed margin (which decides the region every node is tested
+    /// against) may have changed.
     fn catch_up_query(
         &mut self,
         grid: &TileGrid,

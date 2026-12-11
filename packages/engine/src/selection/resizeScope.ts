@@ -29,7 +29,7 @@ const HANDLE_DIRECTION: Record<
 /**
  * Smallest magnitude a returned scale factor may have.
  *
- * NOT a taste threshold — it is what keeps a routine gesture off an exception.
+ * NOT a taste threshold. It is what keeps a routine gesture off an exception.
  * Dragging a handle exactly onto its anchor asks for a factor of zero, and a
  * zero factor makes the matrix singular: composed onto a member the result
  * decomposes to a skew of ±90°, which `decodeCanonicalSkew` REJECTS rather than
@@ -38,13 +38,13 @@ const HANDLE_DIRECTION: Record<
  * Chosen eight orders of magnitude above where the composed matrix actually
  * stops inverting (a factor near `1e-12` is where `isPersistableSkew` starts
  * refusing), and small enough that a scope collapsed to it is sub-pixel at any
- * usable zoom — the user sees the selection vanish to a line, which is what they
+ * usable zoom: the user sees the selection vanish to a line, which is what they
  * asked for, and the next pixel of travel mirrors it.
  */
 export const MIN_RESIZE_SCALE = 1e-4;
 
 /**
- * The matrix a resize gesture applies to a scope — a scale about a fixed point,
+ * The matrix a resize gesture applies to a scope: a scale about a fixed point,
  * expressed in the scope's parent space.
  *
  * IT KNOWS NOTHING ABOUT THE KEYBOARD. It knows three things: where the box
@@ -74,8 +74,8 @@ export const MIN_RESIZE_SCALE = 1e-4;
  * start extent is zero has no ratio to grow from and is left at 1.
  *
  * The guarantee has one honest limit. It keeps the SCOPE's factor away from
- * zero; a member already stored within floating-point distance of degenerate —
- * its own skew at the very edge of what `isPersistableSkew` accepts — can still
+ * zero; a member already stored within floating-point distance of degenerate
+ * (its own skew at the very edge of what `isPersistableSkew` accepts) can still
  * decompose past the boundary once shrunk. That is a pre-existing state of the
  * document, and no gesture matrix can repair it.
  */

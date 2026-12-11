@@ -23,7 +23,7 @@ const blue: Fill = {
   visible: true,
 };
 
-describe('serializeNodeToSvg — Slice region', () => {
+describe('serializeNodeToSvg: Slice region', () => {
   it('uses the Slice box as the exact crop while composing independent scene roots', () => {
     const graph = createStandaloneSceneGraph();
     const behind = {

@@ -1,7 +1,7 @@
 import type { WriteSlices } from '@repo/workspace/operations';
 
 /**
- * How a large document write shares the main thread — a file import filling a
+ * How a large document write shares the main thread; a file import filling a
  * new workspace, a duplicate of thousands of layers: slices of at most 8 ms,
  * each followed by a task, so input and frames run between them. A task
  * rather than a frame, because the file may have no canvas yet and a hidden

@@ -1,6 +1,6 @@
 {
   "id": "12-text-align-center",
-  "description": "Center-aligned single paragraph — alignment-offset goes into lineStartX, not into the line metrics.",
+  "description": "Center-aligned single paragraph: alignment-offset goes into lineStartX, not into the line metrics.",
   "fragmentJson": {
     "type": "doc",
     "content": [

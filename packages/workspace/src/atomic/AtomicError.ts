@@ -1,7 +1,7 @@
 /**
  * Thrown by `doc.atomic` when `fn` throws (or its returned Promise rejects).
  * The original cause is preserved on `.cause` (ES2022). The `rolledBack` flag
- * tells the catch handler that document state was reverted — no need for the
+ * tells the catch handler that document state was reverted: no need for the
  * caller to retry or compensate.
  */
 export class AtomicError extends Error {

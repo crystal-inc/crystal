@@ -54,11 +54,11 @@ export async function _renameSelection(
 }
 
 /**
- * Canonical renameSelection — explicit typed input, OperationResult envelope.
+ * Canonical renameSelection: explicit typed input, OperationResult envelope.
  * Applies a DFS-ordered rename pattern (or auto-suffix) across the selection
  * in a single labeled atomic, so the whole rename collapses to one undo step.
  *
- * The single-node path is handled here too — when `nodeIds.length === 1`,
+ * The single-node path is handled here too. When `nodeIds.length === 1`,
  * the pattern is still expanded with `%n` → `1` (or auto-suffixed `"Card 1"`).
  * Callers that need a literal single-node rename (no suffix, no `%n`
  * expansion) should use the canonical single-node semantic rename operation.

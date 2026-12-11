@@ -45,7 +45,7 @@ export const CREATION_SELECTION_VISIBILITY = {
 
 /**
  * A move shows none of it. Every control here describes the element being
- * carried — where its edges are, how big it is, what could be grabbed on it —
+ * carried (where its edges are, how big it is, what could be grabbed on it)
  * and all of that is under the pointer where the user can already see it. What
  * says where the element is GOING is not a selection control and is not
  * governed by this record: the snap guides, the measurements between elements
@@ -70,7 +70,7 @@ export const MOVE_SELECTION_VISIBILITY = {
  * CONTROL cannot be added without deciding what each gesture does with it. This
  * is the dual: exhaustive over `GestureKind`, so a new GESTURE cannot be added
  * without deciding which controls it shows. `undefined` is the answer for the
- * gestures that change nothing — and it is now a stated answer rather than a
+ * gestures that change nothing, and it is now a stated answer rather than a
  * fall-through nobody chose.
  */
 export const SELECTION_VISIBILITY_BY_GESTURE = {
@@ -95,7 +95,7 @@ export const SELECTION_VISIBILITY_BY_GESTURE = {
  *
  * `resolveSelectionAffordances` answers its `outline` field from here, and the
  * selection collector reads it directly for the multi-member light outlines
- * that never reach an affordance record — one statement of the rule, so the
+ * that never reach an affordance record: one statement of the rule, so the
  * frame drawn round the whole selection and the frames drawn round its members
  * cannot disagree about whether they are drawn.
  */

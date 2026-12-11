@@ -2,12 +2,12 @@
  * Edge-case coverage for `doc.atomic`.
  *
  * Tests are grouped by category:
- *   A — Deep nesting (N levels of reentrant inner atomics)
- *   B — Error paths (throws at various depths, async rejection)
- *   C — Queue serialization (ordering, failure isolation, undo interplay)
- *   D — Observer / subscriber behavior
- *   E — Rollback fidelity (exact prior-state restoration)
- *   F — ActionQueue stress (high-volume sequential and burst)
+ *   A (Deep nesting (N levels of reentrant inner atomics)
+ *   B) Error paths (throws at various depths, async rejection)
+ *   C (Queue serialization (ordering, failure isolation, undo interplay)
+ *   D) Observer / subscriber behavior
+ *   E (Rollback fidelity (exact prior-state restoration)
+ *   F) ActionQueue stress (high-volume sequential and burst)
  */
 
 import { describe, it, expect } from 'vitest';
@@ -48,10 +48,10 @@ function section(id: string): BaseNode {
 }
 
 // ---------------------------------------------------------------------------
-// Category A — Deep nesting
+// Category A: Deep nesting
 // ---------------------------------------------------------------------------
 
-describe('doc.atomic — Category A: Deep nesting', () => {
+describe('doc.atomic (Category A): Deep nesting', () => {
   it('A1: N=10 sync-nested reentrant atomics produce exactly 1 stack item labeled "A"', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-a1' });
     const page = doc.getPages()[0]!;
@@ -140,11 +140,11 @@ describe('doc.atomic — Category A: Deep nesting', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Category B — Error paths
+// Category B: Error paths
 // ---------------------------------------------------------------------------
 
-describe('doc.atomic — Category B: Error paths', () => {
-  it('B4: inner throws (not caught by outer) — all writes from outer AND inner are reverted', async () => {
+describe('doc.atomic (Category B): Error paths', () => {
+  it('B4: inner throws (not caught by outer); all writes from outer AND inner are reverted', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-b4' });
     const page = doc.getPages()[0]!;
 
@@ -152,7 +152,7 @@ describe('doc.atomic — Category B: Error paths', () => {
       doc.atomic('outer', async () => {
         // Outer writes BEFORE calling inner
         page.sceneGraph.addNode(rect('b4-outer-pre'));
-        // Inner throws — since inner is reentrant, no separate rollback;
+        // Inner throws: since inner is reentrant, no separate rollback;
         // the throw propagates to outer's runAtomic which does ctx.rollback()
         await doc.atomic('inner', () => {
           page.sceneGraph.addNode(rect('b4-inner'));
@@ -170,14 +170,14 @@ describe('doc.atomic — Category B: Error paths', () => {
     await doc.destroy();
   });
 
-  it('B5: inner throws but outer catches — inner writes are NOT reverted (they belong to outer context)', async () => {
+  it('B5: inner throws but outer catches; inner writes are NOT reverted (they belong to outer context)', async () => {
     /**
      * DOCUMENTED CURRENT BEHAVIOR:
      * When a reentrant inner atomic throws and the outer catches it,
-     * the inner's writes are NOT rolled back — they flow into the outer atomic's
+     * the inner's writes are NOT rolled back. They flow into the outer atomic's
      * context. Only if the outer also throws do all writes get rolled back.
      * This is because reentrant inner calls bypass the queue and run fn()
-     * directly with no separate AtomicContext — so their writes are part of
+     * directly with no separate AtomicContext, so their writes are part of
      * the outer's Yjs transaction window.
      */
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-b5' });
@@ -191,7 +191,7 @@ describe('doc.atomic — Category B: Error paths', () => {
           throw new Error('inner-boom');
         });
       } catch {
-        // Swallow the error — outer continues
+        // Swallow the error: outer continues
       }
       // Outer continues after catching
       page.sceneGraph.addNode(rect('b5-outer-post'));
@@ -206,17 +206,17 @@ describe('doc.atomic — Category B: Error paths', () => {
     await doc.destroy();
   });
 
-  it('B5b: rollback installs a stopCapturing boundary — subsequent tracked write does NOT coalesce into the pre-atomic stack item', async () => {
+  it('B5b: rollback installs a stopCapturing boundary; subsequent tracked write does NOT coalesce into the pre-atomic stack item', async () => {
     // Contract: after ANY atomic rolls back, the next tracked write that
     // lands inside Y.UndoManager's `captureTimeout` window must open its
-    // own undo stack item — NOT merge into whatever was the top of stack
+    // own undo stack item; NOT merge into whatever was the top of stack
     // BEFORE the rolled-back atomic ran. The bug class this guards against
     // is "rollback leaves `lastChange` pointing at the rolled-back writes,
     // so the merge-with-last-change window stays open and the next tracked
     // write coalesces into the old pre-atomic top-of-stack item".
     //
     // The check is intentionally agnostic about *what* fails the atomic or
-    // *what* the surrounding writes look like — it asserts only the
+    // *what* the surrounding writes look like. It asserts only the
     // boundary invariant: rollback ⇒ subsequent stack-item is distinct.
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-b5b' });
     const page = doc.getPages()[0]!;
@@ -228,7 +228,7 @@ describe('doc.atomic — Category B: Error paths', () => {
     const preDepth = doc.undo.undoStackLength;
     expect(preDepth).toBeGreaterThan(0);
 
-    // Run an atomic that rolls back (any failure path — using an explicit
+    // Run an atomic that rolls back (any failure path: using an explicit
     // throw to keep the test focused on the boundary contract, not on the
     // failure source). Wrapped in expect().rejects so the failure is the
     // test path, not a test crash.
@@ -261,7 +261,7 @@ describe('doc.atomic — Category B: Error paths', () => {
     await doc.destroy();
   });
 
-  it('B7: async fn rejects before any write — AtomicError thrown, no writes on stack', async () => {
+  it('B7: async fn rejects before any write; AtomicError thrown, no writes on stack', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-b7' });
 
     await expect(
@@ -297,10 +297,10 @@ describe('doc.atomic — Category B: Error paths', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Category C — Queue serialization
+// Category C: Queue serialization
 // ---------------------------------------------------------------------------
 
-describe('doc.atomic — Category C: Queue serialization', () => {
+describe('doc.atomic (Category C): Queue serialization', () => {
   it('C10: undo requested behind an atomic runs after that atomic', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-c10' });
     const page = doc.getPages()[0]!;
@@ -358,16 +358,16 @@ describe('doc.atomic — Category C: Queue serialization', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Category D — Observer / subscriber behavior
+// Category D: Observer / subscriber behavior
 // ---------------------------------------------------------------------------
 
-describe('doc.atomic — Category D: Observer / subscriber behavior', () => {
-  it('D13: stack-item-added subscriber label ordering — DOCUMENTED CURRENT BEHAVIOR', async () => {
+describe('doc.atomic (Category D): Observer / subscriber behavior', () => {
+  it('D13: stack-item-added subscriber label ordering; DOCUMENTED CURRENT BEHAVIOR', async () => {
     /**
      * DOCUMENTED CURRENT BEHAVIOR:
      * An entry opened inside an atomic takes the action's label and origin
      * when it is created, and `Undo` mirrors them into `meta` before any
-     * subscriber runs — so a subscriber registered before the atomic already
+     * subscriber runs, so a subscriber registered before the atomic already
      * reads the label inside its handler. (Under `Y.UndoManager` the label
      * was stamped by a second handler and was not yet visible there.)
      */
@@ -417,7 +417,7 @@ describe('doc.atomic — Category D: Observer / subscriber behavior', () => {
       addedCount++;
     });
 
-    // No writes — no stack item should be created
+    // No writes: no stack item should be created
     await doc.atomic('empty', () => {
       /* no writes */
     });
@@ -430,11 +430,11 @@ describe('doc.atomic — Category D: Observer / subscriber behavior', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Category E — Rollback fidelity
+// Category E: Rollback fidelity
 // ---------------------------------------------------------------------------
 
-describe('doc.atomic — Category E: Rollback fidelity', () => {
-  it('E15: rollback restores exact prior state — pre-existing nodes remain, added nodes gone', async () => {
+describe('doc.atomic (Category E): Rollback fidelity', () => {
+  it('E15: rollback restores exact prior state, pre-existing nodes remain, added nodes gone', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-e15' });
     const page = doc.getPages()[0]!;
 
@@ -470,7 +470,7 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
     await doc.destroy();
   });
 
-  it('E16: rollback of nested writes — inner and outer writes both reverted', async () => {
+  it('E16: rollback of nested writes; inner and outer writes both reverted', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-e16' });
     const page = doc.getPages()[0]!;
 
@@ -482,7 +482,7 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
         });
         // Outer writes node B directly
         page.sceneGraph.addNode(rect('e16-outer-B'));
-        // Outer throws — both A and B should roll back
+        // Outer throws: both A and B should roll back
         throw new Error('outer throws');
       }),
     ).rejects.toBeInstanceOf(AtomicError);
@@ -511,7 +511,7 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
       }),
     ).rejects.toBeInstanceOf(AtomicError);
 
-    // Stack unchanged — the failing atomic added nothing to revert
+    // Stack unchanged: the failing atomic added nothing to revert
     expect(doc.undo.undoStackLength).toBe(1);
     expect(doc.undo.peekUndoLabel()).toBe('pre');
     expect(page.sceneGraph.getNode('e17-pre')).toBeDefined();
@@ -565,11 +565,11 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Category F — ActionQueue stress
+// Category F: ActionQueue stress
 // ---------------------------------------------------------------------------
 
-describe('doc.atomic — Category F: ActionQueue stress', () => {
-  it('F20: fire-and-forget burst of 20 atomics — all complete in order', async () => {
+describe('doc.atomic (Category F): ActionQueue stress', () => {
+  it('F20: fire-and-forget burst of 20 atomics, all complete in order', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-f20' });
     const page = doc.getPages()[0]!;
     const order: number[] = [];
@@ -595,7 +595,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     await doc.destroy();
   });
 
-  it('F21: alternating failing and succeeding atomics — only succeeding ones land on stack', async () => {
+  it('F21: alternating failing and succeeding atomics; only succeeding ones land on stack', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-f21' });
     const page = doc.getPages()[0]!;
     const N = 10;
@@ -647,13 +647,13 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
   // Mechanism: Yjs UndoManager's captureTimeout (default 500 ms) merges
   // consecutive tracked transactions by time. Production drag gestures
   // (NodeDragInteraction) additionally write ephemeral Y.Map values during
-  // pointermove — those interact with undo in a separate Yjs-level issue
+  // pointermove. Those interact with undo in a separate Yjs-level issue
   // documented in the .skip test below. See the two TODO blocks in
   // `packages/workspace/src/undo/Undo.ts` for fix direction.
   //
   // For the SIMPLE case below (two atomic Moves, no ephemerals between),
   // `AtomicContext.open` already calls `stopCapturing()` which forces a
-  // boundary regardless of captureTimeout — so two sequential atomics
+  // boundary regardless of captureTimeout, so two sequential atomics
   // produce two separate stack items today. Keep this test green as a
   // regression marker.
 
@@ -846,7 +846,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     await doc.destroy();
   });
 
-  // KNOWN-LIMITATION DOCUMENTATION (test left skipped — see comment below):
+  // KNOWN-LIMITATION DOCUMENTATION (test left skipped; see comment below):
   //
   // When ephemeralLive writes interleave between two atomic Moves on the
   // SAME field, Yjs's `popStackItem` may skip past the intended stack item.
@@ -854,7 +854,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
   // atomic's inserted Item. When undo tries to revert atomic-2, the inserted
   // Item has been shadowed and its inverse has "no effect"; Yjs's loop
   // `while (stack.length > 0 && currStackItem === null)` then pops the NEXT
-  // item (atomic-1, or earlier — even the seed) until something has an effect.
+  // item (atomic-1, or earlier: even the seed) until something has an effect.
   //
   // This is a pre-existing Yjs-level interaction, NOT caused by `doc.atomic`.
   // Production NodeDragInteraction does commitEphemeral(revert) before
@@ -966,8 +966,8 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
   // ---------------------------------------------------------------------------
   //
   // PR review (Copilot) caught: if anything in the runAtomic flow throws
-  // outside the catch handler — e.g. ctx.open() throws before the try block,
-  // or ctx.rollback() throws after entering the catch — the `activeAtomic`
+  // outside the catch handler (e.g. ctx.open() throws before the try block,
+  // or ctx.rollback() throws after entering the catch) the `activeAtomic`
   // flag would be left pointing at the unopened/half-rolled context. Every
   // subsequent doc.atomic call would then take the reentrant branch
   // indefinitely, bypassing the queue and network buffer (i.e. all future
@@ -976,7 +976,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
   // These tests inject a throw at the relevant moment and verify that the
   // doc remains usable for follow-up atomic actions.
 
-  it('H1: a throw inside fn does not leak activeAtomic — next atomic still works', async () => {
+  it('H1: a throw inside fn does not leak activeAtomic; next atomic still works', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'h1-throw-in-fn' });
     const page = doc.getPages()[0]!;
 
@@ -988,7 +988,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
       }),
     ).rejects.toBeInstanceOf(AtomicError);
 
-    // After the failed atomic, the next one must run cleanly — a new stack
+    // After the failed atomic, the next one must run cleanly: a new stack
     // item appears, the node lands, and a follow-up undo reverts ONLY it.
     expect(page.sceneGraph.getNode('h1-pre')).toBeUndefined();
     expect(page.sceneGraph.getNode('h1-pre-second')).toBeUndefined();
@@ -1009,7 +1009,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     await doc.destroy();
   });
 
-  it('H2: thrown inside async fn after an await — same guarantees', async () => {
+  it('H2: thrown inside async fn after an await; same guarantees', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'h2-async-throw' });
     const page = doc.getPages()[0]!;
 
@@ -1033,7 +1033,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     await doc.destroy();
   });
 
-  it('H3: Promise.all of failing + succeeding atomics — both settle, neither leaks the flag', async () => {
+  it('H3: Promise.all of failing + succeeding atomics, both settle, neither leaks the flag', async () => {
     // Beyond just verifying both paths cleanup: this ensures the queue
     // advances past a failing task even when the failure happens AFTER
     // activeAtomic was set, and that the next task can fully open its own

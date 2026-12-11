@@ -135,7 +135,7 @@ export interface MissingEntityFailure {
  * Production reads conflicts from `NameOwnershipIndex`, which maintains them
  * incrementally as the store changes; this is the same answer computed the
  * expensive way. Its remaining callers are the tests that hold the index to
- * that equivalence, which is the property worth having — an incremental index
+ * that equivalence, which is the property worth having: an incremental index
  * that silently drifts from a full rebuild is the failure mode here.
  */
 export function deriveNameConflicts(

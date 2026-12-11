@@ -488,7 +488,7 @@ export function convertLayout(
  * One axis of a raw Kiwi min/max `OptionalVector`. Figma clamps each axis
  * independently and writes an unclamped axis as a non-finite number (a max
  * width with no max height has a non-finite `y`), so a non-finite axis means
- * "no bound" — not a malformed file.
+ * "no bound", not a malformed file.
  */
 function optionalVectorAxis(
   vector: FigmaOptionalVector | undefined,

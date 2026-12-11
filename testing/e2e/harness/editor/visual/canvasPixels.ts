@@ -98,8 +98,8 @@ function requireFraction(value: number, axis: string): void {
  * colour instead of an image.
  *
  * This is the only harness observation that answers "what is on the canvas".
- * Every other one — the accessibility mirror, the selection outline, the
- * inspector — describes the MODEL, so a node whose pixels are missing entirely
+ * Every other one (the accessibility mirror, the selection outline, the
+ * inspector) describes the MODEL, so a node whose pixels are missing entirely
  * still reports the right name, bounds and property values.
  */
 export function readCanvasPixel(
@@ -158,8 +158,8 @@ export function readDominantCanvasPixel(png: Buffer): CanvasPixel {
  * How far apart two sampled colours are, as the largest per-channel difference.
  *
  * A distance rather than a boolean match, because both questions a pixel test
- * asks are thresholds on it — "close enough to be the same node's colour" and
- * "far enough apart to be visibly different" — and a failure has to report the
+ * asks are thresholds on it ("close enough to be the same node's colour" and
+ * "far enough apart to be visibly different") and a failure has to report the
  * distance it measured. Alpha is excluded: the canvas is opaque, so alpha is
  * 255 everywhere and would only dilute the comparison.
  */
@@ -335,7 +335,7 @@ export interface CanvasSampleRegion {
  *
  * A single sample cannot answer "is there text here": glyphs are strokes with
  * gaps between them, so one pixel lands on ink or on the fill behind it
- * depending on the font, the zoom and the device pixel ratio — none of which
+ * depending on the font, the zoom and the device pixel ratio; none of which
  * are the contract. The darkest pixel in the box is stable under all three: ink
  * is there or it is not, and only ink is darker than the surface it sits on.
  */

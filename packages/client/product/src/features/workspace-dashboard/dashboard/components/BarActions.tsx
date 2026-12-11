@@ -7,7 +7,7 @@ import { DashboardImportMenu } from './BarImportMenu';
 
 /**
  * The route's own controls in the sheet's action bar: how files are shown on every screen that
- * lists them, and Import on every page — into the open project, else into Drafts as from Home — so
+ * lists them, and Import on every page (into the open project, else into Drafts as from Home) so
  * moving between pages never adds or removes a control in the corner.
  */
 export function DashboardBarActions({ route }: { route: DashboardRoute }) {

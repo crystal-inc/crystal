@@ -15,7 +15,7 @@ import { createFakeFigma } from '../../../backends/figma/_fakeFigma';
 /**
  * The composition proof for `@crystal/universal-plugin`: ONE Figma-style plugin, written once
  * against the `figma.*` API, runs UNCHANGED on the penpot, crystal, AND figma
- * backends. This is the reverse-path headline — "any plugin → everywhere".
+ * backends. This is the reverse-path headline: "any plugin → everywhere".
  *
  * The SAME `figmaPlugin` function below is defined exactly once and fed to three
  * `runFigmaPlugin(<backend>, figmaPlugin)` calls. It never knows which host it
@@ -23,7 +23,7 @@ import { createFakeFigma } from '../../../backends/figma/_fakeFigma';
  * neutral op stream, and each real backend adapter lands that stream on its host.
  */
 
-/** A plugin written for Figma — uses only `figma.*`. It never knows its host. */
+/** A plugin written for Figma: uses only `figma.*`. It never knows its host. */
 const figmaPlugin = (figma: FigmaLike): void => {
   const r = figma.createRectangle();
   r.x = 20;
@@ -52,7 +52,7 @@ interface CrystalComps {
   fills?: { paint: unknown }[];
 }
 
-describe('composition — one figma plugin runs unchanged on penpot + crystal + figma', () => {
+describe('composition: one figma plugin runs unchanged on penpot + crystal + figma', () => {
   it('a Figma plugin, unchanged, produced a shape on Penpot', async () => {
     const { penpot, page } = createFakePenpot();
 
@@ -99,7 +99,7 @@ describe('composition — one figma plugin runs unchanged on penpot + crystal + 
     expect(node.width).toBe(300); // applied via node.resize(300, 150)
 
     // The blue SOLID went figma paint → neutral (inbound) → figma paint (outbound)
-    // and came back a SOLID whose color is still blue — a lossless round-trip.
+    // and came back a SOLID whose color is still blue: a lossless round-trip.
     const fill = node.fills[0]!;
     expect(fill.type).toBe('SOLID');
     if (fill.type !== 'SOLID') throw new Error('expected SOLID');

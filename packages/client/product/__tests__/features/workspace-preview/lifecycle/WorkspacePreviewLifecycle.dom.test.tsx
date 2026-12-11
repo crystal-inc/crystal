@@ -114,7 +114,7 @@ describe('WorkspacePreviewLifecycle', () => {
 
     // The observation carries a revision only. What gets rendered is whatever
     // the document holds when the idle window elapses, paired with the first
-    // page observed alongside those bytes — never the active page.
+    // page observed alongside those bytes, never the active page.
     await vi.waitFor(() =>
       expect(generator.generateSnapshot).toHaveBeenCalledWith({
         snapshot,

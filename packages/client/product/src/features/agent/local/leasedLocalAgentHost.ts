@@ -33,7 +33,7 @@ const refusedUnserved = (error: unknown): boolean => {
 /**
  * The on-device agent host as one account uses it: every helper request first makes sure the
  * helper's principal is this account (holding the host-scoped lease while in use), and a
- * request refused unserved — the helper restarted and lost its binding — invalidates what
+ * request refused unserved, the helper restarted and lost its binding, invalidates what
  * the lease believes, binds again and is replayed once when replaying is safe. `release`
  * gives the principal back to the lease.
  */

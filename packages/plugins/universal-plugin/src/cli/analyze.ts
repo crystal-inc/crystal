@@ -27,7 +27,7 @@ const isApiShaped = (name: string): boolean =>
  */
 const API_SHAPED_CALL = /^(create|add|set|get|append|remove)[A-Z]/;
 
-/** A `create<Kind>(config)` call — its first arg is a create-config object. */
+/** A `create<Kind>(config)` call: its first arg is a create-config object. */
 const CREATE_CALL = /^create[A-Z]/;
 
 /** Names the analyzer contract treats as injected plugin API/facade bindings. */
@@ -255,7 +255,7 @@ export function analyzeSource(code: string): {
         continue;
       addMethods(methodsForConfigField(prop.getName()));
       // An unknown config key (typo, host-specific field with no descriptor row)
-      // is silently ignored — the same convention as an unmapped property access.
+      // is silently ignored: the same convention as an unmapped property access.
     }
   }
 

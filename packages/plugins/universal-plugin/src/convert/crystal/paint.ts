@@ -13,12 +13,12 @@ import { crystalRGBAToHex, hexToCrystalRGBA } from './color';
  * Convert a neutral {@link NeutralPaint} into a {@link CrystalPaint}.
  *
  * - `solid` → `{ type: 'solid', color }`. The color's alpha rides in `color.a`;
- *   the neutral paint-level `opacity` is NOT folded here — a crystal fill carries
+ *   the neutral paint-level `opacity` is NOT folded here: a crystal fill carries
  *   that on its Fill wrapper (wired at the adapter in Task 3).
  * - `linear-gradient` → `{ type: 'linear-gradient', angle, stops }`. crystal is
- *   ANGLE-BASED, so this is ~1:1 — no matrix, no endpoint pair.
+ *   ANGLE-BASED, so this is ~1:1: no matrix, no endpoint pair.
  * - `radial-gradient` → the SAME stops, carrying `center` / `radius` only when
- *   the neutral paint has them (crystal supports radial natively — a real
+ *   the neutral paint has them (crystal supports radial natively: a real
  *   conversion, not a throw).
  */
 export function convertPaintToCrystal(paint: NeutralPaint): CrystalPaint {
@@ -33,7 +33,7 @@ export function convertPaintToCrystal(paint: NeutralPaint): CrystalPaint {
           position: s.position,
           color: hexToCrystalRGBA(s.color),
         })),
-        // crystal carries the full 2×3 transform natively — no down-projection.
+        // crystal carries the full 2×3 transform natively: no down-projection.
         ...(paint.transform ? { transform: [...paint.transform] } : {}),
       };
     case 'radial-gradient':
@@ -73,7 +73,7 @@ export function convertPaintToCrystal(paint: NeutralPaint): CrystalPaint {
 
 /**
  * Inverse of {@link convertPaintToCrystal}: a {@link CrystalPaint} back to neutral.
- * Reads the four paint types the neutral SDK models — solid, linear (angle
+ * Reads the four paint types the neutral SDK models: solid, linear (angle
  * straight through), radial (carrying `center` / `radius` when present), and
  * image; no outbound-only asymmetry, crystal round-trips all four in both
  * directions.
@@ -81,7 +81,7 @@ export function convertPaintToCrystal(paint: NeutralPaint): CrystalPaint {
  * The crystal-native union ALSO carries `angular-gradient` / `diamond-gradient` /
  * `image` (mirroring `@repo/paint`). Angular and diamond have no neutral shape.
  * Reading either degrades HONESTLY
- * with a typed {@link Unavailable} — the never-silent read degrade — rather than
+ * with a typed {@link Unavailable}, the never-silent read degrade, rather than
  * dropping the fill or fabricating a wrong neutral paint.
  */
 export function convertPaintToNeutral(gp: CrystalPaint): NeutralPaint {

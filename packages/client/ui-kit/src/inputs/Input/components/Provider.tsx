@@ -20,7 +20,7 @@ interface ProviderProps {
   scrubStepsPerPixel?: number;
   readOnly?: boolean;
   /**
-   * Selection has divergent values — the input renders empty with a "Mixed"
+   * Selection has divergent values: the input renders empty with a "Mixed"
    * placeholder. Optional `mixedDetails` is rendered in a focus-transparent
    * popover when the field is focused so the user can still see what the
    * individual selected values are.
@@ -32,13 +32,13 @@ interface ProviderProps {
   /** Domain text command (e.g. `Auto`), tried before numeric parsing; return
    *  `true` when handled so the text is not parsed as a number. */
   onSpecialTextCommit?: (text: string) => boolean;
-  /** Fires once when a scrub (drag-label) gesture begins — lets a composing
+  /** Fires once when a scrub (drag-label) gesture begins: lets a composing
    *  parent react to scrub start without reading the context from inside. */
   onScrubStart?: () => void;
-  /** Fires once when a scrub ends normally (pointer released) — the composing
+  /** Fires once when a scrub ends normally (pointer released): the composing
    *  parent commits the gesture's single undo entry here. */
   onScrubEnd?: () => void;
-  /** Fires once when a scrub is abandoned (Escape) — the parent reverts the
+  /** Fires once when a scrub is abandoned (Escape): the parent reverts the
    *  live previews, leaving no committed change. */
   onScrubCancel?: () => void;
   children: ReactNode;

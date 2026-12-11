@@ -1,6 +1,6 @@
 {
   "id": "04-bold-mark",
-  "description": "Bold mark on the middle run — three contiguous runs sharing a single paragraph.",
+  "description": "Bold mark on the middle run: three contiguous runs sharing a single paragraph.",
   "fragmentJson": {
     "type": "doc",
     "content": [

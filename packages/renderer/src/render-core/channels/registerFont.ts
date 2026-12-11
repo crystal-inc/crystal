@@ -1,6 +1,6 @@
 /**
  * Push a font's TTF bytes into render-core's FontStore over the SEPARATE font
- * channel (D14) — bytes never travel in the scene delta. Mirrors registerAsset.
+ * channel (D14): bytes never travel in the scene delta. Mirrors registerAsset.
  * `familyId` participates in the logical alias consumed by wire spans, while
  * `faceId` keeps each canonical or subset binary independently addressable.
  */

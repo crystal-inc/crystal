@@ -3,8 +3,8 @@ export const CANVAS_PLACEMENT_CHANGE = 'canvasplacementchange';
 /**
  * Call `moved` whenever a canvas opening is placed somewhere else.
  *
- * A pane can move across the work area at an unchanged size — the split drop
- * preview and a mirrored split slide Main from one side to the other — and a
+ * A pane can move across the work area at an unchanged size (the split drop
+ * preview and a mirrored split slide Main from one side to the other) and a
  * ResizeObserver reports sizes only, so a native output clipped to the old
  * place would keep drawing there. The opening is positioned by its own inline
  * style (`EditorCanvases`), so that style changing is what a move looks like.

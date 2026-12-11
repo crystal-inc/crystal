@@ -9,8 +9,8 @@ import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 /**
- * The browser's REAL page preview worker — the module worker the web build
- * emits beside the app (`startPagePreviewWorker.ts`, `worker.format: 'es'`) —
+ * The browser's REAL page preview worker (the module worker the web build
+ * emits beside the app (`startPagePreviewWorker.ts`, `worker.format: 'es'`))
  * driven in headless Chromium from a page on the app's own origin. It renders
  * a two-page document on an `OffscreenCanvas`, and each page comes back as a
  * 720 × 450 JPEG with something on it.

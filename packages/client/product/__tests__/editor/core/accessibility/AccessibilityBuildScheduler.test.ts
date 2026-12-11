@@ -111,7 +111,7 @@ describe('AccessibilityBuildScheduler', () => {
 
     scheduler.start({
       scene: sceneReader(['a', 'b', 'c'], { c: ['c-child', 'c-target'] }),
-      // A DEEP priority node — its whole root branch (c) must build first.
+      // A DEEP priority node: its whole root branch (c) must build first.
       priorityIds: new Set(['c-target']),
       materialize: (id) => {
         materialized.push(id);

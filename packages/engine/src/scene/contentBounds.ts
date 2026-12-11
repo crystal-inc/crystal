@@ -7,7 +7,7 @@ import { visibleVisualBoxes } from './visibleVisualBoxes';
  * `null` for a page with no visible content.
  *
  * The walk starts at the ordered roots rather than iterating the node map so a
- * hidden ancestor suppresses its complete subtree — matching what a viewer
+ * hidden ancestor suppresses its complete subtree, matching what a viewer
  * sees, not what the document contains. Inert containers (component sets) are
  * traversal-only: they never paint themselves, so only their children
  * contribute. Per-node geometry is the rotation-aware VISUAL box, so strokes

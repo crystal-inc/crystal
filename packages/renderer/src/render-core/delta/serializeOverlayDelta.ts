@@ -30,7 +30,7 @@ export interface OverlayEmitState {
 const HIDDEN_KEY = '\u0000hidden';
 
 /**
- * A cheap content key for an effective node — the change detector for the
+ * A cheap content key for an effective node: the change detector for the
  * overlay diff. X/Y are compared separately so a witnessed root translation
  * can preserve the receiver's remaining fields. All other components and the
  * node type remain in this deep key, bounded by the node's own size.
@@ -127,7 +127,7 @@ function fullOverlayPlan(
  * so every other entry is still exact and cannot differ. The diff therefore
  * visits only the changed ids: O(changed). A page whose derived geometry keeps
  * thousands of private boxes used to copy and compare all of them on every
- * frame — a camera gesture allocated ~0.4 MB a frame at 10k nodes, enough to
+ * frame: a camera gesture allocated ~0.4 MB a frame at 10k nodes, enough to
  * bring WebKit's full collection (hundreds of ms on the main thread) every
  * few seconds. `previous` is updated in place on commit.
  */
@@ -212,7 +212,7 @@ export interface OverlayContext {
   /** The committed-graph dirty-pull (already drained + dependent-expanded). */
   committedChanged: ReadonlySet<string>;
   /**
-   * Everything that changed since `overlayPrev` was taken — LocalScene ids and
+   * Everything that changed since `overlayPrev` was taken: LocalScene ids and
    * the committed dirty-pull. Absent when `overlayPrev` cannot be carried
    * forward (no snapshot yet, a rebind), which re-keys the whole overlay.
    */
@@ -240,21 +240,21 @@ export interface OverlayResult {
 
 /**
  * INCREMENTAL OVERLAY DIFF (task 9b.1). Emits an O(overlay) delta while the
- * overlay is active — never re-bulking the untouched committed scene.
+ * overlay is active, never re-bulking the untouched committed scene.
  *
  * Two id sources are processed this frame:
- * 1. The overlay-affected ids — ghosts + reparented/overridden/hidden/reordered
- *    reals — read straight from `LocalScene`'s introspection iterators. Each is
+ * 1. The overlay-affected ids, ghosts + reparented/overridden/hidden/reordered
+ *    reals, read straight from `LocalScene`'s introspection iterators. Each is
  *    diffed against `overlayPrev` (its last-emitted effective parent + content
  *    key): new/changed → UPSERT at the EFFECTIVE parent; an id that LEFT the
  *    overlay-affected set → restored to its committed state (or REMOVE for a
  *    vanished ghost / a now-hidden node).
- * 2. The committed-graph dirty-pull (`committedChanged`) — a committed edit can
+ * 2. The committed-graph dirty-pull (`committedChanged`): a committed edit can
  *    still land mid-overlay. Each changed id is re-emitted via its EFFECTIVE
  *    (merge-applied) node so an override layered on it survives.
  *
- * Every UPSERT serializes `getEffectiveNode(id)` under `getEffectiveParentId(id)`
- * — the SAME merge the bulk path's `mergedEntries` performs — so the merge
+ * Every UPSERT serializes `getEffectiveNode(id)` under `getEffectiveParentId(id)`,
+ * the SAME merge the bulk path's `mergedEntries` performs, so the merge
  * semantics (override deep-merge, effective parent, instance-kind C.7) are
  * identical; only the SELECTION of what to emit differs.
  *
@@ -309,7 +309,7 @@ export function serializeOverlayIncremental(
       prev.position?.y === state.position?.y &&
       !committedChanged.has(id)
     ) {
-      continue; // identical to last frame — nothing to emit.
+      continue; // identical to last frame. Nothing to emit.
     }
     considered.add(id);
     if (
@@ -440,7 +440,7 @@ function emitEffectiveUpsert(
         affectedParents,
       );
   } else {
-    // Same parent — index may have shifted; reconcile detects divergence.
+    // Same parent: index may have shifted; reconcile detects divergence.
     affectedParents.add(parent);
   }
   if (localScene.getEffectiveChildEntries(id).length > 0) {

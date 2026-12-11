@@ -3,10 +3,10 @@ import { nodeSceneTargets } from '@repo/engine/scene';
  * Multi-rename in the layers panel: F2 (or double-click) on a row while
  * 2+ nodes are selected opens an inline input on the last-interacted row.
  * Typing a pattern and committing fans the name across the selection in
- * DFS order — single `doc.atomic('Rename layers')`.
+ * DFS order: single `doc.atomic('Rename layers')`.
  *
  * `lastInteractedRowId` is `LayersProvider` state (UX), not selection-store
- * state (domain) — tests drive it via click interactions on the rendered
+ * state (domain): tests drive it via click interactions on the rendered
  * rows, then setState the selection to the multi-set the test needs.
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -171,7 +171,7 @@ describe('layers multi-rename', () => {
       },
     });
 
-    // No row click — `lastInteractedRowId` stays null.
+    // No row click: `lastInteractedRowId` stays null.
     await user.keyboard('{F2}');
 
     // First DFS root is 'a'.

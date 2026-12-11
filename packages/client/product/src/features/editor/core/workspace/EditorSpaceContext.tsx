@@ -78,8 +78,8 @@ export interface EditorPane {
   readonly tabActivationHistory?: readonly string[];
   readonly hidden: boolean;
   /**
-   * The place this pane belongs to — today, the Main page it was opened
-   * beside — or `null` for a pane that belongs everywhere. A pane is only on
+   * The place this pane belongs to (today, the Main page it was opened
+   * beside) or `null` for a pane that belongs everywhere. A pane is only on
    * screen while the space's current anchor matches; leaving its page leaves
    * it behind, and returning brings it back. Opaque here: the container
    * compares keys and never interprets them.
@@ -127,7 +127,7 @@ export interface EditorSpaceAnchorSource {
   subscribe(listener: () => void): () => void;
   /**
    * Whether the place an anchor names still exists. A pane anchored to a
-   * place that is gone — its page was deleted — can never be shown again,
+   * place that is gone (its page was deleted) can never be shown again,
    * so the space closes it. Anchors this source does not recognise exist.
    */
   exists(anchor: string): boolean;
@@ -378,7 +378,7 @@ function useOwnedEditorSpace(
     anchorSource?.get ?? NO_ANCHOR,
   );
   // The active tab's anchor owns the side pane; Main's own content (a browser
-  // in Main) belongs to the anchor of the view filling Main — for a split,
+  // in Main) belongs to the anchor of the view filling Main, for a split,
   // its primary view, which is also a tab of its own.
   const { anchor, mainAnchor, splitActive, mainSide } = placeOf(
     activeTab,
@@ -1073,7 +1073,7 @@ function useOwnedEditorSpace(
     anchorSourceRef.current = source;
     setAnchorSource(source);
     // Pre-anchor saved panes belong to the first restored main tab. Give them
-    // that ownership once, so a later close or switch cannot leak the split —
+    // that ownership once, so a later close or switch cannot leak the split,
     // with a strip, as a split of that tab, once the strip has one.
     const adoptPreAnchorPanes = () => {
       if (!panesRef.current.some((pane) => pane.anchor === null)) return;

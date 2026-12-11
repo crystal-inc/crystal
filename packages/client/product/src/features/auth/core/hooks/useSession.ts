@@ -37,7 +37,7 @@ function toSessionState(snapshot: BrowserAuthSnapshot): SessionState {
 }
 
 /**
- * The ONE place a component learns who is signed in — a thin reading of the session the
+ * The ONE place a component learns who is signed in: a thin reading of the session the
  * composition supplied, with no state of its own.
  *
  * `anonymous` and `unavailable` stay separate on purpose: `unavailable` means the session could

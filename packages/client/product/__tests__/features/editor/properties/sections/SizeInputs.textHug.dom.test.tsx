@@ -66,7 +66,7 @@ afterEach(() => {
   clearLiveTestScene();
 });
 
-describe('SizeInputs — Hug for text', () => {
+describe('SizeInputs: Hug for text', () => {
   it('offers Fixed and Hug outside Auto Layout and preserves every resize transition through Undo', async () => {
     const { user, readResize, doc } = await renderText('fixed');
     const graph = doc.getPages()[0]!.sceneGraph;

@@ -1,5 +1,5 @@
 /**
- * The Tokens panel — "List" (spec §4): the header rows (List | Table, Theme
+ * The Tokens panel ("List" (spec §4)): the header rows (List | Table, Theme
  * rows, Set segments, search + Token) over the effective list of pills, and the
  * one anchored editor they open.
  *
@@ -61,7 +61,7 @@ afterEach(() => {
   useTokensPanelViewStore.setState(useTokensPanelViewStore.getInitialState());
 });
 
-describe('Tokens panel — List', () => {
+describe('Tokens panel: List', () => {
   it('opens direct theme creation when there are tokens but no themes', async () => {
     const { user } = await renderTokensPanel({ setup: seed });
     // List | Table is its own first row; the List is what is showing.
@@ -291,7 +291,7 @@ describe('Tokens panel — List', () => {
       },
     });
     expect(
-      screen.getByText('No tokens apply — switch theme or open Manage'),
+      screen.getByText('No tokens apply. Switch theme or open Manage'),
     ).toBeTruthy();
   });
 

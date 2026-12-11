@@ -3,11 +3,11 @@
  * evaluator in the engine (the legacy `resolution/expression.ts` path AND the
  * source-AST `evalSource.ts` path).
  *
- * Hardening removes any function the tokens spec doesn't allow — `sqrt`,
- * `random`, `if`, trigonometry, etc. — so a token like `"sqrt(16) + {a}"`
+ * Hardening removes any function the tokens spec doesn't allow (`sqrt`,
+ * `random`, `if`, trigonometry, etc.) so a token like `"sqrt(16) + {a}"`
  * fails as "unknown function" instead of evaluating silently. Without a
  * shared parser, one branch could be hardened while the other quietly
- * accepted the same expression — that was the case before this file
+ * accepted the same expression. That was the case before this file
  * existed (evalSource constructed a default `new Parser()`).
  *
  * Whitelist stays in sync via `WHITELIST` + `CUSTOM_FNS` here. New helpers
@@ -62,7 +62,7 @@ const DISALLOWED_BUILTINS = [
 
 export const hardenedParser: Parser = new Parser({
   operators: {
-    // Arithmetic — allowed
+    // Arithmetic: allowed
     add: true,
     subtract: true,
     multiply: true,
@@ -76,7 +76,7 @@ export const hardenedParser: Parser = new Parser({
     abs: true,
     min: true,
     max: true,
-    // Disallowed trig / log / misc — turned off so `sqrt(4)` etc. parse
+    // Disallowed trig / log / misc: turned off so `sqrt(4)` etc. parse
     // to undefined instead of evaluating silently.
     sin: false,
     cos: false,
@@ -105,7 +105,7 @@ export const hardenedParser: Parser = new Parser({
     sign: false,
     log2: false,
     factorial: false,
-    // Non-arithmetic categories — turned off.
+    // Non-arithmetic categories: turned off.
     comparison: false,
     logical: false,
     conditional: false,

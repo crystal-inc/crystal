@@ -3,8 +3,8 @@
  *
  * ONE rule, not a list of types: ask the hit test what shape it measures for
  * this element (`nodeHitContour`), and outline exactly that. Where the hit test
- * has no contour and falls back to the element's box — text, a slice, a group,
- * an instance — the box is handed over as a contour of its own, through the
+ * has no contour and falls back to the element's box (text, a slice, a group,
+ * an instance) the box is handed over as a contour of its own, through the
  * same `rectToSubPath` a rectangle's own outline comes from. So the outline and
  * the click agree by construction rather than by two lists staying in step, and
  * text and slice come out rectangular without anything here naming them.
@@ -17,7 +17,7 @@
  *
  * Curves ride the wire as curves. The chrome is emitted in world space and
  * projected at draw time with the same viewport as the tile blit, so a polyline
- * resolved here would have to be resolved for a zoom this module cannot see —
+ * resolved here would have to be resolved for a zoom this module cannot see,
  * and would have to be re-emitted on every zoom change to stay smooth. Render-
  * core builds a path from the same cubics the body is painted from instead.
  */
@@ -37,7 +37,7 @@ import type { FlatChromeContourVertex } from './encodeChrome';
  * The count rides a u16, so SOME ceiling is forced; this one is far below that
  * and keeps a hover's cost bounded (28 bytes a vertex, re-encoded whenever the
  * pointer moves onto something new). An authored or imported path past it falls
- * back to its box rather than to nothing — a coarser promise, but still an
+ * back to its box rather than to nothing: a coarser promise, but still an
  * outline on the element the click will take.
  */
 export const HOVER_CONTOUR_MAX_VERTICES = 4096;
@@ -70,7 +70,7 @@ function isFiniteVertex(vertex: WorldContourVertex): boolean {
  *
  * `node` must already carry whatever the live gesture has changed about it (its
  * size, its corner radii), and `localToWorld` must be that element's COMPLETE
- * effective local-to-world affine — a projected origin plus a rotation drops
+ * effective local-to-world affine: a projected origin plus a rotation drops
  * ancestor shear, composed axis scale and mirroring, and puts the outline off
  * the shape it is outlining.
  */
@@ -82,7 +82,7 @@ export function hoverContourVertices(
   // engine's: `nodeHitContour` deliberately answers `null` rather than a box,
   // because a box is not a contour and each caller states its own.
   //
-  // The box is the SAME one either way — the element's `width × height` from
+  // The box is the SAME one either way: the element's `width × height` from
   // its local origin, carried by the affine it is passed. That is what is built
   // below, and it is what the hit test's `nodeBoxDistance` measures against
   // (widened by a visible stroke's reach, exactly as a contour's is). So the

@@ -56,7 +56,7 @@ export function containerHugFixesFillChildren(
   );
 }
 
-/** The sizing a MANUAL size edit — a canvas handle drag or a typed W/H —
+/** The sizing a MANUAL size edit, a canvas handle drag or a typed W/H,
  * leaves on one physical axis. A Hug container axis becomes Fixed, or the
  * container would hug the authored size straight back. A child axis becomes
  * Fixed when it was Fill, or Fill when the edit sized it to exactly the space
@@ -83,12 +83,12 @@ export function manualResizeSizing(
 }
 
 /** The size on `axis` at which a child takes the FULL space its auto-layout
- * parent offers — the size a manual resize turns into Fill — or null when no
+ * parent offers, the size a manual resize turns into Fill, or null when no
  * such size exists. Counter axis: the parent's whole content extent. Main
  * axis: what the content extent leaves after the other flow children and the
  * gaps between them. The parent axis must be Fixed (a Hug parent grows with
  * the child, so it offers no fixed space), and a main axis needs packed
- * distribution, no wrap and no other Fill sibling — with any of those the
+ * distribution, no wrap and no other Fill sibling, with any of those the
  * remaining space is not a single number. */
 export function autoLayoutFillExtent(
   parent: BaseNode,
@@ -134,8 +134,8 @@ export function autoLayoutFillExtent(
 type TextAutoResize = TextComponent['autoResize'];
 
 /** Text has no Hug sizing of its own: Hug on a text axis is its auto-size
- * mode. Each mode is a (width hugs, height hugs) pair — fixed (no, no),
- * auto-height (no, yes), auto-width (yes, no), auto-both (yes, yes) — and
+ * mode. Each mode is a (width hugs, height hugs) pair (fixed (no, no),
+ * auto-height (no, yes), auto-width (yes, no), auto-both (yes, yes)) and
  * hugging an axis sets that axis' half, keeping the other. */
 export function textAutoResizeHugging(
   current: TextAutoResize,

@@ -2,7 +2,7 @@
  * What the history manager would do with one entry, judged before an undo,
  * and whether `Y.UndoManager` (the oracle world) then did the same. Used by
  * the differential test to recognise the documented, intended rule
- * differences (`history-semantics.test.ts`) — the manager judges the store's
+ * differences (`history-semantics.test.ts`): the manager judges the store's
  * STATE ("it still holds what this step left"), Yjs judges item HISTORY.
  */
 import {

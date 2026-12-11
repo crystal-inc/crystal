@@ -1,5 +1,5 @@
 //! What every cleanup of managed downloads (the provider CLIs, the Node runtime) decides the same
-//! way: whether a tree is still in use by a running process — whichever app started it — whether
+//! way: whether a tree is still in use by a running process, whichever app started it, whether
 //! a stamp is recent, and which kind of app is cleaning up. Each owner keeps its own rules for
 //! what it protects beyond that.
 use std::{

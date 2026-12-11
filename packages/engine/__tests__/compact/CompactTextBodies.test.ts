@@ -14,9 +14,9 @@ function bodies() {
   return { store, updates };
 }
 
-describe('CompactTextBodies — building a body', () => {
+describe('CompactTextBodies: building a body', () => {
   // Opening a file builds every text body (the font scan reads them all). A
-  // Y.Doc without a guid mints a uuidv4 — ~30 crypto.getRandomValues calls —
+  // Y.Doc without a guid mints a uuidv4, ~30 crypto.getRandomValues calls,
   // which cost 1.2 s of a 100k-node file's open; a body names its own.
   it('names each body document instead of minting a random guid', () => {
     const { store, updates } = bodies();

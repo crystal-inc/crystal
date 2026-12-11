@@ -1,12 +1,12 @@
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 /**
- * TransformInteraction — modifier behaviors on resize / rotate.
+ * TransformInteraction: modifier behaviors on resize / rotate.
  *
  * - Resize + Shift = constrain aspect ratio (proportional).
  * - Resize + Alt   = resize from the center (symmetric).
  * - Rotate + Shift = snap to 15° increments.
  *
- * AND — the critical live behavior — a modifier key pressed or RELEASED
+ * AND, the critical live behavior, a modifier key pressed or RELEASED
  * MID-gesture (without moving the pointer) must recompute the result from the
  * last pointer position and re-write presence. The bug being fixed: the keyup
  * that releases Shift/Alt never recomputed (the modifier-held check went false,

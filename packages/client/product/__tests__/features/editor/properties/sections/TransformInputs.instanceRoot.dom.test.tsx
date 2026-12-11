@@ -57,7 +57,7 @@ async function typeWidth(
   await rendered.user.keyboard('{Enter}');
 }
 
-describe('TransformInputs — instance root size', () => {
+describe('TransformInputs: instance root size', () => {
   it('typing Width stores a canonical Size override on the instance', async () => {
     const { rendered, graph, instanceId } =
       await renderInstanceTransformInputs();

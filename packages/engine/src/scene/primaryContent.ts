@@ -128,7 +128,7 @@ interface Cluster {
   readonly members: Unit[];
   readonly area: number;
   readonly bounds: Bounds;
-  /** Page order of the cluster's first root — the last, total tie-break. */
+  /** Page order of the cluster's first root: the last, total tie-break. */
   readonly firstOrder: number;
 }
 
@@ -175,7 +175,7 @@ function rootPaintedBounds(
   return unionBounds([getNodeRotatedVisualBounds(graph, rootId)]);
 }
 
-/** `max(0, gapX, gapY)` — how far apart two boxes are along the farther axis. */
+/** `max(0, gapX, gapY)`: how far apart two boxes are along the farther axis. */
 function axisGap(a: Bounds, b: Bounds): number {
   const gapX = Math.max(a.x - (b.x + b.width), b.x - (a.x + a.width));
   const gapY = Math.max(a.y - (b.y + b.height), b.y - (a.y + a.height));

@@ -53,7 +53,7 @@ const NO_SNAPSHOT = () => null;
  * The signed-in person as a comment author: their account id and the profile
  * display name once loaded, else their email's local part. `null` while the
  * session is not known to be signed in, and for anyone who cannot edit the
- * document — commenting takes the same edit rights as the design.
+ * document, commenting takes the same edit rights as the design.
  */
 export function useCommentAuthor(): CommentAuthor | null {
   const services = useOptionalAuthServices();

@@ -17,7 +17,7 @@ import type { GeometryProjectionEnvironment } from './environment';
  *
  * It stays because an offline, headless projection (the frontier candidate
  * scorer, which has font tables but no render-core) needs a baseline oracle it
- * can name and HASH into its environment profile — its geometry is only
+ * can name and HASH into its environment profile: its geometry is only
  * reproducible against the profile that produced it, so swapping the oracle
  * under it would silently invalidate stored results. An environment that has a
  * canonical provider should name a baseline oracle built on it instead.

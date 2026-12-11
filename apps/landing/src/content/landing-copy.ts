@@ -20,7 +20,7 @@ export const landingCopy = deepFreeze({
       title: 'Less repetition. More imagination.',
       utility: 'Join the waitlist',
       description:
-        'Crystal is an AI design editor for user interfaces. Create with AI agents, design autocomplete, and a collaborative canvas — so your ideas get more of your time.',
+        'Crystal is an AI design editor for user interfaces. Create with AI agents, design autocomplete, and a collaborative canvas, so your ideas get more of your time.',
       contactAction: 'Talk to the team',
       contactHref: 'mailto:hello@crystal.design',
       editorAlt: 'Crystal AI design editor canvas',

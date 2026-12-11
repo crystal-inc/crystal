@@ -18,7 +18,7 @@ export interface AiAttachmentChipProps {
 
 /**
  * An attachment in the composer's tray: a clear thumbnail (the file's icon
- * when there is no picture) marked `#n` — the mark the text shows for it —
+ * when there is no picture) marked `#n`, the mark the text shows for it,
  * and a remove control on hover. The name is the button's and the tooltip's.
  */
 export function AiAttachmentChip({

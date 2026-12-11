@@ -8,7 +8,7 @@ import {
 } from '../../../services/authStack/index.ts';
 
 // No Docker needed: the port guard runs before any container is started, which is the point
-// of it — a leftover server on the API port must never be mistaken for the one this run
+// of it; a leftover server on the API port must never be mistaken for the one this run
 // starts, since readiness is only "something answers 401 there".
 test('startAuthStack refuses an occupied API port and names CRYSTAL_E2E_API_PORT', async () => {
   const occupant = createServer();

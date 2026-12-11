@@ -94,7 +94,7 @@ export function buildTokenTableSections(
   }));
 }
 
-/** Token row keys in display order — what Tab walks. */
+/** Token row keys in display order: what Tab walks. */
 export function tokenRowKeys(
   sections: readonly TokenTableSection[],
 ): readonly string[] {

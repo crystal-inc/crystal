@@ -6,8 +6,8 @@ const DEFAULT_MAX_NODES = 100_000;
 
 /**
  * Frames reachable from `rootIds` through enabled `navigate` behavior entries,
- * transitively, in discovery order. Each frame's whole subtree — including the
- * frame itself — is searched. A target is excluded when it is missing, frames
+ * transitively, in discovery order. Each frame's whole subtree, including the
+ * frame itself, is searched. A target is excluded when it is missing, frames
  * a document region rather than a node subtree (a slice), is a root or was
  * already collected, or sits inside a root or a collected frame (it is already
  * exported there). Expansion stops once `maxNodes` nodes have been visited and

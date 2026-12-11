@@ -9,7 +9,7 @@ import {
 
 /**
  * The `crystal` facade. Each binding gets its own, created once and handed to
- * its entry, so a call made later — from a timer, a handler or a cleanup —
+ * its entry, so a call made later (from a timer, a handler or a cleanup)
  * still names the entry that made it. Without a caller it is the unbound
  * `window.crystal`, whose requests carry '' as their entry. `params` is the
  * calling entry's own typed param values, and `refs` its structural targets.

@@ -4,17 +4,17 @@
 //! unit tests cover the pool + stepped factor + draw in isolation; this proves the
 //! wiring through `render`):
 //!
-//!   (a) COLD FRAME BAKES ONCE, SHARED — a variant referenced by TWO instances bakes
+//!   (a) COLD FRAME BAKES ONCE, SHARED: a variant referenced by TWO instances bakes
 //!       its subtree EXACTLY once (`instance_rebakes == 1`, N blits), and the cached
 //!       snapshot occupies VRAM (`instance_est > 0`).
-//!   (b) WARM IDLE IS A HIT — a second identical render re-bakes NOTHING
+//!   (b) WARM IDLE IS A HIT: a second identical render re-bakes NOTHING
 //!       (`instance_rebakes == 0`); both instances blit the one cached snapshot.
-//!   (c) CONTENT CHANGE RE-BAKES — touching a variant DESCENDANT invalidates the
+//!   (c) CONTENT CHANGE RE-BAKES, touching a variant DESCENDANT invalidates the
 //!       variant snapshot, so the next render re-bakes exactly it.
-//!   (d) ZOOM-STEPPED IS SHARPER — settling the zoom at a 2× band re-bakes the
+//!   (d) ZOOM-STEPPED IS SHARPER, settling the zoom at a 2× band re-bakes the
 //!       variant at 2× the pixels (`instance_est` GROWS ~4×), so the zoomed-in
-//!       instance is sharp — the C.7 flat-1.0 blur is gone. The VRAM stays budgeted.
-//!   (e) GPU PIXEL EQUALITY — the snapshot-blitted INSTANCE (through the real
+//!       instance is sharp: the C.7 flat-1.0 blur is gone. The VRAM stays budgeted.
+//!   (e) GPU PIXEL EQUALITY: the snapshot-blitted INSTANCE (through the real
 //!       `gpu::surfaces::render_target` + `image_snapshot` round-trip) is pixel-equal
 //!       (tight tolerance) to the DIRECTLY-rendered VARIANT subtree painted live in
 //!       the same frame. Proves the GPU snapshot blit (premultiply, sampling)
@@ -125,17 +125,17 @@ fn bulk_header(count: u32) -> Vec<u8> {
 
 const GREEN: u32 = 0x33CC66FF;
 const MAGENTA: u32 = 0xCC33CCFF;
-// CP-E swap targets — three visually distinct solids so a swapped nested instance
+// CP-E swap targets: three visually distinct solids so a swapped nested instance
 // can be told apart from the source body (green) and from each other.
 const CYAN: u32 = 0x33CCCCFF;
 const YELLOW: u32 = 0xCCCC33FF;
 const GRAY: u32 = 0x808080FF;
 
 /// VARIANT id 10: a 100×100 green frame with a 40×40 magenta child rect (a sharp
-/// internal feature). Plus THREE instances (20, 21, 22) of variant 10 — the P7
+/// internal feature). Plus THREE instances (20, 21, 22) of variant 10: the P7
 /// promotion threshold (`VARIANT_SNAPSHOT_MIN_INSTANCES` = 3), so the variant
 /// snapshot-bakes and these tests exercise the bake/blit machinery (a variant
-/// under the threshold paints INLINE — covered by its own tests). All fit in
+/// under the threshold paints INLINE: covered by its own tests). All fit in
 /// the 1024² viewport; the asserts target instances 20/21.
 fn variant_with_two_instances() -> Vec<u8> {
     let mut buf = bulk_header(5);
@@ -170,8 +170,8 @@ fn variant_with_two_instances() -> Vec<u8> {
     buf
 }
 
-/// An INCREMENTAL delta that recolors the variant's magenta CHILD (id 11) to green
-/// — a content change in the variant SUBTREE, which must invalidate variant 10's
+/// An INCREMENTAL delta that recolors the variant's magenta CHILD (id 11) to green:
+/// a content change in the variant SUBTREE, which must invalidate variant 10's
 /// snapshot so the next render re-bakes it.
 fn recolor_variant_child() -> Vec<u8> {
     let mut buf = Vec::new();
@@ -197,7 +197,7 @@ fn recolor_variant_child() -> Vec<u8> {
     buf
 }
 
-/// Append one OP_REMOVE record (tag + id) — the dirty-pull delete path.
+/// Append one OP_REMOVE record (tag + id): the dirty-pull delete path.
 fn write_remove(buf: &mut Vec<u8>, id: u32) {
     buf.push(OP_REMOVE);
     buf.extend_from_slice(&[0u8; 3]); // pad
@@ -205,7 +205,7 @@ fn write_remove(buf: &mut Vec<u8>, id: u32) {
     buf.extend_from_slice(&id.to_le_bytes());
 }
 
-/// An INCREMENTAL delta REMOVING the variant's magenta child (id 11) — deleting
+/// An INCREMENTAL delta REMOVING the variant's magenta child (id 11): deleting
 /// content inside a variant, which must invalidate variant 10's snapshot AND repaint
 /// its instances.
 fn remove_variant_child() -> Vec<u8> {
@@ -226,10 +226,10 @@ fn px(full: &[u8], x: usize, y: usize) -> (u8, u8, u8, u8) {
 
 /// Variant 10 (green frame + magenta child 11) + ONE instance FAR from it: instance
 /// 20 at (700,700) lands in tile (1,1) while the variant sits in tile (0,0). So
-/// dirtying the variant's tile does NOT incidentally re-bake the instance — only an
+/// dirtying the variant's tile does NOT incidentally re-bake the instance: only an
 /// explicit variant→instance invalidation does. (The shared `variant_with_two_instances`
 /// places its instances at (200,200)/(400,400), the SAME tile (0,0) as the variant, so
-/// a variant edit re-bakes them by accident — it can't isolate the #2 bug.)
+/// a variant edit re-bakes them by accident; it can't isolate the #2 bug.)
 fn variant_with_distant_instance() -> Vec<u8> {
     let mut buf = bulk_header(3);
     let fmask = SECTION_BIT_FILLS;
@@ -297,7 +297,7 @@ fn render_settled(state: &mut RenderState, scale: f32) {
 #[test]
 fn shared_snapshot_matches_live_pixels_and_rebakes_only_on_content_change() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("instance_snapshot: no system-default Metal device — skipping");
+        eprintln!("instance_snapshot: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -307,7 +307,7 @@ fn shared_snapshot_matches_live_pixels_and_rebakes_only_on_content_change() {
         surface_h: SURFACE as f32,
         ..Viewport::default()
     };
-    // Roomy cap so the snapshot is never evicted — this test isolates bake/hit.
+    // Roomy cap so the snapshot is never evicted. This test isolates bake/hit.
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_two_instances());
@@ -354,7 +354,7 @@ fn shared_snapshot_matches_live_pixels_and_rebakes_only_on_content_change() {
     let warm = frame_metrics();
     assert_eq!(
         warm.instance_rebakes, 0,
-        "warm idle frame blits the shared snapshot — no re-bake, got {}",
+        "warm idle frame blits the shared snapshot: no re-bake, got {}",
         warm.instance_rebakes
     );
     assert_eq!(
@@ -379,7 +379,7 @@ fn shared_snapshot_matches_live_pixels_and_rebakes_only_on_content_change() {
 #[test]
 fn instance_snapshot_is_sharper_when_zoomed_in() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("instance_snapshot_sharpness: no system-default Metal device — skipping");
+        eprintln!("instance_snapshot_sharpness: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -416,7 +416,7 @@ fn instance_snapshot_is_sharper_when_zoomed_in() {
     );
     assert!(
         est_2x > est_1x,
-        "zoomed-in snapshot has MORE pixels than the flat 1× baseline — it's sharper"
+        "zoomed-in snapshot has MORE pixels than the flat 1× baseline. It's sharper"
     );
 
     // VRAM stays budgeted (the higher-res snapshot is still well under the cap).
@@ -429,7 +429,7 @@ fn instance_snapshot_is_sharper_when_zoomed_in() {
 
 /// INTRA-BAND sharpness (the reported instances-1k "sharpness pulsing"). Tiles
 /// bake at the EXACT settled scale after a settle re-tile, but a snapshot baked
-/// at the quantized ladder band is stretched to the live scale — at a settled
+/// at the quantized ladder band is stretched to the live scale, at a settled
 /// zoom of 1.5 a band-1.0 snapshot is upscaled 1.5× and visibly soft against
 /// pixel-exact tiles, snapping sharp only at the 2.0 band crossing. A settled
 /// intra-band zoom must bake the variant at the EXACT settled scale, exactly
@@ -437,7 +437,7 @@ fn instance_snapshot_is_sharper_when_zoomed_in() {
 #[test]
 fn instance_snapshot_bakes_at_the_exact_settled_scale_within_a_band() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("instance_snapshot_intra_band: no system-default Metal device — skipping");
+        eprintln!("instance_snapshot_intra_band: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -459,7 +459,7 @@ fn instance_snapshot_bakes_at_the_exact_settled_scale_within_a_band() {
         est,
         150 * 150 * 4,
         "settled 1.5× must bake the variant at the EXACT settled scale \
-         (150×150×4 = {}), got {est} — a band-anchor bake leaves the instance \
+         (150×150×4 = {}), got {est}: a band-anchor bake leaves the instance \
          soft against pixel-exact tiles until the next band crossing",
         150 * 150 * 4
     );
@@ -467,7 +467,7 @@ fn instance_snapshot_bakes_at_the_exact_settled_scale_within_a_band() {
 
 /// Slice an `r`×`r` square sub-region out of a full-screen unpremultiplied
 /// RGBA8888 read-back (`SURFACE`-wide), with its top-left at device `(ox, oy)`.
-/// Returns the region row-major, one `[r·r·4]` buffer — for direct pixel compare.
+/// Returns the region row-major, one `[r·r·4]` buffer, for direct pixel compare.
 fn sub_region(full: &[u8], ox: usize, oy: usize, r: usize) -> Vec<u8> {
     let stride = SURFACE as usize * 4;
     let mut out = Vec::with_capacity(r * r * 4);
@@ -478,7 +478,7 @@ fn sub_region(full: &[u8], ox: usize, oy: usize, r: usize) -> Vec<u8> {
     out
 }
 
-/// Channel-by-channel closeness over two equal-length raw RGBA buffers — the SAME
+/// Channel-by-channel closeness over two equal-length raw RGBA buffers: the SAME
 /// comparison `render_core::testing::assert_image_close` runs, on the already-decoded
 /// GPU read-back regions. Fails if more than `max_frac` of channels differ by > `tol`.
 fn assert_rgba_close(actual: &[u8], expected: &[u8], tol: u8, max_frac: f64) {
@@ -507,7 +507,7 @@ fn editing_a_variant_repaints_its_on_screen_instances() {
     // The existing content-change test only asserts `instance_rebakes == 1`; it never
     // reads instance pixels, which is exactly why this slipped through.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("instance edit repaint: no Metal device — skipping");
+        eprintln!("instance edit repaint: no Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -553,7 +553,7 @@ fn deleting_inside_a_variant_repaints_its_on_screen_instances() {
     // snapshot (`invalidated_variant_ids` broke on the already-gone removed id), so
     // every instance kept showing the deleted element.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("instance delete repaint: no Metal device — skipping");
+        eprintln!("instance delete repaint: no Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -572,7 +572,7 @@ fn deleting_inside_a_variant_repaints_its_on_screen_instances() {
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &clock);
 
-    // Instance 20 (world 700,700) — a DIFFERENT tile from the variant — so a stale blit
+    // Instance 20 (world 700,700), a DIFFERENT tile from the variant, so a stale blit
     // can only come from a stale SNAPSHOT, not from a missed tile dirty.
     let before = px(&state.read_screen_rgba_for_test(), 770, 770);
     assert!(
@@ -594,10 +594,10 @@ fn deleting_inside_a_variant_repaints_its_on_screen_instances() {
 
 /// THIRTEEN distinct variants (> MAX_SNAPSHOT_BAKES_PER_FRAME = 12), each a solid
 /// GREEN 60×60 rect, with ONE on-screen instance apiece in a 4-column grid. The cold
-/// frame can only bake 12 variant snapshots — the 13th is DEFERRED to a later frame —
+/// frame can only bake 12 variant snapshots (the 13th is DEFERRED to a later frame)
 /// so this forces the budget-deferred snapshot path the test exercises. The variant
 /// roots all sit at the origin (drawn directly there, overlapping; the snapshot cancels
-/// their position) — the test reads only the spread-out INSTANCE grid.
+/// their position): the test reads only the spread-out INSTANCE grid.
 fn thirteen_variants_with_instances() -> Vec<u8> {
     let mut buf = bulk_header(26); // 13 variants + 13 instances
     let fmask = SECTION_BIT_FILLS;
@@ -605,7 +605,7 @@ fn thirteen_variants_with_instances() -> Vec<u8> {
         let vid = 100 + i; // variant root id
         let iid = 200 + i; // instance id
                            // Variant root: a 60×60 green rect at the origin. Its position is irrelevant to
-                           // the snapshot (the base matrix cancels x,y) — it only needs to exist so the
+                           // the snapshot (the base matrix cancels x,y). It only needs to exist so the
                            // variant id resolves.
         write_upsert(
             &mut buf,
@@ -638,16 +638,16 @@ fn thirteen_variants_with_instances() -> Vec<u8> {
 fn all_instances_render_when_variants_exceed_the_per_frame_bake_budget() {
     // BUG #1-instance (deferred-bake repaint). A page with MORE on-screen component
     // instances than MAX_SNAPSHOT_BAKES_PER_FRAME (12) can only bake 12 variant
-    // snapshots on the cold frame — the 13th is DEFERRED to a later frame. The deferred
+    // snapshots on the cold frame: the 13th is DEFERRED to a later frame. The deferred
     // variant's instance is painted BLANK on the cold frame (no snapshot yet); when the
     // snapshot finally bakes a frame later, the instance's tile is already clean, so
     // pre-fix it was NEVER re-dirtied → the instance stayed permanently BLANK. The fix
     // re-dirties the instances of any variant that (re)bakes, so its tile repaints with
     // the fresh snapshot. (peek_any, the sibling fix, additionally prevents a BLANK
-    // during a zoom-sweep band cross by blitting the old-band snapshot — covered by the
+    // during a zoom-sweep band cross by blitting the old-band snapshot: covered by the
     // snapshot_cache unit tests.)
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("instance budget-defer: no Metal device — skipping");
+        eprintln!("instance budget-defer: no Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -663,7 +663,7 @@ fn all_instances_render_when_variants_exceed_the_per_frame_bake_budget() {
 
     // Render until settled. The cold frame bakes 12 snapshots + defers the 13th; the
     // deferred-bake tile re-dirty repaints that instance once its snapshot lands a frame
-    // later. By the end of the settle EVERY instance must be painted — pre-fix the
+    // later. By the end of the settle EVERY instance must be painted: pre-fix the
     // deferred one stayed background-blank forever.
     render_settled(&mut state, 1.0);
 
@@ -674,7 +674,7 @@ fn all_instances_render_when_variants_exceed_the_per_frame_bake_budget() {
         let p = px(&full, cx, cy);
         assert!(
             p.1 > 150 && p.0 < 120,
-            "instance {i} never rendered: pixel {p:?} at ({cx},{cy}) — a variant snapshot \
+            "instance {i} never rendered: pixel {p:?} at ({cx},{cy}); a variant snapshot \
              bake deferred past the per-frame budget must still repaint its instance once \
              the bake lands"
         );
@@ -690,14 +690,14 @@ fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
     // new band → instances stayed at the stale (or blank, on a band cross) snapshot
     // until the user panned. The settle is now render-driven (`render_settle_frames`,
     // forced awake by `retile_owed`), so the re-bake resumes with ZERO further viewport
-    // events — mirroring the re-tile path's fix.
+    // events, mirroring the re-tile path's fix.
     //
     // The other instance tests pass DESPITE the bug because `render_settled` calls
     // `set_viewport` every iteration (which keeps `stable_frames` climbing). This test
-    // deliberately drives `render()` with NO `set_viewport` after the zoom — exactly
-    // what a real wheel-zoom-then-stop does — so it exercises the freeze.
+    // deliberately drives `render()` with NO `set_viewport` after the zoom (exactly
+    // what a real wheel-zoom-then-stop does) so it exercises the freeze.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("instance_snapshot_settle: no system-default Metal device — skipping");
+        eprintln!("instance_snapshot_settle: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -711,7 +711,7 @@ fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_two_instances());
 
-    // Settle at 1× — the shared variant snapshot bakes at the 1× band (baseline).
+    // Settle at 1×: the shared variant snapshot bakes at the 1× band (baseline).
     render_settled(&mut state, 1.0);
     assert_eq!(
         state.vram_report().instance_est,
@@ -723,12 +723,12 @@ fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
         start: Instant::now(),
     };
     // ZOOM to 2× with ONE viewport event (the last wheel tick), then STOP sending
-    // viewport events — the moment a wheel/pinch zoom ends.
+    // viewport events: the moment a wheel/pinch zoom ends.
     state.set_viewport(0.0, 0.0, 2.0, SURFACE as f32, SURFACE as f32, 1.0);
 
     // Drive render() with NO further set_viewport. The render-driven settle counter
     // must climb (held awake by retile_owed), fire the band re-tile, and re-bake the
-    // variant at the 2× band — all with zero viewport events.
+    // variant at the 2× band: all with zero viewport events.
     let mut baked_without_pan = false;
     for _ in 0..12 {
         state.render(1000.0, &clock);
@@ -739,7 +739,7 @@ fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
     assert!(
         baked_without_pan,
         "the variant snapshot must re-bake on a render-driven settle with NO pan \
-         (instance_rebakes stayed 0 across the drain — the settle-freeze bug)"
+         (instance_rebakes stayed 0 across the drain: the settle-freeze bug)"
     );
     assert_eq!(
         state.vram_report().instance_est,
@@ -750,16 +750,16 @@ fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
 }
 
 /// P7 INLINE FALLBACK: a variant referenced by FEWER than
-/// `VARIANT_SNAPSHOT_MIN_INSTANCES` visible instances is NOT snapshot-baked —
+/// `VARIANT_SNAPSHOT_MIN_INSTANCES` visible instances is NOT snapshot-baked;
 /// its instances paint the variant subtree INLINE into the tile. Asserts BOTH
 /// halves: zero snapshot bakes across the run (the promotion gate), and the
 /// instance pixels ARE the variant's content (body + the sharp child feature)
-/// at the instance origin — the pre-gate code would have baked (rebakes > 0);
+/// at the instance origin; the pre-gate code would have baked (rebakes > 0);
 /// pre-inline code with a gate would paint NOTHING here.
 #[test]
 fn under_threshold_variant_paints_inline_without_a_snapshot() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("inline_variant: no system-default Metal device — skipping");
+        eprintln!("inline_variant: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -836,16 +836,16 @@ fn under_threshold_variant_paints_inline_without_a_snapshot() {
     );
 }
 
-// ── B.1a — PER-INSTANCE COMPONENT-PROPERTY OVERRIDES (the crux proof) ──────────
+// ── B.1a: PER-INSTANCE COMPONENT-PROPERTY OVERRIDES (the crux proof) ──────────
 //
 // The whole point of B.1a: two instances of ONE variant, whose variant-child binds
 // its VISIBILITY to a component property, render DIFFERENTLY when the instances give
-// that property different values — one shows the child, one hides it — even though
+// that property different values (one shows the child, one hides it) even though
 // today they'd share ONE variant snapshot. And instances with IDENTICAL values still
 // share ONE bake (the props_hash cache). Constants + colours are reused from above.
 
 /// An INSTANCE componentProps section (B.1a + CP-E): a refs PREFIX (u32×3,
-/// 0=unbound — an OUTER instance carries none) followed by the bool VALUES
+/// 0=unbound: an OUTER instance carries none) followed by the bool VALUES
 /// (count u16 + per value `defId u32 + kind u8(=0 bool) + value u8`).
 fn cp_values_bool(pairs: &[(u32, bool)]) -> Vec<u8> {
     let mut b = cp_refs(0, 0, 0);
@@ -859,7 +859,7 @@ fn cp_values_bool(pairs: &[(u32, bool)]) -> Vec<u8> {
 }
 
 /// An OUTER-INSTANCE componentProps section whose value is an instanceSwap REF
-/// (`PropValue::Ref`) — the swap TARGET (an engine-resolved default variant id).
+/// (`PropValue::Ref`): the swap TARGET (an engine-resolved default variant id).
 /// Refs prefix all-unbound (outer instance), then count u16 + per value
 /// `defId u32 + kind u8(=2 ref) + target u32`. CP-E.
 fn cp_values_ref(pairs: &[(u32, u32)]) -> Vec<u8> {
@@ -878,7 +878,7 @@ fn cp_values_ref(pairs: &[(u32, u32)]) -> Vec<u8> {
 /// values (count 0).
 fn nested_instance_swap_ref(main_def: u32) -> Vec<u8> {
     let mut b = cp_refs(0, 0, main_def);
-    b.extend_from_slice(&0u16.to_le_bytes()); // count 0 — no own values
+    b.extend_from_slice(&0u16.to_le_bytes()); // count 0: no own values
     b
 }
 
@@ -915,7 +915,7 @@ fn variant_visible_override_two_instances() -> Vec<u8> {
         ),
         &fills_section(GREEN),
     );
-    // Child 11: magenta fill + a visible ref to def 1 (fills THEN componentProps —
+    // Child 11: magenta fill + a visible ref to def 1 (fills THEN componentProps:
     // the fixed wire order).
     let mut child = fills_section(MAGENTA);
     child.extend_from_slice(&cp_refs(1, 0, 0));
@@ -972,11 +972,11 @@ fn variant_visible_override_two_instances() -> Vec<u8> {
 #[test]
 fn per_instance_visible_override_hides_only_that_instances_child() {
     // THE CRUX: instance 20 (def1=true) SHOWS the variant's child; instance 21
-    // (def1=false) HIDES it — same variant, different per-instance rendering.
+    // (def1=false) HIDES it: same variant, different per-instance rendering.
     // Two instances < the promotion threshold → the INLINE path, so this proves the
     // OverrideContext lens with NO snapshot involved.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("per_instance_override: no system-default Metal device — skipping");
+        eprintln!("per_instance_override: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -1002,7 +1002,7 @@ fn per_instance_visible_override_hides_only_that_instances_child() {
     // Below the threshold → painted inline, never snapshot-baked.
     assert_eq!(
         total_rebakes, 0,
-        "two instances (< threshold) paint inline — no snapshot bake, got {total_rebakes}"
+        "two instances (< threshold) paint inline: no snapshot bake, got {total_rebakes}"
     );
 
     let full = state.read_screen_rgba_for_test();
@@ -1022,7 +1022,7 @@ fn per_instance_visible_override_hides_only_that_instances_child() {
          (magenta = the per-instance override didn't apply)"
     );
     // Instance 20's non-child body corner stays green (sanity: the whole instance
-    // isn't magenta — only the child region is).
+    // isn't magenta; only the child region is).
     let body20 = px(&full, 210, 210);
     assert!(
         body20.1 > 150 && body20.0 < 120,
@@ -1032,7 +1032,7 @@ fn per_instance_visible_override_hides_only_that_instances_child() {
 
 /// Variant 10 + SIX instances: 20/21/22 with def1 = FALSE (hide), 23/24/25 with
 /// def1 = TRUE (show). Each override GROUP has 3 instances = the promotion
-/// threshold, so BOTH groups snapshot-bake — ONCE per group (3 identical props
+/// threshold, so BOTH groups snapshot-bake: ONCE per group (3 identical props
 /// share one bake), the two groups getting DISTINCT snapshots.
 fn variant_two_override_groups_six_instances() -> Vec<u8> {
     let mut buf = bulk_header(8);
@@ -1115,7 +1115,7 @@ fn identical_override_instances_share_one_bake_distinct_groups_split() {
     // (NOT 1 shared-per-variant, NOT 6 per-instance). The pixels prove each group
     // renders its own resolved content.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("override_grouping: no system-default Metal device — skipping");
+        eprintln!("override_grouping: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -1137,8 +1137,8 @@ fn identical_override_instances_share_one_bake_distinct_groups_split() {
     let cold = frame_metrics();
     assert_eq!(
         cold.instance_rebakes, 2,
-        "two override groups (3 hide + 3 show) bake ONCE each — identical props share, \
-         different props split — got {} (1 = still shared-per-variant, 6 = no sharing)",
+        "two override groups (3 hide + 3 show) bake ONCE each (identical props share, \
+         different props split), got {} (1 = still shared-per-variant, 6 = no sharing)",
         cold.instance_rebakes
     );
 
@@ -1162,12 +1162,12 @@ fn identical_override_instances_share_one_bake_distinct_groups_split() {
     );
 }
 
-// ── CP-E — PER-INSTANCE INSTANCE-SWAP (the swap proof) ─────────────────────────
+// ── CP-E: PER-INSTANCE INSTANCE-SWAP (the swap proof) ─────────────────────────
 //
 // The crux of CP-E: a variant containing a NESTED instance that binds its
 // `mainComponent` to an INSTANCE_SWAP def. Two outer instances give that def
 // DIFFERENT swap targets → the nested instance renders a DIFFERENT component in
-// each — even though both outer instances share ONE source variant. A third outer
+// each, even though both outer instances share ONE source variant. A third outer
 // instance leaves the swap UNSET → the nested instance renders its OWN default
 // target (the un-swapped path, unchanged). All three outer instances sit in their
 // own swap group of 1 (< the promotion threshold), so they paint INLINE and the
@@ -1175,7 +1175,7 @@ fn identical_override_instances_share_one_bake_distinct_groups_split() {
 
 /// Source variant 10 (GREEN) holds a nested instance 11 whose OWN default variant
 /// is 50 (GRAY) and whose `mainComponent` binds to swap def 2. Off-screen target
-/// variants 30 (CYAN) / 40 (YELLOW) / 50 (GRAY) are the swap targets — a nested
+/// variants 30 (CYAN) / 40 (YELLOW) / 50 (GRAY) are the swap targets: a nested
 /// instance paints its target at the INSTANCE origin, cancelling the target's own
 /// (x,y), so placing them off-screen keeps them out of the top-level paint while
 /// still resolvable by the swap. Outer instances: 20 swaps to X (30), 21 swaps to
@@ -1191,7 +1191,7 @@ fn variant_swap_three_instances() -> Vec<u8> {
         &fills_section(GREEN),
     );
     // Nested instance 11 (child of 10): its own default variant is 50, its
-    // mainComponent binds to swap def 2. No fills — it renders its (swapped) target.
+    // mainComponent binds to swap def 2. No fills: it renders its (swapped) target.
     write_upsert(
         &mut buf,
         &core_bytes(
@@ -1269,7 +1269,7 @@ fn per_instance_swap_repoints_the_nested_instance_per_outer_value() {
     // default GRAY). Three swap groups of one → all INLINE (no snapshot), so this
     // proves the `resolve_swap` lens end-to-end.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("per_instance_swap: no system-default Metal device — skipping");
+        eprintln!("per_instance_swap: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -1295,7 +1295,7 @@ fn per_instance_swap_repoints_the_nested_instance_per_outer_value() {
     // Each swap group has one instance (< the promotion threshold) → painted inline.
     assert_eq!(
         total_rebakes, 0,
-        "three distinct swap groups of one paint inline — no snapshot bake, got {total_rebakes}"
+        "three distinct swap groups of one paint inline: no snapshot bake, got {total_rebakes}"
     );
 
     let full = state.read_screen_rgba_for_test();
@@ -1320,14 +1320,14 @@ fn per_instance_swap_repoints_the_nested_instance_per_outer_value() {
     );
 }
 
-// ── CP-D — PER-INSTANCE TEXT (characters) OVERRIDE (the text proof) ─────────────
+// ── CP-D: PER-INSTANCE TEXT (characters) OVERRIDE (the text proof) ─────────────
 //
 // The crux of CP-D: a variant containing a TEXT child that binds its `characters`
 // to a TEXT def. Two outer instances give that def DIFFERENT override strings → the
-// text child renders DIFFERENT content in each — even though both share ONE source
+// text child renders DIFFERENT content in each, even though both share ONE source
 // variant. A third instance leaves the override UNSET → the text child renders its
 // OWN base string. Three DISTINCT override values are three groups of ONE instance
-// each, and promotion counts per group — so every one of them is below the
+// each, and promotion counts per group, so every one of them is below the
 // threshold and paints INLINE, exercising the override lens end-to-end with no
 // snapshot involved. Text is BLACK on the light background, so per-instance
 // INK COVERAGE (dark pixels in the text box) tells the strings apart.
@@ -1357,17 +1357,17 @@ fn cp_text_section(text: &str, size: f32) -> Vec<u8> {
 /// `characters` binds to def 1, base string "Base". THREE instances (< the P7
 /// threshold → INLINE): 20 at (200,200) overrides to "HHHHHHHH" (wide ink), 21 at
 /// (400,400) overrides to "." (minimal ink), 22 at (600,600) leaves it UNSET (base
-/// "Base"). The variant itself paints at world (0,0) — a base-text reference.
+/// "Base"). The variant itself paints at world (0,0): a base-text reference.
 fn variant_characters_override_three_instances() -> Vec<u8> {
     let mut buf = bulk_header(5);
-    // Variant frame 10 — no fill (transparent) so the black glyphs read on the bg.
+    // Variant frame 10: no fill (transparent) so the black glyphs read on the bg.
     write_upsert(
         &mut buf,
         &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 200.0, 48.0, 0, 0),
         &[],
     );
     // Text child 11: a TEXT section ("Base") THEN a componentProps refs block binding
-    // `characters` (slot 1) to def 1 — the fixed wire section order (text before props).
+    // `characters` (slot 1) to def 1; the fixed wire section order (text before props).
     let mut child = cp_text_section("Base", 32.0);
     child.extend_from_slice(&cp_refs(0, 1, 0));
     write_upsert(
@@ -1426,7 +1426,7 @@ fn variant_characters_override_three_instances() -> Vec<u8> {
     buf
 }
 
-/// Count BLACK-ink pixels (all RGB channels < 128) in a device-space box — the ink
+/// Count BLACK-ink pixels (all RGB channels < 128) in a device-space box: the ink
 /// coverage of whatever text painted there. Text is opaque black on the light bg, so
 /// this cleanly separates strings by how much they draw.
 fn ink_in_box(full: &[u8], x0: usize, y0: usize, w: usize, h: usize) -> usize {
@@ -1445,11 +1445,11 @@ fn ink_in_box(full: &[u8], x0: usize, y0: usize, w: usize, h: usize) -> usize {
 #[test]
 fn per_instance_characters_override_renders_different_text_per_outer_value() {
     // THE CRUX: instance 20 shows "HHHHHHHH", instance 21 shows ".", instance 22
-    // shows the base "Base" — same variant, three DIFFERENT rendered strings. All
+    // shows the base "Base"; same variant, three DIFFERENT rendered strings. All
     // three < the promotion threshold → INLINE, so this proves the `resolve_text`
     // lens + the per-(node, string) override layout end-to-end (no snapshot).
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("per_instance_characters: no system-default Metal device — skipping");
+        eprintln!("per_instance_characters: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -1474,12 +1474,12 @@ fn per_instance_characters_override_renders_different_text_per_outer_value() {
     }
     // Three distinct overrides split into three groups of one, each below the
     // promotion threshold, so nothing here is baked. (A promoted group WOULD draw
-    // its override string — `a_promoted_component_shows_the_string_its_instances_override`
-    // pins that — but then one bake would serve every instance in the group, which
+    // its override string, `a_promoted_component_shows_the_string_its_instances_override`
+    // pins that, but then one bake would serve every instance in the group, which
     // is not what this case is about.)
     assert_eq!(
         total_rebakes, 0,
-        "three one-instance groups paint inline — no snapshot bake, got {total_rebakes}"
+        "three one-instance groups paint inline: no snapshot bake, got {total_rebakes}"
     );
 
     let full = state.read_screen_rgba_for_test();
@@ -1494,20 +1494,20 @@ fn per_instance_characters_override_renders_different_text_per_outer_value() {
     assert!(ink_b > 0, "instance B rendered no text (ink {ink_b})");
     assert!(ink_c > 0, "instance C rendered no text (ink {ink_c})");
 
-    // A ("HHHHHHHH", 8 solid strokes) draws FAR more ink than B (".") — so instance A
+    // A ("HHHHHHHH", 8 solid strokes) draws FAR more ink than B ("."), so instance A
     // and instance B render DIFFERENT strings (the per-instance override applied).
     assert!(
         ink_a > ink_b * 4,
         "A ('HHHHHHHH') must draw much more ink than B ('.'): a={ink_a} b={ink_b} \
          (equal ⇒ the per-instance text override didn't apply)"
     );
-    // C (base "Base") is a middle string — more ink than the lone ".", less than the
-    // wide "HHHHHHHH" — so all THREE are distinguishable.
+    // C (base "Base") is a middle string (more ink than the lone ".", less than the
+    // wide "HHHHHHHH") so all THREE are distinguishable.
     assert!(
         ink_c > ink_b && ink_a > ink_c,
         "the three strings are distinct: A={ink_a} > C={ink_c} > B={ink_b}"
     );
-    // C (no override) renders the SAME as the variant's own base text — its ink
+    // C (no override) renders the SAME as the variant's own base text: its ink
     // coverage matches the top-level base render (both "Base"), proving a
     // no-override instance falls back to the node's own content.
     let base_diff = (ink_c as i64 - ink_base as i64).unsigned_abs();
@@ -1519,7 +1519,7 @@ fn per_instance_characters_override_renders_different_text_per_outer_value() {
 }
 
 /// A component five levels deep: variant 10 draws an instance of 20, which draws
-/// one of 30, and so on down to variant 50 — whose own child rect is the only
+/// one of 30, and so on down to variant 50, whose own child rect is the only
 /// coloured thing in the chain. Three instances of the OUTERMOST component, far
 /// from every variant, so they are promoted and nothing incidental re-bakes them.
 ///
@@ -1554,7 +1554,7 @@ fn five_deep_component_chain() -> Vec<u8> {
                 &[],
             );
         } else {
-            // The innermost component's own content — the pixel under test.
+            // The innermost component's own content: the pixel under test.
             write_upsert(
                 &mut buf,
                 &core_bytes(
@@ -1585,7 +1585,7 @@ fn five_deep_component_chain() -> Vec<u8> {
     buf
 }
 
-/// Recolour the INNERMOST component's child — five levels below the component the
+/// Recolour the INNERMOST component's child: five levels below the component the
 /// on-screen instances are of.
 fn recolor_innermost_child() -> Vec<u8> {
     let mut buf = Vec::new();
@@ -1618,7 +1618,7 @@ fn editing_a_component_five_levels_down_repaints_the_instances_on_screen() {
     // invalidation that only walks ancestors leaves every instance on screen
     // showing the old picture until an unrelated edit happens to repaint it.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("five-deep chain: no Metal device — skipping");
+        eprintln!("five-deep chain: no Metal device, skipping");
         return;
     };
     let viewport = Viewport {

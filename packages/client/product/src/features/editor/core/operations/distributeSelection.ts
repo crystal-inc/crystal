@@ -14,7 +14,7 @@ const LABELS = {
 } as const;
 
 /**
- * Internal logic for distributeSelection — pure work, no atomic boundary.
+ * Internal logic for distributeSelection: pure work, no atomic boundary.
  * Use `distributeSelection` (without underscore) from external callers.
  */
 export async function _distributeSelection(
@@ -40,7 +40,7 @@ export async function _distributeSelection(
 }
 
 /**
- * Canonical distributeSelection — explicit typed input, OperationResult envelope.
+ * Canonical distributeSelection: explicit typed input, OperationResult envelope.
  * Delegates to the engine `distributeNodes` primitive. No-op when `nodeIds.length < 3`.
  */
 export async function distributeSelection(

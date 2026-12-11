@@ -4,7 +4,7 @@ import { Unimplemented } from '../../../../src/errors';
 import { makeFakeUi, makeUiRuntime, stubActionRunner } from '../_fakeUi';
 
 /**
- * R4 layer D — the figma `ui.*` façade. The load-bearing correctness is the
+ * R4 layer D: the figma `ui.*` façade. The load-bearing correctness is the
  * `{ pluginMessage }` ENVELOPE: figma wraps main→UI outbound and unwraps UI→main
  * inbound, so an UNMODIFIED figma plugin + its iframe UI (which posts
  * `{ pluginMessage }`) round-trips over crystal's neutral, unwrapped bridge.
@@ -18,7 +18,7 @@ function setup() {
   return { fake, figma };
 }
 
-describe('figma.showUI — inline html mount', () => {
+describe('figma.showUI: inline html mount', () => {
   it('maps to runtime.ui.show(html, { kind: "html", ...opts })', () => {
     const { fake, figma } = setup();
     figma.showUI('<html>hi</html>', { width: 320, height: 200, title: 'X' });
@@ -39,7 +39,7 @@ describe('figma.showUI — inline html mount', () => {
   });
 });
 
-describe('figma.ui — { pluginMessage } envelope', () => {
+describe('figma.ui: { pluginMessage } envelope', () => {
   it('round-trips: main posts wrapped, the UI reply is unwrapped back to onmessage', () => {
     const { fake, figma } = setup();
     const seen: unknown[] = [];
@@ -73,7 +73,7 @@ describe('figma.ui — { pluginMessage } envelope', () => {
   });
 });
 
-describe('figma.ui.on / once / off — message listeners', () => {
+describe('figma.ui.on / once / off: message listeners', () => {
   it('on("message", cb) also unwraps; off removes it', () => {
     const { fake, figma } = setup();
     const seen: unknown[] = [];
@@ -109,7 +109,7 @@ describe('figma.ui.on / once / off — message listeners', () => {
   it('an unsupported figma.ui.on type throws Unimplemented', () => {
     const { figma } = setup();
     expect(() => {
-      // @ts-expect-error — figma.ui.on only accepts 'message'
+      // @ts-expect-error: figma.ui.on only accepts 'message'
       figma.ui.on('drop', () => {});
     }).toThrow(Unimplemented);
   });
@@ -125,11 +125,11 @@ describe('figma.ui.resize / close', () => {
   });
 });
 
-describe('figma.ui — never-silent', () => {
+describe('figma.ui: never-silent', () => {
   it('an unmapped figma.ui.<x> throws Unimplemented (not a silent undefined)', () => {
     const { figma } = setup();
     expect(() => {
-      // @ts-expect-error — reposition is not part of the mapped figma.ui surface
+      // @ts-expect-error: reposition is not part of the mapped figma.ui surface
       figma.ui.reposition(0, 0);
     }).toThrow(Unimplemented);
   });

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useCanvasSceneStore } from './useCanvasState';
 
-/** Scene read/write actions. Stable function references — does NOT trigger re-renders on scene changes. */
+/** Scene read/write actions. Stable function references: does NOT trigger re-renders on scene changes. */
 export function useSceneActions() {
   const getNode = useCanvasSceneStore((s) => s.getNode);
   const getChildren = useCanvasSceneStore((s) => s.getChildren);
@@ -37,8 +37,8 @@ type SceneActions = ReturnType<typeof useSceneActions>;
 
 /**
  * The read functions re-created for one scene revision. The store's getters are
- * stable references over a MUTABLE graph, so anything memoized on them — by hand
- * or by the React Compiler, which keys a cached read on the function it called —
+ * stable references over a MUTABLE graph, so anything memoized on them (by hand
+ * or by the React Compiler, which keys a cached read on the function it called)
  * would keep answering with the scene it first read. Giving the reads the
  * revision's identity makes every such cache invalidate exactly when the scene
  * it read has moved.

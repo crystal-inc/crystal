@@ -2,12 +2,12 @@
 //! `RenderState` over an offscreen Metal surface and proves, END-TO-END, that a
 //! root-level REORDER:
 //!
-//!   (a) RENDERS THE CORRECT STACKING — a full child-list REORDER that bumps a
+//!   (a) RENDERS THE CORRECT STACKING: a full child-list REORDER that bumps a
 //!       back overlapping rect to the FRONT repaints the overlap region in the new
 //!       z-order (the front pixel flips to the newly-fronted rect's color). A
-//!       reorder is paint-order only, so the geometry is untouched — only the
-//!       z-order changes — and the overlap tile must re-rasterize to show it.
-//!   (b) RE-TILES ONLY THE MOVED NODES — the REORDER carries the FULL root child
+//!       reorder is paint-order only, so the geometry is untouched, only the
+//!       z-order changes, and the overlap tile must re-rasterize to show it.
+//!   (b) RE-TILES ONLY THE MOVED NODES: the REORDER carries the FULL root child
 //!       list on the wire (every id), but `apply_delta_v2` diffs old vs new order
 //!       and re-derives tiles ONLY for the ids whose position shifted. A scene of
 //!       many disjoint roots therefore re-rasterizes O(moved) tiles, NOT O(roots):
@@ -113,14 +113,14 @@ const BLUE: u32 = 0x0000FFFF;
 const GREEN: u32 = 0x00FF00FF;
 
 /// Two fully-OVERLAPPING root rects at (60,60): a RED one (id 1) drawn FIRST and a
-/// BLUE one (id 2) drawn SECOND — so BLUE is on top in root order [1, 2, …]. Plus
+/// BLUE one (id 2) drawn SECOND, so BLUE is on top in root order [1, 2, …]. Plus
 /// `disjoint` GREEN rects scattered down a column far from the overlap, so the
 /// scene has many roots whose tiles would ALL re-rasterize under the old O(roots)
 /// root-reorder path but stay untouched here (proving the bound).
 fn overlap_plus_disjoint_scene(disjoint: u32) -> Vec<u8> {
     let mask = SECTION_BIT_FILLS;
     let mut buf = bulk_header(2 + disjoint);
-    // Two overlapping rects at the same spot — z-order decides the visible color.
+    // Two overlapping rects at the same spot: z-order decides the visible color.
     write_upsert(
         &mut buf,
         &core_bytes(1, 0, KIND_RECT, 60.0, 60.0, 120.0, 120.0, mask),
@@ -148,7 +148,7 @@ fn overlap_plus_disjoint_scene(disjoint: u32) -> Vec<u8> {
 /// An INCREMENTAL full-list root REORDER that bumps RED (id 1) to the FRONT:
 /// the new order is [2, 1, 100, 101, …]. On the wire this carries EVERY root id
 /// (the serializer's reconcileChildOrder emits the full list), but only ids 1 and
-/// 2 actually shift position — so only their tiles must re-rasterize.
+/// 2 actually shift position, so only their tiles must re-rasterize.
 fn reorder_red_to_front(disjoint: u32) -> Vec<u8> {
     // New order: id 2 first (was index 1 → now 0), id 1 second (was 0 → now 1),
     // then the disjoint roots UNCHANGED (100, 101, …).
@@ -223,7 +223,7 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
 #[test]
 fn root_reorder_repaints_only_the_moved_nodes_and_renders_new_stacking() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("root_reorder: no system-default Metal device — skipping");
+        eprintln!("root_reorder: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -240,7 +240,7 @@ fn root_reorder_repaints_only_the_moved_nodes_and_renders_new_stacking() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&overlap_plus_disjoint_scene(DISJOINT));
 
-    // Two warm frames so the whole tile cache is resident — the next frame's
+    // Two warm frames so the whole tile cache is resident: the next frame's
     // `tiles_rerastered` then counts ONLY tiles the reorder re-dirties.
     render_once(&mut state);
     render_once(&mut state);
@@ -255,7 +255,7 @@ fn root_reorder_repaints_only_the_moved_nodes_and_renders_new_stacking() {
         "before reorder the overlap should be BLUE (top), got rgba=({r0},{g0},{b0})"
     );
 
-    // The warm frame after the second render re-rasterizes nothing — baseline.
+    // The warm frame after the second render re-rasterizes nothing: baseline.
     render_once(&mut state);
     let idle = frame_metrics().tiles_rerastered;
 
@@ -269,7 +269,7 @@ fn root_reorder_repaints_only_the_moved_nodes_and_renders_new_stacking() {
     // BOUNDED: the two overlapping rects share ONE 512² tile (the 120×120 box at
     // (60,60) fits in tile (0,0)). Re-tiling all 2+DISJOINT roots would touch the
     // disjoint column's tiles too. Assert the count stays a SMALL constant well
-    // below the disjoint-root count — independent of DISJOINT.
+    // below the disjoint-root count: independent of DISJOINT.
     assert!(
         after_reorder_tiles <= 4,
         "a full-list root reorder must re-rasterize O(moved) tiles (the overlap), \

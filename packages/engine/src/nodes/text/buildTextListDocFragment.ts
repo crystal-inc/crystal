@@ -6,12 +6,12 @@ import type { TextDocParagraph, TextDocRun } from './buildTextDocFragment';
  * Per-paragraph list metadata, one entry parallel to the `paragraphs` passed to
  * {@link buildTextListDocFragment}.
  *
- *  - `type`  — the paragraph's line kind. `plain` closes any open list and emits
+ *  - `type`: the paragraph's line kind. `plain` closes any open list and emits
  *    a top-level `paragraph`; `ordered` / `unordered` become list items.
- *  - `level` — 0-based nesting depth (0 = the outermost list level). A deeper
+ *  - `level`: 0-based nesting depth (0 = the outermost list level). A deeper
  *    level opens a nested list inside the previous item; a shallower level
  *    closes back up.
- *  - `startOffset` — the ordered-list start number for the first item of an
+ *  - `startOffset`: the ordered-list start number for the first item of an
  *    `ordered` list (defaults to 1). Later items number consecutively; the
  *    renderer derives each item's number from its index + the list's `order`.
  */
@@ -40,18 +40,18 @@ interface Block {
  * `bullet_list` / `ordered_list` / `list_item` structure per their `LineMeta`.
  *
  * The list-aware sibling of `buildTextDocFragment`: it folds the flat
- * `(paragraph, LineMeta)` sequence into nested PM nodes — consecutive items of
+ * `(paragraph, LineMeta)` sequence into nested PM nodes; consecutive items of
  * the SAME kind at the SAME level share one list; a deeper level opens a nested
  * list inside the previous item; a shallower level closes back up; a `plain`
  * line closes every open list and emits a top-level `paragraph`. Each list item
  * keeps its paragraph's per-run marks intact (composes with the run grouping).
  *
- * Nesting can only deepen by ONE level at a time — a jump (e.g. 0 → 2 with no
+ * Nesting can only deepen by ONE level at a time: a jump (e.g. 0 → 2 with no
  * level-1 item) is clamped to the current depth + 1, so a malformed indentation
  * sequence still produces a valid tree instead of an orphaned list.
  *
  * Maps the spec → nested PM-JSON, then delegates the standalone-fragment
- * materialization to `createStandaloneTextFragment` — the `textSchema` reference
+ * materialization to `createStandaloneTextFragment`: the `textSchema` reference
  * stays in ONE place (mirrors `buildTextDocFragment`). No schema / CRDT / clone
  * change: list nodes already round-trip and clone.
  */
@@ -71,7 +71,7 @@ export function buildTextListDocFragment(
 
   const root: Block[] = [];
   // Parallel stacks: `listStack[d]` is the open list at depth d, `itemStack[d]`
-  // its current (last-appended) list_item — the anchor a deeper list nests into.
+  // its current (last-appended) list_item; the anchor a deeper list nests into.
   const listStack: { list: Block; kind: 'ordered' | 'unordered' }[] = [];
   const itemStack: Block[] = [];
 

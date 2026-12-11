@@ -32,7 +32,7 @@ import {
  * stored only one of them could not settle the pair.
  */
 export interface GuardedBodyTarget {
-  /** What this press selects — the drilled hit, or its parent when guarded. */
+  /** What this press selects: the drilled hit, or its parent when guarded. */
   readonly target: SceneTarget;
   /**
    * The direct child a COMPLETED second click enters, or `null` when the hit is
@@ -42,7 +42,7 @@ export interface GuardedBodyTarget {
 }
 
 /**
- * The scene the guard reads — the same one selection and drag resolve against.
+ * The scene the guard reads: the same one selection and drag resolve against.
  *
  * Derived from `resolveSceneTarget`'s own input rather than restated, so the
  * triple cannot drift away from the function it is handed to.
@@ -114,16 +114,16 @@ function ownsItsSecondClick(node: BaseNode): boolean {
 /**
  * Apply the parent-entry guard to an already-drilled body hit.
  *
- * When a directly hit child's transform box is EXACTLY its parent's — the same
- * size, the same turn, the same place — there is no exposed parent surface left
+ * When a directly hit child's transform box is EXACTLY its parent's (the same
+ * size, the same turn, the same place) there is no exposed parent surface left
  * to grab, so one click can no longer mean both "take the parent" and "take the
  * child". The guard gives the first click to the parent and puts the child
  * behind a completed second one.
  *
  * COINCIDENCE, NOT COVERAGE. A child that merely covers most of its parent, or
  * one that is LARGER and swallows it, keeps its ordinary single click: it is
- * the perfectly stacked pair — the full-bleed rectangle in a frame, the single
- * child of a group, a component layer filling its variant — that leaves the
+ * the perfectly stacked pair (the full-bleed rectangle in a frame, the single
+ * child of a group, a component layer filling its variant) that leaves the
  * parent nothing to be clicked on. Anything short of identical leaves a rim, an
  * overhang or a corner, and those are still the parent's to grab.
  *
@@ -134,7 +134,7 @@ function ownsItsSecondClick(node: BaseNode): boolean {
  *
  * Concrete nodes and logical instance layers come through
  * {@link resolveSceneTarget} together, so both reach the same question with the
- * same geometry — a placed box and its size — and neither can drift onto a rule
+ * same geometry, a placed box and its size, and neither can drift onto a rule
  * of its own.
  */
 export function resolveGuardedBodyTarget(

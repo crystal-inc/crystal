@@ -76,7 +76,7 @@ pub(super) fn parse_upsert(
     } else {
         None
     };
-    // B.1a — COMPONENT-PROPS section (bit 128), dispatched on `kind`: an instance
+    // B.1a, COMPONENT-PROPS section (bit 128), dispatched on `kind`: an instance
     // carries its `componentProperties` values, a variant-child carries its 3
     // `componentPropertyReferences` def-ids. Parsed AFTER text (fixed wire order).
     let (component_prop_refs, component_props) = if section_mask & SECTION_BIT_COMPONENT_PROPS != 0
@@ -101,7 +101,7 @@ pub(super) fn parse_upsert(
         return Err(DeltaError::BodyLenMismatch);
     }
 
-    // C.7 — an instance node's interned variant id rides in CORE `_reserved`
+    // C.7: an instance node's interned variant id rides in CORE `_reserved`
     // (0 = no live/serializable variant → snapshot nothing). Only `Kind::Instance`
     // carries it; every other kind leaves `_reserved` at 0, so reading it here
     // would always be `None` anyway, but we gate on kind to keep the field's

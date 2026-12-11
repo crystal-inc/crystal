@@ -3,7 +3,7 @@
  *
  * The case worth holding is the one a dialog that handles Escape on its own
  * element cannot pass: the press that arrives AFTER focus has left the dialog's
- * subtree. That is not an exotic state — a Save button unmounts itself when the
+ * subtree. That is not an exotic state: a Save button unmounts itself when the
  * form it belongs to closes, and the focus it held goes to <body> with it. A
  * full-screen modal that stops listening at that moment cannot be dismissed by
  * keyboard at all.
@@ -30,7 +30,7 @@ function DialogWithVanishingControl({ onClose }: { onClose: () => void }) {
   );
 }
 
-describe('Dialog — Escape', () => {
+describe('Dialog: Escape', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -76,7 +76,7 @@ describe('Dialog — Escape', () => {
   });
 });
 
-describe('Dialog — outside press', () => {
+describe('Dialog: outside press', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();

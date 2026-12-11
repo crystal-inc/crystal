@@ -6,8 +6,8 @@ import {
 import { WorkSpaceContext } from './WorkSpaceContext';
 
 /**
- * Starts the chat a prompt written before this file existed asked for — the dashboard's
- * "what do you want to do?" — once the work space can start one. The prompt is taken only when
+ * Starts the chat a prompt written before this file existed asked for (the dashboard's
+ * "what do you want to do?") once the work space can start one. The prompt is taken only when
  * it is sent, so a file whose model catalog is still loading keeps it until it can. Its files go
  * with it; whether this file's agent takes them is the work space's decision.
  */

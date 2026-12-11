@@ -20,7 +20,7 @@ function markValue(marks: readonly RunMark[], type: string): unknown {
 
 const BOLD = { family: 'Inter', style: 'Bold', postscript: 'Inter-Bold' };
 
-describe('buildStyledParagraphs — mixed per-run styles', () => {
+describe('buildStyledParagraphs: mixed per-run styles', () => {
   it('splits "Hello world" into two runs at the style boundary (weight 400 / 700)', () => {
     // H e l l o SPACE → styleID 0 (base), w o r l d → styleID 1 (Bold).
     const node = makeNode({
@@ -124,7 +124,7 @@ describe('buildStyledParagraphs — mixed per-run styles', () => {
   });
 
   it('groups runs WITHIN each paragraph while line breaks still split paragraphs', () => {
-    // "Aa\nBb" — 'A' base, 'a' bold, break, 'B' bold, 'b' base.
+    // "Aa\nBb": 'A' base, 'a' bold, break, 'B' bold, 'b' base.
     const node = makeNode({
       characters: 'Aa\nBb',
       characterStyleIDs: [0, 1, 0 /* \n */, 1, 0],
@@ -151,7 +151,7 @@ describe('buildStyledParagraphs — mixed per-run styles', () => {
   });
 
   it('keeps a surrogate-pair emoji intact when both units share a styleID', () => {
-    // "a😀b" — 'a' base, 😀 (two code units) styleID 1, 'b' base.
+    // "a😀b": 'a' base, 😀 (two code units) styleID 1, 'b' base.
     const emoji = '😀';
     expect(emoji.length).toBe(2); // surrogate pair = 2 UTF-16 code units
     const node = makeNode({
@@ -166,7 +166,7 @@ describe('buildStyledParagraphs — mixed per-run styles', () => {
   });
 });
 
-describe('buildStyledParagraphs — fallback + never-silent', () => {
+describe('buildStyledParagraphs: fallback + never-silent', () => {
   it('falls back to one run per line (base marks) when there is no per-run data', () => {
     const node = makeNode({ characters: 'plain text' }, { fontName: BOLD });
     const [para] = buildStyledParagraphs(node);

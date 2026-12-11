@@ -130,7 +130,7 @@ function recordingCore(
   // `applyDeltaCodes` scripts a sequence of `apply_deltas` status codes (P0
   // #19) so a test can stage a rejection ladder deterministically, mirroring
   // `renderCodes`. Once exhausted (or omitted entirely) every call returns
-  // `0` (success) — the pre-existing behavior every other test here assumes.
+  // `0` (success): the pre-existing behavior every other test here assumes.
   const applyCodes = applyDeltaCodes ? [...applyDeltaCodes] : [];
   const core: RenderCoreHost = {
     applyDeltas: (buf) => {
@@ -336,7 +336,7 @@ beforeEach(() => {
     return rafQueue.length;
   });
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  // jsdom lacks ResizeObserver — capture its callback so sizing tests can drive
+  // jsdom lacks ResizeObserver: capture its callback so sizing tests can drive
   // an unchanged notification deterministically.
   vi.stubGlobal(
     'ResizeObserver',
@@ -830,7 +830,7 @@ describe('initial render-surface size', () => {
 describe('device-pixel-ratio change without a container resize (monitor move)', () => {
   it('syncs the backing store at startup and updates it when DPR alone changes', () => {
     // A window dragged between displays of different density (or a browser-zoom
-    // step) changes devicePixelRatio WITHOUT changing the container's CSS size —
+    // step) changes devicePixelRatio WITHOUT changing the container's CSS size:
     // ResizeObserver never fires, so the once-per-resize dpr re-read misses it.
     // The engine must watch the dpr itself (resolution media query); otherwise
     // the canvas keeps the old density and the browser upscales the whole frame:
@@ -1209,7 +1209,7 @@ describe('RenderCoreCanvasEngine', () => {
       flushFrames(1);
 
       const registers = events.filter((e) => e.kind === 'registerProgram');
-      // Exactly the current definition, once — no stale payload from before the loss.
+      // Exactly the current definition, once: no stale payload from before the loss.
       expect(registers).toEqual([
         {
           kind: 'registerProgram',
@@ -1473,7 +1473,7 @@ describe('RenderCoreCanvasEngine', () => {
   describe('apply_deltas status-code recovery ladder (render-core-audit P0 #19)', () => {
     /**
      * Drive the engine past its init BULK frame with a `recordingCore` whose
-     * FIRST scripted `applyDeltas` code is consumed there — every test below
+     * FIRST scripted `applyDeltas` code is consumed there: every test below
      * scripts `[0, ...]` so the init frame succeeds normally and the scripted
      * failure codes land on the frame the test actually drives.
      */
@@ -1486,7 +1486,7 @@ describe('RenderCoreCanvasEngine', () => {
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
       engine.systems.register(new SpatialIndexSystem());
       engine.init(document.createElement('div'), sp.provider, makePresence());
-      flushFrames(1); // init BULK — consumes the scripted `0`.
+      flushFrames(1); // init BULK: consumes the scripted `0`.
       calls.length = 0;
       return { engine, sp };
     }
@@ -1607,15 +1607,15 @@ describe('RenderCoreCanvasEngine', () => {
       engine.markDirty();
       flushFrames(1);
 
-      // Exactly two attempts this call — the rejected incremental, then ONE
-      // re-BULK — never a second re-BULK (the guard against looping).
+      // Exactly two attempts this call (the rejected incremental, then ONE
+      // re-BULK) never a second re-BULK (the guard against looping).
       const applies = calls.filter((c) => c.kind === 'applyDeltas');
       expect(applies).toHaveLength(2);
       expect(errorSpy).toHaveBeenCalledTimes(2);
       expect(reloadInfos).toEqual([{ code: -2, reason: 'Version' }]);
 
       // Sticky hard stop: a LATER frame never pushes another delta (or
-      // re-fires the sink) — the guard holds across frames, not just within
+      // re-fires the sink); the guard holds across frames, not just within
       // the one triggering call.
       calls.length = 0;
       reloadInfos.length = 0;
@@ -1928,12 +1928,12 @@ describe('RenderCoreCanvasEngine', () => {
     });
   });
 
-  describe('committed-edit incremental delta — double-drain regression guard (9d.4)', () => {
+  describe('committed-edit incremental delta: double-drain regression guard (9d.4)', () => {
     /**
      * A recording core that retains the actual delta `ArrayBuffer`s (not just
      * the bulk flag), so a committed edit can be decoded through the v2 reader
      * mirror and asserted to UPSERT the changed node. The shared `recordingCore`
-     * above only logs the bulk bit / byteLength — this variant keeps the bytes.
+     * above only logs the bulk bit / byteLength. This variant keeps the bytes.
      */
     function bufferRecordingCore(): {
       core: RenderCoreHost;
@@ -2484,7 +2484,7 @@ describe('RenderCoreCanvasEngine', () => {
       expect(typeof samples[0]!.timestampMs).toBe('number');
       expect(samples[0]!.deltaMs).toBe(0);
       const ts = samples[0]!.tsEngine;
-      // Every system that ran is named — the list comes from the registry, so a
+      // Every system that ran is named: the list comes from the registry, so a
       // system added tomorrow appears without anyone editing a type.
       expect(ts.systems.map((s) => s.name)).toEqual([
         'spatialIndex',
@@ -2521,7 +2521,7 @@ describe('RenderCoreCanvasEngine', () => {
       const settledFrom = samples.length;
       expect(settledFrom).toBeGreaterThan(0);
 
-      // Wake the loop with no scene edit at all — the whole-scene invalidation
+      // Wake the loop with no scene edit at all: the whole-scene invalidation
       // a payload-free signal produces. The fixpoint re-derives everything and
       // must still find nothing to write.
       engine.markDirty();
@@ -2561,7 +2561,7 @@ describe('RenderCoreCanvasEngine', () => {
         flushFrames(1);
         const callsWithSink = nowSpy.mock.calls.length - callsWithoutSink;
 
-        // Not "zero readings" — the drive pass stamps one `now` for `core.render`
+        // Not "zero readings": the drive pass stamps one `now` for `core.render`
         // either way. The claim is that profiling is what adds the rest.
         expect(callsWithSink).toBeGreaterThan(callsWithoutSink);
         expect(samples.length).toBeGreaterThan(0);
@@ -2581,10 +2581,10 @@ describe('RenderCoreCanvasEngine', () => {
       }
     });
 
-    it('a frame after the loop slept reports deltaMs 0 — an idle pause is not a stall', () => {
+    it('a frame after the loop slept reports deltaMs 0: an idle pause is not a stall', () => {
       // Render-on-demand: the loop sleeps when drained. Without a baseline
       // reset at the sleep point, the FIRST frame after wake reported
-      // deltaMs = the whole idle gap — a phantom "multi-second stall" on the
+      // deltaMs = the whole idle gap: a phantom "multi-second stall" on the
       // HUD / bench aggregates (totalFrameUs single-digit ms, deltaMs ≈ the
       // pause length). The wake frame must report 0, like the (re)register path.
       const { core } = metricsCore();
@@ -2635,7 +2635,7 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    describe('wake attribution — WHY this frame ran', () => {
+    describe('wake attribution: WHY this frame ran', () => {
       /**
        * A state provider whose token store is present and subscribable, so
        * the fourth wake subscription actually has something to subscribe to
@@ -2681,7 +2681,7 @@ describe('RenderCoreCanvasEngine', () => {
         engine.systems.register(new SpatialIndexSystem());
         engine.systems.register(new SceneGeometrySystem());
         engine.init(document.createElement('div'), sp.provider, presence);
-        flushFrames(4); // drain the init frames — the loop goes back to sleep
+        flushFrames(4); // drain the init frames: the loop goes back to sleep
 
         const samples: FrameMetricsSample[] = [];
         engine.setFrameMetricsSink((s) => samples.push(s));
@@ -2702,7 +2702,7 @@ describe('RenderCoreCanvasEngine', () => {
 
       it('sleeps on a static scene and names each subscription that wakes it', () => {
         // Four wake sources subscribe in `wireInputAndWakeSources` and they
-        // behave nothing alike — a presence gesture fires per pointer move, a
+        // behave nothing alike: a presence gesture fires per pointer move, a
         // variable edit is rare. One shared `wake()` made every frame say only
         // "something changed"; each now says which.
         const { engine, graph, samples, sp, presence, fireVariables, drive } =
@@ -2781,7 +2781,7 @@ describe('RenderCoreCanvasEngine', () => {
         expect(samples.length).toBeGreaterThan(before);
         const resize = samples[before]!.wake;
         expect(resize.signalled['surface-resize']).toBe(1);
-        // It signalled without arming — the arming happens after the immediate
+        // It signalled without arming: the arming happens after the immediate
         // drive, so nothing is credited with WAKING the loop on this tick.
         expect(resize.woke['surface-resize']).toBeUndefined();
 
@@ -3984,7 +3984,7 @@ describe('RenderCoreCanvasEngine', () => {
       expect(counts.steps).toBe(1);
       flushFrames(1);
       expect(counts.steps).toBe(2);
-      // An unfinished export must re-arm its own scheduler — the scene is idle.
+      // An unfinished export must re-arm its own scheduler: the scene is idle.
       flushFrames(1);
       expect(counts.steps).toBe(3);
 
@@ -4080,7 +4080,7 @@ describe('RenderCoreCanvasEngine', () => {
  * On the WASM host every push below is a direct function call, so re-pushing an
  * unchanged value costs ~nothing and the redundancy was invisible. On the NATIVE
  * (Tauri) host each one is a serialized IPC round-trip, so a frame that pushes an
- * unchanged camera / background / chrome — or an empty delta — spends a
+ * unchanged camera / background / chrome, or an empty delta, spends a
  * round-trip to tell Rust nothing, and the queue those round-trips share is what
  * the pan camera waits behind.
  *

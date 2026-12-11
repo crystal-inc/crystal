@@ -23,7 +23,7 @@ export type TwinKeyInput = {
 /**
  * One wheel (or WebKit pinch, as a ctrl-wheel) the twin did not keep for
  * itself alone. `clientX`/`clientY` are in the twin's own CSS px. Only the
- * dominant axis carries a delta — the other is always 0 — so the host never
+ * dominant axis carries a delta (the other is always 0) so the host never
  * pans sideways while the page scrolls the other way; `canScrollX/Y` still
  * report the page's capacity on both axes.
  */
@@ -42,7 +42,7 @@ export type TwinWheelInput = {
 
 /**
  * Where one occurrence is drawn in the twin: its `.crystal-node`'s
- * `data-crystal-key` / `data-crystal-id`, and `quad` — the four corners of the
+ * `data-crystal-key` / `data-crystal-id`, and `quad`; the four corners of the
  * box it paints, its `.crystal-body` (top-left, top-right, bottom-right,
  * bottom-left, each `x, y`) in the twin's own CSS px, with the body's own
  * transform (a behavior's hover lift) and every ancestor's included.
@@ -66,7 +66,7 @@ export type TwinToHostMessage =
   | { type: 'crystal:patch-failed'; message: string }
   | { type: 'crystal:input'; input: TwinKeyInput | TwinWheelInput }
   /**
-   * A primary-modifier click (Cmd on Apple platforms, Ctrl elsewhere — the
+   * A primary-modifier click (Cmd on Apple platforms, Ctrl elsewhere: the
    * canvas's deep select) landed in this occurrence: `key` is the nearest
    * `.crystal-node`'s `data-crystal-key`, `nodeId` its `data-crystal-id`. The
    * page never saw the click.

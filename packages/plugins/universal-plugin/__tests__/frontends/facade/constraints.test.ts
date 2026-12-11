@@ -40,7 +40,7 @@ const constraintsOps = (ops: Operation[]) =>
       o.kind === 'set-constraints',
   );
 
-describe('figma façade — constraints ⇄ neutral', () => {
+describe('figma façade: constraints ⇄ neutral', () => {
   it('stages a set-constraints op with the neutral values (figma MAX/SCALE → max/scale)', async () => {
     const { backend, committed } = fakeBackend();
     await runFigmaPlugin(backend, (figma) => {
@@ -61,7 +61,7 @@ describe('figma façade — constraints ⇄ neutral', () => {
   });
 });
 
-describe('penpot façade — per-axis constraints ⇄ neutral', () => {
+describe('penpot façade: per-axis constraints ⇄ neutral', () => {
   it('constraintsHorizontal/Vertical map to ONE set-constraints op with both neutral axes', async () => {
     const { backend, committed } = fakeBackend();
     await runPenpotPlugin(backend, (penpot) => {
@@ -88,7 +88,7 @@ describe('penpot façade — per-axis constraints ⇄ neutral', () => {
   });
 });
 
-describe('neutral pivot is loss-free — figma value → crystal neutral → penpot value → neutral', () => {
+describe('neutral pivot is loss-free: figma value → crystal neutral → penpot value → neutral', () => {
   const NEUTRAL_VALUES = ['min', 'max', 'center', 'stretch', 'scale'] as const;
 
   it('every neutral value survives a figma round-trip', () => {

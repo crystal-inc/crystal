@@ -77,7 +77,7 @@ function setup(events: AgentSessionEvent[] = [], failCancelOnce = false) {
           new ReadableStream({
             start(controller) {
               // History, then the `caught-up` control item the server sends
-              // once it has drained — the chat shows nothing before it.
+              // once it has drained: the chat shows nothing before it.
               const items = [
                 ...events,
                 { kind: 'caught-up', seq: events.at(-1)?.seq ?? 0 },

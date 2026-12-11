@@ -1,13 +1,13 @@
 import { SnapGuideStore } from '../../src/render-core/chrome/SnapGuideStore';
 import { createStagingHarness } from '../core/arrivalStaging/_stagingHarness';
 /**
- * TransformInteraction — where a snapped resize actually lands.
+ * TransformInteraction: where a snapped resize actually lands.
  *
  * Snap targets are WORLD boxes and a resize patch is PARENT-LOCAL, so the
  * correction that puts a box on a guide is measured in world space and has to be
  * carried into each scope's own space before it is composed. That conversion is
- * invisible for anything sitting at the page root — the two spaces are the same
- * one — which is exactly why every case here puts the dragged element inside an
+ * invisible for anything sitting at the page root (the two spaces are the same
+ * one) which is exactly why every case here puts the dragged element inside an
  * OFFSET frame. A correction applied in the wrong space would leave the element
  * the right SIZE and move it somewhere nobody dragged it.
  *
@@ -106,13 +106,13 @@ function handlePoint(
 }
 
 /**
- * A frame OFFSET from the origin, holding one element and — optionally — a
+ * A frame OFFSET from the origin, holding one element and, optionally, a
  * sibling to snap against.
  *
  * Local and world differ by (300, 200) throughout, so any confusion between them
  * shows up as a position error of that size rather than as a rounding
  * difference. The element's right edge starts at world 410; the sibling's left
- * edge is at world 433, and the drag below takes the edge to 430 — three units
+ * edge is at world 433, and the drag below takes the edge to 430: three units
  * short, inside the six-unit threshold.
  */
 function offsetFrameScene(
@@ -182,7 +182,7 @@ async function dragEastEdge(
   await interaction.onPointerUp(ptr('pointerup', target.x, target.y, alt));
 }
 
-describe('TransformInteraction resize snapping — the correction lands in the right space', () => {
+describe('TransformInteraction resize snapping: the correction lands in the right space', () => {
   it('removes a resized edge guide at departure even while the pointer is still', async () => {
     const graph = offsetFrameScene();
     const selected = new Set(['a']);
@@ -302,7 +302,7 @@ describe('TransformInteraction resize snapping — the correction lands in the r
    * Alt anchors the element's centre, so the drag is a scale about it; the snap
    * catches that same centre against a sibling's edge, and moving a point a
    * scale is holding still is a pure TRANSLATION. A translation and a scale do
-   * not commute — applying the correction to where the drag left the element
+   * not commute, applying the correction to where the drag left the element
    * (`C · M`, correct) and applying the drag to a pre-corrected element
    * (`M · C`) differ by the drag's own factor times the shift. Every other case
    * has the two sharing a fixed point, where the order cannot be seen at all.
@@ -324,7 +324,7 @@ describe('TransformInteraction resize snapping — the correction lands in the r
       },
       'f',
     );
-    // A thin sibling whose left edge sits at world 364 — four units from the
+    // A thin sibling whose left edge sits at world 364: four units from the
     // element's centre at 360, and far from every edge either box has.
     graph.addNode(
       {
@@ -349,7 +349,7 @@ describe('TransformInteraction resize snapping — the correction lands in the r
 
   it('resizes a TURNED element identically whether or not a target is in range', async () => {
     // An axis-aligned correction composed onto a turned box would shear it, so
-    // the gesture runs uncorrected — the drag is honoured verbatim. Asserting
+    // the gesture runs uncorrected: the drag is honoured verbatim. Asserting
     // the EQUALITY of the two runs rather than a number keeps the case about
     // whether the target had any effect, which is the whole question.
     const run = async (target: boolean) => {

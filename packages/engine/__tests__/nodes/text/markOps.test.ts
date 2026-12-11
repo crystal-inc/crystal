@@ -100,7 +100,7 @@ describe('applyMarkToYFragment', () => {
     expect(colorMark?.attrs?.tokenRef).toBe('var.brand.font');
   });
 
-  it('honors range parameter — only affects characters within range', () => {
+  it('honors range parameter: only affects characters within range', () => {
     const { fragment } = seedFragmentWithText('Hello world');
     applyMarkToYFragment(fragment, 'fontWeight', 700, {
       range: { from: 1, to: 6 },

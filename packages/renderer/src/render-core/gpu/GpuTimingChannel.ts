@@ -11,7 +11,7 @@
 //
 // 2. RESULTS ARRIVE LATE. A timer query answers a frame or two after the frame it
 //    timed. Samples are therefore attributed BACKWARDS, by the frame id assigned
-//    when the query was opened — never to the frame that happened to read them.
+//    when the query was opened, never to the frame that happened to read them.
 //
 // 3. A DISJOINT INVALIDATES EVERYTHING IN FLIGHT. `GPU_DISJOINT_EXT` means the
 //    GPU was interrupted and the elapsed times are meaningless. They are dropped
@@ -55,7 +55,7 @@ export type NowMs = () => number;
 
 export interface GpuTimingChannelOptions {
   /**
-   * The live WebGL2 context. `null` is legitimate — a host that has not
+   * The live WebGL2 context. `null` is legitimate: a host that has not
    * acquired one yet, or one lost to `webglcontextlost`.
    */
   readonly gl?: TimerQueryContext | null;
@@ -80,7 +80,7 @@ export interface GpuTimingReader {
   /**
    * The oldest finished sample, or `null` when none is ready.
    *
-   * One call yields at most one sample — a caller draining once per frame keeps
+   * One call yields at most one sample: a caller draining once per frame keeps
    * up with a channel that opens one query per frame. Call it in a loop to
    * flush a backlog after a stall.
    */
@@ -91,7 +91,7 @@ export interface GpuTimingReader {
 
 /**
  * What a host EXPOSES to a profiler: the pull surface plus the one thing the
- * frame loop — which the host does not own — has to report.
+ * frame loop (which the host does not own) has to report.
  *
  * Bracketing the render belongs to whoever calls it, so `beginFrame` /
  * `endFrame` are deliberately not here.
@@ -102,8 +102,8 @@ export interface GpuTimingProbe extends GpuTimingReader {
    *
    * OPTIONAL, and it only affects the fallback: it is what turns the bound into
    * submit-return → next rAF entry instead of submit-return → next render. The
-   * channel deliberately does NOT schedule its own rAF to take this timestamp —
-   * that would keep a render-on-demand loop awake and perturb the very
+   * channel deliberately does NOT schedule its own rAF to take this timestamp.
+   * That would keep a render-on-demand loop awake and perturb the very
    * measurement it exists to take.
    */
   noteLoopEntry(nowMs?: number): void;
@@ -113,13 +113,13 @@ export interface GpuTimingProbe extends GpuTimingReader {
 export interface GpuTimingChannel extends GpuTimingProbe {
   /**
    * Open the frame, immediately before the render call. Returns the id assigned
-   * to it — the id its sample will carry back, however many frames later.
+   * to it: the id its sample will carry back, however many frames later.
    */
   beginFrame(): number;
   /** Close the frame, immediately after the render call returns. */
   endFrame(): void;
   /**
-   * Swap the context — a fresh one after `webglcontextrestored`, or `null` while
+   * Swap the context: a fresh one after `webglcontextrestored`, or `null` while
    * lost. Everything in flight belonged to the old context and is dropped.
    */
   setContext(gl: TimerQueryContext | null): void;
@@ -188,7 +188,7 @@ export function createGpuTimingChannel(
   const dropInFlight = (count: boolean): void => {
     if (openQuery !== null) {
       // The open query is ended before it is dropped so the target does not stay
-      // occupied — a second `beginQuery` on a live TIME_ELAPSED target fails.
+      // occupied: a second `beginQuery` on a live TIME_ELAPSED target fails.
       if (ext !== null) {
         try {
           gl?.endQuery(ext.timeElapsed);
@@ -342,7 +342,7 @@ export function createGpuTimingChannel(
       if (!enabled || disposed) return frameId;
 
       // A frame that opens without its predecessor's bound having been closed by
-      // a loop-entry report closes it here — wider, and labelled as such.
+      // a loop-entry report closes it here: wider, and labelled as such.
       if (pendingBound !== null) closeBound(now(), 'next-render');
 
       if (gl === null || ext === null) return frameId;

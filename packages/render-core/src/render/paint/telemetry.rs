@@ -9,11 +9,11 @@ use crate::scene::shape::Kind;
 
 // ── Step 1b telemetry: save_layer counter ────────────────────────────────────
 // A per-thread tally of how many `save_layer` calls the paint walk made this
-// frame — the spike HUD reads it to surface group-composition cost (a high
+// frame; the spike HUD reads it to surface group-composition cost (a high
 // count means many isolated/flattened subtrees, the thing tiling is meant to
 // keep cheap). Counts the D2 alpha-flatten layers, the D4 container-blend
 // layers, AND the C.1 layer-blur layers (all routed through `tracked_save_layer`
-// / the post-`push_layer_blurs` bump below). NOT a render correctness signal —
+// / the post-`push_layer_blurs` bump below). NOT a render correctness signal:
 // purely observability, reset per frame by `wasm_api::render`.
 thread_local! {
     static SAVE_LAYER_COUNT: Cell<u32> = const { Cell::new(0) };
@@ -45,7 +45,7 @@ pub(super) fn bump_save_layer_count(n: u32) {
     crate::metrics::bump_save_layers(n);
 }
 
-/// Tally one painted node into the per-frame `PaintBreakdown` by its `Kind` — the
+/// Tally one painted node into the per-frame `PaintBreakdown` by its `Kind`: the
 /// "what made this tile-paint expensive" attribution. Called once per node that
 /// paints its body into a tile (so per-(node, tile), matching the cost).
 #[inline]
@@ -57,7 +57,7 @@ pub(super) fn bump_paint_kind(kind: &Kind) {
             Kind::Ellipse => &mut p.ellipse,
             Kind::Line => &mut p.line,
             Kind::Arrow => &mut p.arrow,
-            // Polygon / star (task 4.3) paint through the path silhouette — they
+            // Polygon / star (task 4.3) paint through the path silhouette. They
             // attribute to the same `path` cost bucket (observability only).
             Kind::Path | Kind::Polygon | Kind::Star => &mut p.path,
             Kind::Slice => &mut p.slice,
@@ -72,7 +72,7 @@ pub(super) fn bump_paint_kind(kind: &Kind) {
 }
 
 /// Push one tracked `save_layer` carrying `paint` (the telemetry counterpart of
-/// a bare `canvas.save_layer`) — the D2 alpha-flatten and D4 container-blend
+/// a bare `canvas.save_layer`): the D2 alpha-flatten and D4 container-blend
 /// layers go through here so they're counted. Returns nothing; the caller pairs
 /// it with a `canvas.restore()`.
 #[inline]

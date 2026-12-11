@@ -8,8 +8,8 @@ interface AppShellTopBarProps extends ComponentPropsWithoutRef<'header'> {
    * The bar's own surface, painted between the drag region and its content.
    *
    * A SLOT rather than a background on the bar itself, because a bar whose
-   * surface is not a plain rectangle — one that opens up under something, or
-   * carries a texture — still needs its controls solid and on top of whatever
+   * surface is not a plain rectangle (one that opens up under something, or
+   * carries a texture) still needs its controls solid and on top of whatever
    * it opens onto.
    */
   backdrop?: ReactNode;

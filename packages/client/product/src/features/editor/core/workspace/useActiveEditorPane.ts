@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { useEditorSpace, type EditorPane } from './EditorSpaceContext';
 
-/** Which pane of a split owns the editor's focus — the one keyboard and commands act on. */
+/** Which pane of a split owns the editor's focus: the one keyboard and commands act on. */
 export type ActiveEditorPane = 'main' | 'side';
 
 const noopSubscribe = () => () => {};

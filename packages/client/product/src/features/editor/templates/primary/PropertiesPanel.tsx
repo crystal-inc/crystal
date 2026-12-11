@@ -60,7 +60,7 @@ export function PrimaryPropertiesPanel() {
 }
 
 /**
- * What the properties panel shows — driven by the single source of truth
+ * What the properties panel shows: driven by the single source of truth
  * `useInspectorContent` (from which `useInspectorVisible` also derives, so the
  * collapsed-chrome visibility can't drift). A new branch = one arm here + one
  * union member.
@@ -225,7 +225,7 @@ function SelectionInspector({
           availability={selection.property(PROPERTY_TARGET.appearance.opacity)}
         >
           {/* The Theme override rides INSIDE Appearance rather than in a
-           *  category of its own — it is one control, and what it does is
+           *  category of its own. It is one control, and what it does is
            *  change how the node looks without changing the node. Its gate
            *  stays here, where the panel already decides what a selection is:
            *  a Theme is resolved per container, so the row is offered for a

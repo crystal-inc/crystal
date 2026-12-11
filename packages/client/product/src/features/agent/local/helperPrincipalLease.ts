@@ -7,7 +7,7 @@ import type { ClientHost, LocalAgentHost, LocalAiHost } from '@/platform';
  * account or edition change while the old one is still disposing. So the lease is
  * host-scoped (one per installed `ClientHost`, `helperPrincipalLeaseFor`): every holder,
  * of every services instance, holds it while it needs the principal, and the helper is
- * unbound only once no holder remains — through every host present, so the
+ * unbound only once no holder remains; through every host present, so the
  * on-device agent host knows it was unbound and rebinds (and resyncs) on next use.
  */
 export interface HelperPrincipalLease {

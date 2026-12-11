@@ -1,5 +1,5 @@
 /**
- * fontLoadObserver — closes the "new font family arrived after workspace
+ * fontLoadObserver: closes the "new font family arrived after workspace
  * bootstrap" gap.
  *
  * `bootstrapDocumentFonts` scans the doc once on workspace open and loads every
@@ -13,7 +13,7 @@
  *
  *   2. **Paste / AI agent / programmatic insertion.** A non-picker code
  *      path commits text using a family the local session hasn't yet
- *      requested. Same fix applies — we don't care WHERE the new tuple
+ *      requested. Same fix applies: we don't care WHERE the new tuple
  *      came from, only that it landed in the scene.
  *
  *   3. **Undo restoring a deleted text node.** The text node held a font
@@ -149,7 +149,7 @@ export function attachFontLoadObserver(
       const requested = new Set(font.codepoints);
       pendingCodepoints.set(key, requested);
       attempted.add(key);
-      // Fire-and-forget — registration wakes the layout/render pipeline. Errors
+      // Fire-and-forget: registration wakes the layout/render pipeline. Errors
       // are non-fatal; log + move on so a
       // single bad family doesn't break the observer for all others.
       loader.ensureFontLoaded(font.family, font.weight, font.italic).then(

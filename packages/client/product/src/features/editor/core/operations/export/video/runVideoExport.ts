@@ -38,7 +38,7 @@ export const MIN_VIDEO_SCALE = 0.25;
 export const MAX_VIDEO_SCALE = 4;
 
 export const VIDEO_TOO_LARGE_MESSAGE =
-  'Video is limited to 4K (3840×2160) — lower the scale.';
+  'Video is limited to 4K (3840×2160). Lower the scale.';
 export const VIDEO_UNSUPPORTED_MESSAGE = "Video export isn't supported here.";
 
 /**
@@ -167,7 +167,7 @@ function opaqueColor(hex: string): OpaqueColor {
  * it, so memory does not grow with the frame count. Cancelling (the signal)
  * stops requesting frames, closes the encoder and returns no bytes; a frame or
  * encoder failure returns that one error, likewise with the encoder closed.
- * Errors are returned, not notified — the caller decides how to show them.
+ * Errors are returned, not notified: the caller decides how to show them.
  */
 export async function runVideoExport(
   input: VideoExportInput,

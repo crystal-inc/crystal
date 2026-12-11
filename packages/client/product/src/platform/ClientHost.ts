@@ -413,7 +413,7 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
   /** Physical output identity for this renderer lifetime, separate from its view descriptor. */
   readonly outputId?: string;
   /**
-   * Show or hide the native canvas layer — lifecycle, not geometry.
+   * Show or hide the native canvas layer: lifecycle, not geometry.
    *
    * Visibility is independent of pane geometry, which setCanvasRect publishes.
    * The OS keeps a full-window surface sized during live window resizing.
@@ -438,8 +438,8 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
    * Resolves when this host's own asynchronous preparation is complete, or
    * rejects when it cannot be. The mount awaits it before starting the engine.
    *
-   * The web path has always had this shape — `load()` returns a promise and
-   * nothing is projected until it resolves — while the native host constructs
+   * The web path has always had this shape (`load()` returns a promise and
+   * nothing is projected until it resolves) while the native host constructs
    * synchronously and had nothing to wait for. It does now: it holds an
    * in-webview render-core for text measurement, and Scene Geometry writes NO
    * text box while there is no measurement authority. Starting the engine first
@@ -447,7 +447,7 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
    * with, which for a click-created node is `0 × 0`.
    *
    * A METHOD rather than a promise property, so a host whose preparation can
-   * fail only mints a rejectable promise once someone actually asks — a host
+   * fail only mints a rejectable promise once someone actually asks: a host
    * constructed and discarded (a test double) never turns a failed preparation
    * into an unhandled rejection.
    *
@@ -492,13 +492,13 @@ export type RendererHost =
 /**
  * How this host carries the signed-in session to the server.
  *
- * `cookie` — the HttpOnly cookie pair plus the CSRF proof: the browser attaches the cookie on its
+ * `cookie`, the HttpOnly cookie pair plus the CSRF proof: the browser attaches the cookie on its
  * own, which is exactly why every request also has to prove it was made on purpose.
  *
- * `bearer` — a host whose document the server does not hand cookies to (a packaged shell served
+ * `bearer`: a host whose document the server does not hand cookies to (a packaged shell served
  * from its own scheme). The access token is attached deliberately and lives only in memory; the
  * refresh token is kept by the HOST, in storage the webview's script cannot enumerate (the macOS
- * Keychain), because the webview's own storage — `localStorage`, `sessionStorage`, IndexedDB — is
+ * Keychain), because the webview's own storage (`localStorage`, `sessionStorage`, IndexedDB) is
  * readable by any script that ever runs in the page. The host decides which carrier applies; the
  * product never infers it from the platform.
  */
@@ -516,9 +516,9 @@ export type SessionCarrier =
       ): Promise<boolean>;
       clearRefreshToken(): Promise<void>;
       /**
-       * Runs a provider sign-in outside the app: opens `startUrl` in the system browser — where
+       * Runs a provider sign-in outside the app: opens `startUrl` in the system browser (where
        * the user's own password manager and passkeys work and the app never sees the provider
-       * credential — and resolves with the one-time code the server hands back through the
+       * credential) and resolves with the one-time code the server hands back through the
        * app's deep link. `null` when no code came back: the attempt was aborted through `signal`
        * or superseded by a newer one. The code is useless on its own; only the PKCE verifier
        * the product kept can redeem it.
@@ -558,7 +558,7 @@ export type LocalAgentUpdate =
  *
  * Agent writes are never lost silently: a listener is sent `resync` for every document whose
  * writes it may have missed (none listening, or a subscription gap), and answers with
- * `syncDocument` — a two-way catch-up that never replaces the helper's replica — falling back
+ * `syncDocument`, a two-way catch-up that never replaces the helper's replica, falling back
  * to `openDocument` only when the helper holds no replica (`code: 'NOT_OPEN'`).
  *
  * Failures reject with an `Error` whose `code` is the helper's (`TOO_LARGE`, `NOT_OPEN`,

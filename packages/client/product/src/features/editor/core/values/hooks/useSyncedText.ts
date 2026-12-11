@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 /**
  * Text state that follows an external value when the user is NOT actively
- * editing. While editing, the local `text` is independent — external changes
+ * editing. While editing, the local `text` is independent: external changes
  * are deferred until the next commit so an in-progress edit isn't overwritten.
  *
  * The caller flips `editing` true on the first keystroke and false on commit.

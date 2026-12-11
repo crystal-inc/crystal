@@ -96,11 +96,11 @@ type ProfileRecordingQualification = NonNullable<
   ProfileRecordingStart['qualification']
 >;
 
-/** Rolling sparkline window (frames) — ~2.5s at 60fps. */
+/** Rolling sparkline window (frames): ~2.5s at 60fps. */
 const WINDOW_FRAMES = 150;
 /** Rolling average window for the breakdowns + avg budget bar (frames). */
 export const AVG_FRAMES = 30;
-/** DOM-refresh cadence (ms) — sample every frame, repaint at ~10Hz. */
+/** DOM-refresh cadence (ms): sample every frame, repaint at ~10Hz. */
 const REFRESH_MS = 100;
 /** Max recorded frames before the oldest are dropped (OOM guard). */
 const RECORD_CAP = 10_000;
@@ -200,9 +200,9 @@ export interface OverlayView {
   summary: CurrentFrameSummary | null;
   /** What the geometry fixpoint produced this frame, and across the window. */
   geometry: GeometryReadout;
-  /** Per-system ms over the avg window — the drill-down behind `systems`. */
+  /** Per-system ms over the avg window: the drill-down behind `systems`. */
   systems: NamedStageRow[];
-  /** Per-fixpoint-stage ms over the avg window — the split of `sceneGeometry`. */
+  /** Per-fixpoint-stage ms over the avg window: the split of `sceneGeometry`. */
   geometryStages: NamedStageRow[];
   /** How much of the newest rendered frame the pass list accounts for. */
   attribution: FrameAttribution | null;
@@ -217,25 +217,25 @@ export interface OverlayView {
   /** Window totals for the wake rows. */
   wakeTotals: { signalled: number; woke: number; markAll: number };
   lanes: LaneReadout[];
-  /** The GPU-submit proxy (ms) — `flushSubmitUs / 1000` of the latest frame. */
+  /** The GPU-submit proxy (ms): `flushSubmitUs / 1000` of the latest frame. */
   gpuSubmitMs: number;
   loaf: LoafStats;
   recentLoaf: TimedLoafEntry[];
   /** Native queue wait + apply time omitted by the renderer's green bars. */
   nativeQueue: NativeQueueReadout;
-  /** The newest sample, rendered or not — the source of `dt` and the counters. */
+  /** The newest sample, rendered or not: the source of `dt` and the counters. */
   last: ProfilerFrame | null;
-  /** Samples in the window — one per tick of the drive loop. */
+  /** Samples in the window: one per tick of the drive loop. */
   ticks: number;
   /** Ticks in the window that produced a frame. The rest woke and did nothing. */
   renderedTicks: number;
-  /** Max `blankVisibleTiles` over the window — content seen MISSING (peak). */
+  /** Max `blankVisibleTiles` over the window: content seen MISSING (peak). */
   blankPeak: number;
   /** Tile cache hit-rate over the window (hits / (hits+misses)); 1 = all cached. */
   cacheHitRate: number;
   /** Current blit stretch (live/bake); 1.0 = sharp, >1 = blurry. Last frame. */
   blitStretch: number;
-  /** Peak blit stretch over the window — worst (blurriest) frame. */
+  /** Peak blit stretch over the window: worst (blurriest) frame. */
   blitStretchPeak: number;
 }
 
@@ -302,7 +302,7 @@ export interface PerformanceTabState {
   latencyTrigger: LatencyTrigger | null;
   setLatencyThreshold: (ms: number) => void;
   selectedFrame: ProfilerFrame | null;
-  /** The sparkline canvas ref — the tick paints into it; the container mounts it. */
+  /** The sparkline canvas ref: the tick paints into it; the container mounts it. */
   sparkRef: React.RefObject<HTMLCanvasElement | null>;
   /** Native present-cadence sparkline; absent on hosts without that metric. */
   presentSparkRef: React.RefObject<HTMLCanvasElement | null>;
@@ -348,7 +348,7 @@ export function usePerformanceTab(
   const [latencyTrigger, setLatencyTrigger] = useState<LatencyTrigger | null>(
     null,
   );
-  // A FROZEN frame the user clicked in the sparkline (or a spike row) — drives the
+  // A FROZEN frame the user clicked in the sparkline (or a spike row): drives the
   // paint-breakdown drill-down panel. Null = nothing selected (panel hidden). The
   // captured `ProfilerFrame` is a stable object, so it keeps showing its breakdown
   // even after the live window has rolled past it.
@@ -356,7 +356,7 @@ export function usePerformanceTab(
     null,
   );
 
-  // Live state held in refs — written every frame, read at the 10Hz tick.
+  // Live state held in refs: written every frame, read at the 10Hz tick.
   const windowRef = useRef<ProfilerFrame[]>([]);
   const recordRef = useRef<ProfilerFrame[]>([]);
   const recordDroppedRef = useRef(0);
@@ -423,7 +423,7 @@ export function usePerformanceTab(
     [backend, profileRecorder],
   );
 
-  // LoAF observer — captures recent long-animation-frame entries (the browser's
+  // LoAF observer: captures recent long-animation-frame entries (the browser's
   // own "what blocked main thread"). Graceful no-op where unsupported.
   useMountEffect(() => {
     if (
@@ -451,7 +451,7 @@ export function usePerformanceTab(
         pendingLoafRef.current.push(captured);
       }
       // Both buffers are bounded: the lane shows the recent few, and the join
-      // queue drains on the next sample — unless the loop is asleep, in which
+      // queue drains on the next sample, unless the loop is asleep, in which
       // case nothing will ever claim these and the oldest are dropped.
       if (loafRef.current.length > LOAF_CAP) {
         loafRef.current.splice(0, loafRef.current.length - LOAF_CAP);
@@ -469,7 +469,7 @@ export function usePerformanceTab(
         buffered: true,
       } as PerformanceObserverInit);
     } catch {
-      // ignore — observer type unsupported at runtime.
+      // ignore: observer type unsupported at runtime.
     }
     return () => observer.disconnect();
   });
@@ -628,7 +628,7 @@ export function usePerformanceTab(
       // carries the last completed frame's snapshot. Summing over ticks would
       // charge that frame once per tick that followed it, so anything derived
       // from render-core reads the rendered samples only. `last` stays the
-      // newest sample either way — it is what `dt` and the counters belong to.
+      // newest sample either way. It is what `dt` and the counters belong to.
       const rendered = renderedFrames(frames);
       const avgFrames = rendered.slice(-AVG_FRAMES);
       const shellFrames = frames.filter((frame) => frame.rendered !== false);
@@ -640,7 +640,7 @@ export function usePerformanceTab(
         ? lastRendered.snapshot.flushSubmitUs / 1000
         : 0;
       // Tile-health signals over the window: peak BLANK visible tiles (content the
-      // user saw missing — the "tiles wait for interaction" symptom) and the tile
+      // user saw missing: the "tiles wait for interaction" symptom) and the tile
       // cache HIT-RATE (a low rate = eviction churn / constant re-raster). Both are
       // invisible in the per-pass timings; they're the headline correctness signals.
       let blankPeak = 0;

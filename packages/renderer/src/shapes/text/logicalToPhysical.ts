@@ -20,7 +20,7 @@ export interface PhysicalRect {
 
 /**
  * Translate logical (writing-mode-relative) coords to physical x/y/w/h.
- * For horizontal-tb + ltr — the only mode implemented today — this is the
+ * For horizontal-tb + ltr, the only mode implemented today, this is the
  * identity map. Future RTL/vertical work branches here.
  */
 export function logicalToPhysical(

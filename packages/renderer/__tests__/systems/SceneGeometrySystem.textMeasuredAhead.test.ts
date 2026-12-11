@@ -18,8 +18,8 @@ import { drainNodeChanges } from '../_nodeChanges';
 const TEXTS = 60;
 
 /**
- * One page-wide layout tree of wrapping text — the shape of an imported web
- * page — whose face changes once everything has settled, as a document font
+ * One page-wide layout tree of wrapping text, the shape of an imported web
+ * page, whose face changes once everything has settled, as a document font
  * arriving after the first projection does.
  */
 function fontArrival() {

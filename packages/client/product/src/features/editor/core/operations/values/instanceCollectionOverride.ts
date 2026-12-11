@@ -4,7 +4,7 @@
  *
  * An inheriting instance shows its variant's fills / strokes / effects and owns
  * none of them, so there is no item for a value writer to address. Any write
- * that targets one has to make the instance own the complete collection first —
+ * that targets one has to make the instance own the complete collection first:
  * the same whole-collection capture the appearance hooks perform, reached from
  * the other direction.
  *
@@ -17,8 +17,8 @@
  *    commits the value it already displayed.
  *  - A write that fails must not leave one behind either.
  *
- * Neither can be decided up front — the collection has to exist before the item
- * can be addressed — so the materialization carries what it replaced and the
+ * Neither can be decided up front (the collection has to exist before the item
+ * can be addressed) so the materialization carries what it replaced and the
  * caller discards it once the outcome is known.
  */
 
@@ -36,7 +36,7 @@ import {
 
 /**
  * Whether two collections hold the same rendered items. Per key, because each
- * collection has its own notion of equality — the same one the appearance hooks
+ * collection has its own notion of equality: the same one the appearance hooks
  * use to reject a no-op edit.
  */
 const ITEM_EQUALITY = {
@@ -66,7 +66,7 @@ export interface Materialization {
 /**
  * Give an inheriting instance its own copy of the collection `target` addresses.
  * `null` when the target is not a collection item, the node is not an inheriting
- * instance, or it already owns that collection — in every one of those cases the
+ * instance, or it already owns that collection, in every one of those cases the
  * write proceeds unchanged and there is nothing to undo afterwards.
  */
 export function materializeInheritedTargetCollection(

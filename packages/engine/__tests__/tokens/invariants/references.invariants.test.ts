@@ -44,7 +44,7 @@ describe('references invariants', () => {
   );
 
   it.prop([arbAnySource, arbPath])(
-    'replaceReference(s, p, p) === s — identity',
+    'replaceReference(s, p, p) === s: identity',
     (s, p) => {
       expect(replaceReference(s, p, p)).toBe(s);
     },
@@ -58,7 +58,7 @@ describe('references invariants', () => {
       fc.pre(refs.length === 1);
       const oldPath = refs[0]!;
       fc.pre(oldPath !== newPath);
-      // Skip when newPath would already appear inside the source — keeps the
+      // Skip when newPath would already appear inside the source: keeps the
       // round-trip well-defined for paths that aren't mere prefixes/suffixes
       fc.pre(!sourceWrapper.includes(newPath));
 

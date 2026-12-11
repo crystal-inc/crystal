@@ -17,11 +17,11 @@ import {
 } from '@/features/editor/core/operations/reorderInFlow';
 
 /**
- * Interactive arrow-key behavior — what one press does to the current selection.
+ * Interactive arrow-key behavior: what one press does to the current selection.
  *
  * A layer laid out by an auto layout flow has computed x/y, so an arrow moves
  * it along the flow order instead (`reorderInFlow`); every other layer is
- * nudged by pixels (`nudgeTargets`) — 1 for `nudge`, 10 for `big-nudge`.
+ * nudged by pixels (`nudgeTargets`): 1 for `nudge`, 10 for `big-nudge`.
  * Absolute-positioned children of an auto layout frame are pixel-nudged like
  * any other layer.
  *

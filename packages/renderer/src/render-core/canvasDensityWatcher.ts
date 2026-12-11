@@ -7,7 +7,7 @@
 // DETECTION; the caller supplies the `apply` callback that does the actual
 // backing-store resize + repaint (engine work). The media query catches a monitor
 // move between displays of different density (or a browser-zoom step) where the
-// CSS size is UNCHANGED — which ResizeObserver misses, leaving the canvas at the
+// CSS size is UNCHANGED, which ResizeObserver misses, leaving the canvas at the
 // old density and the browser upscaling the whole frame.
 
 /** A live density watcher. `destroy()` detaches every signal and pending frame. */
@@ -56,7 +56,7 @@ export function installCanvasDensityWatcher(
   resizeObserver.observe(container);
   window.addEventListener('resize', scheduleWindowResize);
 
-  // ResizeObserver fires only on CSS-size changes — a monitor move between
+  // ResizeObserver fires only on CSS-size changes: a monitor move between
   // displays of different density (or a browser-zoom step) changes the dpr
   // with the CSS size UNCHANGED. Watch the dpr via a resolution media query,
   // re-arming per change (the query string encodes the CURRENT dpr, so each

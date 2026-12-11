@@ -4,8 +4,8 @@
  * first launch (`src-tauri/src/local_ai/node_runtime`).
  *
  * The runtime is the official Node release re-signed with Crystal's Developer ID
- * and only the JIT entitlements (`entitlements/node.plist`) — the same binary the
- * app bundle used to ship — plus npm. The official build also carries
+ * and only the JIT entitlements (`entitlements/node.plist`), the same binary the
+ * app bundle used to ship, plus npm. The official build also carries
  * `get-task-allow`, disabled library validation and DYLD variables, which would
  * let any process of the user attach to a helper holding device keys.
  *

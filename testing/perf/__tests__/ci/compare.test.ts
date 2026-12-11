@@ -44,8 +44,8 @@ describe('compare', () => {
     expect(out.deltas[0]!.ratio).toBeCloseTo(1.1, 5);
   });
 
-  // No threshold band: these counters are deterministic, so any increase —
-  // even one count — is a real regression, with nothing left to absorb it.
+  // No threshold band: these counters are deterministic, so any increase,
+  // even one count, is a real regression, with nothing left to absorb it.
   it('lists a one-count increase as a delta rather than folding it into unchanged', () => {
     const out = compare([rec()], [rec({ value: 101 })]);
     expect(out.deltas).toHaveLength(1);
@@ -89,7 +89,7 @@ describe('compare', () => {
   });
 
   // R-E: a percentage of zero is undefined, but 0 -> positive is exactly the
-  // shape of an accidental O(n) this harness exists to catch — the loudest
+  // shape of an accidental O(n) this harness exists to catch; the loudest
   // signal this harness can produce (a real one was 15006 -> 0, the other
   // direction). Its `null` ratio must not let it fall through a null check
   // and vanish: it is a `Delta`, not `unchanged`, and `after > before` holds.
@@ -108,16 +108,16 @@ describe('compare', () => {
     expect(out.unchanged).toBe(1);
   });
 
-  // Both sides unavailable = nothing to compare — left as a delta, this was
+  // Both sides unavailable = nothing to compare: left as a delta, this was
   // 140 "unavailable" rows per real PR comment (4 metrics x 35 phases).
-  it('does not list or count a metric unavailable on both sides — nothing to compare', () => {
+  it('does not list or count a metric unavailable on both sides. Nothing to compare', () => {
     const out = compare([unavailableRec()], [unavailableRec()]);
     expect(out.deltas).toHaveLength(0);
     expect(out.unchanged).toBe(0);
     expect(out.notMeasured).toBe(1);
   });
 
-  it('still lists a metric unavailable on exactly one side — that is real information', () => {
+  it('still lists a metric unavailable on exactly one side. That is real information', () => {
     const out = compare(
       [unavailableRec()],
       [rec({ metric: 'dirtyNodes', value: 12 })],
@@ -127,7 +127,7 @@ describe('compare', () => {
     expect(out.notMeasured).toBe(0);
   });
 
-  it('keeps unchanged and notMeasured as distinct counts — neither absorbs the other', () => {
+  it('keeps unchanged and notMeasured as distinct counts: neither absorbs the other', () => {
     const out = compare(
       [rec({ value: 5 }), unavailableRec()],
       [rec({ value: 5 }), unavailableRec()],

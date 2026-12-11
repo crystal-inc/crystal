@@ -77,7 +77,7 @@ pub(super) fn draw_corner_handles(
 
 /// Draw the path-edit overlay: for each vertex, an anchor square plus a stub
 /// line + circle for each present bezier control handle. The wire carries PURE
-/// WORLD points (anchor + handle ENDPOINTS — TS already applied the node's
+/// WORLD points (anchor + handle ENDPOINTS: TS already applied the node's
 /// effective world affine, the bug-fix locus), so this just projects each point
 /// with the SAME `world_to_device` as the rest of the chrome (no swim) and applies
 /// the constant device-px sizes. Uses `accent` (the theme selection color) for
@@ -144,10 +144,10 @@ pub(super) fn draw_path_edit_vertices(
 /// hint ring / connect cross. The wire carries PURE WORLD anchors (TS resolved
 /// local→world), projected with the SAME `world_to_device` as everything else (no
 /// swim). Every size is constant device px (`* dpr`):
-/// - `is_rubber_band` — a `selection_color` line at `PEN_RUBBER_BAND_ALPHA` from
+/// - `is_rubber_band`: a `selection_color` line at `PEN_RUBBER_BAND_ALPHA` from
 ///   `(x1,y1)` to `(x2,y2)`.
-/// - `is_hint` — a `selection_color` ring at `(x1,y1)` (the "vertex here" hint).
-/// - `is_hint` + `is_connect` — additionally an amber `×` close-path cross at
+/// - `is_hint`: a `selection_color` ring at `(x1,y1)` (the "vertex here" hint).
+/// - `is_hint` + `is_connect`: additionally an amber `×` close-path cross at
 ///   `(x1,y1)`.
 pub(super) fn draw_pen_guides(
     canvas: &Canvas,

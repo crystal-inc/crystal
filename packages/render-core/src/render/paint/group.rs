@@ -1,28 +1,28 @@
 //! Group-opacity layer decision: effective overlapping drawables in a subtree,
-//! capped at 2 — the only distinction the D2 alpha-flatten needs (0/1 = fold
+//! capped at 2; the only distinction the D2 alpha-flatten needs (0/1 = fold
 //! per-drawable, ≥2 = isolate the subtree into one layer).
 
 use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::ShapeSource;
 
-/// Effective overlapping drawables in `id`'s subtree, capped at 2 — the only
+/// Effective overlapping drawables in `id`'s subtree, capped at 2; the only
 /// distinction the group-opacity alpha-layer decision needs: 0/1 means the parent's
 /// `opacity` folds down per-drawable exactly (no layer), >= 2 means the subtree MUST
 /// be isolated into one layer or overlapping children leak through each other.
 /// Short-circuits the instant the count reaches 2.
 ///
 /// Bias is ONE-DIRECTIONAL (it can only OVER-count, never under): a child that pushes
-/// its OWN whole-scope composition layer — own `opacity < 1` or a real blend
-/// (≠ `PassThrough`/`Normal`) — flattens to exactly ONE composite before the parent
+/// its OWN whole-scope composition layer (own `opacity < 1` or a real blend
+/// (≠ `PassThrough`/`Normal`)) flattens to exactly ONE composite before the parent
 /// sees it, so it counts as 1; everything else recurses to its ACTUAL count. A
 /// `Kind::Text` node returns the cap (its kerned glyphs self-overlap, so per-glyph
-/// alpha is wrong — Flutter #122266). An IMAGE or INSTANCE leaf counts its own
-/// asset/snapshot as +1 (no cap — a lone image is exactly one drawable, unlike
+/// alpha is wrong: Flutter #122266). An IMAGE or INSTANCE leaf counts its own
+/// asset/snapshot as +1 (no cap: a lone image is exactly one drawable, unlike
 /// text), since neither paints via fills/strokes and the plain fill/stroke count
 /// would otherwise read 0 for a leaf that still paints real pixels. Clip and
 /// drop/inner shadows do NOT push a whole-scope layer here, so they are NOT
-/// treated as self-isolating — they recurse (a layer-blur child also isolates,
+/// treated as self-isolating. They recurse (a layer-blur child also isolates,
 /// but we conservatively recurse it: at worst a needless parent layer). So the
 /// only possible error is a NEEDLESS `save_layer` (slow but correct), never an
 /// elided layer that was needed (the leak).
@@ -126,11 +126,11 @@ fn own_drawables(s: &Shape) -> usize {
             .filter(|st| st.visible && st.width > 0.0)
             .count();
     // IMAGE (C.5) / INSTANCE (C.7): both paint their OWN pixel content outside
-    // fills/strokes — an image draws its decoded asset (or placeholder) UNDER
+    // fills/strokes; an image draws its decoded asset (or placeholder) UNDER
     // any fills, an instance draws its variant snapshot with no fills/strokes
     // at all (P0 audit fix: without this, a leaf with neither always counted
     // 0, so two overlapping images/instances under an opacity<1 group wrongly
-    // elided the isolation layer — the exact D2/bug#5 leak, for a different
+    // elided the isolation layer; the exact D2/bug#5 leak, for a different
     // drawable kind). Count PRESENCE as +1 each, mirroring the `Kind::Text`
     // short-circuit above but WITHOUT its cap-to-2: a lone image/instance is
     // exactly ONE drawable, not an automatic isolation trigger.
@@ -203,7 +203,7 @@ mod tests {
     }
 
     // P0 AUDIT FIX #3: `effective_drawables` counted only fills/strokes, so an
-    // image/instance leaf with NEITHER always contributed 0 — a container with
+    // image/instance leaf with NEITHER always contributed 0; a container with
     // opacity < 1 holding two overlapping images (or instances) wrongly elided
     // its isolation layer, the exact leak class D2/bug#5 fixed for fills. This
     // pins the counting directly (no pixels needed): a container with two such
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn a_single_image_child_still_elides_the_layer() {
         // Bias must stay ONE-DIRECTIONAL (over-count only): a single image
-        // child (no other drawable) is still a single-drawable subtree — the
+        // child (no other drawable) is still a single-drawable subtree; the
         // D2 single-drawable optimization must still apply.
         let mut pool = ShapesPool::new();
         let mut parent = leaf(1, 0, Kind::Frame);
@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(
             effective_drawables(&pool, 1),
             1,
-            "a lone image child is still a single drawable — no needless layer"
+            "a lone image child is still a single drawable: no needless layer"
         );
     }
     #[test]

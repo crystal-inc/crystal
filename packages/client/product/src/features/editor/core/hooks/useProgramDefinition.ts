@@ -16,7 +16,7 @@ const EMPTY_STORE: ProgramDefinitionStore = {
 /**
  * One program's snapshot, cached per (doc, id). It is replaced only when the
  * registry reports this id as changed, so every other upsert or remove leaves
- * the reference — and therefore the consumer — untouched. A document awaiting
+ * the reference, and therefore the consumer, untouched. A document awaiting
  * authority has no registry yet (the getter throws); the store attaches once
  * the same document finishes hydrating, unless it was unsubscribed first.
  */

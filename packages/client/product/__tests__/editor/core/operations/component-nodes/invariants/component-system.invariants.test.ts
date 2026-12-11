@@ -2,7 +2,7 @@
  * Invariant-based test suite for the product component-system operations.
  *
  * Tests in this file pin the RULES that must always hold about components,
- * variants, and instances — the shape of the graph after any legal sequence
+ * variants, and instances: the shape of the graph after any legal sequence
  * of `createComponent / addVariant / createInstance / detachInstance`.
  *
  * Every test title reads as a rule ("I-CS2: instance.componentSetId targets
@@ -78,7 +78,7 @@ function assertComponentSystemInvariants(graph: SceneGraph): void {
     if (isVariant) {
       expect(
         node.parentId,
-        `I-CS1: variant '${node.id}' has no parent — variants must live inside a componentSet`,
+        `I-CS1: variant '${node.id}' has no parent: variants must live inside a componentSet`,
       ).not.toBeNull();
       const parent = graph.getNode(node.parentId!);
       expect(
@@ -164,7 +164,7 @@ describe('Component-system invariants (I-CS*)', () => {
     expect(setId).toBeDefined();
     const variants = findVariants(graph, setId!);
     expect(variants.length).toBe(1);
-    // The rect is not itself the variant — it's inside a wrapper frame.
+    // The rect is not itself the variant. It's inside a wrapper frame.
     const rect = graph.getNode('r')!;
     expect(
       rect.parentId,
@@ -331,7 +331,7 @@ describe('Component-system invariants (I-CS*)', () => {
   });
 
   it('I-CS7: detachInstance keeps the appearance the node was displaying', async () => {
-    // An inheriting instance owns no fills — it shows the variant's. Dropping
+    // An inheriting instance owns no fills. It shows the variant's. Dropping
     // the link without taking them over turns a component into an empty frame
     // in front of the user, with no undo-free way back.
     graph.addNode(makeFrame('set2'));
@@ -396,7 +396,7 @@ describe('Property: component-system invariants hold after random op sequences',
     // `addVariant` / `detachInstance` are async: each commits one labeled action
     // through `WorkspaceActionRunner`, which serves exactly one action at a time
     // (it rejects a second, overlapping one). So the sequence must AWAIT each op
-    // against a real workspace doc — an async property with `installFreshDoc`.
+    // against a real workspace doc: an async property with `installFreshDoc`.
     await fc.assert(
       fc.asyncProperty(
         fc.array(arbCsOp, { minLength: 1, maxLength: 10 }),
@@ -404,7 +404,7 @@ describe('Property: component-system invariants hold after random op sequences',
           const { graph } = await installFreshDoc();
           resetSelection();
 
-          // Seed — a single componentSet with one variant + rect child.
+          // Seed: a single componentSet with one variant + rect child.
           graph.addNode(makeFrame('set'));
           graph.updateComponent('set', 'children', { clipContent: false });
           graph.addNode(makeFrame('var1'), 'set');

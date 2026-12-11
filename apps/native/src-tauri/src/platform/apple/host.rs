@@ -1,7 +1,7 @@
 //! Spawns the render-core `RenderHost` over the injected `CAMetalLayer`.
 //!
 //! The builder runs `LayerTarget::build` ON the render thread because
-//! `DirectContext` / `Surface` / the `FrameTarget` are `!Send` — the same recipe
+//! `DirectContext` / `Surface` / the `FrameTarget` are `!Send`; the same recipe
 //! as `packages/render-core/examples/metal_window.rs`: one device for layer,
 //! Skia and present queue, a persistent device-size screen in the swapchain
 //! format, and a resize that keeps `drawableSize` in lockstep with it.

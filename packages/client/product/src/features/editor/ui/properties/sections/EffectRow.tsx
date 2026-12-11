@@ -25,7 +25,7 @@ import { PANEL_TOGGLE_ACTIVE_CLASS } from '../components/PanelToggleButton';
 
 /**
  * One effect, laid out like a Fill or Stroke row: its settings toggle and its
- * kind in one line, show / remove in the gutter, and — once opened — the
+ * kind in one line, show / remove in the gutter, and, once opened, the
  * parameters underneath, each named.
  */
 export function EffectRow({

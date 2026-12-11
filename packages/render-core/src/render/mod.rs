@@ -1,7 +1,7 @@
 pub mod animations;
 // The render loop: the timesliced frame scheduler that turns a stream of
 // scheduled tiles (D.2's `PendingTiles`) into per-frame work bounded by a time
-// budget. The actual tile painting is injected as a callback — D.5 plugs in the
+// budget. The actual tile painting is injected as a callback: D.5 plugs in the
 // real Skia raster.
 
 pub mod arrows;
@@ -13,7 +13,7 @@ pub mod background;
 // the reused 768² scratch-surface dimension that node effects will bake through.
 pub mod bleed;
 // Custom SkSL blenders for blend modes Skia has no native `SkBlendMode` for
-// (linear burn — the darkening twin of `Plus`/LINEAR_DODGE). Isolated parity
+// (linear burn: the darkening twin of `Plus`/LINEAR_DODGE). Isolated parity
 // spike (Task 4.9a); not yet wired into `skia_blend`.
 pub mod blend;
 // PRODUCTION phase-7 screen-space chrome pass (7a.3): selection + handles, snap
@@ -58,7 +58,7 @@ pub mod text;
 // The node-local skia `Matrix` (D10) shared by the paint walk + backdrop pass; the
 // twin of `scene/shapes_pool::local_affine` (pinned by the world-AABB parity test).
 pub mod transform;
-// The camera state (pan/zoom/dpr/surface) the paint + compose steps read — a
+// The camera state (pan/zoom/dpr/surface) the paint + compose steps read: a
 // cross-cutting render-layer type, hoisted out of the paint walk.
 pub mod viewport;
 // Ganesh shader warm-up (phase 8f.1): draw a tiny offscreen frame of the common

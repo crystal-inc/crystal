@@ -1,7 +1,7 @@
 /**
  * Example-based unit tests for the registry authoring-schema reads.
  *
- * The PROPERTIES live beside these in `invariants/` — testing conventions keep
+ * The PROPERTIES live beside these in `invariants/`: testing conventions keep
  * one test category per file, and these three are exhaustive or example-based
  * rather than generated.
  */

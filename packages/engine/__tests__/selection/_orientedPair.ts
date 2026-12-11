@@ -9,7 +9,7 @@ export interface MemberSpec extends TransformComponent {
  * THE FIXTURE THAT CAN TELL THE TWO CANDIDATE BOXES APART.
  *
  * Every frozen audit value has rotation 0, and at orientation 0 the scope frame
- * IS the parent frame — so the goldens alone cannot see the difference between
+ * IS the parent frame, so the goldens alone cannot see the difference between
  * the centre of the parent-space AABB and the centre of the box measured in the
  * members' shared frame. This pair exists to make that difference visible, and
  * two of its choices are load-bearing:
@@ -21,7 +21,7 @@ export interface MemberSpec extends TransformComponent {
  *
  * 30°, NOT 45°. At 45° the frame turned by −45° and the frame turned by +45°
  * differ by a quarter turn, which maps an axis-aligned union onto another
- * axis-aligned union — so measuring in the WRONG-SIGNED frame lands on exactly
+ * axis-aligned union, so measuring in the WRONG-SIGNED frame lands on exactly
  * the same point and the sign mistake is invisible. At 30° the two disagree.
  */
 export const ORIENTED_PAIR_ORIENTATION = 30;
@@ -62,7 +62,7 @@ export const ORIENTED_PAIR: readonly MemberSpec[] = [
  * measured in the members' SHARED 30° frame.
  *
  * Hand-derived so the expectation does not restate any implementation's route.
- * In that frame — parent space turned by −30° — both members are axis aligned,
+ * In that frame, parent space turned by −30°, both members are axis aligned,
  * so their union is read straight off their mapped centres and their own
  * half-sizes:
  *
@@ -78,7 +78,7 @@ export const ORIENTED_PAIR: readonly MemberSpec[] = [
  * `__goldens__/scopeTransforms.ts`) showed the selection box of a MULTI-element
  * selection stays axis-aligned even when every member shares a rotation, so both
  * the rotation pivot and the resize anchor are {@link ORIENTED_PAIR_AABB_CENTRE}.
- * This constant survives only as the wrong answer both gestures must miss — a
+ * This constant survives only as the wrong answer both gestures must miss: a
  * fixture that cannot name the rejected candidate cannot prove it was rejected.
  */
 export const ORIENTED_PAIR_FRAME_CENTRE = {
@@ -87,7 +87,7 @@ export const ORIENTED_PAIR_FRAME_CENTRE = {
 } as const;
 
 /**
- * The pair's PARENT-SPACE AABB — the box the selection chrome draws, whatever
+ * The pair's PARENT-SPACE AABB: the box the selection chrome draws, whatever
  * angle the members share. Hand-derived from each member's own half-extents, a
  * rotated box spanning `hw·|cos θ| + hh·|sin θ|` either side of its centre:
  *
@@ -109,7 +109,7 @@ export const ORIENTED_PAIR_AABB = {
 } as const;
 
 /**
- * THE CENTRE BOTH GESTURES USE: the centre of that AABB — the half-sums of the
+ * THE CENTRE BOTH GESTURES USE: the centre of that AABB; the half-sums of the
  * two spans above, carried to their full precision so an assertion can be made
  * to six places without the constant's own rounding eating the tolerance.
  *
@@ -126,7 +126,7 @@ export const ORIENTED_PAIR_AABB_CENTRE = {
 } as const;
 
 /**
- * The midpoint of the parent-space AABB's WEST edge — the point a resize holds
+ * The midpoint of the parent-space AABB's WEST edge: the point a resize holds
  * still when the east handle of a MULTI-element selection is dragged. A resize
  * measured in the members' shared frame would move it, which is what tells the
  * two apart.

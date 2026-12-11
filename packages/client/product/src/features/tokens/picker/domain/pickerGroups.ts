@@ -15,7 +15,7 @@ export type PickerAccepts =
   | { readonly kind: 'source'; readonly property: TokenPropertyTarget }
   | CompositePropertySourceTarget;
 
-/** The registry answers both questions — no type table of our own. */
+/** The registry answers both questions: no type table of our own. */
 export function pickerAcceptsToken(
   accepts: PickerAccepts,
   token: Token,
@@ -39,14 +39,14 @@ export interface PickerGroupsInput {
   readonly sets: readonly { readonly id: string; readonly name: string }[];
   /** Path → the Token that wins it, as the resolution snapshot holds it. */
   readonly flatContext: ReadonlyMap<string, Token>;
-  /** Paths whose winner sits in an enabled Set — the only ones a Property may bind. */
+  /** Paths whose winner sits in an enabled Set: the only ones a Property may bind. */
   readonly enabledPaths: ReadonlySet<string>;
 }
 
 /**
  * The picker's list: compatible Tokens from participating Sets, grouped by Set
  * in cascade order. `query` is a literal, case-insensitive substring of the
- * path — never a pattern.
+ * path, never a pattern.
  */
 export function buildPickerGroups(
   input: PickerGroupsInput,

@@ -1,10 +1,10 @@
 /**
- * Integration test — the create flow of the anchored Token editor.
+ * Integration test: the create flow of the anchored Token editor.
  *
  * The type arrives preselected from the type Section whose `+` opened the
  * editor; a group-specific create keeps that type fixed.
  * What this file pins is that whatever type the form was opened for is the type
- * that gets stored — composites included, with no specialization step and no
+ * that gets stored: composites included, with no specialization step and no
  * scope selection on the way.
  */
 import { describe, expect, it, afterEach } from 'vitest';
@@ -47,7 +47,7 @@ async function typeValue(user: UserEvent, value: string) {
   await user.keyboard(value);
 }
 
-describe('Token editor — create flow', () => {
+describe('Token editor: create flow', () => {
   afterEach(() => cleanup());
 
   it('offers five common types and creates another type through the sixth select tile', async () => {
@@ -366,7 +366,7 @@ describe('Token editor — create flow', () => {
     await user.keyboard('16');
 
     // Click Create WITHOUT first pressing Enter/Tab. The blur-commit is debounced,
-    // so Create must still persist the typed value — not the default.
+    // so Create must still persist the typed value, not the default.
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
     expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.value).toMatchObject({
@@ -418,7 +418,7 @@ describe('Token editor — create flow', () => {
     const { user, doc } = await openCreateModal('color', 'brand.surface');
 
     // Nothing is joined on at save, so clearing the seed puts the Token where
-    // the field says — one level up, or at the root.
+    // the field says: one level up, or at the root.
     await typeName(user, 'brand.raised');
     await user.click(screen.getByRole('button', { name: 'Create' }));
 

@@ -1,5 +1,5 @@
 /**
- * Spike #0a — minimal WorkspaceDoc + a `CanvasStateProvider`-shaped facade.
+ * Spike #0a: minimal WorkspaceDoc + a `CanvasStateProvider`-shaped facade.
  *
  * Validates the read-only graph path and the presence/commit loop against a REAL
  * `WorkspaceDoc` (Yjs + IndexedDB), so a committed rect survives a page refresh.
@@ -31,7 +31,7 @@ export interface SpikeContext {
   doc: WorkspaceDoc;
   graph: SceneGraph;
   provider: SpikeProvider;
-  /** Id of the single seeded rect — the thing we drag + commit. */
+  /** Id of the single seeded rect: the thing we drag + commit. */
   rectId: string;
 }
 

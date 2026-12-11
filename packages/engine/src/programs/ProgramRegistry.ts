@@ -2,7 +2,7 @@
  * The file-level registry of program definitions (`ProgramDefinition` from
  * `@repo/paint`): the shaders a document's program fills and program effects
  * name by `programId`. A node referencing an id the registry does not hold
- * simply resolves no definition — the reference is soft.
+ * simply resolves no definition: the reference is soft.
  *
  * Storage is one entity per definition with the flat fields `name`, `role`,
  * `source`, `inputs` (JSON), `pass` (JSON, fill only) and `bleed` (number,
@@ -27,8 +27,8 @@ export interface ProgramRegistry {
   remove(id: string): void;
   /** The first definition (by id) whose {@link programSourceHash} is `hash`. */
   findBySourceHash(hash: string): ProgramDefinition | undefined;
-  /** Increases with every change to the definitions — a local write as soon as
-   * it is made, any other before a listener hears of it — so a cache keyed on it
+  /** Increases with every change to the definitions (a local write as soon as
+   * it is made, any other before a listener hears of it) so a cache keyed on it
    * is never stale, not even while listeners are being notified. */
   readonly version: number;
   /** Called once per committed change with the ids it touched. */
@@ -47,8 +47,8 @@ export class ProgramDefinitionError extends Error {
 }
 
 /**
- * The identity of what a program DOES: role, source, pass, inputs and bleed —
- * not its id or name — so two definitions that would render alike hash alike.
+ * The identity of what a program DOES: role, source, pass, inputs and bleed,
+ * not its id or name, so two definitions that would render alike hash alike.
  * `bleed` is in it because it decides how far an effect's output reaches: the
  * same source with another bleed paints another area.
  */

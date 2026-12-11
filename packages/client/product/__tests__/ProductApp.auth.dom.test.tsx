@@ -30,7 +30,7 @@ import {
 /**
  * The auth boundary as the product composes it: the real `ProductApp`, a real browser session
  * and the real password API, over a fake server at the `fetch` boundary. Only the editor canvas
- * is substituted — it needs WASM and a GL surface, and it is not what decides who gets in.
+ * is substituted. It needs WASM and a GL surface, and it is not what decides who gets in.
  */
 vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: ({ workspaceId }: { workspaceId: string }) => (

@@ -14,7 +14,7 @@ export const countNodes = (node: WebImportLayerNode): number =>
 /**
  * Whether `node` paints inside the `width × height` viewport, `parent` carrying its parent's
  * space into the viewport's: its transformed box, grown by its effects' reach, overlaps it.
- * Ancestry is not considered — a clipping ancestor outside the viewport drops it regardless.
+ * Ancestry is not considered: a clipping ancestor outside the viewport drops it regardless.
  */
 export function paintsInViewport(
   node: Pick<WebImportLayerNode, 'rect' | 'rotation' | 'effects'>,

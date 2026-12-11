@@ -19,7 +19,7 @@ function fakeClock(): { now: () => number; advance: (ms: number) => void } {
   };
 }
 
-describe('createGpuTimingChannel — query admission', () => {
+describe('createGpuTimingChannel: query admission', () => {
   it('stays dormant until enabled, drops work when disabled and resumes after re-enabling', () => {
     const gl = new FakeTimerQueryContext({ autoResolve: false });
     const channel = createGpuTimingChannel({ gl });
@@ -159,7 +159,7 @@ describe('createGpuTimingChannel — query admission', () => {
   });
 });
 
-describe('createGpuTimingChannel — disjoint', () => {
+describe('createGpuTimingChannel: disjoint', () => {
   it('discards a disjoint result once and recovers on the following frame', () => {
     const gl = new FakeTimerQueryContext({ autoResolve: false });
     const channel = createGpuTimingChannel({ gl, enabled: true });
@@ -218,7 +218,7 @@ describe('createGpuTimingChannel — disjoint', () => {
   });
 });
 
-describe('createGpuTimingChannel — context loss', () => {
+describe('createGpuTimingChannel: context loss', () => {
   it('drops the old host queries on replacement and reports later loss and removal', () => {
     const old = new FakeTimerQueryContext({ autoResolve: false });
     const channel = createGpuTimingChannel({ gl: old, enabled: true });
@@ -246,7 +246,7 @@ describe('createGpuTimingChannel — context loss', () => {
   });
 });
 
-describe('createGpuTimingChannel — the fallback bound', () => {
+describe('createGpuTimingChannel: the fallback bound', () => {
   it('produces a bound only at loop entry or next render when the extension is absent', () => {
     const gl = new FakeTimerQueryContext({ extension: false });
     const clock = fakeClock();
@@ -329,7 +329,7 @@ describe('createGpuTimingChannel — the fallback bound', () => {
   });
 });
 
-describe('createGpuTimingChannel — lifecycle', () => {
+describe('createGpuTimingChannel: lifecycle', () => {
   it('releases its queries on dispose and answers nothing afterwards', () => {
     const gl = new FakeTimerQueryContext({ autoResolve: false });
     const channel = createGpuTimingChannel({ gl, enabled: true });

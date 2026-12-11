@@ -1,7 +1,7 @@
 /**
  * An in-memory stand-in for the compact document server: it orders the
  * batches its clients send, answers each one (acknowledge or reject) and
- * broadcasts accepted batches to the other clients — the `CompactOutbox` /
+ * broadcasts accepted batches to the other clients; the `CompactOutbox` /
  * `acknowledge` / `reject` / `applyRemote` seam of `CompactDocument`, with no
  * network in between. Used by tests (several clients on one server) and by
  * the local development mode, where no server speaks the batch protocol yet.
@@ -50,7 +50,7 @@ export interface CompactLoopbackServerOptions {
   /** The sequence the server is at (defaults to the state's head, else 0). */
   readonly headSeq?: number;
   readonly policy?: DocumentOpsPolicy;
-  /** Answer on a microtask (default). `false`: only when {@link CompactLoopbackServer.flush} is called — an unreachable server. */
+  /** Answer on a microtask (default). `false`: only when {@link CompactLoopbackServer.flush} is called, an unreachable server. */
   readonly autoFlush?: boolean;
 }
 

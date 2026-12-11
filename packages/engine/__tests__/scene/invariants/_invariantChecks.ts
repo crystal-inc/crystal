@@ -2,7 +2,7 @@
  * Reusable invariant assertions for SceneGraph tests. Each helper checks a
  * family of invariants declared in the test plan (I-H*, I-C*, I-I*, I-O*).
  * Helpers throw with a descriptive `AssertionError`-like message on the first
- * violation — designed for use both inside `fc.property` callbacks (where
+ * violation: designed for use both inside `fc.property` callbacks (where
  * throwing counts as "property failed" and triggers shrinking) and inside
  * regular `it(...)` assertions.
  */
@@ -43,7 +43,7 @@ export function assertHierarchyInvariants(graph: SceneGraph): void {
     }
   }
 
-  // I-H2: no cycles — getAncestors never revisits id.
+  // I-H2: no cycles, getAncestors never revisits id.
   for (const node of all.values()) {
     const ancestors = graph.getAncestors(node.id);
     const seen = new Set<string>();
@@ -85,7 +85,7 @@ export function assertHierarchyInvariants(graph: SceneGraph): void {
     ).toBe(true);
   }
 
-  // (I-H4 was the "shadow childrenIds mirrors byParent" invariant — obsolete
+  // (I-H4 was the "shadow childrenIds mirrors byParent" invariant: obsolete
   // after removing `childrenIds` from the `children` component. The parent-link
   // index is now the only source of truth; `graph.getChildIds(id)` reads it.)
 
@@ -107,7 +107,7 @@ export function assertHierarchyInvariants(graph: SceneGraph): void {
   ).toEqual(new Set(rootsBySearch));
 }
 
-/** I-C1 only — required components are always present. Callable in isolation
+/** I-C1 only: required components are always present. Callable in isolation
  *  so a regression test can pinpoint this family without running the full
  *  hierarchy suite. */
 export function assertRequiredComponents(graph: SceneGraph): void {
@@ -123,7 +123,7 @@ export function assertRequiredComponents(graph: SceneGraph): void {
   }
 }
 
-/** I-I1 + I-I2 — map keys match node ids; no duplicate ids in the iteration. */
+/** I-I1 + I-I2: map keys match node ids; no duplicate ids in the iteration. */
 export function assertIdUniqueness(graph: SceneGraph): void {
   const all = graph.getAllNodes();
   const seenIds = new Set<string>();

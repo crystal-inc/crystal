@@ -28,7 +28,7 @@ import { ContainerLabelPreparation } from '../../../src/render-core/chrome/Conta
 import type { ComponentIndexChange } from '@repo/engine/scene';
 /**
  * Gap 1 (9b.13): under the forked render-core engine the transient GESTURE chrome
- * — marquee rubber-band, snap guide lines, and the pen-creation preview — has no
+ * (marquee rubber-band, snap guide lines, and the pen-creation preview) has no
  * renderer-specific painter (`getPlugin('marquee' | 'snap' | 'pen-preview')`
  * returns undefined under the fork). `ChromeProducer` must gather that chrome from
  * the live-edit state each frame so it flows to `set_chrome` instead.
@@ -148,7 +148,7 @@ interface ContextOptions {
   /** A live viewport getter so a test can mutate pan / scale between builds. */
   getViewport?: () => { x: number; y: number; scale: number };
   localPresence?: GesturePresence | null;
-  /** The frame a drag is currently aimed into — chrome for the destination. */
+  /** The frame a drag is currently aimed into: chrome for the destination. */
   dropTargetFrameId?: string | null;
   /** A complete selection, for the targets `nodeSelection` cannot express. */
   selection?: RendererSceneSelection;
@@ -239,7 +239,7 @@ function makeContext(
   };
 }
 
-describe('ChromeProducer — live instance selection geometry', () => {
+describe('ChromeProducer: live instance selection geometry', () => {
   it.each([false, true])(
     'tracks every rotation frame before release with a LocalScene mirror=%s',
     (mirrorPreview) => {
@@ -329,7 +329,7 @@ describe('ChromeProducer — live instance selection geometry', () => {
   );
 });
 
-describe('ChromeProducer — live corner-radius handles', () => {
+describe('ChromeProducer: live corner-radius handles', () => {
   it.each(['cancel', 'commit'] as const)(
     'follows LocalScene transform and radius previews through revisions and %s',
     (ending) => {
@@ -404,7 +404,7 @@ describe('ChromeProducer — live corner-radius handles', () => {
   );
 });
 
-describe('ChromeProducer — path edit projection', () => {
+describe('ChromeProducer: path edit projection', () => {
   it('draws the projected anchor while a vertex drag previews an uncommitted path', () => {
     const graph = createStandaloneSceneGraph();
     const path = createTestNode('path', {
@@ -487,7 +487,7 @@ describe('ChromeProducer — path edit projection', () => {
   });
 });
 
-describe('ChromeProducer — live Auto Layout selection', () => {
+describe('ChromeProducer: live Auto Layout selection', () => {
   it.each(['padding', 'gap'] as const)(
     'updates the selected Hug frame width during and after a %s preview',
     async (field) => {
@@ -580,7 +580,7 @@ describe('ChromeProducer — live Auto Layout selection', () => {
   );
 });
 
-describe('ChromeProducer — live Auto Layout hover', () => {
+describe('ChromeProducer: live Auto Layout hover', () => {
   it('tracks a hovered child through gap preview revisions and commit', async () => {
     const graph = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {
@@ -666,7 +666,7 @@ describe('ChromeProducer — live Auto Layout hover', () => {
   });
 });
 
-describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
+describe('ChromeProducer: gesture-transient chrome (gap 1)', () => {
   it('previews instance Hug sizing from bound occurrence text without changing the source', () => {
     const { graph, instanceIds, columnId } = cardDesign(1, { inColumn: true });
     const metrics: TextLayoutMetricsProvider = {
@@ -1318,12 +1318,12 @@ function hoverAnchors(chrome: FlatChromeState): Point[] {
  * thing on screen showing the shape itself.
  *
  * The rule is pinned HERE, not on `collectHoverChrome`, because the collector
- * no longer receives the selection at all — there is nothing left to assert
+ * no longer receives the selection at all. There is nothing left to assert
  * about it in isolation. What has to stay true is that the producer, reading a
  * live selection and a live hover off the state provider, emits the outline
  * anyway; a re-introduced gate would most naturally land at this call site.
  */
-describe('ChromeProducer — hover outline over a selected element', () => {
+describe('ChromeProducer: hover outline over a selected element', () => {
   it('hides selection, hover and working indicator hits for a departing subtree', () => {
     const graph = createStandaloneSceneGraph();
     const ancestor = createTestNode('frame', {
@@ -1550,7 +1550,7 @@ describe('ChromeProducer — hover outline over a selected element', () => {
    * This is where the stale-outline fault lived: a resolved instance's outline measured
    * from the committed document sat around empty canvas while the drag carried
    * the instance away. The fix stops DRAWING that outline, which is a decision
-   * about what to show — so the geometry underneath it is pinned here, below the
+   * about what to show, so the geometry underneath it is pinned here, below the
    * gate, where hiding the outline cannot take the proof away with it. Reverting
    * that fix therefore cannot silently re-expose the bug.
    *
@@ -1590,7 +1590,7 @@ describe('ChromeProducer — hover outline over a selected element', () => {
 
   /**
    * The tool condition is the one that stays. A selected, hovered element under
-   * a creation tool is still silent — only the "unless selected" clause went.
+   * a creation tool is still silent: only the "unless selected" clause went.
    */
   it('still says nothing under a tool other than move', () => {
     const graph = createStandaloneSceneGraph();
@@ -1619,15 +1619,15 @@ describe('ChromeProducer — hover outline over a selected element', () => {
  * The two halves are asserted apart because they are two different reasons. The
  * selection frame, its handles, the corner knobs, the size badge and the hover
  * outline all answer "what am I holding?", which the user can see for
- * themselves once it is under the pointer — so they go. The snap guides, the
+ * themselves once it is under the pointer, so they go. The snap guides, the
  * measurements and the drop-target highlight answer "where will it land?",
- * which is the whole reason the screen is being watched during a drag — so they
+ * which is the whole reason the screen is being watched during a drag, so they
  * stay, untouched.
  *
  * Selection controls disappear only during a move. Resize and rotate keep
  * their controls; hover outlines are suppressed during every active edit.
  */
-describe('ChromeProducer — chrome a move gets out of the way of', () => {
+describe('ChromeProducer: chrome a move gets out of the way of', () => {
   it('updates all corner squares together as zoom crosses their overlap point', () => {
     const graph = createStandaloneSceneGraph();
     const id = addRect(graph, { x: 10, y: 20, width: 16, height: 40 });
@@ -1651,7 +1651,7 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
   });
 
   /**
-   * The size badges this frame — the labels a selection contributes.
+   * The size badges this frame: the labels a selection contributes.
    *
    * Identified by the dimension text rather than by `kind`, which no longer
    * separates them: a badge is drawn exactly as a selected container name is,
@@ -1871,13 +1871,13 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
 
   /**
    * Drag creation is the OTHER gesture with a profile, and its profile now
-   * decides its corner knobs the same way a move's does — the producer reads
+   * decides its corner knobs the same way a move's does: the producer reads
    * `cornerRadius` off whichever profile is in force rather than naming the two
    * gesture kinds itself. That behaviour predates this ticket and had no test;
    * routing it through the profile is what makes one necessary, because a field
    * nothing reads back is a field that can be flipped without anything noticing.
    *
-   * Creation keeps its frame, its handles and its badge — only the knobs and the
+   * Creation keeps its frame, its handles and its badge: only the knobs and the
    * rotation control go.
    */
   it('keeps the creation frame and badge while still hiding its corner knobs', () => {
@@ -1918,7 +1918,7 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
   /**
    * Both endings of a move go through the same door: the gesture releases its
    * presence, whether it committed or was thrown away. So there is one rule to
-   * hold — the chrome is decided by what presence says THIS frame, never by a
+   * hold: the chrome is decided by what presence says THIS frame, never by a
    * flag a completed move would have to remember to lower.
    */
   it('shows snap guides during a drag and restores controls when it releases', () => {
@@ -1983,7 +1983,7 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
   /**
    * A multi-element move draws a light outline per member ON TOP of the one
    * handle-bearing box per scope, and a badge per scope. All of them describe
-   * what is being held, so all of them go — the count of elements is not what
+   * what is being held, so all of them go: the count of elements is not what
    * the rule turns on.
    */
   it('draws nothing for either element of a two-element move', () => {
@@ -2094,7 +2094,7 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
   });
 });
 
-describe('ChromeProducer — persistent Component Set outlines', () => {
+describe('ChromeProducer: persistent Component Set outlines', () => {
   function addComponentSet(graph: SceneGraph, variantCount: number) {
     const set = createTestNode('frame', {
       transform: { x: 10, y: 20, width: 300, height: 180, rotation: 0 },
@@ -2378,8 +2378,8 @@ describe('ChromeProducer — persistent Component Set outlines', () => {
  * Anchor/font/color resolution + the deterministic 8px/char measurer live in the
  * shared `layoutContainerLabels` (covered by its own suite); here we assert the
  * producer ROUTES through it for a real scene. The DOM canvas measurer is absent
- * under jsdom, so the producer falls back to a `{ width: 0 }` box — which makes
- * `truncateToWidth` keep the full name (0 < maxWidth always) — so ellipsis is
+ * under jsdom, so the producer falls back to a `{ width: 0 }` box (which makes
+ * `truncateToWidth` keep the full name (0 < maxWidth always)) so ellipsis is
  * driven from the dedicated layout suite, not here.
  */
 function addFrame(
@@ -2400,7 +2400,7 @@ function addFrame(
   return node.id;
 }
 
-describe('ChromeProducer — container labels (frame names)', () => {
+describe('ChromeProducer: container labels (frame names)', () => {
   it('uses the effective semantic name of an instance root', () => {
     const graph = createStandaloneSceneGraph();
     const source = createStandaloneSceneGraph();
@@ -2605,11 +2605,11 @@ describe('ChromeProducer — container labels (frame names)', () => {
  * Click-to-select on a container's NAME label. `SelectionHandler` resolves the
  * hit test via `getPlugin('containerLabels').hitTestLabel`; under render-core the
  * `ChromeProducer` is that provider (the previous label producer that used
- * to answer it isn't in the fork). The hit area is the PAINTED TEXT only — a
+ * to answer it isn't in the fork). The hit area is the PAINTED TEXT only: a
  * click past the name but still inside the (wider) frame box must NOT select,
  * and on a turned frame that painted text is a TURNED rectangle.
  */
-describe('ChromeProducer — container-label hit test (click-to-select)', () => {
+describe('ChromeProducer: container-label hit test (click-to-select)', () => {
   // Deterministic measurer (jsdom has no canvas 2d): 8px/char wide, height = fontSize.
   const hitMeasure = (text: string, fontSize: number) => ({
     width: text.length * 8,
@@ -2859,15 +2859,15 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
   });
 
   /**
-   * A TURNED frame's name is clickable where it is DRAWN — a slanted bar along
-   * the frame's visual top edge — and nowhere else.
+   * A TURNED frame's name is clickable where it is DRAWN, a slanted bar along
+   * the frame's visual top edge, and nowhere else.
    *
    * The two kinds of point below are the whole claim. One is inside the
    * oriented quad; the others are inside the upright box that quad fits into,
    * which is what the hit rect used to be whatever the frame was doing
    * (`[anchorX, anchorX + width] × [anchorY - height, anchorY]`). At 40° that
    * upright box is more than twice the area of the name, so it claimed large
-   * wedges of empty canvas — and, on the other diagonal, lost the far end of
+   * wedges of empty canvas, and, on the other diagonal, lost the far end of
    * the glyphs it was supposed to cover.
    *
    * A long name is deliberate: the wedge between a slanted bar and its own AABB
@@ -2894,7 +2894,7 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     // The two AABB corners off the bar's diagonal, pulled 2px inside the box so
     // they are unambiguously points the old upright rect contained. That each
     // is outside the quad by more than the grab padding is asserted, not
-    // assumed — otherwise a future placement change could quietly leave this
+    // assumed; otherwise a future placement change could quietly leave this
     // test proving nothing.
     const strays = [
       { x: aabb.x + 2, y: aabb.y + aabb.height - 2 },
@@ -2908,15 +2908,15 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
 });
 
 /**
- * A frame's NAME and its SIZE BADGE are resolved by different collectors — the
- * name in `layoutContainerLabels`, the badge in `collectSelectionChrome` — and
+ * A frame's NAME and its SIZE BADGE are resolved by different collectors (the
+ * name in `layoutContainerLabels`, the badge in `collectSelectionChrome`) and
  * neither can see the other's answer. This producer runs both in one build,
  * which is what makes it the place their two answers can be compared as the
  * product publishes them.
  *
  * REGRESSION. They were not measuring the same box. The badge took the complete
  * effective affine through `effectiveWorldBox`; the name rebuilt one from
- * `getEffectiveWorldTransform` plus the node's own local size — a projection
+ * `getEffectiveWorldTransform` plus the node's own local size: a projection
  * that carries position, rotation and shear but NOT the axis scale that nesting
  * shears composes. MEASURED on the fixture below: the real box is 143 × 216
  * where the rebuild says 320 × 160, and the name's anchor lands ninety-nine
@@ -2927,10 +2927,10 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
  * first as if it must. The edge contest reads only the four edge DIRECTIONS,
  * and those come from rotation and shear alone: both derivations report the
  * same pair, so both always pick the same edge. Opposition is asserted here as
- * the contract it is, not as evidence of this bug — the ANCHOR and the EDGE
+ * the contract it is, not as evidence of this bug: the ANCHOR and the EDGE
  * LENGTH are the evidence, and the fixture also proves that the rebuilt and drawn boxes diverge.
  */
-describe('ChromeProducer — the name and the size badge measure ONE box', () => {
+describe('ChromeProducer: the name and the size badge measure ONE box', () => {
   const measure = (text: string, fontSize: number) => ({
     width: text.length * 8,
     height: fontSize,
@@ -2946,7 +2946,7 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
   /**
    * A frame under two sheared ancestors. Two shears at different angles under
    * two different rotations compose a linear map whose axes are scaled by
-   * reciprocal amounts — the ancestry the rebuilt box cannot express. The
+   * reciprocal amounts: the ancestry the rebuilt box cannot express. The
    * frame's own turn is chosen so the name lands on a long edge and the two
    * derivations are at their furthest apart.
    */
@@ -2991,7 +2991,7 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
     return { graph, frameId: frame.id };
   }
 
-  /** The complete-affine box — the one projection both collectors now share. */
+  /** The complete-affine box: the one projection both collectors now share. */
   function sharedBox(graph: SceneGraph, id: string) {
     return effectiveWorldBox(
       graph,
@@ -3039,8 +3039,8 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
     const placedName = labels.find((label) => label.nodeId === frameId);
     expect(placedName).toBeDefined();
 
-    // The anchor is a CORNER of the frame as it is actually drawn — one of the
-    // four points the complete affine puts on screen — not a corner of a box
+    // The anchor is a CORNER of the frame as it is actually drawn (one of the
+    // four points the complete affine puts on screen) not a corner of a box
     // the same shape but the wrong size.
     const corners = getNodeWorldCorners(graph, frameId)!;
     const toNearestCorner = (point: Point) =>
@@ -3077,7 +3077,7 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
     ).toBeGreaterThan(1);
 
     // … and the disagreement reaches the answer. A name laid out from the
-    // rebuilt box anchors tens of world units off the frame's real corner —
+    // rebuilt box anchors tens of world units off the frame's real corner,
     // which is the placement the name would have used had the layout
     // kept following it.
     const fromRebuilt = resolveBoxLabelPlacement(
@@ -3096,7 +3096,7 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
     ).toBeGreaterThan(50);
 
     // The two boxes agree about rotation and shear, which is why the edge
-    // contest — and therefore the name/badge opposition — never noticed. This
+    // contest, and therefore the name/badge opposition, never noticed. This
     // is asserted independently of the opposition check.
     expect(shared.rotation).toBeCloseTo(rebuilt.rotation, 9);
     expect(shared.skew).toBeCloseTo(rebuilt.skew, 9);
@@ -3107,8 +3107,8 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
     ).build();
 
     const name = chrome.labels.find((label) => label.text === 'Nested frame');
-    // The badge is no longer a distinct `kind` — it is drawn as a selected name
-    // is — so it is found by the one thing that still separates them, which is
+    // The badge is no longer a distinct `kind` (it is drawn as a selected name
+    // is) so it is found by the one thing that still separates them, which is
     // that only a badge reads as a pair of dimensions.
     const badge = chrome.labels.find((label) => / × /.test(label.text));
     expect(name).toBeDefined();
@@ -3149,7 +3149,7 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
 /**
  * #6: the container-label layout is the ONLY O(scene) collector (it walks
  * `getAllNodes()` + `measureText`s every label). It used to re-run on EVERY awake
- * frame, including every Partial-settle drain frame — a fixed O(scene) per-frame
+ * frame, including every Partial-settle drain frame: a fixed O(scene) per-frame
  * tax. The producer now caches it and recomputes only on a label-relevant
  * `DirtyFlags` change.
  *
@@ -3173,7 +3173,7 @@ function emptyDirty(): DirtyFlags {
   };
 }
 
-describe('ChromeProducer — container-label caching (#6)', () => {
+describe('ChromeProducer: container-label caching (#6)', () => {
   it('refreshes label inputs while preserving cached world preparation through camera and hit changes', () => {
     const graph = createStandaloneSceneGraph();
     const id = addFrame(graph, 'Frame 1', {
@@ -3324,7 +3324,7 @@ describe('ChromeProducer — container-label caching (#6)', () => {
 });
 
 /**
- * #1: `collectLayoutGridsChrome` is the SECOND O(scene) collector — it walks
+ * #1: `collectLayoutGridsChrome` is the SECOND O(scene) collector. It walks
  * `getAllNodes()` + a per-node `hasComponent('layoutGrids')` check. It used to
  * re-run on EVERY awake frame (a fixed O(scene) tax during any drag, even in a
  * doc with ZERO grids). The producer now caches it like the labels and recomputes
@@ -3333,7 +3333,7 @@ describe('ChromeProducer — container-label caching (#6)', () => {
  * The cache is asserted BEHAVIOURALLY: a grid mutation that ISN'T signalled in
  * `dirty` stays STALE (proof the scene wasn't re-walked); the signalled mutation
  * rebuilds. Pan / zoom / fill-only edits keep the cache. Presence (a drag)
- * invalidates ONLY when the scene actually has grids — the grid-free-doc drag
+ * invalidates ONLY when the scene actually has grids: the grid-free-doc drag
  * (the headline case) never re-walks.
  */
 function addGridFrame(
@@ -3362,7 +3362,7 @@ function addGridFrame(
   return node.id;
 }
 
-describe('ChromeProducer — layout-grid caching (#1)', () => {
+describe('ChromeProducer: layout-grid caching (#1)', () => {
   it('keeps stable grid bands through viewport and fill changes, then rebuilds for grid and transform changes', () => {
     const graph = createStandaloneSceneGraph();
     // count 1, size 40 → exactly ONE band.
@@ -3449,7 +3449,7 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
 
   it('skips presence and ordinary arrivals before the first grid, then refreshes bands on presence', () => {
     // A grid-free scene: an ordinary frame, no layoutGrids anywhere. (Spy on the
-    // grid collector directly — the container-label collector ALSO walks
+    // grid collector directly: the container-label collector ALSO walks
     // getAllNodes and DOES rebuild on presence, so a getAllNodes count conflates
     // the two; the spy isolates the grid walk. `vi.spyOn` keeps the real impl so
     // the cache still populates from a real result.)
@@ -3619,7 +3619,7 @@ describe('ContainerLabelPreparation source lifetime', () => {
   });
 });
 
-describe('ChromeProducer — contextual Auto Layout', () => {
+describe('ChromeProducer: contextual Auto Layout', () => {
   it('reads live pointer chrome and removes it after pointer leave', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {
@@ -3691,7 +3691,7 @@ describe('ChromeProducer — contextual Auto Layout', () => {
   });
 });
 
-describe('ChromeProducer — remote collaboration', () => {
+describe('ChromeProducer: remote collaboration', () => {
   it('filters by active page, emits selection geometry, and settles cursor animation', () => {
     const graph = createStandaloneSceneGraph();
     const node = {
@@ -3827,7 +3827,7 @@ it('renders a sheared remote selection as four exact affine edges', () => {
   producer.dispose();
 });
 
-describe('ChromeProducer — unchanged selection preparation', () => {
+describe('ChromeProducer: unchanged selection preparation', () => {
   it('measures the held selection once while hover, destination and snap chrome stay live', () => {
     const graph = createStandaloneSceneGraph();
     for (const id of ['first', 'second', 'hover']) {
@@ -3920,7 +3920,7 @@ function gridSourceDirty(
   };
 }
 
-describe('ChromeProducer — layout-grid source presence', () => {
+describe('ChromeProducer: layout-grid source presence', () => {
   it('draws cells after a presence-only resize expands a collapsed grid frame', () => {
     const graph = createStandaloneSceneGraph();
     const node = createTestNode('frame', {
@@ -4273,7 +4273,7 @@ describe('ChromeProducer terminal cleanup', () => {
   );
 });
 
-describe('ChromeProducer — ordinary canvas chrome', () => {
+describe('ChromeProducer: ordinary canvas chrome', () => {
   it('keeps selection, hover and other frame labels when an older provider carries a retired overlay getter', () => {
     const graph = createStandaloneSceneGraph();
     const home = addFrame(graph, 'Home', {
@@ -4302,7 +4302,7 @@ describe('ChromeProducer — ordinary canvas chrome', () => {
   });
 });
 
-describe('ChromeProducer — one visible scene for body-aligned chrome', () => {
+describe('ChromeProducer: one visible scene for body-aligned chrome', () => {
   it.each(['cancel', 'commit'] as const)(
     'follows LocalScene wrapper and grid previews before %s',
     (ending) => {

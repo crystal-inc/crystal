@@ -1,6 +1,6 @@
 {
   "id": "17-font-size-mixed",
-  "description": "Three runs at different fontSize — line.blockSize takes the max run blockSize.",
+  "description": "Three runs at different fontSize: line.blockSize takes the max run blockSize.",
   "fragmentJson": {
     "type": "doc",
     "content": [

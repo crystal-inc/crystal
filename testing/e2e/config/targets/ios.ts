@@ -27,17 +27,17 @@ import {
 } from '../remoteProvider.ts';
 
 /**
- * iOS simulator target — Appium XCUITest driver over the packaged crystal app.
+ * iOS simulator target: Appium XCUITest driver over the packaged crystal app.
  *
  * The `.app` bundle path is DERIVED from the deterministic simulator
  * build-output location (`packagedAppPath`); `onPrepare` fail-fasts NAMING the
- * expected path + build script if the artifact is absent — BEFORE the Appium
+ * expected path + build script if the artifact is absent: BEFORE the Appium
  * service starts. Device/OS profile come from optional env vars with documented
  * defaults (per-machine runtime knobs, not the target/artifact); only the
  * artifact is a hard gate.
  *
  * This is the LOCAL simulator config. A remote farm reuses the SAME target,
- * suites, harness, and specs and differs only in session — see
+ * suites, harness, and specs and differs only in session; see
  * `remoteProvider.ts`.
  */
 interface XcuitestCapabilities extends WebdriverIO.Capabilities {
@@ -78,7 +78,7 @@ const capabilities = {
   platformName: 'iOS',
   'appium:automationName': 'XCUITest',
   'appium:app': appPath,
-  // Device + OS image profile — recorded here (defaults) and overridable per
+  // Device + OS image profile: recorded here (defaults) and overridable per
   // machine. Boot the exact simulator first so the name resolves unambiguously.
   'appium:deviceName': deviceName,
   ...(process.env.CRYSTAL_IOS_VERSION === undefined

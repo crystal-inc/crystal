@@ -14,7 +14,7 @@ export interface ComparisonRow {
   metric: string;
   label: string;
   unit: PerfUnit;
-  /** Whether this key was reported by both runs or only one — a different `--script`/`--scene`
+  /** Whether this key was reported by both runs or only one: a different `--script`/`--scene`
    *  selection or an added/removed phase, rather than a metric that moved. */
   presence: 'both' | 'before-only' | 'after-only';
   before: number | null;
@@ -23,7 +23,7 @@ export interface ComparisonRow {
   afterUnavailable: boolean;
   delta: number | null;
   /** `(delta / before) * 100`. `null` when `delta` is `null`, or `before` is exactly `0`
-   *  (a percentage of zero isn't trustworthy — `delta` alone already says "0 -> N"). */
+   *  (a percentage of zero isn't trustworthy: `delta` alone already says "0 -> N"). */
   percent: number | null;
 }
 
@@ -38,7 +38,7 @@ export function rowKey(r: PerfResult): string {
 }
 
 /**
- * Pure diff between two result sets, matched by (script, scene, phase, metric). No I/O — the
+ * Pure diff between two result sets, matched by (script, scene, phase, metric). No I/O: the
  * impure half (getting `before` from a real other commit) is `compare.ts`'s
  * `compareAgainstRef`. Row order follows first appearance in `before` then `after`; since both
  * `Map`/`Set` preserve insertion order and the inputs are already ordered by phase × metric,

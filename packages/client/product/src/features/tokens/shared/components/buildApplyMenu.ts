@@ -120,7 +120,7 @@ function baseLabel(t: BindingTarget): string {
   }
 }
 
-/** Disambiguation key — items with the same key get numbered when more than
+/** Disambiguation key: items with the same key get numbered when more than
  *  one of them appears in the menu. Only collection-backed kinds (multiple
  *  fills/strokes/effects on a node) need the per-item slot disambiguation;
  *  every other kind has a deterministic field-based label that's already
@@ -138,7 +138,7 @@ function ambiguityKey(t: BindingTarget): string | null {
   }
 }
 
-/** "Stroke Width" → "Stroke 2 Width" — splice the index between the kind word
+/** "Stroke Width" → "Stroke 2 Width": splice the index between the kind word
  *  and any per-field qualifier so the label reads naturally for all collection
  *  kinds: "Fill 1" / "Stroke 2 Width" / "Effect Blur 3". */
 function withIndex(label: string, index: number): string {

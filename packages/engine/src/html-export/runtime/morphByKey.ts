@@ -26,14 +26,14 @@ export interface MorphResult {
   /** The subset of `changed` whose `.crystal-text` was replaced. */
   readonly textChanged: readonly string[];
   /**
-   * The subset of `changed` rebuilt whole — no trustworthy baseline, or the
-   * node gained or lost its `.crystal-variant` — so its element is new and
+   * The subset of `changed` rebuilt whole (no trustworthy baseline, or the
+   * node gained or lost its `.crystal-variant`) so its element is new and
    * carries the exported outer size, not a solved one.
    */
   readonly rebuilt: readonly string[];
   /**
-   * The subset of `changed` whose kept body had a part an entry may hold —
-   * a behavior wrapper or its `.crystal-text` — replaced, inserted or
+   * The subset of `changed` whose kept body had a part an entry may hold,
+   * a behavior wrapper or its `.crystal-text`, replaced, inserted or
    * removed. Paint layers are Crystal's look: replacing one (a colour edit)
    * is never reported here, so entries on that node keep running.
    */
@@ -95,7 +95,7 @@ const wrappers = (container: Element): HTMLElement[] =>
 /**
  * Throws unless every keyed element of `next` is a node with a body and
  * children container, sits directly in `<main>` or a `.crystal-children`, and
- * no key repeats — checked before anything is written.
+ * no key repeats: checked before anything is written.
  */
 export function validateMorphTarget(next: HTMLElement): void {
   const seen = new Set<string>();
@@ -420,7 +420,7 @@ function reconcile(
 
 /**
  * Morphs `live` (the document's `<main>`) from `previous` to `next` (both
- * detached `<main>` elements). Throws — before writing anything — when `next`
+ * detached `<main>` elements). Throws, before writing anything, when `next`
  * repeats a key or a keyed element sits outside the exported structure.
  */
 export function morphByKey(

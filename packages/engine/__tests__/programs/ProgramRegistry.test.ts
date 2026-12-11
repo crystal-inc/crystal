@@ -207,7 +207,7 @@ describe.each(backends)('%s program registry', (_name, open) => {
 
 describe('concurrent upserts on the yjs registry', () => {
   // A changes source + inputs, B (concurrently) changes only source. Whichever
-  // peer Yjs lets win, both must end on exactly one author's whole definition —
+  // peer Yjs lets win, both must end on exactly one author's whole definition,
   // never B's source with A's inputs.
   const a: ProgramDefinition = {
     ...fill,

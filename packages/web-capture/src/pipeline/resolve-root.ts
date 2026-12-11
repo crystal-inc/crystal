@@ -8,12 +8,12 @@
  * up from `<body>`; empty for `<body>` itself). A path of fewer than six parts is complete: it
  * names the element from `<body>` down, and if that child path finds nothing the element is
  * not on this load. Only a six-part path may have been shortened by the picker and no longer
- * start at `<body>`; it is then matched anywhere under `<body>` — and accepted only when
+ * start at `<body>`; it is then matched anywhere under `<body>`, and accepted only when
  * exactly one element matches, because guessing between several would capture the wrong one.
  *
  * `tag` is the picked element's lower-cased tag name (as the picker reports it, at most 32
- * characters). When given, an element of another tag is not the one the user picked — the page
- * has drifted structurally since — so it is refused rather than captured.
+ * characters). When given, an element of another tag is not the one the user picked (the page
+ * has drifted structurally since) so it is refused rather than captured.
  *
  * `selector`, instead of `path`, is any CSS selector; its first match in `<body>` is the root.
  */

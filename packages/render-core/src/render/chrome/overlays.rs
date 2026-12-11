@@ -19,7 +19,7 @@ use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 /// rect projected with the SAME `world_to_device` as everything else (no swim),
 /// filled with the grid's own color (RGBA straight, usually low alpha → the
 /// translucent overlay look). Bands scale with content (world→device), unlike the
-/// constant-px interaction chrome — a grid line tracks the frame at every zoom.
+/// constant-px interaction chrome: a grid line tracks the frame at every zoom.
 /// The producer already skipped invisible grids + frames without a grid, so this
 /// unconditionally fills whatever bands it's handed.
 pub(super) fn draw_layout_grids(canvas: &Canvas, grids: &[ChromeLayoutGrid], vp: &Viewport) {
@@ -116,7 +116,7 @@ pub(super) fn draw_measure_lines(
             }
 
             // Equal-spacing affordance (7c.3): a small `=` marker at the segment
-            // midpoint — two short parallel ticks running ALONG the segment,
+            // midpoint; two short parallel ticks running ALONG the segment,
             // offset to either side of its perpendicular center. Constant
             // on-screen size at any zoom (device-space px). The unit vectors are
             // `(dx/len, dy/len)` (along) and `(px, py)` (perpendicular).

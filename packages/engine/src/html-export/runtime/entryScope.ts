@@ -8,8 +8,8 @@ export interface EntryBinding {
 /**
  * Attribution and release of everything an entry registers asynchronously:
  * listeners, timers, animation frames and microtasks. Registrations made while
- * a binding is running — synchronously, or from a callback that binding
- * registered — are recorded on it, and their callbacks re-enter it and report
+ * a binding is running (synchronously, or from a callback that binding
+ * registered) are recorded on it, and their callbacks re-enter it and report
  * a throw on it instead of escaping to the page.
  */
 export interface EntryScope {

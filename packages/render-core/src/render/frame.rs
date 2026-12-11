@@ -29,8 +29,8 @@ impl FrameWork for TileBatch {
 
 /// Outcome of one timesliced frame.
 ///
-/// * `Full` — every scheduled tile was painted this frame; `pending` is drained.
-/// * `Partial` — the time budget was hit; work remains in `pending` and the next
+/// * `Full`: every scheduled tile was painted this frame; `pending` is drained.
+/// * `Partial`: the time budget was hit; work remains in `pending` and the next
 ///   `run_frame` call on the SAME iterator continues from where this one stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameType {
@@ -41,7 +41,7 @@ pub enum FrameType {
     /// Intentionally carries NO remaining-count: D.5 marshals `FrameType` to a
     /// single `i32` across the wasm boundary (`0 = Full`, `1 = Partial`) and the
     /// JS rAF caller only branches binary on it. The remaining count, if ever
-    /// needed, is out of band via `pending.len()` — do not enrich this enum.
+    /// needed, is out of band via `pending.len()`: do not enrich this enum.
     Partial,
 }
 
@@ -49,7 +49,7 @@ pub enum FrameType {
 /// time against the per-frame budget.
 ///
 /// Tests inject a deterministic fake (advancing by a fixed step per call).
-/// Production wraps `performance.now()` (browser) or a real timer — NOT
+/// Production wraps `performance.now()` (browser) or a real timer: NOT
 /// implemented here; D.5 / the wasm host supplies the concrete impl.
 pub trait Clock {
     /// Current time in milliseconds.
@@ -58,12 +58,12 @@ pub trait Clock {
     /// later `now_ms()` returns a value below an earlier one, the loop's
     /// `now_ms() - start` elapsed computation underflows (goes negative), the
     /// budget check `elapsed >= budget_ms` never trips, and the timeslice is
-    /// defeated — the frame runs until `pending` drains, the exact main-thread
+    /// defeated: the frame runs until `pending` drains, the exact main-thread
     /// jank this loop exists to prevent. `performance.now()` satisfies this.
     fn now_ms(&self) -> f64;
 }
 
-/// Monotonic `Clock` over `std::time::Instant` — the native counterpart of the
+/// Monotonic `Clock` over `std::time::Instant`: the native counterpart of the
 /// wasm layer's emscripten-backed MonotonicClock. `now_ms` is relative to
 /// construction, which satisfies the trait's monotonic-non-decreasing
 /// obligation (the engine only diffs values).
@@ -96,14 +96,14 @@ impl Clock for InstantClock {
 /// spent, then return.
 ///
 /// # Arguments
-/// * `pending` — the work source (D.2's `PendingTiles::batches`, or any iterator
+/// * `pending`: the work source (D.2's `PendingTiles::batches`, or any iterator
 ///   of a [`FrameWork`]). Items not painted this frame remain in the iterator.
-/// * `budget_ms` — the wall-clock budget for this frame, in milliseconds.
-/// * `clock` — the time source (injected; see [`Clock`]).
-/// * `max_tiles` — maximum number of represented tile cells submitted per frame.
-/// * `max_cost` / `read_cost` — cap and reader for cumulative expensive filter
+/// * `budget_ms`: the wall-clock budget for this frame, in milliseconds.
+/// * `clock`: the time source (injected; see [`Clock`]).
+/// * `max_tiles`: maximum number of represented tile cells submitted per frame.
+/// * `max_cost` / `read_cost`: cap and reader for cumulative expensive filter
 ///   work recorded by completed items.
-/// * `paint_tile` — paints one work item (the real Skia work supplied by D.5).
+/// * `paint_tile`: paints one work item (the real Skia work supplied by D.5).
 ///
 /// # Returns
 /// [`FrameType::Full`] if `pending` was drained, [`FrameType::Partial`] if the
@@ -113,7 +113,7 @@ impl Clock for InstantClock {
 /// The caller MUST keep the same `pending` iterator across frames until a call
 /// returns `Full`, then rebuild it. Because a `Partial` frame only stops pulling
 /// from `pending`, the iterator retains its position and the next frame resumes
-/// exactly where this one left off — no tile is painted twice and none is
+/// exactly where this one left off: no tile is painted twice and none is
 /// skipped.
 ///
 /// # Budget edge case
@@ -121,7 +121,7 @@ impl Clock for InstantClock {
 /// least one item always makes progress. With `budget_ms <= 0` the first
 /// post-item check returns `Partial` unless that item drained `pending`.
 // The eight params are cohesive frame-loop knobs (budget, clock, batch size, the
-// two caps, the cost reader, the paint closure) — splitting them into a struct
+// two caps, the cost reader, the paint closure): splitting them into a struct
 // would obscure the timeslice contract, so the lint is allowed here by intent.
 #[allow(clippy::too_many_arguments)]
 pub fn run_frame<Work: FrameWork>(
@@ -185,7 +185,7 @@ pub fn run_frame_admitted<Work: FrameWork>(
                 painted += tile_count;
 
                 // BAKE-COUNT CAP. The TIME budget bounds CPU recording, but a tile's
-                // real cost lands at the GPU FLUSH of the batch — so a frame that
+                // real cost lands at the GPU FLUSH of the batch, so a frame that
                 // records many cheap tiles still flushes them all (measured: 192
                 // tiles → ~34 ms flush on a band-cross / zoom-out re-bake). Cap the
                 // count so the flush stays bounded; the rest stream over the next
@@ -196,7 +196,7 @@ pub fn run_frame_admitted<Work: FrameWork>(
                 }
 
                 // BAKE-COST CAP. The tile COUNT is a poor proxy for flush cost when
-                // tiles carry layer blurs — each live `save_layer` blur is a heavy
+                // tiles carry layer blurs: each live `save_layer` blur is a heavy
                 // GPU filter (measured: 291 save_layers in one re-bake → 382 ms
                 // flush). `read_cost()` returns the cumulative per-frame save_layer
                 // tally; once it crosses `max_cost` we stop so a blur-heavy re-bake
@@ -209,7 +209,7 @@ pub fn run_frame_admitted<Work: FrameWork>(
 
                 // Check the clock after EVERY tile. The old batch-boundary
                 // cadence (every 16) let a heavy-scene frame record ~16 × the
-                // per-tile cost before the FIRST clock read — measured on
+                // per-tile cost before the FIRST clock read: measured on
                 // heavy-mixed interaction as 50 ms of tile_paint inside a
                 // 16 ms budget (tiles there cost ~3 ms each: dense nodes +
                 // effects + text). One `now_ms` per tile is noise (≤ the tile
@@ -218,7 +218,7 @@ pub fn run_frame_admitted<Work: FrameWork>(
                     return FrameType::Partial;
                 }
             }
-            // `pending` drained — everything scheduled was painted.
+            // `pending` drained: everything scheduled was painted.
             None => return FrameType::Full,
         }
     }
@@ -226,8 +226,8 @@ pub fn run_frame_admitted<Work: FrameWork>(
 
 /// Run one timesliced slice of the SETTLE REINDEX (C.8 step 2): re-derive root
 /// subtrees from `roots[*next..]` under a time budget, advancing `*next` past
-/// every root processed this frame. Structurally the twin of [`run_frame`] —
-/// same `Full`/`Partial` contract — but it keeps a BATCH clock cadence (per-
+/// every root processed this frame. Structurally the twin of [`run_frame`],
+/// same `Full`/`Partial` contract, but it keeps a BATCH clock cadence (per-
 /// root cost is µs-scale, so a per-item clock read would dominate; unlike the
 /// per-TILE deadline in run_frame, where one item costs milliseconds) and it
 /// walks a SLICE of a `&[u32]` by index instead of draining an iterator, so the
@@ -235,14 +235,14 @@ pub fn run_frame_admitted<Work: FrameWork>(
 /// being rebuilt lives in caller state, mutated by `process_root`).
 ///
 /// # Arguments
-/// * `roots` — the snapshot of root ids to re-derive (captured when the reindex
+/// * `roots`: the snapshot of root ids to re-derive (captured when the reindex
 ///   started; stable across the resumed frames).
-/// * `next` — IN/OUT cursor: the index of the next root to process. Advanced past
+/// * `next` (IN/OUT cursor): the index of the next root to process. Advanced past
 ///   each processed root. `*next == roots.len()` means the reindex is complete.
-/// * `budget_ms` — wall-clock budget for this frame.
-/// * `clock` — injected monotonic time source (see [`Clock`]).
-/// * `batch` — clock-check granularity in roots (`0` treated as `1`).
-/// * `process_root` — re-derives one root subtree's tiles (the real work).
+/// * `budget_ms`: wall-clock budget for this frame.
+/// * `clock`: injected monotonic time source (see [`Clock`]).
+/// * `batch`: clock-check granularity in roots (`0` treated as `1`).
+/// * `process_root`: re-derives one root subtree's tiles (the real work).
 ///
 /// # Returns
 /// [`FrameType::Full`] when `*next` reaches `roots.len()` (reindex complete),
@@ -286,7 +286,7 @@ mod tests {
 
     #[test]
     fn heavy_tiles_stop_at_the_deadline_not_the_batch_boundary() {
-        // A tile costing 3 ms under a 16 ms budget must stop after ~6 tiles —
+        // A tile costing 3 ms under a 16 ms budget must stop after ~6 tiles:
         // the deadline check runs PER TILE. The old every-`batch` cadence let
         // a heavy frame record ~16 × 3 = 48 ms of tile paint before the first
         // clock read (the measured 50 ms tile_paint / 100 ms frames on
@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(
             painted_b,
             vec![(1, 0), (2, 0), (3, 0), (4, 0), (5, 0)],
-            "frame 2 painted set B — the rest, resuming from the stop point"
+            "frame 2 painted set B: the rest, resuming from the stop point"
         );
 
         assert_eq!(pending.next(), None, "no entries survive the full frame");
@@ -466,17 +466,14 @@ mod tests {
             .filter(|t| painted_b.contains(t))
             .copied()
             .collect();
-        assert!(
-            intersection.is_empty(),
-            "A ∩ B == ∅ — no tile painted twice"
-        );
+        assert!(intersection.is_empty(), "A ∩ B == ∅: no tile painted twice");
     }
 
     #[test]
     fn clock_is_checked_per_tile() {
         // The deadline check runs after EVERY tile (the old per-batch cadence
         // let a heavy frame record batch × per-tile-cost before the first
-        // read — the 50 ms tile_paint on heavy-mixed). The clock jumps over
+        // read: the 50 ms tile_paint on heavy-mixed). The clock jumps over
         // budget on its first elapsed read → exactly ONE tile paints.
         let tiles = vec![(0, 0), (1, 0), (2, 0), (3, 0)];
         let mut pending = tiles.into_iter();
@@ -504,7 +501,7 @@ mod tests {
 
     #[test]
     fn zero_budget_paints_one_tile_then_stops() {
-        // budget <= 0: the first post-tile clock check fires immediately —
+        // budget <= 0: the first post-tile clock check fires immediately,
         // exactly ONE tile is painted (the progress guarantee) before stopping.
         let tiles = vec![(0, 0), (1, 0), (2, 0), (3, 0)];
         let mut pending = tiles.into_iter();
@@ -582,7 +579,7 @@ mod tests {
     #[test]
     fn max_tiles_cap_stops_at_count_even_with_budget_room() {
         // BAKE-COUNT CAP: with a generous time budget and zero cost, the frame
-        // must still stop after exactly `max_tiles` painted — the flush-bounding
+        // must still stop after exactly `max_tiles` painted, the flush-bounding
         // guarantee. Cap 3 over 5 tiles → paints 3, Partial, 2 remain.
         let tiles = vec![(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)];
         let mut pending = tiles.into_iter();
@@ -654,7 +651,7 @@ mod tests {
     #[test]
     fn max_cost_cap_paints_at_least_one_tile_progress_guarantee() {
         // Even when a SINGLE tile's paint already pushes the tally past max_cost,
-        // one tile is always painted first (the documented progress guarantee) —
+        // one tile is always painted first (the documented progress guarantee):
         // the cap check runs AFTER the tile. Cost 20/tile, cap 5 → paint 1, stop.
         let cost = std::rc::Rc::new(std::cell::Cell::new(0u32));
         let tiles = vec![(0, 0), (1, 0), (2, 0)];
@@ -728,7 +725,7 @@ mod tests {
     #[test]
     fn reindex_resumes_from_cursor_across_frames() {
         // Same cursor across two frames. Frame 1 processes set A (Partial), frame 2
-        // the rest (Full). A ∪ B == all roots, A ∩ B == ∅ — no double-process.
+        // the rest (Full). A ∪ B == all roots, A ∩ B == ∅: no double-process.
         let roots = [10u32, 20, 30, 40, 50, 60];
         let mut next = 0usize;
 
@@ -745,7 +742,7 @@ mod tests {
         let mut b = Vec::new();
         let r2 = run_reindex(&roots, &mut next, 1000.0, &clock2, 1, |id| b.push(id));
         assert_eq!(r2, FrameType::Full, "frame 2 completes the reindex");
-        assert_eq!(b, vec![20, 30, 40, 50, 60], "frame 2 set B — the rest");
+        assert_eq!(b, vec![20, 30, 40, 50, 60], "frame 2 set B: the rest");
         assert_eq!(next, roots.len(), "cursor reached the end");
 
         // A ∪ B == all; A ∩ B == ∅.

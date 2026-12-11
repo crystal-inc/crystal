@@ -4,7 +4,7 @@ import type { SnapTarget } from './types';
 /**
  * One live-measurement dimension segment: the gap between the dragged box's
  * edge and the nearest neighbor / parent edge on ONE side. PURE
- * geometry in world space — the renderer projects + draws the red segment, the
+ * geometry in world space: the renderer projects + draws the red segment, the
  * end-ticks, and the distance number.
  *
  * `side` names the dragged box's edge the gap is measured FROM. The segment runs
@@ -74,7 +74,7 @@ function overlapMid(a0: number, a1: number, b0: number, b1: number): number {
  *  - TOP/BOTTOM: the same logic on the vertical axis.
  *
  * `targets` are the siblings + parent from `getSnapTargets` (already excludes the
- * dragged ids + inert containers). Pure — no graph access, fully unit-tested.
+ * dragged ids + inert containers). Pure: no graph access, fully unit-tested.
  */
 export function computeMeasurements(
   movingBounds: Bounds,
@@ -104,7 +104,7 @@ export function computeMeasurements(
     if (overlaps(m.top, m.bottom, t.top, t.bottom)) {
       // The candidate edge on the LEFT: a sibling's right edge if it sits left of
       // the box, else the parent's left edge if it encloses the box left side.
-      // Skip candidates whose resulting gap is ≤ epsilon — a FLUSH neighbor
+      // Skip candidates whose resulting gap is ≤ epsilon: a FLUSH neighbor
       // (gap 0) must not mask the real positive-gap measurement to a parent / next
       // sibling out, nor emit a degenerate zero-length segment (the real
       // distance is shown, not a zero to a flush neighbor).

@@ -6,8 +6,8 @@ import {
 } from './editorTabs';
 
 /**
- * The strip is two lists: PAGES on the left — every page of the open document,
- * in the document's own order — and SPACES on the right: browsers, splits and
+ * The strip is two lists: PAGES on the left (every page of the open document,
+ * in the document's own order) and SPACES on the right: browsers, splits and
  * pages of other workspaces opened while this workspace was open, in the order
  * they were opened. Another workspace's spaces wait on its own strip; the
  * active tab is always listed. Shortcut order follows what the reader sees.

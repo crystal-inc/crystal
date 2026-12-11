@@ -13,7 +13,7 @@ function solidFill(color: {
   return { paint: { type: 'solid', color }, opacity: 1, visible: true };
 }
 
-describe('fillToAttrs — solid', () => {
+describe('fillToAttrs: solid', () => {
   it('emits a hex fill and folds alpha × opacity into fill-opacity', () => {
     const ctx = makeCtx();
     const attrs = fillToAttrs(
@@ -38,7 +38,7 @@ describe('fillToAttrs — solid', () => {
   });
 });
 
-describe('fillToAttrs — gradients', () => {
+describe('fillToAttrs: gradients', () => {
   it('emits a <linearGradient> def and a url() ref with the stops', () => {
     const ctx = makeCtx();
     const attrs = fillToAttrs(
@@ -168,7 +168,7 @@ describe('strokeToAttrs', () => {
   });
 });
 
-describe('fillToAttrs — program', () => {
+describe('fillToAttrs: program', () => {
   it('program fill emits no paint and a program-unsupported diagnostic', () => {
     const ctx = makeCtx();
     const attrs = fillToAttrs(

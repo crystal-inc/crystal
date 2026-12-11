@@ -118,10 +118,10 @@ interface PenPreviewSource {
  * Components whose change can move, hide, or recolor a container label. The label
  * layout reads a node's world transform (`transform`), visibility (`appearance`),
  * and component-system roles (`componentVariant` / `componentSet` / `instance` → the
- * component-family label color) — plus name + parent-eligibility, which arrive as a
+ * component-family label color), plus name + parent-eligibility, which arrive as a
  * STRUCTURAL change (absent `nodeTouches`, handled below). A `nodeTouches` set
  * limited to OTHER keys (`fills` / `strokes` / `effects` / `cornerRadius` / …) is
- * NOT label-relevant — the same DENY-list discipline `decideShapeUpdate` uses for
+ * NOT label-relevant: the same DENY-list discipline `decideShapeUpdate` uses for
  * geometry re-tessellation. (The component-system keys are defence-in-depth: in
  * practice they're always written alongside a structural add/reparent in the same
  * atomic, but listing them keeps the gate self-sufficient.)
@@ -165,7 +165,7 @@ function needsLabelPreparationInvalidation(dirty: DirtyFlags): boolean {
  * overlay band. The band geometry reads a frame's world box (`transform`) and its
  * grid config (`layoutGrids`); nothing else feeds it. A `nodeTouches` set limited
  * to OTHER keys (`fills` / `strokes` / `effects` / `appearance` / …) is NOT
- * grid-relevant — the same DENY-list discipline the label gate uses.
+ * grid-relevant: the same DENY-list discipline the label gate uses.
  */
 const GRID_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
   'transform',
@@ -178,11 +178,11 @@ const GRID_SOURCE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
 
 /**
  * Does this frame's node-dirty set touch anything the layout-grid overlay depends
- * on? A STRUCTURAL change (add / remove / recreate — absent or empty `nodeTouches`)
+ * on? A STRUCTURAL change (add / remove / recreate: absent or empty `nodeTouches`)
  * is always relevant (a grid frame may have appeared / vanished). A component edit
  * is relevant only when it touched `transform` (the world box the bands ride) or
  * `layoutGrids` (the grid config / visibility). Grids carry NO scale-dependent
- * layout, so — unlike the labels — a scale change is NOT a grid input.
+ * layout, so, unlike the labels, a scale change is NOT a grid input.
  */
 const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
   new Set(['transform', 'componentVariant', 'componentSet']);
@@ -194,11 +194,11 @@ const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
  *
  * The CONTEXT-DERIVABLE chrome lives here: selection boxes + size badge, the
  * hover outline, container labels, corner-radius handles, and the path-edit
- * vertex overlay — all pure transforms of `(graph, selection, presence,
+ * vertex overlay; all pure transforms of `(graph, selection, presence,
  * worldTransformCache, viewport, theme, lodFlags)`.
  *
- * GESTURE-TRANSIENT chrome — the marquee rubber-band, snap guide lines, and the
- * pen creation preview — is ALSO gathered here. The producer reads live gesture
+ * GESTURE-TRANSIENT chrome (the marquee rubber-band, snap guide lines, and the
+ * pen creation preview) is ALSO gathered here. The producer reads live gesture
  * state through the engine plugins:
  *   - marquee → the `'selection'` plugin's `marquee` getter (SelectionHandler),
  *   - snap guides → the `'snap'` plugin's `getGuides()` (`SnapGuideStore`),
@@ -206,15 +206,15 @@ const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
  *     through `collectPenCreationChrome`.
  *
  * PERFORMANCE (#6). Every collector here is bounded by its gesture / selection
- * EXCEPT the THREE O(scene) collectors — `collectContainerLabelsChrome`
+ * EXCEPT the THREE O(scene) collectors: `collectContainerLabelsChrome`
  * (`getAllNodes()` + per-label `measureText`) and `collectLayoutGridsChrome`
  * plus `collectComponentSetOutlinesChrome` (both are a `getAllNodes()` walk plus
  * a per-node component check). Re-running them on every awake
- * frame — including every Partial-settle drain frame — is a fixed O(scene) tax
+ * frame, including every Partial-settle drain frame, is a fixed O(scene) tax
  * so all three follow the same dirty-flag invalidation boundary as the scene delta.
  * Their results are CACHED and recomputed only on a relevant `DirtyFlags` change:
  * labels on a label-relevant change (transform / appearance / structure / scale /
- * selection), grids on a grid-relevant change (transform / layoutGrids / structure —
+ * selection), grids on a grid-relevant change (transform / layoutGrids / structure:
  * plus presence, but only when the scene actually HAS grids, since grids are pan-
  * AND zoom-invariant world rects so a pure pan / zoom / non-grid edit reuses the
  * cache). The bounded chrome stays per-frame (the marquee / pen rubber-band wakes
@@ -222,7 +222,7 @@ const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
  *
  * Live-measurement chrome (`collectMeasurementChrome` + friends) has no live
  * gesture producer yet (no gesture computes `Measurement[]` today), so it is not
- * gathered here — it lands when a measurement gesture drives it.
+ * gathered here. It lands when a measurement gesture drives it.
  */
 function createSelectionWorldSummaryReader(
   owner: CacheSlot<SelectionChromePreparation | null>,
@@ -236,7 +236,7 @@ function createSelectionWorldSummaryReader(
   };
 }
 
-/** Ids as either a set or the keys of a map — what an id lookup needs. */
+/** Ids as either a set or the keys of a map: what an id lookup needs. */
 type IdLookup = ReadonlySet<string> | ReadonlyMap<string, unknown>;
 const NO_PREVIEW_IDS: IdLookup = new Set<string>();
 
@@ -349,15 +349,15 @@ export class ChromeProducer {
   /**
    * The viewport scale the cached labels were laid out at. A SCALE change re-runs
    * the layout (ellipsis truncation + the fits-an-ellipsis gate + collision all scale
-   * with zoom); a pure PAN does not — the emitted labels are pan-invariant world
+   * with zoom); a pure PAN does not: the emitted labels are pan-invariant world
    * boxes that render-core re-projects to the live pan at blit time.
    */
   private lastScale = Number.NaN;
   /**
    * Cached output of the SECOND O(scene) collector (`collectLayoutGridsChrome`).
    * Recomputed only when a grid-relevant input changed (see `build`); reused by
-   * reference otherwise, so a pan / zoom / non-grid edit — and any drag in a
-   * grid-free doc — pays O(1) for it instead of a full `getAllNodes()` walk.
+   * reference otherwise, so a pan / zoom / non-grid edit, and any drag in a
+   * grid-free doc, pays O(1) for it instead of a full `getAllNodes()` walk.
    * Owner: this producer; capacity: one latest collection, no node references.
    * Validity: source config/structure always; presence/transform when a visible
    * source can emit bands after geometry changes. Degenerate metadata stays
@@ -413,8 +413,8 @@ export class ChromeProducer {
     });
     // The base measurer: an injected one (tests), else canvas-backed when a DOM is
     // available (production), else a font-size box (headless) so collision AABBs
-    // still have a second axis. Wrap it in a (fontSize, text) cache — the family is
-    // constant (`Inter`) — so a re-layout never re-`measureText`s an unchanged label.
+    // still have a second axis. Wrap it in a (fontSize, text) cache (the family is
+    // constant (`Inter`)) so a re-layout never re-`measureText`s an unchanged label.
     // The two parts are joined by NUL rather than a printable separator, so a
     // name that contains the separator can't collapse two pairs onto one key.
     const base =
@@ -488,7 +488,7 @@ export class ChromeProducer {
         local.kind === 'scale');
     /**
      * A MOVE gets out of its own way: for as long as one runs, the chrome that
-     * describes the element being carried is not drawn — the selection frame,
+     * describes the element being carried is not drawn; the selection frame,
      * its handles, the corner knobs, the size badge and the hover outline. All
      * of it says what is being held, which is under the pointer where the user
      * can already see it; hiding it leaves the screen to say the thing the user
@@ -639,7 +639,7 @@ export class ChromeProducer {
           worldTransformCache: wtc,
         });
 
-    // Layout-grid overlay bands (L2b) — the SECOND O(scene) collector (#6). EVERY
+    // Layout-grid overlay bands (L2b): the SECOND O(scene) collector (#6). EVERY
     // frame-with-grids in the scene, not just the selection (the reference tool
     // shows grids on unselected frames too). CACHED like the container labels:
     // recompute only on a grid-relevant change; grids are pan- AND zoom-invariant
@@ -768,12 +768,12 @@ export class ChromeProducer {
       null;
     const penChrome = collectPenCreationChrome({ pen: penState, viewport });
 
-    // Path-edit and pen-creation share the `pathVertices` slot (mutually exclusive
-    // — you can't path-edit a committed node while drawing a new one). When a pen
+    // Path-edit and pen-creation share the `pathVertices` slot (mutually exclusive:
+    // you can't path-edit a committed node while drawing a new one). When a pen
     // gesture is live its vertices win; otherwise the path-edit overlay's.
     const pathVertices = penState ? penChrome.pathVertices : pathEditVertices;
 
-    // ── Container labels — the ONE O(scene) collector (#6) ────────────────────
+    // ── Container labels: the ONE O(scene) collector (#6) ────────────────────
     // Recompute the label layout only on a label-relevant change; reuse the cache
     // otherwise. A pure pan keeps the cache (labels are pan-invariant world boxes);
     // a scale change re-runs it (ellipsis + the fits-an-ellipsis gate + collision).
@@ -1035,12 +1035,12 @@ export class ChromeProducer {
   }
 
   /**
-   * Screen-space hit test for click-to-select on a container's NAME label — the
+   * Screen-space hit test for click-to-select on a container's NAME label: the
    * render-core provider behind `getPlugin('containerLabels')` that
    * `SelectionHandler` resolves. The label-layout owner answers directly.
    * Re-lays out the labels at the live viewport, because labels are
-   * screen-space chrome — a pan moves them, so the hit quads must track the
-   * current viewport. Only the painted text is hittable — the label's own
+   * screen-space chrome: a pan moves them, so the hit quads must track the
+   * current viewport. Only the painted text is hittable: the label's own
    * oriented quad (`bounds.quad`, the rectangle the name is drawn into), never
    * the whole container width and never an upright box around a turned name.
    * Returns the node id under the point, or null.

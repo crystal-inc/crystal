@@ -355,7 +355,7 @@ describe('useFill', () => {
   });
 });
 
-describe('useFill — mixed (whole-section)', () => {
+describe('useFill: mixed (whole-section)', () => {
   it('reports mixed=true and empty fills when nodes carry different fill lists', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
@@ -377,7 +377,7 @@ describe('useFill — mixed (whole-section)', () => {
   });
 
   it('is NOT mixed when fills are visually identical but carry different referenceIds', async () => {
-    // referenceId is a lazy per-node handle, excluded from equalFill — two nodes
+    // referenceId is a lazy per-node handle, excluded from equalFill: two nodes
     // with the same visible fill must read as uniform, never Mixed (otherwise any
     // multi-selection touched by a bind / modifier would falsely read Mixed).
     const { doc, wrapper } = await setup();
@@ -459,7 +459,7 @@ describe('useFill — mixed (whole-section)', () => {
     expect(fb?.[0]?.opacity).toBe(0.5);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
-    // One undo restores the original uneven lists — the collapse was one action.
+    // One undo restores the original uneven lists: the collapse was one action.
     await act(async () => {
       doc.undo.undo();
     });
@@ -484,11 +484,11 @@ describe('useFill — mixed (whole-section)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Scrub — the fill color / opacity DRAG previews on the LocalScene overlay and
+// Scrub: the fill color / opacity DRAG previews on the LocalScene overlay and
 // batches on release. A scrub is `begin → updateFill×N → commit`; every frame
 // previews (committed graph pristine), the whole drag lands as ONE undo entry.
 // Wires the module singletons (currentDoc + currentLocalScene) the gesture path
-// resolves at call time — mirrors `useEditSelection.dom.test.tsx`.
+// resolves at call time: mirrors `useEditSelection.dom.test.tsx`.
 // ---------------------------------------------------------------------------
 
 async function setupGesture(): Promise<{
@@ -529,7 +529,7 @@ const useFillHarness = (ids: readonly string[]) => ({
   gesture: useLiveEditSession(),
 });
 
-describe('useFill — scrub (gesture preview batches on release)', () => {
+describe('useFill: scrub (gesture preview batches on release)', () => {
   it('adds a fill discretely, cancels a preview, and commits a later scrub in one undo step', async () => {
     const { doc, localScene, wrapper } = await setupGesture();
     const graph = doc.getPages()[0].sceneGraph;
@@ -574,12 +574,12 @@ describe('useFill — scrub (gesture preview batches on release)', () => {
         result.current.fill.updateFill(0, { opacity: o });
     });
 
-    // Committed graph pristine — no value change, no version bump, no undo entry.
+    // Committed graph pristine: no value change, no version bump, no undo entry.
     expect(opacityOf(doc, 'a')).toBe(1);
     expect(opacityOf(doc, 'b')).toBe(1);
     expect(graph.getVersion()).toBe(version);
     expect(doc.undo.undoStackLength).toBe(baseline);
-    // Preview lands on the overlay — the render-side view shows the drag.
+    // Preview lands on the overlay: the render-side view shows the drag.
     expect(
       localScene.getEffectiveNode('a')!.components.fills!.fills[0]!.opacity,
     ).toBe(0.6);

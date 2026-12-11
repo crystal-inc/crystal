@@ -18,7 +18,7 @@ const NO_CORRECTION = { correction: IDENTITY_AFFINE, guides: [] as SnapLine[] };
 
 /**
  * The correction a resize's matrix takes on the LEFT so the box it lands the
- * selection in sits on nearby snap targets — in WORLD space, alongside the
+ * selection in sits on nearby snap targets, in WORLD space, alongside the
  * guides to draw.
  *
  * SNAPPING CORRECTS THE MATRIX, NOT THE PATCHES. It used to rewrite the finished
@@ -32,7 +32,7 @@ const NO_CORRECTION = { correction: IDENTITY_AFFINE, guides: [] as SnapLine[] };
  *
  * THE CORRECTION IS A SCALE ABOUT A POINT, so it is only a legitimate thing to
  * compose while every box it will land on is WORLD-AXIS-ALIGNED. Applied to a
- * turned or sheared member an axis-aligned scale SHEARS it — a resize nobody
+ * turned or sheared member an axis-aligned scale SHEARS it: a resize nobody
  * asked for, produced by a guide the user was only aiming at. That is one
  * precondition, stated once and answered here, in place of the two `rotation !==
  * 0` bail-outs that used to sit around the patch rewrite: those were the same
@@ -41,7 +41,7 @@ const NO_CORRECTION = { correction: IDENTITY_AFFINE, guides: [] as SnapLine[] };
  *
  * MEASURED OVER THE WHOLE SELECTION, ONE CORRECTION FOR ALL OF IT. Each scope
  * grows from its own anchor, but they are dragged by one handle and the box the
- * user watches for a guide is the union — so the union is what is snapped, and
+ * user watches for a guide is the union, so the union is what is snapped, and
  * every scope takes the same correction. A per-scope answer would put two frames
  * on two different guides from a single drag.
  *
@@ -110,7 +110,7 @@ export function snapResizeCorrection(
  * Two conditions. The scope's parent must place it in world space by a pure
  * TRANSLATION, or its box's axes are not the world's and the snap targets are
  * measured against the wrong ones. And every box the matrix will be composed
- * onto — carried descendants included, since they take the correction too — must
+ * onto (carried descendants included, since they take the correction too) must
  * be unturned and unsheared. A MIRRORED box is fine: reflecting about its own
  * centre permutes its corners without turning it, and an axis-aligned scale
  * commutes with that.

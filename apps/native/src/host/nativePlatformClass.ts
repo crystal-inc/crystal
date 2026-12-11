@@ -16,7 +16,7 @@ const HAS_WINDOW_CONTROLS: Record<string, boolean | undefined> = {
  * `.native-macos`, which turns on the titlebar inset + window drag strip), and
  * on a platform with window controls follows whether they are on screen.
  *
- * The OS comes from the Rust `host_platform` command — compile-time `cfg`, the
+ * The OS comes from the Rust `host_platform` command: compile-time `cfg`, the
  * only authority. The frontend must not sniff `navigator.platform` / the user
  * agent: iPadOS reports itself as a Mac in desktop mode, which would give an
  * iPad macOS titlebar chrome it has no traffic lights for.
@@ -37,7 +37,7 @@ export function applyNativePlatformClass(document: Document): () => void {
       document.documentElement.classList.add(className);
     })
     .catch(() => {
-      // No shell to ask (browser dev server / command unavailable) — stay on
+      // No shell to ask (browser dev server / command unavailable): stay on
       // the platform-neutral styling rather than guessing.
     });
 

@@ -9,7 +9,7 @@
  * This file drives the WHOLE preview wire: the gesture writes its presence
  * override, the presence-modifier bridge resolves that override into the exact
  * `set_modifier_box` call render-core would receive, and a recording sink
- * captures it. Nothing is asserted against an intermediate — the question is
+ * captures it. Nothing is asserted against an intermediate: the question is
  * what render-core is TOLD, because that is what the user sees during the drag.
  *
  * The gap this closes was invisible to every existing test: the gesture already
@@ -25,7 +25,7 @@
  *   - NOT 45°, where `sin` and `cos` are equal and a sign error in the shear
  *     lands on the right answer anyway;
  *   - a square and a bar, so the layout is LOPSIDED along the members' shared
- *     frame — a symmetric pair collapses the hull and the members' own frame
+ *     frame: a symmetric pair collapses the hull and the members' own frame
  *     onto the same box;
  *   - under a frame at (500, 300), so a preview that forgot to lift the
  *     parent-local patch into world space lands 500/300 out.
@@ -221,7 +221,7 @@ function handlePoint(
 
 /**
  * Grab `position`, drag it by `delta`, and return the box calls the bridge
- * emitted for that LIVE frame — before the gesture is released.
+ * emitted for that LIVE frame, before the gesture is released.
  */
 function previewDrag(
   graph: Graph,
@@ -282,7 +282,7 @@ describe('the live preview of a multi-selection resize carries the shear', () =>
       { x: DRAG, y: 0 },
     );
 
-    // Closed form for a member turned by `ANGLE` under diag(f, 1) — derived
+    // Closed form for a member turned by `ANGLE` under diag(f, 1): derived
     // from the two column directions, not by re-running the code under test.
     const f = (HULL.width + DRAG) / HULL.width;
     const sin = Math.sin(ANGLE * DEG);
@@ -298,7 +298,7 @@ describe('the live preview of a multi-selection resize carries the shear', () =>
     }
 
     // AND THE PREVIEW IS THE COMMIT. Releasing here must land the same shear on
-    // the document — a preview that agreed with nothing would be no better.
+    // the document: a preview that agreed with nothing would be no better.
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
     for (const m of MEMBERS) {
       expect(transformOf(graph, m.id).skew, m.id).toBeCloseTo(expectedSkew, 6);
@@ -336,7 +336,7 @@ describe('the live preview of a multi-selection resize carries the shear', () =>
    * A member that arrives ALREADY sheared and mirrored previews the shear the
    * GESTURE produces, not the one it started with. The box override replaces
    * the local box rather than merging into it, so the committed value must not
-   * survive underneath — a bridge that only filled the field in when the
+   * survive underneath: a bridge that only filled the field in when the
    * override happened to carry one would pass the two tests above and still
    * strand a stale parallelogram on screen for the whole drag.
    *

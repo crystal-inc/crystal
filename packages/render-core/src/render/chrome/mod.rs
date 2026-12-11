@@ -1,7 +1,7 @@
 //! PRODUCTION screen-space chrome pass (7a.3).
 //!
-//! Draws the editing CHROME — selection boxes + transform handles, snap guides,
-//! marquee, hover outline, container labels, remote cursors — from the decoded
+//! Draws the editing CHROME (selection boxes + transform handles, snap guides,
+//! marquee, hover outline, container labels, remote cursors) from the decoded
 //! `ChromeState` (7a.2), in SCREEN space, AFTER the content tile blit
 //! (world→device projection + constant-device-px handles).
 //!
@@ -164,7 +164,7 @@ pub(crate) fn paint_chrome_with_strokes(
     }
 
     // ── SELECTION boxes + handles ───────────────────────────────────────
-    // BLOK 3.4: the pass is BOUNDED — off-screen boxes are culled and the
+    // BLOK 3.4: the pass is BOUNDED; off-screen boxes are culled and the
     // Legacy rectangle highlights retain their cap. Member contours are culled
     // to the viewport and batched by accent, without dropping selected shapes.
     let plan = selection_draw_plan(&chrome.selection, viewport, MAX_SECONDARY_SELECTION_BOXES);
@@ -217,7 +217,7 @@ pub(crate) fn paint_chrome_with_strokes(
             stroke.set_stroke_width(hairline * DROP_TARGET_STROKE_MUL);
         } else if !sel.is_primary && !sel.show_handles {
             // A non-primary, handle-less box is a per-node outline in a
-            // multi-selection — drawn lighter so the primary, handle-bearing
+            // multi-selection: drawn lighter so the primary, handle-bearing
             // box reads as the main chrome. Preserves the accent RGB, drops the
             // alpha.
             stroke.set_alpha(SECONDARY_BOX_ALPHA);

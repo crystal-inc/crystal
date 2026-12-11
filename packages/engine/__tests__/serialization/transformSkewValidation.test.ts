@@ -18,14 +18,14 @@ function componentsWith(transform: Record<string, unknown>) {
 
 const BOX = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
 
-describe('transform validation — skew', () => {
+describe('transform validation: skew', () => {
   it('accepts a transform carrying skew', () => {
     expect(() =>
       validateComponents(componentsWith({ ...BOX, skew: 30 }), 'node'),
     ).not.toThrow();
   });
 
-  it('accepts a transform without skew — the field is optional', () => {
+  it('accepts a transform without skew: the field is optional', () => {
     expect(() => validateComponents(componentsWith(BOX), 'node')).not.toThrow();
   });
 

@@ -82,7 +82,7 @@ export function useLayerCollapse() {
 
   // Seed-once per graph: collapse all parents so only roots show on first load.
   // The graph hydrates asynchronously, so `graph` identity can be set BEFORE its
-  // nodes exist — the first non-empty pass is what seeds. No effect: the seeding
+  // nodes exist: the first non-empty pass is what seeds. No effect: the seeding
   // is done by ADJUSTING STATE DURING RENDER when the graph changes (React's
   // documented alternative to a sync effect), guarded by `seededGraph` so it
   // runs exactly once per graph and never re-collapses after the user expands a
@@ -90,7 +90,7 @@ export function useLayerCollapse() {
   const graph = useCanvasSceneStore((s) => s.graph);
   // Subscribe to structuralVersion (bumps on add/remove/reparent) purely to
   // drive the re-render that re-runs the seeding check below as nodes hydrate /
-  // on page switch — the value itself is unused.
+  // on page switch: the value itself is unused.
   useCanvasSceneStore((s) => s.structuralVersion);
   const [seededGraph, setSeededGraph] = useState<SceneGraph | null>(null);
   // Rows collapsed when their node was removed, so Undo restores them as they

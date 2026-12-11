@@ -8,7 +8,7 @@ import type { ConstraintValue } from '@repo/engine/nodes';
  * disagree about what the current constraints look like.
  *
  * `stretch` pins BOTH edges of its axis; `min`/`max` pin one; `center` lights
- * the center dot; `scale` pins neither edge (matches the big widget — scale is
+ * the center dot; `scale` pins neither edge (matches the big widget: scale is
  * carried by the dropdown, not the pin).
  */
 export interface ConstraintEdgeStates {

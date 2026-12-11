@@ -12,7 +12,7 @@ const MAX_READINESS_MS = 8_000;
  * Visual readiness is bounded independently of analytics/streaming network connections.
  *
  * The in-page wait gets at most `READINESS_SHARE` of `maxEvaluateMs`, so the round trip around
- * it — evaluation, serialization, a loaded machine — always has a quarter of the step's
+ * it (evaluation, serialization, a loaded machine) always has a quarter of the step's
  * deadline to spare. Readiness improves fidelity but is not the capture: when the step still
  * outlives its deadline, the page is captured as it stands with a warning naming the step.
  */

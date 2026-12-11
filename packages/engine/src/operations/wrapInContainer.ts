@@ -50,13 +50,13 @@ function deepestCommonAncestorId(
  * Wraps the given nodes in a new container node (frame, section, or group).
  *
  * The wrapper is placed at the selection's DEEPEST COMMON ANCESTOR (the
- * document root when the selection spans disjoint subtrees), and every node —
- * regardless of its original parent — is reparented into it keeping its
+ * document root when the selection spans disjoint subtrees), and every node,
+ * regardless of its original parent, is reparented into it keeping its
  * on-screen (world) position. A same-parent selection resolves its common
  * ancestor to that shared parent, so it behaves exactly as before.
  *
  * If the common ancestor cannot legally hold the wrapper type (e.g. a
- * `section` wrapper whose common ancestor is a plain frame — a section may only
+ * `section` wrapper whose common ancestor is a plain frame: a section may only
  * live under a section or the root), the placement walks UP to the nearest
  * accepting ancestor; the root always accepts a non-`rootOnly` wrapper.
  *
@@ -129,11 +129,11 @@ export function wrapInContainer(
   // part-way through rewriting. Ordering is not the reason: `SceneGraph.getNode`
   // reads the shadow, which is rebuilt only in the post-transaction
   // `observeDeep` phase, so every read inside the `batchUpdate` below would see
-  // pre-batch state anyway — a selection holding both a container and its own
+  // pre-batch state anyway; a selection holding both a container and its own
   // descendant cannot make the loop order-dependent either way. Hoisting the
   // reads simply stops the result from RESTING on that staleness.
   //
-  // NOTE: cannot use `moveNodePreservingWorldPosition` here — the wrapper is
+  // NOTE: cannot use `moveNodePreservingWorldPosition` here; the wrapper is
   // added in the same transaction, so Yjs defers the shadow rebuild and the
   // wrapper's own world transform reads as the pre-batch state. Instead each
   // node is placed relative to the wrapper's KNOWN local box: the wrapper is
@@ -199,8 +199,8 @@ function topmostSlot(
 
 /**
  * AABB enclosing `ids`, measured along `parentId`'s axes (world axes when it is
- * `null`). Mirrors `computeCombinedBounds`' union rule — two opposite corners
- * per node — so a root-level wrap produces byte-identical numbers to it.
+ * `null`). Mirrors `computeCombinedBounds`' union rule, two opposite corners
+ * per node, so a root-level wrap produces byte-identical numbers to it.
  */
 function boundsInParentSpace(
   graph: SceneGraphLike,

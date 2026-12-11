@@ -13,7 +13,7 @@ export function screenToWorld(
 
 /**
  * Project a world-space point into screen space through the viewport
- * (scale then translate) — the exact inverse of {@link screenToWorld}.
+ * (scale then translate): the exact inverse of {@link screenToWorld}.
  * Used to place screen-space chrome (selection handles, connector endpoints)
  * over their world anchors.
  */

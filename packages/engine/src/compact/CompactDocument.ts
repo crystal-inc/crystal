@@ -1,5 +1,5 @@
 /**
- * `CompactDocument` — the client side of the compact document model: the
+ * `CompactDocument`, the client side of the compact document model: the
  * committed, server-ordered {@link CompactDocumentState} plus a PENDING
  * overlay of this client's unacknowledged batches. Every read answers the
  * EFFECTIVE state, committed + pending (+ the open transaction).
@@ -9,15 +9,15 @@
  * outermost transaction's ops become ONE {@link ClientBatch} handed to the
  * {@link CompactOutbox}. The server answers it:
  *
- * - {@link acknowledge} — accepted at `seq`: the batch moves into the
+ * - {@link acknowledge}, accepted at `seq`: the batch moves into the
  *   committed state and leaves the overlay;
- * - {@link reject} — refused: the batch is dropped, the overlay re-derived
+ * - {@link reject}, refused: the batch is dropped, the overlay re-derived
  *   from the batches that remain, and whatever that changes is published;
- * - {@link applyRemote} — another client's batch: applied to the committed
+ * - {@link applyRemote}, another client's batch: applied to the committed
  *   state; keys this client still has pending stay masked by the overlay
  *   (its own later-sequenced write will win), the rest is published.
  *
- * Every committed change — local, acknowledged, rejected, remote — is
+ * Every committed change (local, acknowledged, rejected, remote) is
  * published as one {@link DocumentChange} to the scene graphs (first) and to
  * history recorders (after), so a page graph, a token mirror and the history
  * manager all see one stream.
@@ -80,7 +80,7 @@ export interface EntityChange {
   readonly incarnationBefore: number;
   /**
    * For a key holding a plain object (a collection row), the fields any write
-   * of the change actually changed — a field set and set back still counts,
+   * of the change actually changed: a field set and set back still counts,
    * as a Yjs map reports the key it overwrote.
    */
   readonly fields?: Map<string, Set<string>>;
@@ -317,7 +317,7 @@ export class CompactDocument {
   /**
    * Hold outbound batches: local transactions still commit (and publish) at
    * once, but their batches reach the outbox only when the last hold is
-   * released, coalesced in order into as few batches as the op limit allows —
+   * released, coalesced in order into as few batches as the op limit allows,
    * one user action, one batch. Returns the release (idempotent).
    */
   holdOutbound(): () => void {
@@ -402,7 +402,7 @@ export class CompactDocument {
 
   /**
    * Replay batches a durable copy sequenced after its snapshot into the
-   * committed state, silently — like {@link restorePending}, only before
+   * committed state, silently, like {@link restorePending}, only before
    * anything read the document. Decodes every page first (a log entry may
    * touch any page).
    */
@@ -693,7 +693,7 @@ export class CompactDocument {
    * loaded before anything on it is read or written; a server batch touching
    * an unloaded page is applied to the committed state all the same (a later
    * load would decode it over those cells, so loading is idempotent only
-   * before such a batch — the transport loads a page before applying into it).
+   * before such a batch: the transport loads a page before applying into it).
    */
   loadPage(pageId: string): void {
     if (!this.snapshot || this.snapshot.isLoaded(pageId)) return;

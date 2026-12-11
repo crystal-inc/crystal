@@ -1,12 +1,12 @@
 /**
  * Byte encodings of the compact model.
  *
- * SNAPSHOT — a state at its head. New snapshots are `CDS2` (`./snapshot/v2`):
+ * SNAPSHOT: a state at its head. New snapshots are `CDS2` (`./snapshot/v2`):
  * binary, value-interned, chunked per page so the active page can be decoded
  * without the rest (`openSnapshot`). `CDS1` (`./snapshot/v1`), the JSON-header
  * encoding it replaces, still decodes.
  *
- * BATCH — a `ClientBatch` as UTF-8 JSON, which is also its wire form inside a
+ * BATCH: a `ClientBatch` as UTF-8 JSON, which is also its wire form inside a
  * realtime frame. Decoding yields `unknown`: the transport validates structure
  * (`@repo/api-contracts` document-ops schemas) and `applyOps` the semantics.
  */
@@ -78,7 +78,7 @@ export function encodeBatch(batch: ClientBatch): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(batch));
 }
 
-/** The parsed JSON of a batch's bytes — NOT yet validated — or `null`. */
+/** The parsed JSON of a batch's bytes, NOT yet validated, or `null`. */
 export function decodeBatch(bytes: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));

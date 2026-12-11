@@ -14,7 +14,7 @@ import { effectiveSceneGraph } from './effectiveSceneGraph';
 import { projectedSceneGraph } from './projectedSceneGraph';
 
 /**
- * Read-only SceneGraph projection of the LOCAL gesture in flight — the scene as
+ * Read-only SceneGraph projection of the LOCAL gesture in flight: the scene as
  * it is being DRAWN rather than as it was last committed.
  *
  * A gesture's in-flight values live in `PresenceProvider`, not in the graph, so
@@ -24,8 +24,8 @@ import { projectedSceneGraph } from './projectedSceneGraph';
  * running, "what is the pointer over?" and "what is outlined?" have to be the
  * same question, and the outline has always been drawn from presence.
  *
- * Rather than teaching each such consumer to merge presence itself — which is
- * how the two answers drifted apart in the first place — this projects the
+ * Rather than teaching each such consumer to merge presence itself (which is
+ * how the two answers drifted apart in the first place) this projects the
  * merge ONCE, onto the graph surface every geometry helper already takes. A
  * caller hands the result to `hitTest`, `nodeWorldAffine`, `resolveSceneTarget`
  * or anything else that reads a `SceneGraphLike`, and gets the live answer with
@@ -40,7 +40,7 @@ import { projectedSceneGraph } from './projectedSceneGraph';
  * carrying an override of its own, and the result equals
  * `resolveEffectiveWorldAffine` term for term.
  *
- * Topology is untouched — presence overrides components of nodes that already
+ * Topology is untouched: presence overrides components of nodes that already
  * exist, and never adds, removes or reparents one. Preview HIERARCHY is
  * `LocalScene`'s business, so a consumer that wants both composes
  * `effectiveSceneGraph` underneath this and supplies the authored graph when
@@ -53,7 +53,7 @@ import { projectedSceneGraph } from './projectedSceneGraph';
  * local gesture and excludes decorative remote ghost identities.
  *
  * With NO gesture in flight the input graph is returned VERBATIM, so a consumer
- * that adopts this cannot change what it answers on an idle canvas — that
+ * that adopts this cannot change what it answers on an idle canvas. That
  * equivalence is structural rather than a thing to keep testing.
  */
 export function presenceSceneGraph(
@@ -78,8 +78,8 @@ export function presenceSceneGraph(
   const frame = createEffectiveTransformFrame(presence);
   // A node the gesture does not name is returned untouched, and the check for
   // that is one lookup in the gesture's own small map. It matters because every
-  // reader here walks the WHOLE scene through `getNode` — a hit test visits
-  // every root in z-order — while a gesture names a handful of nodes, so the
+  // reader here walks the WHOLE scene through `getNode`, a hit test visits
+  // every root in z-order, while a gesture names a handful of nodes, so the
   // overwhelming majority of these calls must cost nothing above the graph's
   // own read.
   //

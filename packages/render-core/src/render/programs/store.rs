@@ -206,7 +206,7 @@ impl ProgramStore {
     /// Whether a usage of `wire_id` in `role` with `knob_len` floats can draw.
     /// An unregistered id cannot (silently: its definition may still arrive);
     /// a definition of the other role or a knob count that does not match it
-    /// cannot either, and that is recorded as a diagnostic — once while it
+    /// cannot either, and that is recorded as a diagnostic. Once while it
     /// stands, never as a wrong-sized uniform block.
     pub fn check_usage(&mut self, wire_id: u32, role: Role, knob_len: usize) -> bool {
         let Some(program) = self.programs.get(&wire_id) else {
@@ -288,7 +288,7 @@ impl ProgramStore {
             .make_shader(uniforms, &[ChildPtr::Shader(content)], None)
     }
 
-    /// Advance `node_id`'s state for `frame` and return it — once per frame,
+    /// Advance `node_id`'s state for `frame` and return it. Once per frame,
     /// however many tiles ask. The buffers are (re)allocated through `alloc`,
     /// and the state restarts, when the source, the layer size or the buffer
     /// dims change.

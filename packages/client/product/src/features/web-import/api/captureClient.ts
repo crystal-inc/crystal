@@ -1,11 +1,11 @@
 /**
  * Capture endpoint wrapper for web-import.
  *
- * Calls the backend through the shared UNIFIED client (`apiClient.capture.renderWebLayers`) — one
+ * Calls the backend through the shared UNIFIED client (`apiClient.capture.renderWebLayers`): one
  * typed client off the full `apiContract`, so the request lands on `POST /rpc/capture/renderWebLayers`
  * (the server mounts each feature namespaced; see server `main/router.ts`). Uses the plain client
  * (not the `orpc` TanStack-Query utils) because the caller is the non-React `importWebPage`
- * orchestration — a raw promise, no React hook. This file owns only the capture-specific bits: the
+ * orchestration: a raw promise, no React hook. This file owns only the capture-specific bits: the
  * convenience signature + the capture error policy (`code → user message`, `code → analytics code`).
  */
 import type { ClientContext } from '@orpc/client';
@@ -72,7 +72,7 @@ const CAPTURE_ERRORS: Readonly<
   CAPTURE_FAILED: {
     failure: 'capture-failed',
     message:
-      "Couldn't capture that page — it may block automated browsers or be unreachable.",
+      "Couldn't capture that page. It may block automated browsers or be unreachable.",
   },
   CAPTURE_TIMEOUT: { failure: 'timeout' },
   CAPTURE_BUSY: { failure: 'busy' },

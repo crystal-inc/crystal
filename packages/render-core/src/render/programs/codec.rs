@@ -8,8 +8,8 @@
 //! ```
 //!
 //! Decoding checks only the SHAPE of the bytes (lengths, UTF-8, known role and
-//! flags, nothing trailing). What a definition may contain — source size, knob
-//! count, bleed, reserved names — is the store's to refuse, so one rule is
+//! flags, nothing trailing). What a definition may contain (source size, knob
+//! count, bleed, reserved names) is the store's to refuse, so one rule is
 //! stated once.
 
 use super::{PassDef, ProgramDef, Role};

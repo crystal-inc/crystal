@@ -10,7 +10,7 @@ import { noteInteractionOp } from '../interactionCost';
  *
  * The other two counted operations are the renderer's own and count themselves.
  * This one belongs to `@repo/engine`, which is a pure domain package that must
- * not carry a profiler counter for a consumer's benefit — so the count lives
+ * not carry a profiler counter for a consumer's benefit, so the count lives
  * here, on the renderer's side of the boundary. Interaction and selection
  * call sites use this wrapper; the renderer's lint rule prevents a direct
  * engine import there. Frame-only callers remain outside the routed scope.

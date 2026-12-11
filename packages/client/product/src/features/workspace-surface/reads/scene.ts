@@ -9,7 +9,7 @@ export function createSceneReads(doc: WorkspaceDoc) {
   // Read the ACTIVE page (what the user is looking at + where `actions` write via
   // core/operations), NOT a hardcoded first page. Otherwise scene reads
   // (getNode/getDescendants/…) silently target the wrong page whenever the user
-  // is on any page but the first — e.g. capture-selection sees the selected id
+  // is on any page but the first, e.g. capture-selection sees the selected id
   // (from the global selection store) but `getNode` on page[0] returns null.
   // Falls back to the first page before the active-page store is populated.
   const getPage = () => {
@@ -56,7 +56,7 @@ export function createSceneReads(doc: WorkspaceDoc) {
       const node = graph.getNode(nodeId);
       if (!node) return null;
       // WORLD-space bounds (the documented surface contract): accumulate ancestor
-      // transforms via getNodeWorldBounds, NOT the parent-LOCAL transform.x/y — a
+      // transforms via getNodeWorldBounds, NOT the parent-LOCAL transform.x/y; a
       // node nested under an offset frame would otherwise report wrong coordinates
       // (capture/placement offset). Width/height come from the transform box.
       const world = getNodeWorldBounds(graph, nodeId);

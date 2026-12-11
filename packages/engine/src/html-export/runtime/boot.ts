@@ -160,13 +160,13 @@ const BOOTED = Symbol.for('crystal.document-runtime');
  * The single entry of the exported document's runtime script: picks the host
  * the behavior manifest names (`env.host` overrides it), lays out the visible
  * page's responsive model when there is one and runs the behavior manifest
- * when there is one. Either may be absent — a standalone export with JS has
+ * when there is one. Either may be absent: a standalone export with JS has
  * no model, a snapshot export has no manifest.
  *
  * Idempotent per window: booting a window that already runs a document
  * runtime returns that runtime instead of stacking a second set of global
  * patches and running every entry twice. A second boot that names a
- * DIFFERENT host is refused — that host receives a diagnostic and the running
+ * DIFFERENT host is refused. That host receives a diagnostic and the running
  * runtime keeps its own; dispose the running runtime to boot with another.
  * Without `env.host` a second boot reads the same manifest, so it would pick
  * the same host and is answered silently.

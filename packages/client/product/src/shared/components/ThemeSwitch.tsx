@@ -39,7 +39,7 @@ export interface ThemeSwitchPalette {
 
 /**
  * The design's ThemeSwitch: a 32px segmented control choosing Light, Dark or the system's
- * appearance — the one appearance preference, wherever it is offered.
+ * appearance; the one appearance preference, wherever it is offered.
  */
 export function ThemeSwitch({
   palette,

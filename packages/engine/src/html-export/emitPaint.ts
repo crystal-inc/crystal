@@ -41,7 +41,7 @@ const KNOWN_BLEND_MODES: ReadonlySet<string> = new Set(BLEND_MODES);
  * The stored blend mode as a CSS declaration. The value is document data any
  * Yjs writer can set, and it lands inside a `<style>` element or a `style`
  * attribute, so anything outside the `BlendMode` union is dropped with a
- * warning rather than written — the closed enumeration is the escaping.
+ * warning rather than written: the closed enumeration is the escaping.
  */
 export function blendCss(mode: unknown, warn: Warn): string {
   if (!mode || mode === 'normal') return '';

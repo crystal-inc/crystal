@@ -11,7 +11,7 @@ export const MAIN_LAYERS_ACCESSIBLE_NAME = 'Main layers';
  * The Inspector's scroll viewport, named so a control inside it can be brought
  * into view before it is clicked.
  *
- * Only a named container is ever scrolled — a wheel dispatched at "the window"
+ * Only a named container is ever scrolled: a wheel dispatched at "the window"
  * lands wherever the control happens to be, which for anything outside a panel
  * is the document. So every caller reaching for a control that lives in the
  * Inspector says so here, and nothing else guesses.
@@ -26,7 +26,7 @@ export function inspectorScrollContainer(
   return panelScrollContainer(target, automationProfile, 'Inspector');
 }
 
-/** The layers panel's scroll viewport — the sibling of the Inspector's. */
+/** The layers panel's scroll viewport: the sibling of the Inspector's. */
 export function sidebarScrollContainer(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,

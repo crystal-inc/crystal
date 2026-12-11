@@ -1,10 +1,10 @@
 // Custom SkSL blenders for the blend modes Skia has NO native `SkBlendMode`
-// for. Today: LINEAR BURN — the darkening twin of LINEAR_DODGE (`Plus`).
+// for. Today: LINEAR BURN, the darkening twin of LINEAR_DODGE (`Plus`).
 //
 // PARITY SPIKE (Task 4.9a): this module PROVES a custom SkSL blender
 // reproduces the standard separable linear-burn composite pixel-exact, BEFORE
 // any public `BlendMode` row / wire byte / paint-walk dispatch is added. The
-// helper here is deliberately NOT wired into `skia_blend` yet — that is a
+// helper here is deliberately NOT wired into `skia_blend` yet. That is a
 // follow-up task gated on this proof.
 //
 // FORMULA (W3C Compositing & Blending L1, separable blend, premultiplied):
@@ -19,10 +19,10 @@
 //   co = src.a·((1 − dst.a)·Cs + dst.a·B) + dst.a·Cb·(1 − src.a)
 //   ao = src.a + dst.a·(1 − src.a)
 //
-// COLOR SPACE: the blend runs in STRAIGHT sRGB — the SAME space every other
+// COLOR SPACE: the blend runs in STRAIGHT sRGB; the SAME space every other
 // paint in the pipeline uses (see the "straight sRGB like every other
 // gradient (D11)" note in `paints.rs`). We deliberately do NOT convert to
-// linear light — that would diverge from the mainstream tool's sRGB blending.
+// linear light. That would diverge from the mainstream tool's sRGB blending.
 
 use skia_safe::{runtime_effect::ChildPtr, Blender, Data, RuntimeEffect};
 
@@ -45,7 +45,7 @@ half4 main(half4 src, half4 dst) {
 
 thread_local! {
     // Compiled + instantiated ONCE per thread. The blender carries no uniforms
-    // and no child shaders, so the `Blender` handle is fully static — build it
+    // and no child shaders, so the `Blender` handle is fully static: build it
     // once here and hand out cheap ref-count clones (never a per-frame
     // `make_blender`). Both unwraps run at thread-init only: a compile failure
     // or a null blender for a valid, uniform-less effect is a programmer error
@@ -60,7 +60,7 @@ thread_local! {
 }
 
 /// The linear-burn `Blender`, ready for `Paint::set_blender(...)`. Returns a
-/// cheap clone of the thread-cached handle — no per-call `unwrap`, no
+/// cheap clone of the thread-cached handle: no per-call `unwrap`, no
 /// per-frame SkSL work.
 pub fn linear_burn_blender() -> Blender {
     LINEAR_BURN_BLENDER.with(|b| b.clone())
@@ -70,11 +70,11 @@ pub fn linear_burn_blender() -> Blender {
 // The separable-composite CPU reference + its premul helpers live at module
 // level (behind `#[cfg(test)]`) so the paint-walk integration tests
 // (`render/paint/fills.rs`, `render/strokes.rs`) reuse the SAME reference this
-// module's blender proof is pinned against — one source of truth for the
+// module's blender proof is pinned against: one source of truth for the
 // expected linear-burn pixel, never a re-derived twin.
 
 /// Pure CPU reference for the separable linear-burn composite over
-/// PREMULTIPLIED src/dst — byte-for-byte the same math as `LINEAR_BURN_SKSL`.
+/// PREMULTIPLIED src/dst: byte-for-byte the same math as `LINEAR_BURN_SKSL`.
 /// Inputs and output are premultiplied RGBA in [0, 1].
 #[cfg(test)]
 pub(crate) fn linear_burn_ref(src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
@@ -101,7 +101,7 @@ pub(crate) fn premul(c: [f32; 4]) -> [f32; 4] {
 }
 
 /// Round a premultiplied float RGBA to the 8-bit grid the N32 framebuffer
-/// stores — used to model the dst the blender actually reads (the dst rect
+/// stores: used to model the dst the blender actually reads (the dst rect
 /// is quantized to 8-bit premul BEFORE the src rect blends over it).
 #[cfg(test)]
 pub(crate) fn quantize8(c: [f32; 4]) -> [f32; 4] {
@@ -142,7 +142,7 @@ mod tests {
         surface
     }
 
-    /// Read one PREMULTIPLIED RGBA pixel — comparing in premul space avoids the
+    /// Read one PREMULTIPLIED RGBA pixel, comparing in premul space avoids the
     /// un-premultiply division amplifying the 8-bit store error at low alpha,
     /// keeping the tolerance genuinely tight.
     fn read_premul(surface: &mut Surface, x: i32, y: i32) -> [u8; 4] {
@@ -164,7 +164,7 @@ mod tests {
     /// ⇒ <1/255 absolute over channels in [0, 1], and (b) the single 8-bit
     /// store rounding, ≤0.5/255. Worst case <1/255; 2/255 is a snug margin
     /// covering any raster-vs-Metal fp jitter. (An UN-premul readback would
-    /// amplify (b) by 1/α — e.g. ×4 at α = 0.25 — which is exactly why we
+    /// amplify (b) by 1/α (e.g. ×4 at α = 0.25) which is exactly why we
     /// compare in premul.)
     const TOL: i16 = 2;
 
@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn linear_burn_blender_matches_cpu_reference() {
-        // (1) Opaque over opaque — the core `max(0, a + b − 1)` per-channel
+        // (1) Opaque over opaque: the core `max(0, a + b − 1)` per-channel
         //     darkening, including a channel that clamps to 0 (G: 0.5+0.5−1).
         check_case(
             "opaque-over-opaque",

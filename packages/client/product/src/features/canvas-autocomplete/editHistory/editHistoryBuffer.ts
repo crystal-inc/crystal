@@ -31,7 +31,7 @@ export interface EditRecord {
 export interface EditHistoryBuffer {
   /** Records committed within `RECENT_EDIT_WINDOW_MS` of `now`, oldest first. */
   recent(now?: number): readonly EditRecord[];
-  /** `nodeId:attr` keys the user has authored on `pageId` — never overwritten by a suggestion. */
+  /** `nodeId:attr` keys the user has authored on `pageId`, never overwritten by a suggestion. */
   authoredKeys(pageId: string): ReadonlySet<string>;
   markAuthored(pageId: string, nodeId: string, attr: string): void;
   reset(): void;

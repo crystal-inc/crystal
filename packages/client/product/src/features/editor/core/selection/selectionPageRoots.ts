@@ -1,7 +1,7 @@
 import type { SceneGraphLike } from '@repo/engine/scene';
 
 /**
- * The page roots the given nodes live under, deduplicated and in page order —
+ * The page roots the given nodes live under, deduplicated and in page order,
  * selecting a heading names the frame it sits in. Ids absent from the graph
  * name nothing.
  */

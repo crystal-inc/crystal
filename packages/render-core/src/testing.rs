@@ -6,7 +6,7 @@ use skia_safe::{Data, Image};
 pub mod export_fixture;
 
 /// Whether the test run asked to (re)generate golden baselines. Only a truthy
-/// value counts — `UPDATE_GOLDEN=0` / empty does NOT regenerate, so an
+/// value counts: `UPDATE_GOLDEN=0` / empty does NOT regenerate, so an
 /// accidentally-exported-but-disabled variable can't silently rewrite goldens.
 pub fn golden_update_requested() -> bool {
     matches!(std::env::var("UPDATE_GOLDEN").as_deref(), Ok(v) if !v.is_empty() && v != "0")
@@ -18,7 +18,7 @@ pub fn golden_update_requested() -> bool {
 /// The hover outline stopped being a box: it traces the hovered element's own
 /// shape, and an element the hit test has no contour for hands over the corners
 /// of its box through the same field. These fixtures outline plain rectangles,
-/// so this is what the producer would send for one — the same rotate-about-the-
+/// so this is what the producer would send for one: the same rotate-about-the-
 /// centre placement `device_corners` did when the record was a box.
 pub fn hover_box_contour(
     x: f32,
@@ -47,7 +47,7 @@ pub fn hover_box_contour(
 
 /// The deterministic reference frame shared by the `metal_window` example and
 /// the `golden_metal` offscreen test (vertical gradient + 3 proportional rects;
-/// no text — text is phase 5). ONE drawing routine so the interactive example
+/// no text: text is phase 5). ONE drawing routine so the interactive example
 /// and the golden can't drift apart. GPU-independent: takes any Skia canvas.
 pub fn draw_reference_frame(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     use crate::render::paints::clamped_straight_gradient;
@@ -89,7 +89,7 @@ pub fn draw_reference_frame(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     }
 }
 
-/// P1 stroke-dash golden: three dashed strokes exercising every dash route —
+/// P1 stroke-dash golden: three dashed strokes exercising every dash route;
 /// (a) a rounded rect with a dashed CENTER stroke, (b) a round-cap "dotted"
 /// ellipse (`[0, gap]` + round cap → dots), and (c) a sharp rect with a dashed
 /// OUTSIDE stroke (which forces the offscreen-layer route, since a dash needs
@@ -161,7 +161,7 @@ pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         },
     );
 
-    // (b) ellipse, round-cap "dotted" stroke (red) — [0, gap] + round cap.
+    // (b) ellipse, round-cap "dotted" stroke (red): [0, gap] + round cap.
     draw(
         canvas,
         Shape {
@@ -182,7 +182,7 @@ pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         },
     );
 
-    // (c) sharp rect, dashed OUTSIDE stroke (green) — the layer route.
+    // (c) sharp rect, dashed OUTSIDE stroke (green): the layer route.
     draw(
         canvas,
         Shape {
@@ -211,9 +211,9 @@ pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// rect) and the `render_host_metal` integration tests (was a per-file copy).
 /// Goldens keep their own local scene builders.
 ///
-/// Returns `(buffer, rect_id)` — the id lets the example target the rect with
+/// Returns `(buffer, rect_id)`: the id lets the example target the rect with
 /// `set_modifier` for the cursor-follow drag (visual proof of the modifier
-/// channel). The fill is included (a fill-less rect draws nothing — see
+/// channel). The fill is included (a fill-less rect draws nothing; see
 /// `render::paint::fills`) so the rect is actually visible on screen; the tests
 /// only assert the buffer applies cleanly and sample the background, so the fill
 /// is inert to them.
@@ -393,7 +393,7 @@ pub fn draw_text_single(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 }
 
 /// The B.2 text-marks golden: ONE paragraph whose runs exercise the per-run
-/// mark mapping added in `span_to_text_style` — regular 400, bold 700 (the
+/// mark mapping added in `span_to_text_style`; regular 400, bold 700 (the
 /// `wght` variable axis must make it visibly heavier), synthetic italic, a
 /// wide letter-spacing run, and a red colored run. Like `draw_text_single` it
 /// runs the production layout-then-paint split and is GPU-agnostic.
@@ -453,7 +453,7 @@ pub fn draw_text_marks(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             0.0,
             LetterSpacingUnit::Px,
         ),
-        // bold 700 — proven heavier than 400 only if the wght axis applies.
+        // bold 700: proven heavier than 400 only if the wght axis applies.
         span(
             "Bold ",
             "inter-700-normal",
@@ -625,10 +625,10 @@ pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 }
 
 /// The B.4 text-decoration golden: one paragraph per decoration variant, stacked
-/// vertically — underline, strikethrough, underline+strike (combined), a wavy
+/// vertically; underline, strikethrough, underline+strike (combined), a wavy
 /// underline, a dotted underline, a custom-colored (red) underline on black
 /// text, and a run with an explicit `decoration_offset` (exercises the D5
-/// self-painted overlay — its underline sits lower than the default). Each line
+/// self-painted overlay: its underline sits lower than the default). Each line
 /// is short + on its own paragraph so the styles read distinctly. GPU-agnostic;
 /// runs the production layout-then-paint split.
 pub fn draw_text_decoration(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
@@ -762,7 +762,7 @@ pub fn draw_text_decoration(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 }
 
 /// The B.5 textCase golden: four rows, each laying out the SAME source string
-/// under a different `text_case` so the transform is obvious — UPPER (all caps),
+/// under a different `text_case` so the transform is obvious; UPPER (all caps),
 /// lower (all lowercase), Title Case (each word capitalized), and small-caps
 /// (the `smcp` OpenType feature → small-capital letterforms where Inter supports
 /// it). GPU-agnostic; runs the production layout-then-paint split.
@@ -848,7 +848,7 @@ pub fn draw_text_case(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// normal paragraphs separated by `paragraph_spacing`, a first-line-indented
 /// paragraph, a bulleted (Dot) two-item list, and an ordered list showing
 /// decimal / lower-alpha / lower-roman markers (each list has exactly ONE item
-/// here, so its ordinal is "1."/"a."/"i." regardless of numbering scheme —
+/// here, so its ordinal is "1."/"a."/"i." regardless of numbering scheme;
 /// see `render::text::lists::compute_list_item_indices` for the per-list
 /// sequential-numbering fix (P0 #11), exercised by its own unit tests since it
 /// needs 2+ items per list to be visible). Indent + gutter push the body text
@@ -916,7 +916,7 @@ pub fn draw_text_lists(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             // Bulleted list (two items, same marker).
             para("Bullet one", ListStyle::Dot, 0, 12.0, 0.0),
             para("Bullet two", ListStyle::Dot, 0, 0.0, 0.0),
-            // Ordered list: decimal / alpha / roman — one item each, so every
+            // Ordered list: decimal / alpha / roman; one item each, so every
             // marker is the run's FIRST ordinal ("1." / "a." / "i.") under
             // either the old or the fixed numbering scheme (golden-neutral).
             para("Decimal item", ListStyle::Decimal, 0, 12.0, 0.0),
@@ -935,7 +935,7 @@ pub fn draw_text_lists(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// The B.7 vertical-align golden. Three FIXED-size boxes stacked vertically, each
 /// with the SAME short text but a different `vertical_align` (Top / Middle /
 /// Bottom). A stroked rect outlines each box so the text's position RELATIVE to
-/// its box is obvious — top text hugs the box top, middle sits centered, bottom
+/// its box is obvious: top text hugs the box top, middle sits centered, bottom
 /// sits at the box floor. The `v_offset` is computed exactly as the `paint.rs`
 /// `Kind::Text` arm does (cheap, from the cached `total_height` + box height) so
 /// the golden exercises the real B.7 dispatch logic. GPU-agnostic.
@@ -1124,11 +1124,11 @@ pub fn draw_text_truncate(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 }
 
 /// The B.9 text-stroke golden. ONE heading-size run ("STROKE") with a visible
-/// 3px black stroke over an amber fill — exercising the foreground-paint stroke
+/// 3px black stroke over an amber fill (exercising the foreground-paint stroke
 /// pass (stroke paragraphs painted UNDER the fill, peeking out around the glyph
-/// edges) — AND a node-level drop shadow on the text node, exercising the
+/// edges)) AND a node-level drop shadow on the text node, exercising the
 /// `paint_text_shadows` glyph-shadow path (a text node's box silhouette is None,
-/// so the generic drop-shadow path casts nothing — the shadow is OF the glyphs).
+/// so the generic drop-shadow path casts nothing: the shadow is OF the glyphs).
 /// The shadow is painted first (under the glyphs), then the stroke + fill via
 /// `paint_text`. GPU-agnostic; runs the production layout-then-paint split with a
 /// stroke threaded into `layout_text` exactly as the wasm pre-pass does.
@@ -1183,7 +1183,7 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ..Default::default()
     };
 
-    // The v1 single stroke: black, 3px, OUTSIDE — threaded into layout exactly as
+    // The v1 single stroke: black, 3px, OUTSIDE; threaded into layout exactly as
     // the wasm pre-pass extracts the first visible stroke. Outside reproduces the
     // historical 2x-under-fill behavior, so this golden stays byte-identical.
     let stroke = TextStroke {
@@ -1193,7 +1193,7 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
     let cached = layout_text(&fonts, &text, 320.0, f32::MAX, 1, Some(stroke));
 
-    // A node-level drop shadow on the text node — soft, offset down-right.
+    // A node-level drop shadow on the text node: soft, offset down-right.
     let shadow = Effect {
         program: None,
         kind: EffectKind::DropShadow,
@@ -1221,7 +1221,7 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 }
 
 /// Text STROKE ALIGNMENT golden: the same word painted three times, top→bottom,
-/// with the three stroke positions — CENTER, INSIDE, OUTSIDE — each a thick RED
+/// with the three stroke positions (CENTER, INSIDE, OUTSIDE) each a thick RED
 /// stroke over a BLACK fill on white so the band placement is unmistakable.
 /// EXPECT: center → red straddles each glyph outline (red on BOTH sides of the
 /// edge); inside → red only WITHIN the black glyphs (no red beyond their edges);
@@ -1300,14 +1300,14 @@ pub fn draw_text_stroke_positions(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
 }
 
 /// The B.10 font-fallback golden. HONEST SCOPE: this golden shows
-/// "Hello Świat Привет" — Latin + Polish (Ś) + Cyrillic (Привет), ALL of which
+/// "Hello Świat Привет"; Latin + Polish (Ś) + Cyrillic (Привет), ALL of which
 /// are REAL glyphs in the bundled Inter (Inter covers Latin / Latin-Ext / Greek
 /// / Cyrillic / Vietnamese). It proves the per-grapheme fallback WIRING does not
 /// break normal multi-script text: a registered (non-empty) fallback chain rides
 /// on every run's family list, yet Inter still owns and paints all the glyphs it
 /// covers.
 ///
-/// CJK + emoji are NOT in this golden — sourcing a Noto CJK subset + a color
+/// CJK + emoji are NOT in this golden, sourcing a Noto CJK subset + a color
 /// emoji font requires network access this environment does not have, and a
 /// golden showing TOFU BOXES would be a LIE (it would bake "missing glyph"
 /// rectangles as if they were correct). Their rendering is instead proven by:
@@ -1319,7 +1319,7 @@ pub fn draw_text_stroke_positions(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
 ///     point SkParagraph resolves their graphemes down this exact family list.
 ///
 /// To exercise the append at RENDER time (not just in unit tests), we register a
-/// fallback alias here (re-using the Inter bytes — Inter already covers every
+/// fallback alias here (re-using the Inter bytes: Inter already covers every
 /// grapheme in the string, so the fallback never actually gets consulted; its
 /// only job is to make the chain non-empty so the family-list append runs in the
 /// real layout path). GPU-agnostic; runs the production layout-then-paint split.
@@ -1335,7 +1335,7 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     let mut fonts = FontStore::with_bundled();
     // Populate the fallback chain so the family-list append runs in the real
-    // render path. Re-uses Inter bytes (deterministic, no network) — Inter covers
+    // render path. Re-uses Inter bytes (deterministic, no network): Inter covers
     // every grapheme below, so the fallback is never consulted; it only proves the
     // chain doesn't break shaping. A genuine CJK/emoji font would slot in here in
     // production via the A.4 register_font channel.
@@ -1353,7 +1353,7 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         font_id: 0,
         font_alias: "inter-400-normal".to_string(),
         pm_start: 0,
-        // Latin + Polish (Ś) + Cyrillic (Привет) — all real Inter glyphs.
+        // Latin + Polish (Ś) + Cyrillic (Привет): all real Inter glyphs.
         text: "Hello Świat Привет".to_string(),
         font_size: 32.0,
         font_weight: 400,
@@ -1426,7 +1426,7 @@ fn edge_label(
 }
 
 /// `edge_label` on a HORIZONTAL top edge: the text reads left→right and what it
-/// hangs off is below, so the outward normal points up. The upright case — a
+/// hangs off is below, so the outward normal points up. The upright case: a
 /// container name above its frame, a measurement number above its own line.
 fn top_edge_label(
     x: f32,
@@ -1439,7 +1439,7 @@ fn top_edge_label(
 
 /// The selection SIZE BADGE on an edge: the same placement, with the badge's own
 /// gap, font size and centred alignment, in the chrome blue every fixture here
-/// uses as the selection accent. That colour is the pill's BACKGROUND — the
+/// uses as the selection accent. That colour is the pill's BACKGROUND: the
 /// paint pass draws it as plain accent glyphs, exactly like a name.
 fn size_badge_label(
     anchor: (f32, f32),
@@ -1457,9 +1457,9 @@ fn size_badge_label(
 }
 
 /// The 7a.3 screen-space chrome golden. Builds a `ChromeState` exercising every
-/// chrome kind — one selected node box (with all 8 handles), a vertical snap
+/// chrome kind (one selected node box (with all 8 handles), a vertical snap
 /// line, a hover outline, a marquee, a container label ("Frame 1"), and a remote
-/// cursor ("Ann") — and paints it via the production `paint_chrome` over a white
+/// cursor ("Ann")) and paints it via the production `paint_chrome` over a white
 /// background, at a test viewport (scale 1, dpr 2). The dpr-2 viewport proves the
 /// constant-device-px sizing: handles + hairlines bake at 2× CSS px regardless of
 /// zoom. GPU-agnostic (takes any Skia canvas, like the text goldens).
@@ -1553,12 +1553,12 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
-/// 7c.1: the OBJECT-SNAPPING guide chrome — the red full-bleed snap lines a real
+/// 7c.1: the OBJECT-SNAPPING guide chrome; the red full-bleed snap lines a real
 /// edge/center drag produces (a vertical EDGE guide, a vertical CENTER guide, and
 /// a horizontal EDGE guide), painted via the production `paint_chrome` at dpr 2
 /// over a white background. EXPECT: three 1px-per-dpr red lines spanning the whole
-/// viewport — two vertical (at world x = 30 and x = 96), one horizontal (world y =
-/// 70) — proving the snap-guide draw is the snap red, full-bleed, and projects through
+/// viewport; two vertical (at world x = 30 and x = 96), one horizontal (world y =
+/// 70): proving the snap-guide draw is the snap red, full-bleed, and projects through
 /// the SAME viewport mapping the content blit uses (no swim).
 pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
@@ -1569,7 +1569,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     canvas.clear(skia_safe::Color::WHITE);
     let fonts = FontStore::with_bundled();
 
-    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    // scale 1, dpr 2, no pan: world coords ×2 to device.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -1630,7 +1630,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
-/// 7b.1: the full SELECTION chrome — a MULTI-selection (two per-node light
+/// 7b.1: the full SELECTION chrome; a MULTI-selection (two per-node light
 /// outlines + a primary scope box WITH handles + the size badge on its bottom
 /// edge), a ROTATED component node (purple box + purple handles), and a
 /// DROP-TARGET frame (thick dashed outline). Paints via the production
@@ -1641,7 +1641,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// drop-target rectangle.
 ///
 /// This is the UNROTATED badge's golden, so the whole pill has to be inside the
-/// frame — a clipped one would pin its top and say nothing about its rounded
+/// frame: a clipped one would pin its top and say nothing about its rounded
 /// bottom. The rotated and diagonal cases are `draw_chrome_size_badge_rotated`
 /// and `draw_chrome_size_badge_diagonal`.
 pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
@@ -1653,7 +1653,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
     canvas.clear(skia_safe::Color::WHITE);
     let fonts = FontStore::with_bundled();
 
-    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    // scale 1, dpr 2, no pan: world boxes ×2 to device.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -1789,10 +1789,10 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
     paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
-/// 7b.2: the HOVER chrome — a 1px selection-color outline around a hovered
+/// 7b.2: the HOVER chrome; a 1px selection-color outline around a hovered
 /// (unselected) node. Paints TWO hovered boxes via the production `paint_chrome`
 /// at dpr 2: an axis-aligned one and a 30°-rotated one to prove the hover outline
-/// follows the box rotation (`device_corners`). No selection / handles / labels —
+/// follows the box rotation (`device_corners`). No selection / handles / labels:
 /// the hover outline shows ONLY when the hovered node is not the selection (that
 /// gating lives TS-side in `collectHoverChrome`); here we feed the box directly.
 /// EXPECT: two thin blue rectangles (one upright, one tilted), no handles.
@@ -1805,7 +1805,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     canvas.clear(skia_safe::Color::WHITE);
     let fonts = FontStore::with_bundled();
 
-    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    // scale 1, dpr 2, no pan: world boxes ×2 to device.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -1869,11 +1869,11 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &rotated, &viewport, &fonts, true);
 }
 
-/// 7b.3: the CORNER-RADIUS chrome — the four inset circles you drag to round a
+/// 7b.3: the CORNER-RADIUS chrome; the four inset circles you drag to round a
 /// rect's corners. Paints TWO `ChromeCornerHandles` via the production
 /// `paint_chrome` at dpr 2: an axis-aligned rounded rect (uniform radius 20) and
 /// a rotated one (per-corner radii) to prove the inset math + box rotation. No
-/// selection box is drawn here — the gating (single node + cornerRadius + ≥40px)
+/// selection box is drawn here: the gating (single node + cornerRadius + ≥40px)
 /// lives TS-side in `collectCornerHandlesChrome`; here we feed the handles
 /// directly. EXPECT: four small white circles inset into each rect's corners.
 pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
@@ -1885,7 +1885,7 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     canvas.clear(skia_safe::Color::WHITE);
     let fonts = FontStore::with_bundled();
 
-    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    // scale 1, dpr 2, no pan: world boxes ×2 to device.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -1916,7 +1916,7 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
     paint_chrome(canvas, &upright, &viewport, &fonts, true);
 
-    // Rotated rect with per-corner radii — TL near zero (handle falls back to the
+    // Rotated rect with per-corner radii: TL near zero (handle falls back to the
     // 16px floor), the rest larger.
     let rotated = ChromeState {
         animations: vec![],
@@ -1939,12 +1939,12 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &rotated, &viewport, &fonts, true);
 }
 
-/// L2b: the LAYOUT-GRID overlay chrome — a frame's column/row grid drawn as
+/// L2b: the LAYOUT-GRID overlay chrome; a frame's column/row grid drawn as
 /// low-alpha world-space bands. Paints TWO `ChromeState`s via the production
 /// `paint_chrome` at dpr 2: a 2-COLUMN grid (two vertical red bands with a gap
 /// between them) and a single ROW band below it. The COMPUTE lives in the engine
 /// (`computeGridLines`) + the TS producer (`collectLayoutGridsChrome`, which walks
-/// EVERY frame-with-grids — mainstream-tool parity); here we feed the projected world bands
+/// EVERY frame-with-grids: mainstream-tool parity); here we feed the projected world bands
 /// directly. EXPECT: two translucent red vertical bands (with a white gap) + one
 /// translucent red horizontal band, all scaling with the world (not constant-px).
 pub fn draw_chrome_layout_grids(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
@@ -1956,7 +1956,7 @@ pub fn draw_chrome_layout_grids(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     canvas.clear(skia_safe::Color::WHITE);
     let fonts = FontStore::with_bundled();
 
-    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    // scale 1, dpr 2, no pan: world coords ×2 to device.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -1966,7 +1966,7 @@ pub fn draw_chrome_layout_grids(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         surface_h: 256.0,
     };
 
-    // A low-alpha red (RGBA straight `0xRRGGBBAA`) — the usual grid overlay color.
+    // A low-alpha red (RGBA straight `0xRRGGBBAA`): the usual grid overlay color.
     const GRID_RED: u32 = 0xFF00_0033;
 
     // 2-column grid: two vertical bands (x 24..48 and 72..96) spanning the frame's
@@ -2005,11 +2005,11 @@ pub fn draw_chrome_layout_grids(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
-/// 7b.4: the PATH-EDIT overlay chrome — per-vertex anchor squares + bezier
+/// 7b.4: the PATH-EDIT overlay chrome; per-vertex anchor squares + bezier
 /// control-handle stub lines + circles for a path being edited. Paints TWO
 /// `ChromeState`s via the production `paint_chrome` at dpr 2: an axis-aligned
 /// 3-vertex path (the middle vertex carries BOTH handles) and a ROTATED 2-vertex
-/// path (proving the world points land correctly under rotation — the bug-fix
+/// path (proving the world points land correctly under rotation: the bug-fix
 /// path). The wire carries ABSOLUTE world points; the TS `collectPathEditChrome`
 /// computes them via `pathEditVerticesWorld`, here we feed precomputed world
 /// points directly. EXPECT: small white squares at each anchor + small white
@@ -2023,7 +2023,7 @@ pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     canvas.clear(skia_safe::Color::WHITE);
     let fonts = FontStore::with_bundled();
 
-    // scale 1, dpr 2, no pan — world points ×2 to device.
+    // scale 1, dpr 2, no pan: world points ×2 to device.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -2111,14 +2111,14 @@ pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &rotated, &viewport, &fonts, true);
 }
 
-/// 7b.5: the CONTAINER-LABELS chrome — the "Frame 1" / "Component" name text
+/// 7b.5: the CONTAINER-LABELS chrome; the "Frame 1" / "Component" name text
 /// on the edge each frame/section/component-set placed it against. Builds a
-/// `ChromeState` with FIVE labels (no selection/handles/hover — labels only) and
+/// `ChromeState` with FIVE labels (no selection/handles/hover: labels only) and
 /// paints via the production `paint_chrome` at dpr 2: a gray idle label, a blue
 /// selected label, a purple component label, an already-ellipsized one, and one
 /// on a SLANTED edge. The TS side owns eligibility / placement / ellipsis /
 /// collision / LOD (covered by TS unit tests) and emits the FINAL surviving
-/// labels — so this golden just proves the engine draws multiple labels with the
+/// labels, so this golden just proves the engine draws multiple labels with the
 /// correct colors, and that each one FOLLOWS THE EDGE IT WAS GIVEN: the fifth
 /// carries a tangent and normal off the axes, and its text is drawn tilted along
 /// them rather than upright beside them.
@@ -2132,7 +2132,7 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     canvas.clear(skia_safe::Color::WHITE);
     let fonts = FontStore::with_bundled();
 
-    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    // scale 1, dpr 2, no pan: world coords ×2 to device.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -2180,9 +2180,9 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
 /// 8c.1: container labels GATED OFF by LOD. The SAME label set as
 /// `draw_chrome_labels`, but painted with the held `show_labels` flag FALSE (the
-/// state a viewport below `LOD_MIN_LABEL` produces). EXPECT a blank white frame —
+/// state a viewport below `LOD_MIN_LABEL` produces). EXPECT a blank white frame:
 /// the LOD gate suppresses every container label below the threshold. All other chrome
-/// (selection, handles, snap, hover, cursors) is unaffected — only labels gate —
+/// (selection, handles, snap, hover, cursors) is unaffected, only labels gate,
 /// but this fixture carries labels only, so the whole frame is empty.
 pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
@@ -2229,7 +2229,7 @@ pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// the two sit on opposite edges the way a real selected frame shows them.
 ///
 /// The whole point is what this side does NOT do. Both labels are handed the
-/// SAME reading tangent — the top edge's own direction — even though the bottom
+/// SAME reading tangent, the top edge's own direction, even though the bottom
 /// edge runs the other way, because a tangent pointing 210° would draw the badge
 /// upside down and the producer has already turned it round. The two normals
 /// then differ in sign, and that alone is what sends the name off one edge and
@@ -2243,7 +2243,7 @@ fn draw_chrome_turned_box_labels(canvas: &skia_safe::Canvas, rotation_deg: f32) 
     canvas.clear(skia_safe::Color::WHITE);
     let fonts = FontStore::with_bundled();
 
-    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    // scale 1, dpr 2, no pan: world coords ×2 to device.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -2316,22 +2316,22 @@ fn draw_chrome_turned_box_labels(canvas: &skia_safe::Canvas, rotation_deg: f32) 
 /// with its name on the top edge and its "70 × 44" pill centred under the
 /// bottom one. EXPECT: a tilted blue box with white handles, blue tilted name
 /// text hanging off the top edge, and a filled blue pill with white text hanging
-/// off the bottom one — both slanted by the same 30° and both readable, neither
+/// off the bottom one; both slanted by the same 30° and both readable, neither
 /// boxed by an upright rectangle beside its edge.
 pub fn draw_chrome_size_badge_rotated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     draw_chrome_turned_box_labels(canvas, 30.0);
 }
 
 /// The same pair at the QUADRANT BOUNDARY. At 45° the box's two axes sit
-/// symmetric about the diagonal — the angle at which a producer that resolves
-/// "which edge" by quadrant is one degree from changing its mind — so the name
+/// symmetric about the diagonal (the angle at which a producer that resolves
+/// "which edge" by quadrant is one degree from changing its mind) so the name
 /// and the badge land on opposite diagonal edges. EXPECT the same two labels,
 /// tilted 45°, still reading the same way up as each other.
 pub fn draw_chrome_size_badge_diagonal(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     draw_chrome_turned_box_labels(canvas, 45.0);
 }
 
-/// 7c.2: the LIVE-MEASUREMENT chrome — red dimension lines from a
+/// 7c.2: the LIVE-MEASUREMENT chrome; red dimension lines from a
 /// dragged box to its nearest neighbors + parent edges, each with a red distance
 /// NUMBER at the segment midpoint and short perpendicular end-ticks. Builds a
 /// `ChromeState` with three `measure_lines` (gap to a left sibling, a top sibling,
@@ -2348,7 +2348,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     canvas.clear(skia_safe::Color::WHITE);
     let fonts = FontStore::with_bundled();
 
-    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    // scale 1, dpr 2, no pan: world coords ×2 to device.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -2609,7 +2609,7 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
-/// 7f.3: the MULTIPLAYER CURSORS chrome — two remote collaborators' interpolated
+/// 7f.3: the MULTIPLAYER CURSORS chrome; two remote collaborators' interpolated
 /// cursors (distinct colors + names) PLUS their colored selection boxes, drawn via
 /// the production `paint_chrome` at dpr 2. The cursor draw + the colored
 /// remote-selection box are the two 7f.3 additions; this golden proves multi-cursor
@@ -2627,7 +2627,7 @@ pub fn draw_chrome_cursors(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     canvas.clear(skia_safe::Color::WHITE);
     let fonts = FontStore::with_bundled();
 
-    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    // scale 1, dpr 2, no pan: world coords ×2 to device.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -2711,7 +2711,7 @@ pub fn draw_background_color(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         surface_h: 256.0,
     };
     let bg = BackgroundState {
-        bg_color: 0x1E6E64, // teal — clearly NOT the default #f6f7f8
+        bg_color: 0x1E6E64, // teal, clearly NOT the default #f6f7f8
         dot_color: 0xE0E0E0,
         pattern: BackgroundPattern::Plain, // dot grid off → uniform field
     };
@@ -2749,19 +2749,19 @@ pub fn draw_background_dot_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_background(canvas, &bg, &viewport);
 }
 
-/// 9b.5: the DOT-GRID at FAR zoom-out — the LOD FOLD keeps it SPARSE. Paints the
+/// 9b.5: the DOT-GRID at FAR zoom-out; the LOD FOLD keeps it SPARSE. Paints the
 /// background pass at a tiny scale (0.05): the on-screen dot spacing starts well
 /// below the LOD threshold and the fold doubles it up until it clears 24 CSS px,
 /// so the lattice stays a sparse, readable grid instead of an unreadable dense
 /// fog. EXPECT: a light field with a WIDELY-spaced dot grid (the far-zoom LOD
-/// thinning — faithful to the TS `drawDotGrid` fold, where dots remain drawn but
+/// thinning: faithful to the TS `drawDotGrid` fold, where dots remain drawn but
 /// thinned rather than vanishing). GPU-agnostic.
 pub fn draw_background_dot_grid_far(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
     use crate::render::Viewport;
 
     // scale 0.05, dpr 2: 1 world unit = 0.05 CSS px; the fold doubles toward the
-    // 24px LOD threshold, so on-screen dots land a constant ~24–48 CSS px apart —
+    // 24px LOD threshold, so on-screen dots land a constant ~24–48 CSS px apart:
     // a sparse grid no matter how far out the user zooms.
     let viewport = Viewport {
         tx: 0.0,
@@ -2812,7 +2812,7 @@ pub fn draw_background_pixel_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
 
 /// P3 Task 4: a program fill golden. One rounded rect whose only fill is a
 /// registered program returning opaque red, painted through the ordinary walk
-/// on white. EXPECT: a red rounded rect — the program's pixels are clipped by
+/// on white. EXPECT: a red rounded rect; the program's pixels are clipped by
 /// the node's silhouette, so the four corners stay white.
 pub fn draw_program_fill_solid(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     use crate::render::instances::EmptyInstanceProvider;
@@ -2873,9 +2873,9 @@ pub fn draw_program_fill_solid(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     );
 }
 
-/// C.6: the backgroundBlur (frosted glass) golden. The whole scene — a SHARP
+/// C.6: the backgroundBlur (frosted glass) golden. The whole scene (a SHARP
 /// two-color backdrop (left half deep blue, right half orange) plus a single
-/// translucent frosted panel straddling the seam — goes through the ordinary
+/// translucent frosted panel straddling the seam) goes through the ordinary
 /// paint walk, because backgroundBlur IS an ordinary in-tile effect: the walk
 /// reaches the panel after the two halves are already on the surface, so the
 /// frost simply blurs what is beneath it. EXPECT: inside the rounded panel the
@@ -2920,7 +2920,7 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     // A translucent rounded panel straddling the seam, with a backgroundBlur.
     let mut panel = solid(3, w * 0.2, h * 0.25, w * 0.6, h * 0.5, 0xFFFFFFFF);
     panel.corner_radius = [w * 0.06; 4];
-    panel.fills[0].opacity = 0.35; // translucent — required for the frost to show
+    panel.fills[0].opacity = 0.35; // translucent: required for the frost to show
     panel.effects = vec![Effect {
         program: None,
         kind: EffectKind::BackgroundBlur,
@@ -3051,9 +3051,9 @@ pub fn assert_image_close(actual_png: &[u8], expected_png: &[u8], tol: u8, max_f
 /// P4 gradient-transform goldens: draw a red→blue linear gradient with a
 /// non-identity 2×3 `transform`, exercising the production `skia_paint` shader
 /// path (`transform: Some(...)`). `draw_gradient_rotated` applies a 45° rotation
-/// (the ramp runs along the MAIN diagonal — red top-left, blue bottom-right);
+/// (the ramp runs along the MAIN diagonal: red top-left, blue bottom-right);
 /// `draw_gradient_sheared` applies a shear (`t = nx + 0.5·ny`, so the iso-lines
-/// slant — a look the axis-aligned `angle` alone can't produce). Both fill the
+/// slant: a look the axis-aligned `angle` alone can't produce). Both fill the
 /// whole canvas, so a visual diff immediately shows the axis moved. The matrices
 /// mirror the `render::paints` unit tests exactly, tying the golden to pinned
 /// math.
@@ -3091,7 +3091,7 @@ pub fn draw_gradient_sheared(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     draw_gradient_with_transform(canvas, w, h, [1.0, 0.5, 0.0, 0.0, 1.0, 0.0]);
 }
 
-/// Radial gradient — an off-centre, ANISOTROPIC ellipse (rx ≠ ry).
+/// Radial gradient: an off-centre, ANISOTROPIC ellipse (rx ≠ ry).
 ///
 /// The `CandidateCapabilityProfileV1` declares radial gradients, and §27 requires a
 /// committed parity fixture for each declared capability; the other gradient goldens

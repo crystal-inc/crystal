@@ -40,7 +40,7 @@ import { materializeEngineGeometry } from '../../systems/SceneGeometryProjection
 
 const DEFAULT_IMAGE_SIZE_PX = 400;
 
-/** Normalised drop / paste payload — produced by detection, consumed by placement. */
+/** Normalised drop / paste payload: produced by detection, consumed by placement. */
 type Payload =
   | { kind: 'internal'; snapshot: InternalClipboardSnapshot }
   | { kind: 'svg-text'; text: string }
@@ -65,7 +65,7 @@ const COMMIT_LABEL: Record<Payload['kind'], string> = {
  *   2. SVG file in the clipboard (image/svg+xml)
  *   3. any other image file
  *
- * Returns `null` when nothing usable is present — the caller then falls
+ * Returns `null` when nothing usable is present: the caller then falls
  * back to the in-memory internal clipboard (canvas-node copy). That
  * fallback is the "newer wins" pivot: an external copy populates the OS
  * clipboard so this function returns non-null and we paste external; a
@@ -76,7 +76,7 @@ async function detectPaste(
   items: DataTransferItemList,
 ): Promise<Payload | null> {
   // DataTransferItem objects are only valid during the synchronous part of
-  // the paste event dispatch — once we `await`, the browser invalidates
+  // the paste event dispatch. Once we `await`, the browser invalidates
   // them and subsequent `.getAsString` / `.getAsFile` / `.type` reads return
   // empty/null. Capture everything we might need in one synchronous pass,
   // *then* await.
@@ -227,7 +227,7 @@ export class ClipboardHandler extends BaseInputHandler {
       // the OS clipboard and shadow the canvas copy on paste.
       //
       // TODO(text-node): when the selection is a single text node, write
-      // its text content as text/plain instead of clearing — that's the
+      // its text content as text/plain instead of clearing. That's the
       // common text-node copy behaviour. Wider "Copy as SVG" / "Copy as
       // PNG" stay as explicit menu actions, not as automatic behaviour on
       // every Cmd+C.
@@ -298,7 +298,7 @@ export class ClipboardHandler extends BaseInputHandler {
         return Promise.resolve();
       }
       // `preventDefault()` must be called synchronously during event
-      // dispatch — at the first `await` below the function yields to
+      // dispatch, at the first `await` below the function yields to
       // the event loop and the browser proceeds with the default paste
       // action, after which `preventDefault()` is a no-op. The canvas
       // has no meaningful default paste behaviour (it isn't a text

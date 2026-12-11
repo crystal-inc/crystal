@@ -1,10 +1,10 @@
 //! `RenderState::apply_deltas` FFI status-code contract (render-core-audit P0
-//! #19). Drives a REAL `RenderState` over an offscreen Metal surface — the
+//! #19). Drives a REAL `RenderState` over an offscreen Metal surface: the
 //! pool-only half of this contract (a malformed mid-buffer leaves earlier
 //! records applied, `DeltaError::code()`'s exact numbers) is already pinned
 //! GPU-free in `tests/delta_fuzz.rs`; this file exists for the ONE thing that
-//! needs a real `RenderState`: proving the **tile GRID** side of the contract
-//! — a rejected buffer's upserted-but-unindexed ids never paint, and a
+//! needs a real `RenderState`: proving the **tile GRID** side of the contract;
+//! a rejected buffer's upserted-but-unindexed ids never paint, and a
 //! subsequent BULK buffer catches the grid up so the scene renders correctly
 //! again. `RenderState::apply_deltas`'s own doc comment (render/engine/delta.rs)
 //! is the single source of truth for the contract this test exercises.
@@ -132,7 +132,7 @@ fn header(count: u32, bulk: bool) -> Vec<u8> {
 const RED: u32 = 0xFF0000FF;
 const BLUE: u32 = 0x0000FFFF;
 
-/// A single RED rect at (40,40)-(160,160), id=1 — as a BULK buffer.
+/// A single RED rect at (40,40)-(160,160), id=1, as a BULK buffer.
 fn red_rect_bulk() -> Vec<u8> {
     let mut buf = header(1, true);
     write_upsert(
@@ -143,7 +143,7 @@ fn red_rect_bulk() -> Vec<u8> {
     buf
 }
 
-/// The SAME red rect (id=1) PLUS a BLUE rect (id=2) at (300,40)-(420,160) — a
+/// The SAME red rect (id=1) PLUS a BLUE rect (id=2) at (300,40)-(420,160): a
 /// complete, well-formed BULK buffer (the eventual recovery step).
 fn red_and_blue_bulk() -> Vec<u8> {
     let mut buf = header(2, true);
@@ -170,7 +170,7 @@ fn red_and_blue_bulk() -> Vec<u8> {
 }
 
 /// An INCREMENTAL (non-BULK) buffer: record 1 validly UPSERTs the blue rect
-/// (id=2), record 2 is a bogus op — `apply_deltas` must reject this with
+/// (id=2), record 2 is a bogus op; `apply_deltas` must reject this with
 /// `UnknownOp(99)` → status `-3`, AFTER record 1 already landed in the pool
 /// (the partial-apply contract) but crucially BEFORE any tile-grid work runs
 /// for it (the early `?` in `apply_scene_edit` short-circuits before the
@@ -238,16 +238,16 @@ fn make_state() -> Option<RenderState> {
 }
 
 /// `apply_deltas` returns the documented status codes end-to-end through a real
-/// `RenderState` — `0` on success, the fixed negative `DeltaError::code()` on a
+/// `RenderState`: `0` on success, the fixed negative `DeltaError::code()` on a
 /// rejected buffer (header-level `Magic`/`Version`, and one body-level
-/// `UnknownOp` representative — every other `DeltaError` variant's mapping is
+/// `UnknownOp` representative: every other `DeltaError` variant's mapping is
 /// already pinned GPU-free by `apply_delta_v2.rs`'s own unit tests +
 /// `delta_fuzz.rs`; this only needs to prove the FFI wiring, not re-derive the
 /// whole mapping).
 #[test]
 fn apply_deltas_returns_the_documented_status_codes() {
     let Some(mut state) = make_state() else {
-        eprintln!("apply_deltas_status: no system-default Metal device — skipping");
+        eprintln!("apply_deltas_status: no system-default Metal device, skipping");
         return;
     };
 
@@ -276,19 +276,19 @@ fn apply_deltas_returns_the_documented_status_codes() {
 /// The GRID half of the partial-apply contract (the POOL half is already
 /// proven GPU-free in `delta_fuzz.rs`). Sequence:
 ///
-///   1. BULK-seed a red rect. Render — it paints.
+///   1. BULK-seed a red rect. Render: it paints.
 ///   2. Send a malformed INCREMENTAL buffer that upserts a blue rect THEN hits
 ///      a bogus op. `apply_deltas` returns < 0. The blue rect is now IN THE
 ///      POOL (partial apply) but the tile grid was never told about it (the
-///      early `?` skips every grid-touching line) — so it must NOT render.
+///      early `?` skips every grid-touching line), so it must NOT render.
 ///   3. Send a fresh, COMPLETE BULK (red + blue). `apply_deltas` returns `0`.
-///      BOTH rects must now render correctly — the only legal recovery
+///      BOTH rects must now render correctly: the only legal recovery
 ///      (`RenderState::apply_deltas`'s own contract) fully reconciles pool
 ///      AND grid, exactly as documented.
 #[test]
 fn malformed_mid_buffer_then_bulk_resync_reconciles_pool_and_grid() {
     let Some(mut state) = make_state() else {
-        eprintln!("apply_deltas_status: no system-default Metal device — skipping");
+        eprintln!("apply_deltas_status: no system-default Metal device, skipping");
         return;
     };
 
@@ -306,12 +306,12 @@ fn malformed_mid_buffer_then_bulk_resync_reconciles_pool_and_grid() {
         "nothing painted at the blue rect's region yet"
     );
 
-    // Step 2: the malformed incremental — status must be negative (UnknownOp = -3).
+    // Step 2: the malformed incremental; status must be negative (UnknownOp = -3).
     let status = state.apply_deltas(&malformed_incremental_upserts_blue_then_bogus_op());
     assert_eq!(status, -3);
 
     // The blue rect is in the POOL now (partial apply) but the GRID never
-    // learned about it — render must still show NOTHING blue there, and the
+    // learned about it: render must still show NOTHING blue there, and the
     // red rect must be completely unaffected.
     render_once(&mut state);
     let red_px_after_partial = state.screen_pixel(80, 80);
@@ -325,7 +325,7 @@ fn malformed_mid_buffer_then_bulk_resync_reconciles_pool_and_grid() {
         "the pool-only blue rect (grid never indexed it) must NOT paint, got {blue_region_after_partial:?}"
     );
 
-    // Step 3: the ONLY legal recovery — a fresh, COMPLETE BULK — reconciles
+    // Step 3: the ONLY legal recovery (a fresh, COMPLETE BULK) reconciles
     // both the pool and the grid. Both rects must now render correctly.
     assert_eq!(state.apply_deltas(&red_and_blue_bulk()), 0);
     render_once(&mut state);
@@ -337,6 +337,6 @@ fn malformed_mid_buffer_then_bulk_resync_reconciles_pool_and_grid() {
     );
     assert!(
         is_blue(blue_px_final),
-        "blue rect must now paint — the BULK reconciled the grid, got {blue_px_final:?}"
+        "blue rect must now paint: the BULK reconciled the grid, got {blue_px_final:?}"
     );
 }

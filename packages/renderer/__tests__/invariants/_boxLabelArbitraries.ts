@@ -1,5 +1,5 @@
 /**
- * fast-check arbitraries for the box-label placement model — the oriented boxes,
+ * fast-check arbitraries for the box-label placement model: the oriented boxes,
  * viewports and placement requests it is stated over.
  *
  * They live at the test root rather than beside one suite because two of them
@@ -69,7 +69,7 @@ export const orientedLabelBox: fc.Arbitrary<OrientedLabelBox> = fc.record({
   skew: skewDegrees,
 });
 
-/** An unsheared box — the case the paired-overlay rules are stated over. */
+/** An unsheared box: the case the paired-overlay rules are stated over. */
 export const rectangularLabelBox: fc.Arbitrary<OrientedLabelBox> = fc.record({
   x: coordinate,
   y: coordinate,
@@ -95,7 +95,7 @@ export const viewportState: fc.Arbitrary<ViewportState> = fc.record({
  * screen position `orientedLabelBox` and `viewportState` can produce together
  * (a ±4000 world coordinate at 16× is ±64000, plus a ±4000 pan and a label a
  * few hundred pixels long), so a label displaced by one lands entirely off any
- * plausible drawing surface — and stays there.
+ * plausible drawing surface, and stays there.
  */
 export const FAR_OFF_SURFACE_PAN_PX = 2e5;
 
@@ -112,7 +112,7 @@ const farOffset = fc
   .map(([magnitude, negative]) => (negative ? -magnitude : magnitude));
 
 /**
- * A pan to add to a viewport — ordinary, or one that carries the label clean
+ * A pan to add to a viewport: ordinary, or one that carries the label clean
  * off the surface. The far branch is deliberate: "a partly-offscreen label
  * clips and never jumps back into view" is a claim about exactly the positions
  * a clamp would have been tempted to correct, so a generator that only ever
@@ -136,7 +136,7 @@ export const edgeAlign: fc.Arbitrary<EdgeAlign> = fc.constantFrom(
   'end',
 );
 
-/** A positive outside clearance in CSS px — the metric zoom must never scale. */
+/** A positive outside clearance in CSS px: the metric zoom must never scale. */
 export const gapPx = fc.double({
   min: 0.5,
   max: 40,

@@ -60,7 +60,7 @@ describe('crystal import report', () => {
         { code: 'unknown-tag', message: 'Foo', line: 4, column: 1 },
       ]),
     ).toBe(
-      '2 problems in design.crystal — syntax: unexpected < @ 3:5; unknown-tag: Foo @ 4:1',
+      '2 problems in design.crystal: syntax: unexpected < @ 3:5; unknown-tag: Foo @ 4:1',
     );
   });
 });

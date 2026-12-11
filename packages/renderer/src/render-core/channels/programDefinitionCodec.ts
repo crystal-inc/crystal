@@ -16,7 +16,7 @@ const ROLE_BYTE = { fill: 0, effect: 1 } as const;
 const FLAG_HAS_PASS = 1;
 
 /**
- * How many floats each knob type contributes to the uniform block — the same
+ * How many floats each knob type contributes to the uniform block: the same
  * flattening `resolveProgramInputs` performs for a usage's values.
  */
 const FLOATS_PER_INPUT: Record<ProgramInputType, number> = {

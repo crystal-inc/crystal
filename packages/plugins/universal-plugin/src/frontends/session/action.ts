@@ -16,7 +16,7 @@ import {
 } from '../facade/runWithFacade';
 
 /**
- * The per-ACTION boundary of a long-lived plugin session (R3) — the ASYNC
+ * The per-ACTION boundary of a long-lived plugin session (R3): the ASYNC
  * counterpart of `runWithFacade`.
  *
  * A one-shot `runWithFacade` run is ONE sync commit for the whole plugin. A
@@ -24,7 +24,7 @@ import {
  * time, and EACH reaction is its own labeled undo entry. `runAction` is that one
  * boundary: it reloads the rich reads (so a later action sees earlier actions'
  * committed writes), records the handler's writes, and lands them as EXACTLY ONE
- * labeled commit — with async handlers ALLOWED (the sync-only bound is dropped).
+ * labeled commit, with async handlers ALLOWED (the sync-only bound is dropped).
  */
 
 /** The reads one action is opened over: the current selection, a synchronous rich view, and the scalar hydration the recorder writes off. */
@@ -36,7 +36,7 @@ export interface ActionReads {
 
 /**
  * Load the async reads (selection + the rich page tree) an action records
- * against — ONE host round-trip. Reuses the same `loadRichView` +
+ * against: ONE host round-trip. Reuses the same `loadRichView` +
  * `toScalarSnapshot` the one-shot rich path (`runWithFacadeRich`) uses, so the
  * two never diverge.
  */
@@ -50,11 +50,11 @@ export async function loadActionReads(
     : await loadRichView(backend);
   const hydrated = new Map<NodeId, NodeSnapshot>();
   for (const n of rich.findAll()) hydrated.set(n.id, toScalarSnapshot(n));
-  for (const n of rich.selection) hydrated.set(n.id, toScalarSnapshot(n)); // selection is the fresher read — it wins
+  for (const n of rich.selection) hydrated.set(n.id, toScalarSnapshot(n)); // selection is the fresher read. It wins
   return { selectionIds, rich, hydrated };
 }
 
-/** A recorder + façade opened over already-loaded reads (SYNC — no host round-trip). */
+/** A recorder + façade opened over already-loaded reads (SYNC: no host round-trip). */
 export interface OpenRecorder<F> {
   readonly facade: F;
   /** The op stream recorded so far (a copy). */
@@ -87,7 +87,7 @@ export function openRecorder<F>(
 }
 
 /**
- * Run one handler as EXACTLY ONE labeled commit — the reference per-action
+ * Run one handler as EXACTLY ONE labeled commit: the reference per-action
  * boundary. Reloads reads, records, `await`s the handler (thenables allowed),
  * `revoke()`s in `finally`, then commits the drained stream. A THROWING handler
  * revokes WITHOUT committing (the commit sits after the try/finally), so a
@@ -114,7 +114,7 @@ export async function runAction<F, R>(
 
 /**
  * The session-scoped action runner the host façade closes over. A stable session
- * façade holds ONE reference; its scene ops delegate to {@link current} — the
+ * façade holds ONE reference; its scene ops delegate to {@link current}: the
  * inner recorder-backed façade of whatever action is live right now. Each
  * `run(label, handler)` opens an action, sets it current for the handler's
  * duration, and commits once.
@@ -124,17 +124,17 @@ export interface SessionActionRunner<F> {
   run<R>(label: string, handler: () => R | Promise<R>): Promise<R>;
   /** Start a host callback action and route any rejection to the session error sink. */
   dispatch(label: string, handler: () => void | Promise<void>): void;
-  /** The current action's inner façade — throws when no action is live (a scene op reached outside any boundary). */
+  /** The current action's inner façade: throws when no action is live (a scene op reached outside any boundary). */
   current(): F;
-  /** figma.commitUndo — take the staged segment as a SECOND undo entry while preserving live handles. No-op outside an action. */
+  /** figma.commitUndo: take the staged segment as a SECOND undo entry while preserving live handles. No-op outside an action. */
   commitBoundary(): void;
 }
 
-/** Thrown when a scene op is reached with no active action boundary (should not happen — `main()` and every handler run inside one). */
+/** Thrown when a scene op is reached with no active action boundary (should not happen: `main()` and every handler run inside one). */
 export class NoActiveActionError extends Error {
   constructor() {
     super(
-      'plugin session: no active action boundary — a scene op ran outside main() and outside any event/message handler',
+      'plugin session: no active action boundary; a scene op ran outside main() and outside any event/message handler',
     );
     this.name = 'NoActiveActionError';
   }

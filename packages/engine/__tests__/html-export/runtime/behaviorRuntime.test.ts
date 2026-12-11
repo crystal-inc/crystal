@@ -392,7 +392,7 @@ function variantRootInstances(entries: BehaviorEntry[]) {
   return instances.map((instance) => keysOf(instance.id)[0]!);
 }
 
-describe('behavior runtime — a variant root on every instance', () => {
+describe('behavior runtime: a variant root on every instance', () => {
   it('runs and cleans up the entry once per instance root, each with its own body', () => {
     const [key1, key2] = variantRootInstances([
       load(

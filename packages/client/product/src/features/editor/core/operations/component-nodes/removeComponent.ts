@@ -22,7 +22,7 @@ function owningComponentSet(
 }
 
 /**
- * How many instances render the component `nodeId` belongs to, on any page —
+ * How many instances render the component `nodeId` belongs to, on any page:
  * `null` when the node is no component. Removing a component is refused while
  * this is above zero: its instances would be left without a source.
  */
@@ -44,7 +44,7 @@ export function componentInstanceCount(
  * frame where it stood (a lone variant under the set's name), and the markers
  * that only mean something inside a component go with it (variant, layer
  * identity, property definitions and references). Pure work, no atomic
- * boundary — `removeComponent` owns that.
+ * boundary: `removeComponent` owns that.
  */
 function _removeComponent(
   doc: WorkspaceDoc,

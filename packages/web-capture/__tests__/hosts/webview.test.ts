@@ -139,7 +139,7 @@ describe('WebViewCaptureHost', () => {
 
   it('falls back to the native fetch, with the lower-case kind, when the page has nothing usable', async () => {
     // The page answers null (no CORS), the wrong kind of body, or fails outright; native
-    // answers an asset, nothing, or a closed session — and the port never rejects.
+    // answers an asset, nothing, or a closed session, and the port never rejects.
     const page: (() => unknown)[] = [
       () => 'null',
       () => JSON.stringify('data:text/html;base64,AA=='),
@@ -813,7 +813,7 @@ describe('WebViewCaptureHost', () => {
       ),
     ).rejects.toThrow('Source element is unavailable');
     // Whatever isolation touched before it failed is restored. The viewport is read in the same
-    // call, so no scroll was read — and the grab moved none — to put back.
+    // call, so no scroll was read, and the grab moved none, to put back.
     expect(session.evaluated.slice(-1)).toEqual([
       'restore {"savedKey":"__s_styles"}',
     ]);

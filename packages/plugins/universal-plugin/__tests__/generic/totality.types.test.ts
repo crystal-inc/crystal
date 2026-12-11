@@ -3,7 +3,7 @@ import type { HostAdapter } from '../../src/backends/HostAdapter';
 import type { Operation } from '../../src/ir/operation';
 
 /**
- * Omission of any adapter member is a COMPILE error — the mega-generic totality
+ * Omission of any adapter member is a COMPILE error: the mega-generic totality
  * guarantee. An adapter type missing a required member is NOT assignable to the
  * full `HostAdapter` interface, so a new host that forgets a mutator or validator
  * fails to compile rather than silently shipping a gap. `.not.toExtend` is the
@@ -31,7 +31,7 @@ test('an adapter missing the corner validator does not satisfy HostAdapter', () 
 /**
  * The op-dispatch is TOTAL over the `Operation` union. Adding a new `Operation`
  * kind makes this `satisfies` fail (the new key is missing from `_cover`) until
- * it is covered here — the compile-time twin of the engine's `never`-default
+ * it is covered here: the compile-time twin of the engine's `never`-default
  * exhaustiveness in `applyOne` / `assertOne`.
  */
 const _cover = {

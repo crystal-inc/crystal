@@ -9,7 +9,7 @@
  * surface asks the question. The Tokens panel lists the Sets and shows the
  * chosen one's Tokens; the canvas-side Tokens settings lists the SAME Sets
  * beside the canvas while that panel is closed. Clicking a Set has to mean the
- * same thing on both, and two `useState`s can only ever be LIKELY to agree —
+ * same thing on both, and two `useState`s can only ever be LIKELY to agree:
  * the canvas one drove nothing at all, so a click there marked a row in a
  * popover and left the Set the user was authoring into where it was.
  *

@@ -20,7 +20,7 @@ function openStore() {
 describe('Token Set status', () => {
   /**
    * There is ONE spelling. `reference-only` is what the API answers and what
-   * the Y.Map holds — the encode/decode pair that used to translate a runtime
+   * the Y.Map holds: the encode/decode pair that used to translate a runtime
    * `'source'` into a persisted `'reference-only'` is gone, so the persisted
    * value is asserted directly rather than through a second reader that could
    * agree with the writer while both were wrong.

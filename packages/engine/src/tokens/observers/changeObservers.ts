@@ -1,6 +1,6 @@
 /**
- * The four simpler `TokenStore` observers — modes, collections, active modes,
- * and set statuses — plus the shared `changedTopLevelIds` scan. Each reconciles
+ * The four simpler `TokenStore` observers (modes, collections, active modes,
+ * and set statuses) plus the shared `changedTopLevelIds` scan. Each reconciles
  * its shadow (and, where relevant, the ownership index + resolution caches) and
  * emits one accumulated change through the facade's `bumpAndNotify`. Moved from
  * the facade unchanged; facade-state access routes through `internals`.
@@ -95,7 +95,7 @@ export function onTokenThemeGroupsChanged(
     });
   }
   internals.ownershipIndex.applyTokenThemeGroupChanges(changes);
-  // Collections don't alter cascade — no cache invalidation (§5.1).
+  // Collections don't alter cascade: no cache invalidation (§5.1).
   internals.bumpAndNotify({
     changedTokenThemeGroupIds: changedIds,
     resolutionContextChanged: true,

@@ -92,7 +92,7 @@ pub(super) struct RetainedProgramCache {
     key: Option<Key>,
     program: Option<Program>,
     byte_limit: usize,
-    /// Nodes whose recorded body no longer matches what they paint — a text
+    /// Nodes whose recorded body no longer matches what they paint: a text
     /// node whose paragraphs were laid out since it was recorded. Their bodies
     /// are recorded again before the next paint; nothing else is.
     stale_bodies: HashSet<u32>,

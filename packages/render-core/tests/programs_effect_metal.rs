@@ -447,7 +447,7 @@ fn effect_p_runs_0_to_size_across_the_node() {
 fn no_seam_across_a_tile_boundary() {
     // Centred on the tile boundary at x = 512 (node-local x = 100). The node
     // is blue with a red child from local x 110; the program samples 20 units
-    // to the right, so red starts at local x 90 — the left tile shows content
+    // to the right, so red starts at local x 90: the left tile shows content
     // that lives in the right tile.
     let (mut state, _) = scene(&[
         rect(1, (412.0, 100.0, 200.0, 200.0), BLUE).with_effect(SHIFT),
@@ -669,8 +669,8 @@ fn a_bake_past_the_pixel_budget_lowers_its_density_and_reports_it() {
 #[test]
 fn the_bake_density_follows_the_nodes_own_transform() {
     // A node sheared by 60° by its OWN transform covers cos 60° of the area per
-    // unit, so its pixels are √cos 60° as dense along a side — the walk's
-    // `pixelScale` — and the pre-pass bakes at exactly that density.
+    // unit, so its pixels are √cos 60° as dense along a side, the walk's
+    // `pixelScale`, and the pre-pass bakes at exactly that density.
     let (state, _) = scene(&[
         rect(1, (100.0, 100.0, 200.0, 200.0), BLUE)
             .with_effect(IDENTITY)
@@ -784,7 +784,7 @@ fn panning_a_static_effect_reuses_its_bake() {
 fn a_live_descendant_refreshes_the_whole_effect_output() {
     // The node spans the tile boundary at 512 (x 300..700). Its live child
     // sits at world x 600..700 (the right tile only); the program shows it
-    // 300 units to the left, at world x 300..400 — in the LEFT tile.
+    // 300 units to the left, at world x 300..400, in the LEFT tile.
     let (mut state, clock) = scene(&[
         frame(1, (300.0, 100.0, 400.0, 200.0)).with_effect(FAR_SHIFT),
         rect(2, (300.0, 0.0, 100.0, 200.0), 0)
@@ -999,8 +999,8 @@ fn one_render_spends_one_on_demand_budget_across_paths() {
     assert!(bakes <= 16 + 1, "one budget per render: {bakes}");
 }
 
-/// Two logical frames apart, the red channel at `(x, y)` — the clock effect's
-/// output — must differ, and nothing may sit in a variant snapshot.
+/// Two logical frames apart, the red channel at `(x, y)`, the clock effect's
+/// output, must differ, and nothing may sit in a variant snapshot.
 fn assert_animates_unsnapshotted(state: &mut RenderState, clock: &TestClock, x: i32, y: i32) {
     frame_at(state, clock);
     let first = pixel(state, x, y);
@@ -1063,8 +1063,8 @@ fn a_swap_to_a_component_with_a_program_effect_keeps_the_variant_live() {
 
 // ─── Exports ─────────────────────────────────────────────────────────────────
 //
-// An export draws programs at a FROZEN frame — time 0, no pointer, a stateful
-// fill at its first frame — whatever the live canvas has run through, so two
+// An export draws programs at a FROZEN frame (time 0, no pointer, a stateful
+// fill at its first frame) whatever the live canvas has run through, so two
 // exports of one scene are the same bytes. Program effects are baked through
 // the same node-local path as on the canvas.
 

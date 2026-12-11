@@ -27,7 +27,7 @@ export interface NativeAccountLifecycle {
  * prepares, bracketed by an empty Keychain on both sides.
  *
  * Before: a session left by an earlier run that was killed would be resumed by the app at launch,
- * against a server that no longer exists — the run must start signed out, like a new install.
+ * against a server that no longer exists; the run must start signed out, like a new install.
  * After: the worker signs out through the product, which clears the entry through the app's own
  * `clear_refresh_token`; this is the backstop for the run where the app or the worker died first.
  */

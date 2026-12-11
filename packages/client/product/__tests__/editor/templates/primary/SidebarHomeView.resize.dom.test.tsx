@@ -10,13 +10,13 @@
  * ## What jsdom can and cannot say here
  *
  * jsdom lays nothing out, so the height a module ACTUALLY renders at is not
- * observable in this file — no case here can tell you the Layers card came out
+ * observable in this file: no case here can tell you the Layers card came out
  * 412px tall, and none claims to.
  *
  * What IS observable is the seam the sizing runs through. The hook learns a
  * module's height from a `ResizeObserver` and `getBoundingClientRect`, and both
  * are supplied below, so a case can say what a browser would have reported and
- * then hold the consequence — which is how "the drag starts where the module
+ * then hold the consequence, which is how "the drag starts where the module
  * is" is covered rather than reasoned about. Where nothing is reported, the
  * hook's documented seed stands in, and the arithmetic is stated against it.
  */
@@ -44,7 +44,7 @@ import { renderWithProductData } from '../../../_test-utils';
 import { addTestSet, setTestToken } from '../../../_tokenTestUtils';
 
 /**
- * Tokens seeds at its own, taller ceiling — three groups of swatches; Layers
+ * Tokens seeds at its own, taller ceiling: three groups of swatches; Layers
  * borrows the same number.
  */
 const TOKENS_SEED_HEIGHT = 331;
@@ -76,7 +76,7 @@ function SidebarHarness() {
  * A Token Set with something in it.
  *
  * The Tokens module has a rule only where it has a palette to scale, so a case
- * about that rule has to put one there — a cold document holds no Token Sets at
+ * about that rule has to put one there: a cold document holds no Token Sets at
  * all, which is the empty module, not the Tokens module.
  */
 function seedTokens(doc: WorkspaceDoc): void {
@@ -110,7 +110,7 @@ function renderView(options?: {
   });
 }
 
-/** The card a module draws — the region wrapping it is that card's parent. */
+/** The card a module draws: the region wrapping it is that card's parent. */
 function card(name: string): HTMLElement {
   return screen.getByRole('region', { name });
 }
@@ -120,7 +120,7 @@ function regionOf(name: string): HTMLElement {
 }
 
 /**
- * The Tokens module's own box — the CLAIM it makes on the column, which is
+ * The Tokens module's own box: the CLAIM it makes on the column, which is
  * where its height lands. It is not the region: Tokens owns a box between the
  * two so a short palette can draw a short card inside a taller claim.
  */
@@ -232,7 +232,7 @@ function installResizeObserver(): void {
 /**
  * Put `element` where a browser would have laid it out.
  *
- * Returns the spy, so a case can also count how often the layout was READ —
+ * Returns the spy, so a case can also count how often the layout was READ,
  * which is the only way to hold "the drag range is measured once, at
  * pointerdown" in an environment that has no layout to observe.
  */
@@ -277,7 +277,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('SidebarHomeView — module widths', () => {
+describe('SidebarHomeView: module widths', () => {
   it('restores independently dragged widths and the first pinned height after immediate close, then collapses Layers', async () => {
     useCanvasTokensStore.setState({ requested: true });
     const first = await renderView({ tokens: true });
@@ -361,7 +361,7 @@ describe('SidebarHomeView — module widths', () => {
   });
 });
 
-describe('SidebarHomeView — module heights', () => {
+describe('SidebarHomeView: module heights', () => {
   it('caps Layers at its full tree height and shrinks a pinned card when rows disappear', async () => {
     installResizeObserver();
     const { user, doc } = await renderView({ layers: 20 });
@@ -428,7 +428,7 @@ describe('SidebarHomeView — module heights', () => {
     installResizeObserver();
     const { user } = await renderView();
 
-    // Before anything is reported there is only the seed — which is what a
+    // Before anything is reported there is only the seed, which is what a
     // drag would jump to if the module's real height never reached it.
     expect(rule('Resize Layers').getAttribute('aria-valuenow')).toBe(
       String(LAYERS_SEED_HEIGHT),
@@ -500,7 +500,7 @@ describe('SidebarHomeView — module heights', () => {
     expect(stripOf('Resize Tokens').style.bottom).toBe('');
 
     // The Set is switched off, so the module has a sentence where its palette
-    // was — the same state a reader reaches by deleting the last Token.
+    // was: the same state a reader reaches by deleting the last Token.
     act(() => {
       doc.tokenStore.setTokenSetStatus('brand', 'disabled');
     });
@@ -514,7 +514,7 @@ describe('SidebarHomeView — module heights', () => {
     expect(tokensBox().style.maxHeight).toBe(`${TOKENS_SEED_HEIGHT}px`);
     expect(tokensBox().style.minHeight).toBe('');
     expect(card('Tokens').classList.contains('flex-1')).toBe(false);
-    // Ignored while empty — not deleted. Content can come back.
+    // Ignored while empty: not deleted. Content can come back.
     expect(storedHeights()[doc.id]).toEqual({ tokens: pinned });
 
     // And it does, with the reader's arrangement still on it.
@@ -546,7 +546,7 @@ describe('SidebarHomeView — module heights', () => {
     await dragRule(user, 'Resize Layers', DRAG_DELTA);
 
     // 300 down to the window's bottom, less the 80 the column stops short by,
-    // less the rule's own thickness so all of it stays grabbable — 214. Taken
+    // less the rule's own thickness so all of it stays grabbable: 214. Taken
     // to the WINDOW it would have been 294, and the last 80px of the card would
     // have been drawn over the toolbar.
     expect(card('Layers').style.height).toBe(
@@ -604,8 +604,8 @@ describe('SidebarHomeView — module heights', () => {
       String(room - COLUMN_BOTTOM_INSET - RULE_THICKNESS),
     );
 
-    // The Tokens module arrives under it. No window resize, no observer — this
-    // file installs none here — so the reserve is the only thing that moved.
+    // The Tokens module arrives under it. No window resize, no observer (this
+    // file installs none here) so the reserve is the only thing that moved.
     act(() => useCanvasTokensStore.setState({ requested: true }));
 
     const sharedMax =
@@ -638,7 +638,7 @@ describe('SidebarHomeView — module heights', () => {
     expect(card('Layers').style.height).toBe(`${pinned}px`);
 
     // The card just grew, so the region is re-laid-out under the pointer and
-    // the browser reports it — from a place that would put this very height out
+    // the browser reports it, from a place that would put this very height out
     // of range. Mid-gesture that has to change NOTHING. The range was frozen at
     // pointerdown so the drag could not be measured against the layout it is
     // producing, and a re-check firing here would put that feedback loop back
@@ -650,7 +650,7 @@ describe('SidebarHomeView — module heights', () => {
     });
     expect(card('Layers').style.height).toBe(`${pinned}px`);
 
-    // Released — and the very next report is honoured, so the height is checked
+    // Released, and the very next report is honoured, so the height is checked
     // rather than merely postponed.
     await user.pointer([
       {

@@ -638,7 +638,7 @@ export class LocalScene implements LocalSceneView {
     if (cached && cached.real === real) return cached.node;
     // A node no owner ghosts, hides or overrides IS the committed node; its
     // read is not cached. Cached, every node of a page read once kept an entry
-    // for as long as the overlay stood still — live objects a full GC walks.
+    // for as long as the overlay stood still: live objects a full GC walks.
     if (!this.nodeTouched(id)) return real;
     const node = this.getEffectiveNodeInternal(id);
     this.effectiveReads.set(id, { real, node });

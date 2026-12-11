@@ -5,7 +5,7 @@ import type { Bounds } from './types';
  * One stored entry. The four box fields are what RBush reads (it expects
  * `{ minX, minY, maxX, maxY }` by default), and `id` carries the payload back
  * out of `search`. We keep a `Map<id, SpatialItem>` alongside the tree so
- * `update` / `remove` can hand RBush the EXACT object reference it stored —
+ * `update` / `remove` can hand RBush the EXACT object reference it stored:
  * its default `remove` compares by reference, no per-entry equals scan needed.
  */
 interface SpatialItem {
@@ -58,7 +58,7 @@ export class SpatialIndex {
 
   /**
    * Move an existing entry to a new AABB. Removes the stored item by reference,
-   * mutates its four box fields in place, and re-inserts it — no equals scan.
+   * mutates its four box fields in place, and re-inserts it: no equals scan.
    * If the id isn't tracked yet, behaves like `insert`.
    */
   update(id: string, bounds: Bounds): void {

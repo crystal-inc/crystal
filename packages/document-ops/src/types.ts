@@ -4,12 +4,12 @@
  * A document is a set of ENTITIES. Each entity has an id, an immutable kind and
  * a flat property map `key → JSON value`. Every write is one of four ops:
  *
- * - `create(id, kind, props)` — a new entity with its initial properties;
- * - `set(id, key, value)` / `set(id, key, ABSENT)` — one property, last writer
+ * - `create(id, kind, props)`: a new entity with its initial properties;
+ * - `set(id, key, value)` / `set(id, key, ABSENT)`: one property, last writer
  *   wins by server sequence;
- * - `tombstone(id)` — sets the reserved `sys:tombstone` property, so a delete is
+ * - `tombstone(id)`: sets the reserved `sys:tombstone` property, so a delete is
  *   undone by writing that property ABSENT again;
- * - `text(id, update)` — an opaque Yjs update for the text body of one node.
+ * - `text(id, update)`: an opaque Yjs update for the text body of one node.
  *
  * A client sends one user action as one {@link ClientBatch}. The server orders
  * batches (it alone assigns `seq`), validates each one against the state at its
@@ -31,9 +31,9 @@ export type JsonValue =
  * document-level settings (one entity, id `meta`, in converted documents); a
  * program is a file-level program definition (name, role, source, inputs).
  *
- * Every kind is its own id space — an entity is addressed by `(kind, id)`, as
+ * Every kind is its own id space (an entity is addressed by `(kind, id)`, as
  * the Yjs document already does (a Token Set and a Token Theme routinely share
- * an id) — so every op names the kind it addresses.
+ * an id)) so every op names the kind it addresses.
  */
 export const ENTITY_KINDS = [
   'node',
@@ -86,7 +86,7 @@ export interface SetValueOp {
   readonly value: JsonValue;
 }
 
-/** `set(id, key, ABSENT)` — removes the property. */
+/** `set(id, key, ABSENT)`: removes the property. */
 export interface SetAbsentOp {
   readonly op: 'set';
   readonly kind: EntityKind;

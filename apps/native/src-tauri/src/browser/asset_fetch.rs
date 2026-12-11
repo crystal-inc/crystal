@@ -1,9 +1,9 @@
 //! The native asset fetch a capture falls back to when the page itself could not
 //! read an asset (no CORS). It carries the guest profile's cookies, so it is a
 //! request the PAGE chose and Crystal makes: page CSS can name any URL. Only
-//! public http(s) hosts are reachable — checked on the URL, again on every
+//! public http(s) hosts are reachable (checked on the URL, again on every
 //! address DNS returns (the connection only ever uses those), and again on every
-//! redirect hop — and only bodies of the requested [`FetchKind`] under its byte
+//! redirect hop) and only bodies of the requested [`FetchKind`] under its byte
 //! cap come back.
 use base64::Engine;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};

@@ -207,7 +207,7 @@ describe('useStroke', () => {
   });
 });
 
-describe('useStroke — mixed (whole-section)', () => {
+describe('useStroke: mixed (whole-section)', () => {
   it('reports mixed=true when nodes carry different stroke lists', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
@@ -292,7 +292,7 @@ describe('useStroke — mixed (whole-section)', () => {
       color: { r: 1, g: 1, b: 0, a: 1 },
     });
     expect(sa?.[0]?.opacity).toBe(0.5);
-    // Seed geometry (width 4 / inside) preserved on BOTH — a color pick never
+    // Seed geometry (width 4 / inside) preserved on BOTH: a color pick never
     // resets the stroke's weight or alignment.
     expect(sa?.[0]?.weight).toEqual(uniformValue(4));
     expect(sa?.[0]?.position).toBe('inside');
@@ -324,7 +324,7 @@ describe('useStroke — mixed (whole-section)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Scrub — a stroke width (or color) DRAG previews on the LocalScene overlay and
+// Scrub: a stroke width (or color) DRAG previews on the LocalScene overlay and
 // batches on release. See `useFill.dom.test.tsx` for the shared pattern.
 // ---------------------------------------------------------------------------
 
@@ -367,7 +367,7 @@ const useStrokeHarness = (ids: readonly string[]) => ({
   gesture: useLiveEditSession(),
 });
 
-describe('useStroke — scrub (gesture preview batches on release)', () => {
+describe('useStroke: scrub (gesture preview batches on release)', () => {
   it('adds a stroke discretely, cancels a preview, and commits a later scrub in one undo step', async () => {
     const { doc, localScene, wrapper } = await setupGesture();
     const graph = doc.getPages()[0].sceneGraph;

@@ -2,21 +2,21 @@
 //! is drawn FROM an image of its own subtree rather than painted directly.
 //!
 //! A program effect samples its node's rendered subtree as the child `content`,
-//! in node-local units, covering what the node PAINTS — its box, its own
-//! strokes and canvas effects (a shadow), and children overflowing it — and
+//! in node-local units, covering what the node PAINTS (its box, its own
+//! strokes and canvas effects (a shadow), and children overflowing it) and
 //! transparent outside that. A layer filter opened per tile cannot give it
 //! that: inside a tile it sees the tile's pixels in the tile's coordinates, so
 //! `p` is wrong, two tiles resolve a sample across their edge differently (a
 //! seam) and the output escapes the node. Instead the subtree is baked ONCE
-//! into a node-local image over its painted extent — by the frame's pre-pass
+//! into a node-local image over its painted extent (by the frame's pre-pass
 //! for the canvas occurrence, or here, on demand and within a per-paint budget,
 //! for an occurrence the pre-pass does not know (a component instance, an
-//! export) — and every tile draws the program over that extent grown by its
+//! export)) and every tile draws the program over that extent grown by its
 //! declared bleed, sampling that one image. Nothing else of the subtree is
 //! painted.
 //!
 //! The image carries the subtree without the node's own opacity, blend and
-//! program effects: those apply to the OUTPUT (CSS order — the filter, then
+//! program effects: those apply to the OUTPUT (CSS order: the filter, then
 //! the group's opacity and blend).
 
 use skia_safe::{
@@ -68,7 +68,7 @@ pub(super) fn content_root_body(shape: &Shape) -> Shape {
     body
 }
 
-/// Device pixels per local unit `m` maps to — the area scale as a length.
+/// Device pixels per local unit `m` maps to: the area scale as a length.
 pub(crate) fn linear_scale(m: &Matrix) -> f32 {
     let det = m.scale_x() * m.scale_y() - m.skew_x() * m.skew_y();
     let s = det.abs().sqrt();
@@ -175,7 +175,7 @@ pub(crate) struct BakeSize {
 
 /// The bake of a `w × h` extent that wants `wanted` image pixels per local
 /// unit: that density, unless a side would pass `max_side` or the image would
-/// pass [`MAX_EFFECT_BAKE_PIXELS`] — then the highest density that fits.
+/// pass [`MAX_EFFECT_BAKE_PIXELS`], then the highest density that fits.
 /// `None` for an extent or density nothing can be baked at.
 pub(crate) fn bake_density(w: f32, h: f32, wanted: f32, max_side: i32) -> Option<BakeSize> {
     if !(w > 0.0 && h > 0.0 && wanted > 0.0 && wanted.is_finite() && w.is_finite() && h.is_finite())
@@ -267,7 +267,7 @@ pub(super) fn paint_effect_content(
 }
 
 /// Draw node `id` (`shape`) through its program effects, if it has any that can
-/// draw. `None` when it has none — the caller paints the node as usual (an
+/// draw. `None` when it has none: the caller paints the node as usual (an
 /// unusable program is diagnosed and leaves the subtree drawn without it).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_through_program_effects(
@@ -290,7 +290,7 @@ pub(super) fn paint_through_program_effects(
     }
     let Some(bleed) = pass.programs.effect_bleed(&uses) else {
         // No effect of the stack can draw (unregistered, refused, wrong knob
-        // count): the node is painted as if it carried none — and an export
+        // count): the node is painted as if it carried none, and an export
         // says so.
         pass.programs.effect_omitted(shape.id);
         return None;
@@ -326,7 +326,7 @@ pub(super) fn paint_through_program_effects(
         Content::Ready(content) => content,
         Content::Culled | Content::Deferred => {
             // Culled: nothing of it lands in this tile. Deferred: no bake of
-            // this occurrence exists yet and the budget is spent — it is NOT
+            // this occurrence exists yet and the budget is spent. It is NOT
             // drawn without its effect; its region is painted again later.
             canvas.restore();
             return Some(Ok(()));

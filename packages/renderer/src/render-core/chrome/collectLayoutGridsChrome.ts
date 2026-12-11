@@ -3,18 +3,18 @@
  * bands the render-core chrome pass draws (`FlatLayoutGrid[]`).
  *
  * The reference tool renders grids on ALL frames that carry a grid, not just the
- * selected ones — so this collector is O(scene), walking `graph.getAllNodes()`
+ * selected ones, so this collector is O(scene), walking `graph.getAllNodes()`
  * rather than the selection. The per-frame band GEOMETRY only runs for frames
- * that actually carry a visible grid (rare — grids are opt-in), so the walk cost
+ * that actually carry a visible grid (rare: grids are opt-in), so the walk cost
  * is a Map iteration + a component check per node. That O(scene) walk is why the
  * caller (`ChromeProducer`) CACHES this result and recomputes it only on a
- * grid-relevant `DirtyFlags` change — grids are pan- AND zoom-invariant world
+ * grid-relevant `DirtyFlags` change: grids are pan- AND zoom-invariant world
  * rects, so a pure pan / zoom / non-grid edit never re-enters this function.
  *
  * The band geometry is the engine's single source of truth: `computeGridLines`
  * (also the future snap-target source) returns frame-LOCAL bands, which this
  * collector offsets by the frame's world position into world-space rects. Frame
- * ROTATION is NOT applied — bands ride the wire as axis-aligned world rects (the
+ * ROTATION is NOT applied: bands ride the wire as axis-aligned world rects (the
  * documented v1 limitation; a rotated frame's grid does not rotate with it). The
  * grid's own `color` (RGBA, usually low-alpha) is packed straight (`0xRRGGBBAA`);
  * its own alpha carries the translucent overlay, no extra alpha applied.

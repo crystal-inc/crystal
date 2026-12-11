@@ -106,7 +106,7 @@ export function E2EAuthBridge() {
   };
 
   // A refresh spends the refresh token the host kept and reads the session back with what the
-  // server issued for it — so success says both that the host still holds the session and that
+  // server issued for it, so success says both that the host still holds the session and that
   // the server still honours it, through the same path the product takes on its own.
   const refresh = (): void =>
     run('refresh', async () => {

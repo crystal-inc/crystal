@@ -40,7 +40,7 @@ function LayersTitle() {
 }
 
 /**
- * The panel's heading. With one canvas on screen it is just "Layers" — the
+ * The panel's heading. With one canvas on screen it is just "Layers": the
  * page is the tab the user is looking at. In a split it names the page whose
  * layers it lists, the focused canvas's: "Layers (Page 1)", read inside that
  * canvas's own scope, so a side canvas on another page or document names ITS

@@ -23,7 +23,7 @@ function freshGraph() {
   return { ydoc, yNodes, graph };
 }
 
-describe('radialShape — CRDT round-trip', () => {
+describe('radialShape: CRDT round-trip', () => {
   it('preserves exact radial parameters through native scene writes and an update', () => {
     const { ydoc, graph } = freshGraph();
     const transform = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
@@ -106,7 +106,7 @@ describe('radialShape — CRDT round-trip', () => {
   });
 });
 
-describe('radialShape — clone', () => {
+describe('radialShape: clone', () => {
   it('deep-copies both radial parameter shapes for clipboard and duplication', () => {
     const transform = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
     for (const [type, shape] of [
@@ -127,7 +127,7 @@ describe('radialShape — clone', () => {
   });
 });
 
-describe('radialShape — typed corrupt-decode failure (never clamps)', () => {
+describe('radialShape: typed corrupt-decode failure (never clamps)', () => {
   it('rebuildShadow throws SceneSchemaError for an out-of-range persisted pointCount', () => {
     const ydoc = new Y.Doc();
     const yNodes = ydoc.getMap<Y.Map<unknown>>('nodes');
@@ -181,7 +181,7 @@ describe('radialShape — typed corrupt-decode failure (never clamps)', () => {
   });
 });
 
-describe('radialShape — token bindings on radial params + corner radius / smoothing', () => {
+describe('radialShape: token bindings on radial params + corner radius / smoothing', () => {
   it('carries + round-trips + clones valueSources bindings targeting radial params, cornerRadius, and cornerSmoothing', () => {
     const { graph } = freshGraph();
     const node = createNode('star', {

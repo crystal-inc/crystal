@@ -8,7 +8,7 @@ import { createComponent } from '@/features/editor/core/operations/component-nod
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
- * Interactive ⌥⌘K behavior — reads from the selection store, delegates to the
+ * Interactive ⌥⌘K behavior: reads from the selection store, delegates to the
  * canonical createComponent op, then selects the variants it produced. A
  * selection that is not itself a frame gets WRAPPED in a new variant, so
  * leaving the selection where it was would leave the user on a layer inside

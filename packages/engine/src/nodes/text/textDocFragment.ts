@@ -24,10 +24,10 @@ export interface TextAbsoluteRange {
 /**
  * Hydrate PM-JSON into a `Y.XmlFragment` using the canonical `textSchema`.
  *
- * The SINGLE schema-bound write path: every text round-trip in the engine —
- * importers building a doc from a spec (`buildTextDocFragment`), `cloneNode`
+ * The SINGLE schema-bound write path: every text round-trip in the engine
+ * (importers building a doc from a spec (`buildTextDocFragment`), `cloneNode`
  * deep-cloning a text component, and `SceneGraph` attaching a temp fragment into
- * the live workspace `Y.Doc` — funnels through here, so the `textSchema`
+ * the live workspace `Y.Doc`) funnels through here, so the `textSchema`
  * reference lives in exactly one place instead of being re-imported at each call
  * site. The target fragment must already be attached to a `Y.Doc` (y-prosemirror
  * needs the doc to materialize content into the fragment).

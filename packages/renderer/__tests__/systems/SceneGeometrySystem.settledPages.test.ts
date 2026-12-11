@@ -32,7 +32,7 @@ function interBytes(): ArrayBuffer {
 
 /**
  * Returning to a page whose geometry was settled and has not changed since
- * restores that settled geometry instead of projecting the page again — and
+ * restores that settled geometry instead of projecting the page again, and
  * the restored page reads exactly as a fresh projection of it.
  */
 

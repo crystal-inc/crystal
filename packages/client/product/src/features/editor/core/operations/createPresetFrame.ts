@@ -14,7 +14,7 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
- * Internal logic for createPresetFrame — pure work, no atomic boundary.
+ * Internal logic for createPresetFrame: pure work, no atomic boundary.
  * Use `createPresetFrame` (without underscore) from external callers.
  */
 async function _createPresetFrame(
@@ -49,12 +49,12 @@ async function _createPresetFrame(
 }
 
 /**
- * Canonical createPresetFrame — typed input, OperationResult envelope.
+ * Canonical createPresetFrame: typed input, OperationResult envelope.
  * Creates a frame at the given world position with the preset's dimensions,
  * names it `<preset.name> <N>` where N is the one more than the highest suffix currently used for that
  * preset name in the scene, and adds it at the document root.
  *
- * Pure surface op — no Zustand selection / viewport reads. The UI wrapper
+ * Pure surface op: no Zustand selection / viewport reads. The UI wrapper
  * `createPresetFrameFromViewport` (interactive/) computes the viewport-
  * centered position and updates selection after.
  */

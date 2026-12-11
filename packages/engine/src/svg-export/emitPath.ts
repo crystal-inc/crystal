@@ -10,7 +10,7 @@ import { fmt } from './format';
  * Each subpath opens with `M`; a segment between two vertices is a straight
  * `L` when neither end carries a handle, else a cubic `C` (control points =
  * anchor + relative handle). A closed subpath appends the wrap-around segment
- * and `Z`. This is the ONE bezier→`d` writer — callers feed it `nodeToSubPaths`
+ * and `Z`. This is the ONE bezier→`d` writer: callers feed it `nodeToSubPaths`
  * output so rect/ellipse/line/path all serialize through the same path builder.
  */
 export function subPathsToPathD(

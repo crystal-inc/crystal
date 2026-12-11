@@ -43,7 +43,7 @@ export function makeFragmentFromPlainText(
 
 /**
  * Build a multi-paragraph fragment from an array of plain-text strings. An
- * empty string produces an empty paragraph (no text children) — mirroring the
+ * empty string produces an empty paragraph (no text children), mirroring the
  * shape the editor stores for a blank line between two paragraphs.
  */
 export function makeFragmentFromParagraphs(texts: string[]): Y.XmlFragment {

@@ -105,17 +105,17 @@ describe('atomicWithStackItemMeta', () => {
     await doc.destroy();
   });
 
-  it('queued behind another atomic — meta lands on OUR stack item, not the predecessor', async () => {
+  it('queued behind another atomic: meta lands on OUR stack item, not the predecessor', async () => {
     // Regression guard: a previous design subscribed to `stack-item-added`
     // BEFORE awaiting `doc.atomic`. Because top-level atomics are serialised
     // via ActionQueue, a sibling atomic running ahead in the queue would
-    // fire stack-item-added FIRST — the early listener would patch the
+    // fire stack-item-added FIRST: the early listener would patch the
     // wrong stack item and self-unsubscribe before our own writes fired.
     // Subscribing INSIDE the atomic body fixes the race.
     const doc = await WorkspaceTesting.open({ workspaceId: 'aw-meta-4' });
     const page = doc.getPages()[0]!;
 
-    // Kick off the predecessor atomic first (don't await yet — let it sit
+    // Kick off the predecessor atomic first (don't await yet: let it sit
     // in-flight on the ActionQueue so our helper enqueues behind it).
     const predecessor = doc.atomic('predecessor', () => {
       page.sceneGraph.addNode({
@@ -176,13 +176,13 @@ describe('atomicWithStackItemMeta', () => {
   });
 
   it('one-shot: a subsequent atomic does NOT inherit a previous patchMeta from this helper', async () => {
-    // Regression guard for "listener leak when atomic produces no writes
-    // — finally { off() } cleanup".
+    // Regression guard for "listener leak when atomic produces no writes:
+    // finally { off() } cleanup".
     const doc = await WorkspaceTesting.open({ workspaceId: 'aw-meta-3' });
     const page = doc.getPages()[0]!;
 
-    // First call: empty body, so the listener was registered but never fired
-    // — `finally` must unsubscribe it.
+    // First call: empty body, so the listener was registered but never fired;
+    // `finally` must unsubscribe it.
     await atomicWithStackItemMeta(
       doc,
       'first',
@@ -194,7 +194,7 @@ describe('atomicWithStackItemMeta', () => {
       },
     );
 
-    // Second call: plain doc.atomic — must NOT carry meta from the
+    // Second call: plain doc.atomic; must NOT carry meta from the
     // previous helper invocation.
     await doc.atomic('second', () => {
       page.sceneGraph.addNode({

@@ -453,7 +453,7 @@ describe('decoded snapshot drives the caret helpers (glyph-complete)', () => {
 describe('decodeSampledPixel (eyedropper, 9b.7)', () => {
   it('decodes the leading RGBA8888 pixel to normalized 0–1 channels', () => {
     // Opaque red, top-left first. A multi-pixel buffer's first 4 bytes are the
-    // pixel at the read origin (row-major, top-left first — matches the Rust
+    // pixel at the read origin (row-major, top-left first: matches the Rust
     // encoder's `read_pixels`).
     const rgba = decodeSampledPixel(
       new Uint8Array([255, 0, 0, 255, 1, 2, 3, 4]),

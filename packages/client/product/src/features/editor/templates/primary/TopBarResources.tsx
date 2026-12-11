@@ -4,12 +4,12 @@ import { usePrimaryNav } from './PrimaryNavContext';
 import { TOP_BAR_VIEWS, type SidebarView } from './sidebarViews';
 
 /**
- * Resource-view chips of the top bar — one per view. The row that places them
+ * Resource-view chips of the top bar: one per view. The row that places them
  * (right-aligned, sized to the properties-panel column so the cluster lines up
  * with the inspector below) belongs to the top-bar composition, not here, so
  * the trailing preview action can share that same column.
  *
- * A chip shows its label only while it is the active view — or, once the
+ * A chip shows its label only while it is the active view, or, once the
  * pointer enters the cluster, only while it is the hovered one, so hovering a
  * neighbour collapses the active chip instead of widening the row.
  */
@@ -17,7 +17,7 @@ export function TopBarResources() {
   const { view, setView } = usePrimaryNav();
   const [hovered, setHovered] = useState<SidebarView | null>(null);
 
-  // No window-level views today — render nothing rather than an empty row that
+  // No window-level views today: render nothing rather than an empty row that
   // still takes its place in the trailing cluster's layout.
   if (TOP_BAR_VIEWS.length === 0) return null;
 

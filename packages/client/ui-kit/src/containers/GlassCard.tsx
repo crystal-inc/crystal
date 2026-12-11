@@ -10,14 +10,14 @@ interface GlassCardProps {
   innerClassName?: string;
   /** Inline style for the outer glass surface (e.g. fixed `top` / `left`). */
   style?: CSSProperties;
-  /** Forwarded to `Glass` — overrides the surface alpha (0–1). */
+  /** Forwarded to `Glass`: overrides the surface alpha (0–1). */
   opacity?: number;
 }
 
 /**
  * A frosted glass surface with a white card inset inside it ("view-in-view"):
  * the `m-1` gap lets the frosted edge read as a thin border around the content.
- * The same double-layer look the editor's rail + panels have — but self-contained
+ * The same double-layer look the editor's rail + panels have, but self-contained
  * (its own glass), so it works for standalone floating chrome: a toolbar pill, a
  * floating chip, a HUD, etc.
  *

@@ -48,7 +48,7 @@ describe('useToolStore tool change clears hover', () => {
   it('does not clear hoveredId when staying on move', () => {
     useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'));
     useToolStore.getState().setTool('move');
-    // No-op for activeTool — still 'move' — and hover preserved.
+    // No-op for activeTool, still 'move', and hover preserved.
     expect(hoveredNodeId()).toBe('node-a');
   });
 

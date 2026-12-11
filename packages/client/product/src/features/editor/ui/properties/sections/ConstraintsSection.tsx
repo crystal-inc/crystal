@@ -81,7 +81,7 @@ export function ConstraintsSection({
   return (
     <div>
       <div className='flex items-center gap-2'>
-        {/* Interactive pin — the SAME crossing-arms glyph as the header toggle,
+        {/* Interactive pin: the SAME crossing-arms glyph as the header toggle,
             enlarged, with a transparent hit target over each arm + the centre. */}
         <div
           role='group'
@@ -185,7 +185,7 @@ function EdgeHit({
 }
 
 interface AxisConstraintProps {
-  /** Axis glyph inside the select, before its value — stands in for a
+  /** Axis glyph inside the select, before its value: stands in for a
    *  "Horizontal" / "Vertical" text label. */
   icon: ReactNode;
   ariaLabel: string;
@@ -219,7 +219,7 @@ function AxisConstraint({
   );
 }
 
-/** Horizontal-axis glyph — a horizontal span with end caps. */
+/** Horizontal-axis glyph: a horizontal span with end caps. */
 function HorizontalAxisIcon() {
   return (
     <svg
@@ -236,7 +236,7 @@ function HorizontalAxisIcon() {
   );
 }
 
-/** Vertical-axis glyph — a vertical span with end caps. */
+/** Vertical-axis glyph: a vertical span with end caps. */
 function VerticalAxisIcon() {
   return (
     <svg

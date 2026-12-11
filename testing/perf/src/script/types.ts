@@ -1,5 +1,5 @@
 /**
- * A scenario script, as data. Every step carries a `phase` label — the axis a caller groups
+ * A scenario script, as data. Every step carries a `phase` label: the axis a caller groups
  * counters by. It is NOT an id: nothing requires it unique within a script.
  */
 export type Step = (
@@ -15,7 +15,7 @@ export type Step = (
       buttons?: number;
       shift?: boolean;
       /**
-       * When true, dispatches ONLY the interpolated `pointermove`s — no bracketing down/up,
+       * When true, dispatches ONLY the interpolated `pointermove`s: no bracketing down/up,
        * matching how a real hover never fires either. `buttons` is ignored; `from` itself is
        * visited by a real `pointermove` since there is no `pointerdown` to carry it.
        */
@@ -40,7 +40,7 @@ export type Step = (
   | {
       kind: 'tool';
       phase: string;
-      /** Delegates through the injected `CanvasStateProvider`, the same seam `camera` uses —
+      /** Delegates through the injected `CanvasStateProvider`, the same seam `camera` uses:
        *  `useToolShortcuts` is a React hook `bootEditor` never mounts, so this reaches the
        *  same store one layer lower instead. */
       tool: string;
@@ -64,7 +64,7 @@ export type Step = (
 
 export interface Script {
   id: string;
-  /** A `SCENE_MANIFEST` id — the runner loads it, and the interpreter uses it
+  /** A `SCENE_MANIFEST` id: the runner loads it, and the interpreter uses it
    *  only to scope `expectSelectionCount` to this script's declared scene. */
   scene: string;
   /** Seed the same source and consumers before opening the measured window. */
@@ -77,7 +77,7 @@ export interface StepOutcome {
   executed: boolean;
   /** Why an unexecuted step was skipped instead of run. */
   skipReason?: string;
-  /** Kind-specific fact about HOW a step completed. Today only `settle` emits one — quiesced
-   *  vs. hit `maxFrames` — so a capped run can't be misread as a fast one. */
+  /** Kind-specific fact about HOW a step completed. Today only `settle` emits one: quiesced
+   *  vs. hit `maxFrames`, so a capped run can't be misread as a fast one. */
   note?: string;
 }

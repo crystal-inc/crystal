@@ -31,7 +31,7 @@ interface CanvasTokenListProps {
    * knows WHY it handed over nothing, and one sentence covering every reason is
    * the sentence that misleads on most of them.
    *
-   * `null` says the caller knows there is something to show — the list then has
+   * `null` says the caller knows there is something to show: the list then has
    * nothing to explain and says nothing.
    */
   emptyLine: string | null;
@@ -42,7 +42,7 @@ interface CanvasTokenListProps {
  *
  * Read-only on purpose: the panel's List authors (create, rename, duplicate,
  * move, delete) and this surface only applies. What the two share is how a
- * Token row LOOKS — the tree, the banding, the chip, the type glyphs and the
+ * Token row LOOKS: the tree, the banding, the chip, the type glyphs and the
  * indent rules are imported here rather than restated.
  *
  * Empty types are omitted: nothing can be made here, so a type with no Tokens

@@ -11,11 +11,11 @@
  * Being SELECTED is not one of those conditions, and the collector is not told
  * the selection at all. It used to be: while both were the same rectangle, the
  * selection box simply covered the hover outline and drawing it was waste. They
- * are no longer the same shape — the selection frame is a rectangle with
- * handles, this is the element's own contour — so suppressing hover on a
+ * are no longer the same shape (the selection frame is a rectangle with
+ * handles, this is the element's own contour) so suppressing hover on a
  * selected element threw away the only thing on screen showing its shape.
  *
- * The wire record carries the shape's own contour in world space — see
+ * The wire record carries the shape's own contour in world space; see
  * `hoverContour.ts` for why it is a contour rather than a box, and why the
  * curves are not flattened here. Render-core projects it to screen at draw time
  * with the SAME viewport the tile blit used, so the hover outline can't swim.
@@ -36,7 +36,7 @@ import type { FlatChromeHover } from './encodeChrome';
 export interface CollectHoverChromeInputs {
   hoveredId: string | null;
   contourCache?: HoverContourCache;
-  /** The active tool — hover only shows under 'move' (other tools own their UX). */
+  /** The active tool: hover only shows under 'move' (other tools own their UX). */
   tool: string;
   graph: SceneGraphLike;
   presence: LocalPresenceReader;

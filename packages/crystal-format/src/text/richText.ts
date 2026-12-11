@@ -360,7 +360,7 @@ function printBlock(block: Block, inList: boolean): string {
       if (item.attrs.listSpacing !== 0)
         parts.push(`spacing=${printAttrValue(item.attrs.listSpacing)}`);
       // The unwrapped (no `<p>`) paragraph shorthand is only unambiguous when it is the
-      // SOLE block in the list item — parsing recovers at most one implicit leading
+      // SOLE block in the list item, parsing recovers at most one implicit leading
       // paragraph from raw `<li>` text, so a second sibling block (even an empty
       // default-attrs paragraph) must always be explicitly wrapped or it is lost on parse.
       const only = item.content.length === 1 ? item.content[0]! : null;

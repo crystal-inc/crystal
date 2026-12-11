@@ -8,7 +8,7 @@
  * Property 1 below mechanically PROVES that rule for any sequence of previews
  * (node overrides, including ghost ids). If a future change makes `preview()` write the graph, the
  * committed graph's version bumps and this test fails. It is the guardian: keep
- * it rigorous, keep it adversarial, do NOT weaken it to make a red run pass —
+ * it rigorous, keep it adversarial, do NOT weaken it to make a red run pass;
  * a red run here means the PRIMITIVE broke the invariant.
  *
  * The graph is a REAL `createStandaloneSceneGraph()` and the class under test is
@@ -27,7 +27,7 @@ import {
 } from './_arbitraries';
 
 /**
- * The invariant is backend-agnostic — NEITHER the presence nor the LocalScene
+ * The invariant is backend-agnostic: NEITHER the presence nor the LocalScene
  * overlay may write the committed graph before commit. Run the whole guardian
  * suite once per backend: presence mirrors node previews to `setLocalPresence`,
  * LocalScene mirrors them to `override` (an overlay map, never `mainScene`).
@@ -36,7 +36,7 @@ import {
 const BACKENDS: readonly OverlayBackend[] = ['presence', 'localScene'];
 
 describe.each(BACKENDS)(
-  'NodeLiveEditSession invariants [%s backend] — previews never mutate the committed doc',
+  'NodeLiveEditSession invariants [%s backend]: previews never mutate the committed doc',
   (overlay) => {
     // ── Property 1: the guardian ────────────────────────────────────────────
     it.prop([previewSeqArb], { numRuns: 300 })(
@@ -48,7 +48,7 @@ describe.each(BACKENDS)(
         gesture.begin();
         for (const p of previews) gesture.preview(p);
 
-        // THE INVARIANT — no preview of any kind touched the committed graph.
+        // THE INVARIANT: no preview of any kind touched the committed graph.
         expect(graph.getVersion()).toBe(before);
         // …and nothing was committed while merely previewing.
         expect(commitCount()).toBe(0);
@@ -75,7 +75,7 @@ describe.each(BACKENDS)(
     it.prop([maybeEmptyPreviewSeqArb], { numRuns: 100 })(
       'all-cancel and no-preview sequences never bump the version or commit',
       async (previews) => {
-        // all-cancel — any (possibly empty) preview run followed by cancel.
+        // all-cancel: any (possibly empty) preview run followed by cancel.
         const cancelled = setupGesture(overlay);
         const beforeCancel = cancelled.graph.getVersion();
         cancelled.gesture.begin();
@@ -84,7 +84,7 @@ describe.each(BACKENDS)(
         expect(cancelled.graph.getVersion()).toBe(beforeCancel);
         expect(cancelled.commitCount()).toBe(0);
 
-        // no-preview — a bare click: begin then commit with nothing previewed
+        // no-preview (a bare click): begin then commit with nothing previewed
         // must not run a commit and must not touch the graph (no undo entry).
         const clicked = setupGesture(overlay);
         const beforeClick = clicked.graph.getVersion();

@@ -48,7 +48,7 @@ describe('resolveColorForDisplay', () => {
     );
   });
 
-  it("a modifier changes the answer — the swatch is the Token's own colour, not its base", () => {
+  it("a modifier changes the answer: the swatch is the Token's own colour, not its base", () => {
     const base = context([
       'primitives.color.base',
       colorToken('base', { type: 'color', source: BASE_HEX }),

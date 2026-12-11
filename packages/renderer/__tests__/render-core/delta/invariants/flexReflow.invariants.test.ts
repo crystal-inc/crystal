@@ -1,7 +1,7 @@
 /**
  * An incremental delta reaches every node a Flex reallocation moves.
  *
- * Invariant — for any tree of Flex frames (fixed / hug containers, fill /
+ * Invariant: for any tree of Flex frames (fixed / hug containers, fill /
  * fixed / hug items, absolute and hidden children, text, any per-axis
  * alignment, distribution, gap, padding or wrap) and any sequence of committed
  * edits (sizes, positions, container configuration, item sizing, visibility,

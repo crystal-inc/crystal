@@ -8,7 +8,7 @@ import {
  * Neutral → Figma blend-mode casing map. Figma stores blend modes UPPERCASE with
  * `_`-separated words (plus `PASS_THROUGH` / `LINEAR_BURN` / `LINEAR_DODGE`, which
  * only Figma has); the neutral 16 lowercase CSS modes are a strict SUBSET, so every
- * neutral mode has a lossless Figma target. Total 1:1 — no degrade. An unrecognised
+ * neutral mode has a lossless Figma target. Total 1:1: no degrade. An unrecognised
  * neutral string (outside the 16) throws `Unavailable` (via the shared
  * `assertNeutralBlendMode`), never a silent bad write.
  */

@@ -1,5 +1,5 @@
 /**
- * Pure argv parser for `cli/compare.ts` — no filesystem, no process exit, no
+ * Pure argv parser for `cli/compare.ts`: no filesystem, no process exit, no
  * console output, so every branch is a cheap in-process unit test.
  */
 import { CliArgsError, runParseArgs } from './args';
@@ -9,17 +9,17 @@ export interface CompareCliArgs {
   head: string | null;
   out: string | null;
   baselinesDir: string | null;
-  /** Ancestor SHAs, nearest first — the workflow's own `git rev-list` walk,
+  /** Ancestor SHAs, nearest first: the workflow's own `git rev-list` walk,
    *  passed through rather than recomputed here. */
   candidates: string[];
   /** Set when the workflow's OWN baseline-fetch step failed (not merely
-   *  "branch absent") — surfaced as a loud banner, never silently folded
+   *  "branch absent"): surfaced as a loud banner, never silently folded
    *  into the ordinary no-baseline comment. */
   baselineError: string | null;
   help: boolean;
 }
 
-/** Keys double as flag names (`--${key}`) and feed `renderUsage` below —
+/** Keys double as flag names (`--${key}`) and feed `renderUsage` below:
  *  one declaration per option, parsed AND documented from it. */
 export const OPTIONS = {
   head: {
@@ -51,7 +51,7 @@ export const OPTIONS = {
     type: 'string',
     valueHint: '<msg>',
     description:
-      'The workflow\'s OWN baseline-fetch step failed (not merely "branch absent") — rendered as a ' +
+      'The workflow\'s OWN baseline-fetch step failed (not merely "branch absent"): rendered as a ' +
       'loud banner instead of the ordinary no-baseline text.',
   },
   help: { type: 'boolean', short: 'h', description: 'Show this help.' },
@@ -62,7 +62,7 @@ export const USAGE = renderUsage({
     'pnpm --filter @repo/perf exec tsx cli/compare.ts --head <path> --out <path> [options]',
   description:
     'Diffs a HEAD perf run against the nearest recorded baseline and writes the\n' +
-    'rendered pull-request comment as markdown. Exits 0 once arguments are valid —\n' +
+    'rendered pull-request comment as markdown. Exits 0 once arguments are valid:\n' +
     'a missing, distant, or malformed baseline is reported in the output, never a\n' +
     'process failure.',
   options: OPTIONS,

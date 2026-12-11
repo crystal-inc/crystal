@@ -55,8 +55,8 @@ export interface WorkspaceUpdateParts {
  * Every part is a coherent state for each scene node, for each page record it
  * writes, and for each record outside the scene (a top-level entry of any other
  * root): everything the update
- * writes into or deletes from a node id — its entries on any page, fields,
- * collection rows and text body — lands in one part, so between parts a node
+ * writes into or deletes from a node id (its entries on any page, fields,
+ * collection rows and text body) lands in one part, so between parts a node
  * shows either what it was or what the update makes it, never a mix, and a
  * node moved to another page is on exactly one of them. A part also carries
  * what its structs refer to, so nothing waits in the document as pending.
@@ -547,7 +547,7 @@ class UpdateParts implements WorkspaceUpdateParts {
 
   /**
    * The next structs, from the first not yet applied: with everything of every
-   * node they touch, and everything they refer to that the document lacks —
+   * node they touch, and everything they refer to that the document lacks,
    * with each client's earlier structs, since a client integrates in order.
    */
   private nextStructPart(minStructs: number): WorkspaceUpdatePart {

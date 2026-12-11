@@ -81,7 +81,7 @@ export function TopBarPages() {
       actions.activate(tab);
       return true;
     },
-    // ⌘W closes a space — a browser or a split. A page stays: its tab is
+    // ⌘W closes a space: a browser or a split. A page stays: its tab is
     // the page itself, removed only by deleting it.
     () => {
       const active = spaces.find((tab) => tab.id === activeTabId);

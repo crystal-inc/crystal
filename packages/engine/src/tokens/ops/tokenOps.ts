@@ -1,5 +1,5 @@
 /**
- * Per-token write ops for `TokenStore` — set (upsert), the write preflight
+ * Per-token write ops for `TokenStore`: set (upsert), the write preflight
  * pair, single remove, and the atomic batch remove. Free functions over
  * `TokenStoreInternals`; the facade keeps thin public delegators. Moved from
  * the facade unchanged; facade state routes through `internals`.

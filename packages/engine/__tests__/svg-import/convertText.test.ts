@@ -26,7 +26,7 @@ function paragraphAttrs(node: any): any {
   return json.content[0].attrs;
 }
 
-describe('svg-import — <text> → native text node', () => {
+describe('svg-import: <text> → native text node', () => {
   it('imports a plain <text> as a text BaseNode with content + color + size marks', async () => {
     const { tree } = await parseSvg(
       IDENTITY_SVG(
@@ -130,12 +130,12 @@ describe('svg-import — <text> → native text node', () => {
   });
 });
 
-describe('svg-import — <text> unsupported features (never silent)', () => {
+describe('svg-import: <text> unsupported features (never silent)', () => {
   it('reports textLength as an unsupported text feature but still imports the text', async () => {
     const { tree, skipReport } = await parseSvg(
       IDENTITY_SVG('<text x="0" y="20" textLength="200">Wide</text>'),
     );
-    // The text still imports — only the textLength constraint is dropped.
+    // The text still imports: only the textLength constraint is dropped.
     expect(firstText(tree)).toBeDefined();
     const entry = skipReport.skipped.find((s) => s.kind === 'text-feature');
     expect(entry?.details).toContain('textLength');

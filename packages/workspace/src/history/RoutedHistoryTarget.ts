@@ -3,7 +3,7 @@
  * entity path: a compact-backed workspace keeps its scene and tokens in the
  * compact document (paths `[kind, id, …]`) and its plugin data in the
  * resource Y.Doc (paths `['pluginData', …]`), and ONE history entry may
- * carry steps of both — undo inverts them together.
+ * carry steps of both; undo inverts them together.
  *
  * `transact` opens every store's transaction, outermost first, so the writes
  * one inversion makes land as one batch per store under history's origin.

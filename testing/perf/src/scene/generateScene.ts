@@ -4,31 +4,31 @@ import { withPinnedNonDeterminism } from '../env/withPinnedNonDeterminism';
 import { SCENE_CATALOG } from './sceneCatalog';
 
 /**
- * Same pin `bootEditor` gives every document. Not required for correctness — nothing
- * downstream writes using THIS document's client id — but keeping the two equal means a hash
+ * Same pin `bootEditor` gives every document. Not required for correctness (nothing
+ * downstream writes using THIS document's client id) but keeping the two equal means a hash
  * diff between two ordinary blesses is never explained by "different constant."
  */
 const GENERATOR_CLIENT_ID = 1;
 
 export interface GeneratedScene {
-  /** The generation document. CALLER OWNS its lifecycle — `generateScene` does not destroy
+  /** The generation document. CALLER OWNS its lifecycle: `generateScene` does not destroy
    *  it, since `loadScene`'s cache keeps it alive across multiple loads in one process. */
   readonly doc: WorkspaceDoc;
   readonly page: WorkspacePage;
   readonly nodeCount: number;
   readonly selection?: SelectionBenchSelection;
-  /** Raw `WorkspaceDoc.captureSnapshot()` bytes — the sha256 pre-image `sceneManifest.ts`
+  /** Raw `WorkspaceDoc.captureSnapshot()` bytes: the sha256 pre-image `sceneManifest.ts`
    *  pins per scene id. */
   readonly update: Uint8Array;
 }
 
 /** Builds one scene fresh, through the exact same pinned path both `cli/generateScenes.ts`
- *  (bless time) and `loadScene.ts` (load time) use — one generation path, not two to drift. */
+ *  (bless time) and `loadScene.ts` (load time) use: one generation path, not two to drift. */
 export async function generateScene(sceneId: string): Promise<GeneratedScene> {
   const spec = SCENE_CATALOG.find((entry) => entry.id === sceneId);
   if (!spec) {
     throw new Error(
-      `generateScene: unknown scene id "${sceneId}" — known: ${SCENE_CATALOG.map((entry) => entry.id).join(', ')}`,
+      `generateScene: unknown scene id "${sceneId}"; known: ${SCENE_CATALOG.map((entry) => entry.id).join(', ')}`,
     );
   }
 

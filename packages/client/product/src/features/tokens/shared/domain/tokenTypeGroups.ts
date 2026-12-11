@@ -27,7 +27,7 @@ type TypedToken = Pick<Token, 'type'>;
  * The canonical, registry-ORDERED catalog of concrete Token types.
  *
  * Derived from `TOKEN_DOMAIN.types` so there is exactly one type list in the
- * product. Never hand-maintain a second order or label map beside it — adding
+ * product. Never hand-maintain a second order or label map beside it: adding
  * a type to the engine registry is what adds it here.
  */
 export const TOKEN_TYPE_CATALOG: readonly TokenTypeCatalogEntry[] =
@@ -59,7 +59,7 @@ export function tokenTypeLabel(type: string): string {
 /**
  * Partition `tokens` into the full registry catalog, in registry order.
  *
- * Total over the registry — the result always has one entry per registered
+ * Total over the registry: the result always has one entry per registered
  * type, in the registry's own order, whether or not any Token uses it. A Token
  * whose stored type is not registered is dropped rather than inventing a group
  * the registry does not declare; the registry is exhaustive over `TokenType`,

@@ -18,7 +18,7 @@ export interface SplitPaneGeometry {
   /** The strip between the panes; the divider handle is centred in it. */
   readonly gap: { readonly left: number; readonly width: number };
   /**
-   * The width the two panes share — the work area less the three margins. The
+   * The width the two panes share: the work area less the three margins. The
    * layout's shares partition THIS, so a divider drag moves a pane edge by
    * exactly the distance the pointer moves.
    */
@@ -30,7 +30,7 @@ export interface SplitPaneGeometry {
  * work area, each `inset` from its edges and `inset` from each other. The
  * split case of `workSurfacePanes`, which every layout reads.
  *
- * The work area itself stays one surface — the page — and the panes are
+ * The work area itself stays one surface, the page, and the panes are
  * content laid out inside it. That is why the partition is applied to what is
  * left after the margins rather than to the whole width: the shares say how
  * the panes divide the room they actually have, and the margins are the same
@@ -73,7 +73,7 @@ export type SidePanePresentation = 'none' | 'split' | 'maximized';
 export interface WorkSurfacePanes {
   /**
    * Main's pane. Always a positive rectangle, even while the side pane is
-   * maximized over it — a hidden canvas keeps a valid host rect, and native
+   * maximized over it: a hidden canvas keeps a valid host rect, and native
    * visibility, never a zero-sized output, takes it off screen.
    */
   readonly main: PaneRect;
@@ -87,14 +87,14 @@ export interface WorkSurfacePanes {
 }
 
 /**
- * Where the canvases sit in the work area — ALWAYS as panes nested in it.
+ * Where the canvases sit in the work area: ALWAYS as panes nested in it.
  *
  * The work area is the page's container; a canvas is never drawn edge to edge
  * in it but in a rounded pane `inset` from its edges. One pane fills that
  * room when nothing is beside Main; two share it, `inset` apart, while split;
  * a maximized side pane takes the whole room and Main's keeps the place it
- * had. Every consumer — the canvases, the tray around them, their shadows,
- * the camera's visible rect and the chrome floating over them — reads this
+ * had. Every consumer (the canvases, the tray around them, their shadows,
+ * the camera's visible rect and the chrome floating over them) reads this
  * one answer, so no state has a geometry of its own.
  */
 export function workSurfacePanes(
@@ -169,13 +169,13 @@ function insetsOf(
 }
 
 /**
- * The box canvas chrome floats in, as insets from the work area — the form a
+ * The box canvas chrome floats in, as insets from the work area: the form a
  * containing block wants. Chrome keeps the same margins from this box however
  * the panes are arranged.
  *
  * Two canvases are one editor, so their chrome spans BOTH panes (`spansSide`):
  * the layers panel on the left of Main, the inspector on the right of the side
- * canvas. Anything else beside Main — a browser — is not a canvas, and the
+ * canvas. Anything else beside Main, a browser, is not a canvas, and the
  * chrome stops at Main's own edge rather than float over it.
  */
 export function canvasChromeInsets(
@@ -191,7 +191,7 @@ export function canvasChromeInsets(
   return insetsOf(workWidth, workHeight, boxes.length ? boxes : [panes.main]);
 }
 
-/** Main pane's own box as insets from the work area — what belongs to Main alone. */
+/** Main pane's own box as insets from the work area: what belongs to Main alone. */
 export function mainPaneInsets(
   workWidth: number,
   workHeight: number,

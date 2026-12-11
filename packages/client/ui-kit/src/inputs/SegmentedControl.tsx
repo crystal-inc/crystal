@@ -10,7 +10,7 @@ export interface SegmentedControlOption<T extends string> {
   tooltipDescription?: string;
   /** The segment's accessible name, when its content is an icon. */
   ariaLabel?: string;
-  /** Content rendered inside the segment — label text, icon, or both. */
+  /** Content rendered inside the segment: label text, icon, or both. */
   content: ReactNode;
   disabled?: boolean;
 }
@@ -39,17 +39,17 @@ const INACTIVE_CLASS =
   'text-foreground-muted hover:bg-[var(--panel-bg)] hover:text-foreground-secondary hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]';
 
 /**
- * Segmented control — a row of mutually exclusive options rendered as a
+ * Segmented control: a row of mutually exclusive options rendered as a
  * single pill with one active segment. Used for choosing layout direction,
  * panel tabs, theme toggles, etc.
  *
- * Style: rounded-md (NOT rounded-full) — keep the corners modest so the
+ * Style: rounded-md (NOT rounded-full); keep the corners modest so the
  * control reads as part of a structured panel, not a floating button.
  *
  * The end segments carry the track's own corner radius: their outline is
  * drawn by the segment itself, so a square outline inside the rounded,
  * clipped track would get its corners chopped off. The separator is dropped
- * next to the active segment — its outline already draws that edge, and two
+ * next to the active segment: its outline already draws that edge, and two
  * lines side by side render as one doubled-up rule.
  */
 export function SegmentedControl<T extends string>({

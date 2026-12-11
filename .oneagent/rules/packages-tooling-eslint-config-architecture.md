@@ -23,7 +23,7 @@ Each variant is exported as a named `config` array so flat-config consumers can
 spread or re-export it directly.
 
 The `server` variant's only consumer, `apps/server`, lives in the private
-`crystal-server` submodule — `apps/server` is a symlink into
+`crystal-server` submodule: `apps/server` is a symlink into
 `.private/crystal-server`. The variant is published from this package either way;
 without access to that repository nothing in the monorepo consumes it.
 
@@ -53,7 +53,7 @@ The server variant classifies `domain`, `application`, `adapters`, `platform`,
 against the documented dependency direction. Tests are excluded so integration
 fixtures can compose a complete slice.
 
-## `transform-guard` — a repo-wide rule with a per-package file list
+## `transform-guard`: a repo-wide rule with a per-package file list
 
 `./transform-guard` is not a variant; it is one rule composed on top of one.
 `canonicalTransformGuard(files)` returns a flat-config block that forbids, in the
@@ -74,7 +74,7 @@ matrix" is a claim about the SHAPE of the code, which no test over inputs and
 outputs can hold: a second hand-rolled converter agrees with the canonical one on
 every rectangle and diverges only once a node is sheared, silently. The rule is
 repo-wide but the file LIST is the package's, because only the package knows
-which of its files handle node transforms — and "does trigonometry" is not the
+which of its files handle node transforms, and "does trigonometry" is not the
 same claim as "builds a node's basis" (a gradient axis and a star's vertices are
 angle math that belongs where it is).
 
@@ -103,18 +103,18 @@ two-line `*.types.test.ts` per entry point, checked by the compiler.
 - **`@typescript-eslint/no-unused-vars`** ignores `^_`-prefixed args / vars /
   caught errors. The `_inset` / `_event` / `_canvas` style is the project
   convention for intentionally-ignored parameters in abstract-method overrides.
-- **`@typescript-eslint/no-explicit-any`** is **disabled inside `**tests**/**`and`\*.test.{ts,tsx}`\*\* — fixture flexibility wins over strict typing in
+- **`@typescript-eslint/no-explicit-any`** is **disabled inside `**tests**/**`and`\*.test.{ts,tsx}`\*\*: fixture flexibility wins over strict typing in
   test code. Production code still gets the warning.
 - **`turbo/no-undeclared-env-vars`** stays on. Add new env vars to
   `turbo.json#globalEnv` rather than disabling the rule.
-- **`only-warn`** flips every rule to `"warn"` — combined with
+- **`only-warn`** flips every rule to `"warn"`; combined with
   `--max-warnings 0` in each package's `lint` script, every warning still
   fails CI but you can see all of them at once.
 
 ## Adding rules
 
 Per-package `eslint.config.js` should stay a one-line re-export. If a rule
-genuinely needs to differ for a package, add an override block locally — but
+genuinely needs to differ for a package, add an override block locally, but
 prefer pushing the change into `@repo/eslint-config/base` so every package
 gets it.
 

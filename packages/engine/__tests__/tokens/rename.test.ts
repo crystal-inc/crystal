@@ -14,9 +14,9 @@ describe('rewriteExpression', () => {
       ['$a.b * 2', 'a.b', 'x.y', '$x.y * 2'],
       // Both syntaxes in one expression
       ['$a.b * 2 + {a.b}', 'a.b', 'x.y', '$x.y * 2 + {x.y}'],
-      // No match — returns same string
+      // No match: returns same string
       ['plain', 'a', 'b', 'plain'],
-      // Non-matching path — no change
+      // Non-matching path: no change
       ['{other.path}', 'a.b', 'x.y', '{other.path}'],
       // Empty string
       ['', 'a', 'b', ''],
@@ -32,7 +32,7 @@ describe('rewriteExpression', () => {
 });
 
 describe('rewriteRefsInTokenValue', () => {
-  describe('primitive token — dimension source', () => {
+  describe('primitive token: dimension source', () => {
     it('rewrites matching brace reference in source', () => {
       const value: TokenValue = { type: 'dimension', source: '{a.b}' };
       const result = rewriteRefsInTokenValue(value, 'a.b', 'x.y');
@@ -141,7 +141,7 @@ describe('rewriteRefsInTokenValue', () => {
     });
   });
 
-  describe('composite typography token — parts', () => {
+  describe('composite typography token: parts', () => {
     it('rewrites only the matching part source', () => {
       const value: TokenValue = {
         type: 'typography',
@@ -229,7 +229,7 @@ describe('rewriteRefsInTokenValue', () => {
     });
   });
 
-  describe('border token — parts', () => {
+  describe('border token: parts', () => {
     it('rewrites color reference in border parts', () => {
       const value: TokenValue = {
         type: 'stroke',

@@ -3,7 +3,7 @@ import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 /**
  * Dev-only Token library for working ON the Token feature by hand.
  *
- * NOT a product feature — wired to `window.__seedTokens()` only under
+ * NOT a product feature: wired to `window.__seedTokens()` only under
  * `import.meta.env.DEV`, the same way {@link seedManyNodes} is wired to
  * `window.__seed`. It is the sibling of that harness and its opposite in
  * purpose: `__seed` exists to make the renderer WORK HARD, this exists to make
@@ -11,7 +11,7 @@ import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
  * looking at a library instead of spending twenty minutes authoring one.
  *
  * WHAT IT IS SHAPED LIKE, and why it matters that it is shaped like anything:
- * a real design system, in the three layers every real one has — raw
+ * a real design system, in the three layers every real one has; raw
  * `Primitives` nobody applies directly, `Semantic` names that reference them,
  * and `Components` that reference the semantic names. A flat pile of tokens
  * would seed the same COUNT and exercise none of the questions the feature is
@@ -19,12 +19,12 @@ import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
  * `Reference` contributes, what switching a Theme changes.
  *
  * WHAT IT COVERS, deliberately and exhaustively:
- *  - all eighteen types — the fifteen atomic ones and the three composites;
- *  - every value form — literal, reference, arithmetic, and a colour modifier;
- *  - every unit the resolver narrows — `px`, `rem`, `%`, and unitless;
+ *  - all eighteen types: the fifteen atomic ones and the three composites;
+ *  - every value form: literal, reference, arithmetic, and a colour modifier;
+ *  - every unit the resolver narrows: `px`, `rem`, `%`, and unitless;
  *  - a composite written as PARTS and one written as a whole-token REFERENCE;
  *  - a multi-part shadow, which is a different shape from a single one;
- *  - all three Set statuses — enabled, reference-only, disabled;
+ *  - all three Set statuses: enabled, reference-only, disabled;
  *  - a Theme Group with two Themes that swap which Set answers a path, so
  *    switching Theme repaints without anything being re-applied.
  *
@@ -74,7 +74,7 @@ function addLibraryChild(
   graph.addNode(child, parent.id);
 }
 
-/** A literal, a reference or an expression — the source string is all three. */
+/** A literal, a reference or an expression: the source string is all three. */
 function atomic(
   path: string,
   type: Exclude<TokenType, 'typography' | 'effect' | 'stroke'>,
@@ -154,8 +154,8 @@ const PRIMITIVES: readonly LibraryToken[] = [
   atomic('boolean.true', 'boolean', 'true'),
   atomic('boolean.false', 'boolean', 'false'),
 
-  // `dimension` is the generic length, distinct from the named scales above it
-  // — the type a designer reaches for when what they mean is neither spacing
+  // `dimension` is the generic length, distinct from the named scales above it:
+  // the type a designer reaches for when what they mean is neither spacing
   // nor sizing. One per unit, because the unit is the interesting half.
   atomic('dimension.hairline', 'dimension', '1px'),
   atomic('dimension.gutter', 'dimension', '1.5rem'),
@@ -239,7 +239,7 @@ const COMPONENTS: readonly LibraryToken[] = [
   atomic('card.background', 'color', '{surface.raised}'),
   atomic('input.height', 'sizing', '{control.height.default}'),
 
-  // A composite written as PARTS, every part a reference — the ordinary case.
+  // A composite written as PARTS, every part a reference: the ordinary case.
   {
     path: 'typography.heading',
     type: 'typography',
@@ -454,7 +454,7 @@ function tokenIdFor(setKey: string, path: string): string {
 
 /**
  * Subjects laid out in a row of bands, because a Token is only half of what is
- * being worked on — the other half is the layer it lands on, and the layers
+ * being worked on: the other half is the layer it lands on, and the layers
  * differ in what they will even accept. A rectangle takes a fill and a corner
  * radius; a frame takes those plus children; a frame with auto-layout is the
  * only thing with a GAP for a spacing Token to bind to; text is the only thing
@@ -494,7 +494,7 @@ function seedPlaygroundScene(graph: SceneGraphLike): void {
   graph.batchUpdate(() => {
     for (const rootId of graph.getRootIds()) graph.removeNode(rootId);
 
-    // Band 1 — four plain squares, the simplest thing to click and the one
+    // Band 1: four plain squares, the simplest thing to click and the one
     // every colour, radius and stroke Token can land on.
     for (const [index, color] of PALETTE.entries()) {
       graph.addNode(
@@ -515,7 +515,7 @@ function seedPlaygroundScene(graph: SceneGraphLike): void {
       );
     }
 
-    // Band 2 — a plain frame, and a frame WITH A CHILD, so the difference
+    // Band 2: a plain frame, and a frame WITH A CHILD, so the difference
     // between applying to a container and applying to what it holds is one
     // click apart.
     const plainFrame = createNode('frame', {
@@ -539,7 +539,7 @@ function seedPlaygroundScene(graph: SceneGraphLike): void {
       name: 'Child',
     });
 
-    // Band 3 — the only layer in the scene with a GAP. Without it every
+    // Band 3: the only layer in the scene with a GAP. Without it every
     // spacing Token in the library is unbindable.
     const autoFrame = createNode('frame', {
       transform: { x: 500, y: BAND, width: 260, height: 140, rotation: 0 },
@@ -565,7 +565,7 @@ function seedPlaygroundScene(graph: SceneGraphLike): void {
       });
     }
 
-    // Band 4 — a section, with a frame and a square inside it, so there is a
+    // Band 4: a section, with a frame and a square inside it, so there is a
     // nesting level above `frame` to click through.
     const section = createNode('section', {
       transform: { x: 0, y: BAND * 2, width: 520, height: 220, rotation: 0 },
@@ -595,7 +595,7 @@ function seedPlaygroundScene(graph: SceneGraphLike): void {
       name: 'Loose in section',
     });
 
-    // Band 5 — text, the only layer the typography half of the library can
+    // Band 5: text, the only layer the typography half of the library can
     // reach at all.
     for (const [index, name] of ['Heading', 'Body copy'].entries()) {
       graph.addNode(
@@ -630,7 +630,7 @@ export interface SeedTokenLibraryReport {
  * One workspace action, so the whole library is ONE undo step: a person who
  * seeded it into the wrong document presses Cmd+Z once and it is gone, rather
  * than a hundred times. Existing Sets that are not this library's are left
- * exactly where they are — this seeds ALONGSIDE whatever is already there,
+ * exactly where they are. This seeds ALONGSIDE whatever is already there,
  * because the common case is wanting a vocabulary while keeping the document.
  */
 export async function seedTokenLibrary(
@@ -718,7 +718,7 @@ export async function seedTokenLibrary(
     store.setActiveTokenTheme(groupId, themeIds[0] ?? '');
 
     // The scene is optional so the library can be seeded into a document that
-    // already holds work worth keeping — this REPLACES the page's roots, and
+    // already holds work worth keeping. This REPLACES the page's roots, and
     // silently discarding someone's drawing is not a thing a convenience
     // should do without being asked.
     let nodes = 0;

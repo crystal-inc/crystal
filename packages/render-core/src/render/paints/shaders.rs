@@ -1,5 +1,5 @@
 // The four gradient shader builders (linear / radial / angular / diamond) in
-// LOCAL shape space — each mirrors the same D11 parity structure: a CANONICAL
+// LOCAL shape space; each mirrors the same D11 parity structure: a CANONICAL
 // unit-space base oriented by the authored 2×3 transform's local matrix, else
 // the axis-aligned angle / center / radius path. Diamond has no native Skia
 // sweep, so it rides a thread-local SkSL runtime effect over a 1D ramp child.
@@ -70,7 +70,7 @@ pub(super) fn radial_shader(
     // Transform present → a CANONICAL unit circle (center 0.5, radius 0.5) shaped
     // into the authored ellipse/rotation/shear by the local matrix. The
     // axis-aligned `center`/`radius` are ignored (the authored 2×3 already
-    // encodes the full ellipse — using both would double-count).
+    // encodes the full ellipse: using both would double-count).
     if let Some(t) = transform {
         if let Some(local) = gradient_transform_local(t, w, h) {
             return gradient::shaders::radial_gradient(
@@ -94,9 +94,9 @@ pub(super) fn radial_shader(
 }
 
 /// Angular (sweep) gradient computes
-/// `t = ((atan2(dy, dx) − offsetAngle + π/2) mod 2π) / 2π` — t = 0 at
+/// `t = ((atan2(dy, dx) − offsetAngle + π/2) mod 2π) / 2π`: t = 0 at
 /// 12 o'clock, sweeping clockwise. Skia's sweep starts at 3 o'clock and, in
-/// y-down canvas space, ALSO runs clockwise — so the mapping is ONLY a
+/// y-down canvas space, ALSO runs clockwise, so the mapping is ONLY a
 /// `(angle − 90)°` rotation of gradient space about the center (no direction
 /// flip).
 pub(super) fn angular_shader(
@@ -138,7 +138,7 @@ pub(super) fn angular_shader(
 }
 
 /// Diamond gradient SkSL: `t = |x'| + |y'|`
-/// in radius space — `x' = (x − cx)/rx`, `y' = (y − cy)/ry` — sampled against
+/// in radius space (`x' = (x − cx)/rx`, `y' = (y − cy)/ry`) sampled against
 /// a 1D linear-gradient ramp CHILD shader (Skia has no native diamond).
 /// The ramp is a unit-length x-axis gradient eval'd at `(t, 0.5)`.
 const DIAMOND_SKSL: &str = r#"
@@ -152,7 +152,7 @@ half4 main(float2 p) {
 "#;
 
 thread_local! {
-    // Compiled once per thread; a compile error is a programmer error — panic
+    // Compiled once per thread; a compile error is a programmer error: panic
     // with the SkSL error string.
     static DIAMOND_EFFECT: RuntimeEffect = RuntimeEffect::make_for_shader(DIAMOND_SKSL, None)
         .unwrap_or_else(|e| panic!("diamond gradient SkSL failed to compile: {e}"));

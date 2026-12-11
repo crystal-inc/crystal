@@ -104,15 +104,15 @@ describe('readWindow', () => {
 
   it('prints the focus page first, expanding dependencies that fit its budget', () => {
     // Measured: with only focus + its ancestor 'f1' + the referenced set expanded (everything
-    // else on both pages collapsed to one line), `window`'s own baseline render — the `used`
-    // total the growth loop starts from — is 967 chars. 'near', 'mid' and 'far' are plain rects
+    // else on both pages collapsed to one line), `window`'s own baseline render, the `used`
+    // total the growth loop starts from, is 967 chars. 'near', 'mid' and 'far' are plain rects
     // with no children, so their TRUE marginal cost is 0 (a childless node prints identically
-    // whether or not it's "expanded" — `print`/`printSubtree` only consult `collapse` for a node
+    // whether or not it's "expanded": `print`/`printSubtree` only consult `collapse` for a node
     // that HAS children), and all three are admitted as soon as the budget covers the baseline
     // (967) at all. 'f2' (the only sibling with a child, 'f2child') has a real, non-zero
     // marginal cost of 63 and needs 1030 to be admitted. 1000 sits in between: it clears the
-    // baseline so 'near'/'mid'/'far' are admitted, but stays below 1030 so 'f2' — and therefore
-    // 'f2child' — never appears.
+    // baseline so 'near'/'mid'/'far' are admitted, but stays below 1030 so 'f2', and therefore
+    // 'f2child', never appears.
     const doc = {
       ...build(),
       pages: [
@@ -156,7 +156,7 @@ describe('readWindow', () => {
     });
     expect(wide.includedIds.has('far')).toBe(true);
     // Measured: at a 700 char budget the mandatory part alone (focus + ancestors + the
-    // referenced set) already renders to 967 chars — the baseline `used` total — so no
+    // referenced set) already renders to 967 chars, the baseline `used` total, so no
     // candidate is ever evaluated as affordable: not 'far', and not even a zero-cost leaf
     // like 'near' or 'mid' (their marginal cost is 0, but `used(967) + 0 <= 700` is still
     // false). Only the mandatory nodes are included.
@@ -185,7 +185,7 @@ describe('readWindow', () => {
     // ids pulled in by `expandReferencedSets()` in `includedIds` while they were absent from
     // `text` (42 orphaned component-set ids were observed at maxChars: 500 against the
     // original fixture). The redesigned growth loop computes a candidate's full marginal cost
-    // — its own subtree PLUS any newly referenced component set(s) and page overhead — before
+    // (its own subtree PLUS any newly referenced component set(s) and page overhead) before
     // ever touching `expanded`, so a rejected candidate never mutates state in the first place;
     // there is nothing to revert and nothing can be orphaned.
     let doc: CrystalDocument = {
@@ -228,19 +228,19 @@ describe('readWindow', () => {
       doc,
       frame('variantX', 'components', 'bigSet', 0, 0, { variant: {} }),
     );
-    // "several descendants" under the set — several hundred chars once fully expanded.
+    // "several descendants" under the set: several hundred chars once fully expanded.
     doc = withNode(doc, node('p1', 'components', 'variantX', 0, 0));
     doc = withNode(doc, node('p2', 'components', 'variantX', 10, 0));
     doc = withNode(doc, node('p3', 'components', 'variantX', 20, 0));
     doc = withNode(doc, node('p4', 'components', 'variantX', 30, 0));
 
     // Measured: the mandatory baseline (focus + 'root', 'home' page only) is 311 chars. 'big'
-    // alone (its own frame plus the childless instance marker 'inst2') costs 95 more — a
-    // budget of 500 would happily afford that — but 'big' also newly references 'bigSet' on
+    // alone (its own frame plus the childless instance marker 'inst2') costs 95 more (a
+    // budget of 500 would happily afford that) but 'big' also newly references 'bigSet' on
     // the 'components' page, whose full subtree costs 476 more, plus the page-wrapper
     // allowance for bringing 'components' in for the first time. The true combined marginal
-    // cost (~619) is evaluated as ONE number before anything is admitted, so at maxChars: 500
-    // — the exact budget from the review's probe — 'big' is rejected in full.
+    // cost (~619) is evaluated as ONE number before anything is admitted, so at maxChars: 500,
+    // the exact budget from the review's probe, 'big' is rejected in full.
     const result = readWindow(doc, {
       pageId: 'home',
       focusIds: ['focus'],
@@ -279,8 +279,8 @@ describe('readWindow', () => {
     });
     doc = withNode(doc, frame('root', 'p1', null, 0, 0));
     doc = withNode(doc, node('focus', 'p1', 'root', 0, 0));
-    doc = withNode(doc, node('leafA', 'p1', 'root', 12, 0)); // childless — zero marginal cost
-    doc = withNode(doc, node('leafB', 'p1', 'root', 24, 0)); // childless — zero marginal cost
+    doc = withNode(doc, node('leafA', 'p1', 'root', 12, 0)); // childless: zero marginal cost
+    doc = withNode(doc, node('leafB', 'p1', 'root', 24, 0)); // childless: zero marginal cost
     doc = withNode(doc, frame('bigNear', 'p1', 'root', 40, 0)); // nearest candidate after the leaves, but large
     for (const id of ['bn1', 'bn2', 'bn3', 'bn4', 'bn5'])
       doc = withNode(doc, node(id, 'p1', 'bigNear', 0, 0));
@@ -289,7 +289,7 @@ describe('readWindow', () => {
 
     // Measured: 'focus' is typed 'frame' by the shared `node()` helper (its id starts with
     // 'f'), so the baseline (focus + ancestor 'root', everything else collapsed) is 543
-    // chars — already counting 'leafA'/'leafB' at their (identical, collapsed-or-not) length,
+    // chars; already counting 'leafA'/'leafB' at their (identical, collapsed-or-not) length,
     // since a childless node's marginal cost is 0. At exactly maxChars: 543, both leaves are
     // admitted (0 marginal cost never needs headroom) while 'bigNear' (marginal 310) and
     // 'smallFar' (marginal 58) are both still unaffordable.
@@ -303,7 +303,7 @@ describe('readWindow', () => {
     expect(atBaseline.includedIds.has('bigNear')).toBe(false);
     expect(atBaseline.includedIds.has('smallFar')).toBe(false);
 
-    // Measured: at maxChars: 601 — 543 + 58 (smallFar's marginal cost), exactly — 'bigNear' is
+    // Measured: at maxChars: 601 (543 + 58 (smallFar's marginal cost), exactly) 'bigNear' is
     // tried first (nearest) and rejected (543 + 310 = 853 > 601), and the OLD `break`-on-first-
     // miss loop would have stopped right there. The fixed loop `continue`s past it and reaches
     // 'smallFar' next, admitting it because 543 + 58 = 601 fits.

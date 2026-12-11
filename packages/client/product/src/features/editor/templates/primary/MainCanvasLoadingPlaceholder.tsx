@@ -11,7 +11,7 @@ import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 
 /**
  * The loading surface's canvas placeholder, kept over the mounted editor's
- * canvas until the renderer has painted the document — so the canvas goes
+ * canvas until the renderer has painted the document, so the canvas goes
  * from the placeholder to the file, never through an empty canvas. While it
  * waits it shows this device's last picture of `workspaceId`, when there is
  * one.

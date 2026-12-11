@@ -8,7 +8,7 @@ import type {
  * sequence to a readable, order-preserving trace so a test can assert the exact
  * command ordering without coupling to coordinates. Lives under `__tests__`
  * (underscore-prefixed so test discovery ignores it) because nothing in the
- * shipping harness consumes it — only `gesture.test.ts` does.
+ * shipping harness consumes it: only `gesture.test.ts` does.
  */
 
 export type PointerButtonLabel = 'left' | 'middle' | 'right';

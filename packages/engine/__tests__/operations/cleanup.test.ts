@@ -64,7 +64,7 @@ describe('shouldCleanupNode', () => {
   });
 
   it('false for a ZERO-size text node whose doc has content (autoresize race)', () => {
-    // The text box is DERIVED (auto-resize) and the extents measure is async —
+    // The text box is DERIVED (auto-resize) and the extents measure is async:
     // right after typing, the node can still carry width = 0 for a frame. The
     // the content rule must decide ALONE for such types: a non-empty doc is
     // real content, and the exit-editing cleanup must never sweep it (the
@@ -106,7 +106,7 @@ describe('maybeCleanupNode', () => {
     // A degenerate-sized wrapper (e.g. a 0-height <div> the page measured to nothing)
     // that still holds real content must NOT be swept: removeNode is recursive, so
     // cleaning it would delete the whole subtree. This is the invariant an import
-    // relies on — the page's root frame keeps everything dropped into it.
+    // relies on: the page's root frame keeps everything dropped into it.
     const graph = createStandaloneSceneGraph();
     const wrapper = createNode('frame', {
       transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0 },

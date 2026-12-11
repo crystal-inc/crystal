@@ -154,7 +154,7 @@ export function coalesceCapturedText(
     );
   // A centred or end-aligned line is placed by its column, and Crystal's line
   // can come out NARROWER than the browser's too (WebKit's synthesized bold is
-  // wider), which a content-sized box would push off centre — unless the
+  // wider), which a content-sized box would push off centre, unless the
   // column is itself shrink-to-fit: then it is exactly as wide as the line,
   // aligning inside it places nothing, and its parent places the column.
   const shrinkToFit = !anonymous && frame.flow?.sizing.horizontal === 'hug';

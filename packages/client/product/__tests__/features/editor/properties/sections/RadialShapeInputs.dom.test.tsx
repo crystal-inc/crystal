@@ -2,7 +2,7 @@ import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 /**
  * The radial-shape inspector section (Count + Star ratio) for `polygon` / `star`
  * nodes. Drives the REAL section the way a user does (click → type → Enter) and
- * asserts against the scene node — the write must land on the `radialShape`
+ * asserts against the scene node: the write must land on the `radialShape`
  * component through the canonical mutation path, WITHOUT rewriting the node type
  * (conversion-free) and as exactly one undo step per edit.
  *
@@ -72,7 +72,7 @@ async function commit(user: UserEvent, input: HTMLInputElement, text: string) {
   await user.tab();
 }
 
-describe('RadialShapeInputs — Count', () => {
+describe('RadialShapeInputs: Count', () => {
   afterEach(() => cleanup());
 
   it('persists an edited count and clamps both limits without changing the polygon type', async () => {
@@ -93,7 +93,7 @@ describe('RadialShapeInputs — Count', () => {
   });
 });
 
-describe('RadialShapeInputs — Star ratio', () => {
+describe('RadialShapeInputs: Star ratio', () => {
   afterEach(() => cleanup());
 
   it('is hidden for a polygon', async () => {
@@ -121,7 +121,7 @@ describe('RadialShapeInputs — Star ratio', () => {
   });
 });
 
-describe('RadialShapeInputs — multi-selection', () => {
+describe('RadialShapeInputs: multi-selection', () => {
   afterEach(() => cleanup());
 
   it('shows "Mixed" for a selection with divergent counts', async () => {
@@ -139,7 +139,7 @@ describe('RadialShapeInputs — multi-selection', () => {
   });
 });
 
-describe('RadialShapeInputs — undo/redo', () => {
+describe('RadialShapeInputs: undo/redo', () => {
   afterEach(() => cleanup());
 
   it('a count edit is exactly one undo step (undo reverts, redo restores)', async () => {
@@ -151,7 +151,7 @@ describe('RadialShapeInputs — undo/redo', () => {
 
     doc.undo.undo();
     await waitFor(() => expect(radial(doc, ids[0]!)?.pointCount).toBe(3));
-    // The node survives the undo — only the count edit was reverted.
+    // The node survives the undo: only the count edit was reverted.
     expect(nodeType(doc, ids[0]!)).toBe('polygon');
 
     doc.undo.redo();

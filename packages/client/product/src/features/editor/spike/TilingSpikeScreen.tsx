@@ -187,9 +187,9 @@ function dumpBenchRows(scene: string, rows: readonly BenchMetricsRow[]): void {
     return { phase, ...summarizeFrames(ms) };
   });
 
-  console.log(`[spike-tiling bench] ${scene} — ${rows.length} frames, NDJSON:`);
+  console.log(`[spike-tiling bench] ${scene}: ${rows.length} frames, NDJSON:`);
   console.log(ndjson);
-  console.log(`[spike-tiling bench] ${scene} — CSV:`);
+  console.log(`[spike-tiling bench] ${scene}: CSV:`);
   console.log(`${csvHeader}\n${csvBody}`);
   console.table(summary);
   (
@@ -203,7 +203,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BenchResult | null>(null);
   const [running, setRunning] = useState(false);
-  // Live per-frame metrics from the last rendered frame (8a.3) — surfaced in the
+  // Live per-frame metrics from the last rendered frame (8a.3): surfaced in the
   // HUD so the wasm path's painted/hits/walk/vram numbers are eyeballable.
   const [metrics, setMetrics] = useState<FrameMetricsSnapshot | null>(null);
 
@@ -215,10 +215,10 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
   const graphRef = useRef<SceneGraph | null>(null);
   const docRef = useRef<WorkspaceDoc | null>(null);
   // Set true whenever something invalidated (camera change, modifier set,
-  // delta applied) — consumed by the render-on-demand loop each frame.
+  // delta applied): consumed by the render-on-demand loop each frame.
   const dirtyRef = useRef(true);
   // Wake-the-loop entry point, assigned by the mount effect. Interaction and
-  // scenario code mutate state then call this — they NEVER call core.render
+  // scenario code mutate state then call this. They NEVER call core.render
   // themselves; the mount loop owns the single render per displayed frame.
   const invalidateRef = useRef<() => void>(() => {});
 
@@ -272,14 +272,14 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       const frameType = core.render(performance.now(), RENDER_BUDGET_MS);
       if (frameType < 0) {
         // Negative return = core not initialized yet. Do NOT re-arm in a
-        // tight loop on it — keep the dirty flag so the next invalidate()
+        // tight loop on it: keep the dirty flag so the next invalidate()
         // retries the frame instead.
         dirtyRef.current = true;
         return;
       }
       if (!firstFrameLogged) {
         firstFrameLogged = true;
-        setStatus('ready — init_gl=0, scene drawn');
+        setStatus('ready: init_gl=0, scene drawn');
         console.log(
           `[spike-tiling] init_gl=0, first frame rendered (frameType=${frameType})`,
         );
@@ -302,12 +302,12 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
     };
     invalidateRef.current = invalidate;
 
-    /** Pointer capture can throw on synthetic events (no real pointer) — ignore. */
+    /** Pointer capture can throw on synthetic events (no real pointer): ignore. */
     const capture = (pointerId: number) => {
       try {
         canvas.setPointerCapture(pointerId);
       } catch {
-        // No active pointer — synthetic dispatch.
+        // No active pointer: synthetic dispatch.
       }
     };
 
@@ -353,7 +353,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         return;
       }
       if (e.button === 0) {
-        // Pick the first root node as the drag target — good enough to PROVE
+        // Pick the first root node as the drag target: good enough to PROVE
         // the modifier path drives the renderer (no hit-testing in the spike).
         const rootId = graph.getRootIds()[0];
         if (rootId === undefined) return;
@@ -393,7 +393,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       try {
         canvas.releasePointerCapture(e.pointerId);
       } catch {
-        // No active capture — ignore.
+        // No active capture: ignore.
       }
       if (panDrag) {
         panDrag = null;
@@ -466,7 +466,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         graphRef.current = sceneGraph;
 
         // Bulk-load the scene into the Rust mirror.
-        // The spike drives no overlay — an empty LocalScene is pass-through.
+        // The spike drives no overlay: an empty LocalScene is pass-through.
         const serializer = new DeltaSerializerV2(
           sceneGraph,
           new LocalScene(sceneGraph),
@@ -513,7 +513,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
    * Drive one scenario: start the sampler, mutate state each rAF until
    * `durationMs` elapses, then stop and return the summary. Scenario callbacks
    * only mutate state (set_viewport / set_modifier / apply_deltas) + call
-   * `invalidateRef.current()` — the mount loop owns the single `core.render`
+   * `invalidateRef.current()`: the mount loop owns the single `core.render`
    * per displayed frame.
    */
   async function runScenario(
@@ -659,7 +659,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         let tx = 0;
         let scale = kf.scale;
         for (let held = 0; held < kf.holdFrames; held++) {
-          // Advance the within-phase sweep (pan / zoom) per held frame — same
+          // Advance the within-phase sweep (pan / zoom) per held frame: same
           // ordering as the native keyframe (scale multiplies AFTER the 1st frame).
           tx += kf.panStepX;
           if (held > 0) scale *= kf.scaleMul;
@@ -706,7 +706,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}
     >
       <div style={{ font: '13px monospace', color: '#222' }}>
-        <b>Tiling spike (D.6)</b> — scene: <b>{sceneId}</b> · status:{' '}
+        <b>Tiling spike (D.6)</b> · scene: <b>{sceneId}</b> · status:{' '}
         <span data-spike-status>{status}</span>
       </div>
       {error && (

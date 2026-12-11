@@ -55,7 +55,7 @@ const CENTER_SAMPLE_POINT = Object.freeze({ x: 0.5, y: 0.5 });
  * How far a sampled colour may sit from the expected one and still BE it.
  *
  * Six is the value this suite converged on independently in three spec files,
- * each documenting it identically — "per-channel slack absorbing the renderer's
+ * each documenting it identically: "per-channel slack absorbing the renderer's
  * own rounding, nothing more". It is deliberately the STRICT end of the range
  * in use (5 … 12): a default must never quietly loosen a caller's standard, so
  * a caller sampling across an antialiased edge, which wants 12, says so.
@@ -206,7 +206,7 @@ export async function resolveCanvasNamed(
  *
  * The mirror is rebuilt from the document, so a query issued while an edit is
  * still propagating can see the tree without the node in it. That is not the
- * node being absent — it is the observation being early — so this waits the way
+ * node being absent (it is the observation being early) so this waits the way
  * every other harness observation does instead of failing on the first miss.
  * A name that never appears still fails, with the count it kept seeing.
  */
@@ -325,7 +325,7 @@ async function queryCanvasNode(
 
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
   /**
-   * Wait until exactly `expected` scene nodes carry this accessible name — the
+   * Wait until exactly `expected` scene nodes carry this accessible name: the
    * one lookup that tolerates a shared name, since a copy keeps its source's.
    */
   waitForNodeCount(name: string, expected: number): Promise<void>;
@@ -337,7 +337,7 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
   captureRectPng(screenRect: Rect): Promise<Buffer>;
   captureNodePng(name: string, padding?: number): Promise<Buffer>;
   /**
-   * The colour the renderer actually produced inside the named canvas node —
+   * The colour the renderer actually produced inside the named canvas node:
    * `captureNodePng` sampled at one point. Unlike every other observation the
    * harness offers, this one fails when the model is right and the pixels are
    * missing.
@@ -347,20 +347,20 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
     options?: { at?: CanvasSamplePoint; padding?: number },
   ): Promise<CanvasPixel>;
   /**
-   * The colour the renderer settles on inside the named node — `nodePixel`
+   * The colour the renderer settles on inside the named node: `nodePixel`
    * sampled until it agrees, then returned.
    *
    * A panel readout and a painted frame are not the same event. Every other
    * observation in the harness reads the MODEL, so it is true the moment the
    * document changes; the canvas is repainted a frame or two later. Sampling
    * once, straight after the panel settles, therefore catches the compositor
-   * mid-transition — measured, a fill crossing from `(92, 133, 255)` to
+   * mid-transition: measured, a fill crossing from `(92, 133, 255)` to
    * `(255, 51, 255)` was read at `(235, 72, 247)`, about 88% of the way there.
    * That is not a wrong colour, it is an early one, and the difference is a
    * wait.
    *
-   * The wait sits ABOVE the per-profile split inside `nodePixel` — a screenshot
-   * on web, a native renderer sample on `macos-embedded` — so both profiles
+   * The wait sits ABOVE the per-profile split inside `nodePixel` (a screenshot
+   * on web, a native renderer sample on `macos-embedded`) so both profiles
    * settle by the same rule.
    *
    * `tolerance` is the per-channel slack (see the module's default). A colour
@@ -381,14 +381,14 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
    *
    * HOW IT ARRIVES AT THAT COLOUR DIFFERS BY PROFILE, and a caller has to know
    * which it is getting. Where the harness reads a SCREENSHOT it takes the
-   * DOMINANT colour of the visible rect and ignores `at` — the canvas paints a
+   * DOMINANT colour of the visible rect and ignores `at`: the canvas paints a
    * dot grid, so a single-pixel read is one dot away from the wrong answer.
    * Where it samples the native renderer directly it reads the one point `at`
    * names (centre by default), because that path has no screenshot to take a
    * majority over.
    *
-   * The two agree for the thing this is FOR — an empty stretch of canvas, whose
-   * dominant colour is its background — and stop agreeing the moment a caller
+   * The two agree for the thing this is FOR (an empty stretch of canvas, whose
+   * dominant colour is its background) and stop agreeing the moment a caller
    * points it at content. For a colour at a specific place, use `nodePixel`,
    * which honours `at` on every profile.
    */
@@ -408,7 +408,7 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
     options?: { at?: CanvasSamplePoint; tolerance?: number },
   ): Promise<CanvasPixel>;
   /**
-   * The colour at one fixed SCREEN point — a place no node names, such as a gap
+   * The colour at one fixed SCREEN point: a place no node names, such as a gap
    * between siblings or where a node stood before a live gesture moved it.
    */
   pointPixel(point: Point): Promise<CanvasPixel>;
@@ -432,7 +432,7 @@ export function createEditorCanvas(
    * reference for BOTH. Measured on the embedded macOS profile with a single
    * rectangle on the canvas, the "root" answered to `aria-label="Rectangle"`
    * and reported the rectangle's own box, so every pixel sample was taken
-   * relative to the node instead of the Canvas — which put the sample back at
+   * relative to the node instead of the Canvas, which put the sample back at
    * the canvas origin and read the empty background there. The same file
    * already documents WebKit returning a fresh root reference whose descendant
    * query then resolves empty; this is that defect's other face.
@@ -442,7 +442,7 @@ export function createEditorCanvas(
    * the words of the specification's own note, "in a session that is only a
    * HTTP session only one command can run at a time" (W3C WebDriver §8, §15.6).
    * WebKit's remote end has an open bug admitting it does not enforce that
-   * queue — https://bugs.webkit.org/show_bug.cgi?id=323444 — whose sibling
+   * queue (https://bugs.webkit.org/show_bug.cgi?id=323444) whose sibling
    * 323447 describes pending callbacks being "silently replaced on the
    * HashMap", which is exactly how one request comes back wearing another's
    * answer. WebdriverIO neither serializes nor warns, so the client is the only

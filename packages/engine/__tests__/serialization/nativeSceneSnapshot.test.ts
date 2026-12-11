@@ -1240,7 +1240,7 @@ describe('NativeSceneSnapshotV4', () => {
 
     // The pre-`CornerValue` document model stored a bare number or a
     // `[topLeft, topRight, bottomRight, bottomLeft]` tuple. Neither is a
-    // compatibility path — a snapshot carries the union or it is rejected.
+    // compatibility path: a snapshot carries the union or it is rejected.
     const legacyTuple = encode();
     legacyTuple.nodes[0].components.cornerRadius = {
       cornerRadius: [1, 2, 3, 4],
@@ -1770,7 +1770,7 @@ it.each(['balance', 'pretty'])(
   },
 );
 
-describe('NativeSceneSnapshotV4 — behavior', () => {
+describe('NativeSceneSnapshotV4: behavior', () => {
   const hover = {
     id: 'h',
     kind: 'hover',

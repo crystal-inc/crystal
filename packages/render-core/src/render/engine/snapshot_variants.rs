@@ -32,7 +32,7 @@ pub(super) type InstancePropsHashes = std::sync::Arc<std::collections::HashMap<u
 /// questions costs no more than asking it one.
 pub(super) struct VariantFacts {
     /// The DISTINCT component-property def-ids any descendant BINDS to
-    /// (`component_prop_refs`, any of the three slots) — the props that ACTUALLY
+    /// (`component_prop_refs`, any of the three slots): the props that ACTUALLY
     /// affect this variant's rendered output. Deduped + SORTED so the
     /// `props_hash` over them is order-stable. Empty when no child carries a ref
     /// (the overwhelming common case → every instance of the variant hashes to
@@ -44,7 +44,7 @@ pub(super) struct VariantFacts {
     ///
     /// A snapshot is an isolated offscreen surface, so a backdrop filter inside
     /// one samples transparency and frosts nothing. Padding the surface does not
-    /// help — the missing content is the page outside the instance, which no
+    /// help: the missing content is the page outside the instance, which no
     /// bake of the variant's own subtree can contain. The inline path paints
     /// into the tile, where that content exists.
     ///
@@ -55,8 +55,8 @@ pub(super) struct VariantFacts {
     /// Every TEXT node the subtree draws, nested components included.
     ///
     /// Two callers, one walk. The text pre-pass adds them to its layout
-    /// candidates — a component parked off screen is not in the viewport query,
-    /// so without this its caption is never measured — and the bake refuses to
+    /// candidates (a component parked off screen is not in the viewport query,
+    /// so without this its caption is never measured) and the bake refuses to
     /// run until all of them HAVE a layout, because a snapshot is cached and a
     /// blank one would outlive the frame that produced it.
     text_ids: Vec<u32>,
@@ -67,8 +67,8 @@ pub(super) struct VariantFacts {
 /// Bound synchronous work spent deciding whether to cache a snapshot. An
 /// unfinished scan uses live inline paint, which supports the entire subtree.
 ///
-/// A nested INSTANCE contributes its own variant's effects — and those of every
-/// variant a swap or override record may put in its place — but NOT its def-ids.
+/// A nested INSTANCE contributes its own variant's effects (and those of every
+/// variant a swap or override record may put in its place) but NOT its def-ids.
 /// The bake renders such a node through the walk's inline fallback (the snapshot
 /// pass hands it an `EmptyInstanceProvider`), so a backdrop effect one hop down
 /// lands on this isolated surface just the same. Its def-ids belong to that
@@ -154,7 +154,7 @@ fn normalized_overrides_force_inline(overrides: &[InstanceNodeOverride]) -> bool
 /// The facts are structural, so they survive every frame that applies no delta
 /// (a continuous zoom sweep walks nothing). An applied delta drops the entries
 /// it made stale as it lands; `variant_refs_dirty` is the fallback for one that
-/// FAILED part-way and so cannot say which those were — it drops the whole map
+/// FAILED part-way and so cannot say which those were. It drops the whole map
 /// here, on whichever pass asks first.
 pub(super) fn ensure_variant_facts(state: &mut RenderState, variants: impl Iterator<Item = u32>) {
     if state.variant_refs_dirty {
@@ -169,7 +169,7 @@ pub(super) fn ensure_variant_facts(state: &mut RenderState, variants: impl Itera
     }
 }
 
-/// The text nodes a variant subtree draws — the text pre-pass's extra candidates.
+/// The text nodes a variant subtree draws: the text pre-pass's extra candidates.
 pub(super) fn variant_text_ids(state: &RenderState, variant_id: u32) -> &[u32] {
     state
         .variant_facts
@@ -178,7 +178,7 @@ pub(super) fn variant_text_ids(state: &RenderState, variant_id: u32) -> &[u32] {
 }
 
 /// A STABLE digest of an instance's component-property values over ONLY the
-/// `referenced` def-ids (B.1a) — the snapshot cache key's second half. Editing an
+/// `referenced` def-ids (B.1a): the snapshot cache key's second half. Editing an
 /// UNREFERENCED value must NOT change the hash (or the cache thrashes), so values
 /// whose def isn't in `referenced` are excluded; `referenced` is pre-sorted, so
 /// the digest is order-independent of the instance's value list. `0` when no
@@ -245,7 +245,7 @@ fn compute_instance_override_hash(
 /// Whether one `(variant, props_hash)` group may be snapshot-promoted.
 ///
 /// Every exclusion is a case the bake cannot reproduce, so the group takes the
-/// inline paint path instead — correct in all three cases, merely slower. Stated
+/// inline paint path instead: correct in all three cases, merely slower. Stated
 /// once, as data, so each reason can be exercised on its own.
 ///
 /// A characters override used to be a fourth: the bake rendered no text, so a
@@ -297,7 +297,7 @@ fn snapshot_fits_budget(
     bytes <= (cap_bytes as f32 * crate::budget::SNAPSHOT_VARIANT_MAX_CAP_FRACTION) as usize
 }
 
-/// The LOCAL rect a variant's snapshot occupies — its box plus the reach its
+/// The LOCAL rect a variant's snapshot occupies: its box plus the reach its
 /// effects paint outside it. `None` when the variant id is stale.
 ///
 /// Copied out (a `Rect` is `Copy`) before the pool borrow has to end: every
@@ -324,9 +324,9 @@ fn variant_blit_rect(
 }
 
 /// Snapshot bakes performed SO FAR this frame, across BOTH pre-passes (variant
-/// snapshots + effect leaves). Read off the per-frame metrics — each ACTUAL bake
+/// snapshots + effect leaves). Read off the per-frame metrics (each ACTUAL bake
 /// bumps `instance_rebakes` / `effect_rebakes` (a cache hit / blit does not), and
-/// the counters are reset at frame start — so their sum is the live bake tally the
+/// the counters are reset at frame start) so their sum is the live bake tally the
 /// `MAX_SNAPSHOT_BAKES_PER_FRAME` budget gates on. The variant pre-pass runs first,
 /// so by the time `bake_effect_leaves` reads this the variant bakes are already
 /// counted, giving the two pre-passes one SHARED budget.
@@ -377,22 +377,22 @@ pub(super) fn node_overlaps_range(
         && node_range.max_row >= range.min_row
 }
 
-/// The DEBOUNCED snapshot bake step — `stepped_snapshot_step` of the EXACT
+/// The DEBOUNCED snapshot bake step: `stepped_snapshot_step` of the EXACT
 /// settled `bake_scale` (the SAME anchor tiles bake at after a settle re-tile),
 /// NOT the live scale and NOT a ladder band. A continuous zoom sweep keeps every
 /// snapshot at its current step (`bake_scale` only moves on settle / the
 /// mid-sweep stretch cap; the blit stretches + the canvas matrix re-projects to
 /// the live scale) and a mass re-bake fires once the zoom settles + the grid
-/// re-tiles — at which point the snapshot is exactly as sharp as the tiles
-/// around it. (The old ladder band left an intra-band settle — e.g. zoom 1.5 on
-/// the [1,2) band — baked at 1.0 and stretched 1.5×: visibly soft against
-/// pixel-exact tiles, snapping sharp only at a band crossing — the reported
+/// re-tiles, at which point the snapshot is exactly as sharp as the tiles
+/// around it. (The old ladder band left an intra-band settle (e.g. zoom 1.5 on
+/// the [1,2) band) baked at 1.0 and stretched 1.5×: visibly soft against
+/// pixel-exact tiles, snapping sharp only at a band crossing, the reported
 /// instances-1k sharpness pulsing.)
 pub(super) fn band_snapshot_step(state: &RenderState) -> f32 {
     stepped_snapshot_step(state.bake_scale, state.viewport.dpr)
 }
 
-/// Whether the zoom is still MOVING — a continuous sweep past the cold first frame.
+/// Whether the zoom is still MOVING: a continuous sweep past the cold first frame.
 /// The bake pre-passes do NOT bake new snapshots while this holds (a fast zoom that
 /// brings many nodes on-screen at once would be a bake storm); they blit the existing
 /// stretched snapshots and re-bake once the zoom SETTLES. Render-driven, shared by
@@ -426,13 +426,13 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
     let referenced = referenced_variant_ids(&state.pool);
 
     // Drop snapshots for variants no longer referenced (every instance deleted /
-    // re-pointed) — retention is by variant, so ALL of a dropped variant's B.1a
+    // re-pointed): retention is by variant, so ALL of a dropped variant's B.1a
     // override groups go in one pass.
     state
         .snapshot_pool
         .retain_variants(|id| referenced.contains(&id));
 
-    // ── B.1a — per-variant REFERENCED def-ids + per-instance props_hash + groups ──
+    // ── B.1a: per-variant REFERENCED def-ids + per-instance props_hash + groups ──
     // The referenced set (which props a variant subtree actually binds) is a
     // per-variant structural property; the props_hash filters each instance's
     // values to it. Grouping instances by (variant, props_hash) is what lets
@@ -443,7 +443,7 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
     // zoom-interaction-hot path. The referenced set only changes on a delta, which
     // sets `variant_refs_dirty`; a continuous zoom sweep applies no delta, so the
     // subtree walks run ONCE after an edit and are skipped on every sweep frame.
-    // Output is byte-identical either way — the cached values are exactly what the
+    // Output is byte-identical either way: the cached values are exactly what the
     // per-frame rebuild produced.
     // An instance's own values and records may swap the instances nested in its
     // variant: the variants they select are drawn by its group too.
@@ -457,7 +457,7 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
     let variant_facts = &state.variant_facts;
     let mut instance_hashes = HashMap::new();
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
-    // group → total instance count (camera-independent — the P7 promotion gate,
+    // group → total instance count (camera-independent: the P7 promotion gate,
     // generalized per-GROUP; a zero-override variant is exactly one group, so this
     // is identical to the old per-variant count when nothing overrides).
     let mut group_counts: HashMap<(u32, u64), u32> = HashMap::new();
@@ -528,12 +528,12 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
 /// per `render()` before the tile walk (AFTER the image decode pre-pass, so a
 /// variant containing images snapshots them too). Returns the extracted
 /// `variant_id → (Image, local_w, local_h)` map the paint walk's `RenderedInstances`
-/// provider blits — the local `(w, h)` rides alongside because the bake is now
+/// provider blits: the local `(w, h)` rides alongside because the bake is now
 /// zoom-stepped, so the snapshot's PIXEL size (`box × step`) differs from the box.
 ///
 /// ZOOM-STEPPED (8d.3, supersedes the C.7 flat-1.0 bake). The snapshot bakes at
 /// `snapshot_factor_stepped(box, step)` where `step = stepped_snapshot_step` of the
-/// DEBOUNCED tile band — so an instance zoomed to a higher band is SHARP, the step is
+/// DEBOUNCED tile band, so an instance zoomed to a higher band is SHARP, the step is
 /// constant within a band (no per-band re-bake), and the cap (`MAX_SNAPSHOT_PX`,
 /// 4096) lowers the step for a large variant rather than exceeding the texture limit.
 ///
@@ -550,7 +550,7 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
 /// P7 promotion threshold: a variant is snapshot-baked (paint once, blit per
 /// instance) only when at least this many VISIBLE instances reference it.
 /// Below it the instances paint the variant subtree inline (see the walk's
-/// INLINE FALLBACK) — sharper at zoom and cheaper in VRAM for the common
+/// INLINE FALLBACK): sharper at zoom and cheaper in VRAM for the common
 /// used-once-or-twice component.
 pub(super) const VARIANT_SNAPSHOT_MIN_INSTANCES: u32 = 3;
 
@@ -576,15 +576,15 @@ pub(super) fn snapshot_referenced_variants(
     let variant_facts = &state.variant_facts;
 
     // DEBOUNCED BAKE STEP (mirrors the tile re-tiling debounce): derived from the
-    // settled `bake_scale`, not the live scale — a continuous zoom sweep keeps each
+    // settled `bake_scale`, not the live scale; a continuous zoom sweep keeps each
     // snapshot at its current step and the blit stretches it; a mass re-bake fires
     // on settle, landing the snapshot exactly as sharp as the surrounding tiles.
     let step = band_snapshot_step(state);
     let frame = state.frame_counter;
 
-    // MID-ZOOM-SWEEP SKIP (mirrors the C.7 path): never bake mid-sweep — a fast
+    // MID-ZOOM-SWEEP SKIP (mirrors the C.7 path): never bake mid-sweep; a fast
     // zoom bringing many instances on-screen would be a bake storm. Blit whatever
-    // step each promoted group last baked (`peek_any` — soft fallback, never BLANK).
+    // step each promoted group last baked (`peek_any`: soft fallback, never BLANK).
     if is_mid_zoom_sweep(state) {
         let retained: Vec<_> = state.snapshot_pool.retained_instance_groups().collect();
         for (vid, h) in retained {
@@ -615,13 +615,13 @@ pub(super) fn snapshot_referenced_variants(
     }
 
     // VISIBLE gate (phase 8b.2): only bake a promoted group with ≥ 1 VISIBLE
-    // instance this frame — an off-screen group's snapshot isn't sampled, so baking
+    // instance this frame; an off-screen group's snapshot isn't sampled, so baking
     // it would just be re-evicted. (Promotion above is camera-INDEPENDENT; this only
     // decides WHICH promoted groups bake this frame.)
     let visible_groups =
         selected_visible_groups(state, &groups, step, &state.resource_needs.candidates);
 
-    // Groups whose snapshot ACTUALLY (re)baked this frame — their instances repaint.
+    // Groups whose snapshot ACTUALLY (re)baked this frame: their instances repaint.
     let mut baked_now: Vec<(u32, u64)> = Vec::new();
     for ((vid, h), visible_instances) in visible_groups {
         let representative = selected_group_representative(group_instances, vid, h);
@@ -678,7 +678,7 @@ pub(super) fn snapshot_referenced_variants(
         if !was_valid && !resources_ready {
             continue;
         }
-        // TEXT GATE — a snapshot is CACHED, so baking a variant whose caption has
+        // TEXT GATE, a snapshot is CACHED, so baking a variant whose caption has
         // not been measured yet would outlive the frame that dropped it: the
         // instances would keep blitting a blank card long after the layout
         // landed. The text pre-pass works to a deadline and defers what does not
@@ -686,7 +686,7 @@ pub(super) fn snapshot_referenced_variants(
         // and the pending id keeps the frame Partial so the loop comes back.
         // Meanwhile the instances show the PREVIOUS snapshot if there is one
         // (`peek_any`, one frame of an older caption) and paint inline if there
-        // is not — never a card with a hole where the caption goes.
+        // is not, never a card with a hole where the caption goes.
         // The `text.is_some()` half is the pre-pass's own admission predicate,
         // asked here so the two sides share one definition of "text this frame
         // will measure". A node the pass would never admit must not hold a bake.
@@ -715,7 +715,7 @@ pub(super) fn snapshot_referenced_variants(
             continue;
         }
         let Some(variant) = state.pool.get(vid) else {
-            continue; // stale variant id — the subtree left the scene
+            continue; // stale variant id: the subtree left the scene
         };
         // The surface covers the variant's box GROWN by what its effects paint
         // outside it, and the bake origin moves with it. The blit rect carries
@@ -761,7 +761,7 @@ pub(super) fn snapshot_referenced_variants(
         let programs = crate::render::programs::LivePrograms::new(programs, program_frame)
             .with_occurrence_bakes(program_effect_occurrences)
             .with_live_content(program_live_content);
-        // The layouts this frame's text pre-pass produced — the same ones a tile
+        // The layouts this frame's text pre-pass produced: the same ones a tile
         // paint reads. The pre-pass runs FIRST for exactly this reason.
         let text = TextLayouts(text_layout, text_override_layout, Some(variant_bounds));
         let image = snapshot_pool
@@ -769,7 +769,7 @@ pub(super) fn snapshot_referenced_variants(
                 let surface = alloc_render_target(ctx, surf_w, surf_h);
                 let mut surface = surface?;
                 let images = DecodedAssets(assets);
-                // B.1a — apply THIS group's override lens to the bake so the
+                // B.1a: apply THIS group's override lens to the bake so the
                 // snapshot honors its hidden children (None = the shared bake).
                 let overrides = representative.and_then(|id| pool.get(id)).map(|instance| {
                     OverrideContext::from_parts(
@@ -802,7 +802,7 @@ pub(super) fn snapshot_referenced_variants(
             })
             .cloned();
         // An effect occurrence the bake could not include within budget:
-        // draw this snapshot now, but do not keep it — it bakes again on the
+        // draw this snapshot now, but do not keep it. It bakes again on the
         // next render (which the frame is kept `Partial` for).
         let incomplete = !programs.take_deferred_effect_regions().is_empty();
         drop(programs);
@@ -1066,7 +1066,7 @@ mod tests {
             pool.upsert(inst);
         }
 
-        // Terminates at all — the visited set is what stops it.
+        // Terminates at all: the visited set is what stops it.
         let facts = collect_variant_facts(&pool, 10);
         assert!(
             !facts.needs_live_backdrop,
@@ -1088,7 +1088,7 @@ mod tests {
 
     #[test]
     fn each_exclusion_alone_keeps_a_group_off_the_snapshot_path() {
-        // One case per reason, each with everything else satisfied — so removing
+        // One case per reason, each with everything else satisfied, so removing
         // any single clause from the rule turns exactly one of these red.
         let shared = VARIANT_SNAPSHOT_MIN_INSTANCES;
         assert!(
@@ -1139,7 +1139,7 @@ mod tests {
         );
 
         // The same box carrying an effect whose reach dwarfs it. The texture cap
-        // alone does not refuse this — both dimensions stay under 4096.
+        // alone does not refuse this: both dimensions stay under 4096.
         let mut vast = node(11, 0);
         (vast.w, vast.h) = (320.0, 200.0);
         let mut wide = visible_effect(crate::scene::paint_data::EffectKind::Blur);
@@ -1222,7 +1222,7 @@ mod tests {
         assert!(!state.variant_bounds.borrow().contains(20));
     }
 
-    // ── compute_props_hash — referenced-only, order-stable, zero fast-path ──
+    // ── compute_props_hash: referenced-only, order-stable, zero fast-path ──
 
     #[test]
     fn props_hash_zero_when_no_referenced_value_present() {
@@ -1261,7 +1261,7 @@ mod tests {
     #[test]
     fn props_hash_ignores_an_unreferenced_value_change() {
         // Two instances agree on the REFERENCED value (def 7) but differ on an
-        // UNREFERENCED value (def 99) → SAME hash (no cache thrash — the task's
+        // UNREFERENCED value (def 99) → SAME hash (no cache thrash: the task's
         // load-bearing property).
         let referenced = vec![7u32];
         let a = vec![
@@ -1316,7 +1316,7 @@ mod tests {
         assert_ne!(compute_instance_override_hash(7, 0, 0, Some(0)), 0);
     }
 
-    // ── collect_referenced_defids — subtree walk, deduped + sorted ──
+    // ── collect_referenced_defids: subtree walk, deduped + sorted ──
 
     fn frame(id: u32, parent: u32) -> Shape {
         Shape {

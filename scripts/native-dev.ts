@@ -116,7 +116,7 @@ async function waitFor(url: string): Promise<void> {
 }
 
 /**
- * `pnpm native:dev` — no server: the app opens signed in to one fixed dev account
+ * `pnpm native:dev` (no server): the app opens signed in to one fixed dev account
  * (apps/native/src/dev/devAccount.ts). `--local` runs the local dev stack, `--hosted` the
  * hosted API from apps/native/hosted.env.
  */

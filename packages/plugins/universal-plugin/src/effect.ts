@@ -7,12 +7,12 @@ import { type Hex, InvalidPaintError, isValidHex } from './paint';
  * importers (`Effect` from `ir/read`) don't churn.
  *
  * NEUTRAL by construction: like `paint.ts` / `stroke.ts`, there is deliberately NO
- * `@repo/*` import here — `Effect` mirrors `@repo/paint`'s runtime shape by
+ * `@repo/*` import here; `Effect` mirrors `@repo/paint`'s runtime shape by
  * STRUCTURE only, with the color as a hex string (the SDK's neutral color
  * vocabulary) rather than an RGBA object.
  */
 
-/** Neutral effect kind — mirrors `@repo/paint`'s `EffectType` by structure. */
+/** Neutral effect kind: mirrors `@repo/paint`'s `EffectType` by structure. */
 export type EffectType =
   'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
 
@@ -31,7 +31,7 @@ export interface Effect {
 
 /**
  * Build a neutral {@link Effect}, validating the optional shadow `color` up front
- * (mirrors `stroke()` — a bad hex is a never-silent `InvalidPaintError`). The
+ * (mirrors `stroke()`: a bad hex is a never-silent `InvalidPaintError`). The
  * color is only present on shadow kinds, so blur / backgroundBlur skip the check.
  */
 export function effect(o: Effect): Effect {

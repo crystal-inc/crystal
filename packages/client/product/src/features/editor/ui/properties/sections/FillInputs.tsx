@@ -16,7 +16,7 @@ import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { createDefaultShapeFill } from '@repo/engine/nodes';
 import { ProgramFillRow } from './ProgramFillRow';
 
-// The fill "+" seeds when collapsing a mixed selection — matches `useFill`'s
+// The fill "+" seeds when collapsing a mixed selection: matches `useFill`'s
 // own `newFill` gray, so "Add fill" and "collapse mixed" land the same paint.
 const DEFAULT_FILL_PAINT: Paint = createDefaultShapeFill().paint;
 
@@ -172,7 +172,7 @@ function FillRow({
   onToggleVisibility,
   onRemove,
 }: {
-  /** This fill's position in `fills[]` — passed to the write-back as
+  /** This fill's position in `fills[]`: passed to the write-back as
    * `itemIndex` so a commit targets THIS fill even when several fills are still
    * unstamped (see engine `ensureCollectionReferenceId`). */
   index: number;

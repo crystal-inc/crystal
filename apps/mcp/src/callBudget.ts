@@ -1,7 +1,7 @@
 /**
  * One budget for a tool call, from the outermost process inwards. Each layer
- * waits longer than the layer it forwards to, so the innermost deadline —
- * the relay's, with its "inspect the document" guidance — always answers
+ * waits longer than the layer it forwards to, so the innermost deadline
+ * (the relay's, with its "inspect the document" guidance) always answers
  * first, instead of an outer layer timing out with a bare transport error
  * while the editor may still apply the write.
  */

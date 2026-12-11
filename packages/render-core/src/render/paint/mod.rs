@@ -1,11 +1,11 @@
 // Tile painting: rasterize one 512² tile's worth of the scene into a Skia
-// canvas. This is the testable core of D.5 — given a `ShapesPool`, the tile
+// canvas. This is the testable core of D.5: given a `ShapesPool`, the tile
 // grid, and the viewport, it paints the solid rect/frame fills that fall in a
 // tile, in the correct world transform, with frame clipping.
 //
-// COORDINATE MODEL (load-bearing — matches `tiles/grid.rs`, NOT generic Skia):
+// COORDINATE MODEL (load-bearing: matches `tiles/grid.rs`, NOT generic Skia):
 //   A shape's tile assignment is `floor(world × scale × dpr / TILE_SIZE)` with
-//   NO viewport pan (pan-invariance by construction — see grid.rs). Painting a
+//   NO viewport pan (pan-invariance by construction; see grid.rs). Painting a
 //   tile therefore maps WORLD content into the tile's own DEVICE cell:
 //
 //     device = world × scale × dpr           (the "factor" below)
@@ -14,82 +14,82 @@
 //   So a tile canvas is set up as:
 //     translate(-col·TILE_SIZE, -row·TILE_SIZE) ∘ scale(factor)
 //   and shapes are then drawn at their raw world (x, y, w, h). PAN is NOT
-//   applied here — it only shifts WHERE a finished tile is blitted on screen
+//   applied here. It only shifts WHERE a finished tile is blitted on screen
 //   (the compose step in `wasm_api`), never a shape's position within a tile.
 //   This keeps a cached tile texture valid across pans (Chrome-cc model).
 //
 // TRANSFORM (hierarchical composition):
 //   Transforms compose as `absoluteTransform = parent × relative`. A shape's stored
-//   (x, y) is LOCAL — parent-relative, the UNROTATED top-left. Its node-local
+//   (x, y) is LOCAL: parent-relative, the UNROTATED top-left. Its node-local
 //   matrix is built by `render/transform.rs::local_matrix`, whose module header
-//   is the single place the factorisation is written out — read it there rather
+//   is the single place the factorisation is written out: read it there rather
 //   than trusting a copy here (this comment carried a rotation-only version of
 //   the formula for a while after `skew` landed).
 //   World matrix = product down the ancestor chain (parent_world · local), so
-//   a child of a rotated frame ORBITS and rotates with it — its POSITION
+//   a child of a rotated frame ORBITS and rotates with it: its POSITION
 //   rotates too, not just its body. Scale through ancestors stays 1 (no scale
 //   on the wire yet).
 //
 // PRESENCE OVERLAY (modifiers):
 //   A gesture-in-flight is a per-id overlay (`Modifiers`): translation (drag),
-//   box (resize/rotate/scale — replaces x/y/w/h/rotation) and corner radii.
+//   box (resize/rotate/scale: replaces x/y/w/h/rotation) and corner radii.
 //   `Modifiers::effective_local` merges them onto the base shape (box first,
 //   translation added on top); the local matrix + body geometry read those
-//   effective values, shifting the node's whole coordinate system —
+//   effective values, shifting the node's whole coordinate system:
 //   descendants ride along, as before D10.
 //
 // DRAW ORDER:
 //   Shapes are drawn PARENTS-BEFORE-CHILDREN via a roots→children DFS over the
 //   pool, restricted to shapes whose device AABB intersects the tile. A frame
-//   with `clip_content` pushes a clip — the frame's `geometry::silhouette`
-//   (sharp rect / rounded / squircle, rotated with the frame; C.3) — that
+//   with `clip_content` pushes a clip: the frame's `geometry::silhouette`
+//   (sharp rect / rounded / squircle, rotated with the frame; C.3): that
 //   bounds the painting of its subtree; the clip is popped when the DFS
 //   leaves the frame. This is the simplest correct ordering: a child whose
 //   parent lives in another tile still inherits the parent's clip because we
 //   walk the whole relevant subtree per tile, gated by AABB intersection for
 //   the actual draw.
 //
-//   TILE-LOCAL WALK (C.8 — formerly the O(pool)-per-tile gap): the recursion is
+//   TILE-LOCAL WALK (C.8: formerly the O(pool)-per-tile gap): the recursion is
 //   PRUNED to the `relevant` set = `grid.ids_in(tile)` (the candidates whose AABB
 //   touches the tile) ∪ all their ANCESTORS. PaintTree prepares only those
 //   branches in authored sibling order, so traversal never scans unrelated
 //   roots or children. Ancestor inclusion is REQUIRED for correctness: a candidate under a clipping frame
 //   whose body lives in another tile must still reach the frame so its clip +
 //   world-matrix accumulation apply. A node's own body still DRAWS only when its
-//   reach-inflated AABB intersects the tile (the unchanged per-node cull) — an
+//   reach-inflated AABB intersects the tile (the unchanged per-node cull): an
 //   ancestor in `relevant` but not itself a candidate pushes its clip/matrix and
 //   recurses, but its body is gated as before. `relevant == None` (tests +
 //   instance snapshots) walks the full subtree (the pre-C.8 behavior).
 //
-// PAINT SCOPE (B.3 + B.4): the FULL fill list per shape — every visible fill
+// PAINT SCOPE (B.3 + B.4): the FULL fill list per shape; every visible fill
 // in array order (bottom-to-top, never grouped by blend mode), per-fill blend mode, fill
 // geometry from `geometry::silhouette` (rect/rrect/squircle/ellipse/path share
 // ONE outline source), node opacity, frame clipping, and the per-effect
 // device-size gradient flatten (a gradient collapses to a solid only when the
-// shape it fills is a near-dot on screen — `gradient_below_perceptible`,
+// shape it fills is a near-dot on screen: `gradient_below_perceptible`,
 // computed per shape in the walk; NOT a global zoom flag).
 // Then the stroke pass (B.4, `render/strokes.rs`). The canonical order is
 // fills then strokes, followed by children
 // added after, so the order is fills → strokes → children. A frame's own
 // stroke is not clipped by its own child-content clip, so strokes draw before
 // the clip is pushed.
-// SLICE (B.6) takes a dedicated marker pass instead of fills/strokes — see
+// SLICE (B.6) takes a dedicated marker pass instead of fills/strokes; see
 // `draw_slice_marker`. No text yet.
 //
 // EFFECTS (C.1, `render/effects.rs`): drop shadows paint UNDER the body
-// (before fills/strokes, in effect-array order — TS parity: applyEffects.ts
+// (before fills/strokes, in effect-array order; TS parity: applyEffects.ts
 // inserts each shadow container before the main graphics) and are LOD-gated
 // (`viewport.scale < LOD_SHADOWS` strict → skipped; blur is NOT gated). Layer
-// blur wraps the node's WHOLE scope — shadows, body, AND children — in a
+// blur wraps the node's WHOLE scope (shadows, body, AND children) in a
 // `save_layer` whose paint carries a Gaussian image filter (σ = radius/2).
 // BLUR-CHILDREN DECISION: the effect covers the node's entire compositing
 // scope, so children and shadows blur with the body. InnerShadow is task C.2;
-// BackgroundBlur is post-flip (design doc C.6) — both silently skipped.
+// BackgroundBlur is post-flip (design doc C.6): both silently skipped.
 //
-// PAINTED-REACH CULL (C.1 step 1b — the former KNOWN CULLING GAP, now
+// PAINTED-REACH CULL (C.1 step 1b: the former KNOWN CULLING GAP, now
 // closed; arrowheads included): the per-tile AABB cull inflates each shape's
 // mapped body rect by `effects::painted_outset` (stroke outset + engine-
-// filter write-extent SUMMED per side, then max'd with arrowhead reach) — the
+// filter write-extent SUMMED per side, then max'd with arrowhead reach); the
 // SAME function the tile-INDEXING twin (`engine::tiles::update_subtree_tiles`)
 // uses, so a stroke band / shadow / arrowhead overhang both schedules its
 // tiles AND paints into them.
@@ -484,15 +484,15 @@ pub(crate) fn select_occurrence_text_source<'a>(
     }
 }
 
-/// B.1a — the per-instance component-property OVERRIDE LENS threaded through an
+/// B.1a: the per-instance component-property OVERRIDE LENS threaded through an
 /// instance's variant subtree (both the inline paint in `walk::paint_subtree` and
 /// the offscreen `snapshot_variant` bake). It borrows the instance's
 /// `componentProperties` values; the paint walk consults it at EVERY node to
-/// resolve that node's `componentPropertyRefs.visible` (slot 0) — the ONLY ref
+/// resolve that node's `componentPropertyRefs.visible` (slot 0): the ONLY ref
 /// resolved in B.1a (characters / mainComponent decode for CP-D / CP-E).
 ///
 /// READ-ONLY OVER THE SCENE (the load-bearing invariant): this is a paint-time
-/// lens, never a materialized override-applied clone — nothing here mutates the
+/// lens, never a materialized override-applied clone. Nothing here mutates the
 /// mirror, so the "render-core never mutates the scene" rule holds by construction.
 #[derive(Clone)]
 pub struct OverrideContext<'a> {
@@ -550,7 +550,7 @@ fn occurrence_paragraph<'a>(
 
 impl<'a> OverrideContext<'a> {
     /// The program wire ids this lens's override records (and every enclosing
-    /// lens's) paint with — what makes an occurrence's content live beyond
+    /// lens's) paint with: what makes an occurrence's content live beyond
     /// its source.
     pub(crate) fn program_wire_ids(&self) -> Vec<u32> {
         let mut out = Vec::new();
@@ -787,12 +787,12 @@ impl<'a> OverrideContext<'a> {
     /// This instance's EFFECTIVE value for a `visible` def bound by a variant-child,
     /// as a tri-state: `Some(true)` / `Some(false)` when the instance carries an
     /// explicit BOOLEAN for `def_id`, `None` otherwise. The paint walk uses it
-    /// BIDIRECTIONALLY — the override WINS over the child's own wire flag in both
+    /// BIDIRECTIONALLY; the override WINS over the child's own wire flag in both
     /// directions: an explicit `true` SHOWS a default-hidden child (wire
     /// `visible == false`, the CP-C-resolved default), a `false` HIDES a
     /// default-shown one. `None` means the instance didn't override this property
     /// (the child keeps its own wire `visible`) OR the value isn't a boolean
-    /// (defensive — only `boolean` defs drive `visible`); the caller falls back to
+    /// (defensive: only `boolean` defs drive `visible`); the caller falls back to
     /// `s.visible` in that case, so ordinary/un-overridden nodes are unchanged.
     pub(crate) fn resolve_visible(&self, def_id: u32) -> Option<bool> {
         OverridePolicyView::new(self.values).resolve_visible(def_id)
@@ -809,14 +809,14 @@ impl<'a> OverrideContext<'a> {
             .unwrap_or(shape.visible)
     }
 
-    /// CP-D — TEXT (characters). Resolve the override STRING a variant-child's
+    /// CP-D: TEXT (characters). Resolve the override STRING a variant-child's
     /// `characters` ref (`char_def`) selects in THIS instance's values. Returns
     /// `Some(&str)` ONLY when the instance carries an explicit `PropValue::Text`
-    /// for `char_def` — a MISSING value (the instance didn't override this text
+    /// for `char_def`: a MISSING value (the instance didn't override this text
     /// property) yields `None`, so the text node keeps its OWN wire content (the
-    /// variant's base string). A non-text value never overrides (defensive — only
+    /// variant's base string). A non-text value never overrides (defensive: only
     /// `text` defs drive `characters`). This is the text twin of `resolve_visible`
-    /// / `resolve_swap`: a lens over the same values, never a materialized clone —
+    /// / `resolve_swap`: a lens over the same values, never a materialized clone;
     /// the paint walk re-lays-out the returned string in the node's base style
     /// instead of mutating the mirror.
     #[cfg(test)]
@@ -843,15 +843,15 @@ impl<'a> OverrideContext<'a> {
         .source
     }
 
-    /// CP-E — INSTANCE-SWAP. Resolve the target variant a nested instance's
+    /// CP-E: INSTANCE-SWAP. Resolve the target variant a nested instance's
     /// `mainComponent` ref (`swap_def`) selects in THIS instance's values. The
     /// wire carries an instanceSwap value as `Ref(target)` where `target` is the
-    /// engine-resolved DEFAULT variant of the chosen componentSet — the serializer
+    /// engine-resolved DEFAULT variant of the chosen componentSet: the serializer
     /// resolves set → defaultVariant exactly as it resolves an instance's own
     /// `variantId`, so render-core stays read-only and never has to
     /// understand "default variant of a set". Returns `None` when the instance
     /// didn't override this swap (keep the nested instance's own variant), the
-    /// value isn't a ref, or the target is unresolvable (`0`) — so an un-swapped
+    /// value isn't a ref, or the target is unresolvable (`0`), so an un-swapped
     /// nested instance renders UNCHANGED. This is the swap twin of
     /// `resolve_visible`: a lens over the same values, never a materialized clone.
     pub(crate) fn resolve_swap(&self, swap_def: u32) -> Option<u32> {
@@ -1057,29 +1057,29 @@ struct PaintPass<'a> {
     modifiers: &'a Modifiers,
     /// The tile's world-space cell, for AABB culling.
     tile_world: Rect,
-    /// The world→device factor (`viewport.scale × dpr`) — the SAME factor the
+    /// The world→device factor (`viewport.scale × dpr`): the SAME factor the
     /// tile grid + `world_to_device` use. Drives the 8c.2 sub-pixel leaf skip
     /// (`is_subpixel_leaf`): a leaf whose painted footprint × factor is below one
     /// device pixel is skipped before the recursion reaches it. A snapshot passes
-    /// its bake factor (full detail — the bake factor keeps every variant glyph
+    /// its bake factor (full detail: the bake factor keeps every variant glyph
     /// above 1 px), so the skip stays scale-correct there too.
     factor: f32,
     /// LAYER-BLUR σ CAP in LOCAL units (Penpot's `EFFECT_BLEED_PX` model): the
     /// bleed margin bounds how far a layer blur may SAMPLE past the tile edge,
     /// so a σ whose 3σ write extent exceeds the largest bucket would SEAM at
     /// the boundary (each side of the edge misses different out-of-margin
-    /// content). Capping σ to margin/3 trades a slightly tighter — but
-    /// CONTINUOUS — blur for that discontinuity. `f32::INFINITY` off the tile
+    /// content). Capping σ to margin/3 trades a slightly tighter, but
+    /// CONTINUOUS, blur for that discontinuity. `f32::INFINITY` off the tile
     /// path (variant snapshots bake the whole padded subtree; the direct
     /// bucket-0 path needs no surrounding image samples). Geometric fill-mask
     /// blurs do not consume this cap: they evaluate their own source contour.
     blur_sigma_cap: f32,
-    /// LOD shadows flag (HELD, same model — `LodFlags::show_shadows`,
+    /// LOD shadows flag (HELD, same model: `LodFlags::show_shadows`,
     /// `scale >= LOD_SHADOWS` with hysteresis): drop/inner shadows are SKIPPED
-    /// when off. Layer blur is NOT gated — it changes the shape's own appearance
+    /// when off. Layer blur is NOT gated. It changes the shape's own appearance
     /// materially, so it remains enabled independently of the shadow LOD.
     show_shadows: bool,
-    /// The viewport zoom factor WITHOUT dpr — the slice marker pass divides
+    /// The viewport zoom factor WITHOUT dpr: the slice marker pass divides
     /// its SCREEN-pixel (CSS px) constants by this to get world units, so the
     /// dashed outline stays screen-stable across zoom and reads the same
     /// logical size on any dpr. B.6.
@@ -1104,11 +1104,11 @@ struct PaintPass<'a> {
     /// `None` disables the prune (the
     /// full-subtree walk): instance snapshots want the whole variant, and the
     /// unit tests have no grid. The per-node DRAW gate (reach-inflated AABB ∩
-    /// tile) is UNCHANGED regardless — pruning only skips recursion.
+    /// tile) is UNCHANGED regardless, pruning only skips recursion.
     relevant: Option<&'a tree::PaintTree>,
     /// PER-NODE LAID-OUT TEXT (B.1). A `Kind::Text` node resolves its CachedText
     /// here; a miss (not yet laid out / greeked) paints nothing. The layout
-    /// itself runs ONCE in the `wasm_api` render PRE-PASS — `paint_text` NEVER
+    /// itself runs ONCE in the `wasm_api` render PRE-PASS: `paint_text` NEVER
     /// lays out, it only blits the cached paragraphs (the speed mechanism).
     text_layout: &'a dyn TextLayoutProvider,
     /// Agent-written program fills (P3): a fill whose paint is a program asks
@@ -1119,8 +1119,8 @@ struct PaintPass<'a> {
     /// silhouette drops every precomputed-weight vertex below this cutoff (pure
     /// O(n) filter over the cached weights), so a >100-vertex pen-drawn path
     /// tessellates fewer segments when zoomed far enough out that the dropped
-    /// detail is sub-pixel. `0.0` (the normal-zoom / golden value) is the identity
-    /// — no vertex is dropped, so the painted path is byte-identical to the full
+    /// detail is sub-pixel. `0.0` (the normal-zoom / golden value) is the identity:
+    /// no vertex is dropped, so the painted path is byte-identical to the full
     /// one. Held with hysteresis in `render()` (mirrors the other LOD flags), so a
     /// scale jittering at a band edge doesn't pop vertices in/out. Consumed ONLY by
     /// the fill silhouette: strokes/clips/shadows/snapshots keep the EXACT contour.
@@ -1131,7 +1131,7 @@ struct PaintPass<'a> {
     /// Omitting an effect here would leave an effect-less tile visible until a
     /// later full-fidelity bake. Snapshot bakes always pass `false`.
     fast_mode: bool,
-    /// B.1a — the ACTIVE per-instance component-property override lens, or `None`
+    /// B.1a: the ACTIVE per-instance component-property override lens, or `None`
     /// outside an instance's variant subtree. Set at exactly two entry points:
     /// (a) the INLINE-instance branch in `paint_subtree` (built from the instance's
     /// `component_props`), and (b) the `snapshot_variant` bake (built from a group's

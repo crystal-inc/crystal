@@ -267,7 +267,7 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
       automationProfiles: ['web-chromium', 'macos-embedded'],
     },
   // Presses land at a point INSIDE the instance's own box, and the macOS
-  // accessibility bridge does not always report a web control's own geometry —
+  // accessibility bridge does not always report a web control's own geometry,
   // so this belongs on the profile that observes the document.
   'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts':
     {

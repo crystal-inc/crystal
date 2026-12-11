@@ -9,16 +9,16 @@
 //!
 //! Three things it returns, and why each is a separate field:
 //!
-//!   * **logical size** — the node's box. Derived from shaped advances
+//!   * **logical size**: the node's box. Derived from shaped advances
 //!     (`max_intrinsic_width`) and the stacked line-box heights, never from
 //!     raster ink and never from separately measured characters.
-//!   * **first line** — block size + baseline, so a caller can align the first
+//!   * **first line**: block size + baseline, so a caller can align the first
 //!     line without re-deriving font metrics.
-//!   * **ink bounds** — where the node's marks actually LAND, node-local. Legal
+//!   * **ink bounds**: where the node's marks actually LAND, node-local. Legal
 //!     overhang (a swash, an accent at a small line height, a synthesized
 //!     oblique, an authored underline offset) sits OUTSIDE the logical box:
 //!     `x`/`y` may be negative and the extent may exceed the logical size. That
-//!     is not a bug to clamp — it is what paint invalidation, culling, and
+//!     is not a bug to clamp. It is what paint invalidation, culling, and
 //!     export attribution need in order to not clip a mark the node
 //!     legitimately draws outside itself.
 //!
@@ -29,7 +29,7 @@
 //! (`Paragraph::extended_visit` for glyphs, `get_rects_for_range` for the
 //! decoration bands) are pre-pass primitives, and because the tile index, the
 //! per-tile cull and the export framing need the same number without being able
-//! to lay anything out. One measurement, four consumers — see `ink.rs` for what
+//! to lay anything out. One measurement, four consumers; see `ink.rs` for what
 //! it covers (glyphs plus authored decorations) and what it deliberately leaves
 //! to the caller (the text stroke, which is already a painted outset).
 //!
@@ -37,8 +37,8 @@
 //!
 //! SkParagraph distributes letter spacing as a half-gap on EACH side of every
 //! glyph cluster, so an N-cluster line is widened by N full spacings and its
-//! first glyph is pushed right by half a spacing. The product contract — and
-//! the reference tool — puts spacing only at the N−1 INTERNAL boundaries, with
+//! first glyph is pushed right by half a spacing. The product contract, and
+//! the reference tool, puts spacing only at the N−1 INTERNAL boundaries, with
 //! no leading and no trailing gap.
 //!
 //! Reference measurements at 100 px Inter:
@@ -55,7 +55,7 @@
 //!
 //! The correction does not touch heights. Auto line height for the bundled
 //! Inter at 100 px measures exactly the reference tool's 121 px, and an explicit
-//! 150 px line height measures exactly 150 — those are already right and must
+//! 150 px line height measures exactly 150. Those are already right and must
 //! stay bit-for-bit unchanged.
 
 use crate::text::doc::{TextData, TextParagraph};
@@ -129,7 +129,7 @@ pub struct TextLayoutMetrics {
 /// The line box an EMPTY paragraph would have if the caret typed one character
 /// into it, or `None` when the paragraph declares no style to type in.
 ///
-/// Needed because Skia emits NO `LineMetrics` for a paragraph with no text —
+/// Needed because Skia emits NO `LineMetrics` for a paragraph with no text;
 /// `build_paragraph` now seeds the ParagraphStyle default so the paragraph's
 /// HEIGHT is right, but `get_line_metrics_at(0)` is still empty, and
 /// `alphabetic_baseline()` is not a substitute: for an empty paragraph it
@@ -138,8 +138,8 @@ pub struct TextLayoutMetrics {
 /// height (120.09 against the 111.38 a real line reports).
 ///
 /// So the line is measured rather than derived: the same paragraph, through the
-/// same `build_paragraph`, carrying one space. That is exact by construction —
-/// it IS the line this style produces — and it was checked against the
+/// same `build_paragraph`, carrying one space. That is exact by construction
+/// (it IS the line this style produces) and it was checked against the
 /// text-bearing reference at 100 px Auto, 24 px Auto and 100 px / 150 px, where
 /// it reproduces `(block_size, baseline)` bit for bit.
 ///
@@ -186,7 +186,7 @@ fn metrics_from_cached(
         logical_width: cached.content_width,
         logical_height: cached.total_height,
         first_line,
-        // Measured once, at layout time, and read here — the SAME number the
+        // Measured once, at layout time, and read here: the SAME number the
         // tile index, the tile cull and the export framing cover.
         ink_bounds: cached.paint_ink,
     }
@@ -212,9 +212,9 @@ fn first_line_metrics(
     Some(first)
 }
 
-/// THE CANONICAL MEASUREMENT. Lay `text` out exactly as paint would — the same
+/// THE CANONICAL MEASUREMENT. Lay `text` out exactly as paint would (the same
 /// `layout_text`, the same font store, the same wrapping constraint derived
-/// from the node's auto-resize mode — and read the metrics off that layout.
+/// from the node's auto-resize mode) and read the metrics off that layout.
 ///
 /// `box_w` / `box_h` are the node's transform box. `layout_width` turns the
 /// width into the effective wrapping constraint (auto-width modes hug the
@@ -304,14 +304,14 @@ pub(super) fn logical_metrics(
     }
 }
 
-/// Decode one TEXT delta section, measure it, and encode the result — the whole
+/// Decode one TEXT delta section, measure it, and encode the result: the whole
 /// job of both the painting and measurement-only WASM exports, in one place so
 /// the two instances cannot drift.
 ///
 /// `document` is the TEXT section bytes the existing delta encoder produces
 /// (`encodeText` on the TypeScript side); it is parsed by the SAME decoder the
 /// scene mirror uses, so there is no second text schema. A malformed payload or
-/// one beyond synchronous admission returns a typed failure — the caller
+/// one beyond synchronous admission returns a typed failure: the caller
 /// reports "no measurement", and never a guess.
 pub fn measure_text_layout_payload(
     fonts: &FontStore,

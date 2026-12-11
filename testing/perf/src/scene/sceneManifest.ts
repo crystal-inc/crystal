@@ -1,7 +1,7 @@
 /**
  * The committed content-identity gate for each scene in `sceneCatalog.ts`.
  *
- * There is no committed scene-bytes artifact — see `loadScene.ts`'s doc
+ * There is no committed scene-bytes artifact; see `loadScene.ts`'s doc
  * comment for why (`mixed-15006.snapshot.json` was a single-line 28 MB blob;
  * a scene change was invisible in review no matter how large the diff got).
  * `loadScene` regenerates a scene fresh, in-process, through the exact same
@@ -9,7 +9,7 @@
  * and refuses to use it unless its `sha256` (of the raw
  * `WorkspaceDoc.captureSnapshot().update` bytes) matches the constant
  * recorded here. A mismatch is a drift in `buildBenchScene` (or something it
- * depends on) since this file was last written — the fix is to re-bless, not
+ * depends on) since this file was last written: the fix is to re-bless, not
  * to hand-edit a hash.
  *
  * Regenerated ONLY by running:

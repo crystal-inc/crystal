@@ -12,22 +12,22 @@ import type { SceneGraph } from '@repo/engine/scene';
  * frame, nearest the current view first. Once the queue is empty the mirror
  * holds exactly what one complete bulk would have given it.
  *
- * The unit is a subtree whose parent is already on the wire — a page root at
+ * The unit is a subtree whose parent is already on the wire: a page root at
  * first, attached to nothing but the root list, whose order the incremental
  * REORDER reconciles as roots arrive. A unit larger than one frame's budget
  * is sent as its node alone and its children become units in its place
  * (their parent's order reconciled the same way), so a page drawn as one tree
- * — an imported web page is a single root — streams like a page of many
+ * (an imported web page is a single root) streams like a page of many
  * roots instead of going out whole. Every component set goes with the first
  * batch, whole, together with the units on the way down to it (split as
- * usual), because an instance anywhere may reference its sources — its own
- * variant, a swap target, a nested instance's override — and the mirror must
+ * usual), because an instance anywhere may reference its sources (its own
+ * variant, a swap target, a nested instance's override) and the mirror must
  * hold a source before any instance drawing from it paints.
  */
 
 /**
  * Ids of nodes near the visible canvas (their painted bounds meet it), or
- * `null` when no view is known — then nothing is deferred.
+ * `null` when no view is known, then nothing is deferred.
  */
 export type SceneStreamFocus = () => Iterable<string> | null;
 
@@ -49,8 +49,8 @@ export interface TakenSceneUnit {
  * The deferred parts of a page, in effective order. A unit is a subtree whose
  * parent is already on the wire (a page root, at first). A unit too large for
  * one frame is sent as its node alone and its children take its place in the
- * queue, so a page drawn as one tree — an imported web page is a single root
- * — streams in the way a page of many roots does.
+ * queue, so a page drawn as one tree (an imported web page is a single root)
+ * streams in the way a page of many roots does.
  */
 export class DeferredSceneUnits {
   private order: string[] = [];
@@ -77,7 +77,7 @@ export class DeferredSceneUnits {
   }
 
   /**
-   * The deferred unit `id` lies in — itself or an ancestor — or `undefined`
+   * The deferred unit `id` lies in, itself or an ancestor, or `undefined`
    * when the walk up meets a node already on the wire first.
    */
   unitOf(

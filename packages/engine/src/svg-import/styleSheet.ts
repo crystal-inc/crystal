@@ -56,7 +56,7 @@ function nodeText(css: string, node: CssNode): string {
 
 /**
  * Map ONE css-tree `Selector` to a `SimpleSelector` our matcher represents,
- * or `null` when it's a shape we don't model — a compound (`.a.b`), a
+ * or `null` when it's a shape we don't model: a compound (`.a.b`), a
  * combinator / descendant (`.a > .b`), or an attribute / pseudo selector.
  * "Simple" means exactly one selector part of a supported kind.
  */
@@ -96,13 +96,13 @@ export function parseStyleSheet(
   if (ast.type !== 'StyleSheet') return rules;
 
   // ONLY top-level Rule nodes apply. Rules nested in an @media / @supports
-  // block live in that Atrule's block and are never visited here — that is
+  // block live in that Atrule's block and are never visited here. That is
   // the media gate the old regex tokeniser leaked. Bare @-rules (@import, …)
   // are Atrule nodes too and fall through this filter.
   for (const node of ast.children.toArray()) {
     if (node.type !== 'Rule') continue;
     if (node.prelude.type !== 'SelectorList') {
-      // css-tree couldn't parse the prelude into a selector list — never
+      // css-tree couldn't parse the prelude into a selector list, never
       // silent: report it as complex and drop the rule.
       onComplex?.(nodeText(css, node.prelude));
       continue;

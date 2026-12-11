@@ -37,7 +37,7 @@ const tokenArb = (): fc.Arbitrary<Token> =>
       }) as Token,
   );
 
-/** A list of Tokens with unique paths — the shape a single Set holds. */
+/** A list of Tokens with unique paths: the shape a single Set holds. */
 export const tokensArb = (): fc.Arbitrary<readonly Token[]> =>
   fc.array(tokenArb(), { maxLength: 24 }).map((tokens) => {
     const seen = new Set<string>();

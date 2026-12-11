@@ -2,7 +2,7 @@
  * Which gesture a handler says it is performing, for input→paint latency.
  *
  * An unclassified sample lands nowhere, so a handler that never answers makes
- * the whole metric silent — the failure mode this pins. And the answer is asked
+ * the whole metric silent: the failure mode this pins. And the answer is asked
  * per EVENT rather than per handler, because one handler performs more than one
  * gesture: a press that picks a node is a selection, and the movement after it
  * is a drag.
@@ -19,7 +19,7 @@ describe('latencyGesture', () => {
   });
 
   it('classifies a selection handler that is not dragging as selection', () => {
-    // Fresh, so no interaction is active — the state a press arrives in.
+    // Fresh, so no interaction is active: the state a press arrives in.
     expect(new SelectionHandler().latencyGesture()).toBe('selection');
   });
 

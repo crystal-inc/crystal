@@ -40,7 +40,7 @@ interface ColorModifierAdvancedProps {
  * The "Advanced" disclosure inside a colour picker: a `Settings2` toggle
  * revealing the structured modifier (darken / lighten / alpha / mix).
  *
- * Purely presentational — it knows a modifier's SHAPE and nothing about where
+ * Purely presentational: it knows a modifier's SHAPE and nothing about where
  * that modifier is stored. A node's fill keeps it on a value-source entry and a
  * Token keeps it on the Token's own value; both are the same three controls,
  * and a designer should not be able to tell which one they are looking at.

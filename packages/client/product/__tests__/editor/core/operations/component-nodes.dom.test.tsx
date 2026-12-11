@@ -14,7 +14,7 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 // Partial mock: every engine operation stays REAL (pass-through) except
 // `convertNodeType`, which is wrapped in a spy so a single test can force it
 // to fail. Frame and group share identical parenting rules, so a group→frame
-// conversion can never fail through real graph state — the createComponent
+// conversion can never fail through real graph state: the createComponent
 // guard is only reachable via this spy.
 vi.mock('@repo/engine/operations', async (importOriginal) => {
   const actual =
@@ -102,7 +102,7 @@ describe('component-nodes (canonical)', () => {
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as any);
 
-    // A rect wrapped in a group — the group is the single container we componentize.
+    // A rect wrapped in a group: the group is the single container we componentize.
     const rect = await insertNode({
       parentId: null,
       node: {
@@ -123,7 +123,7 @@ describe('component-nodes (canonical)', () => {
     const r = await createComponent({ nodeIds: [grp.data!.containerId] });
     expect(r.ok).toBe(true);
 
-    // The variant (the formerly-group node) is now a FRAME, not a group — a
+    // The variant (the formerly-group node) is now a FRAME, not a group: a
     // componentSet variant must be a frame (convertNodeType flipped it in place).
     const variantId = r.data!.variantIds[0]!;
     const variant = page.sceneGraph.getNode(variantId)!;
@@ -254,7 +254,7 @@ describe('component-nodes (canonical)', () => {
     expect(r.error?.code).toBe('no-selection');
   });
 
-  it('createComponent blocks a single section — sections are not componentable', async () => {
+  it('createComponent blocks a single section: sections are not componentable', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as any);
@@ -275,7 +275,7 @@ describe('component-nodes (canonical)', () => {
     expect(r.error?.code).toBe('not-componentable');
   });
 
-  it('createComponent blocks a mixed selection containing a section — atomic: whole op rejected', async () => {
+  it('createComponent blocks a mixed selection containing a section; atomic: whole op rejected', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as any);
@@ -305,7 +305,7 @@ describe('component-nodes (canonical)', () => {
     expect(r.ok).toBe(false);
     expect(r.error?.code).toBe('not-componentable');
 
-    // Atomicity: frame must NOT have been wrapped into a componentSet — original
+    // Atomicity: frame must NOT have been wrapped into a componentSet; original
     // root state preserved (both nodes still at root, no componentSet created).
     const rootIds = page.sceneGraph.getRootIds();
     expect(rootIds).toContain(f.data!.nodeId);

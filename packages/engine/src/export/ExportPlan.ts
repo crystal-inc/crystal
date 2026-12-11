@@ -1,5 +1,5 @@
 /**
- * The source-INDEPENDENT export plan — the plain data contract an exporter reads
+ * The source-INDEPENDENT export plan: the plain data contract an exporter reads
  * BEFORE it lowers a scene to a specific format. It declares the target, the device
  * scale, framing, background transparency, the resource ceilings, and an optional
  * `AbortSignal`.
@@ -14,7 +14,7 @@
 export type ExportTargetFormat = 'svg' | 'png' | 'jpg' | 'pdf';
 
 /**
- * The declared resource ceilings for one export. All optional — an absent field is
+ * The declared resource ceilings for one export. All optional: an absent field is
  * "unbounded on that axis". Checked before allocation so an over-budget export fails
  * with a typed `resource-limit` error instead of OOM-ing.
  */
@@ -27,10 +27,10 @@ export interface ExportResourceLimits {
   readonly maxMs?: number;
 }
 
-/** The pre-lowering plan every exporter consumes. Plain data — no logic. */
+/** The pre-lowering plan every exporter consumes. Plain data: no logic. */
 export interface ExportPlan {
   readonly format: ExportTargetFormat;
-  /** Device scale — `1`, `2`, `0.5`, … The offscreen surface is `bounds × scale`. */
+  /** Device scale: `1`, `2`, `0.5`, … The offscreen surface is `bounds × scale`. */
   readonly scale: number;
   /** `true` frames to the root node's box; `false` to the visual union of the subtree. */
   readonly contentsOnly: boolean;

@@ -13,7 +13,7 @@ import {
 } from './_accessibilityCorpus';
 
 /**
- * Real-browser SPATIAL corpus — drives every {@link SPATIAL_ACCESSIBILITY_CASES}
+ * Real-browser SPATIAL corpus, drives every {@link SPATIAL_ACCESSIBILITY_CASES}
  * row in real headless Chromium (the `accessibility-browser` Vitest project) and
  * asserts, against the trusted world-AABB oracle ({@link nodeWorldAabb}), that:
  *   (1) each target is reachable by its computed ARIA role + accessible name and
@@ -53,7 +53,7 @@ function mountHost(): HTMLElement {
 
 /**
  * Project a world-space AABB through the viewport. The viewport is scale +
- * translate only (no rotation), so this is a pure per-axis affine — the same one
+ * translate only (no rotation), so this is a pure per-axis affine: the same one
  * the scene's single CSS transform applies.
  */
 function projectBounds(aabb: Bounds, viewport: ViewportState): Bounds {
@@ -70,7 +70,7 @@ function projectBounds(aabb: Bounds, viewport: ViewportState): Bounds {
  * `(0,0),(w,0),(w,h),(0,h)` through its composed `nodeWorldAffine` and take the
  * axis-aligned min/max. An independent re-derivation (folds nested parent
  * transforms via affine composition) to check the mirror's projected DOM layout
- * against — deliberately NOT reusing a product geometry helper.
+ * against: deliberately NOT reusing a product geometry helper.
  */
 function nodeWorldAabb(graph: SceneGraph, id: string): Bounds {
   const node = graph.getNode(id)!;
@@ -202,7 +202,7 @@ describe('canvas accessibility spatial corpus', () => {
       scale: 1,
     });
 
-    // ...while the hidden node is genuinely ABSENT from the accessibility tree —
+    // ...while the hidden node is genuinely ABSENT from the accessibility tree:
     // no element carries its name, not merely a styled-away one.
     expect(
       page.getByRole('treeitem', { name: fixture.hiddenName }).elements(),

@@ -8,7 +8,7 @@ const DEFAULT_COLOR = '#000000';
 
 /**
  * Structural subset of a ProseMirror {@link Mark}. Keeps this module free of
- * a direct `prosemirror-model` dependency — the renderer talks to PM through
+ * a direct `prosemirror-model` dependency: the renderer talks to PM through
  * `y-prosemirror`'s round-trip APIs and shouldn't grow another root-level
  * import for a two-field lookup.
  */
@@ -20,7 +20,7 @@ export interface CaretMarkLike {
 /**
  * Where to draw the caret for a given ProseMirror document position. All
  * coordinates are node-local (within the text node's transform box), in
- * logical-axis terms — the caller composes the writing-mode → physical
+ * logical-axis terms: the caller composes the writing-mode → physical
  * rotation on top.
  */
 export interface CaretPosition {
@@ -47,7 +47,7 @@ export interface MapPMPosToLayoutOptions {
 
 /**
  * Map a ProseMirror document position to a caret rectangle within a laid-out
- * text document. Pure — does not read or mutate the layout, doc, or any
+ * text document. Pure: does not read or mutate the layout, doc, or any
  * external state.
  *
  * Within a run, the inline offset is derived from per-glyph advances via
@@ -68,7 +68,7 @@ export function mapPMPosToLayout(opts: MapPMPosToLayoutOptions): CaretPosition {
   if (line.runs.length === 0) {
     // Empty paragraph (or empty line). The line itself carries no font/color
     // information, so the caret reflects whatever marks the editor would
-    // apply to the next typed character — that's `storedMarks` from the PM
+    // apply to the next typed character. That's `storedMarks` from the PM
     // state. Same sampling shape as `emptyDocFallback`.
     const fontSizeFromMarks = readFontSizeFromMarks(storedMarks);
     const fontSize = fontSizeFromMarks ?? DEFAULT_FONT_SIZE;
@@ -159,17 +159,17 @@ function readFillColorFromMarks(
 /**
  * Pick the line that owns `pmPos`. Returns the largest index `i` such that
  * `lines[i].pmStart <= pmPos`, clamped to `[0, lines.length - 1]`. Lines are
- * sorted by `pmStart`, so this is `O(log n)` via binary search — important
+ * sorted by `pmStart`, so this is `O(log n)` via binary search: important
  * for large documents where this runs on every frame.
  *
  * Leading-position rule: at a boundary `pmPos === lines[i+1].pmStart`, the
  * search picks `lines[i+1]` (the NEXT line). The position belongs to the
- * leading edge of the next line, matching the in-range membership check —
+ * leading edge of the next line, matching the in-range membership check:
  * `pmPos` equal to `lines[i+1].pmStart` is inside that line's range. Pinned
  * by the multi-paragraph test in `caretPosition.test.ts`.
  *
  * For pmPos before `lines[0].pmStart` (structural positions like the
- * pre-paragraph-open token at `pmPos === 0`), we return 0 — the caller's
+ * pre-paragraph-open token at `pmPos === 0`), we return 0: the caller's
  * downstream logic (`locateInRuns`) then clamps to the first run's leading
  * edge so the caret renders at the line start, not the trailing edge.
  */
@@ -196,8 +196,8 @@ function findLineForPos(pmPos: number, lines: LayoutLine[]): number {
  * caret reads the following character's marks.
  *
  * When `pmPos` precedes the first run's `pmStart` (structural positions like
- * the pre-paragraph-open token), clamp to the first run's leading edge —
- * runOffset=0 — so the caret sits at the line start, not the trailing edge
+ * the pre-paragraph-open token), clamp to the first run's leading edge,
+ * runOffset=0, so the caret sits at the line start, not the trailing edge
  * of the last run.
  */
 function locateInRuns(
@@ -264,7 +264,7 @@ export function locatePMPosAtInline(opts: LocatePMPosAtInlineOptions): number {
   const lineStart = lineStartX(line, containerInlineSize);
   const localTarget = targetInlineStart - lineStart;
   if (localTarget <= 0) {
-    // Before the first run — return its start.
+    // Before the first run: return its start.
     return line.runs[0]!.pmStart;
   }
 
@@ -281,7 +281,7 @@ export function locatePMPosAtInline(opts: LocatePMPosAtInlineOptions): number {
         withinRun,
       );
       if (graphemeIndex < 0) {
-        // Before first grapheme — clamp to run start.
+        // Before first grapheme: clamp to run start.
         return run.pmStart;
       }
       // Snap to leading vs trailing edge of the chosen grapheme.
@@ -321,7 +321,7 @@ export function inlineOffsetOfRun(
  * or -1 if target is before the first grapheme's trailing edge (i.e. we should
  * compare against the leading edge of the first grapheme).
  *
- * Linear scan for now — runs are typically small. Binary search is a future
+ * Linear scan for now: runs are typically small. Binary search is a future
  * optimisation when profiling shows it.
  */
 function closestGraphemeTrailingEdge(
@@ -396,7 +396,7 @@ export function expandSelectionToWord(opts: ExpandSelectionOptions): {
 
   // Snap [start, end) to grapheme boundaries so a double-click on an astral
   // char (emoji / ZWJ sequence / combining cluster) never bisects it into lone
-  // surrogates — the word-scan above walks UTF-16 code units, so it can land on
+  // surrogates: the word-scan above walks UTF-16 code units, so it can land on
   // a surrogate half and cut mid-grapheme.
   const graphemeStarts = graphemeBoundaries(lineText);
   for (let i = graphemeStarts.length - 1; i >= 0; i--) {

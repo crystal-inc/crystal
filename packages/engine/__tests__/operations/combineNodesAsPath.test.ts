@@ -35,7 +35,7 @@ describe('combineNodesAsPath', () => {
     });
   });
 
-  it('consumes the operands — the result is evaluated, not a container', () => {
+  it('consumes the operands: the result is evaluated, not a container', () => {
     const graph = createStandaloneSceneGraph();
     const a = rect(graph, { x: 0, y: 0, width: 100, height: 100 });
     const b = rect(graph, { x: 50, y: 50, width: 100, height: 100 });

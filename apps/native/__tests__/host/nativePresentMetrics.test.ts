@@ -107,8 +107,8 @@ describe('parseNativePresentMetrics', () => {
 
   /**
    * The block is appended, so "the bytes after the shared layout" is only a
-   * guess at where it starts. The magic is what turns that guess into a fact —
-   * if the shared layout ever grows, a positional reader would decode someone
+   * guess at where it starts. The magic is what turns that guess into a fact.
+   * If the shared layout ever grows, a positional reader would decode someone
    * else's counters as frame times and there would be nothing odd-looking about
    * the result.
    */
@@ -140,7 +140,7 @@ describe('parseNativePresentMetrics', () => {
   /**
    * The shared layout grows (it grew twice while this was being written), and a
    * decoder can be one build ahead of the native binary that produced the reply.
-   * The block is always LAST, so the tail is a second place worth looking —
+   * The block is always LAST, so the tail is a second place worth looking:
    * magic-checked, so it can only find the real thing.
    */
   it('finds the block at the tail when the shared layout length disagrees', () => {
@@ -154,7 +154,7 @@ describe('parseNativePresentMetrics', () => {
 
   /**
    * BOTH decoders read the SAME buffer. The shared one is length-tolerant and
-   * must ignore what follows its layout — that tolerance is the entire reason
+   * must ignore what follows its layout. That tolerance is the entire reason
    * this rides on the existing read-back instead of a new command.
    */
   it('leaves the shared frame-metrics decode untouched', () => {

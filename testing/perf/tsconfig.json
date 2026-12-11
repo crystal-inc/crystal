@@ -9,7 +9,7 @@
     // `@repo/product` ships SOURCE, so its files enter this program and are
     // checked under these options. The four below exist to check them the way
     // the package that OWNS them is checked, and the witness is
-    // `packages/client/product/tsconfig.json` — line 17 is where
+    // `packages/client/product/tsconfig.json`: line 17 is where
     // `noUncheckedIndexedAccess: false` comes from. (`apps/web` carries only
     // three of the four: it extends nothing, so it has no inherited `true` to
     // turn off.) These are not this package's own preferences.
@@ -29,7 +29,7 @@
     "jsx": "react-jsx",
     // `node` added alongside `vite/client` for `cli/generateScenes.ts` and
     // `src/scene/loadScene.ts`, the only files in this package that touch
-    // `node:fs` / `node:path` / `node:url` / `Buffer` — everything else here
+    // `node:fs` / `node:path` / `node:url` / `Buffer`. Everything else here
     // runs against the jsdom surface `vite/client` types.
     "types": ["vite/client", "node"],
     "noUncheckedIndexedAccess": false,

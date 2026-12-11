@@ -5,7 +5,7 @@ import type { TokenSetRowAppearance } from './tokenSetRowStyles';
 /**
  * The trailing control on a Set row: the Set's status in the document.
  *
- * The caller supplies only the meaning — which value the control is in, and
+ * The caller supplies only the meaning, which value the control is in, and
  * what a change to it does. The markup, the sizing, the tone and the
  * interaction live here, so every list of Sets draws the same control.
  *
@@ -39,7 +39,7 @@ export const SET_STATUS_LABEL: Record<TokenSetStatus, string> = {
   disabled: 'Disabled',
 };
 
-/** What the 20px pill shows — the menu and the accessible name say the rest. */
+/** What the 20px pill shows: the menu and the accessible name say the rest. */
 const SHORT_LABEL: Record<TokenSetStatus, string> = {
   enabled: 'On',
   'reference-only': 'Ref',
@@ -53,7 +53,7 @@ const STATUS_ORDER: readonly TokenSetStatus[] = [
 ];
 
 /**
- * The Set's status in the document: one click opens all three (spec §6 — no
+ * The Set's status in the document: one click opens all three (spec §6: no
  * status may be right-click only). Named after the SET as well as its status,
  * so a list of Sets is a list of distinguishable controls.
  */
@@ -106,7 +106,7 @@ interface SetRowControlViewProps {
   readonly appearance?: TokenSetRowAppearance;
   readonly control: SetRowControl;
   /**
-   * The row's Set name. The control is named after the Set it is about — every
+   * The row's Set name. The control is named after the Set it is about: every
    * row would otherwise announce the same thing, and the name is the only part
    * of the control that says WHICH one it is.
    */

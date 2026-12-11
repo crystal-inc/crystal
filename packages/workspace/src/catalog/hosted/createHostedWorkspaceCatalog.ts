@@ -96,7 +96,7 @@ export async function createHostedWorkspaceCatalog(input: {
   let ownedEvents: ReturnType<typeof createHostedCatalogEvents> | undefined;
   // Set from the bootstrap: everything the catalog reads afterwards is newer
   // than that position, so the feed resumes there. From 0 it replayed the
-  // tenant's whole history on every open — the server walked every event,
+  // tenant's whole history on every open: the server walked every event,
   // and each one of this account's refetched the whole catalog again.
   let sinceSeq = 0;
   const closeStream = () => {

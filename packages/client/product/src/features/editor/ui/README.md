@@ -24,40 +24,40 @@ An agent session's event stream. The view model supplies wording and the provide
 Editor runtime and canvas/content structure. `AppShell` owns viewport shell
 chrome and panel positioning.
 
-| Component         | Use when                                                |
-| ----------------- | ------------------------------------------------------- |
-| `Editor.Provider` | Wrap the editor — installs workspace and keyboard hooks |
-| `Editor.Content`  | Main area — flex row for panels + canvas                |
-| `Editor.Canvas`   | Render-core canvas mount point                          |
+| Component         | Use when                                               |
+| ----------------- | ------------------------------------------------------ |
+| `Editor.Provider` | Wrap the editor: installs workspace and keyboard hooks |
+| `Editor.Content`  | Main area: flex row for panels + canvas                |
+| `Editor.Canvas`   | Render-core canvas mount point                         |
 
 ### Toolbar (`ui/toolbar/`)
 
 Tool button layout with orientation, grouping, and dropdown menus.
 
-| Component               | Use when                                                          |
-| ----------------------- | ----------------------------------------------------------------- |
-| `Toolbar.Provider`      | Wrap toolbar — sets orientation (horizontal/vertical) and variant |
-| `Toolbar.Bar`           | Glass pill container for buttons (uses `Pill` from ui-kit)        |
-| `Toolbar.Group`         | Inline flex cluster of buttons                                    |
-| `Toolbar.Button`        | Icon button — renders as dropdown item when inside `Menu.Items`   |
-| `Toolbar.Separator`     | Orientation-aware visual divider                                  |
-| `Toolbar.Menu`          | Split button with click + long-press dropdown                     |
-| `Toolbar.Menu.Trigger`  | Slot for the icon shown in toolbar                                |
-| `Toolbar.Menu.Items`    | Slot for dropdown items (Button children render as rows here)     |
-| `Toolbar.ShortcutBadge` | Keyboard shortcut display (⌘, ⇧, etc.)                            |
+| Component               | Use when                                                         |
+| ----------------------- | ---------------------------------------------------------------- |
+| `Toolbar.Provider`      | Wrap toolbar: sets orientation (horizontal/vertical) and variant |
+| `Toolbar.Bar`           | Glass pill container for buttons (uses `Pill` from ui-kit)       |
+| `Toolbar.Group`         | Inline flex cluster of buttons                                   |
+| `Toolbar.Button`        | Icon button: renders as dropdown item when inside `Menu.Items`   |
+| `Toolbar.Separator`     | Orientation-aware visual divider                                 |
+| `Toolbar.Menu`          | Split button with click + long-press dropdown                    |
+| `Toolbar.Menu.Trigger`  | Slot for the icon shown in toolbar                               |
+| `Toolbar.Menu.Items`    | Slot for dropdown items (Button children render as rows here)    |
+| `Toolbar.ShortcutBadge` | Keyboard shortcut display (⌘, ⇧, etc.)                           |
 
 ### Panel (`shared/panel/`)
 
 Generic collapsible/resizable panel container.
 
-| Component            | Use when                                                                                                              |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `Panel.Provider`     | Inject a panel controller's state, actions, and metadata                                                              |
-| `usePanelController` | Own width, collapse, clamping, and optional persistence                                                               |
-| `Panel.Docked`       | Docked aside container — hides when collapsed. AppShell owns right-panel positioning and its shared floating surface. |
-| `Panel.Content`      | Inset, clipped flex frame for panel content                                                                           |
-| `Panel.Header`       | Title + action slot                                                                                                   |
-| `Panel.Body`         | Scrollable content area                                                                                               |
+| Component            | Use when                                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `Panel.Provider`     | Inject a panel controller's state, actions, and metadata                                                             |
+| `usePanelController` | Own width, collapse, clamping, and optional persistence                                                              |
+| `Panel.Docked`       | Docked aside container: hides when collapsed. AppShell owns right-panel positioning and its shared floating surface. |
+| `Panel.Content`      | Inset, clipped flex frame for panel content                                                                          |
+| `Panel.Header`       | Title + action slot                                                                                                  |
+| `Panel.Body`         | Scrollable content area                                                                                              |
 
 ### Layers (`ui/layers/`)
 
@@ -65,15 +65,15 @@ Hierarchical layer tree with drag-and-drop.
 
 | Component         | Use when                                                |
 | ----------------- | ------------------------------------------------------- |
-| `Layers.Provider` | Wrap layers section — manages collapse state            |
+| `Layers.Provider` | Wrap layers section: manages collapse state             |
 | `Layers.Tree`     | Flat list rendered from DFS traversal with drag support |
-| `Layers.Row`      | Single layer — icon, name, selection, visibility        |
+| `Layers.Row`      | Single layer: icon, name, selection, visibility         |
 | `Layers.DragRow`  | Draggable row wrapper with drop indicators              |
 | `Layers.Pages`    | Page list with active indicator                         |
 
 ### Properties (`ui/properties/`)
 
-Layout components for property sections. No context — pure structural primitives.
+Layout components for property sections. No context: pure structural primitives.
 
 | Component            | Use when                                     |
 | -------------------- | -------------------------------------------- |
@@ -105,15 +105,15 @@ Each section wires a property hook to Properties layout. Same inputs across all 
 
 Wrap Zustand stores. Components use these instead of importing stores directly.
 
-| Hook                      | Wraps                                                             |
-| ------------------------- | ----------------------------------------------------------------- |
-| `useTool()`               | tool store — activeTool, setTool, setSubTool                      |
-| `useToolShortcuts()`      | registers global keyboard shortcuts                               |
-| `useSelection()`          | selection store — selectedIds, hoveredId, select                  |
-| `useSceneActions()`       | scene actions only — getNode, updateNode, addNode (no re-renders) |
-| `useSceneWithStructure()` | actions + re-renders on add/remove/reparent                       |
-| `useViewport()`           | viewport store — x, y, scale                                      |
-| `useTheme()`              | theme store — theme, background                                   |
+| Hook                      | Wraps                                                            |
+| ------------------------- | ---------------------------------------------------------------- |
+| `useTool()`               | tool store: activeTool, setTool, setSubTool                      |
+| `useToolShortcuts()`      | registers global keyboard shortcuts                              |
+| `useSelection()`          | selection store: selectedIds, hoveredId, select                  |
+| `useSceneActions()`       | scene actions only: getNode, updateNode, addNode (no re-renders) |
+| `useSceneWithStructure()` | actions + re-renders on add/remove/reparent                      |
+| `useViewport()`           | viewport store: x, y, scale                                      |
+| `useTheme()`              | theme store: theme, background                                   |
 
 ## Pattern
 
@@ -123,7 +123,7 @@ Every compound with context follows:
 // 1. Context with { state, actions, meta } shape, null default
 const XContext = createContext<XContextValue | null>(null)
 
-// 2. Guarded hook — throws if used outside Provider
+// 2. Guarded hook: throws if used outside Provider
 export function useXContext() {
   const ctx = use(XContext)
   if (!ctx) throw new Error('X.* must be used within <X.Provider>')

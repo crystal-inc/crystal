@@ -23,14 +23,14 @@ export interface PageCaptureTarget {
 
 export interface PageCapturePrewarm {
   /**
-   * The page the browser now shows (`null`: none to capture ahead of time — no page, an error
+   * The page the browser now shows (`null`: none to capture ahead of time; no page, an error
    * page, a document still loading, or one the prewarm policy keeps to clicks), and whether
-   * background work may run for it — false while the browser cannot be seen, which also drops
+   * background work may run for it: false while the browser cannot be seen, which also drops
    * what was captured. A different key drops what was captured for the last one.
    */
   observe(target: PageCaptureTarget | null, canStart: boolean): void;
   /**
-   * The page changed in a way its address does not show — the user typed, clicked or focused
+   * The page changed in a way its address does not show; the user typed, clicked or focused
    * it: what was captured may no longer be what a fresh load answers, so it is dropped and
    * captured again once the page is stable.
    */
@@ -66,7 +66,7 @@ const TRANSIENT = new Set(['busy', 'cancelled']);
  * Captures the page a browser tab shows ahead of Insert page, so the click costs only turning the
  * result into layers.
  *
- * Cache contract — owner: one browser tab (`useBrowserCaptureActions`); validity: one
+ * Cache contract, owner: one browser tab (`useBrowserCaptureActions`); validity: one
  * `PageCaptureTarget.key` (document, address, viewport, density), for at most
  * `KEPT_CAPTURE_TTL_MS`, dropped sooner the moment the tab shows another key, is hidden, sees
  * the page change under the user's hand (`invalidate`), or is disposed; capacity: one page,

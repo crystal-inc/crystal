@@ -1,11 +1,11 @@
 /**
- * `presenceSceneGraph` — the scene as it is being DRAWN, on the graph surface
+ * `presenceSceneGraph`: the scene as it is being DRAWN, on the graph surface
  * every geometry helper already takes.
  *
  * The point of the projection is that a consumer does not have to know it is
  * there. So these tests ask ORDINARY graph questions (`getNode`,
  * `nodeWorldAffine`, `getDescendants`) and check the answers describe the live
- * gesture — and, most of all, that they agree term for term with
+ * gesture, and, most of all, that they agree term for term with
  * `resolveEffectiveWorldAffine`, which is what the hover outline is placed by.
  */
 import { describe, it, expect } from 'vitest';
@@ -67,7 +67,7 @@ describe('presenceSceneGraph', () => {
       y: 0,
     });
 
-    // Its own box is unchanged — it moves because its PARENT does.
+    // Its own box is unchanged. It moves because its PARENT does.
     expect(live.getNode('c')!.components.transform).toMatchObject({
       x: 50,
       y: 50,

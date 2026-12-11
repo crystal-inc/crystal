@@ -16,13 +16,13 @@ import {
 import { ProviderSignIn } from '../sign-in/ProviderSignIn';
 
 /**
- * An address and a name — deliberately NO password. The password is chosen on the confirmation
+ * An address and a name: deliberately NO password. The password is chosen on the confirmation
  * page by whoever opens the mailed link, so an account can only ever be claimed by the owner of
  * the mailbox, never by someone who merely typed its address first.
  *
  * The server answers a new and a taken address identically, so this screen does too: both go on
  * to "check your inbox". The only refusals it shows are the ones about the INPUT itself, which
- * the sender already knows, plus genuine failures (no connection, too many attempts) — those say
+ * the sender already knows, plus genuine failures (no connection, too many attempts). Those say
  * nothing about the address, and reporting a sent link for them would leave someone waiting for
  * an email that never left.
  *
