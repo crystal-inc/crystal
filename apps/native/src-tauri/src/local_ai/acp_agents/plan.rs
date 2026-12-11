@@ -19,7 +19,7 @@ fn invalid<T>() -> Result<T, String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentId(String);
 impl AgentId {
-    fn new(value: &str) -> Result<Self, String> {
+    pub(super) fn new(value: &str) -> Result<Self, String> {
         let id = value.strip_prefix("acp:").ok_or(INVALID)?;
         let mut bytes = id.bytes();
         let ok = id.len() <= 64
@@ -44,7 +44,7 @@ impl AgentId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Version(String);
 impl Version {
-    fn new(value: &str) -> Result<Self, String> {
+    pub(super) fn new(value: &str) -> Result<Self, String> {
         let ok = (1..=64).contains(&value.len())
             && !value.starts_with('.')
             && !value.contains("..")
@@ -67,7 +67,7 @@ impl Version {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageName(String);
 impl PackageName {
-    fn new(value: &str) -> Result<Self, String> {
+    pub(super) fn new(value: &str) -> Result<Self, String> {
         fn part(part: &str) -> bool {
             let mut bytes = part.bytes();
             bytes
