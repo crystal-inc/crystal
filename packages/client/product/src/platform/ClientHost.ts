@@ -34,7 +34,9 @@ import type {
   LocalAgentGeometryResult,
 } from '@repo/api-contracts/local-ai/helper';
 import type {
+  AcpAgentId,
   AgentCatalog,
+  AgentConnectionResult,
   AgentModelDiscovery,
   ManagedProvider,
   ProviderConnectionRequest,
@@ -138,6 +140,17 @@ export interface LocalAiHost {
     /** Called only after the platform successfully opens the sign-in browser. */
     onBrowserOpened?: () => void,
   ): Promise<ProviderConnectionResult>;
+
+  /**
+   * Signs an ACP agent in again. Without a method the agent is checked now (the user may have
+   * signed in in a terminal); with one of its `agent`-type methods that sign-in runs, polled until
+   * it settles. Abort cancels it. Behind the helper's developer flag; local only.
+   */
+  connectAgent?(
+    agentId: AcpAgentId,
+    methodId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<AgentConnectionResult>;
 
   prepareProvider?(
     provider: ManagedProvider,

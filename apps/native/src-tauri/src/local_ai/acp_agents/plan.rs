@@ -19,7 +19,7 @@ fn invalid<T>() -> Result<T, String> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AgentId(String);
 impl AgentId {
-    pub(super) fn new(value: &str) -> Result<Self, String> {
+    pub(in crate::local_ai) fn new(value: &str) -> Result<Self, String> {
         let id = value.strip_prefix("acp:").ok_or(INVALID)?;
         let mut bytes = id.bytes();
         let ok = id.len() <= 64

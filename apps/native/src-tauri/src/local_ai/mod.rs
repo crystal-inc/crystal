@@ -382,6 +382,32 @@ pub async fn local_ai_connect_provider(
         .clone())
 }
 
+/// Reconnect of an ACP agent: the helper checks it again or runs one of its sign-in methods.
+#[tauri::command]
+pub async fn local_ai_connect_agent(
+    agent_id: String,
+    request: Value,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    connect_agent(&state, &agent_id, request).await
+}
+
+async fn connect_agent(
+    state: &LocalAiProcessState,
+    agent_id: &str,
+    request: Value,
+) -> Result<Value, String> {
+    let agent =
+        acp_agents::plan::AgentId::new(agent_id).map_err(|_| acp_agents::NOT_FOUND.to_owned())?;
+    Ok(expect_kind(
+        state,
+        json!({"kind":"agent-connect","agentId":agent.as_str(),"request":request}),
+        "agent-connection",
+    )
+    .await?["result"]
+        .clone())
+}
+
 /// Full startup may discover this machine's provider credentials.
 pub fn start_auth_discovery(app: &tauri::AppHandle) {
     use tauri::Manager;

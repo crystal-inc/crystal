@@ -6,6 +6,9 @@ import {
 } from '@repo/api-contracts/local-ai/helper';
 import {
   AcpAgentIdSchema,
+  AgentConnectionRequestSchema,
+  AgentConnectionResultSchema,
+  type AgentConnectionRequest,
   LocalFilePreviewSchema,
   LocalFileRequestSchema,
   AgentCatalogSchema,
@@ -63,6 +66,58 @@ type CodeProjectWorkspace = {
 
 function nativeError(code: string): Error {
   return new Error(`LOCAL_AI_${code}`);
+}
+
+/** How long a provider sign-in is polled. */
+const PROVIDER_CONNECTION_DEADLINE_MS = 5 * 60_000;
+/**
+ * How long an ACP agent sign-in is polled: the helper's own bound on the agent's browser sign-in
+ * (`AUTHENTICATE_TIMEOUT_MS`, 10 minutes) and a minute for the check after it.
+ */
+const AGENT_CONNECTION_DEADLINE_MS = 10 * 60_000 + 60_000;
+const CONNECTION_POLL_MS = 1000;
+
+type ConnectionCommand<Result> = (
+  request:
+    | { action: 'status'; attemptId: string }
+    | { action: 'cancel'; attemptId: string },
+) => Promise<Result>;
+
+/**
+ * Polls a pending sign-in attempt by `status` once a second until it settles. The deadline counts
+ * from the call. Abort rejects with `AUTH_CANCELLED` and a missed deadline with `AUTH_TIMEOUT`; in
+ * both cases the caller cancels the attempt.
+ */
+async function pollConnection<
+  Result extends { phase: string; attemptId?: string },
+>(
+  first: Result,
+  command: ConnectionCommand<Result>,
+  signal: AbortSignal,
+  options: { deadlineMs: number; available: () => void },
+): Promise<Result> {
+  const deadline = Date.now() + options.deadlineMs;
+  let result = first;
+  while (result.phase === 'pending' && result.attemptId !== undefined) {
+    await new Promise<void>((resolve, reject) => {
+      const stop = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', stop);
+        reject(nativeError('AUTH_CANCELLED'));
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', stop);
+        resolve();
+      }, CONNECTION_POLL_MS);
+      signal.addEventListener('abort', stop, { once: true });
+      if (signal.aborted) stop();
+    });
+    signal.throwIfAborted();
+    options.available();
+    if (Date.now() >= deadline) throw nativeError('AUTH_TIMEOUT');
+    result = await command({ action: 'status', attemptId: result.attemptId });
+  }
+  return result;
 }
 
 /** IPC serialization may reorder fields; compare the validated command values. */
@@ -417,29 +472,51 @@ export function createNativeLocalAiHost(
           available();
           onBrowserOpened?.();
         }
-        const deadline = Date.now() + 5 * 60_000;
-        while (result.phase === 'pending') {
-          await new Promise<void>((resolve, reject) => {
-            const stop = () => {
-              clearTimeout(timer);
-              signal.removeEventListener('abort', stop);
-              reject(nativeError('AUTH_CANCELLED'));
-            };
-            const timer = setTimeout(() => {
-              signal.removeEventListener('abort', stop);
-              resolve();
-            }, 1000);
-            signal.addEventListener('abort', stop, { once: true });
-            if (signal.aborted) stop();
-          });
-          signal.throwIfAborted();
-          available();
-          if (Date.now() >= deadline) throw nativeError('AUTH_TIMEOUT');
-          result = await command({
-            action: 'status',
-            attemptId: result.attemptId,
-          });
-        }
+        result = await pollConnection(result, command, signal, {
+          deadlineMs: PROVIDER_CONNECTION_DEADLINE_MS,
+          available,
+        });
+        signal.throwIfAborted();
+        return result;
+      } finally {
+        signal.removeEventListener('abort', cancel);
+        cancel();
+      }
+    },
+    async connectAgent(agentId, methodId, signal) {
+      available();
+      if (!AcpAgentIdSchema.safeParse(agentId).success)
+        throw nativeError('INVALID_AGENT');
+      signal.throwIfAborted();
+      let attemptId: string | null = null;
+      const command = async (request: AgentConnectionRequest) =>
+        AgentConnectionResultSchema.parse(
+          await invoke('local_ai_connect_agent', {
+            agentId,
+            request: AgentConnectionRequestSchema.parse(request),
+          }),
+        );
+      const cancel = () => {
+        if (!disposed && attemptId)
+          void command({ action: 'cancel', attemptId }).catch(() => undefined);
+        attemptId = null;
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        let result = await command(
+          methodId === undefined
+            ? { action: 'start' }
+            : { action: 'start', methodId },
+        );
+        if (result.phase === 'pending') attemptId = result.attemptId;
+        signal.throwIfAborted();
+        available();
+        result = await pollConnection(result, command, signal, {
+          deadlineMs: AGENT_CONNECTION_DEADLINE_MS,
+          available,
+        });
+        // Settled: the helper has already forgotten the attempt.
+        attemptId = null;
         signal.throwIfAborted();
         return result;
       } finally {

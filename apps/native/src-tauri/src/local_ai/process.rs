@@ -1550,6 +1550,36 @@ mod tests {
     }
 
     #[test]
+    fn connect_agent_command_unwraps_the_result_field() {
+        let directory = tempfile::tempdir().unwrap();
+        let helper = catalog_helper(
+            directory.path(),
+            "#!/bin/sh\nread line\nid=$(printf '%s' \"$line\" | sed -e 's/.*\"requestId\":\"\\([^\"]*\\)\".*/\\1/')\nprintf '{\"version\":1,\"requestId\":\"%s\",\"sequence\":0,\"payload\":{\"kind\":\"agent-connection\",\"result\":{\"phase\":\"connected\"}}}\\n' \"$id\"\nexec /bin/cat >/dev/null\n",
+        );
+        let result = tauri::async_runtime::block_on(super::super::connect_agent(
+            &helper,
+            "acp:gemini",
+            json!({"action":"start"}),
+        ));
+        helper.shutdown();
+        assert_eq!(result, Ok(json!({"phase":"connected"})));
+    }
+
+    #[test]
+    fn connect_agent_command_rejects_an_id_without_the_acp_prefix() {
+        let directory = tempfile::tempdir().unwrap();
+        // `cat` would echo the request back; the id is refused before anything is sent.
+        let helper = catalog_helper(directory.path(), "#!/bin/sh\nexec /bin/cat\n");
+        let result = tauri::async_runtime::block_on(super::super::connect_agent(
+            &helper,
+            "gemini",
+            json!({"action":"start"}),
+        ));
+        helper.shutdown();
+        assert_eq!(result, Err("LOCAL_AI_AGENT_NOT_FOUND".to_owned()));
+    }
+
+    #[test]
     fn manifest_requires_the_internal_mcp_shim() {
         let directory = tempfile::tempdir().unwrap();
         let root = fake_runtime(directory.path(), "#!/bin/sh\n");

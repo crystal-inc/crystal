@@ -24,6 +24,10 @@ import {
   type CodeProjectLocalInput,
 } from './code-project';
 import { AgentCatalogSchema } from './agents/catalog';
+import {
+  AgentConnectionRequestSchema,
+  AgentConnectionResultSchema,
+} from './agents/connection';
 import { AcpAgentIdSchema } from './agents/identity';
 import { AgentBindingsSchema, AgentInstallPlanSchema } from './agents/install';
 import { ManagedProviderSchema } from './providers/identity';
@@ -859,6 +863,20 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('agent-binaries'),
           agents: AgentBindingsSchema,
+        })
+        .strict(),
+      // An ACP agent's sign-in, checked again or repeated: device data, answered before a principal.
+      z
+        .object({
+          kind: z.literal('agent-connect'),
+          agentId: AcpAgentIdSchema,
+          request: AgentConnectionRequestSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('agent-connection'),
+          result: AgentConnectionResultSchema,
         })
         .strict(),
       // The on-device design agent: its oRPC contract, served by the helper and streamed back.

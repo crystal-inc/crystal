@@ -605,6 +605,137 @@ it.each([
   },
 );
 
+const ATTEMPT = 'c9963663-4d78-40e4-b97a-b1d53d35f9b5';
+
+it('polls an agent sign-in once a second until it is connected', async () => {
+  vi.useFakeTimers();
+  try {
+    let polls = 0;
+    const invoke = vi.fn(
+      async (_command: string, args?: Record<string, unknown>) => {
+        const request = args?.request as { action: string };
+        if (request.action === 'start')
+          return { phase: 'pending', attemptId: ATTEMPT };
+        polls += 1;
+        return polls < 3
+          ? { phase: 'pending', attemptId: ATTEMPT }
+          : { phase: 'connected' };
+      },
+    );
+    const host = createNativeLocalAiHost(invoke, (onmessage) => ({
+      onmessage,
+    }));
+    const running = host.connectAgent!(
+      'acp:gemini',
+      'oauth',
+      new AbortController().signal,
+    );
+    await vi.advanceTimersByTimeAsync(3000);
+    await expect(running).resolves.toEqual({ phase: 'connected' });
+    expect(invoke).toHaveBeenNthCalledWith(1, 'local_ai_connect_agent', {
+      agentId: 'acp:gemini',
+      request: { action: 'start', methodId: 'oauth' },
+    });
+    expect(invoke).toHaveBeenLastCalledWith('local_ai_connect_agent', {
+      agentId: 'acp:gemini',
+      request: { action: 'status', attemptId: ATTEMPT },
+    });
+    expect(invoke).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('answers a check without a method directly, without polling', async () => {
+  const invoke = vi.fn(async () => ({
+    phase: 'not-signed-in',
+    loginCommand: 'gemini login',
+  }));
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await expect(
+    host.connectAgent!('acp:gemini', undefined, new AbortController().signal),
+  ).resolves.toEqual({ phase: 'not-signed-in', loginCommand: 'gemini login' });
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('local_ai_connect_agent', {
+    agentId: 'acp:gemini',
+    request: { action: 'start' },
+  });
+});
+
+it('sends one cancel and rejects with AUTH_CANCELLED when an agent sign-in is aborted', async () => {
+  vi.useFakeTimers();
+  try {
+    const invoke = vi.fn(
+      async (_command: string, args?: Record<string, unknown>) =>
+        (args?.request as { action: string }).action === 'cancel'
+          ? { phase: 'cancelled' }
+          : { phase: 'pending', attemptId: ATTEMPT },
+    );
+    const host = createNativeLocalAiHost(invoke, (onmessage) => ({
+      onmessage,
+    }));
+    const controller = new AbortController();
+    const running = host.connectAgent!(
+      'acp:gemini',
+      'oauth',
+      controller.signal,
+    );
+    const rejected = expect(running).rejects.toThrow('LOCAL_AI_AUTH_CANCELLED');
+    await vi.advanceTimersByTimeAsync(1500);
+    controller.abort();
+    await rejected;
+    const cancels = invoke.mock.calls.filter(
+      ([, args]) => (args?.request as { action: string }).action === 'cancel',
+    );
+    expect(cancels).toEqual([
+      [
+        'local_ai_connect_agent',
+        {
+          agentId: 'acp:gemini',
+          request: { action: 'cancel', attemptId: ATTEMPT },
+        },
+      ],
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('gives up on an agent sign-in after eleven minutes with AUTH_TIMEOUT', async () => {
+  vi.useFakeTimers();
+  try {
+    const invoke = vi.fn(async () => ({
+      phase: 'pending',
+      attemptId: ATTEMPT,
+    }));
+    const host = createNativeLocalAiHost(invoke, (onmessage) => ({
+      onmessage,
+    }));
+    const running = host.connectAgent!(
+      'acp:gemini',
+      'oauth',
+      new AbortController().signal,
+    );
+    const rejected = expect(running).rejects.toThrow('LOCAL_AI_AUTH_TIMEOUT');
+    await vi.advanceTimersByTimeAsync(11 * 60_000 + 1000);
+    await rejected;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('refuses an agent id without the acp prefix before asking the helper', async () => {
+  const invoke = vi.fn();
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await expect(
+    host.connectAgent!(
+      'gemini' as `acp:${string}`,
+      undefined,
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow('LOCAL_AI_INVALID_AGENT');
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 it('reports browser-open failure without announcing a successful browser handoff', async () => {
   const onBrowserOpened = vi.fn();
   const host = createNativeLocalAiHost(

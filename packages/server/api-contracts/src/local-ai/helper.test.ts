@@ -50,6 +50,16 @@ it.each([
     },
   },
   { kind: 'provider-connection', result: { phase: 'cancelled' } },
+  { kind: 'agent-connect', agentId: 'acp:gemini', request: { action: 'start' } },
+  {
+    kind: 'agent-connect',
+    agentId: 'acp:gemini',
+    request: { action: 'start', methodId: 'oauth-personal' },
+  },
+  {
+    kind: 'agent-connection',
+    result: { phase: 'not-signed-in', loginCommand: 'gemini login' },
+  },
 ])('keeps $kind confined to local helper transport', (payload) => {
   const frame = { version: 1, requestId: 'control', sequence: 0, payload };
   expect(LocalAiHelperEnvelopeSchema.safeParse(frame).success).toBe(true);

@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tauri::{ipc::Channel, State};
 
-const NOT_FOUND: &str = "LOCAL_AI_AGENT_NOT_FOUND";
+pub(super) const NOT_FOUND: &str = "LOCAL_AI_AGENT_NOT_FOUND";
 const UNAVAILABLE: &str = "LOCAL_AI_AGENT_UNAVAILABLE";
 const INTEGRITY_FAILED: &str = "LOCAL_AI_AGENT_INTEGRITY_FAILED";
 const PLAN_INVALID: &str = "LOCAL_AI_AGENT_PLAN_INVALID";
