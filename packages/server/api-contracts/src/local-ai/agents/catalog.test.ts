@@ -23,3 +23,29 @@ it('accepts native and ACP entries and refuses unbounded or foreign values', () 
     AgentCatalogSchema.safeParse({ agents: Array(257).fill(entry), registry: 'current' }).success,
   ).toBe(false);
 });
+
+it('carries optional per-agent install and sign-in state and stays strict', () => {
+  const entry = { id: 'acp:gemini', displayName: 'Gemini CLI', tier: 'popular' };
+  const parse = (extra: object) =>
+    AgentCatalogSchema.safeParse({ agents: [{ ...entry, ...extra }], registry: 'current' })
+      .success;
+  expect(
+    parse({
+      installed: 'user',
+      signIn: 'not-signed-in',
+      everSignedIn: true,
+      lastSignInMethod: 'oauth',
+      loginCommand: 'gemini',
+      signInMethods: [{ id: 'oauth', name: 'Sign in', kind: 'terminal' }],
+    }),
+  ).toBe(true);
+  expect(parse({})).toBe(true);
+  expect(
+    parse({
+      signInMethods: Array(9).fill({ id: 'a', name: 'A', kind: 'agent' }),
+    }),
+  ).toBe(false);
+  expect(parse({ loginCommand: 'x'.repeat(1025) })).toBe(false);
+  expect(parse({ unknown: 1 })).toBe(false);
+  expect(parse({ signInMethods: [{ id: 'a', name: 'A', kind: 'agent', extra: 1 }] })).toBe(false);
+});

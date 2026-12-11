@@ -7,6 +7,10 @@ export const AGENT_CATALOG_LIMITS = {
   description: 1024,
   version: 64,
   iconUrl: 2048,
+  loginCommand: 1024,
+  signInMethodId: 128,
+  signInMethodName: 128,
+  signInMethods: 8,
 } as const;
 
 export const AgentCatalogTierSchema = z.enum(['popular', 'other']);
@@ -37,6 +41,27 @@ export const AgentCatalogEntrySchema = z
       .startsWith('https://')
       .max(AGENT_CATALOG_LIMITS.iconUrl)
       .url()
+      .optional(),
+    /** ACP: the binding's source. Absent: not installed. */
+    installed: z.enum(['crystal', 'user']).optional(),
+    /** ACP agents with a binding only. */
+    signIn: z.enum(['signed-in', 'not-signed-in', 'checking', 'failed']).optional(),
+    /** Any agent, natives included: it was signed in on this device before. */
+    everSignedIn: z.literal(true).optional(),
+    /** Any agent: the sign-in method last used. */
+    lastSignInMethod: z.string().min(1).max(AGENT_CATALOG_LIMITS.signInMethodId).optional(),
+    loginCommand: z.string().min(1).max(AGENT_CATALOG_LIMITS.loginCommand).optional(),
+    signInMethods: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1).max(AGENT_CATALOG_LIMITS.signInMethodId),
+            name: z.string().min(1).max(AGENT_CATALOG_LIMITS.signInMethodName),
+            kind: z.enum(['agent', 'terminal', 'env-var']),
+          })
+          .strict(),
+      )
+      .max(AGENT_CATALOG_LIMITS.signInMethods)
       .optional(),
   })
   .strict();
