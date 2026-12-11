@@ -53,6 +53,25 @@ fn signal_group(pid: Option<u32>, signal: libc::c_int) {
     }
 }
 
+/// Owns the install's process group and drain tasks. If the `install` future is dropped
+/// mid-run, the whole group is SIGKILLed (not only the leader) and the drains are aborted.
+struct Reaper {
+    group: Option<u32>,
+    kill_group: bool,
+    readers: Vec<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for Reaper {
+    fn drop(&mut self) {
+        if self.kill_group {
+            signal_group(self.group, libc::SIGKILL);
+        }
+        for reader in &self.readers {
+            reader.abort();
+        }
+    }
+}
+
 /// Stops npm and everything it spawned: SIGTERM, a grace period, then SIGKILL.
 async fn terminate(child: &mut tokio::process::Child) {
     let group = child.id();
@@ -65,6 +84,9 @@ async fn terminate(child: &mut tokio::process::Child) {
 pub async fn install(request: &NpmInstall<'_>, stop: &Stop) -> Result<(), String> {
     let bin = NodeRuntime::bin_directory(request.node);
     let npm_cli = bin.join("../lib/node_modules/npm/bin/npm-cli.js");
+    if !request.prefix.is_absolute() {
+        return Err("LOCAL_AI_AGENT_NPM_FAILED: prefix must be an absolute path".to_string());
+    }
     std::fs::create_dir_all(request.prefix).map_err(io_error)?;
     let mut command = Command::new(request.node);
     command
@@ -95,7 +117,9 @@ pub async fn install(request: &NpmInstall<'_>, stop: &Stop) -> Result<(), String
         .stderr(Stdio::piped())
         .process_group(0)
         .kill_on_drop(true);
-    let mut child = command.spawn().map_err(io_error)?;
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("LOCAL_AI_AGENT_NPM_FAILED: {error}"))?;
 
     let tail: Tail = Arc::default();
     let readers: Vec<_> = [
@@ -111,6 +135,11 @@ pub async fn install(request: &NpmInstall<'_>, stop: &Stop) -> Result<(), String
     .into_iter()
     .flatten()
     .collect();
+    let mut reaper = Reaper {
+        group: child.id(),
+        kill_group: true,
+        readers,
+    };
 
     let outcome = stop
         .run(tokio::time::timeout(request.timeout, child.wait()))
@@ -124,12 +153,29 @@ pub async fn install(request: &NpmInstall<'_>, stop: &Stop) -> Result<(), String
             terminate(&mut child).await;
             Err("LOCAL_AI_AGENT_NPM_TIMEOUT".to_string())
         }
-        Ok(Ok(Err(error))) => Err(io_error(error)),
-        Ok(Ok(Ok(status))) => Ok(status),
+        Ok(Ok(Err(error))) => {
+            signal_group(reaper.group, libc::SIGKILL);
+            Err(io_error(error))
+        }
+        Ok(Ok(Ok(status))) => {
+            if !status.success() {
+                signal_group(reaper.group, libc::SIGKILL);
+            }
+            // On success a survivor is the install script's own doing, same as npx. The
+            // group is not killed: once it is empty its id could be reused.
+            Ok(status)
+        }
     };
-    for reader in readers {
-        // A daemonised grandchild can keep a pipe open; do not wait for it forever.
-        let _ = tokio::time::timeout(DRAIN_GRACE, reader).await;
+    reaper.kill_group = false;
+    // A survivor can keep a pipe open; wait a bounded time, then abort the drains.
+    let deadline = tokio::time::Instant::now() + DRAIN_GRACE;
+    for reader in &mut reaper.readers {
+        if tokio::time::timeout_at(deadline, &mut *reader)
+            .await
+            .is_err()
+        {
+            reader.abort();
+        }
     }
     let status = result?;
     if status.success() {
@@ -137,10 +183,13 @@ pub async fn install(request: &NpmInstall<'_>, stop: &Stop) -> Result<(), String
     }
     let tail = tail.lock().unwrap();
     let shown = &tail[tail.len().saturating_sub(REPORTED_BYTES)..];
-    Err(format!(
-        "LOCAL_AI_AGENT_NPM_FAILED: {}",
-        String::from_utf8_lossy(shown).trim()
-    ))
+    let shown = String::from_utf8_lossy(shown);
+    let shown = shown.trim();
+    if shown.is_empty() {
+        Err(format!("LOCAL_AI_AGENT_NPM_FAILED: {status}"))
+    } else {
+        Err(format!("LOCAL_AI_AGENT_NPM_FAILED: {shown}"))
+    }
 }
 
 const COMMAND_MISSING: &str = "LOCAL_AI_AGENT_COMMAND_MISSING";
@@ -158,8 +207,15 @@ pub fn runnable(prefix: &Path, package: &PackageName) -> Result<PathBuf, String>
     if !root.starts_with(&prefix) {
         return Err(missing());
     }
+    let manifest_path = root
+        .join("package.json")
+        .canonicalize()
+        .map_err(|_| missing())?;
+    if !manifest_path.starts_with(&root) || !manifest_path.is_file() {
+        return Err(missing());
+    }
     let mut manifest = String::new();
-    std::fs::File::open(root.join("package.json"))
+    std::fs::File::open(&manifest_path)
         .and_then(|file| file.take(MANIFEST_LIMIT).read_to_string(&mut manifest))
         .map_err(|_| missing())?;
     let manifest: serde_json::Value = serde_json::from_str(&manifest).map_err(|_| missing())?;
@@ -331,25 +387,201 @@ mod tests {
             "{:?}",
             started.elapsed()
         );
-        let pid: i32 = fs::read_to_string(&pid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        // The grandchild is reaped by init once killed; give that a moment.
+        assert_gone(read_pid(&pid_file).await).await;
+    }
+
+    /// The pid file is written by the fake node; poll briefly instead of racing it.
+    async fn read_pid(pid_file: &Path) -> i32 {
+        for _ in 0..50 {
+            if let Ok(text) = fs::read_to_string(pid_file) {
+                if let Ok(pid) = text.trim().parse() {
+                    return pid;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("no pid written to {}", pid_file.display());
+    }
+
+    /// The grandchild is reaped by init once killed; give that a moment.
+    async fn assert_gone(pid: i32) {
         for _ in 0..50 {
             if !pid_alive(pid) {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        panic!("grandchild {pid} survived the timeout");
+        panic!("grandchild {pid} survived");
+    }
+
+    fn request<'a>(
+        dir: &'a Path,
+        node: &'a Path,
+        prefix: &'a Path,
+        package: &'a PackageName,
+        version: &'a Version,
+        timeout: Duration,
+    ) -> NpmInstall<'a> {
+        NpmInstall {
+            node,
+            prefix,
+            cache: dir,
+            home: dir,
+            package,
+            version,
+            timeout,
+        }
+    }
+
+    #[tokio::test]
+    async fn drains_heavy_output_from_a_successful_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = fake_node(
+            dir.path(),
+            "head -c 8388608 /dev/zero | tr '\\0' x &\n\
+             head -c 8388608 /dev/zero | tr '\\0' y >&2\n\
+             wait\nexit 0",
+        );
+        let package = PackageName::new("pkg").unwrap();
+        let version = Version::new("1.2.3").unwrap();
+        let prefix = dir.path().join("p");
+        let req = request(
+            dir.path(),
+            &node,
+            &prefix,
+            &package,
+            &version,
+            Duration::from_secs(20),
+        );
+        let started = std::time::Instant::now();
+        assert_eq!(install(&req, &Stop::new()).await, Ok(()));
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[tokio::test]
+    async fn does_not_wait_for_a_survivor_holding_the_pipe() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        let node = fake_node(
+            dir.path(),
+            &format!("(sleep 30) &\necho $! > '{}'\nexit 0", pid_file.display()),
+        );
+        let package = PackageName::new("pkg").unwrap();
+        let version = Version::new("1.2.3").unwrap();
+        let prefix = dir.path().join("p");
+        let req = request(
+            dir.path(),
+            &node,
+            &prefix,
+            &package,
+            &version,
+            Duration::from_secs(20),
+        );
+        let started = std::time::Instant::now();
+        assert_eq!(install(&req, &Stop::new()).await, Ok(()));
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "{:?}",
+            started.elapsed()
+        );
+        // The survivor is the script's own doing; the test cleans it up.
+        let pid = read_pid(&pid_file).await;
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+    }
+
+    #[tokio::test]
+    async fn dropping_the_install_kills_the_whole_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        let node = fake_node(
+            dir.path(),
+            &format!("sleep 300 &\necho $! > '{}'\nwait", pid_file.display()),
+        );
+        let package = PackageName::new("pkg").unwrap();
+        let version = Version::new("1.2.3").unwrap();
+        let prefix = dir.path().join("p");
+        let req = request(
+            dir.path(),
+            &node,
+            &prefix,
+            &package,
+            &version,
+            Duration::from_secs(60),
+        );
+        let stop = Stop::new();
+        let pid = {
+            let run = install(&req, &stop);
+            tokio::pin!(run);
+            tokio::select! {
+                _ = &mut run => panic!("install finished"),
+                pid = read_pid(&pid_file) => pid,
+            }
+        };
+        assert_gone(pid).await;
+    }
+
+    #[tokio::test]
+    async fn a_missing_node_is_an_npm_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let package = PackageName::new("pkg").unwrap();
+        let version = Version::new("1.2.3").unwrap();
+        let node = dir.path().join("nope/bin/node");
+        let prefix = dir.path().join("p");
+        let req = request(
+            dir.path(),
+            &node,
+            &prefix,
+            &package,
+            &version,
+            Duration::from_secs(5),
+        );
+        let error = install(&req, &Stop::new()).await.unwrap_err();
+        assert!(error.starts_with("LOCAL_AI_AGENT_NPM_FAILED: "), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_relative_prefix_is_refused_and_silent_failures_have_no_dangling_colon() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = fake_node(dir.path(), "exit 3");
+        let package = PackageName::new("pkg").unwrap();
+        let version = Version::new("1.2.3").unwrap();
+        let relative = Path::new("relative-prefix");
+        let req = request(
+            dir.path(),
+            &node,
+            relative,
+            &package,
+            &version,
+            Duration::from_secs(5),
+        );
+        let error = install(&req, &Stop::new()).await.unwrap_err();
+        assert!(error.starts_with("LOCAL_AI_AGENT_NPM_FAILED"), "{error}");
+        assert!(!relative.exists());
+        let prefix = dir.path().join("p");
+        let req = request(
+            dir.path(),
+            &node,
+            &prefix,
+            &package,
+            &version,
+            Duration::from_secs(5),
+        );
+        let error = install(&req, &Stop::new()).await.unwrap_err();
+        assert!(error.contains('3') && !error.ends_with(": "), "{error}");
     }
 
     #[tokio::test]
     async fn a_stop_interrupts_the_install() {
         let dir = tempfile::tempdir().unwrap();
-        let node = fake_node(dir.path(), "sleep 300");
+        let pid_file = dir.path().join("pid");
+        let node = fake_node(
+            dir.path(),
+            &format!("sleep 300 &\necho $! > '{}'\nwait", pid_file.display()),
+        );
         let package = PackageName::new("pkg").unwrap();
         let version = Version::new("1.2.3").unwrap();
         let request = NpmInstall {
@@ -367,6 +599,7 @@ mod tests {
             stop.stop();
         });
         assert_eq!(result, Err("PROVIDER_DOWNLOAD_INTERRUPTED".to_string()));
+        assert_gone(read_pid(&pid_file).await).await;
     }
 
     fn package_with(prefix: &Path, name: &str, manifest: &str) -> PathBuf {
