@@ -1,14 +1,14 @@
 import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type {
-  LocalAiHost,
-  ManagedProvider,
-  ProviderPreparationProgress,
-} from '@/platform';
+import type { ProviderPreparationProgress } from '@/platform';
 
-export function useProviderPreparation(
-  prepare: NonNullable<LocalAiHost['prepareProvider']>,
-  provider: ManagedProvider,
+/** Prepares one native provider or ACP agent: the caller passes the host's matching `prepare*`. */
+export function useProviderPreparation<Id extends string>(
+  prepare: (
+    id: Id,
+    onProgress: (progress: ProviderPreparationProgress) => void,
+  ) => Promise<void>,
+  id: Id,
   name: string,
   onPrepared?: () => void,
 ) {
@@ -32,7 +32,7 @@ export function useProviderPreparation(
     setProgress({ phase: 'starting' });
     const work = (async () => {
       try {
-        await prepare(provider, (next) => {
+        await prepare(id, (next) => {
           if (mounted.current) setProgress(next);
         });
         if (mounted.current) {

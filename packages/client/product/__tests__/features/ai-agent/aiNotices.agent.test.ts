@@ -6,6 +6,8 @@ import {
 } from '@repo/api-contracts';
 import { describe, expect, it } from 'vitest';
 import {
+  AI_NOTICE_ACTION_LABELS,
+  agentSignedOutNotice,
   agentChildCardLabel,
   agentFailureMessage,
   GENERIC_DELIVERY_FAILURE,
@@ -247,5 +249,34 @@ describe('agentTurnOutcomeNotice', () => {
     ).toEqual(
       agentTurnFailureNotice('model-refused', undefined, failureMessage),
     );
+  });
+});
+
+describe('agentSignedOutNotice', () => {
+  it('offers Reconnect and names the terminal command for a terminal-only agent', () => {
+    expect(AI_NOTICE_ACTION_LABELS['reconnect-agent']).toBe('Reconnect');
+    expect(
+      agentSignedOutNotice({
+        agentId: 'acp:opencode',
+        loginCommand: 'opencode acp --login',
+        terminalOnly: true,
+      }),
+    ).toEqual({
+      id: 'agent-signed-out:acp:opencode',
+      severity: 'warning',
+      message: 'You’ve been signed out',
+      detail: 'Run opencode acp --login in your terminal.',
+      action: 'reconnect-agent',
+    });
+  });
+
+  it('omits the detail when the agent can sign in from Crystal', () => {
+    const notice = agentSignedOutNotice({
+      agentId: 'acp:gemini',
+      loginCommand: 'gemini login',
+      terminalOnly: false,
+    });
+    expect('detail' in notice).toBe(false);
+    expect(notice.action).toBe('reconnect-agent');
   });
 });

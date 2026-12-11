@@ -6,6 +6,7 @@ import type {
 import { describe, expect, it } from 'vitest';
 import {
   pickerProviders,
+  reconnectMethod,
   signsInOnlyInTerminal,
   usesProviderRail,
 } from '@/features/ai-agent/domain/deviceAgents';
@@ -136,5 +137,92 @@ describe('signsInOnlyInTerminal', () => {
     expect(signsInOnlyInTerminal(entry({ signInMethods: [terminal] }))).toBe(
       false,
     );
+  });
+});
+
+describe('reconnectMethod', () => {
+  const gemini = (
+    last?: string,
+    methods: AgentCatalogEntry['signInMethods'] = [
+      { id: 'api-key', name: 'API key', kind: 'env-var' },
+      { id: 'oauth', name: 'Google', kind: 'agent' },
+    ],
+  ): AgentCatalogEntry =>
+    ({
+      id: 'acp:gemini',
+      displayName: 'Gemini CLI',
+      tier: 'popular',
+      signInMethods: methods,
+      ...(last ? { lastSignInMethod: last } : {}),
+    }) as AgentCatalogEntry;
+  const claude = (last?: string): AgentCatalogEntry =>
+    ({
+      id: 'claude',
+      displayName: 'Claude Code',
+      tier: 'popular',
+      ...(last ? { lastSignInMethod: last } : {}),
+    }) as AgentCatalogEntry;
+
+  it('repeats a native subscription sign-in and asks for a key after an API one', () => {
+    expect(reconnectMethod('claude', claude('api'))).toEqual({
+      kind: 'needs-api-key',
+    });
+    for (const entry of [claude('subscription'), claude(), undefined])
+      expect(reconnectMethod('claude', entry)).toEqual({
+        kind: 'native',
+        provider: 'claude',
+      });
+  });
+
+  it('repeats the recorded ACP method', () => {
+    expect(reconnectMethod('acp:gemini', gemini('oauth'))).toEqual({
+      kind: 'acp',
+      agentId: 'acp:gemini',
+      methodId: 'oauth',
+    });
+    expect(reconnectMethod('acp:gemini', gemini('api-key'))).toEqual({
+      kind: 'needs-api-key',
+    });
+  });
+
+  it('falls back to the first agent method when nothing usable was recorded', () => {
+    for (const last of [undefined, 'gone'])
+      expect(reconnectMethod('acp:gemini', gemini(last))).toEqual({
+        kind: 'acp',
+        agentId: 'acp:gemini',
+        methodId: 'oauth',
+      });
+  });
+
+  it('re-checks after a terminal sign-in, even when an agent method exists', () => {
+    const entry = {
+      id: 'acp:opencode',
+      displayName: 'OpenCode',
+      tier: 'popular',
+      lastSignInMethod: 'terminal',
+      signInMethods: [{ id: 'oauth', name: 'OAuth', kind: 'agent' }],
+    } as AgentCatalogEntry;
+    expect(reconnectMethod('acp:opencode', entry)).toEqual({
+      kind: 'acp',
+      agentId: 'acp:opencode',
+      methodId: undefined,
+    });
+    expect(
+      reconnectMethod('acp:opencode', {
+        id: 'acp:opencode',
+        displayName: 'OpenCode',
+        tier: 'popular',
+        loginCommand: 'opencode acp --login',
+      } as AgentCatalogEntry),
+    ).toEqual({ kind: 'acp', agentId: 'acp:opencode', methodId: undefined });
+  });
+
+  it('maps a recorded terminal-kind method to a re-check', () => {
+    expect(
+      reconnectMethod(
+        'acp:gemini',
+        gemini('shell', [{ id: 'shell', name: 'Shell', kind: 'terminal' }]),
+      ),
+    ).toEqual({ kind: 'acp', agentId: 'acp:gemini', methodId: undefined });
   });
 });

@@ -5,6 +5,7 @@ import { modelPickerChoices } from './modelPickerChoices';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
   AgentAvailabilityDiagnostic,
+  AgentId,
   AgentModelSummary,
   AgentSessionNoticeCode,
   AgentTurnFailureCode,
@@ -33,6 +34,7 @@ export type AiNoticeAction =
   | 'retry-connection'
   | 'reload-models'
   | 'set-up-agents'
+  | 'reconnect-agent'
   | 'dismiss';
 
 export interface AiNotice {
@@ -51,8 +53,28 @@ export const AI_NOTICE_ACTION_LABELS: Readonly<Record<AiNoticeAction, string>> =
     'retry-connection': 'Retry',
     'reload-models': 'Reload',
     'set-up-agents': 'Set up',
+    'reconnect-agent': 'Reconnect',
     dismiss: 'Dismiss',
   };
+
+/** An agent that was signed in and no longer is. */
+export function agentSignedOutNotice(
+  agent: Readonly<{
+    agentId: AgentId;
+    loginCommand?: string;
+    terminalOnly: boolean;
+  }>,
+): AiNotice {
+  return {
+    id: `agent-signed-out:${agent.agentId}`,
+    severity: 'warning',
+    message: 'You’ve been signed out',
+    ...(agent.terminalOnly && agent.loginCommand
+      ? { detail: `Run ${agent.loginCommand} in your terminal.` }
+      : {}),
+    action: 'reconnect-agent',
+  };
+}
 
 type AvailabilityCode = NonNullable<AgentModelSummary['unavailableReason']>;
 

@@ -1,9 +1,12 @@
 import {
   agentIdOfDeviceAdapter,
+  parseAgentId,
+  type AcpAgentId,
   type AgentCatalog,
   type AgentCatalogEntry,
   type AgentId,
   type AgentModelSummary,
+  type ManagedProvider,
 } from '@repo/api-contracts';
 import { deviceAdapterOf } from './deviceOfferingId';
 import { modelPickerChoices } from './modelPickerChoices';
@@ -48,6 +51,48 @@ export function signsInOnlyInTerminal(
     !!entry?.loginCommand &&
     !entry.signInMethods?.some((method) => method.kind === 'agent')
   );
+}
+
+export type ReconnectMethod =
+  /** Subscription sign-in of a native provider. */
+  | Readonly<{ kind: 'native'; provider: ManagedProvider }>
+  /** An ACP agent's sign-in; no method means checking it again. */
+  | Readonly<{ kind: 'acp'; agentId: AcpAgentId; methodId: string | undefined }>
+  | Readonly<{ kind: 'needs-api-key' }>;
+
+/** How Reconnect repeats the agent's last sign-in. */
+export function reconnectMethod(
+  agentId: AgentId,
+  entry: AgentCatalogEntry | undefined,
+): ReconnectMethod {
+  const last = entry?.lastSignInMethod;
+  const parsed = parseAgentId(agentId);
+  if (parsed?.kind !== 'acp') {
+    return last === 'api'
+      ? { kind: 'needs-api-key' }
+      : {
+          kind: 'native',
+          provider: parsed?.provider ?? (agentId as ManagedProvider),
+        };
+  }
+  const acp = agentId as AcpAgentId;
+  const methods = entry?.signInMethods ?? [];
+  if (last === 'terminal')
+    return { kind: 'acp', agentId: acp, methodId: undefined };
+  const recorded = methods.find((method) => method.id === last);
+  if (recorded) {
+    if (recorded.kind === 'env-var') return { kind: 'needs-api-key' };
+    return {
+      kind: 'acp',
+      agentId: acp,
+      methodId: recorded.kind === 'agent' ? recorded.id : undefined,
+    };
+  }
+  return {
+    kind: 'acp',
+    agentId: acp,
+    methodId: methods.find((method) => method.kind === 'agent')?.id,
+  };
 }
 
 /** Rail providers: signed in, or signed out after having been signed in. */
