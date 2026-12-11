@@ -10,7 +10,8 @@
     "./compatibility": "./src/compatibility/index.ts",
     "./react": "./src/react/index.ts",
     "./node/image-artifacts": "./src/node/imageArtifacts.ts",
-    "./node/agent-transport-trace": "./src/node/agentTransportTrace.ts"
+    "./node/agent-transport-trace": "./src/node/agentTransportTrace.ts",
+    "./node/command-directories": "./src/node/commandDirectories.ts"
   },
   "scripts": {
     "test": "vitest run --passWithNoTests",

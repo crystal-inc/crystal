@@ -23,7 +23,8 @@ import {
   inspectLocalClients,
   localServerEntry,
 } from '../src/clientConfiguration';
-import { commandDirectories, installEvidence } from '../src/clientCatalog';
+import { commandDirectories } from '@repo/shared/node/command-directories';
+import { installEvidence } from '../src/clientCatalog';
 
 let profile: string;
 const CLI_CLIENTS: readonly McpSetupClient[] = [

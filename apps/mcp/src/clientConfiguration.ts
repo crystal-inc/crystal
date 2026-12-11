@@ -26,6 +26,7 @@ import { parse, stringify } from 'smol-toml';
 import { lock } from 'proper-lockfile';
 import { parse as parseYaml, parseDocument } from 'yaml';
 import { isJsonObject } from '@repo/api-contracts/mcp-host/relay';
+import { commandDirectories } from '@repo/shared/node/command-directories';
 import type {
   McpClientConfiguration,
   McpClientStatus,
@@ -34,7 +35,6 @@ import type {
 } from '@repo/api-contracts/mcp-host/client-setup';
 import {
   clientDefinitions,
-  commandDirectories,
   installEvidence,
   type ClientDefinition,
 } from './clientCatalog.js';
@@ -264,7 +264,7 @@ export interface SearchPlaces {
 export function searchPlaces(): SearchPlaces {
   return {
     applications: applicationDirectories(),
-    commands: [...new Set(commandDirectories())],
+    commands: [...commandDirectories()],
   };
 }
 
