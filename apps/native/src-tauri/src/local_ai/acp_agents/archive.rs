@@ -7,6 +7,7 @@ use super::plan::RelativeCmd;
 use crate::local_ai::downloads::disk::io_error;
 use std::fs;
 use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
@@ -15,6 +16,8 @@ const TOO_LARGE: &str = "LOCAL_AI_AGENT_ARCHIVE_TOO_LARGE";
 const UNSUPPORTED: &str = "LOCAL_AI_AGENT_ARCHIVE_UNSUPPORTED";
 const MISSING: &str = "LOCAL_AI_AGENT_COMMAND_MISSING";
 const MAX_ENTRY_PATH: usize = 1024;
+/// The longest file name the filesystem accepts.
+const MAX_COMPONENT: usize = 255;
 const S_IFMT: u32 = 0o170000;
 const S_IFREG: u32 = 0o100000;
 const S_IFDIR: u32 = 0o040000;
@@ -106,13 +109,13 @@ impl Tree {
 
     /// An entry name as a relative path of normal components. `.` parts are dropped.
     fn clean(name: &Path) -> Result<PathBuf, String> {
-        if name.as_os_str().len() > MAX_ENTRY_PATH {
+        if name.as_os_str().len() > MAX_ENTRY_PATH || name.as_os_str().as_bytes().contains(&0) {
             return Err(UNSAFE.into());
         }
         let mut clean = PathBuf::new();
         for component in name.components() {
             match component {
-                Component::Normal(part) => clean.push(part),
+                Component::Normal(part) if part.len() <= MAX_COMPONENT => clean.push(part),
                 Component::CurDir => {}
                 _ => return Err(UNSAFE.into()),
             }
@@ -122,7 +125,7 @@ impl Tree {
 
     /// Makes `relative` (and each directory above it) exist as a real directory. A link, a
     /// file or anything else on the way is refused, so nothing is written through a link.
-    fn directories(&self, relative: &Path) -> Result<PathBuf, String> {
+    fn directories(&mut self, relative: &Path) -> Result<PathBuf, String> {
         let mut path = self.root.clone();
         for component in relative.components() {
             path.push(component);
@@ -130,6 +133,8 @@ impl Tree {
                 Ok(metadata) if metadata.file_type().is_dir() => {}
                 Ok(_) => return Err(UNSAFE.into()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    // An implied directory is an entry too: a deep path must not dodge the cap.
+                    self.count()?;
                     fs::create_dir(&path).map_err(io_error)?;
                 }
                 Err(error) => return Err(io_error(error)),
@@ -138,7 +143,7 @@ impl Tree {
         Ok(path)
     }
 
-    fn directory(&self, relative: &Path) -> Result<(), String> {
+    fn directory(&mut self, relative: &Path) -> Result<(), String> {
         self.directories(relative).map(|_| ())
     }
 
@@ -165,7 +170,7 @@ impl Tree {
         file.set_permissions(fs::Permissions::from_mode(mode))
             .map_err(io_error)?;
         let remaining = self.limits.max_bytes - self.bytes;
-        let copied = std::io::copy(&mut data.take(remaining + 1), &mut file).map_err(io_error)?;
+        let copied = copy_entry(&mut data.take(remaining.saturating_add(1)), &mut file)?;
         if copied > remaining {
             return Err(TOO_LARGE.into());
         }
@@ -176,7 +181,7 @@ impl Tree {
     /// A link is kept only when it is relative and can never lead out of the tree. Its target
     /// may climb with leading `..` parts but never after a name, so no chain of links can add
     /// up to an escape (`s -> .` then `t -> s/..`).
-    fn link(&self, relative: &Path, target: &Path) -> Result<(), String> {
+    fn link(&mut self, relative: &Path, target: &Path) -> Result<(), String> {
         let mut depth = relative.components().count().saturating_sub(1);
         let mut climbing = true;
         let mut has_part = false;
@@ -191,7 +196,10 @@ impl Tree {
                 _ => return Err(UNSAFE.into()),
             }
         }
-        if !has_part || target.as_os_str().len() > MAX_ENTRY_PATH {
+        if !has_part
+            || target.as_os_str().len() > MAX_ENTRY_PATH
+            || target.as_os_str().as_bytes().contains(&0)
+        {
             return Err(UNSAFE.into());
         }
         let name = relative.file_name().ok_or(UNSAFE)?;
@@ -203,9 +211,26 @@ impl Tree {
     }
 }
 
+/// Copies entry data, telling a corrupt or truncated archive (a read error) from a disk
+/// failure (a write error).
+fn copy_entry(source: &mut impl Read, sink: &mut impl std::io::Write) -> Result<u64, String> {
+    let mut buffer = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let read = match source.read(&mut buffer) {
+            Ok(0) => return Ok(total),
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(UNSUPPORTED.into()),
+        };
+        sink.write_all(&buffer[..read]).map_err(io_error)?;
+        total += read as u64;
+    }
+}
+
 fn unpack_tar(archive: &Path, tree: &mut Tree) -> Result<(), String> {
     let file = fs::File::open(archive).map_err(io_error)?;
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+    let mut tar = tar::Archive::new(flate2::read::MultiGzDecoder::new(file));
     for entry in tar.entries().map_err(|_| UNSUPPORTED)? {
         let mut entry = entry.map_err(|_| UNSUPPORTED)?;
         let kind = entry.header().entry_type();
@@ -288,6 +313,7 @@ mod tests {
     const UNSAFE: &str = "LOCAL_AI_AGENT_ARCHIVE_UNSAFE";
     const TOO_LARGE: &str = "LOCAL_AI_AGENT_ARCHIVE_TOO_LARGE";
     const MISSING: &str = "LOCAL_AI_AGENT_COMMAND_MISSING";
+    const UNSUPPORTED: &str = "LOCAL_AI_AGENT_ARCHIVE_UNSUPPORTED";
     const LIMITS: Limits = Limits {
         max_bytes: 1 << 20,
         max_entries: 100,
@@ -446,6 +472,91 @@ mod tests {
     }
 
     #[test]
+    fn counts_implicitly_created_directories_toward_the_entry_limit() {
+        let deep = "a/b/c/d/e/f/g/h/i/j/file";
+        let bytes = tar_gz(&[file(deep)]);
+        let (_base, archive, root) = setup(&bytes);
+        let limits = Limits {
+            max_entries: 5,
+            ..LIMITS
+        };
+        assert_eq!(
+            extract(&archive, Kind::TarGz, &root, &cmd(deep), limits),
+            Err(TOO_LARGE.into())
+        );
+    }
+
+    #[test]
+    fn rejects_unreadable_names_and_corrupt_archives_with_specific_codes() {
+        let mut long = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+        let mut header = tar::Header::new_gnu();
+        header.set_size(0);
+        header.set_mode(0o755);
+        long.append_data(&mut header, "x".repeat(256), &b""[..])
+            .unwrap();
+        let long = long.into_inner().unwrap().finish().unwrap();
+        // Data that does not compress, cut in the middle of the file's bytes.
+        let noise: Vec<u8> = (0..50_000u32)
+            .map(|n| (n.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect();
+        let good = tar_gz(&[("x", tar::EntryType::Regular, "", &noise, 0o755)]);
+        let truncated = good[..good.len() / 2].to_vec();
+        for (name, bytes, expected) in [
+            ("component of 256 bytes", long, UNSAFE),
+            ("truncated gzip", truncated, UNSUPPORTED),
+        ] {
+            let (_base, archive, root) = setup(&bytes);
+            assert_eq!(
+                extract(&archive, Kind::TarGz, &root, &cmd("x"), LIMITS),
+                Err(expected.into()),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_nul_in_names_and_link_targets() {
+        let mut tree = Tree {
+            root: PathBuf::from("/nonexistent"),
+            limits: LIMITS,
+            entries: 0,
+            bytes: 0,
+        };
+        assert_eq!(Tree::clean(Path::new("a\0b")), Err(UNSAFE.into()));
+        assert_eq!(
+            tree.link(Path::new("l"), Path::new("a\0b")),
+            Err(UNSAFE.into())
+        );
+    }
+
+    #[test]
+    fn extracts_a_gzip_with_several_members() {
+        // Split one tar stream across two gzip members.
+        let raw = {
+            let mut tar_bytes = Vec::new();
+            let mut builder = tar::Builder::new(&mut tar_bytes);
+            for (name, data) in [("x", &b"#!/bin/sh\n"[..]), ("y", &b"hi"[..])] {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(data.len() as u64);
+                header.set_mode(0o755);
+                builder.append_data(&mut header, name, data).unwrap();
+            }
+            builder.into_inner().unwrap();
+            tar_bytes
+        };
+        let split = 512 * 2; // the header and data block of the first entry
+        let mut bytes = Vec::new();
+        for part in [&raw[..split], &raw[split..]] {
+            let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+            gz.write_all(part).unwrap();
+            bytes.extend(gz.finish().unwrap());
+        }
+        let (_base, archive, root) = setup(&bytes);
+        extract(&archive, Kind::TarGz, &root, &cmd("x"), LIMITS).unwrap();
+        assert_eq!(fs::read(root.join("y")).unwrap(), b"hi");
+    }
+
+    #[test]
     fn extracts_tar_gz_zip_and_raw_executables_and_resolves_the_command() {
         let bytes = tar_gz(&[
             ("dist-package/", tar::EntryType::Directory, "", b"", 0o755),
@@ -504,6 +615,10 @@ mod tests {
             0o755
         );
         assert_eq!(fs::read(&found).unwrap(), b"\xcf\xfa\xed\xfe raw macho");
+        // A raw executable downloaded from a URL with a query is saved under the command name.
+        let (_base, archive, root) = setup(b"#!/bin/sh\n");
+        let found = extract(&archive, Kind::Executable, &root, &cmd("agent"), LIMITS).unwrap();
+        assert_eq!(found, fs::canonicalize(&root).unwrap().join("agent"));
         let (_base, archive, root) = setup(b"#!/bin/sh\n");
         assert_eq!(
             extract(&archive, Kind::Executable, &root, &cmd("a/muse"), LIMITS),
@@ -578,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_a_missing_or_non_executable_command() {
+    fn missing_commands_are_reported_and_a_non_executable_file_is_made_executable() {
         let bytes = tar_gz(&[
             file("present"),
             ("plain", tar::EntryType::Regular, "", b"data", 0o644),

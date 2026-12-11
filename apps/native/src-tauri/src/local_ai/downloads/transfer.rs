@@ -150,6 +150,12 @@ pub async fn download(
 }
 
 fn http_client() -> Result<reqwest::Client, String> {
+    client_builder()
+        .build()
+        .map_err(|_| "PROVIDER_DOWNLOAD_FAILED".into())
+}
+
+fn client_builder() -> reqwest::ClientBuilder {
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
@@ -157,6 +163,31 @@ fn http_client() -> Result<reqwest::Client, String> {
         // and the next attempt resumes from the bytes on disk. No limit on the whole transfer: a
         // slow link that keeps making progress must be able to finish a large download.
         .read_timeout(Duration::from_secs(30))
+}
+
+/// Whether a redirect hop may be followed: a secure page never hands the download to a
+/// plaintext address. Plain http to http stays allowed (loopback test servers).
+fn redirect_allowed(previous: &reqwest::Url, next: &reqwest::Url) -> bool {
+    previous.scheme() != "https" || next.scheme() == "https"
+}
+
+/// The client for registry downloads, whose URLs come from a remote index and are followed
+/// across redirects: it refuses an https -> http downgrade and stops after ten hops.
+fn unpinned_client() -> Result<reqwest::Client, String> {
+    client_builder()
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let allowed = attempt
+                .previous()
+                .last()
+                .is_none_or(|previous| redirect_allowed(previous, attempt.url()));
+            if attempt.previous().len() >= 10 {
+                attempt.error("too many redirects")
+            } else if allowed {
+                attempt.follow()
+            } else {
+                attempt.error("redirect leaves https")
+            }
+        }))
         .build()
         .map_err(|_| "PROVIDER_DOWNLOAD_FAILED".into())
 }
@@ -395,6 +426,9 @@ const UNKNOWN_LENGTH_RESERVATION: u64 = 512 * 1024 * 1024;
 
 /// Streams `source` into `destination` (replacing it) and returns the SHA-256 of the bytes.
 /// Retries like [`download`], never resumes, and removes the file when it fails.
+///
+/// A body without a `Content-Length` (close-delimited) cannot be told from a truncated one;
+/// where the source publishes a digest, that digest is what vouches for integrity.
 pub async fn download_unpinned(
     source: &UnpinnedSource<'_>,
     destination: &Path,
@@ -403,7 +437,7 @@ pub async fn download_unpinned(
     stop: &Stop,
     notify: &dyn Fn(Progress),
 ) -> Result<String, String> {
-    let client = http_client()?;
+    let client = unpinned_client()?;
     with_retries(stop, || async {
         let result = transfer_unpinned(
             &client,
@@ -440,7 +474,14 @@ async fn transfer_unpinned(
                 .send(),
         )
         .await?
-        .map_err(|_| "PROVIDER_DOWNLOAD_FAILED")?;
+        .map_err(|error| {
+            // A refused redirect is a rule of the response, not a transient failure.
+            if error.is_redirect() {
+                "PROVIDER_DOWNLOAD_RESPONSE_INVALID"
+            } else {
+                "PROVIDER_DOWNLOAD_FAILED"
+            }
+        })?;
     if response.status().is_server_error()
         || response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
     {
@@ -590,6 +631,23 @@ mod tests {
         .await
     }
 
+    #[test]
+    fn redirects_never_leave_https_for_plaintext() {
+        let url = |value: &str| reqwest::Url::parse(value).unwrap();
+        for (previous, next, allowed) in [
+            ("https://a.example/x", "https://b.example/y", true),
+            ("https://a.example/x", "http://b.example/y", false),
+            ("http://127.0.0.1/x", "http://127.0.0.1/y", true),
+            ("http://127.0.0.1/x", "https://b.example/y", true),
+        ] {
+            assert_eq!(
+                redirect_allowed(&url(previous), &url(next)),
+                allowed,
+                "{previous} -> {next}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn downloads_without_a_known_size_and_returns_the_digest() {
         let directory = tempfile::tempdir().unwrap();
@@ -619,7 +677,7 @@ mod tests {
             Some(Progress::Downloading { total_bytes, .. }) if *total_bytes == body.len() as u64
         ));
 
-        // A declared length over the cap is refused before any byte is stored.
+        // A declared length over the cap is refused and nothing is left on disk.
         let (url, server) = serve(vec![1; 100], Some(100));
         let error = fetch(&url, 10, directory.path(), &Mutex::new(Vec::new()))
             .await
