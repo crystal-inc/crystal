@@ -99,7 +99,7 @@ impl PackageName {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelativeCmd(PathBuf);
 impl RelativeCmd {
-    fn new(value: &str) -> Result<Self, String> {
+    pub(super) fn new(value: &str) -> Result<Self, String> {
         let trimmed = value.strip_prefix("./").unwrap_or(value);
         let path = Path::new(trimmed);
         let ok = !trimmed.is_empty()
