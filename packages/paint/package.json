@@ -20,6 +20,6 @@
   },
   "dependencies": {
     "@repo/shared": "workspace:*",
-    "culori": "^4"
+    "culori": "^4.0.2"
   }
 }

@@ -18,7 +18,11 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 30
-    open-pull-requests-limit: 5
+    # Raise the range floor in package.json files and pnpm catalogs with every
+    # bump, not only the lockfile. A floor left below the locked version lets a
+    # later re-resolve, which skips releases still in cooldown, downgrade it.
+    versioning-strategy: increase
+    open-pull-requests-limit: 2
     commit-message:
       prefix: chore(deps)
     groups:
@@ -42,6 +46,10 @@ updates:
         patterns: ["@stryker-mutator/*"]
       testcontainers:
         patterns: ["testcontainers", "@testcontainers/*"]
+      # The landing's Cloudflare deploy toolchain, pinned to exact versions that
+      # apps/landing/scripts/verify-cloudflare-config.js asserts.
+      cloudflare:
+        patterns: ["wrangler", "@cloudflare/*", "@vitejs/plugin-rsc"]
       # The catch-all group names "*" so the groups above win: Dependabot gives a
       # package to its most specific matching group, and a group without
       # patterns would outrank "@tauri-apps/*".
