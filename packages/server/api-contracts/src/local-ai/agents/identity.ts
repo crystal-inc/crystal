@@ -1,3 +1,4 @@
+import { ACP_REGISTRY_ID_PATTERN } from '@repo/shared/acp-registry-id';
 import { z } from 'zod';
 import {
   type ManagedProvider,
@@ -7,7 +8,7 @@ import {
 export const ACP_AGENT_ID_PREFIX = 'acp:';
 
 /** The ACP registry's agent id pattern, bounded to 64 characters. */
-export const AcpRegistryIdSchema = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
+export const AcpRegistryIdSchema = z.string().regex(ACP_REGISTRY_ID_PATTERN);
 
 /**
  * Open agent identity: a native provider or an ACP registry agent. The native

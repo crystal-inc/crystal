@@ -1,4 +1,5 @@
 import { sha256 } from '../canonicalJson';
+import { ACP_REGISTRY_ID_PATTERN } from './acpRegistryId';
 import { devTrace, getDevTraceStore } from './devTrace';
 
 const STAGES = [
@@ -39,7 +40,14 @@ export type AgentTransportMetadata = {
   queueDepth?: number;
 };
 
-const ACP_ID = /^acp:[a-z][a-z0-9-]{0,63}$/;
+const ACP_PREFIX = 'acp:';
+
+function isAcpAdapterId(value: string): boolean {
+  return (
+    value.startsWith(ACP_PREFIX) &&
+    ACP_REGISTRY_ID_PATTERN.test(value.slice(ACP_PREFIX.length))
+  );
+}
 
 /** Fixed diagnostic classifications, never the provider's free-form error text. */
 const LABELS = {
@@ -67,7 +75,7 @@ export function agentTransportLabels(
     const raw = Object.getOwnPropertyDescriptor(metadata, key)?.value;
     // An ACP agent is traced as the coarse `acp`: a registry id is never a label.
     const value =
-      key === 'adapterId' && typeof raw === 'string' && ACP_ID.test(raw)
+      key === 'adapterId' && typeof raw === 'string' && isAcpAdapterId(raw)
         ? 'acp'
         : raw;
     if (typeof value === 'string' && allowed.some((label) => label === value))
