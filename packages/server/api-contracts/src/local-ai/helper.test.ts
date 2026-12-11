@@ -24,6 +24,14 @@ it.each([
   },
   { kind: 'provider-binaries', codex: '/owned/codex', claude: '/owned/claude' },
   { kind: 'provider-auth-startup' },
+  { kind: 'agent-catalog' },
+  {
+    kind: 'agent-catalog-result',
+    catalog: {
+      agents: [{ id: 'codex', displayName: 'Codex', tier: 'popular' }],
+      registry: 'disabled',
+    },
+  },
   { kind: 'provider-connection', result: { phase: 'cancelled' } },
 ])('keeps $kind confined to local helper transport', (payload) => {
   const frame = { version: 1, requestId: 'control', sequence: 0, payload };

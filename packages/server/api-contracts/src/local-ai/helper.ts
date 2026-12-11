@@ -23,6 +23,7 @@ import {
   type CodeProject,
   type CodeProjectLocalInput,
 } from './code-project';
+import { AgentCatalogSchema } from './agents/catalog';
 import { ManagedProviderSchema } from './providers/identity';
 import { LOCAL_AI_LIMITS, LocalAiEnvelopeSchema } from './execution';
 import { LocalAiIdSchema } from './id';
@@ -831,6 +832,9 @@ const ProviderControlEnvelopeSchema = z
           claude: z.string().startsWith('/').max(4096).optional(),
         })
         .strict(),
+      // The local agent catalog: asked of the helper, answered with the list.
+      z.object({ kind: z.literal('agent-catalog') }).strict(),
+      z.object({ kind: z.literal('agent-catalog-result'), catalog: AgentCatalogSchema }).strict(),
       // The on-device design agent: its oRPC contract, served by the helper and streamed back.
       z
         .object({
