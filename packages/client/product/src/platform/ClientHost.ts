@@ -45,11 +45,7 @@ import type {
   LocalAiPublication,
 } from '@repo/api-contracts';
 
-export type {
-  AgentCatalog,
-  AgentCatalogEntry,
-  ManagedProvider,
-} from '@repo/api-contracts';
+export type { ManagedProvider } from '@repo/api-contracts';
 
 export type ProviderPreparationProgress =
   | { phase: 'downloading'; receivedBytes: number; totalBytes: number }
