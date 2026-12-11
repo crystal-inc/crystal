@@ -40,6 +40,7 @@ fn trusted_product_can_boot_and_use_native_rendering_and_services() {
         "browser_open_external_app",
         "browser_resolve_host",
         "capture_session_open",
+        "capture_session_close",
         "local_ai_browser_response",
         "local_project_create",
         "local_code_project",
@@ -105,6 +106,7 @@ fn product_commands_remain_unavailable_to_remote_and_embedded_webviews() {
         "local_agent_editor_response",
         "local_agent_editor_diagnostic",
         "capture_session_open",
+        "capture_session_close",
         "browser_list_external_apps",
         "browser_open_external_app",
     ] {
