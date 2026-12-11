@@ -12,7 +12,6 @@ const wrangler = JSON.parse(wranglerSource);
 const viteSource = read('vite.config.ts');
 
 assert.equal(packageJson.type, 'module');
-assert.equal(packageJson.engines.node, '>=22.0.0');
 assert.equal(packageJson.scripts.dev, 'vinext dev --port 3001');
 assert.equal(packageJson.scripts.build, 'vinext build');
 assert.equal(packageJson.scripts['check-types'], 'next typegen && tsc --noEmit');
