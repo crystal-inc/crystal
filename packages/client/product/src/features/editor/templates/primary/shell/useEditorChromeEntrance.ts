@@ -16,13 +16,6 @@ export type EditorChromeEntrancePhase = 'pending' | 'entering' | 'settled';
 export const EDITOR_CHROME_ENTRANCE_ATTRIBUTE = 'data-editor-chrome-entrance';
 
 /**
- * The attribute each piece of chrome carries to say which edge it enters from.
- * `top` only fades: the titlebar holds the active page tab, whose measured
- * position draws the tab's bridge into the work surface, so it must not move.
- */
-export type EditorChromeEdge = 'top' | 'left' | 'right' | 'bottom';
-
-/**
  * The longest piece's delay plus its duration (see `index.css`,
  * `[data-editor-chrome-entrance]`), with a little slack so the attribute goes
  * only after the last transition has finished.

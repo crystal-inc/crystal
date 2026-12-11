@@ -75,19 +75,6 @@ export interface SelectionColor {
   readonly occurrences: readonly SelectionColorOccurrence[];
 }
 
-/** Slot identity for keeping an edited row mounted while its paint changes. */
-export function selectionColorOccurrenceKey(
-  occurrence: SelectionColorOccurrence,
-): string {
-  return canonicalJsonStringify([
-    sceneTargetKey(occurrence.target),
-    occurrence.kind,
-    occurrence.kind === 'collection'
-      ? [occurrence.collection, occurrence.itemId]
-      : [occurrence.itemId, occurrence.range],
-  ]);
-}
-
 export function selectionColorOccurrenceMatches(
   a: SelectionColorOccurrence,
   b: SelectionColorOccurrence,

@@ -273,8 +273,3 @@ export function confirmSceneMirrorPage(
   preview.openedOn = pageId ?? null;
   if (preview.pageId !== null && preview.pageId !== pageId) dispose(preview);
 }
-
-/** The editor's canvas has painted the document: the picture is no longer needed. */
-export function releaseSceneMirrorPreview(workspaceId: string): void {
-  if (current?.workspaceId === workspaceId) dispose(current);
-}

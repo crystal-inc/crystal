@@ -294,4 +294,3 @@ export function createEditorTabs(
     },
   };
 }
-export type EditorTabsController = ReturnType<typeof createEditorTabs>;

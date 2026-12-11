@@ -16,28 +16,7 @@ export const TITLEBAR_LEADING_OFFSET = `calc(${TITLEBAR_LEADING_INSET}px + ${WIN
 export const TRAFFIC_LIGHT_RESERVE = `calc(${TITLEBAR_LEADING_INSET + 23}px + ${WINDOW_CONTROLS_RESERVE})`;
 export const TITLEBAR_CONTROLS_GAP = 6;
 
-/** Leading edge of the macOS traffic lights: mirrors `trafficLightPosition.x`
- *  in `apps/native/src-tauri/tauri.conf.json`. Change one and change the other. */
-export const TRAFFIC_LIGHT_INSET = 18;
-
-/**
- * Extra leading padding for a left-panel content root, so the panel's items
- * line up with the window controls above them instead of sitting short of
- * them.
- *
- * The content root already places an item's text 16px in: 8px of its own
- * inset plus the 8px the item spends on its horizontal padding, which belongs
- * to the hover pill and is meant to start outside the text. This closes the
- * remaining gap to the traffic lights.
- *
- * It is padding INSIDE the panel surface, never a margin outside it: an outer
- * gap lets the shell background through and reads as a grey stripe down the
- * window edge.
- */
-export const LEFT_PANEL_CONTENT_INSET = TRAFFIC_LIGHT_INSET - 16;
-
 export const NAVIGATION_PANEL_DEFAULT_WIDTH = 208;
-export const APP_NAVIGATION_SIDEBAR_WIDTH = 220;
 export const CANVAS_SIDEBAR_DEFAULT_WIDTH = 240;
 export const SIDEBAR_MIN_WIDTH = 180;
 export const SIDEBAR_MAX_WIDTH = 400;
@@ -81,17 +60,6 @@ export const WORK_SURFACE_PANE_INSET = 6;
  */
 export const WORK_SURFACE_TRAY_RADIUS =
   WORK_SURFACE_CORNER_RADIUS + WORK_SURFACE_PANE_INSET;
-
-/**
- * The inset a work surface's own CONTENT keeps from the surface's edge, and so
- * the column every collection on it lines up in.
- *
- * Exported because the titlebar sits ABOVE the surface and has to reach the
- * same column: its trailing action lands over the content's right edge, not
- * over the surface's. Read together with `WORK_SURFACE_GUTTER`, which is the
- * surface's own inset from the window.
- */
-export const WORK_SURFACE_CONTENT_INSET = 24;
 export const RIGHT_TRACK_PANEL_OFFSET = Math.max(
   0,
   RIGHT_PANEL_OFFSET - WORK_SURFACE_GUTTER,
@@ -110,9 +78,3 @@ export const CONTROL_ROW_INSET = (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2;
 export const RIGHT_CONTROLS_TOP = APP_SHELL_BAR_HEIGHT + CONTROL_ROW_INSET;
 export const RIGHT_TRACK_CONTROLS_TOP = CONTROL_ROW_INSET;
 export const RIGHT_PANEL_TOP = APP_SHELL_BAR_HEIGHT * 2;
-
-/** A toolbar action's height: the shared Button's `h-7`. */
-export const TOOLBAR_ACTION_HEIGHT = 28;
-/** What a toolbar action leaves above itself inside its bar row. */
-export const TOOLBAR_ACTION_ROW_INSET =
-  (APP_SHELL_BAR_HEIGHT - TOOLBAR_ACTION_HEIGHT) / 2;

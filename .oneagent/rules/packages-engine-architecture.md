@@ -175,7 +175,7 @@ src/
 │                                      `hashCanonicalJsonValue` from `@repo/shared`)
 ├── html-export/           # behavior admission and guards (see "Behavior checks" below)
 │   ├── emitBehavior.ts         # admitNodeBehavior, behavior CSS/params rules, HTML fragment guard
-│   └── format.ts               # CSS/HTML escaping helpers
+│   └── format.ts               # CSS escaping helpers
 ├── geometry/, layout/, paths/, snapping/
 │   └── cornerKernel.ts    # the ONE rounded / smoothed corner construction,
 │                            at any interior angle, shared by rectangles and
@@ -1636,44 +1636,36 @@ A body VALUE no graph owns (a clone being materialized, a LocalScene overlay pat
 without serializing a document. The agent's edit feedback reports what it
 would refuse.
 
-**Behavior emission** (`emitBehavior.ts`). Entries are admitted once per
-OWNER node id: shape-validated (`behavior-invalid`), each code field held to
-`MAX_BEHAVIOR_CODE_BYTES` and the list to 32 (`behavior-limit-exceeded`), an
-entry id owned by another node dropped (`behavior-entry-duplicate`). Disabled
-entries ride the manifest with their flag and emit nothing. `css` becomes one
-`[data-crystal-id=…]>.crystal-body{…}` rule in `<style data-crystal-behavior>`
-only if a CSS-tokenizer pass proves it cannot close or escape that block
-(`behavior-css-rejected`); `html` is emitted as a `data-crystal-behavior`
-wrapper inside every occurrence's `.crystal-children`, after its child nodes,
-only when it is a balanced fragment with no comment, raw-text or document-level
-tag and no svg/math breakout (`behavior-html-rejected`). The manifest
-(`#crystal-behavior`) lists every admitted entry, the page root keys and,
-parallel to them, the node id each page stands for.
+**Behavior checks** (`emitBehavior.ts`). `admitNodeBehavior(node, warn)`
+returns the entries of one node a writer would accept, in authored order:
+each is shape-validated (`behavior-invalid`), each code field held to
+`MAX_BEHAVIOR_CODE_BYTES` and the list to 32 (`behavior-limit-exceeded`);
+disabled entries are admitted with their flag. `behaviorCssRule(nodeId, css)`
+answers the `[data-crystal-id=…]>.crystal-body{…}` rule an entry's `css`
+becomes, or `null` when a CSS-tokenizer pass cannot prove it stays inside that
+block. `behaviorHtmlIsSafe(html)` accepts only a balanced fragment with no
+comment, raw-text or document-level tag and no svg/math breakout.
 
 **Keyframes.** A browser drops an `@keyframes` nested in a style rule, so each
 `@keyframes` (or vendor-prefixed `@-webkit-keyframes`) block at the TOP LEVEL of
-an entry's `css` is hoisted out of the scope rule to the top of the behavior
-sheet, renamed `crystal-<digest of owner and entry>-<name>`
+an entry's `css` is hoisted out of the scope rule and placed ahead of it,
+renamed `crystal-<digest of owner and entry>-<name>`
 (`behaviorKeyframesName`, stable across exports), and every reference to it in
 that entry's `animation` / `animation-name` / `-webkit-animation(-name)`
 declarations is renamed to match. An entry sees only its own keyframes; a name
 reached through `var()` is not renamed. The whole `css` is refused
-(`behavior-css-rejected`) when a keyframes block cannot be hoisted safely: one
+(`behaviorCssRule` answers `null`) when a keyframes block cannot be hoisted safely: one
 nested in a rule, a condition or another keyframes block, a name that is not a
 plain identifier (a string, two names, a comment), a reserved name (`none`, a
 CSS-wide keyword or any `animation` shorthand keyword such as `ease`,
 `infinite` or `forwards`), or no block. The hoisted block passed the same
 tokenizer scope check, so it is balanced and cannot escape.
 
-An enabled entry's `params` become one more rule on the same body scope,
-emitted just before the entry's own CSS: `--<key>:<value>` per param (number +
-unit, the color hex, the select option, a toggle as `1` / `0`). Param values
-are document data, so only a validated entry's params reach it, and the
-declarations pass the same scope admission as authored CSS
-(`behavior-params-rejected`). Rules land in entry order, so when two enabled
-entries of one node declare the same key the later entry wins by the cascade.
-The manifest carries each entry's typed values as `params` (absent when it has
-none).
+`behaviorParamsRule(nodeId, params)` is an entry's `params` as one more rule
+on the same body scope: `--<key>:<value>` per param (number + unit, the color
+hex, the select option, a toggle as `1` / `0`), or `null` when it has none or
+the declarations fail the same scope admission as authored CSS. Param values
+are document data, so only a validated entry's params reach it.
 
 ## Writes (CRDT plumbing)
 
