@@ -9,12 +9,7 @@ import {
   type ComponentIndexReader,
   type SceneGraphLike,
 } from '@repo/engine/scene';
-import { GeometryResourcePendingError } from '../../geometry-projection/environment';
-import type { LayoutResult } from './types';
-import {
-  getRegisteredAllSubsets,
-  isCodepointCoveredByCmap,
-} from './harfbuzzjs/fontRegistry';
+import { isCodepointCoveredByCmap } from './harfbuzzjs/fontRegistry';
 import { resolveFallbackFont } from './fonts/resolveFallbackFont';
 
 export type ReadyFont = UsedFont & {
@@ -83,32 +78,4 @@ export function textNodeIdsUsingFont(
     }
   }
   return result;
-}
-
-/** Reject a layout that still depends on browser/system fallback metrics. */
-export function assertLayoutFontResourcesReady(layout: LayoutResult): void {
-  for (const line of layout.lines) {
-    for (const run of line.runs) {
-      const italic = run.fontStyle === 'italic';
-      const faces = getRegisteredAllSubsets(
-        run.fontFamily,
-        run.fontWeight,
-        italic,
-      );
-      const ready = Array.from(run.text).every((character) => {
-        const codepoint = character.codePointAt(0)!;
-        return faces.some(
-          (face) =>
-            face.unicodeRanges === undefined ||
-            face.unicodeRanges.some(
-              ([start, end]) => codepoint >= start && codepoint <= end,
-            ),
-        );
-      });
-      if (faces.length > 0 && ready) continue;
-      throw new GeometryResourcePendingError(
-        `font:${run.fontFamily}:${run.fontWeight}:${italic ? 'italic' : 'normal'}`,
-      );
-    }
-  }
 }

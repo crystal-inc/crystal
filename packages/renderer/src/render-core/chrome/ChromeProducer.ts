@@ -220,9 +220,8 @@ const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
  * cache). The bounded chrome stays per-frame (the marquee / pen rubber-band wakes
  * the loop with an EMPTY dirty, so it must not be gated off).
  *
- * Live-measurement chrome (`collectMeasurementChrome` + friends) has no live
- * gesture producer yet (no gesture computes `Measurement[]` today), so it is not
- * gathered here — it lands when a measurement gesture drives it.
+ * Live-measurement chrome has no gesture producer yet (no gesture computes
+ * `Measurement[]` today), so it is not gathered here.
  */
 function createSelectionWorldSummaryReader(
   owner: CacheSlot<SelectionChromePreparation | null>,
