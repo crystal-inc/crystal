@@ -34,6 +34,7 @@ import type {
   LocalAgentGeometryResult,
 } from '@repo/api-contracts/local-ai/helper';
 import type {
+  AgentCatalog,
   AgentModelDiscovery,
   ManagedProvider,
   ProviderConnectionRequest,
@@ -44,7 +45,11 @@ import type {
   LocalAiPublication,
 } from '@repo/api-contracts';
 
-export type { ManagedProvider } from '@repo/api-contracts';
+export type {
+  AgentCatalog,
+  AgentCatalogEntry,
+  ManagedProvider,
+} from '@repo/api-contracts';
 
 export type ProviderPreparationProgress =
   | { phase: 'downloading'; receivedBytes: number; totalBytes: number }
@@ -150,6 +155,12 @@ export interface LocalAiHost {
     signal?: AbortSignal,
     provider?: ManagedProvider,
   ): Promise<AgentModelDiscovery>;
+  /**
+   * Agents this Mac can run: the native CLIs and, behind the helper's
+   * developer flag, ACP registry agents. Local only; never published to the
+   * server.
+   */
+  agentCatalog?(signal?: AbortSignal): Promise<AgentCatalog>;
   execute(
     assignment: LocalAiAssignment,
     signal: AbortSignal,

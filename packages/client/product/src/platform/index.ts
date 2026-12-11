@@ -17,6 +17,8 @@ export {
   type BrowserViewRect,
 } from './BrowserHost';
 export type {
+  AgentCatalog,
+  AgentCatalogEntry,
   AppUpdatesHost,
   ClientHost,
   CloseBarrierHandlers,

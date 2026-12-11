@@ -1114,3 +1114,22 @@ it('delivers the current setup issues, then every change, and retries on request
   unsubscribe();
   expect(stop).toHaveBeenCalledOnce();
 });
+
+it('reads the agent catalog from the helper and validates it', async () => {
+  const catalog = {
+    registry: 'current',
+    agents: [{ id: 'acp:gemini', displayName: 'Gemini CLI', tier: 'popular' }],
+  };
+  const invoke = vi.fn(async (command: string) =>
+    command === 'local_ai_agent_catalog' ? catalog : undefined,
+  );
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await expect(host.agentCatalog!()).resolves.toEqual(catalog);
+  invoke.mockResolvedValueOnce({
+    registry: 'current',
+    agents: [{ id: 'gemini', displayName: 'Gemini', tier: 'other' }],
+  });
+  await expect(host.agentCatalog!()).rejects.toThrow();
+  await host.dispose();
+  await expect(host.agentCatalog!()).rejects.toThrow('LOCAL_AI_DISPOSED');
+});

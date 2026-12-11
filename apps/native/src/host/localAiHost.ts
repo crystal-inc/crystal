@@ -7,6 +7,7 @@ import {
 import {
   LocalFilePreviewSchema,
   LocalFileRequestSchema,
+  AgentCatalogSchema,
   AgentModelDiscoverySchema,
   BROWSER_PLACE_ON_CANVAS_TIMEOUT_MS,
   BrowserExecutionSchema,
@@ -545,6 +546,11 @@ export function createNativeLocalAiHost(
           provider === undefined ? undefined : { provider },
         ),
       );
+    },
+    async agentCatalog(signal) {
+      available();
+      signal?.throwIfAborted();
+      return AgentCatalogSchema.parse(await invoke('local_ai_agent_catalog'));
     },
     async *execute(rawAssignment, signal) {
       available();

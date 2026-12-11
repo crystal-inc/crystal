@@ -117,6 +117,19 @@ pub async fn local_ai_discover(
 }
 
 #[tauri::command]
+pub async fn local_ai_agent_catalog(
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    Ok(expect_kind(
+        &state,
+        json!({"kind":"agent-catalog"}),
+        "agent-catalog-result",
+    )
+    .await?["catalog"]
+        .clone())
+}
+
+#[tauri::command]
 pub async fn local_ai_execute(
     assignment: Value,
     request_id: String,

@@ -81,6 +81,7 @@ commands.allow = [
   "local_ai_public_key",
   "local_ai_sign_challenge",
   "local_ai_discover",
+  "local_ai_agent_catalog",
   "local_ai_connect_provider",
   "local_ai_prepare_provider",
   "local_ai_setup_issues",
