@@ -20,36 +20,20 @@ function setup() {
     shiftKey: false,
     preventDefault: vi.fn(),
   });
-  const navigation = {
-    openInternal: vi.fn(() => true),
-    openExternal: vi.fn(async () => undefined),
-  };
+  const navigation = { openExternal: vi.fn(async () => undefined) };
   return { anchor, event, navigation };
 }
 
-it('opens an ordinary web link in Crystal even when Markdown requests a new window', async () => {
-  const { event, navigation } = setup();
+it('opens every web link in the system browser, whatever its target or modifier', async () => {
+  const { anchor, event, navigation } = setup();
   const click = event();
   await navigateEditorLink(click, navigation);
   expect(click.preventDefault).toHaveBeenCalledOnce();
-  expect(navigation.openInternal).toHaveBeenCalledExactlyOnceWith(
+  expect(navigation.openExternal).toHaveBeenLastCalledWith(
     'https://example.com/preview',
   );
-  expect(navigation.openExternal).not.toHaveBeenCalled();
-});
 
-it('opens explicitly external, Command-clicked and Ctrl-clicked links in the system browser', async () => {
-  const { anchor, event, navigation } = setup();
-  anchor.href = 'https://claude.ai/settings/usage';
-  anchor.dataset.linkTarget = 'external';
-  const externalClick = event();
-  await navigateEditorLink(externalClick, navigation);
-  expect(externalClick.preventDefault).toHaveBeenCalledOnce();
-  expect(navigation.openExternal).toHaveBeenCalledExactlyOnceWith(
-    'https://claude.ai/settings/usage',
-  );
-
-  delete anchor.dataset.linkTarget;
+  anchor.removeAttribute('target');
   for (const [modifier, url] of [
     ['metaKey', 'https://example.com/mac'],
     ['ctrlKey', 'https://example.com/windows'],
@@ -61,7 +45,6 @@ it('opens explicitly external, Command-clicked and Ctrl-clicked links in the sys
     expect(navigation.openExternal, modifier).toHaveBeenLastCalledWith(url);
   }
   expect(navigation.openExternal).toHaveBeenCalledTimes(3);
-  expect(navigation.openInternal).not.toHaveBeenCalled();
 });
 
 it('leaves internal routes, non-web destinations, downloads and handled clicks alone', async () => {
@@ -89,17 +72,15 @@ it('leaves internal routes, non-web destinations, downloads and handled clicks a
   const handledClick = { ...event(), defaultPrevented: true };
   await navigateEditorLink(handledClick, navigation);
   expect(handledClick.preventDefault).not.toHaveBeenCalled();
-  expect(navigation.openInternal).not.toHaveBeenCalled();
   expect(navigation.openExternal).not.toHaveBeenCalled();
 });
 
-it('reports a failed browser action instead of navigating the editor document', async () => {
+it('reports a failed system browser opening', async () => {
   const { event, navigation } = setup();
   const click = event();
-  navigation.openInternal.mockReturnValue(false);
+  navigation.openExternal.mockRejectedValueOnce(new Error('unavailable'));
   await expect(navigateEditorLink(click, navigation)).rejects.toThrow(
     'unavailable',
   );
   expect(click.preventDefault).toHaveBeenCalledOnce();
-  expect(navigation.openExternal).not.toHaveBeenCalled();
 });

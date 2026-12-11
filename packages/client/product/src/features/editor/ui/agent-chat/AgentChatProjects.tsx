@@ -56,7 +56,7 @@ export function AgentChatProjects({
       ) : null}
       {error ? (
         <div role='alert' className='px-3 pb-2 text-label text-app-label-muted'>
-          <TextWithLinks text={error} external />
+          <TextWithLinks text={error} />
         </div>
       ) : null}
     </>
