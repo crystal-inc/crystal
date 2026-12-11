@@ -16,7 +16,7 @@ LINKS=(
   # mirror root node_modules into the physical submodule path so pnpm's
   # package-local links resolve after traversing the workspace symlink
   ".private/crystal-server/node_modules|../../node_modules"
-  # crystal-server reaches crystal (its packages/* links, prepare:wasm, patches)
+  # crystal-server reaches crystal (its apps/mcp and packages/* links, prepare:wasm)
   # through this path: a plain symlink to the enclosing checkout, ignored there
   ".private/crystal-server/.private/crystal|../../.."
 )
