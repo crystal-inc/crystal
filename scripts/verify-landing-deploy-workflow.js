@@ -43,6 +43,12 @@ for (const unrelatedPath of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.y
 }
 
 assert.match(source, /workflow_dispatch:/);
+// A manual run deploys production unless development is chosen, so the
+// button keeps doing what it always did.
+assert.match(
+  source,
+  /target:\s*\n(?:\s+[\w-]+:.*\n)*?\s+default: production\s*\n\s+type: choice\s*\n\s+options:\s*\n\s+- production\s*\n\s+- development\n/,
+);
 assert.match(source, /pull_request:/);
 assert.match(source, /push:/);
 assert.match(source, /branches:\s*\[main\]/);
@@ -68,12 +74,13 @@ assert.match(
   /if: \(github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'push'\) && github\.ref == 'refs\/heads\/main'/,
 );
 
-// Development: every push to main, after validation, into its own Worker
-// and database, with nothing that can reach production.
+// Development: every push to main, or a manual run that chooses it, after
+// validation, into its own Worker and database, with nothing that can reach
+// production.
 assert.match(developmentBlock, /needs:\s+validate/);
 assert.match(
   developmentBlock,
-  /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/,
+  /if: \(github\.event_name == 'push' \|\| inputs\.target == 'development'\) && github\.ref == 'refs\/heads\/main'/,
 );
 assert.match(developmentBlock, /environment:\s*\n\s+name:\s+development/);
 assert.match(developmentBlock, /group:\s+landing-development/);
@@ -89,11 +96,11 @@ assert.match(developmentBlock, /pnpm --filter=landing verify:cloudflare:built/);
 assert.match(developmentBlock, wranglerAction);
 assert.match(developmentBlock, /command:\s+deploy --config dist\/server\/wrangler\.json/);
 
-// Production: only a manual run from main, after validation.
+// Production: only a manual run from main that chooses it, after validation.
 assert.match(deployBlock, /needs:\s+validate/);
 assert.match(
   deployBlock,
-  /if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/,
+  /if: github\.event_name == 'workflow_dispatch' && inputs\.target == 'production' && github\.ref == 'refs\/heads\/main'/,
 );
 assert.match(deployBlock, /environment:\s*\n\s+name:\s+production/);
 assert.match(deployBlock, /group:\s+landing-production/);

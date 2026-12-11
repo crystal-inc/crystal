@@ -2,6 +2,15 @@ name: Landing CI and deployment
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy main
+        required: true
+        default: production
+        type: choice
+        options:
+          - production
+          - development
   pull_request:
     branches: [main]
     paths:
@@ -27,7 +36,9 @@ permissions:
 # A push to main that touches the landing validates it and deploys it to
 # development (dev.crystal.design). Production (crystal.design) deploys only
 # from a manual run on main, so what reaches it is a commit already seen on
-# development. Pull request runs remain paused to conserve Actions minutes.
+# development. A manual run can also target development, to redeploy it
+# without a landing change. Pull request runs remain paused to conserve
+# Actions minutes.
 jobs:
   validate:
     if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'
@@ -79,7 +90,7 @@ jobs:
 
   deploy-development:
     name: Deploy landing to development
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || inputs.target == 'development') && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -138,7 +149,7 @@ jobs:
 
   deploy:
     name: Deploy landing to production
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'production' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
