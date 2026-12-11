@@ -24,6 +24,11 @@ import {
   type CodeProjectLocalInput,
 } from './code-project';
 import { AgentCatalogSchema } from './agents/catalog';
+import {
+  AcpAgentIdSchema,
+  AgentBindingsSchema,
+  AgentInstallPlanSchema,
+} from './agents/install';
 import { ManagedProviderSchema } from './providers/identity';
 import { LOCAL_AI_LIMITS, LocalAiEnvelopeSchema } from './execution';
 import { LocalAiIdSchema } from './id';
@@ -835,6 +840,12 @@ const ProviderControlEnvelopeSchema = z
       // The local agent catalog: asked of the helper, answered with the list.
       z.object({ kind: z.literal('agent-catalog') }).strict(),
       z.object({ kind: z.literal('agent-catalog-result'), catalog: AgentCatalogSchema }).strict(),
+      // ACP agent install: the helper decides what to run, native installs and binds it.
+      z.object({ kind: z.literal('agent-install-plan'), agentId: AcpAgentIdSchema }).strict(),
+      z
+        .object({ kind: z.literal('agent-install-plan-result'), plan: AgentInstallPlanSchema })
+        .strict(),
+      z.object({ kind: z.literal('agent-binaries'), agents: AgentBindingsSchema }).strict(),
       // The on-device design agent: its oRPC contract, served by the helper and streamed back.
       z
         .object({

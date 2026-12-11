@@ -32,6 +32,23 @@ it.each([
       registry: 'disabled',
     },
   },
+  { kind: 'agent-install-plan', agentId: 'acp:gemini' },
+  {
+    kind: 'agent-install-plan-result',
+    plan: { source: 'user', agentId: 'acp:gemini', path: '/usr/local/bin/gemini' },
+  },
+  {
+    kind: 'agent-binaries',
+    agents: {
+      'acp:gemini': {
+        path: '/usr/local/bin/gemini',
+        runtime: 'native',
+        version: '1.0.0',
+        source: 'user',
+        verified: false,
+      },
+    },
+  },
   { kind: 'provider-connection', result: { phase: 'cancelled' } },
 ])('keeps $kind confined to local helper transport', (payload) => {
   const frame = { version: 1, requestId: 'control', sequence: 0, payload };
