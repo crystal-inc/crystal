@@ -45,7 +45,6 @@ import {
   type WorkspaceAccess,
 } from './workspaceEditAuthority';
 import { WorkspacePermissionStatus } from './WorkspacePermissionStatus';
-import { RetainWorkspaceDocumentContext } from './workspaceDocumentHandoff';
 import { WorkspaceAccessDeniedError } from './hydrateFromAuthority';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
 import { workspaceOpenErrorMessage } from './workspaceOpenErrorMessage';
@@ -240,7 +239,6 @@ export interface DocumentLifecycle {
     factory: (signal: AbortSignal) => Promise<OpenResource>,
   ): Promise<OpenResource>;
   drain(id: string, opening: Promise<OpenResource>): Promise<void>;
-  retain(id: string, opening: Promise<OpenResource>): (() => void) | undefined;
 }
 // Retirement belongs to the exact account/session/link cache, even after a route unmount.
 const retiringDocuments = new Map<string, Promise<void>>();
@@ -329,17 +327,6 @@ export function createDocumentLifecycle(): DocumentLifecycle {
       return opening;
     },
     drain,
-    retain(id, opening) {
-      const owner = owners.get(id);
-      if (!owner || owner.opening !== opening) return;
-      owner.borrowers++;
-      let retained = true;
-      return () => {
-        if (!retained) return;
-        retained = false;
-        void drain(id, opening);
-      };
-    },
   };
 }
 
@@ -946,11 +933,9 @@ function ResourceView({
   offline,
   children,
   retryOpening,
-  retain,
 }: WorkspaceRealtimeProviderProps & {
   resource: OpenResource;
   retryOpening(): void;
-  retain(): (() => void) | undefined;
 }) {
   const snapshot = useSyncExternalStore(
     resource.subscribe,
@@ -1020,11 +1005,7 @@ function ResourceView({
             }}
           >
             {status}
-            <RetainWorkspaceDocumentContext
-              value={{ document: resource.document, retain }}
-            >
-              {children}
-            </RetainWorkspaceDocumentContext>
+            {children}
           </ResourceTransportContext>
         </WorkspaceConnectionProvider>
       </WorkspaceHeadProvider>
@@ -1041,10 +1022,7 @@ function WorkspaceRealtimeDocumentProvider({
   retryOpening(): void;
 }) {
   const sync = useDocumentSync();
-  const [resource, setResource] = useState<{
-    opened: OpenResource;
-    retain(): (() => void) | undefined;
-  } | null>(null);
+  const [resource, setResource] = useState<OpenResource | null>(null);
   const [failure, setFailure] = useState<Error | null>(null);
   useMountEffect(() => {
     let cancelled = false;
@@ -1100,7 +1078,7 @@ function WorkspaceRealtimeDocumentProvider({
           if (acquiredProps.fetchDocument !== opened.fetchDocument)
             acquiredProps.releaseOrigin?.();
           if (!cancelled) {
-            // A retained canvas owns this resource's authority. Recheck through
+            // An earlier borrower owns this resource's authority. Recheck through
             // its captured origin and epoch fence instead of discarding a new
             // borrower's answer or publishing one that a newer check superseded.
             await opened.refreshAccess('reconnect').catch((error: unknown) => {
@@ -1110,12 +1088,7 @@ function WorkspaceRealtimeDocumentProvider({
         }
         if (cancelled) drain();
         else {
-          const ownedOpening = opening;
-          const ownedKey = key;
-          setResource({
-            opened,
-            retain: () => lifecycle.retain(ownedKey, ownedOpening),
-          });
+          setResource(opened);
           // Reopened in the other format, or from a newer compact snapshot:
           // the lifecycle retired this resource; remount onto its successor.
           const remountOnReopen = () => {
@@ -1165,18 +1138,13 @@ function WorkspaceRealtimeDocumentProvider({
     );
   }
   return resource ? (
-    <ResourceView
-      {...props}
-      resource={resource.opened}
-      retain={resource.retain}
-      retryOpening={retryOpening}
-    />
+    <ResourceView {...props} resource={resource} retryOpening={retryOpening} />
   ) : (
     (props.fallback ?? null)
   );
 }
 
-/** Main and side views borrow one canonical resource under the same captured acquisition identity. */
+/** Views of one document borrow one canonical resource under the same captured acquisition identity. */
 export function WorkspaceRealtimeProvider(
   props: WorkspaceRealtimeProviderProps,
 ) {

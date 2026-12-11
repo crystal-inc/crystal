@@ -14,7 +14,7 @@
 
 /** Registry of editor storage keys — no magic strings at call sites. */
 export const EDITOR_STORAGE_KEYS = {
-  /** Versioned cards, view UI and pane layout, qualified by signed-in owner. */
+  /** Main's saved views, qualified by signed-in owner. */
   editorSpace: 'editorSpace',
   editorTabs: 'editorTabs',
   canvasAccessibility: 'canvasAccessibility',
@@ -48,9 +48,9 @@ export const EDITOR_STORAGE_KEYS = {
   /** Collapsed page groups, keyed by workspace id then group id. */
   pageGroupCollapse: 'pageGroupCollapse',
   /**
-   * The pages this reader has OPEN as tabs, keyed by workspace id. A reader's
-   * working set, not the document's: closing a tab hides the page from this
-   * reader's strip and nobody else's.
+   * Read-once legacy key: the pages a reader had open as tabs, keyed by
+   * workspace id, from before the tab strip. Nothing writes it any more; the
+   * strip reads it once when it has no tabs saved.
    */
   openPageTabs: 'openPageTabs',
   /**

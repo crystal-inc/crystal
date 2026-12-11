@@ -31,16 +31,12 @@ afterEach(() => {
 
 describe('page creation navigation intent', () => {
   it.each(['add', 'duplicate'] as const)(
-    '%s preserves newer browser, page and route choices',
+    '%s preserves newer tab, page and route choices',
     async (operation) => {
       const harness = createRef<HarnessValue>();
       const { doc, unmount } = await renderWithDoc(
         <RouterProvider>
-          <EditorTabsProvider
-            ownerId={crypto.randomUUID()}
-            createBrowser={() => null}
-            createCanvas={() => null}
-          >
+          <EditorTabsProvider ownerId={crypto.randomUUID()}>
             <Harness ref={harness} />
           </EditorTabsProvider>
         </RouterProvider>,
@@ -54,7 +50,7 @@ describe('page creation navigation intent', () => {
       );
       const original = workspaceActions.runWorkspaceAction;
       for (const choice of [
-        'browser',
+        'tab',
         'page',
         'page-return',
         'route',
@@ -83,11 +79,11 @@ describe('page creation navigation intent', () => {
               ? harness.current!.actions.addPage()
               : harness.current!.actions.duplicatePage(source);
         });
-        if (choice === 'browser')
+        if (choice === 'tab')
           act(() => {
             harness.current!.tabs.open(
-              { kind: 'browser', contentViewId: 'later-browser' },
-              'Browser',
+              { kind: 'canvas', workspaceId: doc.id, pageId: 'later-tab' },
+              'Later',
             );
           });
         if (choice === 'page')

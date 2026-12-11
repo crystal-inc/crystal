@@ -1,5 +1,5 @@
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useState } from 'react';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import {
   useCanvasTokensActions,
@@ -12,10 +12,7 @@ import {
 } from '@/features/editor/core/storage/editorStorage';
 import { TooltipSizeProvider } from '@repo/ui-kit/overlays';
 import { CardSectionHeading } from './CardSectionHeading';
-import { SharedLayers, SharedLayersTitle } from './SharedLayers';
-import { MainTokensUnavailable } from './MainTokensUnavailable';
-import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
-import { useSharedLayers } from '../../core/hooks/useSharedLayers';
+import { SharedLayers } from './SharedLayers';
 import { Layers } from '@/features/editor/ui/layers';
 import { AiNotices } from '@/features/editor/ui/ai';
 import {
@@ -70,22 +67,16 @@ export const COLUMN_BOTTOM_INSET = 80;
  * report. Layers has no automatic ceiling, so it uses the Tokens ceiling as its seed.
  */
 const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
-const noLayersSubscription = () => () => {};
-const defaultLayersOpen = () => true;
 
-export function SidebarHomeView({
-  mode = 'page',
-}: {
-  mode?: 'page' | 'space';
-} = {}) {
+export function SidebarHomeView() {
   return (
     <ReactProfilerBoundary id='sidebar'>
-      <SidebarHomeViewContent onPage={mode === 'page'} />
+      <SidebarHomeViewContent />
     </ReactProfilerBoundary>
   );
 }
 
-function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
+function SidebarHomeViewContent() {
   const openAgentSettings = useOpenSettings('agents');
   const workSpace = useWorkSpace();
   const layersWidth = useAppShellLeftPanelController({
@@ -100,8 +91,6 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
       sizeKey: EDITOR_STORAGE_KEYS.sidebarTokensWidth,
     }),
   });
-  const sharedLayers = useSharedLayers();
-  const mainTokens = useMainTokensEligibility();
   const hasRootNodes = useSceneHasRootNodes();
   // A sibling can move a module without resizing it, changing its drag range.
   const [columnLayoutVersion, setColumnLayoutVersion] = useState(0);
@@ -109,19 +98,13 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
     () => setColumnLayoutVersion((version) => version + 1),
     [],
   );
-  const showLayers = onPage || sharedLayers.showsSide;
-  const layersHaveContent = sharedLayers.showsSide
-    ? sharedLayers.sideHasLayers
-    : hasRootNodes;
+  const layersHaveContent = hasRootNodes;
   const canvasTokensRequested = useCanvasTokensRequested();
   const { dismiss: dismissCanvasTokens } = useCanvasTokensActions();
   // Asked for, and the panel not already doing the job. The ask comes first:
   // the module stands IN FOR the Tokens panel, and standing in for something
   // nobody wanted is just clutter on the canvas.
-  const canvasTokensShown =
-    canvasTokensRequested &&
-    mainTokens.availableInSpace &&
-    !workSpace.tokensOpen;
+  const canvasTokensShown = canvasTokensRequested && !workSpace.tokensOpen;
   // A restored card starts in place; a later pin can reveal it, including
   // when the surrounding editor intentionally skips its own entrance.
   const [tokensEntrance, setTokensEntrance] = useState({
@@ -134,18 +117,9 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
       animate: canvasTokensShown,
     });
   }
-  const [pageLayersOpen, setPageLayersOpen] = useState(true);
-  const canvasLayers = sharedLayers.canvasLayers;
-  const spaceLayersOpen = useSyncExternalStore(
-    canvasLayers?.subscribe ?? noLayersSubscription,
-    canvasLayers?.get ?? defaultLayersOpen,
-  );
-  const layersOpen = canvasLayers ? spaceLayersOpen : pageLayersOpen;
+  const [layersOpen, setLayersOpen] = useState(true);
   const layersExpanded = layersOpen && layersHaveContent;
-  const toggleLayers = () => {
-    if (canvasLayers) canvasLayers.set(!canvasLayers.get());
-    else setPageLayersOpen((open) => !open);
-  };
+  const toggleLayers = () => setLayersOpen((open) => !open);
 
   // What the Tokens module has to show, asked here as well as inside the module
   // because it is the COLUMN that has to know: a module with nothing in it
@@ -177,15 +151,11 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
     readonly floor: number;
     readonly resizable: boolean;
   }> = [
-    ...(showLayers
-      ? [
-          {
-            module: 'layers' as const,
-            floor: MODULE_MIN_HEIGHT,
-            resizable: layersExpanded,
-          },
-        ]
-      : []),
+    {
+      module: 'layers' as const,
+      floor: MODULE_MIN_HEIGHT,
+      resizable: layersExpanded,
+    },
     ...(canvasTokensShown
       ? [
           {
@@ -331,7 +301,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
           gap: CONTROL_ROW_INSET,
         }}
       >
-        {onPage && workSpace.modelCatalogNotice ? (
+        {workSpace.modelCatalogNotice ? (
           <AiNotices
             scope='workspace-actions-notice'
             className='pointer-events-auto w-72 max-w-full shrink-0 rounded-[10px] bg-app-surface py-2 shadow-sm'
@@ -343,76 +313,74 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
           />
         ) : null}
 
-        {showLayers ? (
-          // The one module the column may squeeze past its own content, and
-          // the last to be asked for height it is not using.
-          <SidebarModuleRegion
-            module={layersHeight}
-            width={layersWidth}
-            widthHandleLabel='Resize Layers width'
-            collapsed={!layersExpanded}
-            surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
-            below={canvasTokensShown ? tokensHeight : null}
-            handle={ruleFor('layers', 'Resize Layers')}
-            shrink={layersExpanded ? 1 : 0}
-            shrinkPastContent={layersExpanded}
+        {/* The one module the column may squeeze past its own content, and
+            the last to be asked for height it is not using. */}
+        <SidebarModuleRegion
+          module={layersHeight}
+          width={layersWidth}
+          widthHandleLabel='Resize Layers width'
+          collapsed={!layersExpanded}
+          surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
+          below={canvasTokensShown ? tokensHeight : null}
+          handle={ruleFor('layers', 'Resize Layers')}
+          shrink={layersExpanded ? 1 : 0}
+          shrinkPastContent={layersExpanded}
+        >
+          <FloatingContainer
+            as='section'
+            aria-label='Layers'
+            radius={RIGHT_PANEL_MODULE_RADIUS}
+            // Sized by its content, and the only module that may shrink — so it
+            // fills what the capped ones leave when the tree is long, and takes
+            // only what the tree needs when it is short. Until the reader says
+            // otherwise, and then it is exactly as tall as they said.
+            //
+            // A pinned card refuses to shrink ONLY while it ends the column,
+            // and that condition is the whole of it. Refusing lets the card
+            // overflow the box the column gave it and paint past the column's
+            // bottom, over the canvas the column already floats on — which is
+            // what "drag the bottom edge down" has to mean for the module at
+            // the bottom, and harmless there because nothing is under it.
+            //
+            // With a card BELOW, the same refusal paints straight over that
+            // card: Layers ran on underneath the Tokens module, its rows
+            // showing past both of its edges. The earlier comment here said
+            // "for the module at the bottom" and then applied the rule to
+            // every pinned module, which is how a stated condition goes
+            // missing. With something below, the card stays inside its box
+            // and the drag range is what keeps the height honest.
+            className={`pointer-events-auto flex min-h-0 flex-col${
+              layersHeight.height !== null && endsTheColumn('layers')
+                ? ' shrink-0'
+                : ''
+            }`}
+            style={{ height: layersHeight.height ?? undefined }}
           >
-            <FloatingContainer
-              as='section'
-              aria-label='Layers'
-              radius={RIGHT_PANEL_MODULE_RADIUS}
-              // Sized by its content, and the only module that may shrink — so it
-              // fills what the capped ones leave when the tree is long, and takes
-              // only what the tree needs when it is short. Until the reader says
-              // otherwise, and then it is exactly as tall as they said.
-              //
-              // A pinned card refuses to shrink ONLY while it ends the column,
-              // and that condition is the whole of it. Refusing lets the card
-              // overflow the box the column gave it and paint past the column's
-              // bottom, over the canvas the column already floats on — which is
-              // what "drag the bottom edge down" has to mean for the module at
-              // the bottom, and harmless there because nothing is under it.
-              //
-              // With a card BELOW, the same refusal paints straight over that
-              // card: Layers ran on underneath the Tokens module, its rows
-              // showing past both of its edges. The earlier comment here said
-              // "for the module at the bottom" and then applied the rule to
-              // every pinned module, which is how a stated condition goes
-              // missing. With something below, the card stays inside its box
-              // and the drag range is what keeps the height honest.
-              className={`pointer-events-auto flex min-h-0 flex-col${
-                layersHeight.height !== null && endsTheColumn('layers')
-                  ? ' shrink-0'
-                  : ''
-              }`}
-              style={{ height: layersHeight.height ?? undefined }}
+            <CardSectionHeading
+              id='sidebar-layers-heading'
+              elementRef={layersHeadingRef}
+              open={layersOpen}
+              fullWidth
+              compact={!layersExpanded}
+              onToggle={toggleLayers}
             >
-              <CardSectionHeading
-                id='sidebar-layers-heading'
-                elementRef={layersHeadingRef}
-                open={layersOpen}
-                fullWidth
-                compact={!layersExpanded}
-                onToggle={toggleLayers}
+              Layers
+            </CardSectionHeading>
+            {/* The virtualized tree owns its scroll container. */}
+            {layersExpanded ? (
+              <div
+                className='flex min-h-0 flex-1 flex-col px-1'
+                style={{ paddingBottom: LAYERS_CONTENT_BOTTOM_PADDING }}
               >
-                <SharedLayersTitle />
-              </CardSectionHeading>
-              {/* The virtualized tree owns its scroll container. */}
-              {layersExpanded ? (
-                <div
-                  className='flex min-h-0 flex-1 flex-col px-1'
-                  style={{ paddingBottom: LAYERS_CONTENT_BOTTOM_PADDING }}
-                >
-                  <TooltipSizeProvider size='compact'>
-                    <ReactProfilerBoundary id='layers'>
-                      <SharedLayers contentRef={layersTreeRef} />
-                    </ReactProfilerBoundary>
-                  </TooltipSizeProvider>
-                </div>
-              ) : null}
-            </FloatingContainer>
-          </SidebarModuleRegion>
-        ) : null}
+                <TooltipSizeProvider size='compact'>
+                  <ReactProfilerBoundary id='layers'>
+                    <SharedLayers contentRef={layersTreeRef} />
+                  </ReactProfilerBoundary>
+                </TooltipSizeProvider>
+              </div>
+            ) : null}
+          </FloatingContainer>
+        </SidebarModuleRegion>
 
         {canvasTokensShown ? (
           // Last in the column, so its rule rides its own bottom edge — and the
@@ -457,20 +425,16 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
              *  to a floor; told the height was CHOSEN, it fills it, because a
              *  card stopping short of the rule the reader just dragged reads
              *  as the drag not taking. `pinned` is which of the two. */}
-            {mainTokens.eligible ? (
-              <CanvasTokensModule
-                maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
-                minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
-                pinned={tokensHeight.height !== null}
-                // The same act as the titlebar's Tokens button, and
-                // deliberately the same call: the module standing in for the
-                // panel must not have a second way of opening it.
-                onOpenPanel={workSpace.showTokens}
-                onDismiss={dismissCanvasTokens}
-              />
-            ) : (
-              <MainTokensUnavailable />
-            )}
+            <CanvasTokensModule
+              maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
+              minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
+              pinned={tokensHeight.height !== null}
+              // The same act as the titlebar's Tokens button, and
+              // deliberately the same call: the module standing in for the
+              // panel must not have a second way of opening it.
+              onOpenPanel={workSpace.showTokens}
+              onDismiss={dismissCanvasTokens}
+            />
           </SidebarModuleRegion>
         ) : null}
       </div>

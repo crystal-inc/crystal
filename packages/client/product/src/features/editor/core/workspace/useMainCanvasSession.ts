@@ -1,4 +1,3 @@
-import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { resolveSceneTarget } from '@repo/engine/scene';
 import { captureCanvasViewSnapshot } from './canvasViewSnapshot';
 import { resolveMainOpening } from './mainOpening';
@@ -24,7 +23,6 @@ export function useMainCanvasSession() {
   const { key, legacyKey } = useWorkspaceViewIdentity();
   const surface = useWorkspaceSurface();
   const editor = useEditorSpace();
-  const tabOwner = useOptionalEditorTabsOwner();
   const [ownedSpace] = useState(createEditorSpace);
   const space = editor?.space ?? ownedSpace;
   const [session] = useState(() =>
@@ -49,10 +47,7 @@ export function useMainCanvasSession() {
       key,
       legacyKey,
       savedView: editor.getMainViewState,
-      tabs: tabOwner?.controller.getSnapshot(),
       firstPageId: doc.getUserPages()[0]?.id,
-      hasPage: (pageId) =>
-        doc.getUserPages().some((page) => page.id === pageId),
     });
     confirmSceneMirrorPage(key, opening.pageId);
     const { restoring } = opening;

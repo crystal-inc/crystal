@@ -50,10 +50,7 @@ import {
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import { publishEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
-import {
-  CANVAS_PLACEMENT_CHANGE,
-  observeOpeningPlacement,
-} from '@/features/editor/core/workspace/observeOpeningPlacement';
+import { observeOpeningPlacement } from '@/features/editor/core/workspace/observeOpeningPlacement';
 import { wireCanvasActive } from '@/features/editor/core/engine/hosts/wireCanvasActive';
 import {
   loadRenderCore,
@@ -89,8 +86,6 @@ import {
 import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sceneMirrorLimits';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { workspaceViewIdentity } from './workspaceViewIdentity';
-import { mainOpeningPageId } from './mainOpening';
-import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { showsLocalPreview } from './showsLocalPreview';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 
@@ -134,8 +129,6 @@ export function useCanvasEngine(
   session?: CanvasSession,
 ): void {
   const editorSpace = useEditorSpace();
-  const layoutOwner = editorSpace?.layoutOwner;
-  const tabOwner = useOptionalEditorTabsOwner();
   useMountEffect(() => {
     const signal = session?.signal ?? workspaceSignal;
     const state = session?.binding.state ?? mainCanvasViewState;
@@ -143,38 +136,14 @@ export function useCanvasEngine(
     const container = containerRef.current;
     if (!container || signal.aborted) return;
     // An opening clips input/overlays independently of the renderer's surface.
-    // Main stays full-window beneath Tokens and the resource-independent split.
+    // Main stays full-window beneath Tokens.
     const opening = container.closest<HTMLElement>('[data-canvas-opening]');
-    const panel = () =>
-      opening?.closest<HTMLElement>('[data-panel-space-pane]') ?? null;
     const canvasCover = (
       container.closest<HTMLElement>('[data-native-canvas-cover]') ?? container
     ).style;
     const renderer = getClientHost().renderer;
     const resourceBudgets =
       editorSpace?.resourceBudgets ?? createSharedResourceBudget();
-    const budgetVisibility = layoutOwner
-      ? {
-          isVisible: () => {
-            const maximized = layoutOwner.getSnapshot().maximizedPaneId;
-            return (
-              maximized === null ||
-              maximized ===
-                (panel()?.dataset.panelSpacePane ??
-                  session?.descriptor.paneId ??
-                  'main')
-            );
-          },
-          subscribe: (publish: () => void) => {
-            const unsubscribe = layoutOwner.subscribe(publish);
-            opening?.addEventListener(CANVAS_PLACEMENT_CHANGE, publish);
-            return () => {
-              unsubscribe();
-              opening?.removeEventListener(CANVAS_PLACEMENT_CHANGE, publish);
-            };
-          },
-        }
-      : undefined;
     let releaseResourceBudget: (() => void) | null = null;
     const attachResourceBudget = (
       host: LoadedRenderCore | NativeRenderCoreHost,
@@ -189,8 +158,6 @@ export function useCanvasEngine(
               session?.descriptor.viewId ??
               'main-canvas')
           : (session?.descriptor.viewId ?? 'main-canvas'),
-        budgetVisibility,
-        () => engine?.markDirty(),
       );
     };
 
@@ -241,33 +208,9 @@ export function useCanvasEngine(
     let detachAccessibility = (): void => {};
 
     const publishGeometry = createCanvasGeometryPublisher(state, !main);
-    let previousPanel = panel();
-    let previousCenter: { x: number; y: number } | undefined;
     const publishOrigin = (): void => {
       if (!container.isConnected) return;
-      const rect = container.getBoundingClientRect();
-      const nextPanel = panel();
-      if (main) {
-        const visible = (opening ?? container).getBoundingClientRect();
-        const center = {
-          x: visible.x - rect.x + visible.width / 2,
-          y: visible.y - rect.y + visible.height / 2,
-        };
-        if (previousCenter && previousPanel !== nextPanel)
-          state.viewport
-            .getState()
-            .rebaseOrigin(
-              center.x - previousCenter.x,
-              center.y - previousCenter.y,
-            );
-        previousCenter = center;
-        if (nextPanel) {
-          const bounds = { x: 0, y: 0, width: rect.width, height: rect.height };
-          state.viewportSize.getState().setVisible(bounds, bounds);
-        }
-      }
-      publishGeometry(rect, !main && previousPanel === nextPanel);
-      previousPanel = nextPanel;
+      publishGeometry(container.getBoundingClientRect(), !main);
     };
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry || !canPublish()) return;
@@ -401,19 +344,9 @@ export function useCanvasEngine(
         reference: getWorkspaceDocumentRef(document),
         pageId: () => provider.getActivePageId() ?? null,
         openingPage: () => {
-          const pages = document.getUserPages();
-          const id = mainOpeningPageId({
-            key: workspaceViewIdentity(
-              document.id,
-              getWorkspaceDocumentRef(document),
-            ).key,
-            tabs: tabOwner?.controller.getSnapshot(),
-            firstPageId: pages[0]?.id,
-            hasPage: (pageId) => pages.some((page) => page.id === pageId),
-          });
-          return id === undefined
-            ? undefined
-            : { id, first: id === pages[0]?.id };
+          // Main opens a file on its first page (`resolveMainOpening`).
+          const id = document.getUserPages()[0]?.id;
+          return id === undefined ? undefined : { id, first: true };
         },
         frame: () => {
           const box = canvas.getBoundingClientRect();
@@ -840,7 +773,7 @@ export function useCanvasEngine(
                 : undefined,
           });
         };
-        // Observe the opening too: divider movement changes the native mask,
+        // Observe the opening too: chrome movement changes the native mask,
         // while the engine's density watcher sees an unchanged Main surface.
         const geometryWatcher = installCanvasDensityWatcher(
           opening ?? container!,
@@ -853,7 +786,6 @@ export function useCanvasEngine(
         const releaseActive = wireCanvasActive(
           host,
           host.outputId ?? session?.descriptor.viewId,
-          budgetVisibility,
         );
         nativeCanvasActiveDispose = () => {
           geometryWatcher.destroy();

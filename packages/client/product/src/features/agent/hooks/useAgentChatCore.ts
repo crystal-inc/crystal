@@ -266,7 +266,6 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
 
   const editorContext = (text: string): AgentEditorContext => {
     const current = captureEditorContext();
-    if (current.space) return current;
     const references = splitCanvasReferences(text).filter(
       (part) => typeof part !== 'string',
     );

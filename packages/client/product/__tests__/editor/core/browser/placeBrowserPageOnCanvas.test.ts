@@ -21,11 +21,7 @@ describe('placeBrowserPageOnCanvas', () => {
     const place = (pageId: string) =>
       placeBrowserPageOnCanvas(
         () => ({ doc, activePageId: () => null }),
-        {
-          state: { url: 'https://example.com/', title: '', selection: null },
-          capturer: { capturePage },
-        },
-        { target: 'page', pane: { width: 1440, height: 900, pixelRatio: 1 } },
+        { page: { url: 'https://example.com/' }, capturer: { capturePage } },
         { pageId },
       );
 
