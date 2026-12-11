@@ -234,54 +234,6 @@ impl Registry {
         }
         Ok(lease)
     }
-    pub fn create_migration(
-        &self,
-        view: &str,
-        account: &str,
-        source: &str,
-        revision: &str,
-    ) -> Result<OpenedLibrary, LocalLibraryError> {
-        let binding = self.require_account(account)?;
-        if binding.local_library.is_some() {
-            return Err(LocalLibraryError::UnverifiedAccount);
-        }
-        self.profile.ensure()?;
-        let mut pool = self.pool.lock().map_err(|_| LocalLibraryError::Io)?;
-        if pool.index.is_none() {
-            pool.index = Some(open_index(self.profile.storage_root())?);
-        }
-        let library = super::migration::destination(
-            pool.index.as_mut().ok_or(LocalLibraryError::Io)?,
-            account,
-            source,
-            revision,
-        )?;
-        let writer = if let Some(writer) = pool.writers.get(&library).and_then(Weak::upgrade) {
-            writer
-        } else {
-            let identity = LibraryIdentity::new(&library, account)?;
-            let opened =
-                LibraryWriter::open(self.profile.storage_root().to_owned(), identity.clone());
-            let writer = match opened {
-                Ok(writer) => writer,
-                Err(LocalLibraryError::NotFound) => LibraryWriter::create_for_migration(
-                    self.profile.storage_root().to_owned(),
-                    identity,
-                    source.into(),
-                    revision.into(),
-                )?,
-                Err(error) => return Err(error),
-            };
-            let writer = Arc::new(writer);
-            pool.writers
-                .insert(library.clone(), Arc::downgrade(&writer));
-            writer
-        };
-        drop(pool);
-        let opened = self.open_inner(view, account, Some(&library), true);
-        drop(writer);
-        opened
-    }
     pub fn recovery_path(
         &self,
         account: &str,
@@ -403,41 +355,16 @@ impl Registry {
         Ok(())
     }
     pub fn require_published(&self, lease: &Lease) -> Result<(), LocalLibraryError> {
-        if !lease.writer.migration_ready(&lease.identity)? {
-            return Err(LocalLibraryError::MigrationIncomplete);
+        if !lease.writer.publication_ready(&lease.identity)? {
+            return Err(LocalLibraryError::RestoreIncomplete);
         }
         Ok(())
-    }
-    pub fn complete_migration(
-        &self,
-        view: &str,
-        handle: &str,
-        source: &str,
-        revision: &str,
-    ) -> Result<(), LocalLibraryError> {
-        let lease = self.lease(view, handle)?;
-        let pool = self.pool.lock().map_err(|_| LocalLibraryError::Io)?;
-        super::migration::complete(
-            pool.index.as_ref().ok_or(LocalLibraryError::Io)?,
-            &lease,
-            source,
-            revision,
-        )
     }
     pub fn open(
         &self,
         view: &str,
         account: &str,
         requested: Option<&str>,
-    ) -> Result<OpenedLibrary, LocalLibraryError> {
-        self.open_inner(view, account, requested, false)
-    }
-    fn open_inner(
-        &self,
-        view: &str,
-        account: &str,
-        requested: Option<&str>,
-        allow_pending: bool,
     ) -> Result<OpenedLibrary, LocalLibraryError> {
         let binding = self.require_account(account)?;
         if let Some(allowed) = &binding.local_library {
@@ -519,8 +446,8 @@ impl Registry {
                 identity.clone(),
             )?)
         };
-        if !allow_pending && !writer.migration_ready(&identity)? {
-            return Err(LocalLibraryError::MigrationIncomplete);
+        if !writer.publication_ready(&identity)? {
+            return Err(LocalLibraryError::RestoreIncomplete);
         }
         pool.writers.retain(|_, writer| writer.strong_count() > 0);
         pool.writers

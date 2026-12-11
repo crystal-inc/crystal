@@ -703,8 +703,6 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_library::commands::local_library_read_identity,
             #[cfg(target_os = "macos")]
-            local_library::commands::local_library_create_migration,
-            #[cfg(target_os = "macos")]
             local_library::commands::local_library_recovery_copies,
             #[cfg(target_os = "macos")]
             local_library::commands::local_library_restore_copy,
