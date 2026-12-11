@@ -388,9 +388,6 @@ importers:
       turbo:
         specifier: ^2.11.13
         version: 2.11.13
-      typescript-task6:
-        specifier: npm:typescript@5.9.2
-        version: typescript@5.9.2
 
   apps/landing:
     dependencies:
@@ -409,9 +406,6 @@ importers:
       '@paper-design/shaders-react':
         specifier: ^0.0.84
         version: 0.0.84(@types/react@19.3.3)(react@19.3.1)
-      '@repo/paint':
-        specifier: workspace:*
-        version: link:../../packages/paint
       '@repo/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -421,9 +415,6 @@ importers:
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
-      '@types/mdx':
-        specifier: ^2.0.14
-        version: 2.0.14
       '@vinext/cloudflare':
         specifier: 1.5.0
         version: 1.5.0(@cloudflare/vite-plugin@1.72.0(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(workerd@1.20261201.1)(wrangler@4.171.0(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)))(vinext@1.4.7(b40c5b274ddc4698308ff7079f815938))
@@ -676,9 +667,6 @@ importers:
       playwright:
         specifier: 1.65.2
         version: 1.65.2
-      tailwindcss:
-        specifier: catalog:tailwind-4
-        version: 4.3.3
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
@@ -1008,9 +996,6 @@ importers:
       jsdom:
         specifier: catalog:testing
         version: 29.0.1(@noble/hashes@2.5.0)
-      tailwindcss:
-        specifier: catalog:tailwind-4
-        version: 4.3.3
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
@@ -1297,9 +1282,6 @@ importers:
       cn:
         specifier: 0.5.2
         version: 0.5.2
-      framer-motion:
-        specifier: ^12.42.0
-        version: 12.42.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       iconoir-react:
         specifier: 'catalog:'
         version: 7.12.2(react@19.3.1)
@@ -1507,9 +1489,6 @@ importers:
       polyclip-ts:
         specifier: ^0.16.8
         version: 0.16.8
-      prosemirror-commands:
-        specifier: catalog:prosemirror
-        version: 1.7.2
       prosemirror-model:
         specifier: catalog:prosemirror
         version: 1.25.13
@@ -1678,9 +1657,6 @@ importers:
 
   packages/renderer:
     dependencies:
-      '@mapbox/shelf-pack':
-        specifier: ^3.2.0
-        version: 3.2.0
       '@repo/engine':
         specifier: workspace:*
         version: link:../engine
@@ -1748,9 +1724,6 @@ importers:
       '@repo/document-ops':
         specifier: workspace:*
         version: link:../../document-ops
-      '@repo/engine':
-        specifier: workspace:*
-        version: link:../../engine
       '@repo/paint':
         specifier: workspace:*
         version: link:../../paint
@@ -2136,9 +2109,6 @@ importers:
 
   testing/perf:
     dependencies:
-      '@repo/crystal-format':
-        specifier: workspace:*
-        version: link:../../packages/crystal-format
       '@repo/engine':
         specifier: workspace:*
         version: link:../../packages/engine
@@ -4021,10 +3991,6 @@ packages:
 
   '@kwsites/file-exists@1.1.1':
     resolution: {integrity: sha512-m9/5YGR18lIwxSFDwfE3oA7bWuq9kdau6ugN4H2rJeyhFQZcG9AgSHkQtSD15a8WvTgfz9aikZMrKPHvbpqFiw==}
-
-  '@mapbox/shelf-pack@3.2.0':
-    resolution: {integrity: sha512-dyQxe6ukILV6qaEvxoKCIwhblgRjYp1ZGlClo4xvfbmxzFO5LYu7Tnrg2AZrRgN7VsSragsGcNjzUe9kCdKHYQ==}
-    engines: {node: '>=6.0.0'}
 
   '@mdx-js/loader@3.1.1':
     resolution: {integrity: sha512-0TTacJyZ9mDmY+VefuthVshaNIyCGZHJG2fMnGaDttCt8HmjUF7SizlHJpaCDoGnN635nK1wpzfpx/Xx5S4WnQ==}
@@ -10356,11 +10322,6 @@ packages:
       eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
       typescript: '>=4.8.4 <6.1.0'
 
-  typescript@5.9.2:
-    resolution: {integrity: sha512-CWBzXQrc/qOkhidw1OzBTQuYRbfyxDXJMVJ1XNwUHGROVmuaeiEm3OslpZ1RV96d7SKKjZKrSJu3+t/xlw3R9A==}
-    engines: {node: '>=14.17'}
-    hasBin: true
-
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
     engines: {node: '>=14.17'}
@@ -13123,8 +13084,6 @@ snapshots:
       debug: 4.4.3(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
-
-  '@mapbox/shelf-pack@3.2.0': {}
 
   '@mdx-js/loader@3.1.1(supports-color@10.2.2)(webpack@5.110.3(esbuild@0.27.4)(lightningcss@1.33.0)(postcss@8.5.23)(uglify-js@3.19.3))':
     dependencies:
@@ -21040,8 +20999,6 @@ snapshots:
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color
-
-  typescript@5.9.2: {}
 
   typescript@5.9.3: {}
 

@@ -73,7 +73,6 @@
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
     "cn": "0.5.2",
-    "framer-motion": "^12.42.0",
     "iconoir-react": "catalog:",
     "react": "catalog:react-19",
     "react-dom": "catalog:react-19",

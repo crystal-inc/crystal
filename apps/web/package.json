@@ -58,7 +58,6 @@
     "fast-check": "catalog:testing",
     "globals": "^17.4.0",
     "jsdom": "catalog:testing",
-    "tailwindcss": "catalog:tailwind-4",
     "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
     "typescript-eslint": "catalog:eslint-9",

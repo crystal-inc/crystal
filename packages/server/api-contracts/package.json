@@ -27,7 +27,6 @@
   "dependencies": {
     "@orpc/contract": "catalog:orpc",
     "@repo/document-ops": "workspace:*",
-    "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "zod": "catalog:"
   },
