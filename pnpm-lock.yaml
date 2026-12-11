@@ -1071,9 +1071,6 @@ importers:
       '@repo/ui-kit':
         specifier: workspace:*
         version: link:../ui-kit
-      '@repo/web-capture':
-        specifier: workspace:*
-        version: link:../../web-capture
       '@repo/workspace':
         specifier: workspace:*
         version: link:../../workspace

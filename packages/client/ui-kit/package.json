@@ -8,7 +8,6 @@
   "type": "module",
   "exports": {
     "./utils/cn": "./src/utils/cn.ts",
-    "./containers/Panel": "./src/containers/Panel.tsx",
     "./containers/Pill": "./src/containers/Pill.tsx",
     "./containers/Popover": "./src/containers/Popover.tsx",
     "./containers/Dialog": "./src/containers/Dialog.tsx",
@@ -21,7 +20,6 @@
     "./buttons/ToolIconButton": "./src/buttons/ToolIconButton.tsx",
     "./buttons/SectionAddButton": "./src/buttons/SectionAddButton.tsx",
     "./graphics/AspectPreview": "./src/graphics/AspectPreview.tsx",
-    "./layout/Row": "./src/layout/Row.tsx",
     "./layout/OverflowFadeText": "./src/layout/OverflowFadeText.tsx",
     "./layout/Section": "./src/layout/Section.tsx",
     "./inputs/HexInput": "./src/inputs/HexInput.tsx",
