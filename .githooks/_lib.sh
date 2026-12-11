@@ -69,28 +69,6 @@ ensure_links() {
   bash scripts/ensure-links.sh || true
 }
 
-# Name WHICH lockfile moved, so the dev knows what the `pnpm install` is for.
-# Compared across the two RECORDED POINTERS rather than the submodule's own
-# HEAD~1..HEAD: a pointer can jump many commits at once, and the submodule may
-# legitimately refuse to move at all (setup-submodules won't detach local work),
-# in which case its own HEAD~1..HEAD says nothing about the bump.
-warn_if_lockfile_changed() {
-  local sub="$1" old="$2" new="$3"
-  # New commit missing locally (never fetched, or the clone failed) → say
-  # nothing rather than guess.
-  sub_git "$sub" cat-file -e "${new}^{commit}" 2>/dev/null || return 0
-  if [ -z "$old" ]; then
-    # Freshly ADDED submodule: there is no "before" to diff. Every dependency it
-    # declares is new, so warn whenever it ships a lockfile at all.
-    sub_git "$sub" cat-file -e "${new}:pnpm-lock.yaml" 2>/dev/null || return 0
-  else
-    sub_git "$sub" cat-file -e "${old}^{commit}" 2>/dev/null || return 0
-    sub_git "$sub" diff --quiet "$old" "$new" -- pnpm-lock.yaml 2>/dev/null && return 0
-  fi
-  echo ""
-  echo "  ⚠  $sub/pnpm-lock.yaml changed: run \`pnpm install\` to sync deps."
-}
-
 # Full setup for a checkout that has no "before" state to diff: a fresh clone or
 # `git worktree add`, where post-checkout receives an all-zero prev_HEAD. Nothing
 # is initialized yet, so this always runs setup-submodules (no pointer diff to
@@ -167,12 +145,6 @@ reconcile_changed_submodules() {
     ensure_links
     return 0
   fi
-
-  while IFS= read -r sub; do
-    [ -n "$sub" ] || continue
-    warn_if_lockfile_changed "$sub" \
-      "$(gitlink_at "$sub" "$old")" "$(gitlink_at "$sub" "$new")"
-  done <<< "$changed"
 
   return 0
 }
