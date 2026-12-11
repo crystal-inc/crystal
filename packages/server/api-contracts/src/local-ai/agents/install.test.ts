@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { AGENT_VERSION_PATTERN, AgentBindingSchema, AgentInstallPlanSchema } from './install';
+import {
+  AgentBindingSchema,
+  AgentBindingsSchema,
+  AgentInstallPlanSchema,
+} from './install';
 
-const user = { source: 'user', agentId: 'acp:gemini', path: '/usr/local/bin/gemini' } as const;
+const user = {
+  source: 'user',
+  agentId: 'acp:gemini',
+  path: '/usr/local/bin/gemini',
+} as const;
 const binary = {
   source: 'binary',
   agentId: 'acp:cursor',
@@ -18,28 +26,42 @@ const npm = {
 } as const;
 
 describe('AgentInstallPlanSchema', () => {
-  it.each([user, binary, npm])('round-trips a $source plan', (plan) => {
+  const { sha256: _sha256, ...binaryWithoutDigest } = binary;
+
+  it.each([
+    user,
+    binary,
+    npm,
+    binaryWithoutDigest,
+    { ...npm, version: '1.2.3+build-5' },
+    { ...npm, version: 'a'.repeat(64) },
+    { ...npm, package: '@google/gemini-cli' },
+    { ...npm, package: 'opencode-ai' },
+    { ...npm, package: 'a.b_c~d' },
+  ])('accepts a $source plan', (plan) => {
     expect(AgentInstallPlanSchema.parse(plan)).toEqual(plan);
   });
 
-  it.each([
+  it.each<[string, unknown]>([
     ['an unknown key', { ...npm, extra: 1 }],
     ['a traversing version', { ...npm, version: '../1' }],
     ['a dot-leading version', { ...npm, version: '.1' }],
     ['a version containing ..', { ...npm, version: '1..2' }],
-    ['an uppercase sha256', { ...binary, sha256: 'ABC' }],
+    ['a version containing a separator', { ...npm, version: 'a/b' }],
+    ['an overlong version', { ...npm, version: 'a'.repeat(65) }],
+    ['an uppercase sha256', { ...binary, sha256: 'A'.repeat(64) }],
     ['a relative path', { ...user, path: 'bin/gemini' }],
     ['a path with NUL', { ...user, path: '/bin/ge\0mini' }],
-    ['a native agent id', { ...user, agentId: 'claude' }],
     ['an overlong package', { ...npm, package: 'a'.repeat(215) }],
+    ...['-rf', '../x', 'a:b', 'pkg@1', '@scope/', 'UPPER', 'a b'].map(
+      (name): [string, unknown] => [
+        `the package name ${name}`,
+        { ...npm, package: name },
+      ],
+    ),
   ])('rejects %s', (_name, plan) => {
     expect(AgentInstallPlanSchema.safeParse(plan).success).toBe(false);
   });
-});
-
-it('matches only safe version strings', () => {
-  expect(AGENT_VERSION_PATTERN.test('1.2.3+build-5')).toBe(true);
-  expect(AGENT_VERSION_PATTERN.test('a/b')).toBe(false);
 });
 
 describe('AgentBindingSchema', () => {
@@ -52,7 +74,19 @@ describe('AgentBindingSchema', () => {
   };
   it('accepts a binding and stays strict', () => {
     expect(AgentBindingSchema.parse(binding)).toEqual(binding);
-    expect(AgentBindingSchema.safeParse({ ...binding, extra: 1 }).success).toBe(false);
-    expect(AgentBindingSchema.safeParse({ ...binding, runtime: 'bun' }).success).toBe(false);
+    expect(AgentBindingSchema.safeParse({ ...binding, extra: 1 }).success).toBe(
+      false,
+    );
+    expect(
+      AgentBindingSchema.safeParse({ ...binding, runtime: 'bun' }).success,
+    ).toBe(false);
+  });
+  it('keys bindings by ACP agent id only', () => {
+    expect(
+      AgentBindingsSchema.safeParse({ 'acp:gemini': binding }).success,
+    ).toBe(true);
+    expect(AgentBindingsSchema.safeParse({ claude: binding }).success).toBe(
+      false,
+    );
   });
 });

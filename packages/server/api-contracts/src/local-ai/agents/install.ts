@@ -1,26 +1,20 @@
 import { z } from 'zod';
-import { ACP_AGENT_ID_PREFIX, AgentIdSchema } from './identity';
-
-export type AcpAgentId = `${typeof ACP_AGENT_ID_PREFIX}${string}`;
-
-/** An ACP registry agent id; native provider ids are never installable here. */
-export const AcpAgentIdSchema: z.ZodType<AcpAgentId> = z.custom<AcpAgentId>(
-  (value) =>
-    typeof value === 'string' &&
-    value.startsWith(ACP_AGENT_ID_PREFIX) &&
-    AgentIdSchema.safeParse(value).success,
-);
+import { type AcpAgentId, AcpAgentIdSchema } from './identity';
 
 /** A version is a folder name: no leading dot, no `..`, no separators. */
 export const AGENT_VERSION_PATTERN = /^(?!\.)(?!.*\.\.)[A-Za-z0-9._+-]{1,64}$/;
 
-export const AGENT_INSTALL_LIMITS = {
+const AGENT_INSTALL_LIMITS = {
   path: 4096,
   archive: 2048,
   cmd: 1024,
   package: 214,
   agents: 256,
 } as const;
+
+/** npm package-name grammar: optional lowercase scope, no leading `-`, `.` or `_`. */
+const NPM_PACKAGE_NAME_PATTERN =
+  /^(?:@[a-z0-9~][a-z0-9-._~]*\/)?[a-z0-9~][a-z0-9-._~]*$/;
 
 const AgentVersionSchema = z.string().regex(AGENT_VERSION_PATTERN);
 const AbsolutePathSchema = z
@@ -33,38 +27,42 @@ const AbsolutePathSchema = z
  * What to run for an agent. The helper answers it from the registry; native
  * re-validates every value (https, digest, cmd containment) before use.
  */
-export const AgentInstallPlanSchema: z.ZodType<AgentInstallPlan> = z.discriminatedUnion('source', [
-  z
-    .object({
-      source: z.literal('user'),
-      agentId: AcpAgentIdSchema,
-      path: AbsolutePathSchema,
-      version: AgentVersionSchema.optional(),
-    })
-    .strict(),
-  z
-    .object({
-      source: z.literal('binary'),
-      agentId: AcpAgentIdSchema,
-      version: AgentVersionSchema,
-      // Length only here; native enforces https.
-      archive: z.string().min(1).max(AGENT_INSTALL_LIMITS.archive),
-      sha256: z
-        .string()
-        .regex(/^[0-9a-f]{64}$/)
-        .optional(),
-      cmd: z.string().min(1).max(AGENT_INSTALL_LIMITS.cmd),
-    })
-    .strict(),
-  z
-    .object({
-      source: z.literal('npm'),
-      agentId: AcpAgentIdSchema,
-      version: AgentVersionSchema,
-      package: z.string().min(1).max(AGENT_INSTALL_LIMITS.package),
-    })
-    .strict(),
-]);
+export const AgentInstallPlanSchema: z.ZodType<AgentInstallPlan> =
+  z.discriminatedUnion('source', [
+    z
+      .object({
+        source: z.literal('user'),
+        agentId: AcpAgentIdSchema,
+        path: AbsolutePathSchema,
+        version: AgentVersionSchema.optional(),
+      })
+      .strict(),
+    z
+      .object({
+        source: z.literal('binary'),
+        agentId: AcpAgentIdSchema,
+        version: AgentVersionSchema,
+        // Length only here; native enforces https.
+        archive: z.string().min(1).max(AGENT_INSTALL_LIMITS.archive),
+        sha256: z
+          .string()
+          .regex(/^[0-9a-f]{64}$/)
+          .optional(),
+        cmd: z.string().min(1).max(AGENT_INSTALL_LIMITS.cmd),
+      })
+      .strict(),
+    z
+      .object({
+        source: z.literal('npm'),
+        agentId: AcpAgentIdSchema,
+        version: AgentVersionSchema,
+        package: z
+          .string()
+          .max(AGENT_INSTALL_LIMITS.package)
+          .regex(NPM_PACKAGE_NAME_PATTERN),
+      })
+      .strict(),
+  ]);
 export type AgentInstallPlan =
   | { source: 'user'; agentId: AcpAgentId; path: string; version?: string }
   | {
@@ -91,4 +89,6 @@ export type AgentBinding = z.infer<typeof AgentBindingSchema>;
 
 export const AgentBindingsSchema = z
   .record(AcpAgentIdSchema, AgentBindingSchema)
-  .refine((agents) => Object.keys(agents).length <= AGENT_INSTALL_LIMITS.agents);
+  .refine(
+    (agents) => Object.keys(agents).length <= AGENT_INSTALL_LIMITS.agents,
+  );

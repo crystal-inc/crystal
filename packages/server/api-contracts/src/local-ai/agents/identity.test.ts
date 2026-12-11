@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { AgentModelSummarySchema } from '../discovery';
-import { DeviceAgentAdapterIdSchema, ManagedProviderSchema } from '../providers/identity';
-import { AgentIdSchema, acpAgentId, parseAgentId } from './identity';
+import {
+  DeviceAgentAdapterIdSchema,
+  ManagedProviderSchema,
+} from '../providers/identity';
+import {
+  AcpAgentIdSchema,
+  AgentIdSchema,
+  acpAgentId,
+  parseAgentId,
+} from './identity';
 
 describe('agent identity', () => {
   it.each([
@@ -20,6 +28,11 @@ describe('agent identity', () => {
     expect(AgentIdSchema.safeParse(value).success).toBe(expected !== null);
   });
 
+  it('accepts only ACP agent ids as installable', () => {
+    expect(AcpAgentIdSchema.safeParse('acp:gemini').success).toBe(true);
+    expect(AcpAgentIdSchema.safeParse('claude').success).toBe(false);
+  });
+
   it('builds an ACP agent id only from a registry id', () => {
     expect(acpAgentId('opencode')).toBe('acp:opencode');
     expect(() => acpAgentId('Open Code')).toThrow('INVALID_ACP_REGISTRY_ID');
@@ -28,7 +41,10 @@ describe('agent identity', () => {
   // Contract pin: the hosted server parses these in localAi.connect/updateDiscovery.
   it('keeps the server-bound device vocabulary at its released values', () => {
     expect(ManagedProviderSchema.options).toEqual(['codex', 'claude']);
-    expect(DeviceAgentAdapterIdSchema.options).toEqual(['codex-cli', 'claude-code-cli']);
+    expect(DeviceAgentAdapterIdSchema.options).toEqual([
+      'codex-cli',
+      'claude-code-cli',
+    ]);
     const model = {
       id: 'device:acp:gemini:default',
       executionLocation: 'device',
@@ -37,7 +53,12 @@ describe('agent identity', () => {
       deviceModel: {
         adapterId: 'acp:gemini',
         runtimeModelId: 'default',
-        capabilities: { streaming: true, tools: true, structuredOutput: false, vision: true },
+        capabilities: {
+          streaming: true,
+          tools: true,
+          structuredOutput: false,
+          vision: true,
+        },
       },
     };
     expect(AgentModelSummarySchema.safeParse(model).success).toBe(false);
