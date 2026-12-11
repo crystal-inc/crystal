@@ -1,14 +1,15 @@
-import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
-import type { BrowserHost, BrowserState } from '@/platform/BrowserHost';
+import type { BrowserHost } from '@/platform/BrowserHost';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { placeCapturedLayers } from '@/features/editor/core/operations/placeCapturedLayers';
 import { isWorkspaceEditable } from '@/features/editor/core/workspace/workspaceEditAuthority';
-import { captureFromBrowser } from './captureFromBrowser';
+import {
+  captureFromBrowser,
+  type BrowserCapturePage,
+} from './captureFromBrowser';
 
-/** A page to place: what the browser shows (or an address) and who captures it. */
+/** A page to place: its address and the host that captures it. */
 export interface BrowserPageToPlace {
-  readonly state: Pick<BrowserState, 'url' | 'title' | 'selection'>;
-  /** The tab's capture source, answering from its prewarmed capture, or the host itself. */
+  readonly page: BrowserCapturePage;
   readonly capturer: Pick<BrowserHost, 'capturePage'>;
 }
 
@@ -26,41 +27,40 @@ export interface BrowserPlacementDocument {
 }
 
 /**
- * Place a web page on a page of `target.doc` exactly as the Browser's Insert page does: a fresh
- * hidden capture (or the tab's kept one), converted in the background, landed behind a held frame
- * and revealed at once as one undo step. `pageId` names the page; without it the page the user is
- * on. Nobody's view changes: a page the canvas does not show receives the content hidden until it
- * is shown. Resolves once it has landed; `signal` gives the place up. Refusals are
- * `code: message` errors, like the browser tool's.
+ * Place a web page on a page of `target.doc`: a fresh hidden capture,
+ * converted in the background, landed behind a held frame and revealed at once
+ * as one undo step. `pageId` names the page; without it the page the user is
+ * on. Nobody's view changes: a page the canvas does not show receives the
+ * content hidden until it is shown. Resolves once it has landed; `signal`
+ * gives the place up. Refusals are `code: message` errors, like the browser
+ * tool's.
  */
 export async function placeBrowserPageOnCanvas(
   target: () => BrowserPlacementDocument | null,
-  page: BrowserPageToPlace,
-  capture: {
-    readonly target: CaptureTarget;
-    readonly pane: { width: number; height: number; pixelRatio: number };
+  { page, capturer }: BrowserPageToPlace,
+  options: {
     readonly selector?: string;
-  },
-  options: { readonly pageId?: string; readonly signal?: AbortSignal } = {},
+    readonly pageId?: string;
+    readonly pixelRatio?: number;
+    readonly signal?: AbortSignal;
+  } = {},
 ): Promise<BrowserPagePlacement> {
   const { signal } = options;
   signal?.throwIfAborted();
   destination(target, options.pageId);
-  if (!page.capturer.capturePage)
+  if (!capturer.capturePage)
     throw new Error('capture-unavailable: this browser cannot capture pages');
-  const out = await captureFromBrowser(
-    page.capturer,
-    page.state,
-    capture.target,
-    capture.pane,
-    {
-      ...(signal ? { signal } : {}),
-      ...(capture.selector !== undefined ? { selector: capture.selector } : {}),
-    },
-  );
+  const { selector } = options;
+  const out = await captureFromBrowser(capturer, page, {
+    ...(signal ? { signal } : {}),
+    ...(options.pixelRatio !== undefined
+      ? { pixelRatio: options.pixelRatio }
+      : {}),
+    ...(selector !== undefined ? { selector } : {}),
+  });
   if (!out.ok)
     throw new Error(
-      `${capture.selector !== undefined && out.notFound ? 'element-not-found' : 'capture-failed'}: ${out.message}`,
+      `${selector !== undefined && out.notFound ? 'element-not-found' : 'capture-failed'}: ${out.message}`,
     );
   // The page is resolved again: the document may have changed while the page was captured.
   const { doc, pageId } = destination(target, options.pageId);

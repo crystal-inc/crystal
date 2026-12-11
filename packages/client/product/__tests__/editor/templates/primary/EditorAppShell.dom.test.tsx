@@ -1,8 +1,4 @@
 import { FullProductAccess } from '@test/features/product-access/_fullProductAccess';
-vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
-  useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
-}));
-
 import {
   cleanup,
   fireEvent,
@@ -55,18 +51,10 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
 }));
 
-// Shell tests use a minimal document fixture and do not exercise suggestions.
-vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
-  CanvasAutocomplete: () => null,
-}));
-
 vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // This file is about where the shell puts its chrome. The Tokens module reads
   // the Token store, which these tests deliberately do not stand up.
   CanvasTokensModule: () => null,
-}));
-vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
-  CanvasAutocomplete: () => null,
 }));
 vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
   // The canvas column reads the same store for itself now: a module with

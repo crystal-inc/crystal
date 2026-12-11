@@ -7,10 +7,32 @@ import {
   MAX_BEHAVIOR_ENTRIES_PER_NODE,
   type BehaviorEntry,
 } from '../nodes/behavior';
-import type { Warn } from './emitPaint';
 import { cssString, escapeHtml, scriptJson, styleText } from './format';
-import type { TwinBehaviorEntry } from './twin/types';
-import { BEHAVIOR_OWNER_ATTRIBUTE } from './runtime/bodyIndex';
+
+/** Reports one diagnostic: a stable code and its human detail. */
+export type Warn = (code: string, detail: string) => void;
+
+/** A param value as an entry's script reads it from `crystal.params`. */
+export type TwinBehaviorParamValue = number | string | boolean;
+
+/** One behavior entry as the runtime executes it. */
+export interface TwinBehaviorEntry {
+  readonly entryId: string;
+  readonly nodeId: string;
+  readonly js: string;
+  readonly enabled: boolean;
+  /** The entry's typed param values by key; absent when it has none. */
+  readonly params?: Readonly<Record<string, TwinBehaviorParamValue>>;
+  /** Declared structural targets, exposed to the bound entry as `crystal.refs`. */
+  readonly nodeRefs?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The attribute an occurrence carries when the behavior it runs belongs to
+ * another node: an instance root inheriting its variant's entries names the
+ * variant here. Behavior CSS binds on it as well as on `data-crystal-id`.
+ */
+export const BEHAVIOR_OWNER_ATTRIBUTE = 'data-crystal-behavior-owner';
 
 /** What the behavior runtime reads from `#crystal-behavior`. */
 export interface BehaviorManifest {
@@ -464,8 +486,6 @@ function renameAnimationReferences(
   }
   return out + css.slice(from);
 }
-
-export { BEHAVIOR_OWNER_ATTRIBUTE };
 
 /**
  * The selector of one owner's behavior scope: its own bodies, plus, when any

@@ -35,6 +35,3 @@ export {
 
 export { createEditorSpace } from '../editor-space/editorSpace';
 export { registerMainCanvasSession } from '../workspace/canvasSession';
-
-// Reuse the product's Page-view composition in headless multi-canvas hosts.
-export { createPageCanvasSession } from '../workspace/createPageCanvasSession';

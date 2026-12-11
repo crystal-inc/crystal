@@ -20,7 +20,6 @@ export interface CanvasContextMenuActions {
   selectAllWithSameStroke: () => void;
   selectAllWithSameType: () => void;
   export: () => void;
-  openInBrowser: () => void;
 }
 
 interface Meta {
@@ -45,7 +44,6 @@ interface Meta {
   /** True when the selection is non-empty. Gates "Export…" (any node is
    *  exportable: SVG always, PNG/JPG via render-core). */
   canExport: boolean;
-  canOpenInBrowser: boolean;
   /** True when at least one of the action items is eligible. Read by
    *  `Trigger` (capture-phase gate) and `Content` (conditional render). */
   hasAnyAction: boolean;

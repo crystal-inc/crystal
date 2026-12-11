@@ -1607,18 +1607,6 @@ export class WorkspaceDoc {
 
   /** Deliberate portable capture, including external/pending image bodies. Never on the edit path. */
   async captureEmbeddedSnapshot(): Promise<WorkspaceDocumentSnapshot> {
-    return (await this.embedSnapshotImages('portable')).snapshot;
-  }
-
-  /** Recovery preserves explicitly imported placeholders and legacy missing image-source overrides. */
-  captureRecoverySnapshot(onUnrecordedLink?: (source: string) => void) {
-    return this.embedSnapshotImages('recovery', onUnrecordedLink);
-  }
-
-  private async embedSnapshotImages(
-    purpose: 'portable' | 'recovery',
-    onUnrecordedLink?: (source: string) => void,
-  ) {
     const snapshot = this.captureSnapshot();
     const compact = isCompactWorkspaceCapture(snapshot.update)
       ? decodeCompactWorkspaceCapture(snapshot.update)
@@ -1629,15 +1617,6 @@ export class WorkspaceDoc {
       const images = copy.getMap<Uint8Array>(IMAGES);
       // Classify references against the captured graph before any external body read yields.
       const references = workspaceImageReferences(this);
-      const placeholders = new Set<string>();
-      if (purpose === 'recovery') {
-        for (const [key, use] of references) {
-          const bodyUse = use === 'linked' ? 'linked' : 'required';
-          if (this.isImportedImagePlaceholder(key, bodyUse))
-            placeholders.add(key);
-        }
-      }
-      const missingOverrideImages: string[] = [];
       const keys = new Set([...images.keys(), ...references.keys()]);
       for (const key of keys) {
         const held = images.get(key);
@@ -1653,32 +1632,17 @@ export class WorkspaceDoc {
           stored === null ? null : await this.imageStore?.load(stored);
         if (!bytes) {
           const use = references.get(key);
-          if (!held && use === 'dormant') continue;
-          if (!held && use === 'linked') {
-            if (!placeholders.has(key)) onUnrecordedLink?.(key);
-            continue;
-          }
-          if (
-            !held &&
-            purpose === 'recovery' &&
-            (use === 'override-source' || placeholders.has(key))
-          ) {
-            missingOverrideImages.push(key);
-            continue;
-          }
+          if (!held && (use === 'dormant' || use === 'linked')) continue;
           throw new Error(`Image '${key}' is unavailable for portable capture`);
         }
         images.set(key, bytes.slice());
       }
       const resources = Y.encodeStateAsUpdate(copy);
       return {
-        snapshot: {
-          ...snapshot,
-          update: compact
-            ? encodeCompactWorkspaceCapture({ ...compact, resources })
-            : resources,
-        },
-        missingOverrideImages,
+        ...snapshot,
+        update: compact
+          ? encodeCompactWorkspaceCapture({ ...compact, resources })
+          : resources,
       };
     } finally {
       copy.destroy();

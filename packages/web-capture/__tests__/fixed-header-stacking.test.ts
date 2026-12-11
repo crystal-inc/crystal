@@ -302,7 +302,7 @@ it('keeps a selected root as the paint boundary for its fixed descendants', asyn
   );
   const result = await capturePage(playwrightTestHost(page), {
     viewport: { width: 800, height: 600, pixelRatio: 1, fullHeight: true },
-    root: { path: '#shell', tag: 'div' },
+    root: { selector: 'body > #shell' },
   });
   expect(result.layerTree.root.name).toBe('shell');
   expect(topBox(result.layerTree.root, 100, 20)).toBe('floating-nav');

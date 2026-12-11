@@ -56,11 +56,9 @@ describe('workspace image store', () => {
         graph.addNode(photo);
         graph.addNode(old);
         graph.removeNode(old.id);
-        const file = await source.captureRecoverySnapshot();
-        expect(file.missingOverrideImages).toEqual([key]);
         await expect(source.captureEmbeddedSnapshot()).rejects.toThrow(key);
         reopened = await WorkspaceDoc.createEphemeralFromSnapshot(
-          file.snapshot,
+          source.captureSnapshot(),
           { imageStore: store },
         );
         expect(reopened.isImportedImagePlaceholder(key, 'required')).toBe(true);
@@ -79,15 +77,11 @@ describe('workspace image store', () => {
         ).rejects.toThrow('Rejected');
         expect(reopened.ydoc.getMap('images').has(key)).toBe(false);
         held.clear();
-        expect(
-          (await reopened.captureRecoverySnapshot()).missingOverrideImages,
-        ).toEqual([key]);
+        expect(reopened.isImportedImagePlaceholder(key, 'required')).toBe(true);
         reopened.addImage(key, bytes);
-        expect(
-          (await reopened.captureRecoverySnapshot()).missingOverrideImages,
-        ).toEqual([]);
+        await expect(reopened.captureEmbeddedSnapshot()).resolves.toBeTruthy();
         held.clear();
-        await expect(reopened.captureRecoverySnapshot()).rejects.toThrow(key);
+        await expect(reopened.captureEmbeddedSnapshot()).rejects.toThrow(key);
         expect(reopened.isImportedImagePlaceholder(key, 'required')).toBe(
           false,
         );
@@ -128,9 +122,9 @@ describe('workspace image store', () => {
     }
   });
 
-  it.each(['portable', 'recovery'] as const)(
-    'recognizes a missing override image on the first %s capture with a cold library page',
-    async (purpose) => {
+  it(
+    'recognizes a missing override image on the first portable capture with a cold library page',
+    async () => {
       const source = await WorkspaceDoc.createEphemeral({
         workspaceId: 'cold-library',
       });
@@ -179,15 +173,9 @@ describe('workspace image store', () => {
           firstPageId: canvas.id,
         });
         expect(compact.getPage(library.id)!.isSceneGraphLoaded).toBe(false);
-        if (purpose === 'portable') {
-          await expect(compact.captureEmbeddedSnapshot()).rejects.toThrow(
-            "Image 'alternate' is unavailable",
-          );
-        } else {
-          expect(
-            (await compact.captureRecoverySnapshot()).missingOverrideImages,
-          ).toEqual(['alternate']);
-        }
+        await expect(compact.captureEmbeddedSnapshot()).rejects.toThrow(
+          "Image 'alternate' is unavailable",
+        );
       } finally {
         await compact?.destroy();
         await source.destroy();

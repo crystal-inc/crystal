@@ -25,8 +25,7 @@
  *
  * Clicking never misses on it: `GRAB_HIT_PADDING` is 10 px and absorbs the
  * whole of it with room to spare. The collision pass has no such padding and is
- * narrowly exposed, and `projectLabelBoxes`' 3 DEVICE px would not cover it at
- * dpr 2, which is worth knowing before that module is wired to anything.
+ * narrowly exposed.
  *
  * The fix is NOT the `measureLabel` readback, whatever an older note here said:
  * that readback returns an advance width and no height at all. It is to state

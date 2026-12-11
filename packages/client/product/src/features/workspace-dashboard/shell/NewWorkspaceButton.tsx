@@ -13,8 +13,8 @@ import { TeamFileDialog } from './TeamFileDialog';
 
 /**
  * Creation lands where the reader is: the open project, or personal Drafts, from Drafts itself,
- * Home, and every page that is no location of its own (Recents, Favorites, Shared with me, the
- * trash). Only a team's page asks for a project. It is offered on EVERY page, in the same place,
+ * Home, and every page that is no location of its own (Recents, Shared with me). Only a team's
+ * page asks for a project. It is offered on EVERY page, in the same place,
  * so moving between pages never adds or removes a control and nothing around it shifts.
  */
 export function NewWorkspaceButton({

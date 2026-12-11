@@ -8,7 +8,6 @@ describe('public API contract', () => {
       'agent',
       'agentDocument',
       'appUsage',
-      'canvasAutocomplete',
       'capture',
       'catalog',
       'externalDocument',

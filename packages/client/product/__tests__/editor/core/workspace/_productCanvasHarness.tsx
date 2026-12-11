@@ -5,10 +5,6 @@ import '../../../features/onboarding/_existingAccountRpc';
 import * as resourceOrigins from '@/features/editor/core/workspace/createEditorResourceOrigin';
 import { createTestProductServices } from '../../../features/product-access/_testProductComposition';
 import { useZoomKeyboard } from '@/features/editor/core/hooks/useZoomKeyboard';
-import { useEditorTabsOwner } from '@/features/editor/core/hooks/useEditorTabs';
-import { usePages } from '@/features/editor/core/hooks/usePage';
-import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
-import { SECOND_PANEL_SPACE_PANE } from '@/features/editor/core/editor-space/panelSpacePanes';
 import {
   EDITOR_STORAGE_KEYS,
   editorStorage,
@@ -39,33 +35,23 @@ import {
 } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { Editor } from '@/features/editor/ui/editor';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
-import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import * as platform from '@/platform';
 import { ProductApp } from '@/ProductApp';
 import { __resetForMeasurement } from '@/testing';
 import {
   WorkspaceDoc,
-  type ProjectId,
   type WorkspaceId,
   type WorkspaceSummary,
 } from '@repo/workspace';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-  type RenderResult,
-} from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axios from 'axios';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { useState, type ReactNode } from 'react';
-import { afterEach, beforeEach, expect, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
 import {
   DecodedPoolV2,
   applyDeltaV2ToPool,
@@ -122,7 +108,6 @@ export const fixture: {
   prepareNativeHost: () => Promise<void>;
   awaitNativePresentation?: platform.NativeRenderCoreHost['awaitPresentedScene'];
   useProductionResourceBudget: boolean;
-  pendingSideFrame: { entered: () => void; reply: Promise<number> } | null;
   textMetrics:
     | ((owner: number) => platform.NativeRenderCoreHost['textLayoutMetrics'])
     | null;
@@ -131,7 +116,6 @@ export const fixture: {
   pendingQuotaReply: null,
   prepareNativeHost: () => Promise.resolve(),
   useProductionResourceBudget: false,
-  pendingSideFrame: null,
   textMetrics: null,
   hostDeaths: [],
 };
@@ -185,7 +169,6 @@ export function setupProductCanvasHarness(
     nativeWork.length = 0;
     fixture.prepareNativeHost = () => Promise.resolve();
     delete fixture.awaitNativePresentation;
-    fixture.pendingSideFrame = null;
     fixture.textMetrics = null;
     fixture.hostDeaths.length = 0;
     // Existing PM DOM fixture seam: jsdom omits browser text geometry. Native
@@ -403,7 +386,6 @@ export function DocumentEditor(props: {
   children?: ReactNode;
   layers?: ReactNode;
   geometry?: boolean;
-  legacySidePages?: boolean;
 }) {
   const existing = useWorkspaceRealtimeConfiguration();
   // Isolated Main publication tests keep the provided document in their caller lifetime.
@@ -432,13 +414,11 @@ function ReadyDocumentEditor({
   children,
   layers = <SharedLayers />,
   geometry = false,
-  legacySidePages = false,
 }: {
   doc: WorkspaceDoc;
   children?: ReactNode;
   layers?: ReactNode;
   geometry?: boolean;
-  legacySidePages?: boolean;
 }) {
   useZoomKeyboard();
   const boot = useBootstrapWorkspace(doc.id, doc);
@@ -448,7 +428,6 @@ function ReadyDocumentEditor({
       <WorkspaceSurfaceProvider value={boot.surface}>
         <Editor.Provider>
           <p>Ready {doc.id}</p>
-          {legacySidePages ? <LegacySidePages /> : null}
           {children}
           {geometry ? <MeasuredCanvasWorkArea /> : null}
           <PageTabWorkSurfaceBridge canvasColor='#242424'>
@@ -465,110 +444,13 @@ function ReadyDocumentEditor({
   );
 }
 
-interface LegacySideTarget {
-  readonly workspaceId: string;
-  readonly pageId?: string;
-  readonly title: string;
-}
-
-/** Mount a legacy canvas through its real factory and Side owner. */
-function LegacySideOpeners({
-  kind,
-  targets,
-}: {
-  kind: 'page' | 'workspace';
-  targets: readonly LegacySideTarget[];
-}) {
-  const { createCanvas } = useEditorTabsOwner();
-  const editor = useEditorSpace();
-  return (
-    <div className='sr-only'>
-      {targets.map(({ workspaceId, pageId, title }) => (
-        <button
-          key={pageId ?? workspaceId}
-          type='button'
-          onClick={() => {
-            const canvas = createCanvas(
-              workspaceId,
-              pageId,
-              title,
-              undefined,
-              'side',
-            );
-            if (!editor || !canvas)
-              throw new Error('Missing legacy Side owner');
-            editor.open(canvas);
-          }}
-        >
-          Open legacy Side {kind} {title}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function LegacySidePages() {
-  const doc = useWorkspaceDoc();
-  const { pages } = usePages();
-  return (
-    <LegacySideOpeners
-      kind='page'
-      targets={pages.map(({ id, name }) => ({
-        workspaceId: doc.id,
-        pageId: id,
-        title: name,
-      }))}
-    />
-  );
-}
-
-export function LegacySideWorkspaces({
-  main,
-  side,
-}: {
-  main: WorkspaceDoc;
-  side: WorkspaceDoc;
-}) {
-  return (
-    <LegacySideOpeners
-      kind='workspace'
-      targets={[
-        { workspaceId: main.id, title: 'Main document' },
-        { workspaceId: side.id, title: 'Side document' },
-      ]}
-    />
-  );
-}
-
-export async function openLegacySidePage(
-  user: ReturnType<typeof userEvent.setup>,
-  name: string,
-) {
-  await user.click(
-    await screen.findByRole('button', {
-      name: `Open legacy Side page ${name}`,
-    }),
-  );
-}
-
-export async function openLegacySideWorkspace(
-  user: ReturnType<typeof userEvent.setup>,
-  name = 'Side document',
-) {
-  await user.click(
-    await screen.findByRole('button', {
-      name: `Open legacy Side workspace ${name}`,
-    }),
-  );
-}
-
 function MeasuredCanvasWorkArea() {
   const ref = usePublishCanvasViewportRect(0);
   return <div aria-label='Canvas work area' ref={ref} />;
 }
 
 /** jsdom has no layout. This supplies only measured DOM geometry at the host I/O boundary. */
-export function measuredSplitGeometry() {
+export function measuredCanvasGeometry() {
   const observers = new Set<{
     target: Element;
     callback: ResizeObserverCallback;
@@ -607,10 +489,10 @@ export function measuredSplitGeometry() {
     if (element.getAttribute('aria-label') === 'Canvas work area')
       return new DOMRect(12, 18, 900, 600);
     const pane = element.closest<HTMLElement>(
-      '[aria-label="Side canvas pane"], [aria-label="Main canvas pane"]',
+      '[aria-label="Main canvas pane"]',
     );
     if (!pane) return new DOMRect(0, 0, 800, 600);
-    // Both panes are nested in the work area and placed by their own box.
+    // The pane is nested in the work area and placed by its own box.
     return new DOMRect(
       Number.parseFloat(pane.style.left),
       Number.parseFloat(pane.style.top),
@@ -786,139 +668,13 @@ export async function deferredImageClipboard(
   return { clipboard, inFlight, release, bytes };
 }
 
-export function renderWorkspacePair(
-  main: WorkspaceDoc,
-  side: WorkspaceDoc,
-  options: {
-    openSide?: () => Promise<WorkspaceDoc>;
-    createClient?: WorkspaceRealtimeProviderClientFactory;
-    children?: ReactNode;
-  } = {},
-): RenderResult & {
-  opened: string[];
-  connections: string[];
-  retired: string[];
-  navigation: MockInstance<platform.ClientHost['navigation']['push']>;
-} {
-  const { catalog } = createFakeWorkspaceCatalog();
-  const otherProject = 'reference-project' as ProjectId;
-  catalog.listProjects = async () =>
-    [fakeProjectId, otherProject].map((id) => ({
-      id,
-      teamId: fakeTeamId,
-      name: id === fakeProjectId ? 'Main project' : 'Other project',
-      sortKey: id,
-      createdBy: fakeUserId,
-      updatedBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-      trashedAt: null,
-    }));
-  const entries: WorkspaceSummary[] = [main, side].map(
-    (doc, index): WorkspaceSummary => ({
-      id: doc.id as WorkspaceId,
-      name: index === 0 ? 'Main document' : 'Side document',
-      location: {
-        kind: 'project',
-        teamId: fakeTeamId,
-        projectId: index === 0 ? fakeProjectId : otherProject,
-      },
-      sortKey: doc.id,
-      thumbnail: null,
-      createdBy: fakeUserId,
-      updatedBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-      trashedAt: null,
-      lastOpenedAt: 1,
-    }),
-  );
-  catalog.getWorkspace = async (id) =>
-    entries.find((entry) => entry.id === id) ?? null;
-  catalog.listWorkspaces = async (query) =>
-    query.kind === 'project'
-      ? entries.filter(
-          (entry) =>
-            entry.location.kind === 'project' &&
-            entry.location.projectId === query.projectId,
-        )
-      : entries;
-  const opened: string[] = [];
-  const connections: string[] = [];
-  const retired: string[] = [];
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  const navigation = vi.spyOn(platform.getClientHost().navigation, 'push');
-  const mounted = render(
-    <QueryClientProvider client={queryClient}>
-      <WorkspaceCatalogProvider
-        service={{
-          ...createTestProductServices().workspaceCatalog,
-          createWorkspaceCatalog: async () => catalog,
-        }}
-      >
-        <RouterProvider>
-          <WorkspaceRealtimeProvider
-            documentId={main.id}
-            endpoint='wss://crystal.test/realtime/workspace'
-            webSocketProtocols={['crystal-workspace-v2']}
-            openDocument={async ({ workspaceId }) => {
-              opened.push(workspaceId);
-              return workspaceId === main.id
-                ? main
-                : options.openSide
-                  ? options.openSide()
-                  : side;
-            }}
-            createClient={
-              options.createClient ??
-              (({ document }) => ({
-                start: async () => {
-                  connections.push(document.id);
-                },
-                dispose: async () => {
-                  retired.push(document.id);
-                },
-                retryConnection: async () => undefined,
-              }))
-            }
-          >
-            <input aria-label='Clipboard source' defaultValue='image' />
-            <DocumentEditor doc={main}>
-              <TopBarWorkspace panelCloseVisible={false} />
-              <LegacySideWorkspaces main={main} side={side} />
-              {options.children}
-            </DocumentEditor>
-          </WorkspaceRealtimeProvider>
-        </RouterProvider>
-      </WorkspaceCatalogProvider>
-    </QueryClientProvider>,
-  );
-  return { ...mounted, opened, connections, retired, navigation };
-}
-
-export async function openWorkspaceMenu(
-  user: ReturnType<typeof userEvent.setup>,
-  name = 'Side document',
-) {
-  await user.click(
-    await screen.findByRole('button', { name: 'Main project / Main document' }),
-  );
-  await user.click(
-    await screen.findByRole('menuitem', { name: `Open ${name} beside main` }),
-  );
-}
-
 export function persistedProduct(
   docs: readonly WorkspaceDoc[],
   {
     primaryLayout = false,
-    legacySideFixture = false,
     children,
   }: {
     primaryLayout?: boolean;
-    legacySideFixture?: boolean;
     children?: ReactNode;
   } = {},
 ) {
@@ -968,11 +724,8 @@ export function persistedProduct(
   function RoutedEditor() {
     const doc = useWorkspaceDoc();
     return (
-      <DocumentEditor doc={doc} legacySidePages={legacySideFixture}>
+      <DocumentEditor doc={doc}>
         <TopBarWorkspace panelCloseVisible={false} />
-        {legacySideFixture && docs[0] && docs[1] ? (
-          <LegacySideWorkspaces main={docs[0]} side={docs[1]} />
-        ) : null}
         {children}
       </DocumentEditor>
     );
@@ -996,130 +749,4 @@ export function persistedProduct(
       })}
     />
   );
-}
-
-export async function openRestartPage(
-  user: ReturnType<typeof userEvent.setup>,
-  name: string,
-) {
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-}
-
-/** Start two view requests through the actual pane owner. */
-export function RetainedSideBorrowerOpeners({
-  workspaceId,
-}: {
-  workspaceId: string;
-}) {
-  const tabsOwner = useEditorTabsOwner();
-  const editor = useEditorSpace();
-  return (
-    <div className='sr-only'>
-      <button
-        type='button'
-        tabIndex={-1}
-        onClick={() => {
-          if (!editor?.openCanvasBeside({ workspaceId }, 'Side document'))
-            throw new Error('Expected to open the first Side borrower');
-        }}
-      >
-        Open first Side borrower
-      </button>
-      <button
-        type='button'
-        tabIndex={-1}
-        onClick={() => {
-          if (
-            !editor?.panelSpace?.some(
-              (pane) => pane.id === SECOND_PANEL_SPACE_PANE,
-            )
-          )
-            throw new Error('Expected the current Side panel');
-          const content = tabsOwner.createCanvas(
-            workspaceId,
-            undefined,
-            'Side document',
-            undefined,
-            SECOND_PANEL_SPACE_PANE,
-          );
-          if (!content || !editor.open(content))
-            throw new Error('Expected to open a retained Side sibling');
-        }}
-      >
-        Open second Side borrower
-      </button>
-    </div>
-  );
-}
-
-/** Focus the split's second canvas the way a user does: press into it. */
-export async function showSideLayers(user: ReturnType<typeof userEvent.setup>) {
-  const pane = screen.getByRole('region', { name: 'Side canvas pane' });
-  const canvas = pane.querySelector<HTMLElement>('[data-canvas-view]');
-  await user.pointer({ keys: '[MouseLeft]', target: canvas ?? pane });
-  return screen.findByRole('tree', { name: 'Side layers' });
-}
-
-export async function showMainLayers(user: ReturnType<typeof userEvent.setup>) {
-  const tabs = screen.getByRole('tablist', { name: 'Open views' });
-  await user.click(within(tabs).getByRole('tab', { selected: true }));
-  return screen.findByRole('tree', { name: 'Main layers' });
-}
-
-/**
- * The floating list of several views beside one page. That model was replaced
- * by splits holding one view each; tests still on it are to be rewritten.
- */
-export async function sideViewMenu(user: ReturnType<typeof userEvent.setup>) {
-  if (!screen.queryByRole('dialog', { name: 'Side views' }))
-    await user.click(screen.getByRole('button', { name: 'Side views' }));
-  return within(await screen.findByRole('dialog', { name: 'Side views' }));
-}
-
-export async function selectSideView(
-  user: ReturnType<typeof userEvent.setup>,
-  name: string,
-  index = 0,
-) {
-  const menu = await sideViewMenu(user);
-  await user.click(menu.getAllByRole('button', { name })[index]!);
-}
-
-/** Close the split on screen, and with it the view beside Main. */
-export async function closeActiveSideView(
-  user: ReturnType<typeof userEvent.setup>,
-) {
-  const tabs = screen.getByRole('tablist', { name: 'Open views' });
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(tabs).getByRole('tab', { selected: true }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Close split' }),
-  );
-}
-
-export async function manageDocumentPages(
-  user: ReturnType<typeof userEvent.setup>,
-) {
-  const tabs = screen.getByRole('tablist', { name: 'Open views' });
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(tabs).getByRole('tab', { selected: true }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Manage pages…' }),
-  );
-  return within(await screen.findByRole('dialog', { name: 'Pages' }));
 }

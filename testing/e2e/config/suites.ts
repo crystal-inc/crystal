@@ -199,12 +199,6 @@ export const SPEC_PROFILE_DOMAINS = [
     dir: 'specs/editor/file',
     automationProfiles: ['web-chromium'],
   },
-  // Drives a fake provider through the E2E bridge's DOM controls and reads the
-  // layer tree; web only in v1.
-  {
-    dir: 'specs/editor/autocomplete',
-    automationProfiles: ['web-chromium'],
-  },
   {
     dir: 'specs/editor/agent',
     automationProfiles: ['web-chromium'],
@@ -320,10 +314,6 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   // Its domain runs only on `web-chromium` (see `SPEC_PROFILE_DOMAINS`), so on
   // macOS it has no profile at all: it is web-only, not unassigned.
   'specs/editor/file/crystal-round-trip.e2e.ts': {
-    platforms: ['web'],
-  },
-  // Same reason: its domain runs only on `web-chromium`.
-  'specs/editor/autocomplete/tab-accepts-ghost.e2e.ts': {
     platforms: ['web'],
   },
   'specs/editor/agent/agent-turn.e2e.ts': {

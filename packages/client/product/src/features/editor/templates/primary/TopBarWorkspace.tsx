@@ -1,4 +1,4 @@
-import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
+import { requestDocumentPages } from '@/features/editor/core/editor-tabs/documentPagesRequest';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import {
   useCatalogNavigation,

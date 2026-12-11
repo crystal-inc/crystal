@@ -225,46 +225,34 @@ web-import            # the "import web page" flow (capture → @repo/workspace/
 import-jobs           # the one import path (`startImportJob`) every importer runs
                         through: the job registry, the loading-surface gate, the
                         failure toast and its retry
-canvas-autocomplete   # the canvas ghost: a .crystal window around the selection,
-                        voted model completions previewed in LocalScene, Tab to
-                        apply as one undo entry, Esc to dismiss (has its own README)
 e2e-fixtures          # deterministic scenarios the E2E suite prepares
 tour                  # the in-app product tour: coach marks over the UI, after onboarding
 ```
 
-**Browser capture**: select / insert / copy from the built-in browser
-(`features/editor/core/browser`). `captureFromBrowser` asks the host's
-`capturePage` for a FRESH, hidden load of the browser's URL, never the visible
-page, and normalizes the layer tree into the shared source-import IR. **Insert
-page** loads the whole page at 1440 × 900 (`INSERT_PAGE_VIEWPORT`), whatever
-the pane's size, matching the dashboard's **Import from web**; an element
-capture loads at the pane's own size, so the element lays out as the user saw
-it, and finds it again by the picker's structural path. When the fresh load
-has no such element the capture fails with "This element isn't on a fresh load
-of the page." and the selection stays, since it is still on the live page.
-**Insert** places the result to the right of the page's content as one undo
-step (`core/operations/insertCapturedLayers`); **Copy** publishes it to the
-canvas clipboard for an ordinary paste. Only the native host provides
-`capturePage` today.
+**Page capture**: the device agent's `browser` tool (`features/editor/core/browser`).
+Web links always open in the system browser; the editor has no browser view.
+`captureFromBrowser` asks the host's `capturePage` for a fresh, hidden load of a
+URL at 1440 × 900 (`INSERT_PAGE_VIEWPORT`), matching the dashboard's **Import
+from web**, optionally rooted at the first match of a CSS `selector`, and
+normalizes the layer tree into the shared source-import IR. Only the native
+host provides `capturePage` today.
 
-The device agent places pages the same way, through its `browser` tool's
-`place_on_canvas` action (`core/browser/placeBrowserPageOnCanvas`): a `url`
-(an open tab showing it answers from its kept capture, else a fresh hidden
-load) or a `viewId`, and optionally one `element`: the first match of a CSS
-`selector`, or the element the picker would pick at a `point` of that tab's
-viewport (`BrowserSession.elementAt`, native `browser_element_at`). It lands
-on `pageId`, any page the user works on, or else the page the user is on, as
-Insert lands it (`core/operations/placeCapturedLayers`) but without touching
-anyone's view: no camera move, no selection, and a page the canvas does not
-show receives the content hidden until it is shown. Only the user's own Insert
-(`insertCapturedLayers`) selects what landed. One rule decides when an
-arrival moves the camera (`operations/viewport/revealFirstContent`): content
-that lands on a page the canvas shows, empty as the write began, is framed as
-opening that page would frame it (`revealOpeningView`); on a page with content
-the camera stays where the user left it. Insert applies it to its own write,
-and `core/workspace/revealAgentFirstContent` to an agent's live writes. It
-answers only the canvas `pageId` and the placed `rootIds`, so the agent never
-reads a page to rebuild it.
+`open` loads a URL hidden and answers a screenshot with the page's details
+(`createBrowserToolExecution`). `place_on_canvas` (`core/browser/placeBrowserPageOnCanvas`)
+captures a `url`, or one `element` of it (`selector`), and lands it on `pageId`,
+any page the user works on, or else the page the user is on
+(`core/operations/placeCapturedLayers`) without touching anyone's view: no
+camera move, no selection, and a page the canvas does not show receives the
+content hidden until it is shown. One rule decides when an arrival moves the
+camera (`operations/viewport/revealFirstContent`): content that lands on a page
+the canvas shows, empty as the write began, is framed as opening that page
+would frame it (`revealOpeningView`); on a page with content the camera stays
+where the user left it. `core/workspace/revealAgentFirstContent` applies it to
+an agent's live writes. It answers only the canvas `pageId` and the placed
+`rootIds`, so the agent never reads a page to rebuild it. A request in the
+1.0.0 shape (a `viewId`, `list`, `screenshot`, `reload`) is admitted by
+`@repo/api-contracts`' `compatibility/browser` and answered there: `list` with
+no views, the rest with `unknown-view`.
 
 `web-import/api/captureClient.createWebLayersCaptureRequest` owns API capture
 format and viewport defaults for both authenticated scoped requests and the
@@ -272,65 +260,6 @@ default client: format 2, 1440 × 900 and the shared display density policy.
 Omitting format 2 selects the server's older paint/effect unions and removes
 gradients and blur effects. Scoped request authorization remains with the
 original catalog runtime.
-
-Both are answered ahead of the click where they can be
-(`browserCaptureSource`, created per tab by `useBrowserCaptureActions`):
-
-- **Insert page.** Once a page has loaded without error, sat unchanged for
-  `PAGE_PREWARM_DELAY_MS` and the pane is on screen, the exact request Insert
-  page would make is captured in the background (`pageCapturePrewarm`). A click
-  uses that capture, or waits for the one under way; Insert then costs turning
-  the tree into layers. One page is kept per tab, keyed by document, address,
-  viewport and density, and dropped (cancelled when nobody waits for it) on a
-  navigation, a reload (a new `documentId`), the tab hiding or closing, and
-  after `KEPT_CAPTURE_TTL_MS` (a minute). A background failure is never shown:
-  the click makes its own attempt; a background capture that found the host
-  `busy` or was cancelled is tried again.
-- **Element Insert / Copy.** While the picker is on and the pane is shown, the
-  page is loaded at the pane's size and prepared once through the host's
-  `prepareCapture` (`elementCaptureWarmup`), so a pick costs that element's
-  capture alone. The prepared page is closed when the picker goes off, the pane
-  resizes or hides, the page changes, or after `PREPARED_PAGE_IDLE_MS` unused;
-  an expired one, or one prepared more than `KEPT_CAPTURE_TTL_MS` before a pick,
-  falls back to a fresh load. A preparation the host refused as `busy` is tried
-  again after `ELEMENT_PREPARE_RETRY_MS`. The last `MAX_KEPT_PICKS` elements are
-  kept per page, so Copy after Insert reuses the capture; they are forgotten
-  when the picker goes off or the tab hides. It is still a fresh load of the
-  page, so an element it lacks still fails with "This element isn't on a fresh
-  load of the page."
-
-**When a page is loaded a second time unasked.** Prewarming Insert page loads
-every page the user looks at a second time, in a hidden session with the
-browser's cookies. `pagePrewarmPolicy`'s `pagePrewarmAllowed` is the one rule
-for when that may happen: an `http:` / `https:` address that is not on this
-machine or the local network (`localhost`, `*.localhost`, `*.local`, and IP
-literals in loopback, private, link-local, carrier-grade NAT or unspecified
-ranges, IPv4 and IPv6), with no query or fragment parameter named like a
-credential or one-time grant (`token`, `code`, `sig`, `signature`, `otp`,
-`key`, `auth`, `session`, `reset`, `magic`, `invite`, also as a word of a longer
-name such as `access_token`). Any other page is captured only when the user
-clicks Insert page. The guest does not report whether a document was reached
-by a form POST, so that is not part of the rule; the hidden load is always a
-GET and never resubmits a form. The picker's prepared page is not subject to
-the rule: turning the picker on is the user asking for it.
-
-**How long a kept capture stands.** A kept page or pick is a fresh load from at
-most `KEPT_CAPTURE_TTL_MS` before the click. The guest reports no input events,
-so the closest signals stand in for them: a title change within the same
-document and the user focusing the guest drop what was kept (and re-prewarm the
-page once it is stable). A page that changes on its own within the minute (a
-timer, a live feed) can still answer from before the change.
-
-**One budget, and a click always wins.** Kept captures share one budget per
-host (`keptCaptures`: `MAX_KEPT_CAPTURES` entries and `MAX_KEPT_CAPTURE_BYTES`,
-measured as the UTF-8 size of the layer tree, oldest evicted first, every tab
-together). Background work for every tab of a host runs through one lane
-(`backgroundCaptureLane`): one capture at a time, the picker's before a page's,
-leaving the host's other session for a click. A click never waits behind
-background work it did not join, and when another tab's click holds that other
-session, a click answered `busy` preempts the background holder (it closes its
-session) and tries once more (`captureInForeground`). Background work a click
-already waits for is never preempted.
 
 ### Inside `features/editor`
 
@@ -406,8 +335,6 @@ do ramki** opens the page holding the child's frame and focuses it through
 `features/editor/core/operations/viewport/zoomToNodes`; a deleted frame gets a
 short notice. Replayed child events use `sessionPath` to join their parent card.
 
-Canvas autocomplete remains a separate Crystal-provided feature.
-
 ### On the device, for local documents
 
 A local document's agent is not the server's: `ClientHost.localAgent` (macOS)
@@ -469,8 +396,7 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
 ## Rendering away from the canvas
 
 `features/detached-render` draws a design in a render-core of its own, never the
-canvas: an agent's `look`, an export of a node no canvas shows, and the program
-stills an HTML export needs. Each is a job (`DetachedRenderJob`: a look request,
+canvas: an agent's `look` and an export of a node no canvas shows. Each is a job (`DetachedRenderJob`: a look request,
 `op: 'render'`, or a `DesignExportJob`, `op: 'export'`) that carries its design
 as `.crystal` text, so it runs unchanged wherever it runs.
 
@@ -674,12 +600,11 @@ reloads through the editor space's saved state. A file always opens on its
 first page, through the camera this device last showed it with; which page
 was shown last is not carried over (`mainOpeningPageId` in
 `core/workspace/mainOpening`, which the canvas, the tab strip and the loading
-picture all open by), behind a browser tab too. A Space opens on the page it
-shows beside. A page this device has never
-shown, and a pane with no saved camera, opens framed on its content at no
+picture all open by). A page this device has never
+shown opens framed on its content at no
 more than 100%, or with the origin in the middle on an empty page
-(`operations/viewport/frameOpeningView`). The editor space writes tabs and
-layout at once, but a moving camera only once it has been still for a second,
+(`operations/viewport/frameOpeningView`). The editor space writes Main's
+views at once, but a moving camera only once it has been still for a second,
 and at once when the window hides or closes, so saving never costs a frame. A
 camera from before the canvas is measured is never saved.
 
@@ -700,11 +625,10 @@ was the file's first page: opening shows the picture before the document can
 name its first page, so a picture not kept as the first page (one an older
 build kept of the page shown last) is not shown. Once the document names the
 page Main opens on, a picture of any other page (pages reordered elsewhere
-since, a Space's page deleted) is taken away (`confirmSceneMirrorPage`). The picture keeps no camera
+since) is taken away (`confirmSceneMirrorPage`). The picture keeps no camera
 of its own: it is shown through the camera Main will open that page with
 (`resolveMainOpening` over the editor space's saved view, the same rule the
-canvas opens by), and not at all when there is none or a Space opens on
-another page.
+canvas opens by), and not at all when there is none.
 Opening the file again, the canvas
 placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core
@@ -729,34 +653,20 @@ realtime client holds each local update until `whenImagesPublished` resolves
 for the images pending when it was queued. A document update therefore never
 names an image the server cannot yet serve. Reads go memory, then the device
 copy, then `GET …/images/:sha256` with the share link the document was opened
-by. The renderer, previews, `.crystal` and HTML export, the clipboard and the
+by. The renderer, previews, `.crystal` export, the clipboard and the
 fill thumbnail read through `loadImage`; imported and pasted image nodes point
 at their key rather than carrying a `data:` URL. Known gaps: the device copy is
 never evicted, and an image whose outbox enqueue fails stays on this device only
 (reported in the console, not to the user).
 
-## Pages, spaces and splits
+## Pages
 
-The titlebar strip is two lists. **Pages** on the left are open pages (grouped
-by document when more than one is open), followed by **New page**. **Spaces** on
-the right, after a divider, are everything else: browsers and splits.
-
-A split is a tab of its own (`EditorSplitResource` in
-`core/editor-tabs/editorTabs.ts`): Main's view (a page or a browser, which keeps
-its own tab) on `mainSide`, and one second view, side-pane content anchored to
-the split tab. Clicking a page shows it alone; clicking the split shows both.
-Opening anything beside Main (**Open in split**, **Open in browser**, a browser
-popup) makes a split of the view on screen, or replaces the second view of the
-split on screen.
-
-Dragging a tab onto a left or right dock card on a standalone page opens a
-Space (`useEditorTabActions().dockTab`). An inactive page or browser lands in
-the chosen pane beside the view on screen. Dragging the view on screen moves
-it to the chosen pane and leaves the other pane ready to pick a view. Inside a
-Space, the dock cards target existing panes or add a third pane below the right
-one. Dropping on a tab strip places the tab at the displayed insertion point.
-A browser placed beside Main moves its address into the Space and closes its
-standalone tab. Closing a split returns to the view it showed in Main.
+The titlebar strip lists the open pages (grouped by document when more than one
+is open), followed by **New page** (`core/editor-tabs/editorTabs.ts`). Clicking
+a page shows it on Main. Tabs and views saved by 1.0.0, which may name browser
+tabs, splits and side panes, are read through `compatibility/editor-tabs` and
+`compatibility/editor-space`: their pages and Main's views are kept, the rest
+is dropped, and what this client writes stays readable by 1.0.0.
 
 ### Page previews of a local file
 
@@ -910,8 +820,8 @@ emit }) })`, listed in `backgroundTaskRegistry.ts`. Input and output are
 The importers use it:
 
 - **Web pages** (`web-import/convert-captured-page`): the server's capture
-  answer, or a device's own unchecked capture (Import from web, Insert and
-  Copy in the built-in browser, the on-device agent's page capture), is
+  answer, or a device's own unchecked capture (Import from web, the
+  on-device agent's page capture), is
   checked against the layer-tree contract, converted to the source IR and,
   for a browser capture, renamed and validated there.
 - **`.fig`** (`figma-import/convert-fig-file`): parse, tree, component
@@ -929,7 +839,7 @@ and rebuilt on the editor's side, so its user copy is unchanged.
 
 ## An import holding its place
 
-Import from web and Insert from the built-in browser open at once: a frame
+Import from web opens at once: a frame
 holds the page's place on the canvas (`core/operations/landing/holdImportPlace`,
 over the workspace's `beginPlaceholderImport`), named after the page's host,
 while the page is converted in the background, written hidden in slices, prepared off screen and
@@ -1192,9 +1102,9 @@ One composition supports two server-issued editions. `pro` retains cloud catalog
 
 The Pro agent origin owns one combined cancellation signal per verified hosted scope. Repeated document/catalog captures reuse that identity; a new capture must not reset the live conversation or its Undo history. Account/edition retirement aborts the same owner.
 
-`createProductServices` owns capability admission and origin-aware document services. UI capabilities, HTTP, realtime, resource links, autocomplete and AI all use the same access lifetime; the server independently enforces its current revision. A downgrade drains native work and retires cloud/AI lifetimes. A protected native library identity permits reopening its exact account/library offline without fabricating an authenticated cloud session.
+`createProductServices` owns capability admission and origin-aware document services. UI capabilities, HTTP, realtime, resource links and AI all use the same access lifetime; the server independently enforces its current revision. A downgrade drains native work and retires cloud/AI lifetimes. A protected native library identity permits reopening its exact account/library offline without fabricating an authenticated cloud session.
 
-The macOS local catalog exposes its library location, retained trash, explicit legacy-browser migration and recovery import. Migration copies a claimed source into a separate verified native library and retains the original. Full-document emergency exports import as separate idempotent files; pending-state archives require the original account, library and bootstrap. Regular edits save continuously; only real storage failures present Retry and recovery actions.
+The macOS local catalog exposes its library location and retained trash. Regular edits save continuously; a real storage failure pauses editing, keeps pending changes in the window and offers Retry.
 
 Native imports and editor views share the resource owner of the exact pooled
 document. Its storage lease survives catalog closure and import handoff. An

@@ -7,11 +7,9 @@ import { z } from 'zod';
 import { canonicalSnapshotFrameSchema } from './canonicalSnapshotFrame';
 import {
   WorkspaceDoc,
-  createLocalWorkspaceCatalog,
   parseWorkspaceRef,
   type WorkspaceRef,
   type WorkspaceId,
-  type ProjectId,
 } from '@repo/workspace';
 import { createImportedWorkspace } from '@repo/workspace/operations';
 import { atomicWithBinaryResources } from '@repo/workspace';
@@ -34,10 +32,7 @@ import { getClientHost } from '@/platform';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import type { OpenedWorkspace } from '@/features/workspace-runtime/types';
-import {
-  inspectLegacyLocalLibrary,
-  digestBytes,
-} from '@/features/local-library-migration/migrationManifest';
+import { sha256Hex } from '@/features/local-library/sha256Hex';
 const schema = z
   .object({
     action: z.enum([
@@ -49,8 +44,6 @@ const schema = z
       'resources',
       'metrics',
       'preview-export',
-      'prepare-legacy',
-      'legacy-unchanged',
       'close',
       'cloud-proof',
       'render-resources',
@@ -61,7 +54,6 @@ const schema = z
       .string()
       .max(1024 * 1024)
       .optional(),
-    revision: z.string().optional(),
     workspaceId: z.string().optional(),
     diagnostic: z.boolean().optional(),
   })
@@ -70,9 +62,9 @@ type Command = z.infer<typeof schema>;
 async function hashes(doc: WorkspaceDoc) {
   const values: string[] = [];
   for (const font of doc.getFonts())
-    values.push(`font:${font.id}:${await digestBytes(font.bytes)}`);
+    values.push(`font:${font.id}:${await sha256Hex(font.bytes)}`);
   for (const [id, bytes] of doc.ydoc.getMap<Uint8Array>('images'))
-    values.push(`image:${id}:${await digestBytes(bytes)}`);
+    values.push(`image:${id}:${await sha256Hex(bytes)}`);
   return values.sort();
 }
 async function addResources(doc: WorkspaceDoc, image: string) {
@@ -279,7 +271,7 @@ export function E2EDistributionBridge({
         }
         if (
           frame.snapshotUpdateDigest !== undefined &&
-          `sha256:${await digestBytes(update)}` !== frame.snapshotUpdateDigest
+          `sha256:${await sha256Hex(update)}` !== frame.snapshotUpdateDigest
         )
           throw Error('Canonical snapshot digest mismatch');
         head = {
@@ -372,47 +364,6 @@ export function E2EDistributionBridge({
         await catalog.destroy();
       }
     }
-    if (command.action === 'prepare-legacy') {
-      const catalog = await createLocalWorkspaceCatalog({
-        seedWorkspace: false,
-      });
-      let doc: WorkspaceDoc | undefined;
-      try {
-        const team = (await catalog.getCurrentTeam())!,
-          project = (await catalog.listProjects(team.id))[0]!;
-        const workspaceId = crypto.randomUUID();
-        doc = await WorkspaceDoc.open({
-          workspaceId,
-          workspaceName: 'Legacy source',
-        });
-        await addResources(doc, command.image!);
-        const resourceHashes = await hashes(doc);
-        await doc.destroy();
-        doc = undefined;
-        await catalog.createWorkspace({
-          id: workspaceId as WorkspaceId,
-          name: 'Legacy source',
-          location: {
-            kind: 'project',
-            teamId: team.id,
-            projectId: project.id as ProjectId,
-          },
-          actorId: (await catalog.getLocalIdentity()).userId,
-          at: Date.now(),
-        });
-        await catalog.destroy();
-        const manifest = await inspectLegacyLocalLibrary();
-        if (!manifest) throw Error('No source library');
-        navigation.navigate({ screen: 'dashboard' });
-        return { manifest, workspaceId, resourceHashes };
-      } finally {
-        await doc?.destroy();
-        await catalog.destroy();
-      }
-    }
-    if (command.action === 'legacy-unchanged') {
-      return (await inspectLegacyLocalLibrary())?.revision === command.revision;
-    }
     const opened = await own(command.reference),
       doc = opened.doc;
     if (command.action === 'edit') {
@@ -490,7 +441,7 @@ export function E2EDistributionBridge({
           if (!redPixels || !darkPixels)
             throw Error('The actual preview is missing image or text pixels');
           return {
-            sha256: await digestBytes(asset.bytes),
+            sha256: await sha256Hex(asset.bytes),
             redPixels,
             darkPixels,
             renderMs: performance.now() - started,

@@ -233,7 +233,7 @@ function RouteTeamSwitcher({ route }: { route: DashboardRoute }) {
   if (route.screen === 'team' || route.screen === 'team-settings')
     return <TeamSwitcher teamId={route.teamId} />;
   // Drafts is the personal space. Pages that are no place of their own
-  // (Recents, Favorites, Shared with me, the trash) keep the team the sidebar's
+  // (Recents, Shared with me) keep the team the sidebar's
   // projects belong to, as Home does, instead of flipping it on every visit.
   return <TeamSwitcher teamId={route.screen === 'drafts' ? null : undefined} />;
 }

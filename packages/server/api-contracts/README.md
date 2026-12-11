@@ -5,13 +5,12 @@ by the server. The `apiContract` registry types the RPC client without codegen.
 
 ## Product surfaces
 
-| Namespace            | Responsibility                                                   |
-| -------------------- | ---------------------------------------------------------------- |
-| `agent`              | Document design sessions, turns, models, events and durable Undo |
-| `localAi`            | Device offering discovery and bounded text turns                 |
-| `capture`            | Web page capture into an editable layer tree                     |
-| `profile`            | Signed-in account profile                                        |
-| `canvasAutocomplete` | `.crystal` completions for the canvas ghost                      |
+| Namespace | Responsibility                                                   |
+| --------- | ---------------------------------------------------------------- |
+| `agent`   | Document design sessions, turns, models, events and durable Undo |
+| `localAi` | Device offering discovery and bounded text turns                 |
+| `capture` | Web page capture into an editable layer tree                     |
+| `profile` | Signed-in account profile                                        |
 
 `agent` is mounted at `/rpc/agent/*`. It creates and lists document sessions,
 sends and cancels turns, lists available models, streams session events, reads
@@ -47,7 +46,6 @@ src/
 ├── local-ai/            # device offerings and bounded execution
 ├── capture/             # capture contract and diagnostics
 ├── profile/             # account profile contract
-├── canvas-autocomplete/ # bounded completion and decision reports
 ├── workspace-realtime/  # socket protocol (v3 Yjs, v4 compact) and update author
 ├── web-import/          # normalized editable layer tree
 ├── plugin-network/      # broker vocabulary

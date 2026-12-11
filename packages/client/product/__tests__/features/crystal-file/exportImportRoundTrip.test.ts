@@ -34,7 +34,7 @@ async function deleteDatabase(name: string): Promise<void> {
 
 describe('crystal export → import → export', () => {
   it.each([true, false])(
-    'recovers a v1 file whose exporter omitted an override image (source layer present: %s)',
+    'imports a v1 file whose exporter omitted an override image (source layer present: %s)',
     async (hasLayer) => {
       const overrides = [
         {
@@ -71,50 +71,30 @@ describe('crystal export → import → export', () => {
       result.dispose();
       const doc = await WorkspaceDoc.open({ workspaceId: result.workspaceId });
       try {
-        const { snapshot: captured, missingOverrideImages } =
-          await doc.captureRecoverySnapshot();
-        expect(missingOverrideImages).toEqual(hasLayer ? ['alternate'] : []);
-        const recovered = await WorkspaceDoc.createEphemeralFromSnapshot(
-          captured,
-          { imageStore: null },
-        );
-        try {
-          expect(
-            recovered.getPages()[0]!.sceneGraph.getNode('i')?.components
-              .instanceOverrides?.properties,
-          ).toEqual(overrides);
-          expect(
-            (await recovered.captureRecoverySnapshot()).missingOverrideImages,
-          ).toEqual(missingOverrideImages);
-          if (hasLayer) {
-            await expect(recovered.captureEmbeddedSnapshot()).rejects.toThrow(
-              'alternate',
-            );
-            expect(result.warnings).toEqual([
-              expect.objectContaining({
-                reason: expect.stringContaining('alternate'),
-              }),
-            ]);
-          }
-          const assets = await collectAssets(
-            recovered,
-            fromWorkspace(recovered),
+        expect(
+          doc.getPages()[0]!.sceneGraph.getNode('i')?.components
+            .instanceOverrides?.properties,
+        ).toEqual(overrides);
+        if (hasLayer) {
+          await expect(doc.captureEmbeddedSnapshot()).rejects.toThrow(
+            'alternate',
           );
-          expect(assets.images).toEqual(
-            new Map(hasLayer ? [['original', new Uint8Array([1])]] : []),
-          );
-          recovered.addImage('alternate', new Uint8Array([2]));
-          expect(
-            (await recovered.captureRecoverySnapshot()).missingOverrideImages,
-          ).toEqual([]);
-          expect(
-            (
-              await collectAssets(recovered, fromWorkspace(recovered))
-            ).images.get('alternate'),
-          ).toEqual(new Uint8Array([2]));
-        } finally {
-          await recovered.destroy();
+          expect(result.warnings).toEqual([
+            expect.objectContaining({
+              reason: expect.stringContaining('alternate'),
+            }),
+          ]);
         }
+        const assets = await collectAssets(doc, fromWorkspace(doc));
+        expect(assets.images).toEqual(
+          new Map(hasLayer ? [['original', new Uint8Array([1])]] : []),
+        );
+        doc.addImage('alternate', new Uint8Array([2]));
+        expect(
+          (await collectAssets(doc, fromWorkspace(doc))).images.get(
+            'alternate',
+          ),
+        ).toEqual(new Uint8Array([2]));
       } finally {
         await doc.destroy();
       }

@@ -145,7 +145,6 @@ it('renders a read-only card and keeps linked action errors scoped to the curren
   expect((await screen.findByRole('alert')).textContent).toBe(message);
   const link = screen.getByRole('link', { name: 'https://example.com/help' });
   expect(link.getAttribute('href')).toBe('https://example.com/help');
-  expect(link.getAttribute('data-link-target')).toBe('external');
 
   view.rerender(
     <AgentChatComponent

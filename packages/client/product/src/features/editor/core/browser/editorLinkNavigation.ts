@@ -5,18 +5,18 @@ type LinkClick = Pick<
   | 'target'
   | 'button'
   | 'defaultPrevented'
-  | 'metaKey'
-  | 'ctrlKey'
   | 'altKey'
   | 'shiftKey'
   | 'preventDefault'
 >;
 interface LinkNavigation {
-  openInternal(url: string): boolean;
   openExternal(url: string): Promise<void>;
 }
 
-/** Editor UI links share one policy. Authored pages, downloads and app routes retain theirs. */
+/**
+ * Editor UI links share one policy: a web link opens in the system browser.
+ * Authored pages, downloads and app routes retain theirs.
+ */
 export async function navigateEditorLink(
   event: LinkClick,
   navigation: LinkNavigation,
@@ -46,13 +46,5 @@ export async function navigateEditorLink(
   )
     return;
   event.preventDefault();
-  if (
-    anchor.dataset.linkTarget === 'external' ||
-    event.metaKey ||
-    event.ctrlKey
-  ) {
-    await navigation.openExternal(url.href);
-  } else if (!navigation.openInternal(url.href)) {
-    throw new Error('The browser is unavailable.');
-  }
+  await navigation.openExternal(url.href);
 }

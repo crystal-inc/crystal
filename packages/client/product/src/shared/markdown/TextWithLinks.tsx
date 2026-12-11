@@ -38,10 +38,7 @@ function textLinks(text: string) {
 }
 
 /** Keep plain message text intact, using the chat's Markdown grammar only to find links. */
-export function TextWithLinks({
-  text,
-  external = false,
-}: Readonly<{ text: string; external?: boolean }>) {
+export function TextWithLinks({ text }: Readonly<{ text: string }>) {
   const links = useMemo(() => textLinks(text), [text]);
   return (
     <>
@@ -52,7 +49,6 @@ export function TextWithLinks({
             {before}
             <a
               href={link.href}
-              data-link-target={external ? 'external' : undefined}
               target='_blank'
               rel='noopener noreferrer'
               className='underline underline-offset-2 break-words focus-visible:outline-2 focus-visible:outline-foreground'

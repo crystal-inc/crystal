@@ -80,7 +80,6 @@
     "fast-check": "catalog:testing",
     "jsdom": "catalog:testing",
     "playwright": "1.65.2",
-    "tailwindcss": "catalog:tailwind-4",
     "typescript": "catalog:typescript-5",
     "vite": "catalog:vite-8",
     "vitest": "catalog:testing",

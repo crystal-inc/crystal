@@ -270,9 +270,6 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
         if variant == "SetResourceActive" {
             continue; // native render-loop lifecycle; wasm is driven in-process by its caller
         }
-        if variant == "SetMemoryExperimentBudget" || variant == "ReadMemoryExperimentEvidence" {
-            continue; // feature-gated native experiment controls; no production wasm API
-        }
         if variant == "SetMemoryPressure" {
             // The macOS memory-pressure source reaches the native render
             // thread; a browser reports no system memory pressure to a page.

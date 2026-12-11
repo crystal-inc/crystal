@@ -1,8 +1,8 @@
 # Adding a native SQLite migration
 
 Read this file before changing the native library's stored SQL schema. These
-steps migrate the library database, independently of workspace document schemas,
-server PostgreSQL and the legacy-library importer in `migration.rs`.
+steps migrate the library database, independently of workspace document schemas
+and server PostgreSQL.
 
 1. Add the next immutable `NNN_description.sql` beside this file. Use the next
    position in `MIGRATIONS` in `mod.rs`: rusqlite_migration uses that ordered
