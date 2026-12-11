@@ -237,7 +237,10 @@ fn unpack_tar(archive: &Path, tree: &mut Tree) -> Result<(), String> {
         if kind.is_pax_global_extensions() {
             continue;
         }
-        tree.count()?;
+        // A directory entry counts when `directories` creates it, so it is never counted twice.
+        if !kind.is_dir() {
+            tree.count()?;
+        }
         let relative = Tree::clean(&entry.path().map_err(|_| UNSAFE)?)?;
         if kind.is_dir() {
             tree.directory(&relative)?;
@@ -266,7 +269,9 @@ fn unpack_zip(archive: &Path, tree: &mut Tree) -> Result<(), String> {
     }
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index).map_err(|_| UNSUPPORTED)?;
-        tree.count()?;
+        if !entry.is_dir() {
+            tree.count()?;
+        }
         let name = entry.name().map_err(|_| UNSAFE)?.into_owned();
         let relative = Tree::clean(Path::new(&name))?;
         let mode = entry.unix_mode();
@@ -484,6 +489,16 @@ mod tests {
             extract(&archive, Kind::TarGz, &root, &cmd(deep), limits),
             Err(TOO_LARGE.into())
         );
+
+        // Listed directories are entries once, not once as listed and again as created.
+        let dir = |path| (path, tar::EntryType::Directory, "", &b""[..], 0o755);
+        let listed = tar_gz(&[dir("a/"), dir("a/b/"), file("a/b/x")]);
+        let (_base, archive, root) = setup(&listed);
+        let exact = Limits {
+            max_entries: 3,
+            ..LIMITS
+        };
+        assert!(extract(&archive, Kind::TarGz, &root, &cmd("a/b/x"), exact).is_ok());
     }
 
     #[test]

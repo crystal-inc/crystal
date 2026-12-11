@@ -172,7 +172,7 @@ fn redirect_allowed(previous: &reqwest::Url, next: &reqwest::Url) -> bool {
 }
 
 /// The client for registry downloads, whose URLs come from a remote index and are followed
-/// across redirects: it refuses an https -> http downgrade and stops after ten hops.
+/// across redirects: it refuses an https -> http downgrade and follows at most nine redirects.
 fn unpinned_client() -> Result<reqwest::Client, String> {
     client_builder()
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
