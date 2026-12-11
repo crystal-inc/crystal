@@ -1,0 +1,23 @@
+/* ——— Design with an agent (agent-section.tsx): the intro over the agent
+   turn in the hero's editor window (.hero-editor in globals.css), its edge,
+   corners and blue lift. On a wide screen with motion the hero turns into
+   this section as it scrolls (hero-merge.ts), so this one is not shown;
+   under reduced motion the hero stands still, and this one is. */
+
+@media (min-width: 900px) and (prefers-reduced-motion: no-preference) {
+  .agent-section {
+    display: none;
+  }
+}
+
+.agent-window {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid rgb(10 10 13 / 12%);
+  border-radius: 12px;
+  background: #f2f2f2;
+  box-shadow:
+    0 2px 6px rgb(10 31 122 / 10%),
+    0 24px 64px rgb(10 31 122 / 28%);
+}

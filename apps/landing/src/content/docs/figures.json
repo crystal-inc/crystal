@@ -1,0 +1,90 @@
+{
+  "auto-layout-canvas": {
+    "width": 425,
+    "height": 277
+  },
+  "auto-layout-panel": {
+    "width": 256,
+    "height": 251
+  },
+  "auto-layout-sizing": {
+    "width": 256,
+    "height": 251
+  },
+  "auto-layout-spacing": {
+    "width": 425,
+    "height": 277
+  },
+  "component-set-canvas": {
+    "width": 353,
+    "height": 196
+  },
+  "components-panel": {
+    "width": 340,
+    "height": 210
+  },
+  "export-section": {
+    "width": 256,
+    "height": 177
+  },
+  "file-menu": {
+    "width": 264,
+    "height": 167
+  },
+  "import-menu": {
+    "width": 208,
+    "height": 150
+  },
+  "instance-panel": {
+    "width": 256,
+    "height": 460
+  },
+  "page-menu": {
+    "width": 269,
+    "height": 131
+  },
+  "page-tabs": {
+    "width": 723,
+    "height": 53
+  },
+  "path-edit": {
+    "width": 465,
+    "height": 281
+  },
+  "pen-path": {
+    "width": 465,
+    "height": 281
+  },
+  "program-canvas": {
+    "width": 745,
+    "height": 441
+  },
+  "program-fill": {
+    "width": 256,
+    "height": 75
+  },
+  "program-knobs": {
+    "width": 256,
+    "height": 224
+  },
+  "shapes-menu": {
+    "width": 494,
+    "height": 324
+  },
+  "theme-picker": {
+    "width": 256,
+    "height": 109
+  },
+  "token-bound-fill": {
+    "width": 256,
+    "height": 75
+  },
+  "tokens-panel": {
+    "width": 340,
+    "height": 470
+  },
+  "toolbar": {
+    "width": 494,
+    "height": 72
+  }
+}

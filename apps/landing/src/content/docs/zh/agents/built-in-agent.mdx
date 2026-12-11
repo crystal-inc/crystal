@@ -1,0 +1,164 @@
+Crystal 编辑器内置了一个设计智能体。你在画布旁的对话中描述一个界面、一个组件或一处改动，智能体就会在你的画布上把它搭出来，整个过程你都看得见。它做出的就是普通的设计：带自动布局的画框、文字、矢量、组件和令牌，你可以选中它们并继续手动编辑。
+
+## 内置智能体如何运作
+
+智能体并不运行在 Crystal 自己的模型上。它运行在 Anthropic 的 **Claude Code** 或 OpenAI 的 **Codex** 上，安装在你的 Mac 上，并用你自己的账号登录：Claude 或 ChatGPT 订阅，或者 API 密钥。Crystal 会替你下载智能体，并在你发送消息时启动它。
+
+智能体以 [.crystal 文本](/docs/agents/crystal-format)的形式读写你的设计，这是每个图层、令牌、主题和程序的精确文本表示。它使用的工具与[你自己接入的智能体](/docs/agents/connect-your-agent)相同：读取页面的一部分，编辑它，再用 Crystal 自己的渲染器渲染结果，检查自己的工作。
+
+| 你需要                | 说明                                        |
+| --------------------- | ------------------------------------------- |
+| Mac 应用              | 智能体在你的 Mac 上运行，所以网页版中不可用 |
+| 存放在你 Mac 上的文件 | 智能体处理的是本地资料库中的文件            |
+| Claude Code 或 Codex  | 在 **Settings** 的 **Agents** 中完成连接    |
+
+## 连接 Claude Code 或 Codex
+
+第一次打开 Mac 应用时，引导流程会提示你连接一个智能体。你也可以随时在 **Settings** 中连接智能体，或更改它的登录方式。
+
+<Steps>
+
+1. 从账号菜单打开 **Settings**，或按 <Kbd keys='⌘ ,' />，然后进入 **Agents**。
+2. 找到 **Claude Code** 或 **Codex**，点击 **Connect**。
+3. 在 **Connection method** 下，选择 **Subscription** 以用 Claude 或 ChatGPT 订阅登录，或选择 **Direct API** 以使用 API 密钥。**Direct API** 会要求填写 **Anthropic API key** 或 **OpenAI API key**。
+4. 点击 **Connect with subscription** 或 **Connect with API**。
+5. 如果选择 **Subscription**，请在打开的浏览器窗口中完成登录，然后回到 Crystal。
+
+</Steps>
+
+如果智能体尚未安装，Crystal 会先下载并校验它，并在同一位置显示进度。全程无需使用终端。每个智能体所在的行会显示它的状态：
+
+| 状态             | 含义                                               |
+| ---------------- | -------------------------------------------------- |
+| **Ready**        | 已安装并已登录。按钮显示为 **Change connection**。 |
+| **Setup needed** | 尚未安装或尚未登录。点击 **Connect**。             |
+| **Checking…**    | Crystal 正在检查你 Mac 上的智能体。                |
+| **Unavailable**  | Crystal 目前无法连接到该智能体。                   |
+
+你可以同时连接两个智能体，并在每次对话中选择它们的模型。
+
+## 开始对话
+
+<Figure
+  id='toolbar'
+  alt='底部工具栏：Move、Frame、Shapes、Pen、Text 和 Comment，Live 模式开关，以及最右端的 Crystal 按钮。'
+  caption='工具栏最右端的 Crystal 按钮会为智能体打开一个输入框。'
+/>
+
+<Steps>
+
+1. 打开一个存放在你 Mac 上的文件。
+2. 点击工具栏最右端的 **Crystal** 按钮。工具栏上方会打开一个输入框。
+3. 输入你想要的内容，比如“一个播客应用的设置页面，带侧边栏和个人资料表单”。
+4. 按 <Kbd keys='↩' /> 发送。用 <Kbd keys='⇧ ↩' /> 换行。
+
+</Steps>
+
+对话会在画布旁的聊天面板中打开，之后的消息在面板的输入框中发送。按 <Kbd keys='⌘ E' /> 显示或隐藏聊天面板；再次打开时会回到你上次打开的对话，或者一个新对话。
+
+每个文件都有自己的对话。点击 **New chat** 开始新对话，点击 **Show chats** 列出之前的对话。对话会被保存，重启 Crystal 后依然在。在空的输入框中按 <Kbd keys='↑' />，可以找回你上一次发送的消息。
+
+## 让智能体对准正确的图层
+
+智能体知道你在哪个页面，也知道你选中了什么。输入框打开时选中图层，它们会作为引用出现在你的消息中，所以“把这张卡片排得更紧凑”指的就是你选中的那张卡片。提问前先选中一个画框，是让智能体对准目标最可靠的方式。
+
+智能体仍然可以在文件中的任何位置工作。它可以添加页面，但从不删除页面。
+
+## 附加文件和链接
+
+一条消息最多可以附加 8 个附件：把文件拖到聊天中、直接粘贴，或使用输入框中的 **Add attachments**。**Attach a reference link** 可以添加一个网址。
+
+| 附件 | 支持格式                 |
+| ---- | ------------------------ |
+| 图片 | PNG、JPEG、SVG           |
+| 文本 | TXT、MD、CSV、HTML、JSON |
+| 大小 | 每个最大 10 MB           |
+
+有些模型无法查看图片。选中这类模型时，Crystal 会提示你 “This model cannot view images; it can only see their attachment names.”（此模型无法查看图片，只能看到附件名称）。
+
+## 选择模型
+
+**AI model** 选择器位于输入框中。模型按运行它们的智能体分组：**Claude**（“via your Claude Code sign-in”）和 **Codex**（“via your Codex sign-in”）。模型名称旁的图标表示它在哪里运行。
+
+你可以在对话中途更换模型。Crystal 会先通过 **Switch to …?** 对话框询问你：新模型会先回顾目前为止的对话，所以它的第一次回复可能会慢一些。选择 **Switch model** 或 **Keep current**。
+
+## 跟进并引导工作
+
+智能体做出的改动会实时出现在画布上，Crystal 会标出它正在处理的画框。在聊天中，智能体的每一步都显示为一行，你可以看到它何时读取、编辑或渲染画框来查看效果。
+
+智能体运行时，你可以继续工作。如果你修改的图层恰好也是智能体正在修改的，以你的编辑为准：智能体会保留你的数值并随之调整。
+
+- 要停止一轮回复，点击 **Stop generation**，或在输入框中连按两次 <Kbd keys='esc' />。已经做出的改动会保留。
+- 一轮回复完成后，**Show changes** 会选中它构建的所有内容，并在画布上框选显示。
+- 当一轮回复失败或被你停止时，**Try again** 会重新运行它。
+
+## 智能体能做什么
+
+智能体使用的构建模块和你的一样：
+
+- 用画框、[自动布局](/docs/editor/frames-and-auto-layout)、文字、形状和矢量搭建界面和区块
+- 对已有图层重新设置样式、移动、调整尺寸、复制和重组结构
+- 创建和扩展[设计令牌](/docs/editor/design-tokens)与主题，并把图层绑定到它们
+- 构建带变体的[组件](/docs/editor/components)，并放置实例
+- 从 Crystal 图标库中放置图标（作为可编辑的矢量），并用图库照片填充画框
+- 编写[程序](/docs/editor/programs)，即带有可在属性面板中调节旋钮的着色器填充和效果
+- 渲染它做出的内容，并修正间距、对比度和放不下的文字
+
+## 把评论交给智能体
+
+评论串可以变成一项任务。打开评论串，点击其标题栏中的 **Send to agent**。聊天面板会打开接手该评论串的对话，在那次运行期间该按钮保持禁用。
+
+## 撤销智能体的操作
+
+<Callout kind='warning' title='撤销只针对你自己的编辑'>
+
+在存放于你 Mac 上的文件中，智能体的改动不属于你的 <Kbd keys='⌘ Z' /> 历史。撤销只会撤回你自己的编辑，从不撤回智能体的，反之亦然。
+
+</Callout>
+
+要撤销智能体做的事情，在同一个对话中告诉它，比如“把页头恢复原样”，或者自己动手编辑那些图层。在大改之前，你可以先复制即将修改的画框，留一份副本用于对比。
+
+## 哪些内容会离开你的 Mac
+
+对于存放在你 Mac 上的文件，智能体处理的是保存在你 Mac 上的文档副本，文档中的任何内容都不会发送到 Crystal 的服务器。智能体搜索图库照片时，只有搜索词会被发出。你的 AI 服务商接收的是 Claude Code 或 Codex 发送给它的内容，和你以其他方式使用这些工具时一样。
+
+## 疑难解答
+
+### 输入框显示 “Set up your agents”
+
+还没有连接任何智能体。点击 **Set up**，打开 **Settings** 中的 **Agents**，然后按上文所述连接 Claude Code 或 Codex。
+
+### Settings 显示 “Agents are available on desktop”
+
+你没有在使用 Mac 应用。内置智能体需要你 Mac 上的 Claude Code 或 Codex，所以只能在 Mac 应用中使用。
+
+### “Couldn't open the sign-in browser”
+
+**Subscription** 登录会打开你的默认浏览器。检查 macOS 中是否设置了默认浏览器，然后再次点击 **Connect with subscription**。如果你不想使用浏览器，可以选择 **Direct API** 并粘贴 API 密钥。
+
+### “There isn't enough free space for Claude Code”
+
+Crystal 无法下载智能体。释放一些磁盘空间，然后在该智能体所在行点击 **Try again**。
+
+### “This file is too large for AI on this device.”
+
+设备端智能体对每个文件有大小限制。把你想处理的部分移到一个较小的文件中，比如把相关画框复制到新文件，然后在那里提问。
+
+### “The AI usage limit was reached”
+
+你的 Claude 或 ChatGPT 订阅已达到用量上限。如果服务商提供了重置时间，消息中会写明何时重置。等到那时，或者把连接方式切换为 **Direct API**。
+
+### “This turn gathered more context than the agent can hold”
+
+这次请求涉及的设计内容超出了一轮能容纳的范围。选中设计中较小的一部分，再问一次。
+
+## 接下来看什么？
+
+<Related
+  pages={[
+    'agents/connect-your-agent',
+    'agents/crystal-format',
+    'editor/programs',
+    'files/mac-app',
+  ]}
+/>

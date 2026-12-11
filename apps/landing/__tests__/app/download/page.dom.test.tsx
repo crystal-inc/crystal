@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import DownloadPage from '../../../src/app/download/page';
+import DownloadPage from '../../../src/app/[locale]/download/page';
 
 const base =
   'https://github.com/crystal-inc/crystal-releases/releases/download/stable-42543014888';
@@ -45,7 +45,7 @@ describe('DownloadPage', () => {
   it('links both Mac chips to the current stable release installers', async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json(stable));
     vi.stubGlobal('fetch', fetchMock);
-    render(await DownloadPage());
+    render(await DownloadPage({ params: Promise.resolve({ locale: 'en' }) }));
     expect(
       screen.getByRole('link', { name: /Apple Silicon/ }).getAttribute('href'),
     ).toBe(blob('aarch64').browser_download_url);
@@ -66,7 +66,7 @@ describe('DownloadPage', () => {
       'fetch',
       vi.fn().mockResolvedValue(Response.json({}, { status: 403 })),
     );
-    render(await DownloadPage());
+    render(await DownloadPage({ params: Promise.resolve({ locale: 'en' }) }));
     expectFallbackLinks();
   });
 });

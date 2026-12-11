@@ -1,0 +1,110 @@
+/* ——— How the landing arrives, timed as Linear's homepage is (measured
+   December 2026): the headline word by word on a long soft ease, the rest of
+   the copy after it, then the editor window rising out of a blur. Here the
+   sky comes up with the window. The header holds still.
+
+   It plays on every arrival at the landing, back from another page too;
+   :root[data-intro-seen] (landing-motion.tsx) holds it for the rest of that
+   visit only. */
+
+:root {
+  --enter-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --enter-window-delay: 500ms;
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(20%);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(48px);
+    filter: blur(6px);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.hero-title-word,
+.merge-title-word {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-intro-seen]) {
+    .hero-title-word {
+      animation: enter 1000ms var(--enter-ease) calc(100ms + var(--word) * 30ms)
+        backwards;
+    }
+
+    .hero-description {
+      animation: enter 1000ms var(--enter-ease) 340ms backwards;
+    }
+
+    .hero-actions {
+      animation: enter 1000ms var(--enter-ease) 440ms backwards;
+    }
+
+    .hero-news {
+      animation: enter 1000ms var(--enter-ease) 900ms backwards;
+    }
+
+    .hero-editor {
+      animation: rise 1600ms var(--motion-out) var(--enter-window-delay)
+        backwards;
+    }
+
+    .hero-stage {
+      animation: fade-in 1600ms cubic-bezier(0.455, 0.03, 0.515, 0.955)
+        var(--enter-window-delay) backwards;
+    }
+  }
+
+  /* Below the fold a group waits for its turn (data-entrance, set by
+     landing-motion.tsx, so without script everything simply stands there). */
+  [data-entrance='waiting'] {
+    opacity: 0;
+  }
+
+  /* The agent section's intro and switch, over the held window, arrive as
+     the hero's copy does each time the window starts to settle
+     (data-merge-head, hero-merge.ts). */
+  .hero-preview[data-merge-head] .hero-merge-head {
+    .merge-title-word {
+      animation: enter 1000ms var(--enter-ease) calc(var(--word) * 30ms)
+        backwards;
+    }
+
+    p {
+      animation: enter 1000ms var(--enter-ease) 240ms backwards;
+    }
+
+    .hero-modes {
+      animation: enter 1000ms var(--enter-ease) 340ms backwards;
+    }
+  }
+
+  [data-entrance='playing'] {
+    /* A section's intro arrives as the hero's copy does; what it shows
+       rises after it as one block. */
+    animation: rise 1400ms var(--motion-out) backwards;
+
+    &.section-intro {
+      animation: enter 1000ms var(--enter-ease) backwards;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-intro-seen]) :is(.hero-copy-grid, .hero-editor) {
+    animation: fade-in 200ms ease;
+  }
+}

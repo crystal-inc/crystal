@@ -1,0 +1,192 @@
+Tokens are named values, such as colours, spacing and type sizes, that you reuse across a design and change in one place. Bind a layer's fill to `color.surface` and it follows that token: edit the token and every layer bound to it updates.
+
+Tokens live in sets, and themes decide which sets are in use. That is how one design switches between light and dark, or between brands, without being redrawn. Use tokens as soon as a value appears in more than one place, and always for the values a design system names: brand colours, the spacing scale, the type scale, radii.
+
+## Tokens, sets and themes
+
+| Term            | Meaning                                                                              | Example                         |
+| --------------- | ------------------------------------------------------------------------------------ | ------------------------------- |
+| **Token**       | A name and a value of one type.                                                      | `spacing.md` = `16`             |
+| **Set**         | A group of tokens that are switched on and off together.                             | Core, Light, Dark               |
+| **Theme**       | A choice of which sets are in use.                                                   | Light uses Core and Light       |
+| **Theme group** | Themes that are alternatives to each other. One theme per group is active at a time. | A "Mode" group with Light, Dark |
+
+Names use dots to form groups, like `spacing.md` or `color.text.muted`. The panel shows the groups as headings.
+
+<Figure
+  id='tokens-panel'
+  alt='The Tokens panel: theme tabs Light, Dark and Add theme; a Search tokens field; token groups for Color (accent, muted, surface, text), Spacing (lg 24, md 16, sm 8, xl 40), Font size (body 16, display 32, title 24), Font family (body Inter) and Font weight (body 400, strong 600); and an Add token type button.'
+  caption='The Tokens panel lists tokens by type. The tabs at the top pick the active theme.'
+/>
+
+## Get started
+
+Open the **Tokens** panel on the left side of the editor. In a file without tokens you have two choices:
+
+- **Create first token** to start from nothing.
+- **Add tokens from a preset** to start from a ready-made system: **Crystal Basics**, **Tailwind**, **Radix Colors** or **shadcn/ui**.
+
+## Create a token
+
+<Steps>
+
+1. In the **Tokens** panel, click **Add token**, or the **+** beside a type's heading to add one of that type.
+2. Pick a type if you haven't. The most common ones are shown; **More** lists the rest.
+3. Type a name, such as `color.brand` or `spacing.lg`.
+4. Type a value, and optionally a description.
+5. Choose the **Set** it belongs to, then confirm.
+
+</Steps>
+
+To add a type the panel doesn't show yet, click **Add token type** at the bottom of the list.
+
+You can also make a token from a value you already have. Right-click a field in the properties panel and choose **Create token from value**.
+
+### Token types
+
+| Kind      | Types                                                                                        |
+| --------- | -------------------------------------------------------------------------------------------- |
+| Colour    | Color                                                                                        |
+| Size      | Sizing, Spacing, Border radius, Stroke width, Dimension, Number, Opacity                     |
+| Text      | Font family, Font size, Font weight, Line height, Letter spacing, Text case, Text decoration |
+| Composite | Typography, Effect, Stroke                                                                   |
+| Other     | Boolean, which binds to a layer's visibility                                                 |
+
+A composite token is a complete style built from parts. A Typography token holds a font family, size, weight, line height and so on, and each part can point at its own token.
+
+## Reference other tokens and do maths
+
+A value can point at another token by its name in braces. When the referenced token changes, every token built from it follows.
+
+| Value                       | Result                                   |
+| --------------------------- | ---------------------------------------- |
+| `{spacing.base}`            | The same value as `spacing.base`         |
+| `{spacing.base} * 2`        | Twice `spacing.base`                     |
+| `{radius.md} + 4`           | Four more than `radius.md`               |
+| `round({font.base} * 1.25)` | A scaled size, rounded to a whole number |
+| `max({spacing.sm}, 8)`      | The larger of the two                    |
+
+Numbers can carry the units `px`, `rem`, `em` and `%`. You can use `+`, `-`, `*` and `/`, and the functions `round`, `roundTo`, `floor`, `ceil`, `abs`, `min`, `max`, `pow`, `clamped`, `lerp` and `norm`.
+
+A colour token can also be built from another colour with a modifier: **Lighten**, **Darken**, **Alpha** or **Mix**.
+
+## Apply a token to a layer
+
+There are three ways, depending on where you start.
+
+**From the Tokens panel.** Select one or more layers and click a token. If the token could go to more than one property, such as a colour that could be a fill or a stroke, right-click it and choose from the apply options at the top of the menu.
+
+**From a property field.** Hover a field in the properties panel and click the small token button beside its label, or right-click the field and choose **Bind token…**. Typing `{` as the first character in a field opens the token picker too.
+
+**From the colour picker.** Open a fill's colour picker and switch to its **Tokens** tab.
+
+<Figure
+  id='token-bound-fill'
+  alt='The Fill section with its colour bound to a token: a chip reading surface in place of a hex value, at 100% opacity.'
+  caption='A fill bound to the surface token. The chip replaces the hex value.'
+/>
+
+A bound field shows the token's name instead of a value. To unbind it, select the layer and click the **×** on the token in the Tokens panel. Tokens applied to the selection are marked there.
+
+### Other things you can do with a token
+
+Right-click a token in the panel:
+
+| Item            | What it does                   |
+| --------------- | ------------------------------ |
+| **Edit**        | Opens the token editor         |
+| **Duplicate**   | Makes a copy you can rename    |
+| **Copy name**   | Copies the token's full name   |
+| **Move to set** | Moves the token to another set |
+| **Delete**      | Removes the token              |
+
+Double-click a token, or <Kbd keys='⌘' />-click it, to edit it without applying it. With nothing selected, a plain click edits it too.
+
+## Organize tokens into sets
+
+A set is a group of tokens such as Core, Light or Dark. The panel can show all sets or filter to one, and you can switch between a **List** view and a **Table** view.
+
+In each theme, every set is in one of three states:
+
+| State         | Meaning                                                             |
+| ------------- | ------------------------------------------------------------------- |
+| **Included**  | The set's tokens are in use and can be applied.                     |
+| **Reference** | Other tokens can reference them, but you can't apply them directly. |
+| **Off**       | The set isn't used.                                                 |
+
+Reference is useful for a palette of raw colours: `blue.500` lives in a reference set, and a semantic token like `color.accent` in an included set points at it. Designers apply `color.accent`, never the raw value.
+
+When two included sets define the same token name, only one of them supplies the value. The token's tooltip says **Overridden by set** and names the set that wins.
+
+## Set up themes
+
+<Steps>
+
+1. In the **Tokens** panel, click **Add theme**.
+2. Give it a **Name**, for example "High contrast".
+3. Optionally put it in a **Group**. Themes in the same group are alternatives, such as Light and Dark in a "Mode" group.
+4. Under **Sets used by this theme**, set each set to **Included**, **Reference only** or **Off**.
+5. Click **Create theme**.
+
+</Steps>
+
+Pick the active themes at the top of the Tokens panel, and the whole document switches.
+
+The **Table** view is the place to manage sets and themes, and to compare themes. Choose a theme group in **Compare themes** to see one column per theme, with each token's value under each.
+
+### Show part of a design in another theme
+
+Select a layer, such as a frame, and pick a theme for it in its **Appearance** section. That layer and everything inside it resolve tokens in that theme, while the rest of the document keeps the active one. Pick the same theme again to go back to inheriting it.
+
+<Figure
+  id='theme-picker'
+  alt='The Appearance section of a selected frame: opacity 100%, corner radius 16, and a theme menu set to Light.'
+  caption='The theme menu in Appearance. Use it to show a dark card on a light page, side by side.'
+/>
+
+## Import and export tokens
+
+**Import tokens** reads a JSON file in the W3C Design Tokens format, a Tokens Studio export, or a Crystal token file. Before anything changes, it shows how many tokens, sets and theme groups the file holds, and asks how to bring them in:
+
+- **Merge** adds them to the tokens you already have.
+- **Replace** removes the current tokens, sets and themes, and uses the file's instead.
+
+**Export tokens** saves all of the file's tokens as `tokens.crystal.json`.
+
+To see one set as W3C Design Tokens JSON, open **More token options** (**⋯**) and choose **JSON view**. You can copy it from there.
+
+## Troubleshooting
+
+A token's tooltip tells you what's wrong with it. Hover the token in the Tokens panel.
+
+### The token says "missing"
+
+Its value references a token name that can't be found. Check the spelling of the name in braces, and that the token it points at still exists.
+
+### The token says "reference cycle"
+
+Two or more tokens reference each other in a loop, such as `a` pointing at `b` and `b` pointing at `a`. Change one of them to a plain value.
+
+### The token says "invalid value"
+
+The value doesn't fit the token's type, or the maths uses something that isn't supported. Check the units and the function names in the list above.
+
+### I can't apply a token
+
+Its set is off or set to reference in the active theme. The tooltip says which. Include the set in the theme, or apply a token that references this one.
+
+<Callout kind='tip' title='Tokens and the agent'>
+  The [built-in agent](/docs/agents/built-in-agent) works with tokens too. It
+  can create tokens in your sets and bind the layers it draws to them.
+</Callout>
+
+## Where next?
+
+<Related
+  pages={[
+    'editor/components',
+    'editor/frames-and-auto-layout',
+    'agents/built-in-agent',
+    'files/export',
+  ]}
+/>

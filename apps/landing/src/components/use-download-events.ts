@@ -5,6 +5,7 @@ import {
   type DownloadArchitecture,
   type DownloadEvent,
 } from '../lib/download-event';
+import { randomUuid } from '../lib/random-uuid';
 
 function sendDownloadEvent(event: DownloadEvent) {
   void fetch('/api/download-events', {
@@ -22,7 +23,7 @@ export function useDownloadEvents() {
 
   function recordPageView() {
     if (pageId.current === null) {
-      pageId.current = crypto.randomUUID();
+      pageId.current = randomUuid();
       sendDownloadEvent({
         event: 'download_page_viewed',
         pageId: pageId.current,

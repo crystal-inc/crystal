@@ -1,0 +1,78 @@
+/* ——— A landing section below the hero: its intro statement over its
+   visual, on the hero's content width. Every section keeps the page's one
+   rhythm, --section-space above and below it; a section whose visual runs
+   out past its box (the directions' fading caps, the effects' strip) takes
+   what it adds back out of its own padding. */
+
+:root {
+  --section-space: 120px;
+}
+
+@media (max-width: 899px) {
+  :root {
+    --section-space: 80px;
+  }
+}
+
+.landing-section {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: var(--hero-content-width);
+  margin-inline: auto;
+  gap: 48px;
+  padding-block: var(--section-space);
+  color: #0a0a0d;
+}
+
+@media (max-width: 899px) {
+  .landing-section {
+    width: calc(100% - 64px);
+    gap: 32px;
+  }
+}
+
+@media (max-width: 640px) {
+  .landing-section {
+    width: calc(100% - 40px);
+  }
+}
+
+/* ——— The landing's one material, as Raycast draws its objects: things
+   from the product stand on the white page with no frame round them, edged
+   by a hairline and a shadow you barely see. A resting object is a white
+   face in a faint hairline; a raised one carries a little more shadow. Only
+   the one action on the page, the download, is lifted clear of it. */
+
+:root {
+  --object-face: #ffffff;
+  --object-rest:
+    inset 0 0 0 1px rgb(10 10 13 / 9%), 0 1px 2px rgb(10 10 13 / 4%);
+  --object-raised:
+    inset 0 0 0 1px rgb(10 10 13 / 9%), 0 1px 2px rgb(10 10 13 / 5%),
+    0 4px 12px -6px rgb(10 10 13 / 10%);
+  --object-lifted:
+    0 12px 32px rgb(10 10 13 / 22%), 0 2px 6px rgb(10 10 13 / 18%);
+}
+
+/* ——— The editor's window, as the hero draws it (.hero-editor,
+   scenes/hero-editor/hero.css, from the product's app shell): a #f2f2f2
+   window in a hairline edge, radius 16, and in it the white work-surface
+   tray 6px off its edge, radius 18, in the work surface's contour. Each use
+   gives the window its own lift for the ground it stands on. */
+.editor-window {
+  overflow: hidden;
+  border: 1px solid rgb(10 10 13 / 12%);
+  border-radius: 16px;
+  background: #f2f2f2;
+  color: #1f1f1f;
+}
+
+.editor-tray {
+  margin: 6px;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 1.8%),
+    0 0 0 2px rgb(0 0 0 / 0.9%);
+}

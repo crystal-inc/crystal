@@ -1,0 +1,192 @@
+Crystal dibuja las formas como vectores, así que se mantienen nítidas con cualquier zoom y a cualquier tamaño de exportación. Puedes partir de una forma ya hecha, dibujar tu propio trazado con el Pen o el Pencil, o convertir cualquier forma en un trazado y modificarla punto a punto.
+
+Usa las herramientas de forma para las piezas básicas de una interfaz: fondos, separadores, avatares, insignias, flechas. Recurre al Pen cuando necesites un contorno a medida, como un icono, un logotipo o una curva decorativa.
+
+## Formas y trazados
+
+Hay dos tipos de capa vectorial:
+
+- **Formas**: rectángulos, elipses, polígonos, estrellas, líneas y flechas. Una forma se define con unos pocos ajustes, como su tamaño, su radio de esquina o su número de puntas. La cambias desde el panel de propiedades y sus manejadores, no punto a punto.
+- **Trazados**: contornos libres hechos de puntos, llamados vértices, unidos por segmentos rectos o curvos. Cada segmento curvo se moldea con los manejadores que salen de sus vértices. Puedes editar cada vértice y cada manejador.
+
+Puedes convertir cualquier forma en un trazado cuando necesites modificarla libremente. Consulta [Convertir una forma en un trazado](#convertir-una-forma-en-un-trazado).
+
+## Encuentra las herramientas de dibujo
+
+Las herramientas de dibujo están en la barra de herramientas, en la parte inferior del editor. **Shapes** y **Pen** tienen cada una un menú: haz clic en la flecha junto al icono para elegir otra herramienta.
+
+<Figure
+  id='toolbar'
+  alt='La barra de herramientas inferior del editor: los botones Move, Frame, Shapes y Pen, cada uno con la flecha de su menú, y después Text, Comment, el interruptor de Live mode y, aparte, el botón del agente Crystal.'
+  caption='La barra de herramientas. Shapes y Pen abren cada uno un menú de herramientas relacionadas.'
+/>
+
+<Figure
+  id='shapes-menu'
+  alt='El menú Shapes abierto sobre la barra de herramientas, con Rectangle R, Ellipse O, Polygon G, Star A, Line L, Arrow Shift L e Image Command Shift K.'
+  caption='El menú Shapes muestra cada herramienta con su atajo.'
+/>
+
+| Herramienta   | Tecla              | Qué dibuja                    |
+| ------------- | ------------------ | ----------------------------- |
+| **Rectangle** | <Kbd keys='R' />   | Un rectángulo o un cuadrado   |
+| **Ellipse**   | <Kbd keys='O' />   | Una elipse o un círculo       |
+| **Polygon**   | <Kbd keys='G' />   | Un polígono regular           |
+| **Star**      | <Kbd keys='A' />   | Una estrella                  |
+| **Line**      | <Kbd keys='L' />   | Una línea recta               |
+| **Arrow**     | <Kbd keys='⇧ L' /> | Una línea con punta de flecha |
+| **Pen**       | <Kbd keys='P' />   | Un trazado, punto a punto     |
+| **Pencil**    | <Kbd keys='⇧ P' /> | Un trazado a mano alzada      |
+
+El menú Shapes también incluye **Image** (<Kbd keys='⌘ ⇧ K' />), que abre un selector de archivos para colocar una imagen.
+
+## Dibuja una forma
+
+<Steps>
+
+1. Pulsa la tecla de la forma o elígela en el menú **Shapes**.
+2. Arrastra sobre el lienzo. Mantén <Kbd keys='⇧' /> para que un rectángulo sea cuadrado o una elipse sea circular. En una línea o una flecha, <Kbd keys='⇧' /> ajusta el ángulo en pasos de 45°.
+3. Suelta. La forma queda seleccionada para que le des estilo enseguida.
+
+</Steps>
+
+Haz clic sin arrastrar para colocar una forma con un tamaño predeterminado. Mientras arrastras, el ajuste alinea la forma con las capas cercanas. Mantén <Kbd keys='Control' /> para desactivar el ajuste momentáneamente.
+
+Si empiezas a dibujar sobre un frame, la forma queda dentro de ese frame.
+
+### Ajustes de polígonos y estrellas
+
+Selecciona un polígono o una estrella y su sección aparece en el panel de propiedades.
+
+| Campo     | Se aplica a         | Qué hace                                                                           | Rango         |
+| --------- | ------------------- | ---------------------------------------------------------------------------------- | ------------- |
+| **Count** | Polígono y estrella | El número de lados, o el número de puntas de una estrella                          | De 3 a 60     |
+| **Ratio** | Solo estrella       | A qué distancia del centro quedan las esquinas interiores. Menos es más puntiaguda | Hasta el 100% |
+
+Un polígono nuevo tiene 3 lados y una estrella nueva, 5 puntas.
+
+## Dibuja un trazado con el Pen
+
+<Steps>
+
+1. Pulsa <Kbd keys='P' /> para elegir el Pen.
+2. Haz clic en el lienzo para colocar el primer punto. Cada clic siguiente añade un segmento recto.
+3. Para hacer una curva, arrastra en lugar de hacer clic. Así sacas manejadores que curvan el segmento. Mantén <Kbd keys='⇧' /> mientras arrastras para ajustar el manejador en pasos de 45°, o <Kbd keys='⌥' /> para romper el manejador y que el siguiente segmento salga con otro ángulo.
+4. Termina el trazado:
+   - Haz clic en el primer punto para cerrarlo en una forma.
+   - O pulsa <Kbd keys='Return' /> para dejarlo abierto.
+
+</Steps>
+
+Cuando terminas cerrando el trazado o pulsando <Kbd keys='Return' />, Crystal vuelve a la herramienta Move con el nuevo trazado seleccionado. Si pulsas <Kbd keys='Esc' />, el trazado termina y el Pen sigue listo para el siguiente.
+
+¿Te has equivocado de punto? Pulsa <Kbd keys='Delete' /> o <Kbd keys='⌘ Z' /> mientras dibujas para quitar el último punto que colocaste.
+
+<Figure
+  id='pen-path'
+  alt='Un trazado cerrado en forma de lente dibujado con el Pen, seleccionado, con su tamaño de 360 por 200 debajo.'
+  caption='Un trazado cerrado hecho con cuatro puntos. Arrastrar en cada punto dio los lados curvos.'
+/>
+
+Un trazado nuevo tiene trazo y no tiene relleno. Añade un relleno en la sección **Fill** si quieres una forma sólida.
+
+### Dibuja a mano alzada con el Pencil
+
+Pulsa <Kbd keys='⇧ P' />, mantén pulsado el puntero y dibuja. El trazo se convierte en un trazado al soltar. Los trazados del Pencil son trazados normales, así que después puedes editar sus puntos.
+
+## Edita un trazado
+
+Haz doble clic en un trazado para entrar en la edición de puntos. Sus vértices y manejadores aparecen en el lienzo.
+
+<Figure
+  id='path-edit'
+  alt='El trazado en forma de lente en edición de puntos: cuatro puntos de anclaje en su contorno, con manejadores bézier que salen de los puntos laterales.'
+  caption='Edición de puntos. Arrastra un vértice para moverlo, o un manejador para modificar la curva que tiene al lado.'
+/>
+
+- **Arrastra un vértice** para moverlo.
+- **Arrastra un manejador** para modificar la curva.
+- <Kbd keys='⇧' />
+  **-clic** en varios vértices para seleccionarlos y arrastra uno para moverlos
+  todos.
+- **Haz doble clic en un vértice** para alternar entre esquina aguda y curva suave.
+- Pulsa <Kbd keys='Delete' /> para eliminar los vértices seleccionados.
+- Haz clic en una zona vacía del lienzo o pulsa <Kbd keys='Esc' /> para dejar de editar.
+
+Cada arrastre es un paso en tu historial de deshacer, así que <Kbd keys='⌘ Z' /> deshace el movimiento entero.
+
+### Edita los puntos con precisión
+
+Mientras editas un trazado, la sección **Path Edit** aparece en el panel de propiedades.
+
+| Control                        | Qué hace                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------- |
+| **Vertex**                     | Elige un vértice de una lista, numerada en el orden de dibujo             |
+| **X** y **Y**                  | La posición exacta del vértice                                            |
+| **Type**                       | Cómo se relacionan los dos manejadores del vértice. Ver la tabla de abajo |
+| **Close path** / **Open path** | Une los dos extremos del trazado, o lo vuelve a abrir                     |
+| **Delete vertex**              | Elimina el vértice elegido                                                |
+
+| Tipo de vértice  | Manejadores                                                                       |
+| ---------------- | --------------------------------------------------------------------------------- |
+| **Straight**     | Sin manejadores. El vértice es una esquina aguda                                  |
+| **Mirrored**     | Los dos manejadores siguen alineados y con la misma longitud                      |
+| **Asymmetric**   | Los dos manejadores siguen alineados, pero pueden medir distinto                  |
+| **Disconnected** | Cada manejador se mueve por su cuenta, así que el trazado puede girar bruscamente |
+
+## Convertir una forma en un trazado
+
+Selecciona una sola forma, como un rectángulo, una elipse o una estrella, y pulsa <Kbd keys='⌘ E' /> para aplanarla. Se convierte en un trazado con los mismos rellenos, trazos y efectos, en el mismo lugar de la lista de capas. Haz doble clic en él para editar sus puntos.
+
+Aplanar no tiene vuelta atrás. El trazado ya no tiene los ajustes de la forma, como **Count** o el radio de esquina, así que configúralos antes.
+
+## Trae vectores de otras apps
+
+Copia código SVG, o un archivo SVG, desde otra app y pégalo en el lienzo con <Kbd keys='⌘ V' />. Crystal lo añade como capas editables. Para otras formas de traer ilustraciones, consulta [Importar](/docs/files/import).
+
+## Atajos de teclado
+
+En Windows y Linux, usa Ctrl en lugar de ⌘ y Alt en lugar de ⌥.
+
+| Acción                                      | Teclas                                                                 |
+| ------------------------------------------- | ---------------------------------------------------------------------- |
+| Rectangle, Ellipse, Polygon, Star           | <Kbd keys='R' />, <Kbd keys='O' />, <Kbd keys='G' />, <Kbd keys='A' /> |
+| Line, Arrow                                 | <Kbd keys='L' />, <Kbd keys='⇧ L' />                                   |
+| Pen, Pencil                                 | <Kbd keys='P' />, <Kbd keys='⇧ P' />                                   |
+| Colocar una imagen                          | <Kbd keys='⌘ ⇧ K' />                                                   |
+| Aplanar una forma en un trazado             | <Kbd keys='⌘ E' />                                                     |
+| Quitar el último punto del Pen              | <Kbd keys='Delete' />                                                  |
+| Terminar un trazado abierto y volver a Move | <Kbd keys='Return' />                                                  |
+| Terminar un trazado y seguir con el Pen     | <Kbd keys='Esc' />                                                     |
+| Restringir al dibujar                       | Mantén <Kbd keys='⇧' />                                                |
+| Dibujar sin ajuste                          | Mantén <Kbd keys='Control' />                                          |
+
+## Solución de problemas
+
+### Al hacer doble clic en mi rectángulo no aparecen sus puntos
+
+La edición de puntos solo funciona con trazados. Pulsa <Kbd keys='⌘ E' /> para aplanar primero la forma en un trazado y luego haz doble clic en él.
+
+### Mi trazado del Pen desapareció al pulsar Esc
+
+Un trazado necesita al menos dos puntos. Si solo habías colocado uno, <Kbd keys='Esc' /> lo descarta. Coloca un segundo punto antes de terminar.
+
+### Mi trazado tiene contorno pero no tiene color dentro
+
+Los trazados nuevos empiezan con trazo y sin relleno. Añade un relleno en la sección **Fill**.
+
+<Callout kind='note' title='Aplanar funciona con una capa cada vez'>
+  Selecciona exactamente una forma. <Kbd keys='⌘ E' /> no hace nada si hay
+  varias capas seleccionadas, ni con una capa que ya es un trazado.
+</Callout>
+
+## ¿Y ahora qué?
+
+<Related
+  pages={[
+    'editor/frames-and-auto-layout',
+    'editor/components',
+    'files/import',
+    'files/export',
+  ]}
+/>

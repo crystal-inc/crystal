@@ -1,0 +1,139 @@
+If you already work with a coding agent, it can design in Crystal too. The Mac app includes an MCP server, so Claude Code, Codex, Cursor and other MCP clients can read the file you have open, change it and look at the result, with the same design tools the [built-in agent](/docs/agents/built-in-agent) uses.
+
+## How it works
+
+MCP, the Model Context Protocol, is the standard way coding agents call tools outside themselves. Crystal's server is a local stdio server: your agent starts it as a small process on your Mac, and that process talks to the Crystal app over your Mac's loopback network. It ships inside the app, so there is nothing to install, and you don't need Node.js of your own.
+
+Your agent works on the file open in Crystal's editor, and every change lands on the canvas as it is made. The agent reads and writes the design as [.crystal text](/docs/agents/crystal-format) and renders frames with Crystal's own renderer to see what it made.
+
+Because the server runs on your Mac, only agents running on the same Mac can use it. A cloud-hosted agent can't reach it.
+
+## Connect Claude Code, Codex or Cursor
+
+You don't run any setup command. Each time you open Crystal and sign in, the app adds itself as an MCP server named `crystal` to the agents it finds on your Mac:
+
+| Agent       | Found when this exists                                | Configuration Crystal updates                  |
+| ----------- | ----------------------------------------------------- | ---------------------------------------------- |
+| Claude Code | `~/.claude.json`, or that file in `CLAUDE_CONFIG_DIR` | The `mcpServers` list in the same file         |
+| Codex       | `~/.codex`, or the folder in `CODEX_HOME`             | `[mcp_servers.crystal]` in `config.toml` there |
+| Cursor      | `~/.cursor`                                           | The `mcpServers` list in `~/.cursor/mcp.json`  |
+
+Crystal changes only its own entry. Your other servers, settings and, in Codex, your comments stay as they are. Crystal also removes `crystal` entries it wrote for an installation that no longer exists, such as a copy of the app you deleted.
+
+<Steps>
+
+1. Install Claude Code, Codex or Cursor, and run it once so its configuration exists.
+2. Open Crystal and sign in.
+3. Start a new session in your agent, or reload its MCP servers if one is already running.
+4. Check that `crystal` is listed. In Claude Code, run `/mcp` in a session; in Codex, run the command below.
+
+</Steps>
+
+```bash
+codex mcp list
+```
+
+If you install one of these agents after Crystal, quit and reopen Crystal so it can add itself.
+
+## Connect another MCP client
+
+Any MCP client that can launch a local stdio server can use Crystal. The simplest way to add it is to copy the `crystal` entry Crystal wrote for Claude Code or Cursor. It has this shape, with the paths on your Mac in place of the dots:
+
+```json
+{
+  "mcpServers": {
+    "crystal": {
+      "type": "stdio",
+      "command": "…/node",
+      "args": ["…/mcp.mjs", "--stdio", "--connection", "…/connection.json"]
+    }
+  }
+}
+```
+
+The command is the Node runtime Crystal installs for itself, and the connection file tells the server how to find the running app. Copy the paths exactly; Crystal keeps them up to date in the entries it manages, but not in a copy you made.
+
+## Give your agent a task
+
+<Steps>
+
+1. Open the file you want to work on in Crystal, and select the frame you want changed, if any.
+2. Ask your agent in its own chat, for example "In Crystal, build a pricing section under the selected hero, using the file's tokens."
+3. Watch the canvas. Crystal marks the pages and frames the agent is working on.
+4. Keep editing if you like. When you change something the agent is also changing, your values are kept, and the agent is told which attributes you overrode.
+
+</Steps>
+
+The agent starts from your selection, so selecting first is the quickest way to aim it. If Crystal isn't running when the agent calls a tool, Crystal opens, and the call waits for a file to be open in the editor.
+
+A connected agent can change anything in the file, add pages and edit tokens, themes and programs. It never deletes a page.
+
+### When the agent is done
+
+The marks on the canvas clear when the agent calls `complete_node_work`, which the tool asks the agent to do before its final answer. If the agent stops without it, the marks clear on their own after about 50 seconds without a new Crystal tool call. That timeout changes only what the canvas shows; it doesn't stop the agent.
+
+## Tools your agent gets
+
+| Tool                 | What it does                                                                                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guide`              | Reference for the .crystal format and Crystal's design features: layout, text, components, tokens, programs and more                                           |
+| `read`               | Reads part of a page as .crystal text, starting from your selection, with the layers around it expanded and the rest collapsed to one line each                |
+| `edit`               | Changes the file: inserts, restyles, moves, duplicates, replaces and removes layers, adds pages, and edits tokens, themes and programs                         |
+| `look`               | Renders frames with Crystal's renderer and returns the image, plus layers whose real size differs from what was written, font substitutions and missing images |
+| `assets`             | Lists the images and fonts the design uses, and which layers use them                                                                                          |
+| `search_icons`       | Finds icons in Crystal's icon library by meaning                                                                                                               |
+| `place_icon`         | Places an icon as an editable vector layer                                                                                                                     |
+| `search_images`      | Finds stock photos; `edit` then puts one into a frame or shape as an image fill                                                                                |
+| `export`             | Exports layers as PNG, JPG, SVG or PDF with Crystal's own export, either back to the agent or through your save dialog                                         |
+| `navigate`           | Shows a page, selects layers and zooms to them in your editor. It changes the view, never the file                                                             |
+| `comments`           | Lists, reads, replies to, resolves and reopens comment threads. Replies appear as written by Crystal                                                           |
+| `browser`            | Loads a web page, including one on `localhost`, and returns a screenshot the agent can use as reference                                                        |
+| `code_project`       | Creates or attaches a local code project and starts its preview                                                                                                |
+| `complete_node_work` | Tells Crystal the agent has finished, which clears its marks on the canvas                                                                                     |
+
+Each `edit` call lands as one change. If part of an edit can't be applied, for example a layer placed somewhere it isn't allowed, that part is reported back to the agent and the rest still applies.
+
+Some tools appear only where they can work. `export` and `navigate` need the canvas, so they are missing while a file is open without one, and `comments` is missing for files that don't support comments. Your agent picks up the current list when it reloads its MCP servers.
+
+<Callout kind='note' title='Same tools, different loop'>
+
+A connected agent and the built-in agent call the same design tools, but your agent keeps its own conversation, model and prompt. Crystal doesn't run a second agent behind the MCP server.
+
+</Callout>
+
+## Troubleshooting
+
+### Crystal doesn't appear in my agent
+
+Check that the agent's configuration existed before Crystal started: Claude Code needs `~/.claude.json`, which it writes the first time it runs, and Codex and Cursor need their folders in your home folder. Then quit and reopen Crystal, sign in, and start a new session in the agent.
+
+### My own `crystal` entry was not replaced
+
+If a server named `crystal` already exists and Crystal didn't write it, or it belongs to another Crystal installation, Crystal leaves it alone and doesn't connect that agent. Rename or remove that entry, then reopen Crystal.
+
+### A tool call answers "Crystal is not ready"
+
+The server is running but no file is open in the editor. Open the file you want the agent to work on, then ask the agent to try again.
+
+### The agent works on the wrong file
+
+The agent always works on the file open in the editor. Switch to the right file in Crystal before you ask.
+
+### A tool call timed out
+
+Crystal waits about a minute for the editor to answer a call. If a write timed out, the agent is told to read the file again before repeating it, so the change isn't made twice. Check the canvas, then ask the agent to continue.
+
+### The agent says it can't edit the file
+
+Your account can view the file but not edit it. Ask the file's owner for edit access, or work on a copy.
+
+## Where next?
+
+<Related
+  pages={[
+    'agents/crystal-format',
+    'agents/built-in-agent',
+    'files/export',
+    'files/mac-app',
+  ]}
+/>

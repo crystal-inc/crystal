@@ -1,0 +1,71 @@
+.scene-preview {
+  position: fixed;
+  inset: auto 16px 16px;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgb(18 18 22 / 88%);
+  color: #fff;
+  font:
+    500 12px/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  backdrop-filter: blur(12px);
+}
+
+.scene-preview button,
+.scene-preview select {
+  font: inherit;
+  color: inherit;
+}
+
+.scene-preview-toggle {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 12%);
+  cursor: pointer;
+}
+
+.scene-preview-track {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  height: 28px;
+}
+
+.scene-preview-track input {
+  width: 100%;
+  margin: 0;
+  accent-color: #5b7cff;
+}
+
+.scene-preview-marker {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  background: #ffd36b;
+  transform: translateX(-1px);
+  cursor: pointer;
+}
+
+.scene-preview-time {
+  min-width: 9ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.scene-preview select {
+  border: 0;
+  border-radius: 6px;
+  padding: 4px;
+  background: rgb(255 255 255 / 12%);
+}
