@@ -30,7 +30,6 @@ src/
 │   └── SectionAddButton.tsx    — the always-visible "+" on a section header, shared across the left panel (Pages, Token groups) and the right properties panel (Fill/Stroke/Effects)
 ├── containers/                 — glass morphism surfaces
 │   ├── Glass.tsx               — applies styling to child via cloneElement (no wrapper div)
-│   ├── Panel.tsx
 │   ├── Pill.tsx
 │   ├── Popover.tsx
 │   ├── Dialog.tsx
@@ -48,7 +47,6 @@ src/
 │   ├── Toaster.tsx             — notification viewport
 │   └── InlineNotice.tsx        — in-flow info / warning / error line (icon + message + optional action); `role="alert"` for errors, `role="status"` otherwise; appearances `surface` (the quick-action tile's shape; the whole notice can be one button with `onClick`) and `plain` (field caption)
 ├── layout/
-│   ├── Row.tsx                 — labeled row primitive
 │   ├── Section.tsx             — collapsible section
 │   └── PropertyGrid.tsx
 ├── overlays/                   — Floating-UI-backed overlay subsystem (positioning + dismiss + drag-bounds)
@@ -81,9 +79,7 @@ No top-level barrel. Each component is exported under its own path:
 import { cn } from '@repo/ui-kit/utils/cn';
 import { AspectPreview } from '@repo/ui-kit/graphics/AspectPreview';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { Panel } from '@repo/ui-kit/containers/Panel';
 import { Input } from '@repo/ui-kit/inputs/Input';
-import { Row } from '@repo/ui-kit/layout/Row';
 import { Section } from '@repo/ui-kit/layout/Section';
 import {
   ColorPickerPopover,
