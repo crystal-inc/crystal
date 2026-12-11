@@ -20,9 +20,6 @@
     "verify:cloudflare": "node scripts/verify-cloudflare-config.js",
     "verify:cloudflare:built": "node scripts/verify-cloudflare-config.js --built"
   },
-  "engines": {
-    "node": ">=22.0.0"
-  },
   "dependencies": {
     "@mdx-js/loader": "^3.1.1",
     "@mdx-js/react": "^3.1.1",
