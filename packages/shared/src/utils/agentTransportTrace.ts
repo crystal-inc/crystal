@@ -39,9 +39,11 @@ export type AgentTransportMetadata = {
   queueDepth?: number;
 };
 
+const ACP_ID = /^acp:[a-z][a-z0-9-]{0,63}$/;
+
 /** Fixed diagnostic classifications, never the provider's free-form error text. */
 const LABELS = {
-  adapterId: ['codex-cli', 'claude-code-cli'],
+  adapterId: ['codex-cli', 'claude-code-cli', 'acp'],
   status: ['completed', 'interrupted', 'failed'],
   reason: [
     'crystal-tools-unavailable',
@@ -62,7 +64,12 @@ export function agentTransportLabels(
   const labels: Record<string, string> = {};
   if (metadata === null || typeof metadata !== 'object') return labels;
   for (const [key, allowed] of Object.entries(LABELS)) {
-    const value = Object.getOwnPropertyDescriptor(metadata, key)?.value;
+    const raw = Object.getOwnPropertyDescriptor(metadata, key)?.value;
+    // An ACP agent is traced as the coarse `acp`: a registry id is never a label.
+    const value =
+      key === 'adapterId' && typeof raw === 'string' && ACP_ID.test(raw)
+        ? 'acp'
+        : raw;
     if (typeof value === 'string' && allowed.some((label) => label === value))
       labels[key] = value;
   }
