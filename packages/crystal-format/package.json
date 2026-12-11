@@ -20,7 +20,7 @@
     "@repo/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "eslint": "catalog:eslint-9",
-    "fake-indexeddb": "^6.2.8",
+    "fake-indexeddb": "^6.2.9",
     "fast-check": "catalog:testing",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"
