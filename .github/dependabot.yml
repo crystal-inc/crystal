@@ -1,15 +1,15 @@
-# Grouped dependency updates. npm is checked daily, with at most 2 open npm
-# pull requests: a grouped update keeps growing within its open pull request as
-# more releases become eligible. Cargo is checked weekly and GitHub Actions
-# monthly. Packages that only work at matching versions move together.
+# Grouped dependency updates. npm and cargo are checked daily, with at most 2
+# open npm pull requests: a grouped update keeps growing within its open pull
+# request as more releases become eligible. GitHub Actions is checked monthly.
+# Packages that only work at matching versions move together.
 #
-# The cooldown, not the schedule, is what keeps new releases out: an npm
-# release is proposed only once it has been public for 7 days (30 for majors),
-# which keeps out short-lived or compromised releases. pnpm's 3-day
-# minimumReleaseAge (pnpm-workspace.yaml) is shorter on purpose, so a release
-# can be installed by hand earlier than Dependabot would propose it. Security
-# updates are not grouped, skip the cooldown, and arrive as soon as an
-# advisory is published.
+# The cooldown, not the schedule, is what keeps new releases out: a release is
+# proposed only once it has been public for 7 days (30 for majors), which keeps
+# out short-lived or compromised releases. pnpm's 3-day minimumReleaseAge
+# (pnpm-workspace.yaml) is shorter on purpose, so an npm release can be
+# installed by hand earlier than Dependabot would propose it. Security updates
+# are not grouped, skip the cooldown, and arrive as soon as an advisory is
+# published.
 #
 # Majors of the pnpm catalog islands (react-19, typescript-5, eslint-9, vite-*,
 # tailwind-4) and of the document format libraries are upgraded by hand: an
@@ -100,8 +100,7 @@ updates:
       - /apps/native/src-tauri
       - /packages/plugins/plugin-runtime-native
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
     cooldown:
       default-days: 7
       semver-major-days: 30
