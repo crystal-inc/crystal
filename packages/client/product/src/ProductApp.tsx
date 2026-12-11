@@ -47,7 +47,6 @@ import {
 import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
 import { SharedWithMePage } from '@/features/workspace-dashboard/shared-with-me/SharedWithMePage';
-import { PersonalCollectionPage } from '@/features/workspace-dashboard/personal/PersonalCollectionPage';
 import { TeamPage } from '@/features/teams/ui/TeamPage';
 import { InvitationLanding } from '@/features/sharing/invitations/InvitationLanding';
 import { lazy, Suspense, useState, useMemo, type ReactNode } from 'react';
@@ -289,8 +288,6 @@ function ProductScreen({
     case 'drafts':
     case 'recents':
     case 'shared-with-me':
-    case 'favorites':
-    case 'resource-trash':
     case 'dashboard':
     case 'project':
       return <WorkspaceDashboard route={route} />;
@@ -682,10 +679,6 @@ function DashboardRouteContent({ route }: { route: DashboardRoute }) {
       return <RecentsPage />;
     case 'shared-with-me':
       return <SharedWithMePage />;
-    case 'favorites':
-      return <PersonalCollectionPage kind='favorites' />;
-    case 'resource-trash':
-      return <PersonalCollectionPage kind='resource-trash' />;
   }
 
   return assertNeverRoute(route);

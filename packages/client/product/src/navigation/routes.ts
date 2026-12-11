@@ -14,8 +14,6 @@ export type Route =
   | { screen: 'drafts'; libraryId?: string }
   | { screen: 'recents'; libraryId?: string }
   | { screen: 'shared-with-me'; libraryId?: string }
-  | { screen: 'favorites'; libraryId?: string }
-  | { screen: 'resource-trash'; libraryId?: string }
   | { screen: 'invitation'; token: string | null }
   | {
       screen: 'project';
@@ -71,9 +69,7 @@ export type SettingsReturnRoute = Extract<
       | 'team-settings'
       | 'drafts'
       | 'recents'
-      | 'shared-with-me'
-      | 'favorites'
-      | 'resource-trash';
+      | 'shared-with-me';
   }
 >;
 
@@ -119,9 +115,7 @@ export type DashboardRoute = Extract<
       | 'team-settings'
       | 'drafts'
       | 'recents'
-      | 'shared-with-me'
-      | 'favorites'
-      | 'resource-trash';
+      | 'shared-with-me';
   }
 >;
 
@@ -150,8 +144,6 @@ const routePatterns: RoutePattern[] = [
   exact('/drafts', { screen: 'drafts' }),
   exact('/recents', { screen: 'recents' }),
   exact('/shared-with-me', { screen: 'shared-with-me' }),
-  exact('/favorites', { screen: 'favorites' }),
-  exact('/trash', { screen: 'resource-trash' }),
   {
     match: (path) => {
       const match = /^\/teams\/([^/]+)(?:\/settings(?:\/([^/]+))?)?$/.exec(
@@ -246,16 +238,12 @@ export function parseRoute(
   if (path === '/local' || path.startsWith('/local/')) {
     try {
       const collection =
-        /^\/local\/libraries\/([A-Za-z0-9_-]{1,128})\/(drafts|recents|favorites|trash|shared-with-me)$/.exec(
+        /^\/local\/libraries\/([A-Za-z0-9_-]{1,128})\/(drafts|recents|shared-with-me)$/.exec(
           path,
         );
       if (collection)
         return {
-          screen:
-            collection[2] === 'trash'
-              ? 'resource-trash'
-              : (collection[2] as
-                  'drafts' | 'recents' | 'favorites' | 'shared-with-me'),
+          screen: collection[2] as 'drafts' | 'recents' | 'shared-with-me',
           libraryId: collection[1],
         };
       const team =
@@ -347,10 +335,6 @@ export function routeToPath(route: Route): string {
       return '/recents';
     case 'shared-with-me':
       return '/shared-with-me';
-    case 'favorites':
-      return '/favorites';
-    case 'resource-trash':
-      return '/trash';
     case 'invitation':
       return route.token
         ? `/invitations#${new URLSearchParams({ token: route.token })}`

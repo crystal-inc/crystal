@@ -331,7 +331,7 @@ it('retired pending previews cannot show old access or invoke completion', async
 it('reports a late restore refusal and restores only the separately authorized file', async () => {
   const { ResourceTrashPage } =
     await import('@/features/workspace-dashboard/trash/ResourceTrashPage');
-  const f = fixture(<ResourceTrashPage scope='personal' />);
+  const f = fixture(<ResourceTrashPage scope={{ teamId: 'team' }} />);
   const retained = {
     resource: { kind: 'workspace', id: 'late-file' },
     name: 'Retained file',
@@ -2195,7 +2195,7 @@ it('project Share keeps the acquired dialog through its own committed link-save 
 it('trash refreshes at the nearest server expiry without waiting for focus or a mutation', async () => {
   const { ResourceTrashPage } =
     await import('@/features/workspace-dashboard/trash/ResourceTrashPage');
-  const f = fixture(<ResourceTrashPage scope='personal' />);
+  const f = fixture(<ResourceTrashPage scope={{ teamId: 'team' }} />);
   const expiresAt = Date.now() + 500;
   let expired = false;
   f.handlers.set('catalog/trash/list', () => ({
