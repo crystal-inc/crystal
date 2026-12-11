@@ -9,7 +9,7 @@
 //!
 //! Two design goals (identical to `lod.ts`):
 //!   1. Far-zoom-out savings WITHOUT changing normal-zoom appearance: every
-//!      threshold sits well below 0.5× so a user working at 0.5-2× sees the same
+//!      threshold sits well below 0.5× so a user working at 0.5–2× sees the same
 //!      pixels they always did.
 //!   2. No flag thrashing at a threshold: a flag is held across a small
 //!      hysteresis dead-band around its boundary, so panning/jittering exactly

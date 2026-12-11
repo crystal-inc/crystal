@@ -222,7 +222,7 @@ function SizeLimitInput({
           <input
             {...bindings}
             aria-label={ariaLabel}
-            placeholder={mixed ? 'Mixed' : '-'}
+            placeholder={mixed ? 'Mixed' : '–'}
             inputMode='numeric'
             className={cn(
               'min-w-0 flex-1 border-none bg-transparent text-right text-control tabular-nums text-foreground outline-none',

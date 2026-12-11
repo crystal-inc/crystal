@@ -12,7 +12,7 @@ narrowly; no issue title or identifier is required.
 
 ## Scan
 
-1. Derive exactly five materially different, 3-8 term queries from the proposed
+1. Derive exactly five materially different, 3–8 term queries from the proposed
    work:
    - user outcome plus affected object;
    - workflow or state transition plus product surface;

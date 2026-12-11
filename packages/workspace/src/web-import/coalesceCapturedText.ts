@@ -5,7 +5,7 @@ type Text = Extract<WebImportLayerNode, { kind: 'text' }>;
 /**
  * How far a one-line paragraph may fall short of its column and still be the
  * thing that sized it. Measured on crystal.design (Chromium and WebKit, 44
- * one-line paragraphs): shrink-to-fit columns sit 0-1/64 px from their line,
+ * one-line paragraphs): shrink-to-fit columns sit 0–1/64 px from their line,
  * constrained ones at least 20 px away. Half a pixel keeps both clear.
  */
 const CONTENT_WIDTH_SLACK = 0.5;

@@ -22,7 +22,7 @@ import {
 } from '@repo/paint';
 
 /**
- * Deterministic benchmark scenes (S1-S5) for the renderer perf baseline.
+ * Deterministic benchmark scenes (S1–S5) for the renderer perf baseline.
  *
  * Each scene is built on a LIVE engine `SceneGraph` via `graph.addNode(createBenchNode(...))`,
  * with all randomness sourced from a seeded LCG so a scene is byte-for-byte

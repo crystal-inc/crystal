@@ -37,7 +37,7 @@ import type {
  * What a `rem` is worth in a row that names no document.
  *
  * This is `DEFAULT_BASE_FONT_SIZE`, restated so the expected numbers in groups
- * A-G can be read without leaving the file. It is NOT "the base font size":
+ * A–G can be read without leaving the file. It is NOT "the base font size":
  * that is per-document, authored in Preferences, and a row says so with
  * `baseFontSize`. Group H exists because every row here once assumed the
  * constant, so 1153 passing tests never noticed that the read path ignored the

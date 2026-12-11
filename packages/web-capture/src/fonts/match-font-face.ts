@@ -9,7 +9,7 @@ export type FontWeightRange = readonly [number, number];
  *
  * A face whose range contains the desired weight matches outright. Otherwise each face is
  * measured by its range's nearest end, and:
- * - desired 400-500: heavier faces up to 500 ascending, then lighter descending, then heavier
+ * - desired 400–500: heavier faces up to 500 ascending, then lighter descending, then heavier
  *   than 500 ascending;
  * - desired below 400: lighter descending, then heavier ascending;
  * - desired above 500: heavier ascending, then lighter descending.

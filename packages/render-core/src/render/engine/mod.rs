@@ -731,7 +731,7 @@ impl RenderState {
         // GANESH SHADER WARM-UP (8f.1). Draw a tiny offscreen frame of the common
         // shape families NOW, at construction, so Ganesh JIT-compiles their GPU
         // programs during load (off the loading screen) instead of during the
-        // user's first pan/zoom/edit (20-200 ms/shader of jank at the worst
+        // user's first pan/zoom/edit (20–200 ms/shader of jank at the worst
         // moment, esp. WebGL). Draws to a throwaway scratch surface only: the
         // real screen + the first real frame are untouched (proven byte-identical
         // by a golden test). The bundled `FontStore` supplies the glyph warm draw;

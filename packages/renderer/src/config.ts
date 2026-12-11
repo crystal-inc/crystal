@@ -63,7 +63,7 @@ export const PAN_SPEED = 1.6;
 // Level-of-detail (LOD): far-zoom-out savings. Each threshold is a viewport
 // `scale` boundary; flags are computed off a QUANTIZED zoom with hysteresis
 // (see `core/lod.ts`) so they never thrash at the boundary. Defaults are
-// deliberately CONSERVATIVE: normal-zoom appearance (scale ~0.5-2) is unchanged;
+// deliberately CONSERVATIVE: normal-zoom appearance (scale ~0.5–2) is unchanged;
 // LOD only kicks in when zoomed well out.
 //
 // At/above the threshold the expensive work is kept; below it, it's skipped.

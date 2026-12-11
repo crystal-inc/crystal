@@ -32,7 +32,7 @@ fn warn_swap_screen_size_mismatch_once(old: (i32, i32), new: (i32, i32)) {
 /// pixels does NOT count as significant viewport motion (so it can't engage
 /// fast-mode). Pan is stored in WORLD units, so the per-frame device-px delta is
 /// `world_delta · scale · dpr` (the `viewport.factor()`). Tuned so a small nudge
-/// (a 1-2 px scroll, a stray trackpad twitch) keeps effects drawing, while a real
+/// (a 1–2 px scroll, a stray trackpad twitch) keeps effects drawing, while a real
 /// continuous pan sweep (tens of device px per frame at 60 Hz) crosses it easily.
 const FAST_MODE_PAN_DEVICE_PX: f32 = 6.0;
 
@@ -83,7 +83,7 @@ const MAX_SANE_SURFACE_PX: f32 = 1.0e5;
 /// multiplies into the same `factor = scale · dpr` as `scale`, so a huge finite
 /// `dpr` reaches the tile-space casts exactly the way a huge `scale` would,
 /// bounding `scale` alone leaves the product unbounded. Real device pixel
-/// ratios top out around 3-4; 32 is far past any hardware while still rejecting
+/// ratios top out around 3–4; 32 is far past any hardware while still rejecting
 /// the garbage class. Non-positive `dpr` (0, negative) flips/collapses the
 /// device mapping and has no legitimate caller, so it is rejected too.
 const MAX_SANE_DPR: f32 = 32.0;
@@ -308,7 +308,7 @@ impl RenderState {
     /// DEBOUNCE MODEL. This NO LONGER reindexes on a zoom-band crossing. During an
     /// active zoom (scale moving frame-to-frame) a band crossing would mean O(N)
     /// grid rebuilds every band, for a 50k-shape scene that is a ~34 ms spike per
-    /// crossing, and a continuous sweep crosses ~9-10 bands. Instead the grid is
+    /// crossing, and a continuous sweep crosses ~9–10 bands. Instead the grid is
     /// LEFT at `baked_step` and the stale-scale blit (in `render`) stretches the
     /// cached tiles to the continuous scale (blurry-but-fast). The actual re-tiling
     /// at the new resolution is DEFERRED to gesture-settle, where `render` performs

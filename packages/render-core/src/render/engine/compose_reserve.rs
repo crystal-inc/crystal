@@ -2,7 +2,7 @@
 //!
 //! `render(budget_ms)` promises a frame inside `budget_ms`, but tile paint used
 //! to spend everything left of it, and compose (blit + chrome + flush/submit)
-//! ran after the deadline: a 16 ms budget produced 17-21 ms frames, each
+//! ran after the deadline: a 16 ms budget produced 17–21 ms frames, each
 //! missing a 60 Hz refresh. Paint now stops early by what compose has recently
 //! cost. The reserve follows the measured compose time, so it is free when
 //! compose is cheap and never claims more than a quarter of the budget.

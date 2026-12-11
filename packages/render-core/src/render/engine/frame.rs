@@ -88,7 +88,7 @@ fn stamp_completed_batch(
 /// this frame: the total `budget_ms` minus the time already elapsed since the
 /// frame started, floored at 0. Every budgeted pass reads THIS instead of the full
 /// `budget_ms`, so the passes share ONE deadline and stop STACKING (the measured
-/// reindex 233ms + decode 90ms + paint 16ms = ~one-frame 100-230ms block). Pure +
+/// reindex 233ms + decode 90ms + paint 16ms = ~one-frame 100–230ms block). Pure +
 /// `clock`-agnostic so it is unit-tested directly.
 ///
 /// `pub(super)` so the OFFSCREEN EXPORT shares this one budget helper rather than
@@ -589,7 +589,7 @@ impl RenderState {
         // `clock` (NOT the metrics instant) so every budgeted pass below shares ONE
         // deadline: each reads `remaining_budget_ms(budget_ms, frame_start_ms, now)`
         // instead of the full `budget_ms`, so reindex + decode + bake + paint stop
-        // STACKING into a single 100-230ms main-thread block. They run in dependency
+        // STACKING into a single 100–230ms main-thread block. They run in dependency
         // order (paint reads decoded/laid-out/baked state): the shared deadline is
         // what's new, the order is fixed by data deps.
         let frame_start_ms = clock.now_ms();
@@ -1867,7 +1867,7 @@ impl RenderState {
 mod frame_budget_tests {
     //! S1 unified per-frame deadline: every budgeted pass reads the REMAINING
     //! budget (total − elapsed this frame), so they share one deadline instead of
-    //! each getting a fresh full budget and stacking into a 100-230ms block.
+    //! each getting a fresh full budget and stacking into a 100–230ms block.
     use super::{remaining_budget_ms, DECODE_BUDGET_FRACTION};
 
     #[test]

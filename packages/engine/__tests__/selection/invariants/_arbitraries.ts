@@ -168,7 +168,7 @@ const asymmetricMember = fc
     }),
   );
 
-/** Asymmetric 1-6 member bodies with guaranteed distinct, lopsided centres. */
+/** Asymmetric 1–6 member bodies with guaranteed distinct, lopsided centres. */
 export function asymmetricScopeMembers(): fc.Arbitrary<
   readonly TransformComponent[]
 > {

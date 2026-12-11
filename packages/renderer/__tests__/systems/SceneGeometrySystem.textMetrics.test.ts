@@ -1198,7 +1198,7 @@ describe('text intrinsic sizing: a large remote update settles across frames', (
     }
 
     // Each node is laid out exactly once, and no frame lays out more than one
-    // 4 KiB budget of it (every request here is 128-134 bytes).
+    // 4 KiB budget of it (every request here is 128–134 bytes).
     expect(provider.requests).toHaveLength(200);
     expect(largestFrame).toBeLessThanOrEqual(Math.floor(4096 / 128));
     // Progress every frame: ~27 KiB settles in seven budgets plus the frame

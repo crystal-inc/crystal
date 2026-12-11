@@ -221,7 +221,7 @@ fn globe(pool: &mut ShapesPool, base: u32, x: f32, y: f32) {
     }
 }
 
-/// A 16-unit glyph built from small filled parts (0.5-3 units), like a pictogram.
+/// A 16-unit glyph built from small filled parts (0.5–3 units), like a pictogram.
 fn glyph(pool: &mut ShapesPool, base: u32, x: f32, y: f32) {
     pool.upsert(frame(base, x, y, 16.0));
     let mut id = base + 1;

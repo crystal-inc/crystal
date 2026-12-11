@@ -1348,7 +1348,7 @@ fn tiny_png(rgba: u32) -> Vec<u8> {
 /// THE ASSET PASS IS ONE UNIT PER STEP PAST A SPENT DEADLINE; the same shape
 /// as the walk / text / paint units next door, and for a bigger reason than
 /// any of them: its unit is `ensure_cpu_source`, i.e. `Image::from_encoded`,
-/// the crate's only decode site at 60-326 ms per image. Unbudgeted, one step
+/// the crate's only decode site at 60–326 ms per image. Unbudgeted, one step
 /// decodes the WHOLE referenced set, which on the web preview baker (encoded
 /// bytes registered, region export started with no `render()` in between) is
 /// every image in the workspace in a single macrotask on the main thread.

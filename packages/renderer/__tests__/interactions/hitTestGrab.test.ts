@@ -465,7 +465,7 @@ describe('hitTestGrab: a node that draws no contour keeps its box', () => {
 
   /**
    * …and the box is the one it is DRAWN in. That 200 × 40 block turned 45° is a
-   * diamond with the corners above; the upright rectangle (100, 100)-(300, 140)
+   * diamond with the corners above; the upright rectangle (100, 100)–(300, 140)
    * that its origin and size describe is somewhere else and almost entirely
    * empty.
    */

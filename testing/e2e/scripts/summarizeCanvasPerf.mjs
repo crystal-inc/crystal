@@ -33,7 +33,7 @@ const reports = files.map((file) => JSON.parse(readFileSync(file, 'utf8')));
 const fmt = (value) =>
   value == null ? '-' : value >= 100 ? value.toFixed(0) : value.toFixed(1);
 const pad = (text, width) => String(text).padStart(width);
-const range = (bounds) => (bounds ? `${fmt(bounds.lower)}-${fmt(bounds.upper)}` : '-');
+const range = (bounds) => (bounds ? `${fmt(bounds.lower)}–${fmt(bounds.upper)}` : '-');
 
 function row(step) {
   if (!step.summary) return {};

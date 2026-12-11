@@ -1373,7 +1373,7 @@ fn background_blur(radius: f32) -> Effect {
     }
 }
 
-/// A node with a TRANSLUCENT fill (fill opacity must be 1-99% for the
+/// A node with a TRANSLUCENT fill (fill opacity must be 1–99% for the
 /// frosted effect to be visible) and a visible backgroundBlur.
 fn backdrop_node(x: f32, y: f32, w: f32, h: f32, fill_rgba: u32, radius: f32) -> Shape {
     let mut s = filled_rect(x, y, w, h, fill_rgba);

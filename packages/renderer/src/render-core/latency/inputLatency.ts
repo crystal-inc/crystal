@@ -269,7 +269,7 @@ export const UNREADABLE = -1;
 /**
  * Read `points` off the surface into a signature.
  *
- * Channels arrive normalized (0-1) and are quantized back to bytes, because a
+ * Channels arrive normalized (0–1) and are quantized back to bytes, because a
  * byte is what the surface actually holds and comparing floats would make the
  * last bit of a division into a pixel change.
  */

@@ -370,7 +370,7 @@ function resolveRadial(
     return {
       kind: 'static-path',
       feature,
-      reason: `${feature} has ${count} points, outside the editable range ${RADIAL_MIN_POINT_COUNT}-${RADIAL_MAX_POINT_COUNT}; imported as a static path`,
+      reason: `${feature} has ${count} points, outside the editable range ${RADIAL_MIN_POINT_COUNT}–${RADIAL_MAX_POINT_COUNT}; imported as a static path`,
     };
   }
 

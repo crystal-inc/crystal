@@ -37,7 +37,7 @@ type DriveResourceBytes = (
 
 export interface RegisteredFont {
   family: string;
-  weight: number; // 100-900
+  weight: number; // 100–900
   italic: boolean;
   hash: string;
   /**
@@ -102,7 +102,7 @@ export interface RegisteredFont {
 export interface RegisterFontOptions {
   /** Clipboard imports may replace only unused slots, unchanged during loading. */
   preserveLiveConsumers?: boolean;
-  /** CSS numeric weight (100-900). Defaults to 400. */
+  /** CSS numeric weight (100–900). Defaults to 400. */
   weight?: number;
   /** Whether this binary is the italic face. Defaults to false. */
   italic?: boolean;
@@ -776,7 +776,7 @@ export function getRegistered(
  *   - For weight selection, use the CSS Fonts L4 directional walk:
  *       • target weight ≤ 500: try DOWN to 400, then UP from 401;
  *       • target weight ≥ 600: try UP, then DOWN.
- *     (The 401-499 sub-range still falls back DOWN first per the spec.)
+ *     (The 401–499 sub-range still falls back DOWN first per the spec.)
  *   - If no italic face exists for any weight in the family, fall back to a
  *     non-italic face of the same family.
  *

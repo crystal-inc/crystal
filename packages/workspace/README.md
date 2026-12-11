@@ -506,7 +506,7 @@ page, each anchored to a node (`{ kind: 'node', pageId, nodeId, offsetX, offsetY
 fallbackX, fallbackY }`, following the node; the fallback is where the pin was
 placed, used once the node is gone) or to a point of the page. A thread's
 messages are a keyed map ordered by `createdAt`, so concurrent replies merge. A
-body is trimmed and 1-4000 characters; only its author edits or deletes a
+body is trimmed and 1–4000 characters; only its author edits or deletes a
 message; deleting the first message deletes the thread, deleting a reply
 empties it. A message may record an agent hand-off
 (`{ sessionId, turnId, status }`).
@@ -559,7 +559,7 @@ Two APIs answer two different questions, and mixing them up is expensive.
 
 | API                     | Cost                               | Use it for                                                                      |
 | ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------- |
-| `doc.getRevision()`     | flat in document size (~0.1-0.5ms) | "has the document moved, and is it the state a stored artifact was built from?" |
+| `doc.getRevision()`     | flat in document size (~0.1–0.5ms) | "has the document moved, and is it the state a stored artifact was built from?" |
 | `doc.captureSnapshot()` | O(document size)                   | "give me bytes I can rebuild this document from"                                |
 
 `getRevision()` hashes an encoded Yjs snapshot: the state vector **plus** the delete set. That pair is a complete identity of document state (every item any client created, and which of them are deleted), it is stable across processes and tabs, and its encoding stays small no matter how much content the document holds. A plain state vector is not enough: a deletion would not move it.

@@ -515,7 +515,7 @@ describe('hitTest: a block with no contour is taken where it is DRAWN', () => {
   /**
    * The measured case: 200 × 40 at (100, 100), turned 45°, so its centre is
    * (200, 120) and its four drawn corners are these. Reported clickable in the
-   * upright rectangle (100, 100)-(300, 140), a region it shares only a sliver
+   * upright rectangle (100, 100)–(300, 140), a region it shares only a sliver
    * of, while its hover outline traced these corners correctly.
    */
   const TURNED_TEXT = {
@@ -627,7 +627,7 @@ describe('hitTest: a block with no contour is taken where it is DRAWN', () => {
   it('takes the same skewed text box after a horizontal mirror', () => {
     // 100 × 40 at the origin, skewed 45°: the Y axis lands on (√2/2, √2/2), so
     // the block is the parallelogram (-14.14, 5.86) (85.86, 5.86)
-    // (114.14, 34.14) (14.14, 34.14), while its upright box is (0,0)-(100,40).
+    // (114.14, 34.14) (14.14, 34.14), while its upright box is (0,0)–(100,40).
     const g = createStandaloneSceneGraph();
     const transform = {
       x: 0,
@@ -663,7 +663,7 @@ describe('hitTest: a block with no contour is taken where it is DRAWN', () => {
     // A 400 × 400 frame turned 90° maps a local point (px, py) to
     // (400 − py, px). Its 100 × 40 text child at the frame's origin is therefore
     // drawn in x ∈ [360, 400], y ∈ [0, 100], while the child's projected
-    // origin puts its upright box at (330, 30)-(430, 70).
+    // origin puts its upright box at (330, 30)–(430, 70).
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 400, height: 400, rotation: 90 },

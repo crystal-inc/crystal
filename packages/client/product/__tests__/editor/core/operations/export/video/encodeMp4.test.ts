@@ -112,7 +112,7 @@ describe('createOpaqueFrameWriter', () => {
 });
 
 describe('videoBitrate', () => {
-  it('is w·h·fps·0.12 clamped to 2-40 Mbps', () => {
+  it('is w·h·fps·0.12 clamped to 2–40 Mbps', () => {
     expect(videoBitrate(1920, 1080, 30)).toBe(
       Math.round(1920 * 1080 * 30 * 0.12),
     );

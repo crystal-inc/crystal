@@ -94,7 +94,7 @@ export interface RenderCoreReadbackExports {
 
 /**
  * Decode the first pixel of a `sample_pixels` buffer into a normalized
- * {@link RGBA} (0-1 channels). The wire is tightly-packed UNPREMULTIPLIED
+ * {@link RGBA} (0–1 channels). The wire is tightly-packed UNPREMULTIPLIED
  * RGBA8888, row-major, top-left first, so the leading 4 bytes are the pixel at
  * the read's origin. PURE + exported so it can be unit-tested against a
  * hand-built buffer that pins this decoder to the Rust encoder's byte layout. A

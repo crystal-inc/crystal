@@ -147,7 +147,7 @@ fn texels_per_px(canvas: &Canvas, src: (f32, f32), dst: (f32, f32)) -> f32 {
 ///
 /// Skia biases mipmapped texture fetches toward the larger level by default
 /// (`sharpen_mipmapped_textures`). For a photo drawn between two levels that
-/// is aliasing: at a zoom of 55-95 % the GPU still reads the full-size level,
+/// is aliasing: at a zoom of 55–95 % the GPU still reads the full-size level,
 /// fine detail turns to moiré that crawls as the zoom changes, and only an
 /// exact power-of-two scale looks right. Unbiased trilinear sampling reads the
 /// level the footprint needs.

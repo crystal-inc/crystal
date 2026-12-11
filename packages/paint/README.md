@@ -34,13 +34,13 @@ src/
 
 | Format         | Shape                      | Range                      | Used for                                        |
 | -------------- | -------------------------- | -------------------------- | ----------------------------------------------- |
-| **RGBA**       | `{ r, g, b, a }`           | 0-1                        | Primary internal format. Node components. Math. |
-| **HSVA**       | `{ h, s, v, a }`           | h: 0-360, s/v/a: 0-1       | Color picker (primary color space)              |
-| **HSLA**       | `{ h, s, l, a }`           | h: 0-360, s/l/a: 0-1       | Color input fields                              |
+| **RGBA**       | `{ r, g, b, a }`           | 0–1                        | Primary internal format. Node components. Math. |
+| **HSVA**       | `{ h, s, v, a }`           | h: 0–360, s/v/a: 0–1       | Color picker (primary color space)              |
+| **HSLA**       | `{ h, s, l, a }`           | h: 0–360, s/l/a: 0–1       | Color input fields                              |
 | **OKLCHA**     | `{ l, c, h, a }`           | normalized lightness/alpha | Perceptual color conversion                     |
 | **Hex**        | `#RRGGBB` / `#RRGGBBAA`    | -                          | Display, legacy storage                         |
 | **RGB24 int**  | `0xRRGGBB`                 | -                          | Renderer fills/strokes and background colors    |
-| **CSS string** | `rgba(r, g, b, a)` (0-255) | -                          | CSS style attributes                            |
+| **CSS string** | `rgba(r, g, b, a)` (0–255) | -                          | CSS style attributes                            |
 
 ## Paint model
 
@@ -87,7 +87,7 @@ interface DiamondGradientPaint {
 }
 
 interface ColorStop {
-  position: number /* 0-1 */;
+  position: number /* 0–1 */;
   color: RGBA;
 }
 

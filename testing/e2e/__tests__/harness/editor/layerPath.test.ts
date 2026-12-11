@@ -75,7 +75,7 @@ async function rejectsCode(action: () => Promise<unknown>, code: string) {
   });
 }
 
-test('F1 shape: target outside mounted 1-29 of 35 is found and its window restored', async () => {
+test('F1 shape: target outside mounted 1–29 of 35 is found and its window restored', async () => {
   const data = roots(35);
   data[34] = row('AL Plain Frame');
   const v = viewport(data, { height: 390, overscan: 16 });

@@ -21,7 +21,7 @@ const VARIABLE = fontFixture(VARIABLE_TTF_URL);
 /**
  * A host whose page declares `faces` and loaded a font at every face URL. Normalizing a URL
  * listed in `failing` fails; a URL containing `variable` normalizes to variable Inter (a `wght`
- * axis over 100-900), any other to bytes with no readable axes, as a static face has.
+ * axis over 100–900), any other to bytes with no readable axes, as a static face has.
  */
 function fakeHost(
   faces: SourceFontFace[],
@@ -276,7 +276,7 @@ describe('captureSourceFonts: the synthesized-bold warning', () => {
 describe('captureSourceFonts: one normalization per distinct instance', () => {
   const normalizeInter = createFontNormalizer(createNodeFontWasmLoaders());
 
-  /** Optically sized text at `sizes`: Inter's `opsz` runs 14-32, so 12/14 and 48/64 clamp together. */
+  /** Optically sized text at `sizes`: Inter's `opsz` runs 14–32, so 12/14 and 48/64 clamp together. */
   function opticalTree(sizes: number[], weight?: number): WebImportLayerTree {
     return {
       root: {

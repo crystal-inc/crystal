@@ -13,7 +13,7 @@ export interface HoverIntentBindings {
  * sweep through a long list never triggers the callback for every row.
  *
  * Mirrors the intent-on-hover pattern used by mature font pickers and the
- * "prerender on hover" technique. 100-150 ms is the sweet spot: short enough
+ * "prerender on hover" technique. 100–150 ms is the sweet spot: short enough
  * to feel responsive when the user actually settles, long enough to suppress
  * sweep noise.
  *

@@ -60,7 +60,7 @@ export const FRAME_BUDGET_MS = 16.7;
  *     exceed a razor-sharp 16.7ms (p50=16.70, p99=17.7, max 18.4); pure rAF
  *     callback jitter; the sharp gate is unpassable on 60Hz even with an empty
  *     main thread (it only ever passed on 120Hz, where deltas sit at ~8.3ms).
- *   - EDIT frames add a REAL 2-4ms callback slip (p99 20.6, max 21.4), but
+ *   - EDIT frames add a REAL 2–4ms callback slip (p99 20.6, max 21.4), but
  *     ZERO deltas reach even 25ms, and 99/106 late callbacks are followed by a
  *     correspondingly SHORT one: the vsync train never drops a frame, so the
  *     user-visible cadence stays a locked 60fps.

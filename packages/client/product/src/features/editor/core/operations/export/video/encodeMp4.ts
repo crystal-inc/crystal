@@ -53,7 +53,7 @@ export function evenVideoSize(
   return { width: width + (width % 2), height: height + (height % 2) };
 }
 
-/** An opaque background colour, 0-255 per channel. */
+/** An opaque background colour, 0–255 per channel. */
 export interface OpaqueColor {
   r: number;
   g: number;

@@ -8,10 +8,10 @@
 //! THREE phases, not five. Surface allocation costs 0.01 ms on every bench scene,
 //! so it earns neither a phase nor a resume point: fixed crops allocate at job
 //! start, while node exports allocate atomically at the end of `Prepare`, after
-//! their owned text layouts exist. The walk costs 0.1-6.0 ms and is folded into
+//! their owned text layouts exist. The walk costs 0.1–6.0 ms and is folded into
 //! the phase whose data it produces. What is left is one large divisible cost
 //! (text layout, 198 of 245 ms on `text-5k`), one medium divisible cost (paint),
-//! and one atomic tail (encode: 2-4 ms as JPEG, 15-19 ms if a user asked for
+//! and one atomic tail (encode: 2–4 ms as JPEG, 15–19 ms if a user asked for
 //! PNG).
 //!
 //! ASSET SNAPSHOTTING IS BUDGETED INSIDE `Prepare`: one selected registration is
@@ -33,7 +33,7 @@
 //! THE BOUND on one paint unit is therefore THE WHOLE DOCUMENT'S PAINT. Measured
 //! here (release, Metal, the 960×600 preview preset): a scene's complete paint
 //! phase, summed over its slices, costs 1.3 ms on `mixed-1k` and 35.2 ms on
-//! `flat-100k`, while the widest SINGLE slice any of them produces is 0.04-0.54
+//! `flat-100k`, while the widest SINGLE slice any of them produces is 0.04–0.54
 //! ms. The slice is thus comfortably sub-frame on every scene we have, and the
 //! risk is not that it is mis-sized: it is that a one-root document makes ONE
 //! STEP cost what the whole phase costs above (on `flat-100k`'s worth of

@@ -1,5 +1,5 @@
 // Ganesh shader warm-up (phase 8f.1). Ganesh JIT-compiles a GPU program the
-// FIRST time it encounters a new draw type: 20-200 ms per shader, which lands
+// FIRST time it encounters a new draw type: 20–200 ms per shader, which lands
 // as jank during the user's first pan/zoom/edit (the worst moment, especially on
 // WebGL). This module draws a tiny offscreen warm-up frame at engine init that
 // exercises the COMMON shader/pipeline families, so they compile during load (off
@@ -17,7 +17,7 @@
 // MEASURED WIN (v1 caveat). On native Metal the compiler is fast, so the cold-idle
 // gain is MODEST (~6.5 ms; ~38% on effects-2k) and the cost is just moved ~10 ms
 // to init. The real payoff is on WebGL, where the same first-use compiles cost
-// 20-200 ms each and land as first-gesture jank, but that WebGL win is NOT yet
+// 20–200 ms each and land as first-gesture jank, but that WebGL win is NOT yet
 // measured in-browser (no cold-first-interaction A/B wired into the spike HUD).
 // Quantifying the WebGL gain is a flip-time follow-up.
 //

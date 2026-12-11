@@ -73,7 +73,7 @@ export function applyColorModifier(
  * to concrete values rather than source strings.
  *
  * TODO(modifier-range-asymmetry): `applyColorModifier` REFUSES an amount
- * outside 0-1; this one still clamps, because it returns a colour rather than
+ * outside 0–1; this one still clamps, because it returns a colour rather than
  * an optional and so has no way to say no. The same authored modifier can
  * therefore answer differently depending on which path evaluated it. Closing
  * the gap means widening this return to `RGBA | undefined` and giving every

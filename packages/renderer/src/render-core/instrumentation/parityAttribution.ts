@@ -79,7 +79,7 @@ export interface DivergentRegion {
   hasReBaseline: boolean;
   /**
    * True when this region's divergence is attributable to ANTIALIASED EDGES only,
-   * not a content/geometry bug. Set when the region is sub-floor (a 1-2px AA sliver)
+   * not a content/geometry bug. Set when the region is sub-floor (a 1–2px AA sliver)
    * OR when none of its divergent windows survive an INTERIOR-ERODE test against the
    * parity-class boxes under it (the fill interior matches; only the perimeter band
    * diverges, which is rasterizer AA: re-baseline, not parity).
@@ -102,7 +102,7 @@ export interface AttributionOptions {
    * one full window plus slop, so a perimeter window straddling the true edge is
    * NEVER mistaken for interior content, while a genuinely shifted/missing block
    * (which floods interior windows) still registers. Edge AA from any rasterizer is
-   * a 1-2px band → it lives entirely in the perimeter; a real bug does not.
+   * a 1–2px band → it lives entirely in the perimeter; a real bug does not.
    */
   aaErodePx?: number;
   /**
@@ -116,10 +116,10 @@ export interface AttributionOptions {
    * than `2 × aaErodePx` (≈32 device px) still retains an interior to test. Without
    * this clamp a sub-32px node had NO eroded interior → every divergence on it was
    * misclassified as AA-edge re-baseline (a 24×24 box flooded with SSIM 0.1 passed).
-   * At the corpus's `fit` cameras (scale 0.05-0.18 × dpr 2) nearly every node
+   * At the corpus's `fit` cameras (scale 0.05–0.18 × dpr 2) nearly every node
    * projects below 32px, so the absolute-erode interior test was BLIND there. The
    * effective per-axis erode is `min(aaErodePx, floor(dim × erodeFraction))`: a
-   * fraction of the node keeps an interior at any size, while a thin 1-2px AA band
+   * fraction of the node keeps an interior at any size, while a thin 1–2px AA band
    * (the perimeter) still never reaches a `≥ erodeFraction`-deep interior window.
    * Default 0.25 (the outer quarter on each side is the AA-perimeter band).
    */
@@ -172,7 +172,7 @@ function withinEdgeBand(
  * B#1, the erode SCALES with node size: per axis it is `min(erode, dim × fraction)`,
  * so a node smaller than `2×erode` still keeps an interior (its outer `fraction` on
  * each side is the AA band; the inner `1 − 2×fraction` is interior content). A thin
- * 1-2px AA edge lives entirely in that outer band, so it never satisfies this test;
+ * 1–2px AA edge lives entirely in that outer band, so it never satisfies this test;
  * a full-interior bug (missing fill / wrong color / shifted block) floods the inner
  * window and DOES, exactly the small-node distinction the fixed absolute erode lost.
  */

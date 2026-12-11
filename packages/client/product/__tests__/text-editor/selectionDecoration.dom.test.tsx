@@ -444,7 +444,7 @@ describe('selectionDecorationPlugin: selection band', () => {
     expect(pxNumber(initial[0]!.style.width)).toBe(1);
     expect(pxNumber(initial[0]!.style.height)).toBeGreaterThan(0);
 
-    // Positions 1-6 cover “hello” on one line.
+    // Positions 1–6 cover “hello” on one line.
     setSelection({ from: 1, to: 6, empty: false });
     triggerUpdate();
     const selection = overlayChildren(view);

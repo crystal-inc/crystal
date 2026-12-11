@@ -13,7 +13,7 @@ import { isLinearSegmentNode } from '../../selection/linearSegmentSelection';
  *
  * Handle-bit order MUST match the Rust `draw_handles` bit order
  * (`render/chrome.rs`): 0=nw 1=ne 2=se 3=sw 4=n 5=e 6=s 7=w; corners first
- * (bits 0-3), then edge midpoints (bits 4-7).
+ * (bits 0–3), then edge midpoints (bits 4–7).
  */
 import {
   getRotatedCornersWorld,

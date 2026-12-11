@@ -2031,7 +2031,7 @@ describe('CreationHandler: text tool', () => {
    * text that is not under the pointer and refuse text that is.
    *
    * 160 × 60 at (20, 20) turned 45° is drawn at (64.64, -27.78) (177.78, 85.36)
-   * (135.36, 127.78) (22.22, 14.64); its upright rectangle is (20, 20)-(180, 80).
+   * (135.36, 127.78) (22.22, 14.64); its upright rectangle is (20, 20)–(180, 80).
    */
   it('enters a turned text block where it is drawn, not in the upright rectangle beside it', async () => {
     const onBlockOutsideUprightBox = { x: 40, y: 10 };

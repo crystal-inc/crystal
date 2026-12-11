@@ -109,7 +109,7 @@ fn invalidate_projected_textures(state: &mut RenderState, regions: &[Bounds]) {
 /// them at the new scale (O(visible)). The OLD `bake_factors` textures are KEPT:
 /// the stale-scale blit stretches them over the screen until the new-band tiles
 /// bake in (Chrome-cc model), so the screen never goes blank during the settle.
-/// (This replaced the old O(scene) timesliced grid reindex, the 300-566 ms zoom
+/// (This replaced the old O(scene) timesliced grid reindex, the 300–566 ms zoom
 /// stall, with a scalar bump + a fresh schedule.)
 pub(super) fn start_settle_retile(state: &mut RenderState) {
     #[cfg(debug_assertions)]

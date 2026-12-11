@@ -513,10 +513,10 @@ fn uploaded_bytes(entry: &AssetEntry) -> f64 {
 
 /// FIX #22: S1 BUDGET for the post-paint upgrade loop. Whether the loop should
 /// STOP before processing deferred item `i`: the DECODE this loop performs
-/// (`Image::from_encoded`, 60-326 ms per the module doc) is the expensive part,
+/// (`Image::from_encoded`, 60–326 ms per the module doc) is the expensive part,
 /// and pre-fix it ran UNCONDITIONALLY for every entry in `deferred`; a
 /// first-open batch of N never-decoded images blocked the render thread for
-/// N × 60-326 ms, violating the crate's own "budget every unbounded pass" rule
+/// N × 60–326 ms, violating the crate's own "budget every unbounded pass" rule
 /// (the pre-pass right above already honors it).
 ///
 /// The FIRST item (`i == 0`) always proceeds: a frame with deferred work
@@ -810,7 +810,7 @@ mod rgba_asset_tests {
     //! Pure (non-GPU) coverage for the OFF-THREAD-DECODE asset path
     //! (`register_asset_rgba` + `raster_from_rgba`). The whole point of this
     //! change is to ELIMINATE the render-thread `Image::from_encoded` decode (the
-    //! C.5 60-326 ms stall): the web shell decodes off-thread in TS and hands raw
+    //! C.5 60–326 ms stall): the web shell decodes off-thread in TS and hands raw
     //! RGBA here, which we wrap WITHOUT decoding. These tests prove
     //!   (a) `raster_from_rgba` builds a paintable image from raw pixels (the
     //!       pixels survive the wrap), with strict length/dimension validation, and

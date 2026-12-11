@@ -8,8 +8,8 @@ use crate::render::Viewport;
 use crate::scene::chrome_state::ChromeRemoteSelection;
 use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 
-/// Paint only corner squares (bits 0-3). Side resize remains available along
-/// entire edges; its capability bits (4-7) do not create midpoint squares.
+/// Paint only corner squares (bits 0–3). Side resize remains available along
+/// entire edges; its capability bits (4–7) do not create midpoint squares.
 pub(super) fn draw_handles(
     canvas: &Canvas,
     corners: &[(f32, f32); 4],

@@ -779,7 +779,7 @@ function parentChoices(
   return kind === 'section' ? [null] : [...candidates, null];
 }
 
-/** A document with 1-2 pages and a random forest of up to 12 nodes; parents are always earlier nodes on the same page. */
+/** A document with 1–2 pages and a random forest of up to 12 nodes; parents are always earlier nodes on the same page. */
 export const documentArb: fc.Arbitrary<CrystalDocument> = fc
   .record({
     baseFontSize: fc.constantFrom(14, 16, 18),

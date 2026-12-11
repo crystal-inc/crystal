@@ -1458,7 +1458,7 @@ impl RenderState {
     }
 
     /// ENCODE: atomic. A codec cannot be divided, which is exactly why the
-    /// default preview bake encodes JPEG (2-4 ms, versus 15-19 ms for PNG).
+    /// default preview bake encodes JPEG (2–4 ms, versus 15–19 ms for PNG).
     ///
     /// The surface is TAKEN, so it is released here rather than at
     /// terminalization: it is budgeted GPU memory the tile pool is charged for

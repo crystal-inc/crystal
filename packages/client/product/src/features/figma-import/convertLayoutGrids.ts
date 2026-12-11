@@ -30,7 +30,7 @@ const FIGMA_ALIGNMENT: Record<string, LayoutGridAlignment> = {
 /** Figma's default layout-grid color: red at 10% (used when a grid omits its color). */
 const DEFAULT_GRID_COLOR: RGBA = { r: 1, g: 0, b: 0, a: 0.1 };
 
-/** Both Figma's `FigmaColor` and the engine `RGBA` are `{r,g,b,a}` normalized 0-1: a straight passthrough. */
+/** Both Figma's `FigmaColor` and the engine `RGBA` are `{r,g,b,a}` normalized 0–1: a straight passthrough. */
 function convertColor(c: FigmaColor): RGBA {
   return { r: c.r, g: c.g, b: c.b, a: c.a };
 }

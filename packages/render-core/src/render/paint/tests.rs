@@ -2230,7 +2230,7 @@ fn straight_vertex(x: f32, y: f32) -> PathVertex {
 /// sub-path (a 100×100 square whose TOP edge is a cubic bulging UP to
 /// local y = −15 at the midpoint (P1 = (30,−20), P2 = (70,−20):
 /// y(0.5) = (3·(−20) + 3·(−20))/8 = −15)) plus an inner straight square
-/// (25,25)-(75,75). Both sub-paths wind clockwise, so the fill rule is
+/// (25,25)–(75,75). Both sub-paths wind clockwise, so the fill rule is
 /// the only thing deciding whether the inner region is a hole.
 fn ring_path_data(rule: FillRule) -> PathData {
     PathData {

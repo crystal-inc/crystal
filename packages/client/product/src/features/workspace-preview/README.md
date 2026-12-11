@@ -31,7 +31,7 @@ editor open
 
 **A bake never runs while the editor is on screen.** It serializes, rebuilds
 and renders the whole document on the editor's own thread (measured on a
-12.5k-node file at 0.6-12.7 s per bake, repeated every 20-60 s of editing), and
+12.5k-node file at 0.6–12.7 s per bake, repeated every 20–60 s of editing), and
 the card it feeds is only seen outside the editor. `connectWorkspacePreviewLifecycle`
 therefore allows a scheduled capture only while the document is `hidden`; leaving
 the editor (`pagehide`, unmount) still flushes the final state. A session that

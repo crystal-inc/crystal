@@ -57,10 +57,10 @@ export const VIDEO_FRAME_LIMITS: ExportResourceLimits = {
 
 export interface VideoExportInput {
   nodeId: string;
-  /** Seconds, 0.5-60. */
+  /** Seconds, 0.5–60. */
   durationS: number;
   fps: number;
-  /** Device scale, 0.25-4. */
+  /** Device scale, 0.25–4. */
   scale: number;
   signal?: AbortSignal;
   /** Frames encoded so far, out of `total`. */
@@ -116,7 +116,7 @@ function validateInput(input: VideoExportInput): Failure | null {
   ) {
     return fail(
       'invalid-input',
-      `Duration must be ${MIN_VIDEO_DURATION_S}-${MAX_VIDEO_DURATION_S} s`,
+      `Duration must be ${MIN_VIDEO_DURATION_S}–${MAX_VIDEO_DURATION_S} s`,
     );
   }
   if (!(VIDEO_FPS_OPTIONS as readonly number[]).includes(fps)) {
@@ -132,7 +132,7 @@ function validateInput(input: VideoExportInput): Failure | null {
   ) {
     return fail(
       'invalid-input',
-      `Scale must be ${MIN_VIDEO_SCALE}-${MAX_VIDEO_SCALE}×`,
+      `Scale must be ${MIN_VIDEO_SCALE}–${MAX_VIDEO_SCALE}×`,
     );
   }
   return null;
@@ -147,7 +147,7 @@ export function videoSizeExceedsCap(width: number, height: number): boolean {
   );
 }
 
-/** `#rrggbb` (or `#rrggbbaa`, alpha ignored) as 0-255 channels. */
+/** `#rrggbb` (or `#rrggbbaa`, alpha ignored) as 0–255 channels. */
 function opaqueColor(hex: string): OpaqueColor {
   const { r, g, b } = hexToRgba(hex);
   return {

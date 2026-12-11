@@ -1,6 +1,6 @@
 const BULLET_GLYPHS = {
   dot: '•',
-  dash: '\u2013',
+  dash: '–',
   circle: '○',
 } as const;
 

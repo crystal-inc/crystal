@@ -287,7 +287,7 @@ describe('B#2-live: empty-kinds fringe adjacent to a re-baseline box is its AA e
 
 describe('B#8: gate cap alignment (boundary proof at 256)', () => {
   // The harness now runs at MAX_PARITY_REGION_PX2 = 256 (16×16), matching the
-  // cap every synthetic validates against. Prove a 257-1024px² interior bug
+  // cap every synthetic validates against. Prove a 257–1024px² interior bug
   // (which the OLD 1024 cap would have tolerated) FAILS at the aligned 256 cap.
 
   it('a 320px² interior divergent block (>256, ≤1024) FAILS at the aligned cap', () => {

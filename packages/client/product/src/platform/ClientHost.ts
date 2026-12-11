@@ -64,7 +64,7 @@ export interface LocalAiSetupState {
   issues: readonly LocalAiSetupIssue[];
   /** `0` when no step lacks space, or the platform could not measure it. */
   spaceShortfallBytes: number;
-  /** How far the user's retry has got (0-100), while it runs; `null` otherwise. */
+  /** How far the user's retry has got (0–100), while it runs; `null` otherwise. */
   installingPercent: number | null;
 }
 

@@ -105,7 +105,7 @@ export function hitTestGrab(
   // Probe at each candidate's distance, closest first, and take the first hit,
   // so the nearest GRABBABLE element wins and a nearer non-grabbable one is
   // skipped rather than blocking the grab. Cost is one hit-test walk per
-  // DISTINCT distance (usually 1-3); only a dense cluster of tiny overlapping
+  // DISTINCT distance (usually 1–3); only a dense cluster of tiny overlapping
   // candidates runs meaningfully more than one walk.
   const distances = [...candidateIds]
     .map((id) =>

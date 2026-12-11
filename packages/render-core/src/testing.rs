@@ -517,7 +517,7 @@ pub fn draw_text_marks(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// new behaviors visible: a px line-height block (roomy), a percent line-height
 /// block (roomy, less than px), an auto line-height block (tight font metrics),
 /// and a JUSTIFIED block in a fixed-width box (inter-word slack stretches every
-/// line but the last to both edges). Paragraphs 1-3 wrap to multiple lines (the
+/// line but the last to both edges). Paragraphs 1–3 wrap to multiple lines (the
 /// box is narrow) so the per-line spacing difference between px/percent and auto
 /// is unmistakable. GPU-agnostic, runs the production layout-then-paint split.
 pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
@@ -569,7 +569,7 @@ pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         spans: vec![span],
     };
 
-    // The narrow box paragraphs 1-3 lay out into (wraps them to 2+ lines so the
+    // The narrow box paragraphs 1–3 lay out into (wraps them to 2+ lines so the
     // per-LINE spacing difference is visible within each block) AND the box the
     // justified paragraph stretches across.
     let box_w = 150.0_f32;
@@ -927,7 +927,7 @@ pub fn draw_text_lists(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
 
     // ONE layout (the spacing stacking is internal to it). PAINT blits cached
-    // body paragraphs; markers lay out their 1-3 glyphs in paint.
+    // body paragraphs; markers lay out their 1–3 glyphs in paint.
     let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1, None);
     paint_text(canvas, &cached, 8.0, 8.0, 0.0, 1.0);
 }
@@ -2761,7 +2761,7 @@ pub fn draw_background_dot_grid_far(canvas: &skia_safe::Canvas, _w: f32, _h: f32
     use crate::render::Viewport;
 
     // scale 0.05, dpr 2: 1 world unit = 0.05 CSS px; the fold doubles toward the
-    // 24px LOD threshold, so on-screen dots land a constant ~24-48 CSS px apart:
+    // 24px LOD threshold, so on-screen dots land a constant ~24–48 CSS px apart:
     // a sparse grid no matter how far out the user zooms.
     let viewport = Viewport {
         tx: 0.0,

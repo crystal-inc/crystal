@@ -36,7 +36,7 @@ use super::surface_reads::SurfaceReads;
 
 /// Quiet time (ms) after the last motion before an autonomously driven loop treats
 /// a zoom, drag or pan as settled. Above the measured gap between viewport commits
-/// of a zoom on a loaded machine (p95 84-94 ms). Cached scene pixels can be
+/// of a zoom on a loaded machine (p95 84–94 ms). Cached scene pixels can be
 /// presented throughout this window.
 const AUTONOMOUS_SETTLE_QUIET_MS: f64 = 100.0;
 
@@ -995,7 +995,7 @@ pub(crate) fn run_thread(
         // This loop renders on its own thread, back to back while tiles are owed,
         // independently of when the next viewport commit arrives. Its frames say
         // nothing about the user pausing, under main-thread load commits arrive
-        // 50-100 ms apart, so a pause is measured in time, and the loop wakes for
+        // 50–100 ms apart, so a pause is measured in time, and the loop wakes for
         // it rather than presenting frames to count it.
         state.set_settle_quiet_ms(AUTONOMOUS_SETTLE_QUIET_MS);
     }

@@ -41,7 +41,7 @@ pub(super) const EXPORT_FORMAT_RGBA: u32 = 2;
 
 /// Encoder quality for the default opaque region (preview) bake. Dashboard
 /// cards are displayed at small sizes, so this trades a lossless
-/// encoder for a frame: measured on the bench scenes, PNG deflate costs 15-19 ms
+/// encoder for a frame: measured on the bench scenes, PNG deflate costs 15–19 ms
 /// and JPEG 2 ms on the identical image, and PNG's cost is the one phase of an
 /// export that cannot be divided across frames.
 ///

@@ -30,7 +30,7 @@
 //                                      layer caching it shares this pool + slot.
 //   5. Near-viewport static snapshots: the last app resort before the Skia
 //                                      backstop (currently same mechanism as 2,
-//                                      relaxing the cold filter once 1-4 didn't
+//                                      relaxing the cold filter once 1–4 didn't
 //                                      free enough; a future tightening).
 //
 // NEVER EVICTED (the correctness floor): VISIBLE tiles, on-screen text-atlas

@@ -867,7 +867,7 @@ fn animation_poses_are_sampled_at_the_predicted_present_time() {
     assert!(errors.len() > 60, "frames shown: {}", errors.len());
     let mut off: Vec<f64> = errors.iter().map(|e| e.abs()).collect();
     off.sort_by(f64::total_cmp);
-    // Render-start sampling puts every pose 1-2 refreshes (17-33 ms) early.
+    // Render-start sampling puts every pose 1–2 refreshes (17–33 ms) early.
     // A frame that misses its refresh is one refresh off, so allow a few.
     let p75 = off[off.len() * 3 / 4];
     assert!(p75 < 1.5, "pose to present p75 {p75:.2} ms; all {off:?}");

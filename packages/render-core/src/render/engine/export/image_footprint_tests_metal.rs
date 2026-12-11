@@ -37,7 +37,7 @@ fn image_node(id: u32, asset_id: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
     }
 }
 
-/// A 720 × 450 page preview at scale 0.1: the world rect (0, 0)-(7200, 4500).
+/// A 720 × 450 page preview at scale 0.1: the world rect (0, 0)–(7200, 4500).
 fn preview_request() -> RegionExportRequest {
     RegionExportRequest {
         viewport_x: 0.0,

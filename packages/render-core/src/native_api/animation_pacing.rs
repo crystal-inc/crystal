@@ -22,7 +22,7 @@ impl FrameDemand {
     fn window(self) -> usize {
         match self {
             // Unbounded, input queued up to the swapchain depth (3 drawables)
-            // and reached the display 2-3 vsyncs late. One drawable may wait for
+            // and reached the display 2–3 vsyncs late. One drawable may wait for
             // presentation while its successor renders.
             Self::Fresh | Self::Clock => 2,
             // Nothing queued: an input arriving now is never behind owed work.

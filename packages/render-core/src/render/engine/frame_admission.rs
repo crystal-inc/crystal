@@ -5,8 +5,8 @@
 //! Each pass checked the clock only AFTER an item, and tile paint always
 //! painted one item even when the passes before it had already spent the
 //! budget. On an image-heavy page that is every frame of a zoom, pan or
-//! reveal: the upload pass (~6-8 ms) plus one tile (8-20 ms) plus compose made
-//! 20-35 ms frames.
+//! reveal: the upload pass (~6–8 ms) plus one tile (8–20 ms) plus compose made
+//! 20–35 ms frames.
 //!
 //! Admission predicts an item from what work of its kind recently cost and
 //! does not start one that would end past the deadline. Progress is still

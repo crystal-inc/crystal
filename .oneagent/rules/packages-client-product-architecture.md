@@ -981,8 +981,8 @@ render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
 
 The Export section of the properties panel offers an MP4 video of a single selected
 node (the control is hidden for several nodes). Its settings are transient, kept only
-while the panel is open and not persisted in the node's export settings: duration 0.5-60 s
-(default 5), 24 / 30 / 60 fps (default 30) and scale 0.25-4× (default 1).
+while the panel is open and not persisted in the node's export settings: duration 0.5–60 s
+(default 5), 24 / 30 / 60 fps (default 30) and scale 0.25–4× (default 1).
 
 Each frame is rendered by the render-core node export at its program time as raw
 RGBA (see the renderer's export channel), so time-driven program motion plays. The

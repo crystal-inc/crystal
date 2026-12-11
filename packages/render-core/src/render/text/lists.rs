@@ -25,7 +25,7 @@ pub(super) fn list_prefix(para: &TextParagraph, item_index: u32) -> Option<Strin
     match para.list_style {
         None => Option::None,
         Dot => Some("\u{2022}".into()),    // •
-        Dash => Some("\u{2013}".into()),   // en dash
+        Dash => Some("\u{2013}".into()),   // –
         Circle => Some("\u{25CB}".into()), // ○
         Decimal => Some(format!("{}.", item_index + 1)),
         LowerAlpha => Some(format!("{}.", to_alpha(item_index, false))),
@@ -106,7 +106,7 @@ pub(super) fn compute_list_item_indices(paragraphs: &[TextParagraph]) -> Vec<u32
 
 /// Spreadsheet-style alphabetic ordinal: 0→"a", 25→"z", 26→"aa", 27→"ab", …;
 /// bijective base-26 (there is no "leading zero", so 26 rolls to "aa" not "ba").
-/// `upper` selects the A-Z alphabet.
+/// `upper` selects the A–Z alphabet.
 fn to_alpha(n: u32, upper: bool) -> String {
     let base = if upper { b'A' } else { b'a' };
     let mut n = n;

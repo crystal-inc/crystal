@@ -259,7 +259,7 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
             EvictPool::NearStatics => {
                 // LAST app resort before the Skia backstop: relax the instance
                 // cold filter to ANY snapshot (near-viewport statics included),
-                // LRU-oldest first. Only reached when 1-3 didn't free enough.
+                // LRU-oldest first. Only reached when 1–3 didn't free enough.
                 freed += evict_any_instances_lru(state, need - freed, &mut report);
             }
         }

@@ -9,7 +9,7 @@ interface GlassProps {
   children: ReactElement;
   style?: CSSProperties;
   /**
-   * Overrides the surface alpha (0-1). When omitted, the theme's
+   * Overrides the surface alpha (0–1). When omitted, the theme's
    * `--glass-bg` default applies (current look). Pass a higher value to
    * make the glass look more solid / less see-through.
    *

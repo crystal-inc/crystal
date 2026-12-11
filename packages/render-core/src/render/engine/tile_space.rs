@@ -26,7 +26,7 @@ const INTEREST_RING_TILES: i32 = 2;
 /// cover. At extreme zoom-out the device-anchored grid makes one 512-device-px
 /// tile span `TILE_SIZE / (bake_scale·dpr)` world units, at `bake_scale` 0.05 /
 /// dpr 2 that is 5120 world units, so ONE tile's candidate set + DFS covers a
-/// huge slice of the scene → a multi-hundred-ms raster (the 40-470 ms spike).
+/// huge slice of the scene → a multi-hundred-ms raster (the 40–470 ms spike).
 /// Clamping the BAKE scale to a floor so a tile never spans more than this many
 /// world units bounds the per-tile candidate count by construction
 /// (world-anchored bounded coverage). The blit re-projects the bounded-coverage
@@ -49,7 +49,7 @@ const INTEREST_RING_TILES: i32 = 2;
 /// needs `bake_scale/live_scale` MORE tiles per axis, at ~114× zoom-out the old
 /// 768/2048/16384 floors made that ratio reach ~71 → THOUSANDS of tiles to fill ONE
 /// screen → they could never bake in time → the screen stayed BLANK. Baking at the
-/// LIVE scale keeps the visible count CONSTANT (~a screen's worth, ~16-40 tiles) at
+/// LIVE scale keeps the visible count CONSTANT (~a screen's worth, ~16–40 tiles) at
 /// ANY zoom. The bigger world span does NOT raise TOTAL paint cost: the SAME shapes
 /// are painted, spread over fewer-but-larger tiles, and far-zoom LOD (8c.2 sub-pixel
 /// skip, a min-visible-size cull) culls the tiny ones. The screen is always
@@ -283,7 +283,7 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     // margin keeps `visible ∪ interest` ≈ visible + a constant perimeter, so the
     // working set scales with the screen (not its square) and fits the pool. The ring
     // still bakes at the LOWEST priority (spare budget only) so it never steals a
-    // visible-tile frame; a non-thrashing cache then fills a revealed region in 1-2
+    // visible-tile frame; a non-thrashing cache then fills a revealed region in 1–2
     // frames, which is what actually keeps zoom-out/pan from going blank.
     let ring_col = INTEREST_RING_TILES;
     let ring_row = INTEREST_RING_TILES;
@@ -959,13 +959,13 @@ mod interaction_tests {
 
     /// INERT at working zoom: `clamped_bake_scale` returns the live scale
     /// unchanged at any scale at/above the floor, so the bake space (and every
-    /// golden rendered at scale 1) is untouched. The floor is well below the 0.5-2×
+    /// golden rendered at scale 1) is untouched. The floor is well below the 0.5–2×
     /// working-zoom band at the production dpr (≥1), so normal zoom never clamps.
     #[test]
     fn clamped_bake_scale_inert_at_working_zoom() {
         for &dpr in &[1.0f32, 2.0] {
             let floor = TILE_SIZE / (MAX_TILE_WORLD_SPAN * dpr);
-            // The full working-zoom band (1×-4×) is above the floor at any dpr ≥ 1
+            // The full working-zoom band (1×–4×) is above the floor at any dpr ≥ 1
             // (floor ≤ 0.03 at dpr 1, ≤ 0.0156 at dpr 2) → passes through unchanged.
             for &scale in &[1.0f32, 2.0, 4.0] {
                 assert_eq!(

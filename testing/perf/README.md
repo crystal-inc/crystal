@@ -160,7 +160,7 @@ counter (resetting them would state a dependency the evidence does not support):
 
 - **`generateId()`'s counter** (`@repo/shared`). Node ids genuinely differ
   between runs (`1,2,3` then `4,5,6`), but the delta interns ids to integers so
-  the string never reaches the wire: seven runs spanning ids 1-18, plus one
+  the string never reaches the wire: seven runs spanning ids 1–18, plus one
   forced to 40-character ids, all produced `deltaBytes` 297.
 - **`Math.random()` jitter** in `jittered-fractional-indexing`, reached through
   `@repo/engine`'s `FractionalIndex`. `sys:index` keys vary run to run in

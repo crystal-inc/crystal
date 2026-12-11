@@ -10,7 +10,7 @@ interface GlassCardProps {
   innerClassName?: string;
   /** Inline style for the outer glass surface (e.g. fixed `top` / `left`). */
   style?: CSSProperties;
-  /** Forwarded to `Glass`: overrides the surface alpha (0-1). */
+  /** Forwarded to `Glass`: overrides the surface alpha (0–1). */
   opacity?: number;
 }
 

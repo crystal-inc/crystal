@@ -47,7 +47,7 @@ export function rotationToGradientTransform(
   ];
 }
 
-/** Read the rotation (degrees, 0-359) back from a transform's linear part. */
+/** Read the rotation (degrees, 0–359) back from a transform's linear part. */
 export function rotationFromGradientTransform(
   transform: GradientTransform | undefined,
 ): number {

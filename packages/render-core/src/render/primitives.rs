@@ -228,7 +228,7 @@ pub(crate) fn rounded_rect_dashes(
 }
 
 /// The distance range `[lo, hi]` along the segment `a → b` (of length `len`)
-/// that lies inside `window`, or `None` when none of it does (Liang-Barsky).
+/// that lies inside `window`, or `None` when none of it does (Liang–Barsky).
 fn line_span_in(a: Point, b: Point, len: f32, window: Rect) -> Option<(f32, f32)> {
     let (mut t0, mut t1) = (0.0f32, 1.0f32);
     for (p, d, min, max) in [

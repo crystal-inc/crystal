@@ -89,7 +89,7 @@ export function ColorModifierEditor({
       <label className={MODIFIER_FIELD_CLASS_NAME}>
         <span className='text-[var(--foreground-muted)]'>Amount</span>
         <Tooltip
-          description={error ?? 'Amount: number 0-1 or {token} reference'}
+          description={error ?? 'Amount: number 0–1 or {token} reference'}
         >
           <TokenInput
             {...bindings}
@@ -138,7 +138,7 @@ function parseAmount(input: string): ParseResult<string> {
     return { ok: true, value: trimmed };
   return {
     ok: false,
-    error: 'Expected a number in 0-1 or a {token} reference',
+    error: 'Expected a number in 0–1 or a {token} reference',
   };
 }
 

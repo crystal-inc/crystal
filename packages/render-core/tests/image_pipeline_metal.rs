@@ -624,7 +624,7 @@ fn cover_fit_footprint_follows_the_dst_rect_not_the_raw_box() {
 /// production pipeline has: the pre-pass's per-footprint check
 /// (`decode_referenced_assets`) is CHEAP (a HashMap/Vec op: no decode), while
 /// the post-paint upgrade's per-item work (`ensure_asset_uploaded`, when it
-/// decodes) is the EXPENSIVE part (60-326 ms in production). The first
+/// decodes) is the EXPENSIVE part (60–326 ms in production). The first
 /// `switch_after` calls advance by `pre_step` (cheap: lets the pre-pass queue
 /// the WHOLE batch into `deferred` well within its own half-budget deadline);
 /// every call after that advances by `post_step` (expensive: trips the

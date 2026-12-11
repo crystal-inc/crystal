@@ -19,7 +19,7 @@ import { parseStyleSheet, type StyleRule } from './styleSheet';
  * JS call frames per SVG nesting level, so a pathologically deep document,
  * thousands of nested `<g>`, would overflow the native call stack with an
  * uncontrolled `RangeError: Maximum call stack size exceeded` (observed at
- * ~1.5-2k levels). Real SVGs, even complex illustrator exports, nest at most
+ * ~1.5–2k levels). Real SVGs, even complex illustrator exports, nest at most
  * a few dozen levels; this cap sits far above realistic content yet well below
  * the stack-overflow point, so an adversarial document fails with a clean,
  * typed error at this boundary instead of crashing the recursion.

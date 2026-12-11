@@ -51,5 +51,5 @@ test('prints full and agent-only frame p95 and keeps failed steps in partial rep
     output,
     /input to tagged Metal presentation during agent writes/,
   );
-  assert.match(output, /pan\s+25\s+15\.0-22\.0\s+902-908/);
+  assert.match(output, /pan\s+25\s+15\.0–22\.0\s+902–908/);
 });

@@ -477,7 +477,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    */
   readFrameMetrics: () => FrameMetricsSnapshot;
   /**
-   * EYEDROPPER PIXEL READ-BACK (9b.7). The RGBA (0-1 channels) of a single
+   * EYEDROPPER PIXEL READ-BACK (9b.7). The RGBA (0–1 channels) of a single
    * DEVICE pixel at top-left screen-space `(x, y)` off the painted GL/Skia
    * surface: the only renderer→TS pixel channel besides the text snapshots.
    * Skia returns top-left-origin pixels (it flips the GL bottom-left framebuffer

@@ -198,7 +198,7 @@ export function liveRenderBudgetMs(elapsedMs: number): number {
 /**
  * Default cap on `settleToFull`'s bounded drive loop. Comfortably larger than the
  * tile count any corpus scene schedules after a big camera jump (the spike's old
- * ad-hoc drains used 8-90 iterations); a scene that can't reach a Full frame
+ * ad-hoc drains used 8–90 iterations); a scene that can't reach a Full frame
  * within this many drives is itself a finding (the method reports `drained=false`).
  */
 const SETTLE_MAX_FRAMES = 240;

@@ -9,7 +9,7 @@
 //
 // The two design goals:
 //   1. Far-zoom-out savings WITHOUT changing normal-zoom appearance: every
-//      threshold sits well below 0.5× so a user working at 0.5-2× sees the same
+//      threshold sits well below 0.5× so a user working at 0.5–2× sees the same
 //      pixels they always did.
 //   2. No flag thrashing at a threshold: flags are derived from a QUANTIZED
 //      zoom step (a ladder band), and the step itself is chosen with HYSTERESIS

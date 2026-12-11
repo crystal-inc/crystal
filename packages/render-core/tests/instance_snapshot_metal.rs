@@ -1638,7 +1638,7 @@ fn editing_a_component_five_levels_down_repaints_the_instances_on_screen() {
     state.render(1000.0, &clock);
 
     // Instance 60 sits at (700,700); the innermost child lands at local (50,50)
-    // through all five levels, so device (750,750)-(790,790).
+    // through all five levels, so device (750,750)–(790,790).
     let before = px(&state.read_screen_rgba_for_test(), 770, 770);
     assert!(
         before.0 > 150 && before.2 > 150 && before.1 < 120,

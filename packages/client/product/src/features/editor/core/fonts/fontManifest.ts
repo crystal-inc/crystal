@@ -41,7 +41,7 @@
  *     - `{weight}` is the numeric weight (100..900).
  *     - `{style}` is `'normal'` or `'italic'`.
  *
- * Trade-off vs the prior Google CSS path: each TTF is ~3-5× larger on the
+ * Trade-off vs the prior Google CSS path: each TTF is ~3–5× larger on the
  * wire than the equivalent WOFF2 (~150 KB vs ~30 KB for typical Latin).
  * HTTP cache amortises the per-font cost to zero from the second visit
  * onward, and we save the ~300 KB bundle delta a brotli/wawoff2 decoder
@@ -91,7 +91,7 @@ function toManifestEntry(font: FontEntry): FontManifestEntry {
     subsetUrlTemplate: `https://cdn.jsdelivr.net/fontsource/fonts/${id}@latest/{subset}-{weight}-{style}.ttf`,
     // Coarse upper-bound estimate for telemetry/UI. TTFs are larger than
     // their WOFF2 equivalents by ~3-5×: typical latin subset lands at
-    // 80-200 KB.
+    // 80–200 KB.
     approxBytes: 180_000,
   };
 }

@@ -172,7 +172,7 @@ test.describe('render-core flip gate', () => {
     // engine WORK (TS stages + wasm render) must fit the 60fps budget. This is
     // the "no frame's work may exceed 16.7ms" intent, gated on the work itself
     // rather than on scheduler-jittered callback timestamps. Measured headroom
-    // today: edit-frame work is ~2-4ms.
+    // today: edit-frame work is ~2–4ms.
     expect(
       card.pacing.stats.workStats.count,
       'work samples recorded',
