@@ -33,7 +33,6 @@ import {
   useWorkspaceDoc,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
-import { CanvasAutocomplete } from '@/features/canvas-autocomplete/CanvasAutocomplete';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import {
   useCanvasTokensActions,
@@ -826,7 +825,6 @@ function PrimaryEditorBody({
                 frame's stacking context is what lets its foreground z-index
                 outrank the empty-canvas mark (z-10) — from inside the canvas's
                 own `z-0` layer no z-index could. */}
-          <CanvasAutocomplete />
           {!editorSpace?.borrowedMainId ? (
             <RendererFatalOverlay onBack={returnToDashboard} />
           ) : null}

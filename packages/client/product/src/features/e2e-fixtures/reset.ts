@@ -53,7 +53,6 @@ import {
   type RebuiltE2EScenario,
 } from './scenarioWorkspace';
 import { clearE2EExternalClipboardPayload } from './externalClipboardTransport';
-import { clearE2EAutocompleteCompletion } from './autocompleteTransport';
 import { resetE2EEditorStorageBaseline } from './editorStorageBaseline';
 import { surfaceViewportForReservedCanvas } from './viewportCoordinates';
 
@@ -138,7 +137,6 @@ async function resetTransientState(
   clearLocalPresence();
   setInternalClipboard([]);
   clearE2EExternalClipboardPayload();
-  clearE2EAutocompleteCompletion();
   doc.undo.clear();
   resetE2EEditorToolbarTransientState();
   await nextFrame();

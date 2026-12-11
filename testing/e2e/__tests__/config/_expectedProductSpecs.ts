@@ -75,10 +75,6 @@ export const FILE_SPECS = [
   'specs/editor/file/crystal-round-trip.e2e.ts',
 ] as const;
 
-export const AUTOCOMPLETE_SPECS = [
-  'specs/editor/autocomplete/tab-accepts-ghost.e2e.ts',
-] as const;
-
 export const AGENT_SPECS = ['specs/editor/agent/agent-turn.e2e.ts'] as const;
 
 export const RENDERER_SPECS = [
@@ -97,7 +93,6 @@ export const ORDINARY_PRODUCT_SPECS = [
   ...TRANSFORM_SPECS,
   ...TOKENS_SPECS,
   ...FILE_SPECS,
-  ...AUTOCOMPLETE_SPECS,
   ...AGENT_SPECS,
 ].toSorted();
 

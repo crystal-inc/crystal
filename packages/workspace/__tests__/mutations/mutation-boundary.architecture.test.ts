@@ -157,7 +157,7 @@ describe('mutation boundary architecture invariant', () => {
     //
     // `@repo/crystal-format`'s `applyPatch.ts` is a second, narrowly-scoped
     // exception: it is the ONE writer for the `.crystal` text format's
-    // `CrystalPatch` (agent/import/autocomplete edits), wraps its entire op
+    // `CrystalPatch` (agent/import edits), wraps its entire op
     // loop in exactly one `workspace.atomic(options.label, …)`, and enforces
     // its own ownership/`canAcceptChildInGraph` checks per op — see that
     // package's README ("applyPatch is the ONLY writer into Yjs"). It is not

@@ -318,18 +318,6 @@ input on the way in and a download on the way out. The committed input is
 
 ---
 
-## editor / autocomplete — a suggestion becoming a layer
-
-Web only: the provider is replaced through the E2E bridge's hidden controls with
-one that answers every request with a staged reply, so the suggestion is
-deterministic and no model is called.
-
-| test                                                                                | what it checks                                                                                                                                                                                    |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AUTO-001 — a staged completion appears as a ghost and Tab commits it as a sibling` | a staged provider reply is previewed as a ghost after creating a rectangle, and Tab commits it as the next sibling with its own name, selected and listed above the rectangle in the layers panel |
-
----
-
 ## editor / tokens — core journeys
 
 Seven independent journeys exercise token behavior through ordinary editor UI,

@@ -1,6 +1,6 @@
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { CrystalProjection, fromWorkspace } from '@repo/crystal-format';
-import { acquireProjection } from '@/features/canvas-autocomplete/projection/docProjection';
+import { acquireProjection } from '@/features/agent/local/docProjection';
 import { workspaceWritesLanded } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
 import type { WorkspaceDoc } from '@repo/workspace';

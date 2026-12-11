@@ -76,10 +76,6 @@ vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
     emptyReason: 'no-sets' as const,
   }),
 }));
-vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
-  // Autocomplete is separate from the shell acquisition lifecycle.
-  CanvasAutocomplete: () => null,
-}));
 vi.mock('@/features/editor/core/hooks', () => ({
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,

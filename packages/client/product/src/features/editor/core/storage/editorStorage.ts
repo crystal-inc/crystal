@@ -37,12 +37,6 @@ export const EDITOR_STORAGE_KEYS = {
   /** Whether the reader dismissed the canvas-side Tokens module. */
   canvasTokensRequested: 'canvasTokensRequested',
   canvasPreferences: 'canvasPreferences',
-  /**
-   * Read-once legacy key: the retired autocomplete mode (`off | local | jev`).
-   * Nothing writes it any more; `canvasPreferences` reads it once to migrate
-   * the setting and then removes it.
-   */
-  canvasAutocomplete: 'canvasAutocomplete',
   /** User-defined frame sizes shown in the "Create Frame" inspector's Custom group. */
   customFramePresets: 'customFramePresets',
   /** Collapsed page groups, keyed by workspace id then group id. */
