@@ -74,7 +74,7 @@
     "@vitejs/plugin-react": "catalog:vite-8",
     "@wdio/tauri-plugin": "2.0.0-next.1",
     "babel-plugin-react-compiler": "catalog:react-19",
-    "commander": "14.0.3",
+    "commander": "15.1.0",
     "eslint": "catalog:eslint-9",
     "fake-indexeddb": "^6.2.9",
     "fast-check": "catalog:testing",

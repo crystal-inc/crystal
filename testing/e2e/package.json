@@ -40,7 +40,7 @@
     "@wdio/tauri-service": "2.0.0-next.1",
     "@wdio/types": "10.2.0",
     "@wdio/visual-service": "11.1.0",
-    "commander": "14.0.3",
+    "commander": "15.1.0",
     "fast-png": "8.0.0",
     "fflate": "0.8.3",
     "pixelmatch": "8.0.0",
