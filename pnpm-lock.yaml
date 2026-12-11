@@ -184,8 +184,8 @@ settings:
 catalogs:
   default:
     '@agentclientprotocol/sdk':
-      specifier: 2.14.0
-      version: 2.14.0
+      specifier: 2.13.0
+      version: 2.13.0
     '@t3-oss/env-core':
       specifier: ^0.13.11
       version: 0.13.11
@@ -705,7 +705,7 @@ importers:
     dependencies:
       '@agentclientprotocol/sdk':
         specifier: 'catalog:'
-        version: 2.14.0(zod@4.6.7)
+        version: 2.13.0(zod@4.6.7)
       '@ai-sdk/google-vertex':
         specifier: 5.0.100
         version: 5.0.100(supports-color@10.2.2)(zod@4.6.7)
@@ -2197,8 +2197,8 @@ importers:
 
 packages:
 
-  '@agentclientprotocol/sdk@2.14.0':
-    resolution: {integrity: sha512-gIfxCVWL2utf8I84YBmQZN69QodUSrgAyaU2rWyd2eNQ+ZXQbue/hPGIAPye4x3zJ4RwAjJpe9qdaRg59xhjyg==}
+  '@agentclientprotocol/sdk@2.13.0':
+    resolution: {integrity: sha512-R3VzNabAYlzh+WdnyNIu7TjCw3LKOndczMtLozdXGg3k7jIuRk1TIk2mKy6srpU9tPVVk4PRzWpBfca5QHP//A==}
     peerDependencies:
       '@modelcontextprotocol/server': ^2.4.0
       zod: ^3.25.76 || ^4.0.0
@@ -10976,7 +10976,7 @@ packages:
 
 snapshots:
 
-  '@agentclientprotocol/sdk@2.14.0(zod@4.6.7)':
+  '@agentclientprotocol/sdk@2.13.0(zod@4.6.7)':
     dependencies:
       zod: 4.6.7
 
