@@ -73,19 +73,30 @@ submodule_update() {
   fi
 }
 
-# Local config only: never edit the tracked .gitmodules. `ignore = dirty` lives
-# committed in .gitmodules; recurse=false stops recursive submodule ops from
-# cloning the nested back-submodule.
-git config submodule.recurse false
 git config core.hooksPath .githooks
+
+# The manifest links whose PATH lives inside submodule "$1", relative to it. They
+# are ours, not the submodule's: a commit the submodule pins may still track
+# something at one of those paths.
+links_inside() {
+  local sub="$1" entry link
+  [ "${#LINKS[@]}" -gt 0 ] || return 0
+  for entry in "${LINKS[@]}"; do
+    link="${entry%%|*}"
+    case "$link" in "$sub"/*) printf '%s\n' "${link#"$sub"/}" ;; esac
+  done
+}
 
 # 0 (true) if the submodule has work we must not clobber: a dirty tree, HEAD on a
 # branch, or a detached HEAD carrying commits the recorded pointer doesn't have
-# (updating would orphan them). The nested .private/crystal symlink↔gitlink
-# mismatch is filtered out so it never counts as "dirty".
+# (updating would orphan them). Our own links inside it never count as dirty.
 submodule_has_local_work() {
-  local sub="$1" dirty recorded head
-  dirty="$(sub_git "$sub" status --porcelain 2>/dev/null | grep -v ' \.private/crystal$' || true)"
+  local sub="$1" own dirty line recorded head
+  own="$(links_inside "$sub")"
+  dirty="$(sub_git "$sub" status --porcelain 2>/dev/null |
+    while IFS= read -r line; do
+      printf '%s\n' "$own" | grep -qxF -- "${line:3}" || printf '%s\n' "$line"
+    done)"
   [ -n "$dirty" ] && return 0
   sub_git "$sub" symbolic-ref -q HEAD >/dev/null 2>&1 && return 0
   # Detached HEAD: safe to update only when HEAD is an ancestor of the recorded
@@ -99,75 +110,11 @@ submodule_has_local_work() {
   return 1
 }
 
-# The name `.gitmodules` in "$1" gives to submodule path "$2" (empty when absent).
-# Config keys are keyed by NAME, which git does not require to equal the path.
-nested_submodule_name() {
-  local sub="$1" rel="$2" line key
-  sub_git "$sub" config -f .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null |
-    while IFS= read -r line; do
-      [ "${line#* }" = "$rel" ] || continue
-      key="${line%% *}"
-      key="${key#submodule.}"
-      printf '%s\n' "${key%.path}"
-      break
-    done
-}
-
-# A nested back-link is a manifest link whose PATH lives inside a submodule and
-# is a GITLINK in that submodule's own index. Each private repo declares crystal as
-# a submodule of its own (the dependency is CYCLIC) while this manifest mounts
-# that same path as a symlink to THIS working tree, so the submodule resolves
-# `@repo/*` against the tree you are editing instead of a second, stale copy.
-#
-# Those two facts collide on every pointer move. `git submodule update` wants a
-# gitlink where the manifest wants a symlink, so it drops the link; the
-# submodule's own post-checkout hook (enabled below) then reads the empty path as
-# "not initialized" and clones a whole second copy of crystal into it. ensure-links
-# refuses to replace the now non-empty path (by design, it never clobbers
-# content) so the back-link stays broken AND the non-zero exit fails every
-# `pre*` guard. Nothing about that is recoverable without hand-deleting a clone.
-#
-# `update = none` makes the submodule's OWN `git submodule update --init` print
-# "Skipping submodule" and leave the path EMPTY (verified on git 2.52), exactly
-# the empty-dir stub `restore_link` already repairs into the symlink. It is
-# written to this superproject's module config, so a STANDALONE clone of the
-# submodule keeps initializing its back-submodule normally: there the real clone
-# is the correct answer.
-#
-# Derived from the manifest plus the submodule's index, so a third submodule's
-# back-link is covered by its data line alone.
-disable_nested_backlinks() {
-  local sub="$1" entry link rel name
-  [ "${#LINKS[@]}" -gt 0 ] || return 0
-  for entry in "${LINKS[@]}"; do
-    link="${entry%%|*}"
-    case "$link" in "$sub"/*) ;; *) continue ;; esac
-    rel="${link#"$sub"/}"
-    # Gitlink in the submodule's index, never a plain tracked file, and never an
-    # untracked in-submodule link like node_modules.
-    case "$(sub_git "$sub" ls-files --stage -- "$rel" 2>/dev/null || true)" in
-      160000\ *) ;;
-      *) continue ;;
-    esac
-    name="$(nested_submodule_name "$sub" "$rel")"
-    [ -n "$name" ] || continue
-    sub_git "$sub" config "submodule.$name.update" none
-  done
-}
-
 if [ "${#SUBMODULES[@]}" -gt 0 ]; then
   for sub in "${SUBMODULES[@]}"; do
-    # Before anything whose checkout can fire the submodule's own hooks, and on
-    # every run, so a submodule initialized before this guard existed picks it up.
-    if [ -e "$sub/.git" ]; then
-      disable_nested_backlinks "$sub"
-    fi
     if [ ! -e "$sub/.git" ]; then
       echo "[setup] initializing $sub"
       submodule_update --init "$sub"
-      # The fresh checkout ran with no hooks enabled, so nothing has cloned into
-      # the back-link slot yet, but the next git event will fire them.
-      disable_nested_backlinks "$sub"
     elif [ "$DO_UPDATE" = "1" ]; then
       if submodule_has_local_work "$sub"; then
         # --show-current is empty (exit 0) on a detached HEAD, so `||` won't fire.
@@ -179,12 +126,6 @@ if [ "${#SUBMODULES[@]}" -gt 0 ]; then
       fi
     else
       echo "[setup] $sub initialized: leaving HEAD/branch as-is (use --update to follow the pointer)"
-    fi
-    # A submodule that ships its own hooks: point its git at them so they fire on
-    # direct ops inside it (e.g. a merge run from within the submodule restoring
-    # its own back-link). Skipped until the submodule actually ships .githooks.
-    if [ -e "$sub/.git" ] && [ -d "$sub/.githooks" ]; then
-      sub_git "$sub" config core.hooksPath .githooks
     fi
   done
 fi
