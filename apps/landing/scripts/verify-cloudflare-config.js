@@ -43,9 +43,16 @@ assert.equal(
   packageJson.dependencies['react-server-dom-webpack'],
   'catalog:landing-react-19',
 );
-assert.equal(packageJson.devDependencies['@cloudflare/vite-plugin'], '1.72.0');
-assert.equal(packageJson.devDependencies['@vitejs/plugin-rsc'], '0.5.41');
-assert.equal(packageJson.devDependencies.wrangler, '4.171.0');
+// The deploy toolchain is pinned to exact versions so a deploy never picks up an
+// untested release. Which version is Dependabot's to bump (its cloudflare group).
+const exactVersion = /^\d+\.\d+\.\d+$/;
+for (const name of ['@cloudflare/vite-plugin', '@vitejs/plugin-rsc', 'wrangler']) {
+  assert.match(
+    packageJson.devDependencies[name] ?? '',
+    exactVersion,
+    `${name} must be pinned to an exact version`,
+  );
+}
 
 assert.equal(wrangler.name, 'crystal-landing');
 assert.equal(wrangler.main, 'vinext/server/fetch-handler');

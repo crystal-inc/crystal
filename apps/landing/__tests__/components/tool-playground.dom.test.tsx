@@ -6,6 +6,9 @@ import { ToolPlayground } from '../../src/components/tool-playground';
 // pointer-to-canvas math the component runs on every event.
 const SURFACE = { width: 800, height: 600 } as const;
 
+// CSSOM serializes a number to at most six significant digits.
+const percent = (value: number) => `${Number(value.toPrecision(6))}%`;
+
 function mockBox(
   element: HTMLElement,
   width: number,
@@ -101,7 +104,7 @@ describe('ToolPlayground', () => {
     expect(rect).toBeTruthy();
     expect(rect?.style.left).toBe('12.5%'); // 100 / 800
     expect(rect?.style.width).toBe('25%'); // 200 / 800
-    expect(rect?.style.top).toBe(`${(100 / 600) * 100}%`);
+    expect(rect?.style.top).toBe(percent((100 / 600) * 100));
     expect(rect?.style.height).toBe('25%'); // 150 / 600
     expect(rect?.textContent).toContain('200 × 150');
   });
@@ -182,8 +185,8 @@ describe('ToolPlayground', () => {
     fireEvent.pointerUp(surface, { pointerId: 1, clientX: 650, clientY: 550 });
 
     const rect = container.querySelector<HTMLElement>('[data-playground-rect]');
-    expect(rect?.style.left).toBe(`${(350 / 800) * 100}%`); // anchor (nw) fixed
-    expect(rect?.style.width).toBe(`${(300 / 800) * 100}%`);
+    expect(rect?.style.left).toBe(percent((350 / 800) * 100)); // anchor (nw) fixed
+    expect(rect?.style.width).toBe(percent((300 / 800) * 100));
     expect(rect?.style.height).toBe('50%'); // 300 / 600
     expect(rect?.textContent).toContain('300 × 300');
 
@@ -201,9 +204,9 @@ describe('ToolPlayground', () => {
     });
     fireEvent.pointerUp(surface, { pointerId: 1, clientX: 600, clientY: 500 });
 
-    expect(rect?.style.width).toBe(`${(250 / 800) * 100}%`);
+    expect(rect?.style.width).toBe(percent((250 / 800) * 100));
     expect(rect?.style.height).toBe('50%'); // vertical movement leaves 300 px intact
-    expect(rect?.style.top).toBe(`${(250 / 600) * 100}%`);
+    expect(rect?.style.top).toBe(percent((250 / 600) * 100));
     expect(rect?.textContent).toContain('250 × 300');
   });
 
@@ -282,7 +285,7 @@ describe('ToolPlayground', () => {
       2,
     );
     expect(rects[0]!.style.left).toBe('56.25%');
-    expect(rects[0]!.style.top).toBe(`${(330 / 600) * 100}%`);
+    expect(rects[0]!.style.top).toBe(percent((330 / 600) * 100));
     expect(rects[0]!.style.width).toBe('12.5%');
     expect(rects[0]!.querySelector('[data-handle="nw"]')).toBeTruthy();
     expect(rects[1]!.style.left).toBe('7.5%');

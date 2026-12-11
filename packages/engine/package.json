@@ -52,7 +52,7 @@
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
     "css-tree": "=3.2.1",
-    "expr-eval": "^2",
+    "expr-eval": "^2.0.2",
     "immutable": "5.2.1",
     "jittered-fractional-indexing": "^1.0.1",
     "polyclip-ts": "^0.16.8",

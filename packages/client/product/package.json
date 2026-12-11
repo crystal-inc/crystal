@@ -87,7 +87,7 @@
     "y-prosemirror": "catalog:prosemirror",
     "yjs": "catalog:",
     "zod": "catalog:",
-    "zustand": "^5.0.12"
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@eslint/js": "catalog:eslint-9",

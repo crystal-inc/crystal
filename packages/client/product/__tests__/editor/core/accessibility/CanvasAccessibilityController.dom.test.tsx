@@ -363,10 +363,11 @@ describe('CanvasAccessibilityController', () => {
     const rightPadding = host.querySelector<HTMLElement>(
       '[aria-label="' + parent.name + ' — right padding handle"]',
     )!;
+    // CSSOM serializes lengths to six significant digits.
     expect(
       parseFloat(rightPadding.style.left) +
         parseFloat(rightPadding.style.width) / 2,
-    ).toBe(495);
+    ).toBeCloseTo(495, 3);
     controller.destroy();
     release();
     geometry.destroy();
