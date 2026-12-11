@@ -31,6 +31,7 @@ export * from './agent/attachments';
 export * from './plugin-network/contract';
 export * from './local-ai/discovery';
 export * from './local-ai/providers/identity';
+export * from './local-ai/agents/identity';
 export * from './local-ai/canvas';
 export * from './local-ai/offering';
 export * from './local-ai/execution';

@@ -4,6 +4,7 @@ import {
   AiExecutionLocationSchema,
   AiOfferingIdSchema,
 } from './offering';
+import { DeviceAgentAdapterIdSchema } from './providers/identity';
 
 export const AgentModelSummarySchema = z
   .object({
@@ -15,7 +16,7 @@ export const AgentModelSummarySchema = z
     continuationFamily: z.string().min(1).optional(),
     deviceModel: z
       .object({
-        adapterId: z.enum(['codex-cli', 'claude-code-cli']),
+        adapterId: DeviceAgentAdapterIdSchema,
         runtimeModelId: z.string().min(1).max(128),
         capabilities: z
           .object({
