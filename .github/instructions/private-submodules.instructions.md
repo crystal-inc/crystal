@@ -1,1 +1,0 @@
-../../.oneagent/rules/private-submodules.md
