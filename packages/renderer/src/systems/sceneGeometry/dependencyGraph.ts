@@ -215,8 +215,8 @@ const EDGE_NEUTRAL_COMPONENTS: ReadonlySet<keyof NodeComponents> = new Set<
 /**
  * Components whose edit can change edges only through what
  * {@link geometryEdgeSignature} reads. A `gap`, a padding, an alignment, a
- * min/max bound or a text run leaves the node's signature — and so every edge
- * it takes part in — exactly as it was.
+ * min/max bound or a text run leaves the node's signature, and so every edge
+ * it takes part in, exactly as it was.
  */
 const SIGNATURE_GOVERNED_COMPONENTS: ReadonlySet<keyof NodeComponents> =
   new Set<keyof NodeComponents>(['children', 'layoutChild', 'text']);
@@ -508,7 +508,7 @@ const TARGET_STRIDE = 2 ** (QUANTITY_BITS * 2 + REASON_BITS + 1);
  * built only when a planner asks for a task's edges.
  *
  * Why: an edge object with its two endpoint references was ~16 objects per
- * flow child, ~420k live objects on a 10k-node page — about 8% of the whole
+ * flow child, ~420k live objects on a 10k-node page; about 8% of the whole
  * heap. WebKit runs a synchronous full GC every few seconds whose pause is the
  * marking of every live object, and that pause is a visible stall during a
  * pan or zoom. Packed, a node costs one array.
@@ -679,7 +679,7 @@ export class PackedDependencyEdges implements ReadonlyMap<
   /**
    * Visit every edge leaving `(nodeId, quantity)`, in no particular order,
    * through ONE reused edge view: copy what you keep. Allocates nothing per
-   * edge and never forces the deferred order — the closure walk's lookup.
+   * edge and never forces the deferred order: the closure walk's lookup.
    */
   forEachEdge(
     nodeId: string,
@@ -1410,7 +1410,7 @@ export function planGeometryWorklist(
   invalidations: readonly GeometryInvalidationFact[],
   compareCodeUnits: (left: string, right: string) => number,
   /**
-   * Whether the closure follows this edge. Omitted, every edge is followed —
+   * Whether the closure follows this edge. Omitted, every edge is followed:
    * the complete static closure. The projection passes a gate that defers a
    * container's descent into its children until the container is known to
    * change their inputs (see {@link SceneGeometryProjection}).

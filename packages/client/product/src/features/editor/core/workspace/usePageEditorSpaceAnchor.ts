@@ -14,7 +14,7 @@ import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { editorTabAnchor } from '../editor-tabs/editorTabs';
 
 /**
- * The anchor key of one page of one document — what Main's place is called
+ * The anchor key of one page of one document: what Main's place is called
  * when the editor runs without a tab strip. With tabs, a pane belongs to a
  * split tab (or a browser tab, for a browser in Main) instead.
  */

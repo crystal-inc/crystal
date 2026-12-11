@@ -32,7 +32,7 @@ function rect(id: string): BaseNode {
 describe('value source binding flow (end-to-end)', () => {
   it('persists the atomic binding and preserves it through an ephemeralLive transform write', async () => {
     // The drag rewrite runs `commit('Move', applySnapshot(...))` on every
-    // pointerup — including pure clicks — and that writes the transform
+    // pointerup, including pure clicks, and that writes the transform
     // component unconditionally. This test verifies that such writes do NOT
     // clobber the valueSources stored on the same node.
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });

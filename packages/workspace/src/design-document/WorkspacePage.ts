@@ -4,7 +4,7 @@
  * (ValueSourceIndex + ComponentRegistry) are merged and attached from
  * WorkspaceDoc.
  *
- * Storage-agnostic: the record comes through a {@link WorkspacePageRecord} —
+ * Storage-agnostic: the record comes through a {@link WorkspacePageRecord};
  * a Yjs page map (`yjsPageRecord`) or a compact `page` entity
  * (`compact/CompactWorkspacePages.ts`).
  */
@@ -209,7 +209,7 @@ export class WorkspacePage {
     return this.record.read(PAGE_EMPTY_CANVAS_INTRO_PENDING) === true;
   }
 
-  /** Backing Y.Map of nodes — Yjs-backed pages only. */
+  /** Backing Y.Map of nodes: Yjs-backed pages only. */
   get yNodes(): Y.Map<Y.Map<unknown>> {
     if (!this.record.yNodes)
       throw new Error('WorkspacePage.yNodes: this page is not stored in Yjs');

@@ -1,5 +1,5 @@
 /**
- * `PluginIframe` — the sandboxed element that hosts a running plugin's OWN UI
+ * `PluginIframe`: the sandboxed element that hosts a running plugin's OWN UI
  * (the "UI" half of the two-context model). It renders whatever `usePluginHost().ui`
  * describes and bridges it to the plugin MAIN via the shared postMessage
  * {@link getPluginBridge bridge}.

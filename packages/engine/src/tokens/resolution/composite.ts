@@ -33,15 +33,15 @@ import {
  * Resolve a composite token (typography/border/shadow) against a context.
  *
  * Two shapes:
- * 1. `{ source: "{path}" }` — the whole composite is a reference. Resolve the
+ * 1. `{ source: "{path}" }`: the whole composite is a reference. Resolve the
  *    source first (must be a reference to another composite of the same type),
  *    then use that token's parts.
- * 2. `{ parts: { ... } }` — flat string parts, each part resolved independently.
+ * 2. `{ parts: { ... } }`: flat string parts, each part resolved independently.
  *
  * @param visited BORROWED, not copied. Each referenced path is added before
  *   descending into it and removed again on every exit path (return, early
  *   return, throw), so the set is observably unchanged when this function
- *   returns — but it IS mutated in between. Do not pass a frozen set, and do
+ *   returns, but it IS mutated in between. Do not pass a frozen set, and do
  *   not pass a set another observer reads concurrently.
  */
 export function resolveCompositeTokenValue(
@@ -70,7 +70,7 @@ function resolveCompositeTokenValueInternal(
   memo?: TokenResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
   // A composite-as-reference hop is a TAIL call, so it is walked with a loop
-  // rather than recursion — the same shape, and for the same reason, as the
+  // rather than recursion: the same shape, and for the same reason, as the
   // reference case in `evalSource`. A long enough chain of DISTINCT paths
   // overflows the JS stack, and an overflow is a THROW: it escapes the tagged
   // result this resolver promises to be total over, past every caller that was
@@ -79,7 +79,7 @@ function resolveCompositeTokenValueInternal(
   // it is not a depth anyone chose.
   //
   // `visited` is BORROWED, so every path added on the way down is removed on
-  // the way out — recorded in order and unwound in the `finally`, which is
+  // the way out: recorded in order and unwound in the `finally`, which is
   // what makes the set observably unchanged whichever branch returns.
   const descended: string[] = [];
   try {

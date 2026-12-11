@@ -25,7 +25,7 @@ export function convertEffectToCrystal(e: Effect): CrystalEffect {
 
 /**
  * Inverse of {@link convertEffectToCrystal}: a {@link CrystalEffect} back to neutral.
- * The READ path a rich snapshot uses — `CrystalRGBA` folds back into a `#rrggbbaa`
+ * The READ path a rich snapshot uses: `CrystalRGBA` folds back into a `#rrggbbaa`
  * hex (alpha pair only when `a < 1`), matching the paint read path.
  */
 export function convertEffectToNeutral(

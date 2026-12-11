@@ -1,5 +1,5 @@
 /**
- * The engine's vocabulary for "what changed, and who changed it" — published
+ * The engine's vocabulary for "what changed, and who changed it": published
  * on `SceneGraph.subscribeAll(cb, { causal: true })`.
  *
  * Consumers (Scene Geometry's input ledger, constraint baselines, private
@@ -12,8 +12,8 @@
  * it does not change when the storage does.
  *
  * Facts are DIRECT writes, in write order, copied synchronously before any
- * shadow rebuild or subscriber runs. They carry no values and no content —
- * only which named property moved — and are safe to retain after the batch.
+ * shadow rebuild or subscriber runs. They carry no values and no content,
+ * only which named property moved, and are safe to retain after the batch.
  * Projected hierarchy consequences (a child re-rooted because its parent was
  * deleted) are not facts; the dirty-id set reports those.
  */
@@ -31,8 +31,8 @@ export type SceneChangeFact =
       readonly change: 'added' | 'replaced' | 'removed';
     }
   /**
-   * The node's hierarchy placement was written. `parent` — its parent link;
-   * `order` — its position among its siblings. A placement write that states
+   * The node's hierarchy placement was written. `parent`: its parent link;
+   * `order`: its position among its siblings. A placement write that states
    * both as one value reports both, whatever actually differs.
    */
   | {
@@ -44,7 +44,7 @@ export type SceneChangeFact =
   /**
    * A component property. `field` names the property inside the component
    * (`transform` / `width`), or is `null` when the component is stored as one
-   * value (`layoutChild`, `cornerRadius`, …). `replaced` — the stored value was
+   * value (`layoutChild`, `cornerRadius`, …). `replaced`: the stored value was
    * set or removed as a whole; otherwise its contents were edited in place.
    */
   | {
@@ -55,7 +55,7 @@ export type SceneChangeFact =
       readonly replaced: boolean;
     }
   /**
-   * A fill / stroke / effect collection. `replaced` — the collection itself
+   * A fill / stroke / effect collection. `replaced`: the collection itself
    * was set or removed; otherwise items were inserted, removed or edited.
    */
   | {
@@ -65,9 +65,9 @@ export type SceneChangeFact =
       readonly replaced: boolean;
     }
   /**
-   * A text node's rich-text body. `replaced` — a new body was attached.
-   * Otherwise it was edited in place: `content` — characters or blocks were
-   * inserted or removed; `formats` — the mark / block attribute names whose
+   * A text node's rich-text body. `replaced`: a new body was attached.
+   * Otherwise it was edited in place: `content`; characters or blocks were
+   * inserted or removed; `formats`: the mark / block attribute names whose
    * effective values changed on retained or inserted content.
    */
   | {
@@ -86,11 +86,11 @@ export type SceneChangeFact =
 
 /**
  * Who a change came from, classified by the document layer when the change is
- * applied. `local-authored` — a user or product action on this client;
- * `local-undo` — this client's undo/redo; `local-derived` — this client's
+ * applied. `local-authored`: a user or product action on this client;
+ * `local-undo`: this client's undo/redo; `local-derived`: this client's
  * automatic or preview writes (gesture ticks, derived geometry, repairs);
- * `remote` — received from another participant; `agent` — written on behalf
- * of an agent; `bootstrap` — document seeding.
+ * `remote`: received from another participant; `agent`: written on behalf
+ * of an agent; `bootstrap`: document seeding.
  *
  * The object's identity is meaningful to the document that produced it (it
  * may re-check a classification it issued, e.g. to grant a publication
@@ -110,7 +110,7 @@ export interface SceneChangeSource {
 
 /**
  * What a storage transaction reports about its own provenance. Only a
- * classifier — installed by the document layer that owns the origins — reads
+ * classifier, installed by the document layer that owns the origins, reads
  * it; it never reaches a causal subscriber.
  */
 export interface SceneTransactionProvenance {

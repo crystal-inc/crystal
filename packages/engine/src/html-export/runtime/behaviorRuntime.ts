@@ -28,8 +28,8 @@ export interface BehaviorRuntime {
   /** Run cleanups for bindings inside a subtree about to leave. */
   releaseWithin(removed: Element): void;
   /**
-   * Run cleanups for bindings on exactly `element` — not its descendants'
-   * occurrences — because markup inside it is about to be replaced. The next
+   * Run cleanups for bindings on exactly `element`, not its descendants'
+   * occurrences, because markup inside it is about to be replaced. The next
    * `reconcileTargets` runs those entries again on it.
    */
   releaseAt(element: Element): void;

@@ -6,8 +6,8 @@ import type { GpuFrameTiming } from '@repo/renderer/render-core/gpu/gpuFrameTimi
  *
  * Where the web path has to ask for `EXT_disjoint_timer_query_webgl2` and falls
  * back to a labelled upper bound when it is absent, Metal exposes the real thing
- * on the presenting command buffer. So this is always a MEASUREMENT — never the
- * `kind: 'bound'` variant — and it uses the same `gpuMs` field as the web number
+ * on the presenting command buffer. So this is always a MEASUREMENT (never the
+ * `kind: 'bound'` variant) and it uses the same `gpuMs` field as the web number
  * so the two platforms compare directly.
  *
  * Three states, and none of them is a bare zero. A target with no command queue
@@ -35,7 +35,7 @@ export const GPU_TIMING_MEASURED = 2;
 /**
  * The shape itself lives in `@repo/renderer` beside the rest of the frame-metrics
  * vocabulary, because that is where the profiler reads it from. This module owns
- * the WIRE — how the block identifies itself and how its bytes decode.
+ * the WIRE: how the block identifies itself and how its bytes decode.
  */
 export type { NativeGpuMetrics } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 
@@ -63,7 +63,7 @@ function readBlockAt(
 /**
  * Find and decode the GPU block in a `read_frame_metrics` reply.
  *
- * `expectedOffset` is where it should sit — immediately after the shared
+ * `expectedOffset` is where it should sit: immediately after the shared
  * fixed-layout block. The magic is checked rather than trusted to position: if
  * the shared layout grows without this constant moving with it, a positional
  * reader would decode someone else's counters as frame times. On a mismatch the
@@ -90,7 +90,7 @@ export function parseNativeGpuMetrics(
 /**
  * Project a measured native GPU sample onto the SHARED `GpuFrameTiming` shape,
  * so the overlay reads one type on both hosts. `null` for a state that has no
- * number to report — the caller shows "unsupported" or "warming up", never a
+ * number to report: the caller shows "unsupported" or "warming up", never a
  * zero.
  */
 export function nativeGpuFrameTiming(

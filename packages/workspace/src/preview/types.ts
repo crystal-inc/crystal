@@ -33,7 +33,7 @@ export interface WorkspacePreviewAsset {
   /**
    * One format, fixed by the bake. The preview is an opaque, card-sized picture
    * of a document, so render-core's region export encodes JPEG and there is no
-   * per-asset choice to carry — a repository stores the bytes alone and states
+   * per-asset choice to carry: a repository stores the bytes alone and states
    * the type on read.
    */
   mimeType: 'image/jpeg';

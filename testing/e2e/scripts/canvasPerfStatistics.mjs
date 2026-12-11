@@ -2,11 +2,11 @@
 //
 // Sources:
 //  - Quantiles: Hyndman & Fan (1996), "Sample Quantiles in Statistical
-//    Packages", The American Statistician 50(4):361–365 — type 7 (R's default):
+//    Packages", The American Statistician 50(4):361-365; type 7 (R's default):
 //    Shared with the editor and native queue reports through @repo/shared/quantile.
 //  - Clustered data: inputs within one turn share its process state, GC and
 //    timer phase, so they are not independent. Field & Welsh (2007),
-//    "Bootstrapping clustered data", JRSS B 69(3):369–390, and Davison &
+//    "Bootstrapping clustered data", JRSS B 69(3):369-390, and Davison &
 //    Hinkley (1997) §3.8: resample whole clusters (turns) with replacement,
 //    stratified by arm, and take the percentile interval (Efron & Tibshirani
 //    1993, ch. 13) of the statistic.
@@ -59,7 +59,7 @@ export const deltaQuantile = (p) => (a, b) => {
 };
 
 /**
- * M2 — frames presented after an input reached the screen's clock that do not
+ * M2: frames presented after an input reached the screen's clock that do not
  * contain it. The latest possible input time includes JS clock precision.
  * With ticketed presentations this counts only observed stale frames. A v1
  * receipt has no composition and cannot establish a zero.

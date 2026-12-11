@@ -60,7 +60,7 @@ export interface ExtractPageLayersDeps {
   /**
    * The one viewport the caller keeps of this extraction, in the root's own space: a scroll
    * state is pruned to it (`pruneViewport`) and nothing outside survives. A layer that is a
-   * leaf — a region captured as pixels, or an image — whose own box paints wholly outside it is
+   * leaf (a region captured as pixels, or an image) whose own box paints wholly outside it is
    * then not photographed or read, since its node is about to be dropped. Absent, everything is.
    */
   readonly viewport?: { x: number; y: number; width: number; height: number };

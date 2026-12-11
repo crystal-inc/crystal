@@ -517,7 +517,7 @@ describe('raw workspace update protection', () => {
     try {
       writer.getMap<unknown>('pluginData').set('filler', 'value');
       const afterFiller = Y.encodeStateVector(writer);
-      // One struct, clocks 1–3, of sequence content in a root.
+      // One struct, clocks 1-3, of sequence content in a root.
       writer.getArray<unknown>('images').insert(0, ['a', 'b', 'c']);
       Y.applyUpdate(workspace.ydoc, Y.encodeStateAsUpdate(writer, afterFiller));
 

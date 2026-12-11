@@ -1,7 +1,7 @@
 /**
  * While a pointer selection is pending (a press not yet released, a marquee in
- * progress) the right panel keeps what it showed before — the canvas view or
- * the previous selection's properties — and switches once the selection
+ * progress) the right panel keeps what it showed before, the canvas view or
+ * the previous selection's properties, and switches once the selection
  * settles. It never opens onto an empty panel.
  */
 

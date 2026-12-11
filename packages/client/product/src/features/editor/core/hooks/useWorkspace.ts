@@ -28,7 +28,7 @@ export function useWorkspaceNameAvailability(): WorkspaceNameAvailability {
 /**
  * Resolve and rename the current editor workspace through WorkspaceCatalog.
  *
- * Requires a ready catalog — check `useWorkspaceNameAvailability` and mount
+ * Requires a ready catalog: check `useWorkspaceNameAvailability` and mount
  * this hook's consumer only for `'ready'`.
  *
  * Recent is the catalog's cross-location collection and includes both Draft
@@ -39,14 +39,14 @@ export function useWorkspaceNameAvailability(): WorkspaceNameAvailability {
 export function useWorkspaceName(workspaceId: string | null): {
   name: string;
   /**
-   * The catalog has not answered yet — neither the workspace's own record nor,
+   * The catalog has not answered yet: neither the workspace's own record nor,
    * for a project file, the project that heads its crumb. `name` is then only
    * the `Untitled` fallback, which a bar must not show: a wrong name flashing
    * before the real one reads as the file being renamed.
    */
   pending: boolean;
   rename: (next: string) => void;
-  /** The project the workspace lives in — `null` for Drafts or while loading.
+  /** The project the workspace lives in: `null` for Drafts or while loading.
    *  Carries the team too, so a consumer can list the project's other
    *  workspaces without resolving the location a second time. */
   project: { id: ProjectId; name: string; teamId: TeamId } | null;

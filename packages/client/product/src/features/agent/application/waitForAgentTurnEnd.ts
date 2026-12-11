@@ -14,7 +14,7 @@ export type AgentTurnEnd =
 /**
  * Resolve once turn `turnId` of session `sessionId` reaches a terminal phase,
  * watching the session's live timeline (which this subscription keeps open).
- * A stream that closes for good first resolves as `stream-closed` — the turn
+ * A stream that closes for good first resolves as `stream-closed`: the turn
  * may still finish on the server, but nothing here would ever see it.
  */
 export function waitForAgentTurnEnd(

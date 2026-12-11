@@ -10,7 +10,7 @@ import {
 } from '../../src/frontends/facade/figma/figmaFacade';
 import { makeFakeSessionBackend } from './_fakeSessionBackend';
 
-describe('runAction — the per-action commit boundary', () => {
+describe('runAction: the per-action commit boundary', () => {
   it('lands a two-write async handler as EXACTLY ONE commit', async () => {
     const { backend, committed } = makeFakeSessionBackend();
 
@@ -67,7 +67,7 @@ describe('runAction — the per-action commit boundary', () => {
   });
 });
 
-describe('createSessionActionRunner — delegation + boundaries', () => {
+describe('createSessionActionRunner: delegation + boundaries', () => {
   it('aborting cancels the running action and every queued action without a later commit', async () => {
     const { backend, committed } = makeFakeSessionBackend();
     const ac = new AbortController();

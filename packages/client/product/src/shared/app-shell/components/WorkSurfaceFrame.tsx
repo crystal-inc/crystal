@@ -27,8 +27,8 @@ interface WorkSurfaceFrameProps extends ComponentPropsWithoutRef<'div'> {
   cornerRadius?: number;
   /**
    * The box the frame's CONTENT is laid out in, as insets from the surface.
-   * Absent, content fills the surface. Present — a frame holding nested panes
-   * — every overlay rendered inside it measures its margins from that box, so
+   * Absent, content fills the surface. Present, a frame holding nested panes,
+   * every overlay rendered inside it measures its margins from that box, so
    * it keeps exactly the margins it has from the frame when there is no split.
    * The surface itself (and `surfaceRef`'s measurement) stays the whole frame.
    */
@@ -36,7 +36,7 @@ interface WorkSurfaceFrameProps extends ComponentPropsWithoutRef<'div'> {
   frameRef?: Ref<HTMLDivElement>;
   leftInset: number;
   /**
-   * `none` is for a frame whose content casts its own shadows — a split
+   * `none` is for a frame whose content casts its own shadows: a split
    * surface, whose panes shade the tray around them. An inset frame shadow
    * there would darken the tray's narrow margins from the other side.
    * `contour` keeps the tab's outer shadow style when the frame stands alone.
@@ -49,8 +49,8 @@ interface WorkSurfaceFrameProps extends ComponentPropsWithoutRef<'div'> {
   /**
    * An opaque column that shares the frame with the canvases, along its right
    * edge (the editor's chat). The frame's contour, corners and shadow wrap
-   * both; the work area the panes are laid out in — and `surfaceRef` measures
-   * — stops where the column begins.
+   * both; the work area the panes are laid out in, and `surfaceRef` measures,
+   * stops where the column begins.
    */
   trailing?: ReactNode;
   trailingWidth?: number | MotionValue<number>;

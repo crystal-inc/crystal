@@ -29,9 +29,9 @@ const NO_SELECTION = 'Select an element first.';
 const FALLBACK_NAME = 'Web page';
 
 /**
- * Capture a fresh, hidden load of the browser's page — the whole page at
+ * Capture a fresh, hidden load of the browser's page (the whole page at
  * `INSERT_PAGE_VIEWPORT`, or the picked element at the pane's own size, so the
- * element lays out as the user saw it — then normalize it into the shared
+ * element lays out as the user saw it) then normalize it into the shared
  * source-import IR in the background, its text bodies rebuilt here in
  * frame-sized slices. The visible session is never touched. `signal` ends it
  * early, rejecting with its reason.

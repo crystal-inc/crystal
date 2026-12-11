@@ -58,7 +58,7 @@ async function renderChild(
 
 afterEach(() => cleanup());
 
-describe('Layout section — current Fill allocation of a layout child', () => {
+describe('Layout section: current Fill allocation of a layout child', () => {
   it('never exposes obsolete weighted Grow for a Fill or Fixed child', async () => {
     const { doc } = await renderChild('fill');
     const graph = doc.getPages()[0]!.sceneGraph;

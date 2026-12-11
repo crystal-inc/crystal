@@ -3,7 +3,7 @@
  *
  * Groups and ungrouped pages are SIBLINGS in one root fractional-index space,
  * exactly like `SceneGraph` children under a shared parent. A page's own index
- * is relative to its parent — the group when it has one, the root otherwise.
+ * is relative to its parent: the group when it has one, the root otherwise.
  * Group contiguity is therefore structural: a page has no way to sit visually
  * inside a group without belonging to it.
  *
@@ -64,7 +64,7 @@ interface PagePartition {
 /**
  * The ONE definition of root-ness: a page is a root entity when it has no group,
  * OR when its `groupId` names a group that does not exist. The second case is
- * real — a group deleted remotely leaves its members behind — and those pages
+ * real, a group deleted remotely leaves its members behind, and those pages
  * must be root entities for EVERY consumer, or the strip renders a page that
  * index math cannot see.
  */
@@ -124,7 +124,7 @@ export function groupMembers(
 
 /**
  * Root entities in strip order, each group carrying its members in their own
- * order. A group with no live members is omitted — the registry cleans empty
+ * order. A group with no live members is omitted: the registry cleans empty
  * groups up eagerly, so this only covers a transient remote state.
  */
 export function buildPageStripEntries(
@@ -150,7 +150,7 @@ export function buildPageStripEntries(
   );
 }
 
-/** Every page in visible strip order — groups read out in place. */
+/** Every page in visible strip order: groups read out in place. */
 export function flattenPageStrip(
   entries: readonly PageStripEntry[],
 ): PageStripPage[] {

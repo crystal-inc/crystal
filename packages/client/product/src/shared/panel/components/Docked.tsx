@@ -12,7 +12,7 @@ interface PanelDockedProps extends Omit<
 
 /**
  * A docked panel surface: `Panel.Region`'s geometry plus the chrome a panel
- * docked against the shell carries — its own background, stacking order, and
+ * docked against the shell carries; its own background, stacking order, and
  * clipping.
  */
 export function PanelDocked({

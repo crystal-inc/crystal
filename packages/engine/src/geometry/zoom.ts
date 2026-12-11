@@ -1,7 +1,7 @@
 import type { ViewportState } from './types';
 
 /**
- * Zoom domain for the canvas viewport — the bounds, the discrete keyboard
+ * Zoom domain for the canvas viewport: the bounds, the discrete keyboard
  * ladder, and the pure point-anchored zoom math. Lives in the geometry layer
  * because zoom is viewport geometry; both the renderer (wheel/pinch) and the
  * app (keyboard) consume it. Input tuning (how a wheel delta maps to a zoom
@@ -9,7 +9,7 @@ import type { ViewportState } from './types';
  */
 
 /**
- * Hard zoom bounds (viewport scale). Ceiling 25600%; floor 1.49% — NOT a round
+ * Hard zoom bounds (viewport scale). Ceiling 25600%; floor 1.49%: NOT a round
  * 1% on purpose. 1.49% is the furthest practical zoom-out, and it's the LARGEST
  * value that still rounds to "1%" if the level is ever shown to the user
  * (`Math.round(1.49) === 1`; 1.50% would round up to 2%). So the user sees a
@@ -21,7 +21,7 @@ export const MAX_ZOOM = 256;
 
 /**
  * Discrete zoom levels the keyboard `+` / `-` step through. Displayed as
- * 1, 3, 6, 13, 25, 50, 100, 200, … 25600 % — the natural "halve 100% and round"
+ * 1, 3, 6, 13, 25, 50, 100, 200, … 25600 %: the natural "halve 100% and round"
  * ladder, with the 2% rung dropped so the floor reads 1 → 3. The bottom rung is
  * `MIN_ZOOM` (1.49%, shown as 1%), so keyboard and pinch share one floor.
  */

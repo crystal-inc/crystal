@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mock the I/O boundaries so the flow runs headless (node env, no DOM): the
 // host save seam and the toast. We assert the flow CALLED them with the right
-// payload/filename — the never-silent + correct-bytes contract — not the DOM.
+// payload/filename, the never-silent + correct-bytes contract, not the DOM.
 vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 
@@ -38,7 +38,7 @@ function publishChannel(channel: RasterExportChannel): void {
   cleanups.push(publishEditorExportChannel(channel));
 }
 
-/** A faithful raster {@link ExportResult} over `bytes` — raster bakes everything to
+/** A faithful raster {@link ExportResult} over `bytes`: raster bakes everything to
  *  pixels, so the report is empty (all-faithful). */
 const okResult = (bytes: Uint8Array): ExportResult =>
   exportOk(bytes, createExportReportBuilder().build());
@@ -46,7 +46,7 @@ const okResult = (bytes: Uint8Array): ExportResult =>
 /**
  * A channel that ENFORCES the pixel budget using the engine's CANONICAL
  * {@link withinPixelBudget} predicate over whatever `bounds` + `limits` runExport
- * handed it — so an over-budget node only surfaces `resource-limit` when runExport
+ * handed it, so an over-budget node only surfaces `resource-limit` when runExport
  * actually passes the default limits + the node's visual bounds through (the wiring
  * this task activates). Reusing the real predicate keeps the test in lockstep with
  * the shipping channel instead of re-implementing the ceiling.

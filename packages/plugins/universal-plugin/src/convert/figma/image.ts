@@ -12,7 +12,7 @@ import {
  *   - tone → `ImagePaint.filters` (the SAME seven fields, `-1..1`);
  *   - scale mode → `ImagePaint.scaleMode` (`FILL`/`FIT`/`CROP`/`TILE`);
  *   - crop → `ImagePaint.imageTransform` (a 2×3, same box-space convention as
- *     the neutral crop — a pure reshape).
+ *     the neutral crop: a pure reshape).
  */
 
 /** Neutral 7-field tone → Figma `ImageFilters` (identical field set). */

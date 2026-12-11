@@ -32,13 +32,13 @@ export function createViewportStore(selection = useSelectionStore) {
       const prev = get();
       set((state) => ({ ...state, ...partial }));
       const next = get();
-      // Any camera move — pan OR zoom — slides content under a stationary cursor
+      // Any camera move, pan OR zoom, slides content under a stationary cursor
       // (a trackpad two-finger scroll, a wheel/pinch, or Cmd/Ctrl +/-), so the
       // hover set on the last pointermove is stale: the outline would cling to a
       // node the cursor no longer covers. Clear it here, the single choke point
       // every pan/zoom routes through; the next pointermove recomputes hover.
       // Only reach into the selection store when there's actually a hover to drop
-      // (mirrors SelectionHandler's guard) — so a pan/zoom STREAM does nothing after
+      // (mirrors SelectionHandler's guard), so a pan/zoom STREAM does nothing after
       // the first frame; the reads above are O(1) ref lookups, no allocation.
       if (next.x !== prev.x || next.y !== prev.y || next.scale !== prev.scale) {
         const currentSelection = selection.getState();
@@ -69,7 +69,7 @@ export function createViewportStore(selection = useSelectionStore) {
       }
       const start = performance.now();
       const from = { x: get().x, y: get().y, scale: get().scale };
-      // tick uses `set` directly — going through `setViewport` would cancel
+      // tick uses `set` directly: going through `setViewport` would cancel
       // the animation on every frame.
       const tick = (now: number) => {
         const p = Math.max(0, Math.min(1, (now - start) / durationMs));

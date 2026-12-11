@@ -4,7 +4,7 @@ import { makeSideChannelRuntime } from '../_fakeSideChannelRuntime';
 import { stubActionRunner } from '../_fakeUi';
 
 /**
- * R5 layer D — the figma side-channel façade. `figma.notify` / `figma.viewport` /
+ * R5 layer D: the figma side-channel façade. `figma.notify` / `figma.viewport` /
  * `figma.createImage` / `figma.clientStorage` / `figma.loadFontAsync` map onto the
  * neutral `runtime.*` capabilities. Each capability is REAL (over a fake port), so
  * these assert the whole figma-dialect → capability → port path.

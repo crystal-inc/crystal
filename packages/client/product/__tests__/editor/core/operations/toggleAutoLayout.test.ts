@@ -276,7 +276,7 @@ describe('toggleAutoLayoutFromSelection', () => {
   });
 });
 
-// ─── applyAutoLayout (pure ADD semantic — never removes) ─────────────────────
+// ─── applyAutoLayout (pure ADD semantic: never removes) ─────────────────────
 
 describe('applyAutoLayout (pure ADD)', () => {
   beforeEach(async () => {
@@ -537,7 +537,7 @@ describe('applyAutoLayout (pure ADD)', () => {
   });
 });
 
-// ─── toggleAutoLayout (dispatcher — add ↔ remove based on state) ─────────────
+// ─── toggleAutoLayout (dispatcher: add ↔ remove based on state) ─────────────
 
 describe('toggleAutoLayout (dispatcher)', () => {
   beforeEach(async () => {

@@ -1,6 +1,6 @@
 {
   "id": "14-text-align-justify",
-  "description": "Justified paragraph forced to wrap — checks justifySlack on the non-last lines.",
+  "description": "Justified paragraph forced to wrap: checks justifySlack on the non-last lines.",
   "fragmentJson": {
     "type": "doc",
     "content": [

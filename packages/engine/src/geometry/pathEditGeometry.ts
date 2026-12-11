@@ -1,5 +1,5 @@
 /**
- * Shared path-edit-overlay geometry — the SINGLE source of truth for mapping a
+ * Shared path-edit-overlay geometry: the SINGLE source of truth for mapping a
  * path node's LOCAL vertices + bezier handles into WORLD space. The chrome pass
  * (`collectPathEditChrome` → world-space wire records) computes from this helper.
  *
@@ -64,7 +64,7 @@ export function pathEditVerticesWorld(
 /**
  * Map path anchors and absolute handle endpoints through a complete affine.
  *
- * This is `contourVerticesFromAffine` over the path component's own subpaths —
+ * This is `contourVerticesFromAffine` over the path component's own subpaths:
  * the overlay draws a handle per vertex and never joins two of them, so it has
  * no use for the ring boundaries the contour walk also reports, and simply
  * ignores that field.

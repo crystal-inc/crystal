@@ -26,7 +26,7 @@ export interface SelectionSnapshot {
  * elements. The spatial mirror exposes its scene as a standards-valid
  * multiselectable tree, so the ONE black-box selection signal is the treeitem's
  * native `aria-selected` state (mapped to `XCUIElement.selected` by WebKit).
- * This is real accessible state — never the diagnostic-only `data-node-id`.
+ * This is real accessible state, never the diagnostic-only `data-node-id`.
  */
 
 async function readName(
@@ -103,7 +103,7 @@ async function observeSelectedNames(
 /**
  * The accessible names of the currently selected scene nodes, sorted. Retries only
  * transient stale/no-such-element observations (a mid-reconcile frame), never a
- * specific value — the scenario composes its own wait when it needs a settled set.
+ * specific value: the scenario composes its own wait when it needs a settled set.
  */
 export async function readSelectedNames(
   target: Readonly<E2ETarget>,

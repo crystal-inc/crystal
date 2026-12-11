@@ -28,7 +28,7 @@ export interface ResponsivePreview {
   relayout(): void;
   /**
    * Adopts `next` without a solve when it differs from the current model
-   * only in node paint (corners, borders) — nothing the solver reads.
+   * only in node paint (corners, borders). Nothing the solver reads.
    * Returns the keys whose paint changed, or null (and keeps the current
    * model) when anything else differs; the caller then replaces the model.
    */
@@ -46,7 +46,7 @@ export interface ResponsivePreview {
 }
 
 /**
- * Lays out `main` — one exported page — against `model` and keeps it laid
+ * Lays out `main`, one exported page, against `model` and keeps it laid
  * out: on resize, font loads and `replaceModel`. Creating it is the only DOM
  * effect; `dispose` (or a non-persisted `pagehide`) removes every listener
  * and the measuring host.
@@ -333,7 +333,7 @@ export function createResponsivePreview(
       // Compared as JSON: both models come from the same serializer
       // (`captureResponsiveNode`) and `JSON.parse`, so equal nodes list
       // their keys in the same order. A model built another way could
-      // compare unequal while equal and fall back to `replaceModel` — slower,
+      // compare unequal while equal and fall back to `replaceModel`: slower,
       // never wrong.
       const keys: string[] = [];
       for (let index = 0; index < next.nodes.length; index++) {
@@ -367,8 +367,8 @@ export function createResponsivePreview(
 
 /**
  * Explicit browser entry. Importing or serializing this module has no DOM
- * effects. Lays out `main` (default: the document's first `<main>`) — one
- * exported page — against its own model.
+ * effects. Lays out `main` (default: the document's first `<main>`), one
+ * exported page, against its own model.
  */
 export function installResponsiveHtmlPreview(
   model: ResponsiveDocument,

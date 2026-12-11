@@ -2,7 +2,7 @@
  * RenderCoreCanvasEngine validation harness.
  *
  * THROWAWAY harness. Constructs `RenderCoreCanvasEngine` (render-core
- * Skia/Rust/WASM) on a REAL `WorkspaceDoc` and renders it end-to-end — the proof
+ * Skia/Rust/WASM) on a REAL `WorkspaceDoc` and renders it end-to-end: the proof
  * the capstone works as a real engine class, not hand-wired `core.*` calls like
  * the 9a integration spike. It runs the production systems and interaction
  * handlers via `createRenderCoreEngine`, drives the
@@ -84,7 +84,7 @@ export function RenderCoreEngineSpikeScreen() {
     let core: LoadedRenderCore | null = null;
     let engine: RenderCoreCanvasEngine | null = null;
 
-    // Active page state — the provider reads through these so a page switch is a
+    // Active page state: the provider reads through these so a page switch is a
     // single graph-ref swap (the production scene-store shim's behavior).
     let activeGraph: SceneGraph | null = null;
     let activePageId = '';
@@ -229,7 +229,7 @@ export function RenderCoreEngineSpikeScreen() {
             buildBenchScene(page1.sceneGraph, 'mixed-1k'),
           );
         }
-        // A second page (with instances) for the page-switch handshake proof —
+        // A second page (with instances) for the page-switch handshake proof,
         // also exercises render-core's variant-snapshot instance path.
         const page2Id = opened.addPage('Page 2');
         const page2 = opened.getPage(page2Id);
@@ -266,7 +266,7 @@ export function RenderCoreEngineSpikeScreen() {
         };
         global.ready = true;
         setStatus(
-          `ready — ${global.nodeCount} nodes (mixed-1k); page2=${page2Id} (flat-100)`,
+          `ready: ${global.nodeCount} nodes (mixed-1k); page2=${page2Id} (flat-100)`,
         );
       } catch (err) {
         if (cancelled) return;
@@ -297,7 +297,7 @@ export function RenderCoreEngineSpikeScreen() {
       }}
     >
       <h1 style={{ fontSize: 16 }}>
-        RenderCoreCanvasEngine spike — engine on a real doc
+        RenderCoreCanvasEngine spike: engine on a real doc
       </h1>
       <p style={{ fontSize: 12, color: '#555' }}>
         The render-core engine running the production systems and interaction
@@ -345,7 +345,7 @@ export function RenderCoreEngineSpikeScreen() {
         style={{ marginTop: 12, fontSize: 13, color: error ? '#c00' : '#080' }}
       >
         status: {status}
-        {error ? ` — ${error}` : ''}
+        {error ? `: ${error}` : ''}
       </div>
     </div>
   );

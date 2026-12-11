@@ -8,10 +8,10 @@
 // (Phase 4's effect-cache stepping reuses `quantizeZoom`).
 //
 // The two design goals:
-//   1. Far-zoom-out savings WITHOUT changing normal-zoom appearance — every
-//      threshold sits well below 0.5× so a user working at 0.5–2× sees the same
+//   1. Far-zoom-out savings WITHOUT changing normal-zoom appearance: every
+//      threshold sits well below 0.5× so a user working at 0.5-2× sees the same
 //      pixels they always did.
-//   2. No flag thrashing at a threshold — flags are derived from a QUANTIZED
+//   2. No flag thrashing at a threshold: flags are derived from a QUANTIZED
 //      zoom step (a ladder band), and the step itself is chosen with HYSTERESIS
 //      so panning/jittering exactly at a boundary keeps the prior step.
 //
@@ -39,7 +39,7 @@ const LADDER_MAX = LOD_LADDER[LOD_LADDER.length - 1]!;
  * Snap a continuous viewport scale to the ladder band it falls into.
  *
  * Returns the largest ladder step `<= scale`, clamped to the ladder ends.
- * Idempotent within a band — every scale in `[ladder[i], ladder[i+1])` returns
+ * Idempotent within a band: every scale in `[ladder[i], ladder[i+1])` returns
  * the same `ladder[i]`, so `quantizeZoom(quantizeZoom(x)) === quantizeZoom(x)`.
  * Non-finite / non-positive input clamps to the smallest step.
  */
@@ -79,7 +79,7 @@ export const FULL_DETAIL: LodFlags = {
 };
 
 /**
- * Derive LOD flags from a viewport scale. Pure — the same scale always yields
+ * Derive LOD flags from a viewport scale. Pure: the same scale always yields
  * the same flags. Thresholds live in `config.ts`; see the module header for the
  * conservative-defaults rationale.
  */
@@ -105,7 +105,7 @@ const HYSTERESIS = 0.05;
  * threshold) only turns OFF once the scale drops below `threshold * (1 - H)`;
  * an OFF flag only turns ON once the scale rises above `threshold * (1 + H)`.
  * In the dead-band `[threshold*(1-H), threshold*(1+H)]` the previous state is
- * held — so jittering exactly at the threshold never flips the flag.
+ * held, so jittering exactly at the threshold never flips the flag.
  *
  * `geFlag` semantics: the flag means "scale >= threshold". For "scale <
  * threshold" semantics (solidFills) the caller inverts.
@@ -122,7 +122,7 @@ function nextGeFlag(prev: boolean, scale: number, threshold: number): boolean {
  * previous flags, each flag is held across a small dead-band around its
  * threshold so a scale oscillating at a boundary keeps the prior flag instead
  * of flipping every frame. Flags are derived from the RAW scale (not the
- * coarse zoom ladder) so each threshold gets its own boundary — the ladder is
+ * coarse zoom ladder) so each threshold gets its own boundary: the ladder is
  * for effect-cache resolution stepping, not for the flag thresholds.
  */
 export function nextLodFlags(prev: LodFlags | null, scale: number): LodFlags {

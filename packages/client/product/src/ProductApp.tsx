@@ -61,7 +61,7 @@ import {
   DashboardBarActions,
 } from '@/features/workspace-dashboard';
 
-// Bench/spike screens are code-split out of the main chunk — they're dev
+// Bench/spike screens are code-split out of the main chunk. They're dev
 // measurement tools that must still WORK in prod builds (the bench procedure
 // runs against a prod build), but regular users should never download them.
 const BenchScreen = lazy(() =>
@@ -96,7 +96,7 @@ const FlipGateSpikeScreen = lazy(() =>
 // `VITE_E2E` is a build-kind boolean statically defined by each app's Vite
 // config, so this folds to a constant and Rollup drops the dynamic import from
 // every non-E2E bundle. Branching on an app-level build mode NAME instead would
-// couple the shared product to one app's config — see the build-kind guard.
+// couple the shared product to one app's config; see the build-kind guard.
 const E2EWorkspaceLauncher =
   import.meta.env.VITE_E2E === 'true'
     ? lazy(() =>
@@ -327,7 +327,7 @@ function ProductScreen({
         endpoint: env.VITE_API_URL,
       });
       // `key` forces a clean remount when the user navigates to a
-      // different workspace — `useBootstrapWorkspace` then runs its
+      // different workspace: `useBootstrapWorkspace` then runs its
       // mount-effect for the new id without per-effect dependency
       // choreography. The editor opens over the realtime document the server
       // owns, on the session the boundary above has already established.

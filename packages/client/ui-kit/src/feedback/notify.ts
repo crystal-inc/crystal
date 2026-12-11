@@ -64,7 +64,7 @@ export interface ToastOptions {
   onDismiss?: () => void;
 }
 
-/** The cancel handle `notify` returns — the imperative counterpart of an auto-dismiss timer. */
+/** The cancel handle `notify` returns: the imperative counterpart of an auto-dismiss timer. */
 export interface ToastHandle {
   dismiss(): void;
 }

@@ -17,7 +17,7 @@ import {
 } from '../../../session/_fakeSessionBackend';
 
 /**
- * Layer D — the penpot EXPORT façade: `shape.export(config)` maps onto the SAME
+ * Layer D, the penpot EXPORT façade: `shape.export(config)` maps onto the SAME
  * neutral `runtime.export.exportNode` the figma façade uses. `jpeg` → the neutral
  * `jpg`, `svg` → STRING, and `pdf` → BYTES.
  */

@@ -5,7 +5,7 @@ import { panelCanvasChromeSession } from '../workspace/useWorkSurfacePanes';
 const noop = () => () => {};
 /**
  * Which canvas the one layers panel lists: the FOCUSED one. Clicking into the
- * side canvas — or choosing its half of the split tab — turns the panel to its
+ * side canvas, or choosing its half of the split tab, turns the panel to its
  * layers, and Main takes it back the same way; there is no second tree to
  * disclose. While Main shows a browser instead of its canvas, the side canvas
  * is the only one on screen, so the panel lists it whatever has the focus.

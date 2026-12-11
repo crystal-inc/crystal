@@ -9,14 +9,14 @@
  *   "10"     → 10   (unitless: keep)
  *   "10px"   → 10   (already px)
  *   "1rem"   → 16   (× baseFontSize, default 16)
- *   "1em"    → 16   (treated identically to rem — matches Tokens Studio)
+ *   "1em"    → 16   (treated identically to rem: matches Tokens Studio)
  *   "1.5rem" → 24
  *   "50%"    → 0.5  (÷ 100)
  *   "-5px"   → -5
  *   "0"      → 0
  *
- * Every layer that touches a dimension source string — primitive resolve,
- * composite-part resolve, write-back into a node, modal-driven binding —
+ * Every layer that touches a dimension source string (primitive resolve,
+ * composite-part resolve, write-back into a node, modal-driven binding)
  * must agree with this table. Tests import `DIMENSION_CASES` and iterate
  * once instead of repeating the matrix.
  *

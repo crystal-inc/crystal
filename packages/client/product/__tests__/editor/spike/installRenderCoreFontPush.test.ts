@@ -1,5 +1,5 @@
 /**
- * installRenderCoreFontPush — the TS→wasm font channel. The load-bearing new
+ * installRenderCoreFontPush: the TS→wasm font channel. The load-bearing new
  * behavior: the registry's one curated fallback face keeps its
  * `isFallback: true` marker across the render-core channel. The push layer must
  * not duplicate fallback-family policy by checking a family name itself.
@@ -42,7 +42,7 @@ vi.mock('@repo/renderer', async (importOriginal) => {
 
 import { installRenderCoreFontPush } from '../../../src/features/editor/spike/installRenderCoreFontPush';
 
-describe('installRenderCoreFontPush — fallback flag', () => {
+describe('installRenderCoreFontPush: fallback flag', () => {
   it('forwards only the registry-marked fallback instead of re-deciding by family name', () => {
     const calls: Array<{
       id: number;

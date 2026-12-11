@@ -6,7 +6,7 @@ import type { PushWarning } from './importWarnings';
  * Map a Figma `imageType` enum to the engine's export format. Accepts the
  * internal `.fig` kiwi enum names (`PNG` / `JPG` / `SVG` / `PDF`) and is
  * tolerant of plugin-API-style aliases (`JPEG`). Unknown formats → null (the
- * entry is dropped — the engine models exactly these four).
+ * entry is dropped: the engine models exactly these four).
  */
 function mapFormat(raw: string | undefined): ExportSetting['format'] | null {
   const t = (raw ?? 'PNG').toUpperCase();
@@ -21,7 +21,7 @@ function mapFormat(raw: string | undefined): ExportSetting['format'] | null {
  * Derive the export scale from a Figma export constraint. Only a SCALE
  * constraint maps cleanly to the engine's `scale` field; WIDTH / HEIGHT
  * constraints have no scalar equivalent in our superset, so they normalize to
- * 1× (a lossy conversion — the pixel target is dropped, reported via `push`).
+ * 1× (a lossy conversion: the pixel target is dropped, reported via `push`).
  * Absent constraint → Figma's default of 1×. `normalizedFrom` names the dropped
  * constraint type when a normalization happened, else `undefined`.
  */
@@ -32,7 +32,7 @@ function mapScale(constraint: FigmaExportSettings['constraint']): {
   if (!constraint) return { scale: 1 };
   const type = (constraint.type ?? 'CONTENT_SCALE').toUpperCase();
   if (type.includes('SCALE')) return { scale: constraint.value ?? 1 };
-  // WIDTH / HEIGHT — no scalar equivalent; fall back to 1×.
+  // WIDTH / HEIGHT: no scalar equivalent; fall back to 1×.
   return { scale: 1, normalizedFrom: type };
 }
 

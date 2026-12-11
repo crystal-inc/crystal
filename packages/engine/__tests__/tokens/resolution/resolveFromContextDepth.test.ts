@@ -24,7 +24,7 @@ function chainedContext(depth: number): Map<string, Token> {
   return context;
 }
 
-describe('resolveFromContext — deep alias chains', () => {
+describe('resolveFromContext: deep alias chains', () => {
   it('resolves a 5000-deep chain without quadratic blowup', () => {
     const context = chainedContext(5000);
     const started = performance.now();
@@ -98,7 +98,7 @@ describe('resolveFromContext — deep alias chains', () => {
   });
 });
 
-describe('resolveFromContext — memo equivalence', () => {
+describe('resolveFromContext: memo equivalence', () => {
   /** Resolve `alias` twice: once cold, once with `base` already memoized. */
   function bothWays(base: Token, alias: Token) {
     const context = new Map<string, Token>([
@@ -152,7 +152,7 @@ describe('resolveFromContext — memo equivalence', () => {
 
   it('agrees when the referenced token carries a colour modifier', () => {
     // Following a reference never applies the referenced token's own
-    // modifier, but `resolveFromContext` does — the memo must not replay it.
+    // modifier, but `resolveFromContext` does: the memo must not replay it.
     const base: Token = {
       name: 'base',
       type: 'color',
@@ -180,7 +180,7 @@ describe('resolveFromContext — memo equivalence', () => {
   });
 });
 
-describe('resolveFromContext — memo replay is structurally identical', () => {
+describe('resolveFromContext: memo replay is structurally identical', () => {
   const declared = (type: TokenType, source: string): Token => ({
     name: 'base',
     type,
@@ -190,7 +190,7 @@ describe('resolveFromContext — memo replay is structurally identical', () => {
   /**
    * The raw `ParsedLiteral` a reference hop to `{base}` produces, cold and with
    * `base` already memoized. This is the shape `evalSource` / `resolveTokenSource`
-   * hand to their callers — the memo must not change it.
+   * hand to their callers: the memo must not change it.
    */
   function hopLiterals(base: Token, requestedType: TokenType) {
     const context = new Map<string, Token>([['base', base]]);
@@ -211,7 +211,7 @@ describe('resolveFromContext — memo replay is structurally identical', () => {
 
   it('keeps a rem dimension tagged rem, not px', () => {
     // The regression this pins: reconstructing the literal from the memoized
-    // ResolvedValue would yield { value: 32, unit: 'px' } — observationally
+    // ResolvedValue would yield { value: 32, unit: 'px' }; observationally
     // equal after narrowing, structurally different to anyone reading `.unit`.
     const { cold, warm } = hopLiterals(
       declared('dimension', '2rem'),
@@ -277,7 +277,7 @@ describe('resolveFromContext — memo replay is structurally identical', () => {
   });
 });
 
-describe('resolveFromContext — memo through composite values', () => {
+describe('resolveFromContext: memo through composite values', () => {
   const dim = (source: string): Token => ({
     name: 'dim',
     type: 'dimension',
@@ -311,7 +311,7 @@ describe('resolveFromContext — memo through composite values', () => {
     const warm = resolveFromContext('typo', context, undefined, memo);
     expect(cold.kind).toBe('Resolved');
     expect(warm).toEqual(cold);
-    // 2rem × the 16px base — the replayed literal must still narrow to 32.
+    // 2rem × the 16px base: the replayed literal must still narrow to 32.
     expect(cold.kind === 'Resolved' && cold.value).toMatchObject({
       fontSize: 32,
     });

@@ -1,10 +1,10 @@
 /**
- * The plugin-host postMessage bridge (R4) — the transport between PLUGIN MAIN
+ * The plugin-host postMessage bridge (R4): the transport between PLUGIN MAIN
  * (the R3 session, scene access, no DOM) and PLUGIN UI (a sandboxed `<iframe>`,
  * DOM but no ambient network or scene authority). Both Figma and Penpot use this two-context
  * model; the bridge is the neutral pipe, and the SDK façades own their envelopes
  * ({@link https://www.figma.com/plugin-docs/ figma wraps `{ pluginMessage }`;
- * penpot passes through) — the bridge moves the RAW payload verbatim in both
+ * penpot passes through): the bridge moves the RAW payload verbatim in both
  * directions.
  *
  * ## Security model
@@ -150,7 +150,7 @@ export const MAX_PLUGIN_MESSAGES_PER_SECOND = 128;
 export interface PluginBridge {
   /**
    * Register the mounted plugin-UI iframe's `contentWindow` (call on iframe load;
-   * pass `null` on unmount). Only ONE plugin UI at a time in v1 — a new
+   * pass `null` on unmount). Only ONE plugin UI at a time in v1: a new
    * registration replaces the previous.
    */
   registerIframe(win: Window | null, nonce?: string): void;
@@ -158,7 +158,7 @@ export interface PluginBridge {
   postToUI(payload: unknown): void;
   /**
    * UI→main: subscribe to inbound messages from the registered iframe (RAW,
-   * unwrapped). Returns an unsubscribe — the caller (a session's `uiHost`) MUST
+   * unwrapped). Returns an unsubscribe: the caller (a session's `uiHost`) MUST
    * call it on teardown, otherwise the bridge singleton keeps a dead session's
    * handler registered and every future message fans out to it too.
    */
@@ -358,7 +358,7 @@ export function getPluginBridge(): PluginBridge {
 /**
  * TEST-ONLY: dispose + drop the shared bridge so the next {@link getPluginBridge}
  * returns a fresh instance (a new host-window listener, no carried-over iframe
- * registration or `onMessage` callbacks). Never called by production code — it
+ * registration or `onMessage` callbacks). Never called by production code. It
  * exists so a DOM test's `it` blocks stay isolated across the module singleton.
  */
 export function resetPluginBridgeForTests(): void {

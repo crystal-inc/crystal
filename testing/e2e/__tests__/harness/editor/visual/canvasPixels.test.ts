@@ -58,7 +58,7 @@ function capture(
  */
 describe('darkestCanvasPixel', () => {
   it('finds ink a centre sample would miss', () => {
-    // A pale 4x4 with one dark pixel off-centre — the shape of a caption box
+    // A pale 4x4 with one dark pixel off-centre: the shape of a caption box
     // holding a thin stroke.
     const png = capture((data, at) => {
       const offset = at(3, 1);

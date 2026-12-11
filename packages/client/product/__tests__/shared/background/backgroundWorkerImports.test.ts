@@ -6,7 +6,7 @@ const root = resolve(__dirname, '../../../src');
 
 /**
  * The worker runs pure data transforms. Its import graph must not reach the
- * runner that starts it (a worker bundling its own start — `?worker&inline` —
+ * runner that starts it (a worker bundling its own start, `?worker&inline`,
  * recurses), nor UI, stores or the platform.
  */
 it('the background worker imports no runner, UI, store or platform module', () => {

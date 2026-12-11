@@ -20,7 +20,7 @@ const IDENTITY: Linear = [1, 0, 0, 1];
 /**
  * The linear part of a computed `transform`. Browsers compute it as `none`,
  * `matrix(…)` or `matrix3d(…)` (whose 2D part is entries 0, 1, 4, 5); anything
- * else — only an uncomputing test DOM produces it — counts as no transform.
+ * else, only an uncomputing test DOM produces it, counts as no transform.
  */
 export function linearPart(transform: string): Linear {
   const match = /^matrix(3d)?\(([^)]*)\)$/.exec(transform.trim());
@@ -52,7 +52,7 @@ function compose(outer: Linear, inner: Linear): Linear {
  * `getBoundingClientRect` gives only the axis-aligned bounds of the drawn box,
  * and `getBoxQuads` exists in Firefox alone. But a chain of 2D CSS transforms
  * is one affine map, and its LINEAR part is just the product of each
- * element's own linear part — transform origins, offsets and scrolling move
+ * element's own linear part: transform origins, offsets and scrolling move
  * the box without turning it. So the box is the untransformed `w × h`
  * rectangle carried by that product, and the one remaining unknown, its
  * translation, is fixed by where the bounding rect puts the result. Exact in
@@ -97,7 +97,7 @@ export function occurrenceQuad(
 
 /**
  * What an occurrence PAINTS: its `.crystal-body`, which fills the node's box
- * but carries behavior CSS — a hover lift, a press scale — as its own
+ * but carries behavior CSS (a hover lift, a press scale) as its own
  * transform. Measuring the outer `.crystal-node` would outline where the
  * element sits unlifted, a lift away from what the user sees. A node without
  * a body (none is emitted that way today) is measured itself.
@@ -141,12 +141,12 @@ export interface TwinInspectOptions {
  * twin while the select modifier is held.
  *
  * Always: posts `crystal:modifier` whenever the twin's view of that modifier
- * changes — a key pressed or released with focus in the twin, a pointer move
+ * changes; a key pressed or released with focus in the twin, a pointer move
  * carrying it, the twin losing focus or being hidden (released). While the
  * host says `crystal:inspect { on: true }`: shows the arrow cursor and, once
  * per animation frame, measures the occurrence under the pointer and every
  * occurrence of the host's keys, posting `crystal:inspect-geometry` only when
- * that changed — so scrolling, a resize, a patch or a running animation are
+ * that changed, so scrolling, a resize, a patch or a running animation are
  * followed without listening for each. Off, it measures nothing and the page
  * is untouched. Returns the uninstaller.
  */

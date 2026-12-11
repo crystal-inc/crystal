@@ -42,8 +42,8 @@ export type AccessibilityStateProvider = Pick<
   | 'subscribe'
 > & {
   /**
-   * The active page's scene graph. Typed as `ObservableGraph` — not the renderer
-   * contract's `SceneGraphLike` — because the controller subscribes via
+   * The active page's scene graph. Typed as `ObservableGraph`, not the renderer
+   * contract's `SceneGraphLike`, because the controller subscribes via
    * `subscribeAll`. Production always supplies a full `SceneGraph`, narrowed once
    * at the `attachCanvasAccessibility` boundary, so the controller stays cast-free.
    */
@@ -172,7 +172,7 @@ export class CanvasAccessibilityController {
       return;
     }
 
-    // Viewport, selection, and path-edit changes each move — or change which —
+    // Viewport, selection, and path-edit changes each move, or change which,
     // contextual controls exist. Coalesce them into ONE reproject at the end so
     // a combined notify (e.g. pan together with a selection change) makes a
     // single DOM pass instead of two.
@@ -182,7 +182,7 @@ export class CanvasAccessibilityController {
     if (!this.viewport || !sameViewport(this.viewport, nextViewport)) {
       this.viewport = nextViewport;
       this.mirror.setViewport(nextViewport);
-      // Contextual controls are SCREEN-space — pan/zoom moves them even when no
+      // Contextual controls are SCREEN-space: pan/zoom moves them even when no
       // node changed.
       shouldReproject = true;
     }
@@ -449,7 +449,7 @@ export class CanvasAccessibilityController {
       else this.mirror.orderChildren(parentId, this.childIdsOf(parentId));
     }
 
-    // A selected node's geometry (or its ancestor's) may have moved — reproject
+    // A selected node's geometry (or its ancestor's) may have moved: reproject
     // its contextual controls so their screen positions stay in step.
     this.reprojectIfSelectionDirty(dirtyIds);
     this.clearBusyIfSettled();

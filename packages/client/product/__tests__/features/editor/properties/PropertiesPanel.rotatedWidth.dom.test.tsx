@@ -1,5 +1,5 @@
 /**
- * W on a rectangle turned 90° — typed and scrubbed — resizes that rectangle's
+ * W on a rectangle turned 90°, typed and scrubbed, resizes that rectangle's
  * own width and nothing else on the page. The page is a real one: two turned
  * rectangles beside unturned frames and a rectangle.
  */

@@ -57,7 +57,7 @@ export type ValueSourceWritePort = Pick<
  * stores for `lineHeight` / `letterSpacing` (and any future
  * `{ unit, value? }` mark). The supported `units` come from
  * `TEXT_FIELD_SCHEMA[field].units` so the function never invents a unit the
- * field doesn't declare — e.g. a `letterSpacing` write never produces
+ * field doesn't declare, e.g. a `letterSpacing` write never produces
  * `{ unit: 'auto' }` because letterSpacing doesn't list `'auto'` in its
  * units.
  *
@@ -97,7 +97,7 @@ function narrowToTaggedDimension(
       return { unit: 'px', value: literal.value };
     }
   }
-  // Fallback — preserves the shape contract even when the literal can't be
+  // Fallback: preserves the shape contract even when the literal can't be
   // narrowed cleanly. Prefer auto when supported (matches lineHeight's
   // sensible default); otherwise zero px (letterSpacing's default).
   return units.includes('auto') ? { unit: 'auto' } : { unit: 'px', value: 0 };
@@ -106,16 +106,16 @@ function narrowToTaggedDimension(
  * Write a resolved token value into the node property addressed by
  * `target`.
  *
- * Collection items (fill/stroke/effect) are addressed by the target's item key
- * — the item's `referenceId` — and read through `graph.getCollectionItem`,
- * which reads the live CRDT state instead of the POJO shadow — correct even when called inside the same Yjs
+ * Collection items (fill/stroke/effect) are addressed by the target's item key,
+ * the item's `referenceId`, and read through `graph.getCollectionItem`,
+ * which reads the live CRDT state instead of the POJO shadow: correct even when called inside the same Yjs
  * transaction that just stamped a `referenceId` (the shadow hasn't rebuilt
  * yet at that point).
  *
  * For collection targets we FIRST `ensureCollectionReferenceId`: most callers
  * stamp the id up front via `writeValueSourceEntries` (a no-op here), but the
  * trivial plain-number `setValueSource` path writes a resolved value to a
- * collection item with NO source entry to hang identity off — without this the
+ * collection item with NO source entry to hang identity off, without this the
  * item is unaddressable (no item carries the key) and the write is
  * silently dropped (a typed stroke width reverting to its prior value).
  *
@@ -316,7 +316,7 @@ export function writeResolvedValue(
           paint: narrowPaint(literal),
         });
       } else if (target.field === 'width') {
-        // A stroke/width binding sets the UNIFORM weight — byte-identical to the
+        // A stroke/width binding sets the UNIFORM weight: byte-identical to the
         // pre-per-side behaviour. Per-side edges bind through the `borderSide`
         // target below.
         graph.updateCollectionItem(nodeId, 'strokes', itemId, {
@@ -422,7 +422,7 @@ export function writeResolvedValue(
 
       const meta =
         TEXT_FIELD_SCHEMA[target.field as keyof typeof TEXT_FIELD_SCHEMA];
-      if (!meta) break; // unknown field — skip
+      if (!meta) break; // unknown field: skip
 
       // Fields whose mark schema stores a tagged-unit object (lineHeight,
       // letterSpacing) build their value via `narrowToTaggedDimension` so
@@ -433,7 +433,7 @@ export function writeResolvedValue(
       // Unit fidelity: an ATOMIC source (a `lineHeight`/`letterSpacing`
       // token bound directly, or a literal/expression typed in the panel)
       // reaches here via `resolveAndWriteSource` → `resolveTokenSource`, which
-      // preserves the literal's unit — so bound `120%` lands as
+      // preserves the literal's unit, so bound `120%` lands as
       // `{ unit:'percent', value:120 }` faithfully.
       // Typography composite parts use their exact authored source in
       // `resolveAndWriteSource`, so the literal reaching this branch still
@@ -466,14 +466,14 @@ export function writeResolvedValue(
           );
           break;
         case 'paragraph-attr':
-          // Paragraph attrs don't currently track which binding wrote them —
+          // Paragraph attrs don't currently track which binding wrote them:
           // tokenRef is intentionally omitted here.
           graph.editTextBody(nodeId, (body) =>
             body.applyParagraphAttr(target.field, fieldValue),
           );
           break;
         case 'content':
-          // No-op for now — content binding doesn't ride the typography fanout
+          // No-op for now: content binding doesn't ride the typography fanout
           // and the dedicated content-rewrite path is out of scope here.
           break;
         // Note: 'container' is part of the schema's satisfies type but no
@@ -518,7 +518,7 @@ export function writeResolvedValue(
 
     case 'borderSide': {
       // Per-side WIDTH writes the addressed edge of the FIRST stroke's weight
-      // (the "stroke"), preserving the other sides — a uniform weight expands to
+      // (the "stroke"), preserving the other sides: a uniform weight expands to
       // per-side first. The current weight is read LIVE from the CRDT (via
       // `getCollectionItem`), NOT the entry-time shadow, so multiple edge writes
       // in ONE transaction compose: a second edge sees the first edge's write
@@ -551,7 +551,7 @@ export function writeResolvedValue(
  * component.
  *
  * Two paths:
- *  - Atomic (no `subField`): direct, unit-faithful — `resolveTokenSource` keeps
+ *  - Atomic (no `subField`): direct, unit-faithful; `resolveTokenSource` keeps
  *    the literal's unit until the single narrow inside `writeResolvedValue`, so
  *    tagged-unit fields (lineHeight `120%`) stay faithful, and reference-free
  *    arithmetic / unit literals resolve directly.

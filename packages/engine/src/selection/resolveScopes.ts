@@ -27,17 +27,17 @@ export function groupSelectionByParent(
 }
 
 /**
- * Split a selection into scopes — groups sharing a parent.
+ * Split a selection into scopes: groups sharing a parent.
  *
  * THE ONLY function in the pipeline that touches the graph. Call it ONCE, when
  * the gesture starts: the result is an immutable snapshot, and every later stage
  * measures against it rather than against the members it is in the middle of
- * moving — see {@link Scope} for why re-reading mid-drag would make a gesture
+ * moving; see {@link Scope} for why re-reading mid-drag would make a gesture
  * chase its own output. It also keeps the gesture off mid-transaction reads:
  * `SceneGraph` rebuilds its shadow AFTER a transaction, so a read taken during
  * one can still report pre-gesture state.
  *
- * Scope order follows the parent's first appearance in `ids` — deterministic.
+ * Scope order follows the parent's first appearance in `ids`: deterministic.
  * Ids absent from the graph are skipped.
  */
 export function resolveScopes(
@@ -55,7 +55,7 @@ export function resolveScopes(
   return buckets.map((bucket) => ({
     parentId: bucket.parentId,
     members: bucket.members,
-    // Nothing rides along unless a gesture asks for it — `carrySubtrees` is
+    // Nothing rides along unless a gesture asks for it: `carrySubtrees` is
     // where that question is answered, and it is answered after the split.
     carried: [],
     parentWorld:

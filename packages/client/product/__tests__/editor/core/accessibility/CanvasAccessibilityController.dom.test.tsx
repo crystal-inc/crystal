@@ -352,7 +352,7 @@ describe('CanvasAccessibilityController', () => {
         ?.style.height,
     ).toBe('50px');
     const corner = host.querySelector<HTMLElement>(
-      '[aria-label="' + parent.name + ' — bottom right resize handle"]',
+      '[aria-label="' + parent.name + ': bottom right resize handle"]',
     )!;
     expect(
       parseFloat(corner.style.left) + parseFloat(corner.style.width) / 2,
@@ -361,7 +361,7 @@ describe('CanvasAccessibilityController', () => {
       parseFloat(corner.style.top) + parseFloat(corner.style.height) / 2,
     ).toBe(70);
     const rightPadding = host.querySelector<HTMLElement>(
-      '[aria-label="' + parent.name + ' — right padding handle"]',
+      '[aria-label="' + parent.name + ': right padding handle"]',
     )!;
     // CSSOM serializes lengths to six significant digits.
     expect(
@@ -477,7 +477,7 @@ describe('CanvasAccessibilityController', () => {
       host.querySelector<HTMLElement>('[data-node-id="instance"]')!.style.width;
     const right = () => {
       const controls = host.querySelectorAll<HTMLElement>(
-        '[aria-label$=" — right resize handle"]',
+        '[aria-label$=": right resize handle"]',
       );
       expect(controls).toHaveLength(1);
       return (
@@ -670,7 +670,7 @@ describe('CanvasAccessibilityController', () => {
       expect(child.closest('[data-node-id="old-parent"]')).not.toBeNull();
       expect(child.style.transform).toBe(before);
       const right = host.querySelector<HTMLElement>(
-        '[aria-label$=" — right resize handle"]',
+        '[aria-label$=": right resize handle"]',
       )!;
       expect(
         parseFloat(right.style.left) + parseFloat(right.style.width) / 2,
@@ -1258,7 +1258,7 @@ describe('CanvasAccessibilityController', () => {
     controller.start();
     const left = () =>
       host.querySelector<HTMLElement>(
-        '[aria-label="selected — top left resize handle"]',
+        '[aria-label="selected: top left resize handle"]',
       )!.style.left;
     expect(left()).toBe('-4px');
     graph.updateComponent('board', 'transform', { x: 75 });
@@ -1583,7 +1583,7 @@ describe('CanvasAccessibilityController', () => {
 
     new CanvasAccessibilityController(host, provider).start();
 
-    // The first chunk did bounded work and yielded — the build is not complete.
+    // The first chunk did bounded work and yielded: the build is not complete.
     const root = canvasRoot(host);
     expect(root.getAttribute('aria-busy')).toBe('true');
     expect(materializedNodeIds(host).size).toBeLessThan(6);
@@ -1612,8 +1612,8 @@ describe('CanvasAccessibilityController', () => {
     expect(projected).toBeGreaterThan(0);
 
     // An UNRELATED (non-selected) node changes mid-build. The dirty flush folds
-    // into a fresh rebuild that clears the whole mirror — including the
-    // screen-space contextual layer — so the selection's handles MUST be
+    // into a fresh rebuild that clears the whole mirror, including the
+    // screen-space contextual layer, so the selection's handles MUST be
     // repopulated even though no dirty id is in the selection.
     graph.updateNode('other-0', { name: 'Unrelated change' });
     flushAllFrames();
@@ -1634,7 +1634,7 @@ describe('CanvasAccessibilityController', () => {
     new CanvasAccessibilityController(host, state.provider).start();
 
     // Declared LAST in graph order, but its branch is prioritized, so it exists
-    // in the very first (partial) chunk — the readiness a name query relies on.
+    // in the very first (partial) chunk: the readiness a name query relies on.
     expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
     expect(host.querySelector('[aria-label="Selected target"]')).not.toBeNull();
 
@@ -1794,7 +1794,7 @@ describe('CanvasAccessibilityController', () => {
     const settledTransform = child.style.transform;
     expect(settledTransform).toBe('matrix(1, 0, 0, 1, 42, 7)');
 
-    // A viewport change writes zero node styles — the node transform is untouched.
+    // A viewport change writes zero node styles: the node transform is untouched.
     upsert.mockClear();
     vi.mocked(requestAnimationFrame).mockClear();
     state.setViewport({ x: 10, y: 20, scale: 2 });

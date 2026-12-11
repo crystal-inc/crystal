@@ -13,7 +13,7 @@ const REPEATED_WORK = 1.5;
  * little enough per event to look unremarkable in milliseconds, and is a plain
  * defect when you can see it happen three times.
  *
- * Averaged PER EVENT, never summed per frame — a per-frame total would hide a
+ * Averaged PER EVENT, never summed per frame: a per-frame total would hide a
  * handler repeating itself behind a frame that happened to route one event.
  */
 export function InteractionCostPanel({

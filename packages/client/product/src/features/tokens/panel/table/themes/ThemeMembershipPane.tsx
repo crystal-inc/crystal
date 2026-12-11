@@ -16,18 +16,18 @@ const MEMBERSHIP_OPTIONS: readonly SegmentedControlOption<TokenSetStatus>[] = [
   {
     value: 'enabled',
     content: 'Included',
-    tooltipDescription: 'Included — this Theme turns the Set on',
+    tooltipDescription: 'Included: this Theme turns the Set on',
   },
   {
     value: 'reference-only',
     content: 'Reference',
     tooltipDescription:
-      "Reference — the Set's tokens can be referenced, not applied",
+      "Reference: the Set's tokens can be referenced, not applied",
   },
   {
     value: 'disabled',
     content: 'Off',
-    tooltipDescription: 'Off — this Theme leaves the Set off',
+    tooltipDescription: 'Off: this Theme leaves the Set off',
   },
 ];
 
@@ -48,7 +48,7 @@ interface ThemeMembershipPaneProps {
  * as one undo step. The coverage badge says how many of the group's paths a Set
  * holds, where it holds fewer than all.
  *
- * The header also renames and deletes the Theme — the same commands (and the
+ * The header also renames and deletes the Theme: the same commands (and the
  * same delete confirmation) as the Theme's menu in the Themes column, visible
  * here so neither is reachable only by a right click.
  */

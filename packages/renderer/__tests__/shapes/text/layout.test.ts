@@ -124,7 +124,7 @@ describe('layoutTextDoc', () => {
       // Doc: [doc] [p1 "a"] [p2 (empty)] [p3 "b"]
       // PM positions: 0  1  2     3      4         5  6  7
       //                  ^a^pCl ^pOp           ^pCl/pOp ^b^
-      // p2's content position is 4 — empty paragraph means pmStart === pmEnd.
+      // p2's content position is 4: empty paragraph means pmStart === pmEnd.
       const fragment = makeFragmentFromPMJson({
         type: 'doc',
         content: [
@@ -165,7 +165,7 @@ describe('layoutTextDoc', () => {
       const run = layout.lines[0]!.runs[0]!;
       expect(run.text).toBe('STRASSE');
       expect(run.pmStart).toBe(1);
-      // Source PM range is [1, 7) — text 'straße' has length 6.
+      // Source PM range is [1, 7): text 'straße' has length 6.
       expect(run.pmEnd).toBe(7);
     });
 

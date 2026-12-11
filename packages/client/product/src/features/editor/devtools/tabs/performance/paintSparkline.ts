@@ -1,5 +1,5 @@
 /**
- * Pure canvas draw for the Performance tab's frame-time sparkline — no React or
+ * Pure canvas draw for the Performance tab's frame-time sparkline: no React or
  * store, so the data hook driving the 10Hz tick can call it directly.
  */
 

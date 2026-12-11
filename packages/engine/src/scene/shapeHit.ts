@@ -36,8 +36,8 @@ export interface NodeHitContour {
 }
 
 /**
- * THE contour the hit test measures for a node — or `null` where the node draws
- * none of its own and every caller falls back to the BOX rule — which is the
+ * THE contour the hit test measures for a node (or `null` where the node draws
+ * none of its own and every caller falls back to the BOX rule) which is the
  * node's own `width × height` placed by its own affine, whoever is asking.
  *
  * This is the one gate. `nodeShapeDistance` answers "how far is the pointer
@@ -48,7 +48,7 @@ export interface NodeHitContour {
  *
  * Three kinds of node answer `null`:
  *
- * - one whose geometry primitive is `'none'` — TEXT is a block that selects
+ * - one whose geometry primitive is `'none'`: TEXT is a block that selects
  *   from anywhere in its box including the gaps between its letters, a GROUP is
  *   reached through its children, and a SLICE keeps its outline-only rule;
  * - an INSTANCE, which paints its resolved subtree and not its own frame, so
@@ -91,36 +91,36 @@ export function nodeHitContour(node: BaseNode): NodeHitContour | null {
  * "unreachable".
  *
  * `null` means the node draws no contour of its own and the caller must fall
- * back to the box rule — {@link nodeBoxDistance}, for the hit test, and a
+ * back to the box rule: {@link nodeBoxDistance}, for the hit test, and a
  * rectangle mapped by the same affine, for the hover outline. See
  * {@link nodeHitContour}, which owns that judgement for both alike.
  *
  * The point is carried into the node's own space through `worldAffine`, so a
  * rotated, skewed or mirrored node is measured exactly rather than against an
- * approximation of where it sits. `worldAffine` maps the node's LOCAL box —
- * `[0, width] × [0, height]` — into world space; `nodeWorldAffine(graph, id)`
+ * approximation of where it sits. `worldAffine` maps the node's LOCAL box
+ * (`[0, width] × [0, height]`) into world space; `nodeWorldAffine(graph, id)`
  * builds it for a node in a graph, and a resolved instance layer carries its
  * own.
  *
  * The measurement is taken in the node's local space rather than in world
  * space. Node transforms carry rotation, skew and mirroring but no scale, so
- * the two agree except under NESTED skews, where an axis genuinely stretches —
+ * the two agree except under NESTED skews, where an axis genuinely stretches:
  * the same simplification `getNodeVisualBounds` already makes.
  *
  * A PER-SIDE stroke keeps its asymmetric reach. The stroke around a contour is
- * credited as one distance, because a contour has no named sides — a star's arm
- * is not a "top" — so the credit is the widest side's. That alone would make a
+ * credited as one distance, because a contour has no named sides (a star's arm
+ * is not a "top") so the credit is the widest side's. That alone would make a
  * 20-unit top-only border grabbable 20 units BELOW the shape as well, so the
  * answer is floored by the distance to the contour's box widened PER SIDE, in
  * the node's own local space where "top" still means something.
  *
  * Both terms are lower bounds on the truth, so their maximum is EXACT where the
- * contour fills its own box — a rectangle, which is the only shape the product
- * lets you give a per-side border — and GENEROUS where it does not. A star
+ * contour fills its own box (a rectangle, which is the only shape the product
+ * lets you give a per-side border) and GENEROUS where it does not. A star
  * carrying a per-side weight is credited the widest side's reach anywhere
  * inside its box, notches included. That is the same approximation the
  * asymmetric band has always made, and it is bounded by the stroke's own width.
- * A uniform stroke is unaffected either way — its per-side box already contains
+ * A uniform stroke is unaffected either way: its per-side box already contains
  * everything within its own reach, so the floor is never the binding term.
  */
 export function nodeShapeDistance(
@@ -174,8 +174,8 @@ export function nodeShapeDistance(
 /**
  * Whether `worldPoint` survives the hard clip made by `node`'s fill contour.
  *
- * A clip follows the shape the node paints — including rounded and smoothed
- * corners — but never inherits the node's stroke or the caller's grab
+ * A clip follows the shape the node paints, including rounded and smoothed
+ * corners, but never inherits the node's stroke or the caller's grab
  * tolerance. Nodes without a contour keep the legacy local border-box clip.
  */
 export function nodeClipContainsPoint(
@@ -206,23 +206,23 @@ export function nodeClipContainsPoint(
 }
 
 /**
- * How far a world point is from the BOX a node occupies — the rule for a node
+ * How far a world point is from the BOX a node occupies: the rule for a node
  * that draws no contour of its own, and the twin of {@link nodeShapeDistance}
  * for everything {@link nodeHitContour} answers `null` about. `0` means the
  * point is ON the box.
  *
  * The box is the one the node is DRAWN in. It is measured in the node's OWN
- * space, so the node's `width × height` is carried by its complete affine —
- * rotation, skew, mirroring and every ancestor's contribution included — rather
+ * space, so the node's `width × height` is carried by its complete affine
+ * (rotation, skew, mirroring and every ancestor's contribution included) rather
  * than by a projection of where its origin lands. An axis-aligned world
  * rectangle cannot express a turned block AT ALL: it can report the size and the
  * projected origin and nothing else, which is why this takes an affine and not
- * a `Bounds`. That difference is the whole of it — a 200 × 40 block turned 45°
+ * a `Bounds`. That difference is the whole of it: a 200 × 40 block turned 45°
  * is drawn as a diamond twice as tall as the upright rectangle its origin and
  * size describe, and shares only a sliver with it.
  *
  * A visible stroke's outward reach is credited PER SIDE, in the local space
- * where "top" still means something — the same widening `getNodeVisualBounds`
+ * where "top" still means something: the same widening `getNodeVisualBounds`
  * applies, and the same one {@link nodeShapeDistance} floors its answer with.
  *
  * `Infinity` for a singular placement, which draws nothing anyone can point at.
@@ -237,7 +237,7 @@ export function nodeBoxDistance(
 
 /**
  * How far a world point is from a rectangle given in the space `worldAffine`
- * maps FROM — `0` anywhere inside it, edges included.
+ * maps FROM: `0` anywhere inside it, edges included.
  *
  * The bare measurement under {@link nodeBoxDistance}, exported for callers
  * that need a placed rectangle which belongs to no node and therefore has no
@@ -267,8 +267,8 @@ export function distanceToPlacedBox(
  *
  * `tolerance` is a WORLD distance and the band is a local one, so each axis
  * converts it through that axis's own length. Those lengths are 1 for any chain
- * of rotations, mirrors and single skews — they stop being 1 only when skews
- * nest, which genuinely stretches an axis — so the conversion is identity in
+ * of rotations, mirrors and single skews (they stop being 1 only when skews
+ * nest, which genuinely stretches an axis) so the conversion is identity in
  * every case a slice can currently be in (it is `rootOnly`), and correct if that
  * ever stops being true.
  */

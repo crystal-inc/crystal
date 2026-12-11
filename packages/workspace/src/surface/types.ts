@@ -1,5 +1,5 @@
 /**
- * WorkspaceSurface contract — what the client product exposes to plugins
+ * WorkspaceSurface contract: what the client product exposes to plugins
  * and others). Pure types, no runtime. Zero AI vocabulary.
  *
  * The surface has six fields:
@@ -183,7 +183,7 @@ export interface WorkspaceMeta {
 }
 
 // NOTE: getActiveTool() returns an anonymous shape rather than a named
-// ToolState — tool is an editor UI concept, not a workspace concept. The product
+// ToolState; tool is an editor UI concept, not a workspace concept. The product
 // keeps its own named ToolState type next to the tool store; it satisfies the
 // anonymous shape structurally.
 
@@ -197,10 +197,10 @@ export interface WorkspaceReads {
    * World-space RENDERED bounds of a node: the node's world position (ancestor
    * transforms accumulated) with the RENDERED width/height. For
    * `autoResize: 'fixed'` text whose content overflows its fixed box,
-   * width/height report the measured content extent (which the transform —
-   * pinned to the fixed box — can't reveal). For every other node, and when no
+   * width/height report the measured content extent (which the transform,
+   * pinned to the fixed box, can't reveal). For every other node, and when no
    * renderer is mounted, this falls back to the world bounds of the transform
-   * box. Read-only — never writes back to the graph. Returns `null` when the
+   * box. Read-only: never writes back to the graph. Returns `null` when the
    * node doesn't exist.
    */
   getRenderedBounds(id: NodeId): Promise<Bounds | null>;
@@ -230,7 +230,7 @@ export interface WorkspaceAwareness {
 
 // ── Mutations (canonical typed surface) ─────────────────────────
 // `OperationResult<T>` lives in `@repo/workspace/operations` alongside
-// the `Operation` union and `*Input` shapes — see the import at the top.
+// the `Operation` union and `*Input` shapes; see the import at the top.
 
 export interface WorkspaceActions {
   insertNode(
@@ -346,7 +346,7 @@ export interface WorkspaceControls {
    * Animate the local viewport to fit `bounds` (world space) inside the
    * canvas, centered. Cancels any in-flight animation and is itself
    * cancelled by direct viewport gestures (pan, scroll-zoom, setViewport).
-   * Session-state — not persisted, not collaborative.
+   * Session-state: not persisted, not collaborative.
    */
   focusBounds(bounds: Bounds, options?: FocusBoundsOptions): void;
   /**
@@ -354,8 +354,8 @@ export interface WorkspaceControls {
    * with the renderer, so text paints its intended face immediately instead of
    * racing asynchronous font loading.
    * Resolves when all used fonts are ready OR `timeoutMs` elapses (whichever
-   * first) — callers proceed regardless so a stuck/unavailable font never hangs
-   * the flow. OPTIONAL — headless/test surfaces omit it. The plugin font port
+   * first): callers proceed regardless so a stuck/unavailable font never hangs
+   * the flow. OPTIONAL: headless/test surfaces omit it. The plugin font port
    * uses this to prepare fonts before inspecting rendered text.
    */
   awaitFontsReady?(options?: {
@@ -376,12 +376,12 @@ export interface WorkspaceSurface {
     fn: (actions: WorkspaceActions) => Promise<T>,
   ): Promise<T>;
   /**
-   * Run an async write that should NOT appear in the undo stack — the
+   * Run an async write that should NOT appear in the undo stack: the
    * untracked counterpart of `transact`. Used for transient scaffolding
    * (e.g. offscreen thumbnail-capture clones) that mutates the scene but must
    * never pollute the user's history.
    *
-   * CONSTRAINT: must NOT overlap an in-flight `transact` — they share the
+   * CONSTRAINT: must NOT overlap an in-flight `transact`. They share the
    * document origin, so a tracked write landing during an open ephemeral
    * window would be silently dropped from undo history. Intended for
    * self-contained transient work that doesn't run concurrently with

@@ -35,7 +35,7 @@ export function clonePaint(paint: Paint): Paint {
   return {
     ...paint,
     stops: paint.stops.map((s) => ({ ...s, color: { ...s.color } })),
-    // The 2×3 gradient transform is a fixed-length tuple — copy it by value so
+    // The 2×3 gradient transform is a fixed-length tuple: copy it by value so
     // a clone never shares the source array (mutating one wouldn't leak).
     ...(paint.transform
       ? { transform: [...paint.transform] as typeof paint.transform }
@@ -136,10 +136,10 @@ function cloneNodeWithIdentity(
       strokes: c.strokes.strokes.map((s) => ({
         ...s,
         paint: clonePaint(s.paint),
-        // Deep-copy the weight — a shared per-side `values` reference would let a
+        // Deep-copy the weight: a shared per-side `values` reference would let a
         // clone's edge edit leak into the source stroke (and vice versa).
         weight: cloneSideValue(s.weight),
-        // Copy the dash array by value — a shared reference would let a clone's
+        // Copy the dash array by value: a shared reference would let a clone's
         // edits leak into the source stroke (and vice versa).
         ...(s.dashPattern ? { dashPattern: [...s.dashPattern] } : {}),
       })),
@@ -161,7 +161,7 @@ function cloneNodeWithIdentity(
     components.children = cloneCanonicalJson(c.children);
   }
   if (c.text) {
-    // A text component's `doc` is a Y.XmlFragment — it can't be structuredClone'd
+    // A text component's `doc` is a Y.XmlFragment. It can't be structuredClone'd
     // or shared by reference (a Y type has exactly one parent), so it deep-clones
     // through the shared PM-JSON round-trip.
     components.text = { ...c.text, doc: copyTextBody(identity, c.text.doc) };
@@ -214,7 +214,7 @@ function cloneNodeWithIdentity(
     };
   }
   if (c.radialShape) {
-    // Flat scalar bag ({ pointCount, innerRatio? }) — shallow copy is a full
+    // Flat scalar bag ({ pointCount, innerRatio? }): shallow copy is a full
     // clone; the derived contour is never stored, so there's nothing deeper.
     components.radialShape = { ...c.radialShape };
   }
@@ -291,11 +291,11 @@ function cloneNodeWithIdentity(
     };
   }
   if (c.componentPropertyRefs) {
-    // Flat scalar refs — shallow copy is a full clone.
+    // Flat scalar refs: shallow copy is a full clone.
     components.componentPropertyRefs = { ...c.componentPropertyRefs };
   }
   if (c.componentProperties) {
-    // A flat def.id → value record — copy the record so the clone is independent.
+    // A flat def.id → value record: copy the record so the clone is independent.
     components.componentProperties = {
       values: { ...c.componentProperties.values },
     };
@@ -329,12 +329,12 @@ function cloneNodeWithIdentity(
     };
   }
   if (c.constraints) {
-    // Flat two-axis constraint bag ({ horizontal, vertical }) — shallow copy is a
+    // Flat two-axis constraint bag ({ horizontal, vertical }): shallow copy is a
     // full clone; a duplicated child keeps its pin/scale behaviour.
     components.constraints = { ...c.constraints };
   }
   if (c.layoutGrids) {
-    // Grid array — each grid is a flat object whose only nested member is the
+    // Grid array: each grid is a flat object whose only nested member is the
     // `color` RGBA, so spread-the-grid + copy-the-color is a full deep clone
     // (distinct array, distinct entries, distinct color objects).
     components.layoutGrids = {

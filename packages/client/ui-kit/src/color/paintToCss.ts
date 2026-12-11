@@ -29,7 +29,7 @@ export function paintToCss(paint: Paint): string {
       .join(', ');
     return `radial-gradient(circle at ${paint.center.x * 100}% ${paint.center.y * 100}%, ${stops})`;
   }
-  // angular/diamond — fallback to linear preview
+  // angular/diamond: fallback to linear preview
   const stops = paint.stops;
   if (stops.length >= 2) {
     return `linear-gradient(${rgbaToCss(stops[0]!.color)}, ${rgbaToCss(stops[stops.length - 1]!.color)})`;

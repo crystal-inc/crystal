@@ -83,8 +83,8 @@ async function openImportProject(): Promise<void> {
   await ui.createProject(E2E_PROJECT_NAME);
 }
 
-describe('editor file — a design leaving and re-entering as .crystal', () => {
-  // Leave whatever editor the test ended in — pass or fail — so the next
+describe('editor file: a design leaving and re-entering as .crystal', () => {
+  // Leave whatever editor the test ended in, pass or fail, so the next
   // spec's scenario reset cold-opens the E2E workspace from the dashboard
   // instead of cheap-resetting inside the imported one. Absent means the test
   // already ended on the dashboard or project page.
@@ -112,7 +112,7 @@ describe('editor file — a design leaving and re-entering as .crystal', () => {
     }
   });
 
-  it('FILE-CRYSTAL-001 — a committed .crystal imports as a new workspace whose layers are selectable, and Export .crystal writes a file of that name', async () => {
+  it('FILE-CRYSTAL-001: a committed .crystal imports as a new workspace whose layers are selectable, and Export .crystal writes a file of that name', async () => {
     await harness.app.prepareScenario('empty');
     // A stale export from an earlier run would make Chrome write
     // `round-trip (1).crystal`, and the name this spec waits for would already exist.
@@ -128,7 +128,7 @@ describe('editor file — a design leaving and re-entering as .crystal', () => {
       'Import .crystal',
     );
     // The button creates the hidden file input when clicked, and the transport
-    // fills that input — so the two run together rather than one after the other.
+    // fills that input, so the two run together rather than one after the other.
     const transport = createFileTransport(
       harness.target,
       harness.automationProfile,

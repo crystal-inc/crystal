@@ -3,7 +3,7 @@
  *
  * `useScrub` captures the field's `value` at pointer-down and writes
  * `captured + accumulatedDelta` on every move. A mixed field displays no value,
- * so its consumer passes a fallback — the properties panel passes 0 — and the
+ * so its consumer passes a fallback, the properties panel passes 0, and the
  * first pointer move would write `0 + delta`, yanking every selected element to
  * the origin before sliding it. The user asked for a nudge and got a teleport.
  *
@@ -62,7 +62,7 @@ describe('<Input mixed> scrub', () => {
 
     scrubBy(label, 20);
 
-    // Not "wrote something harmless" — wrote NOTHING. The rejected behaviour is
+    // Not "wrote something harmless": wrote NOTHING. The rejected behaviour is
     // a commit of 20, i.e. the 0 fallback plus the travel.
     expect(commits).toEqual([]);
     // The gesture never began, so it never took the pointer either.
@@ -77,7 +77,7 @@ describe('<Input mixed> scrub', () => {
 
     scrubBy(label, 20);
 
-    // Same fixture, same gesture, one flag apart — so the case above is the
+    // Same fixture, same gesture, one flag apart, so the case above is the
     // guard doing its work and not the harness failing to drive a scrub at all.
     // Three steps every four pixels: 20px is 15.
     expect(commits).toEqual([15]);

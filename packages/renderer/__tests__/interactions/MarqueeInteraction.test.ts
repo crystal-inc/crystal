@@ -1,11 +1,11 @@
 /**
- * MarqueeInteraction — spatial-index-backed rubber-band selection.
+ * MarqueeInteraction: spatial-index-backed rubber-band selection.
  *
  * The marquee pre-filters candidates through the spatial index
  * (`spatialIndex.search(rect)`) instead of scanning every node, then refines
  * each candidate with the precise predicate. These tests pin:
  *   - basic selection (node inside the rect selected, node outside excluded),
- *   - EQUIVALENCE with the brute-force scan it replaced — for any marquee rect
+ *   - EQUIVALENCE with the brute-force scan it replaced, for any marquee rect
  *     the index-backed result must equal "every node whose visual bounds match
  *     the predicate" (the index AABB is a superset of getNodeVisualBounds, so
  *     refining the candidate set can never drop a true hit),
@@ -148,7 +148,7 @@ function hierarchy(type: NodeType, rotation = 0) {
   });
 }
 
-describe('MarqueeInteraction — spatial-index-backed selection', () => {
+describe('MarqueeInteraction: spatial-index-backed selection', () => {
   it.each(['frame', 'section'] as const)(
     'requires full enclosure of a %s with children',
     (type) => {
@@ -500,7 +500,7 @@ describe('MarqueeInteraction — spatial-index-backed selection', () => {
   });
 });
 
-describe('MarqueeInteraction — creation defaults on an unchanged selection', () => {
+describe('MarqueeInteraction: creation defaults on an unchanged selection', () => {
   it('asks the host to follow the members instead of capturing on each move', () => {
     const { graph, marquee, state, rect } = setup();
     const follow = vi.fn();
@@ -532,7 +532,7 @@ describe('MarqueeInteraction — creation defaults on an unchanged selection', (
   });
 });
 
-describe('MarqueeInteraction — coincident parent entry', () => {
+describe('MarqueeInteraction: coincident parent entry', () => {
   function coincident(childWidth = 200, childX = 0) {
     return setup((graph) => {
       graph.addNode({
@@ -752,7 +752,7 @@ it('applies coincident entry to the default depth after shared rotation', () => 
   ).toEqual(new Set(['outer']));
 });
 
-describe('MarqueeInteraction — consistent whole-frame selection', () => {
+describe('MarqueeInteraction: consistent whole-frame selection', () => {
   function checkCandidateOrders(
     f: ReturnType<typeof setup>,
     verify: () => void,
@@ -1019,7 +1019,7 @@ describe('MarqueeInteraction — consistent whole-frame selection', () => {
   });
 });
 
-describe('MarqueeInteraction — transformed whole-frame overlap', () => {
+describe('MarqueeInteraction: transformed whole-frame overlap', () => {
   it.each([false, true])(
     'reaches the visible frame when rotation comes from its parent=%s',
     (rotatedParent) => {
@@ -1140,7 +1140,7 @@ it.each([
   },
 );
 
-describe('MarqueeInteraction — default pointing depth', () => {
+describe('MarqueeInteraction: default pointing depth', () => {
   function nested(
     kind: 'frame' | 'group' | 'auto-layout' | 'variant' | 'instance',
     sections = 0,

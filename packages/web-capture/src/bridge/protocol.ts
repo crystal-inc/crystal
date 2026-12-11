@@ -21,7 +21,7 @@ const UNADDRESSABLE_PATH = ':not(*)';
 
 /**
  * The deepest whole parts of a structural path that fit in `max` characters. Leading parts are
- * dropped whole — a part is never cut short, since `div:nth-of-type(3)` sliced to `div` names
+ * dropped whole: a part is never cut short, since `div:nth-of-type(3)` sliced to `div` names
  * another element.
  */
 export function fitPickedPath(parts: readonly string[], max: number): string {

@@ -21,7 +21,7 @@ import type { ColorPickerCapabilities } from './types';
 
 /**
  * A rotation (degrees, about the normalized box centre) → the 2×3 gradient
- * `transform` — the minimum-viable authoring of P4's affine on EVERY gradient
+ * `transform`: the minimum-viable authoring of P4's affine on EVERY gradient
  * kind (radial / angular / diamond have no `angle` field, so this is their only
  * rotate control; for linear it composes on top of the axis). `T = translate(c)
  * · R(deg) · translate(-c)` with `c = (0.5, 0.5)`. `0°` maps back to `undefined`
@@ -47,7 +47,7 @@ export function rotationToGradientTransform(
   ];
 }
 
-/** Read the rotation (degrees, 0–359) back from a transform's linear part. */
+/** Read the rotation (degrees, 0-359) back from a transform's linear part. */
 export function rotationFromGradientTransform(
   transform: GradientTransform | undefined,
 ): number {
@@ -200,7 +200,7 @@ export function GradientPanel({
       )}
 
       {/* Rotation → the 2×3 `transform` (P4). Shown ONLY for gradient kinds with
-          no native `angle` (radial + diamond) — it's their sole rotate control.
+          no native `angle` (radial + diamond): it's their sole rotate control.
           Linear + angular rotate via their own `Angle` field above, so showing
           Rotate too would be a redundant second rotation control. Wrapped in a
           <label> so the input has an accessible name (no test-only props). */}

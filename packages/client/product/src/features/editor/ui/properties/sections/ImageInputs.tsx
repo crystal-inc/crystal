@@ -36,7 +36,7 @@ export function ImageInputs({
     setTileScale,
   } = useImage(selection.targets);
   if (!exists) return null;
-  // For multi-selection the "Replace image" button always shows — even when
+  // For multi-selection the "Replace image" button always shows, even when
   // the underlying srcs differ. The remove button hides when MIXED so we don't
   // wipe non-empty siblings unintentionally.
   const concreteSrc = valueOrFallback<string>(src, '');
@@ -107,8 +107,8 @@ export function ImageInputs({
         )}
       </Properties.Stack>
 
-      {/* TODO(image-tone-adjustments): the seven tone controls — exposure,
-          contrast, saturation, temperature, tint, highlights, shadows — are
+      {/* TODO(image-tone-adjustments): the seven tone controls (exposure,
+          contrast, saturation, temperature, tint, highlights, shadows) are
           not offered. They wrote values the canvas does not honour, so the
           panel showed seven sliders that moved a number and changed no pixel.
           That is worse than their absence: from the panel, an ineffective
@@ -120,14 +120,14 @@ export function ImageInputs({
           adjustments keeps them and round-trips them.
 
           TODO(image-in-the-picker): and when they come back, they should not
-          come back HERE. An image is a FILL — the same fill a rectangle with a
-          background image has — so it belongs in the colour picker's image
+          come back HERE. An image is a FILL (the same fill a rectangle with a
+          background image has) so it belongs in the colour picker's image
           tab, configured where it is chosen, alongside the solid and gradient
           tabs. A node whose image is a fill and a node whose image is a "node
           type" are the same thing to a designer, and today they are two
           surfaces with two vocabularies: one configures its image in the
           picker, the other in a properties section that only exists for it.
-          Fit belongs in that move too, even though Fit works today — splitting
+          Fit belongs in that move too, even though Fit works today: splitting
           image configuration across two places is the thing to fix, not which
           half of it currently functions. */}
     </Properties.Section>

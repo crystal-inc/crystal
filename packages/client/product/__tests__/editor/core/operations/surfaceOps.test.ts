@@ -29,7 +29,7 @@ import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSel
  * undo entry), never-silent-on-degenerate-input, all-or-nothing atomicity,
  * and the selection side-effect. Each test boots a real in-memory
  * `WorkspaceDoc`, attaches the scene shim so writes land on the doc's actual
- * SceneGraph (undo-trackable), then asserts against the GRAPH — engine truth.
+ * SceneGraph (undo-trackable), then asserts against the GRAPH: engine truth.
  */
 
 const cleanups: Array<() => void> = [];
@@ -95,9 +95,9 @@ describe('updateComponent (plugin surface)', () => {
   });
 });
 
-// ─── convertNodeType — multi-node all-or-nothing atomicity ───────────────────
+// ─── convertNodeType: multi-node all-or-nothing atomicity ───────────────────
 
-describe('convertNodeType (surface) — atomicity', () => {
+describe('convertNodeType (surface): atomicity', () => {
   it('converts every eligible frame in ONE undo entry', async () => {
     const { doc, graph } = await setup();
     await doc.atomic('seed', () => {
@@ -120,7 +120,7 @@ describe('convertNodeType (surface) — atomicity', () => {
 
   it('all-or-nothing: if ANY conversion is parent-blocked, NONE convert', async () => {
     // f1 lives at root (frame→section legal). f2 is nested inside a plain
-    // frame — section.allowedParentTypes = ['section'] rejects a frame parent,
+    // frame: section.allowedParentTypes = ['section'] rejects a frame parent,
     // so canConvertNodeType(f2 → section) is false. The op validates ALL ids
     // before mutating (it returns OperationResult, so a mid-loop failure would
     // NOT roll back the atomic), so f1 must ALSO stay a frame.
@@ -138,7 +138,7 @@ describe('convertNodeType (surface) — atomicity', () => {
     });
 
     expect(res.ok).toBe(false);
-    // NEITHER node converted — partial conversion would leave a mixed state.
+    // NEITHER node converted: partial conversion would leave a mixed state.
     expect(graph.getNode('f1')!.type).toBe('frame');
     expect(graph.getNode('f2')!.type).toBe('frame');
     // No undo entry for a rejected op (no mutation happened).
@@ -146,7 +146,7 @@ describe('convertNodeType (surface) — atomicity', () => {
   });
 });
 
-// ─── alignSelection — write-back + degenerate ────────────────────────────────
+// ─── alignSelection: write-back + degenerate ────────────────────────────────
 
 describe('alignSelection (surface)', () => {
   it('align-left moves all nodes to the min x in ONE undo entry', async () => {
@@ -194,7 +194,7 @@ describe('alignSelection (surface)', () => {
   });
 });
 
-// ─── distributeSelection — degenerate (<3) vs real (≥3) ───────────────────────
+// ─── distributeSelection: degenerate (<3) vs real (≥3) ───────────────────────
 
 describe('distributeSelection (surface)', () => {
   it('leaves two nodes untouched, then gives the interior of three one equal-gap receipt', async () => {
@@ -233,7 +233,7 @@ describe('distributeSelection (surface)', () => {
   });
 });
 
-// ─── duplicateNodes — clone + selection + ONE undo ────────────────────────────
+// ─── duplicateNodes: clone + selection + ONE undo ────────────────────────────
 
 describe('duplicateNodes (surface)', () => {
   it('creates a clone, selects it, and produces ONE undo entry', async () => {
@@ -299,7 +299,7 @@ describe('duplicateNodes (surface)', () => {
 
     expect(res.ok).toBe(false);
     expect(res.error?.code).toBe('duplicate-failed');
-    // No partial copy — the graph is exactly as it was.
+    // No partial copy: the graph is exactly as it was.
     expect(graph.getAllNodes().size).toBe(nodesBefore);
     // Selection untouched by the rejected command.
     expect([
@@ -330,7 +330,7 @@ describe('duplicateNodes (surface)', () => {
 
     expect(res.ok).toBe(false);
     expect(res.error?.code).toBe('duplicate-failed');
-    // No partial copy — the graph is exactly as it was, minus the removal.
+    // No partial copy: the graph is exactly as it was, minus the removal.
     expect(graph.getAllNodes().size).toBe(nodesBefore);
     // Selection untouched by the rejected command (still names the removed 'a').
     expect([
@@ -379,7 +379,7 @@ describe('duplicateNodes (surface)', () => {
     expect(childrenAfter.filter((id) => childrenBefore.includes(id))).toEqual(
       childrenBefore,
     );
-    // ONE entry for the whole thing — which is what makes one Undo enough.
+    // ONE entry for the whole thing, which is what makes one Undo enough.
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
     doc.undo.undo();
@@ -490,7 +490,7 @@ describe('duplicateNodes (surface)', () => {
   });
 });
 
-// ─── unwrapContainer — promote children + remove container + ONE undo ─────────
+// ─── unwrapContainer: promote children + remove container + ONE undo ─────────
 
 describe('unwrapContainer (surface)', () => {
   it('promotes children to the parent and removes the container in ONE undo entry', async () => {

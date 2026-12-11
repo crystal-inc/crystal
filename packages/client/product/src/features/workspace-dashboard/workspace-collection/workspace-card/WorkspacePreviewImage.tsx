@@ -14,8 +14,8 @@ interface WorkspacePreviewImageProps {
 /**
  * A workspace's baked preview.
  *
- * What is under it before one exists is the CALLER's surface and nothing else
- * — never a generated pattern standing in for the workspace, which would read
+ * What is under it before one exists is the CALLER's surface and nothing else,
+ * never a generated pattern standing in for the workspace, which would read
  * as content and be wrong about a workspace nobody has seen yet.
  *
  * The image is loaded only once its own surface becomes visible, which is also

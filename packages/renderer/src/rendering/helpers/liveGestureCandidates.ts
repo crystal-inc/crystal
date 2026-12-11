@@ -6,7 +6,7 @@ import {
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { GesturePresence } from '../../core/PresenceProvider';
 
-/** Names the nodes near a rect — `SpatialIndex.search`'s shape, as a value. */
+/** Names the nodes near a rect: `SpatialIndex.search`'s shape, as a value. */
 export type UnindexedNodeSearch = (rect: Bounds) => readonly string[];
 
 /** The committed index and its exact graph owner; never the drawn projection. */
@@ -17,7 +17,7 @@ export interface CommittedCandidateIndex {
 
 /**
  * The ids a gesture or layout preview has moved: overrides and descendants,
- * because a container carries its subtree — a child of a dragged frame has no
+ * because a container carries its subtree; a child of a dragged frame has no
  * override of its own and still moves the full distance its parent does.
  */
 function movedNodeIds(

@@ -1,6 +1,6 @@
 {
   "id": "09-bullet-list",
-  "description": "Three-item bullet list — checks listPrefix glyph + listIndent + per-item pm ranges.",
+  "description": "Three-item bullet list: checks listPrefix glyph + listIndent + per-item pm ranges.",
   "fragmentJson": {
     "type": "doc",
     "content": [

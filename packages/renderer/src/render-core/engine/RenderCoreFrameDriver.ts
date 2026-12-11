@@ -41,7 +41,7 @@ export interface RenderCoreFrameDriverHost {
   /**
    * Tell the host's GPU probe that a new animation frame began. Its fallback
    * bound closes on this timestamp; the probe deliberately does NOT schedule an
-   * rAF of its own, because doing so would keep a render-on-demand loop awake —
+   * rAF of its own, because doing so would keep a render-on-demand loop awake:
    * the instrument perturbing exactly what it measures.
    */
   noteGpuLoopEntry(): void;
@@ -49,7 +49,7 @@ export interface RenderCoreFrameDriverHost {
   takeGpuTimings(): readonly GpuFrameTiming[];
   /**
    * Close out the input-latency probe for this tick and return what resolved.
-   * Must run inside the turn that rendered — the drawing buffer is not
+   * Must run inside the turn that rendered: the drawing buffer is not
    * preserved, so a read one task later reads black.
    */
   takeLatencySamples(
@@ -57,7 +57,7 @@ export interface RenderCoreFrameDriverHost {
     tilesRerastered: number,
     visualIdentity: InputVisualIdentity | null,
   ): readonly InputLatencySample[];
-  /** What the backing host's metrics measure — see `FrameMetricsCapabilities`. */
+  /** What the backing host's metrics measure; see `FrameMetricsCapabilities`. */
   frameMetricsCapabilities(): FrameMetricsCapabilities;
 }
 
@@ -75,7 +75,7 @@ export class RenderCoreFrameDriver {
   private lastGpuFrame = 0;
   /**
    * Wake attribution, accumulated between emitted samples. Three preallocated
-   * dense counters — recording a wake is one property increment, with no clock
+   * dense counters: recording a wake is one property increment, with no clock
    * reading and no allocation, which is what lets this stay on the production
    * path rather than only running while the overlay is open. The sparse
    * per-frame projection is built inside `emitMetrics`, where a sink is already
@@ -92,7 +92,7 @@ export class RenderCoreFrameDriver {
   /**
    * A wake source pushed a change signal.
    *
-   * @param source which one — see {@link WakeSource}. Recorded under
+   * @param source which one; see {@link WakeSource}. Recorded under
    *   `signalled`, and additionally under `woke` when this call is what armed a
    *   new animation frame (i.e. the loop was asleep). The two are separate on
    *   purpose: a source that signals an already-running loop kept it awake, it
@@ -146,7 +146,7 @@ export class RenderCoreFrameDriver {
    *   Omitted by callers that only want the arming (they have already recorded
    *   their signal).
    * @returns whether a NEW animation frame was armed. `false` means the loop was
-   *   already running (or the engine is destroyed) — this call kept nothing
+   *   already running (or the engine is destroyed). This call kept nothing
    *   awake that was not already awake.
    */
   wake(source?: WakeSource): boolean {

@@ -19,7 +19,7 @@ const image = {
   thumbnailUrl: 'https://images.pexels.com/photos/123/a.jpg?w=320',
 };
 describe('query-only image-search contract', () => {
-  it('registers a query-only input trimmed to 1–120 characters', () => {
+  it('registers a query-only input trimmed to 1-120 characters', () => {
     expect(apiContract.imageSearch).toBe(imageSearchContract);
     expect(ImageSearchInputSchema.parse({ query: ' coffee ' })).toEqual({
       query: 'coffee',

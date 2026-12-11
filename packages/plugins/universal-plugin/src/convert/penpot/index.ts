@@ -54,22 +54,22 @@ function penpotStopToNeutral(s: PenpotStop): Stop {
 }
 
 /**
- * The Penpot {@link HostConverter} — TOTAL + BIDIRECTIONAL.
+ * The Penpot {@link HostConverter}: TOTAL + BIDIRECTIONAL.
  *
  * - `HPaint` = the Penpot {@link Fill}; `HStroke` = the native penpot {@link PenpotHostStroke};
- *   `HEffect` = {@link PenpotEffect} (a `shadow` | `blur` union — penpot has no single
+ *   `HEffect` = {@link PenpotEffect} (a `shadow` | `blur` union: penpot has no single
  *   effect type). The NEUTRAL → HOST members return the {@link ConversionResult} envelope
  *   ({@link convertPaintToPenpot} reports gradient-shear, {@link convertStrokeToPenpot}
  *   reports dash-preset collapse; effect is lossless → `degrades: []`).
  * - `paintToNeutral` is the inbound inverse of {@link convertPaintToPenpot}. It reads
  *   solid fills AND both gradient types (`linear` + `radial`). Unlike Figma, RADIAL
- *   survives the round-trip in BOTH directions — Penpot supports it natively — so
+ *   survives the round-trip in BOTH directions (Penpot supports it natively), so
  *   there is no outbound-only asymmetry here.
  * - `strokeToHost` / `strokeToNeutral` map a neutral SOLID-color stroke ↔ a native penpot
  *   `Stroke` (loud read degrade: gradient stroke paint, `strokeStyle` mixed/none/svg,
  *   arrow/marker or asymmetric caps; the write-side dash interval → strokeStyle preset
  *   reports its loss in `degrades`). `effectToHost` / `effectToNeutral` map the neutral
- *   effect kinds ↔ penpot shadows + layer blur (loud degrade: neutral `backgroundBlur` —
+ *   effect kinds ↔ penpot shadows + layer blur (loud degrade: neutral `backgroundBlur`;
  *   penpot has no background blur).
  */
 export const penpotConverter: HostConverter<

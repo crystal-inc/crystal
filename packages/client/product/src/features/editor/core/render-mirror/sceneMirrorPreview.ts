@@ -85,8 +85,8 @@ function readinessFor(workspaceId: string) {
 
 /**
  * Settles once the frame drawn now has been presented: a frame's animation
- * callbacks run BEFORE it is painted, so the second one — and a task after
- * it — is the first point at which the previous frame is on screen.
+ * callbacks run BEFORE it is painted, so the second one, and a task after
+ * it, is the first point at which the previous frame is on screen.
  */
 const presented = () =>
   new Promise<void>((resolve) =>
@@ -215,7 +215,7 @@ export function attachSceneMirrorPreview(
     canvas.setAttribute('aria-hidden', 'true');
     // Hidden until it holds the picture, so it never flashes an empty surface.
     // Blurred for as long as it is shown: it is the file as it last looked,
-    // standing in until the file itself is open — not something to read or
+    // standing in until the file itself is open, not something to read or
     // reach for while the loading bar is still filling.
     canvas.style.cssText = `position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;filter:blur(${PICTURE_BLUR_PX}px)`;
     preview = {

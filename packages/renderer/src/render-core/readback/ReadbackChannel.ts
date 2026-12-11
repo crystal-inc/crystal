@@ -1,8 +1,8 @@
 /**
  * The renderer → TS read-back channel contract (spec §14.2).
  *
- * Some derived geometry — text layout snapshots, text extents, label
- * measurement — is computed inside the Rust render core but needed back on the
+ * Some derived geometry (text layout snapshots, text extents, label
+ * measurement) is computed inside the Rust render core but needed back on the
  * TS side (editor caret/selection overlays, auto-resize box-fit, container-label
  * collision avoidance, …). This interface is that boundary.
  *
@@ -30,7 +30,7 @@ import type {
  * Resolves a string node id to the interned numeric id render-core's wasm
  * exports take. The delta serializer (`DeltaSerializerV2.internedId`) owns this
  * intern table, so the flip binds this to `serializer.internedId.bind(...)`.
- * Returns `undefined` when the id was never interned or has been retired — the
+ * Returns `undefined` when the id was never interned or has been retired: the
  * channel degrades gracefully (snapshot → `null`, extents → `{ 0, 0 }`).
  */
 export type NodeIdResolver = (nodeId: string) => number | undefined;
@@ -40,13 +40,13 @@ export interface ReadbackChannel {
    * Synchronous laid-out geometry of a text node, decoded from render-core's
    * cached layout. Returns `null` when the node isn't a laid-out text node
    * (cache miss / unknown id). Synchronous because the editor reads it inline
-   * while mapping a caret/selection — at the flip this reads a pushed cache; the
+   * while mapping a caret/selection, at the flip this reads a pushed cache; the
    * direct wasm read here is structured so a cache slots in transparently.
    *
    * GLYPH-COMPLETE `LayoutResult` (9b.8): one snapshot record per cached
    * visual line (including soft wraps), with painted geometry (blockStart, baseline, blockSize,
    * inlineSize, pmStart/pmEnd) and per-run PM spans + painted extents PLUS the
-   * glyph-level fields the caret/selection mappers index between glyphs —
+   * glyph-level fields the caret/selection mappers index between glyphs:
    * `glyphAdvances` (run-local cumulative trailing edge per source code unit),
    * `graphemeToSourceCodeUnit`, and `sourceText`. See
    * {@link decodeLayoutSnapshot}.
@@ -61,7 +61,7 @@ export interface ReadbackChannel {
 
   /**
    * EYEDROPPER PIXEL READ-BACK (9b.7). The RGBA of a single DEVICE pixel at
-   * top-left screen-space `(x, y)` on the painted GL/Skia surface — the ONLY
+   * top-left screen-space `(x, y)` on the painted GL/Skia surface: the ONLY
    * renderer→TS pixel channel besides the text snapshots. The eyedropper reads
    * color from this channel. The in-process host answers synchronously. `x` / `y` are DEVICE
    * pixels (the caller multiplies CSS coords by `canvas.width / rect.width`,
@@ -94,8 +94,8 @@ export interface RenderCoreReadbackExports {
 
 /**
  * Decode the first pixel of a `sample_pixels` buffer into a normalized
- * {@link RGBA} (0–1 channels). The wire is tightly-packed UNPREMULTIPLIED
- * RGBA8888, row-major, top-left first — so the leading 4 bytes are the pixel at
+ * {@link RGBA} (0-1 channels). The wire is tightly-packed UNPREMULTIPLIED
+ * RGBA8888, row-major, top-left first, so the leading 4 bytes are the pixel at
  * the read's origin. PURE + exported so it can be unit-tested against a
  * hand-built buffer that pins this decoder to the Rust encoder's byte layout. A
  * buffer shorter than 4 bytes (out-of-bounds / failed read) decodes to `null`.
@@ -114,7 +114,7 @@ const WRITING_MODE: WritingMode = 'horizontal-tb';
 const DIRECTION: Direction = 'ltr';
 
 /**
- * Wire version of the layout snapshot — must match render-core's
+ * Wire version of the layout snapshot: must match render-core's
  * `LAYOUT_SNAPSHOT_VERSION`. The decoder reads this byte first and returns an
  * empty result on a mismatch, so a stale Rust/TS pairing fails closed (no caret)
  * rather than mis-parsing the byte stream.
@@ -330,7 +330,7 @@ interface MakeRunFields {
  * `glyphAdvances` + `graphemeToSourceCodeUnit` + `sourceText` come straight off
  * the wire so `mapPMPosToLayout` / `screenPosToPMPos` / `expandSelectionToWord`
  * read them like an in-thread `LayoutResult`. Style fields (font, color,
- * decoration) the snapshot doesn't carry stay defaulted — the caret/selection
+ * decoration) the snapshot doesn't carry stay defaulted: the caret/selection
  * mappers don't read them. `graphemeToCodeUnit` (PAINTED-side, used only by the
  * in-thread truncate pass) stays empty: the read-back path never re-truncates.
  */
@@ -429,18 +429,18 @@ export function createRenderCoreReadbackChannel(
 
       // ORDER CONTRACT (render-core `wasm_api::readback`): `_text_layout_snapshot(id)`
       // SERIALIZES into the static buffer and returns its pointer;
-      // `_text_layout_snapshot_len` returns the length of THAT last serialize —
-      // it must be read AFTER the snapshot call. Reading it first returned the
+      // `_text_layout_snapshot_len` returns the length of THAT last serialize.
+      // It must be read AFTER the snapshot call. Reading it first returned the
       // PREVIOUS snapshot's length: whenever the layout length changed between
       // polls (every keystroke while editing), the slice below carried the
       // wrong byte count and `decodeLayoutSnapshot` ran off the buffer
-      // (`RangeError: Offset is outside the bounds of the DataView` — the
+      // (`RangeError: Offset is outside the bounds of the DataView`: the
       // caret/selection overlay warning storm).
       const ptr = mod._text_layout_snapshot(id);
       const len = mod._text_layout_snapshot_len(id);
       if (len === 0 || ptr === 0) return null;
 
-      // Copy the bytes off the heap before decoding — HEAPU8.buffer can be
+      // Copy the bytes off the heap before decoding: HEAPU8.buffer can be
       // detached/grown by a later wasm call, and the static return buffer is
       // overwritten by the next snapshot call.
       const bytes = mod.HEAPU8.slice(ptr, ptr + len);
@@ -482,7 +482,7 @@ export function createRenderCoreReadbackChannel(
       const ptr = mod._sample_pixels(Math.round(x), Math.round(y), 1, 1);
       const len = mod._sample_pixels_len();
       if (ptr === 0 || len < 4) return null;
-      // Copy the bytes off the heap before decoding — HEAPU8.buffer can be
+      // Copy the bytes off the heap before decoding: HEAPU8.buffer can be
       // detached/grown by a later wasm call, and the static return buffer is
       // overwritten by the next `sample_pixels` call.
       const bytes = mod.HEAPU8.slice(ptr, ptr + len);

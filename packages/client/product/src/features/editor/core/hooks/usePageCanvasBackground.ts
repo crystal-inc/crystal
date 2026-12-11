@@ -9,8 +9,8 @@ import { usePages } from './usePage';
 /**
  * The active page's canvas background, and the edit that sets it.
  *
- * `background` is what the canvas shows — the page's own, else the reader's
- * default; `own` says whether the page has one. Setting it writes the PAGE —
+ * `background` is what the canvas shows: the page's own, else the reader's
+ * default; `own` says whether the page has one. Setting it writes the PAGE:
  * one labelled undo step, shared with everyone on the document.
  */
 export function usePageCanvasBackground(): {

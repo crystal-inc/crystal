@@ -33,7 +33,7 @@ const reports = files.map((file) => JSON.parse(readFileSync(file, 'utf8')));
 const fmt = (value) =>
   value == null ? '-' : value >= 100 ? value.toFixed(0) : value.toFixed(1);
 const pad = (text, width) => String(text).padStart(width);
-const range = (bounds) => (bounds ? `${fmt(bounds.lower)}–${fmt(bounds.upper)}` : '-');
+const range = (bounds) => (bounds ? `${fmt(bounds.lower)}-${fmt(bounds.upper)}` : '-');
 
 function row(step) {
   if (!step.summary) return {};
@@ -252,7 +252,7 @@ for (const report of reports) {
   console.log(
     `  verdict: ${verdict.exitCode === 0 ? 'pass' : verdict.exitCode === 1 ? 'threshold failed' : 'withheld (invalid sample)'}` +
       (verdict.comparisons.some((comparison) => !comparison.m2Available) ? ' (M2 gate withheld)' : '') +
-      ' — thresholds await owner approval',
+      '; thresholds await owner approval',
   );
   exitCode = Math.max(exitCode, verdict.exitCode);
 }

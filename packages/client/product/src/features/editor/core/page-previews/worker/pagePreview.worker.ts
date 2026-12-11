@@ -2,7 +2,7 @@
 // and renders its pages off the editor's thread (see `pagePreviewWorkerRuntime`).
 //
 // Its import graph is held to the engine, workspace, format and renderer
-// packages and render-core — nothing that touches `document` or
+// packages and render-core. Nothing that touches `document` or
 // `localStorage` at module scope (`localPagePreviewBaker.test.ts`).
 import {
   createPagePreviewWorkerRuntime,

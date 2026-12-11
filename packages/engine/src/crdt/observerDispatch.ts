@@ -1,10 +1,10 @@
 /**
- * Observer-pipeline dispatch helpers — isolated from generic utils so their
+ * Observer-pipeline dispatch helpers: isolated from generic utils so their
  * semantics (never rethrow; always log with label) aren't accidentally reused
  * for other swallow-and-continue patterns.
  *
  * Both helpers exist so one failing hook/subscriber doesn't abort the rest of
- * the observer fan-out — a single buggy downstream consumer shouldn't break
+ * the observer fan-out: a single buggy downstream consumer shouldn't break
  * unrelated subscribers.
  */
 

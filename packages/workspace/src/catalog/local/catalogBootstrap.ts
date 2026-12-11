@@ -160,7 +160,7 @@ export function applyBootstrap(
     }
 
     // The project a fresh catalog opens on is not an empty shelf. Only the
-    // catalog record is written — the document itself is created on first open,
+    // catalog record is written: the document itself is created on first open,
     // exactly as it is for a workspace made from the add button.
     const { workspaceId } = bootstrap;
     if (

@@ -1,5 +1,5 @@
 /**
- * Task 9c.1 — project scene node AABBs into captured device-pixel screen space
+ * Task 9c.1: project scene node AABBs into captured device-pixel screen space
  * for the SSIM attribution pass, tagging each with its re-baseline visual flag.
  *
  * The attribution pass (`attributeDivergence`) needs every node's box in the SAME
@@ -92,7 +92,7 @@ export function projectNodeBoxes(
     const sw = wb.width * scale * dpr;
     const sh = wb.height * scale * dpr;
 
-    // Cull boxes fully off-frame — they can't overlap any divergent window.
+    // Cull boxes fully off-frame. They can't overlap any divergent window.
     if (sx + sw < 0 || sy + sh < 0 || sx > deviceWidth || sy > deviceHeight)
       continue;
 

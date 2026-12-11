@@ -8,7 +8,7 @@ import type { LineHeightValue, LetterSpacingValue } from './schema';
  *   "16"         → { unit: 'px',      value: 16 }
  *   "150%"       → { unit: 'percent', value: 150 }
  *
- * Negative line-height is clamped to invalid (returns `null`) — the UI
+ * Negative line-height is clamped to invalid (returns `null`): the UI
  * shouldn't reach negative values via this parser.
  */
 export function parseLineHeight(input: string): LineHeightValue | null {
@@ -42,7 +42,7 @@ export function formatLineHeight(v: LineHeightValue): string {
  *
  *   ""           → { unit: 'px',      value: 0 }   (empty = 0px)
  *   "12"         → { unit: 'px',      value: 12 }
- *   "-2"         → { unit: 'px',      value: -2 }  (negative is valid — chars overlap)
+ *   "-2"         → { unit: 'px',      value: -2 }  (negative is valid: chars overlap)
  *   "10%"        → { unit: 'percent', value: 10 }
  */
 export function parseLetterSpacing(input: string): LetterSpacingValue | null {

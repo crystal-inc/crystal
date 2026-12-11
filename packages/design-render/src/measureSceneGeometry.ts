@@ -26,7 +26,7 @@ export interface MeasuredSceneGeometry {
   readonly boxes: Map<string, CrystalLocalBox>;
   /** Measured content extent of each text node in `nodeIds`, at its resolved box. */
   readonly textExtents: Map<string, CrystalTextExtent>;
-  /** The boxes the projection moved, keyed by node id — what a caller would commit. */
+  /** The boxes the projection moved, keyed by node id: what a caller would commit. */
   readonly patches: ReadonlyMap<string, CrystalLocalBox>;
   /** Stable codes for what stopped the projection or a measurement short, unsorted. */
   readonly diagnostics: readonly string[];

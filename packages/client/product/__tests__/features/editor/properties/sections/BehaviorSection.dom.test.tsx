@@ -67,7 +67,7 @@ afterEach(() => {
 describe('BehaviorSection', () => {
   it('adds and edits a behavior, then changes its target, toggles it, and removes it', async () => {
     const { user, doc, readEntries } = await renderSection(['r']);
-    expect(screen.getByText('—')).toBeTruthy();
+    expect(screen.getByText('-')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Add behavior' }));
     await waitFor(() => expect(readEntries()).toHaveLength(1));
     const afterAdd = doc.undo.undoStackLength;
@@ -121,7 +121,7 @@ describe('BehaviorSection', () => {
     await waitFor(() => expect(readEntries()[0]!.enabled).toBe(true));
     await user.click(screen.getByRole('button', { name: 'Remove behavior 1' }));
     await waitFor(() => expect(readEntries()).toEqual([]));
-    expect(screen.getByText('—')).toBeTruthy();
+    expect(screen.getByText('-')).toBeTruthy();
   });
 
   it('on a frame lists own entries, then descendants with owner name, ×n and a jump control', async () => {
@@ -204,7 +204,7 @@ describe('BehaviorSection', () => {
     await user.tab();
 
     expect(
-      screen.getByText('16,386 / 16,384 bytes — over the limit, not saved'),
+      screen.getByText('16,386 / 16,384 bytes: over the limit, not saved'),
     ).toBeTruthy();
     expect(css.getAttribute('aria-invalid')).toBe('true');
     expect(css.value).toHaveLength(MAX_BEHAVIOR_CODE_BYTES / 2 + 1);

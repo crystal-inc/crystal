@@ -19,7 +19,7 @@ import {
 } from '@repo/renderer';
 
 /**
- * Internal logic for insertNodeAtPoint — pure work, no atomic boundary.
+ * Internal logic for insertNodeAtPoint: pure work, no atomic boundary.
  * Use `insertNodeAtPoint` (without underscore) from external callers.
  */
 async function _insertNodeAtPoint(
@@ -73,7 +73,7 @@ async function _insertNodeAtPoint(
  * transient `_children` subtree (e.g. from SVG parse) and runs the
  * post-place absorb step.
  *
- * Surface op — callable from UI flows (drag-and-drop, click-to-create,
+ * Surface op: callable from UI flows (drag-and-drop, click-to-create,
  * paste-at-cursor) and from the AI bridge (e.g. AI-driven inserts at a
  * specific world point).
  */

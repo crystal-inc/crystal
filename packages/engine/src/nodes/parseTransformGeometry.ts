@@ -130,7 +130,7 @@ function readEnumerableValue(
  * Reads an optional transform field under the same protocol the required ones
  * use: one descriptor inspection, one value read, then a type check. A missing
  * own descriptor yields `undefined` (the field is simply not carried), while a
- * present-but-wrongly-typed value — `undefined` included — is invalid geometry.
+ * present-but-wrongly-typed value, `undefined` included, is invalid geometry.
  */
 function parseOptionalTransformField<T>(
   candidate: Record<PropertyKey, unknown>,

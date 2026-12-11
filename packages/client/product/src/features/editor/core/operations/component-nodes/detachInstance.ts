@@ -28,7 +28,7 @@ type OperationFailure = NonNullable<OperationResult['error']>;
  * Carries a failed step's error OUT of the transaction that has to roll back.
  *
  * A step reporting `ok: false` mid-batch would let the transaction commit the
- * instances detached before it — half a gesture, and no way back in one undo.
+ * instances detached before it: half a gesture, and no way back in one undo.
  * So the failure is THROWN, which reverts the whole action, and this class is
  * what survives the rollback so the caller still gets the original code.
  */
@@ -53,7 +53,7 @@ function noActiveDoc(): OperationResult {
  * Run the given detaches as ONE undoable action.
  *
  * Every entry point lands here, so a gesture is a single entry on the undo
- * stack whether it detached one instance or ten — and a step that fails takes
+ * stack whether it detached one instance or ten, and a step that fails takes
  * the whole gesture back with it instead of leaving half a selection detached.
  * The rejection `runWorkspaceAction` raises on rollback is turned back into an
  * `OperationResult`: callers report a failure, they don't handle a throw.
@@ -123,14 +123,14 @@ async function runDetach(
 /**
  * Detach ONE instance, NAMED.
  *
- * No user gesture arrives here — the shortcut and the instance menu both act on
+ * No user gesture arrives here: the shortcut and the instance menu both act on
  * a selection and go through `detachInstances`. What is left is the programmatic
  * surface: the `Operation` dispatch, and the `actions` bag the workspace surface
  * hands to plugins and the AI layer.
  *
  * That is what justifies the strict policy. A caller naming one node has
  * asserted which node it is, so a node that turns out not to be an instance is a
- * caller error and is reported as `not-instance` rather than quietly skipped —
+ * caller error and is reported as `not-instance` rather than quietly skipped:
  * the opposite reading from `detachInstances`, which is handed a selection.
  */
 export async function detachInstance(
@@ -161,7 +161,7 @@ export async function detachInstance(
  * Detach every instance a SELECTION holds, as one undoable action.
  *
  * A selection is whatever the user had selected, so nodes that are not
- * instances are not an error here — they are simply not the subject, the same
+ * instances are not an error here. They are simply not the subject, the same
  * reading `resetInstance` takes. Selecting no instance at all writes nothing.
  */
 export async function detachInstances(

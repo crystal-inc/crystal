@@ -16,7 +16,7 @@ interface BackgroundHistoryProps {
 
 function sequenceRange(snapshot: BackgroundTraceSnapshot): string {
   if (snapshot.firstSequence === null) return 'empty';
-  return `${snapshot.firstSequence}–${snapshot.lastSequence}`;
+  return `${snapshot.firstSequence}-${snapshot.lastSequence}`;
 }
 
 export const BackgroundHistory = memo(function BackgroundHistory({

@@ -1,5 +1,5 @@
 /**
- * resolveFallbackFont — pick the font that should render `codepoint` when the
+ * resolveFallbackFont: pick the font that should render `codepoint` when the
  * primary `(family, weight, italic)` doesn't cover it.
  *
  * Single source of truth for cross-family fallback resolution used by

@@ -17,8 +17,8 @@ export function getDefaultTokenValue(type: TokenType): TokenValue {
 /**
  * Every `TokenType`, keyed by the union itself so the runtime set cannot
  * drift from the type in either direction. Consumers that must enumerate the
- * closed list — the native-scene snapshot codec's token validator above all
- * — read this instead of re-listing the members, which is how a newly added
+ * closed list, the native-scene snapshot codec's token validator above all,
+ * read this instead of re-listing the members, which is how a newly added
  * type used to become a token the codec silently rejected.
  */
 /** Every token type, atomic and composite. */
@@ -28,7 +28,7 @@ export const TOKEN_TYPES: ReadonlySet<TokenType> = new Set(
 
 /**
  * Narrow an untrusted value to a `TokenType`. The entry point for decoders
- * reading a type off the wire — they get the narrowing instead of casting.
+ * reading a type off the wire. They get the narrowing instead of casting.
  */
 export function isTokenType(value: unknown): value is TokenType {
   return typeof value === 'string' && TOKEN_TYPES.has(value as TokenType);

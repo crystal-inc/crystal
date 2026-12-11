@@ -5,7 +5,7 @@ type Text = Extract<WebImportLayerNode, { kind: 'text' }>;
 /**
  * How far a one-line paragraph may fall short of its column and still be the
  * thing that sized it. Measured on crystal.design (Chromium and WebKit, 44
- * one-line paragraphs): shrink-to-fit columns sit 0–1/64 px from their line,
+ * one-line paragraphs): shrink-to-fit columns sit 0-1/64 px from their line,
  * constrained ones at least 20 px away. Half a pixel keeps both clear.
  */
 const CONTENT_WIDTH_SLACK = 0.5;
@@ -154,7 +154,7 @@ export function coalesceCapturedText(
     );
   // A centred or end-aligned line is placed by its column, and Crystal's line
   // can come out NARROWER than the browser's too (WebKit's synthesized bold is
-  // wider), which a content-sized box would push off centre — unless the
+  // wider), which a content-sized box would push off centre, unless the
   // column is itself shrink-to-fit: then it is exactly as wide as the line,
   // aligning inside it places nothing, and its parent places the column.
   const shrinkToFit = !anonymous && frame.flow?.sizing.horizontal === 'hug';

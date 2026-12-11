@@ -1,11 +1,11 @@
 /**
- * SceneGeometrySystem — an instance projection the work budget refuses.
+ * SceneGeometrySystem: an instance projection the work budget refuses.
  *
  * The refusal is a property of the scene, not of the frame: the same graph is
  * refused again on every frame. It used to leave the system's revision unset,
- * so every following frame — a pan, a zoom, an idle repaint — walked every
+ * so every following frame (a pan, a zoom, an idle repaint) walked every
  * instance of the page again before being refused again. On a 100k-node file
- * that was 300–1000 ms per camera step.
+ * that was 300-1000 ms per camera step.
  */
 import { describe, expect, it } from 'vitest';
 import {

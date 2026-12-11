@@ -1,7 +1,7 @@
 import { createNativeResourceBudget } from './render-core/NativeResourceBudget';
 import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
 /**
- * `TauriRenderCoreHost` — the IPC transport implementation of `RenderCoreHost`
+ * `TauriRenderCoreHost`: the IPC transport implementation of `RenderCoreHost`
  * (`@repo/renderer`) that drives the NATIVE Metal
  * render-core across the Tauri v2 command boundary. The `RenderCoreCanvasEngine`
  * engine holds this instead of the in-process WASM handle.
@@ -9,11 +9,11 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  * DESIGN (mirrors the Rust `RenderHost`):
  *   - PER-FRAME methods DO NOT INVOKE. `applyDeltas`, `setViewport`, `setChrome`,
  *     `setBackground` and the three `setModifier*` plus `cleanModifiers` buffer a
- *     record, and `render()` — the frame boundary — ships the accumulated frame as
+ *     record, and `render()`, the frame boundary, ships the accumulated frame as
  *     ONE `frame_commit`. The wire itself lives in `nativeFrameCodec`.
  *     While an earlier commit awaits native admission, the visible camera
  *     offers its pose to the presenter on a separate latest-only queue.
- *   - The REMAINING VOID methods are FIRE-AND-FORGET — `invoke` is issued
+ *   - The REMAINING VOID methods are FIRE-AND-FORGET: `invoke` is issued
  *     synchronously and the returned promise is NOT awaited. The FIRST rejection
  *     LATCHES the host DEAD: `onHostDead(reason)` fires ONCE and every later call
  *     is a no-op. The mount (`useCanvasEngine`) uses `onHostDead` to surface a
@@ -22,7 +22,7 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  *     invoke of its own: `flushFrame` resolves every delta buffered into the frame
  *     with the frame's i32 status, and maps a rejected frame to latch-dead +
  *     `-100`. CRUCIAL bounded contract: once DEAD, `applyDeltas` returns a resolved
- *     `0` (no-op success) — NOT a rejection or a negative code — so the engine's
+ *     `0` (no-op success), NOT a rejection or a negative code, so the engine's
  *     `recoverFromLateDeltaError` does NOT re-arm a BULK every frame against a
  *     permanently-failing transport; it idles while `onHostDead` surfaces the
  *     terminal renderer failure. A frame abandoned by teardown settles the same
@@ -49,9 +49,9 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  *   - `setCanvasActive` is EXEMPT from the dead-latch no-op: native updates
  *     RenderHost admission best-effort and independently updates the injected
  *     `CAMetalLayer` on the main thread. Layer cleanup remains valid after
- *     render-thread death — dispose `false` must still reach native or a stale
+ *     render-thread death: dispose `false` must still reach native or a stale
  *     Metal frame remains visible after renderer death.
- *   - `render` does not RENDER — the native side schedules its own frames. It is
+ *   - `render` does not RENDER: the native side schedules its own frames. It is
  *     the frame boundary, and the one place a `frame_commit` is issued. It always
  *     reports Full (`0`): the render thread owns its own timeslicing, so there is
  *     no Partial for it to hand back.
@@ -63,22 +63,22 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  * Most command names mirror the in-process ABI without its leading underscore.
  * `frame_commit` and the addressed export lifecycle are native transport
  * concerns, so they use their own explicit command names.
- * Binary payloads travel as the raw invoke BODY (a `Uint8Array` —
+ * Binary payloads travel as the raw invoke BODY (a `Uint8Array`:
  * Tauri v2 carries an `ArrayBuffer`/`Uint8Array` argument as a raw request body).
  * Scalar companions that must ride WITH a binary body are packed as a fixed
- * little-endian `u32` HEADER PREFIXED to the bytes — chosen over "JSON args + raw
+ * little-endian `u32` HEADER PREFIXED to the bytes: chosen over "JSON args + raw
  * body" because a header works regardless of whether the installed Tauri invoke
- * can carry BOTH a body and structured args (verified unavailable to us here — no
- * Tauri runtime — so the header is THE protocol). Non-binary calls pass a plain
+ * can carry BOTH a body and structured args (verified unavailable to us here, no
+ * Tauri runtime, so the header is THE protocol). Non-binary calls pass a plain
  * JSON args object.
  *
- * UNITS below are exactly what the WASM path sends at each call site — the Rust
+ * UNITS below are exactly what the WASM path sends at each call site: the Rust
  * side must interpret them identically. Citations point at the wasm caller.
  *
  * ── PER-FRAME STATE: no command of its own ─────────────────────────────────
  * These do NOT invoke. Each buffers one little-endian RECORD into the frame
  * (see `nativeFrameCodec`), and `render()` ships the whole frame as
- * ONE `frame_commit` — a raw body, replying with the frame's delta status. The
+ * ONE `frame_commit`: a raw body, replying with the frame's delta status. The
  * units are unchanged from the per-command era; only the carrier moved.
  *
  *   method              | frame record        | record body
@@ -108,7 +108,7 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  *   cleanModifiers      | CLEAN_MODIFIERS     | (empty)
  *
  * ── STANDALONE COMMANDS: one invoke each ───────────────────────────────────
- * Everything whose timing is NOT the frame's — resources a later frame's delta
+ * Everything whose timing is NOT the frame's; resources a later frame's delta
  * references, OS-driven resize, read-backs, exports, layer lifecycle.
  *
  *   method              | command             | payload
@@ -116,12 +116,12 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  *   render              | frame_commit        | body: the buffered frame (above)
  *                       |                     |   → i32: the frame's delta status, or a
  *                       |                     |   FRAME_ERROR code (terminal protocol skew)
- *   resizeSurface       | resize_surface      | { width, height } — DEVICE px (clientW/H × dpr)
+ *   resizeSurface       | resize_surface      | { width, height }: DEVICE px (clientW/H × dpr)
  *                       |                     |   → i32 resize status; 0 committed, nonzero retained old surface
  *                       |                     |   (RenderCoreCanvasEngine.applyDensity)
- *   setDebugTiles       | set_debug_tiles     | { on } — bool
- *   setProgramsPaused   | set_programs_paused | { paused } — bool
- *   setPhantomCheck     | set_phantom_check   | { on } — bool
+ *   setDebugTiles       | set_debug_tiles     | { on }: bool
+ *   setProgramsPaused   | set_programs_paused | { paused }: bool
+ *   setPhantomCheck     | set_phantom_check   | { on }: bool
  *   registerFont        | register_font       | body: [u32 familyId, u32 faceId,
  *                       |                     |        u32 weight, u32 style(italic?1:0),
  *                       |                     |        u32 flags] LE ++ ttf bytes
@@ -132,7 +132,7 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  *   layoutSnapshot      | text_layout_snapshot| { id } → ArrayBuffer
  *   readFrameMetrics    | read_frame_metrics  | (none) → fixed-layout metrics buffer
  *                       |                     |   ++ the appended native present block
- *                       |                     |   (nativePresentMetrics.ts) — this host's
+ *                       |                     |   (nativePresentMetrics.ts): this host's
  *                       |                     |   own render-thread frame timing
  *   samplePixel         | sample_pixels       | { x, y, w:1, h:1 } → 4 RGBA bytes
  *                       |                     |   x,y = DEVICE px, top-left origin
@@ -140,14 +140,14 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  *                       |                     |   → request id
  *   exportNodePdf       | export_node_pdf     | { id, contentsOnly } → [status u8][reportLen u32][report][pdf]
  *   exportRegion        | begin_export_region | { viewportX, viewportY, scale, width, height,
- *                       |                     |   dpr, backgroundRgb } — an EXPLICIT camera in
+ *                       |                     |   dpr, backgroundRgb }: an EXPLICIT camera in
  *                       |                     |   the same units as setViewport, so the bake
  *                       |                     |   ignores the on-screen viewport entirely
  *   awaitExport         | await_export        | { id } → addressed terminal outcome
  *   cancelExport        | cancel_export       | { id } → bool
  *   setCanvasRect       | set_canvas_output_rect | { rect } → this output's clip geometry
  *   setCanvasActive     | set_canvas_active   | { active, owner? } → opaque activation ticket
- *                       |                     |   LIFECYCLE only — no geometry. A hide returns
+ *                       |                     |   LIFECYCLE only: no geometry. A hide returns
  *                       |                     |   its exact ticket, protecting replacements and
  *                       |                     |   independent outputs. See wireCanvasActive.ts
  *
@@ -287,7 +287,7 @@ function errMessage(err: unknown): string {
  *
  * WHY. Every RenderHost call is serialized through one FIFO with a single
  * request in flight, so on a pan the queue grows whenever frames are produced
- * faster than the IPC round-trip drains them — and the camera falls further
+ * faster than the IPC round-trip drains them, and the camera falls further
  * behind the input for as long as the gesture lasts. The fix is not a bigger
  * pipe but dropping work that is already dead: a `set_viewport` queued behind
  * three newer ones describes a camera position the user has already left.
@@ -665,7 +665,7 @@ export function createTauriRenderCoreHost(
   /**
    * Resolvers for `applyDeltas` promises buffered into the CURRENT frame. The
    * engine tracks each one for its delta-recovery ladder, so a buffered delta
-   * must still settle — it does, from the frame reply (or with `0` if the host
+   * must still settle. It does, from the frame reply (or with `0` if the host
    * dies or is torn down first, matching the dead-path contract).
    */
   let pendingFrameDeltas: Array<(status: number) => void> = [];
@@ -675,9 +675,9 @@ export function createTauriRenderCoreHost(
    * the render thread. The newest frame reply says it: render-core answers
    * "yes" whenever something that can change what is on screen was applied
    * since its last count, so a reply never errs toward asleep. Until the
-   * replies have caught up with what this host SENT — a visibility frame still
+   * replies have caught up with what this host SENT (a visibility frame still
    * in flight, or an out-of-band resize / output-rect change not yet followed
-   * by a replied frame — the answer is "yes" too. Every error is toward one
+   * by a replied frame) the answer is "yes" too. Every error is toward one
    * extra frame, never toward a program that stops following the pointer.
    */
   let programPointerLiveReply = false;
@@ -976,7 +976,7 @@ export function createTauriRenderCoreHost(
     // ── what this host's frame metrics mean ─────────────────────────────────
     // `render` here posts a frame and returns (see the header): the render
     // thread paints on its own schedule. So `readFrameMetrics` answers from a
-    // background-warmed cache of some EARLIER completed frame — real Rust
+    // background-warmed cache of some EARLIER completed frame: real Rust
     // numbers, on a different timeline from the tick that read them, and a zero
     // snapshot until the first reply lands. Attributing either to this tick's
     // budget is what made the renderer look free on the platform where the
@@ -984,7 +984,7 @@ export function createTauriRenderCoreHost(
     // which the shell COMMITS a frame, not the rate the canvas presents at.
     //
     // The rate the canvas DOES present at is measured by the render thread
-    // itself and rides on `readFrameMetrics().nativePresent` — see
+    // itself and rides on `readFrameMetrics().nativePresent`; see
     // `nativePresentMetrics.ts`. `presentToPresentMs` there is the analogue of
     // the web host's `dt` and the honest denominator for a frame budget here.
     // These two flags describe the SHARED block only, and are unchanged by it.
@@ -1005,7 +1005,7 @@ export function createTauriRenderCoreHost(
           ? beginSceneReplacement()
           : null;
       if (reset !== null) bufferedCameraGeneration = reset;
-      // Buffered into the frame, NOT sent now — the status arrives with the
+      // Buffered into the frame, NOT sent now: the status arrives with the
       // frame reply (see `flushFrame`).
       bufferFrameRecord(FRAME_RECORD.APPLY_DELTAS, new Uint8Array(buf));
       return new Promise<number>((resolve) => {
@@ -1196,7 +1196,7 @@ export function createTauriRenderCoreHost(
     // ── frame boundary ───────────────────────────────────────────────────────
     /**
      * The engine's end-of-frame call. On the WASM host this is where the core
-     * actually paints; here it is the FRAME BOUNDARY — the buffered per-frame
+     * actually paints; here it is the FRAME BOUNDARY: the buffered per-frame
      * commands ship as one `frame_commit` and the native loop paints on its own
      * schedule once it has applied them. Returns `0` (Full) as before: the native
      * loop owns its own timeslicing, so there is no Partial to report back.
@@ -1252,7 +1252,7 @@ export function createTauriRenderCoreHost(
       );
     },
     samplePixel(x, y): Promise<RGBA | null> | null {
-      // Eyedropper read — async, returned directly. A failure is non-fatal (it
+      // Eyedropper read: async, returned directly. A failure is non-fatal (it
       // does NOT latch dead: a bad pixel read shouldn't kill the whole host).
       if (dead) return null;
       return orderedInvoke('sample_pixels', {
@@ -1289,7 +1289,7 @@ export function createTauriRenderCoreHost(
 
     // ── teardown ─────────────────────────────────────────────────────────────
     teardown(): void {
-      // Latch dead WITHOUT firing onHostDead — this is a deliberate shutdown,
+      // Latch dead WITHOUT firing onHostDead. This is a deliberate shutdown,
       // not a fault, so it must not trigger the mount chain's fatal handler.
       if (disposed) return;
       setCanvasActive(false);

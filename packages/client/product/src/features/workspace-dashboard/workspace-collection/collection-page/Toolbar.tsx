@@ -4,7 +4,7 @@ import { APP_SHELL_BAR_HEIGHT } from '@/shared/app-shell';
 // The second row of the titlebar: same height and same left edge as the route
 // title above it, so a page's name and its actions sit on one axis. The
 // separator belongs to the title row; this one closes the pair and carries
-// none. Fixed height, so it does not wrap — a bar row that wraps clips.
+// none. Fixed height, so it does not wrap: a bar row that wraps clips.
 export function CollectionPageToolbar({
   className = '',
   style,

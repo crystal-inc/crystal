@@ -631,7 +631,7 @@ it.each(
     ),
   ),
 )(
-  'final review: pre-departure $mode requires fresh return proof — $ending',
+  'final review: pre-departure $mode requires fresh return proof; $ending',
   async ({ mode, ending }) => {
     let oldResolve!: (response: Response) => void;
     let freshResolve!: (response: Response) => void;

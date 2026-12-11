@@ -22,21 +22,21 @@ import {
 } from '@repo/paint';
 
 /**
- * Deterministic benchmark scenes (S1–S5) for the renderer perf baseline.
+ * Deterministic benchmark scenes (S1-S5) for the renderer perf baseline.
  *
  * Each scene is built on a LIVE engine `SceneGraph` via `graph.addNode(createBenchNode(...))`,
  * with all randomness sourced from a seeded LCG so a scene is byte-for-byte
- * repeatable across runs. The builders are pure loops — no `Math.random`, no
- * time, no I/O — so two graphs built with the same scene id are structurally
+ * repeatable across runs. The builders are pure loops (no `Math.random`, no
+ * time, no I/O) so two graphs built with the same scene id are structurally
  * identical (same transforms, same fills, same effects).
  *
  * The scenes scale up to stress different rendering costs:
- *  - S1/S2 — mixed content (solid + gradient rects, text, nested frames) plus
+ *  - S1/S2: mixed content (solid + gradient rects, text, nested frames) plus
  *            a fixed all-kinds showcase row below the grid (ellipse / line /
  *            arrow / path / section) for the render-core visual smoke (B.7)
- *  - S3    — a flood of solid rects in a grid (fill batching)
- *  - S4    — text-heavy (glyph layout + atlas)
- *  - S5    — effect-heavy (shadow / blur filter passes)
+ *  - S3: a flood of solid rects in a grid (fill batching)
+ *  - S4: text-heavy (glyph layout + atlas)
+ *  - S5: effect-heavy (shadow / blur filter passes)
  */
 /** 32-bit linear congruential generator → [0, 1] (1.0 only when s === 0xffffffff). Numerical-Recipes constants. */
 function lcg(seed: number) {
@@ -115,8 +115,8 @@ function solidStroke(
 /**
  * B.7 all-kinds visual smoke: one node of every kind the S1 grid roll doesn't
  * produce (ellipse / line / arrow / path / section), appended as a FIXED
- * "kind showcase row" below the grid. Deterministic by construction — fixed
- * coordinates and colors, no LCG draws — so the grid portion of the scene is
+ * "kind showcase row" below the grid. Deterministic by construction (fixed
+ * coordinates and colors, no LCG draws) so the grid portion of the scene is
  * byte-for-byte identical to the pre-B.7 build (the rolls consume the same
  * rnd() sequence).
  */
@@ -172,7 +172,7 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
   );
 
   // Arrow with BOTH head kinds: arrow wings at the start, a circle dot at the
-  // end (circle endpoints are NEW in v2 — matrix §11 re-baseline).
+  // end (circle endpoints are NEW in v2: matrix §11 re-baseline).
   graph.addNode(
     createBenchNode('arrow', {
       transform: { x: 280, y: y + 25, width: 100, height: 0 },
@@ -223,7 +223,7 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
   );
 
   // Section (non-clipping container) with one child rect sticking out past
-  // its right edge — pins "section never clips" visually.
+  // its right edge: pins "section never clips" visually.
   const section = createBenchNode('section', {
     transform: { x: 560, y, width: 160, height: 120 },
   });
@@ -242,7 +242,7 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
  * siblings) so `@repo/perf`'s committed-scene generator can build a THIRD
  * "mixed" size outside the fixed `BENCH_SCENES` catalog (`mixed-1k` and
  * `mixed-10k` only) without a second, drifting implementation of the same
- * grid. `count` is grid CELLS, not total nodes — ~5% of cells become a
+ * grid. `count` is grid CELLS, not total nodes: ~5% of cells become a
  * 10-child frame, so the graph's actual node count runs ~1.5x `count`.
  */
 export function buildMixed(
@@ -333,7 +333,7 @@ export function buildMixed(
 }
 
 /**
- * Gradient cost measurement — `gradients-2k`: the same `place(i)` grid as
+ * Gradient cost measurement, `gradients-2k`: the same `place(i)` grid as
  * effects-2k/flat, each rect with ONE gradient fill, types cycling
  * 25/25/25/25: linear / radial / angular / diamond (diamond is custom SkSL in
  * render-core, the main cost suspect). Deterministic colours (LCG).
@@ -509,10 +509,10 @@ function buildBackdropEffects(graph: SceneGraph, count: number): void {
 }
 
 /**
- * S6 `flat-100k` — 100,000 flat solid rects in the grid (the tiling-hypothesis
+ * S6 `flat-100k`: 100,000 flat solid rects in the grid (the tiling-hypothesis
  * UPPER BOUND). Pure flat children, no nesting, no effects: the paint-walk-node
- * count per painted tile must stay ~flat as the scene grows from 10k to 100k —
- * that flatness IS the tiling hypothesis the GATE validates. Reuses `buildRects`
+ * count per painted tile must stay ~flat as the scene grows from 10k to 100k.
+ * That flatness IS the tiling hypothesis the GATE validates. Reuses `buildRects`
  * (its own seed), so the first 50k rects are byte-identical to `rects-50k`.
  */
 
@@ -527,7 +527,7 @@ const AUTO_LAYOUT_VERTICAL: FlexLayout = {
 
 /**
  * One realistic "card" cluster at world `(ox, oy)`: an auto-layout frame holding
- * a text title, two solid rects (one with a drop shadow), and an image — the
+ * a text title, two solid rects (one with a drop shadow), and an image; the
  * mixed-content shape a real document is full of. Returns the node count it
  * added so the caller can hit a target total deterministically.
  */
@@ -588,7 +588,7 @@ function appendRealCard(
 }
 
 /**
- * S7 `real-file` — a ~10k-node REALISTIC document: a grid of auto-layout cards
+ * S7 `real-file`, a ~10k-node REALISTIC document: a grid of auto-layout cards
  * (frame + text + effect rect + chip + image) PLUS a reusable component set with
  * a handful of instances. The realistic target the tiling hypothesis must serve
  * (not just a flood of flat rects). Deterministic: a single seeded LCG drives
@@ -609,7 +609,7 @@ function buildRealFile(graph: SceneGraph, seed = 7): void {
     }
 
     // A reusable component set (a frame marked componentSet + component) with one
-    // variant frame and a child rect, plus a few instances of it — the
+    // variant frame and a child rect, plus a few instances of it: the
     // component-system content a real file carries. Placed in a fixed band below
     // the card grid.
     const setY = Math.ceil(TARGET_CARDS / CARD_COLS) * CARD_H + 80;
@@ -654,13 +654,13 @@ function buildRealFile(graph: SceneGraph, seed = 7): void {
 }
 
 /**
- * S8 `instances-1k` — the COMPONENT-INSTANCE stress scene (8d.3 coverage). A band
- * of `VARIANT_COUNT` (20) component sets — each a componentSet frame holding one
- * variant frame + a colored child rect — followed by `INSTANCE_COUNT` (1000)
+ * S8 `instances-1k`: the COMPONENT-INSTANCE stress scene (8d.3 coverage). A band
+ * of `VARIANT_COUNT` (20) component sets (each a componentSet frame holding one
+ * variant frame + a colored child rect) followed by `INSTANCE_COUNT` (1000)
  * instances spread across a wide grid, round-robin referencing the variants. The
  * spread is the point: panning the camera across the grid brings instances in and
  * out of view, so their zoom-stepped variant snapshots bake on first view, blit on
- * warm pan, and evict when scrolled far off-screen — the only bench scene that
+ * warm pan, and evict when scrolled far off-screen; the only bench scene that
  * exercises the instance-snapshot subsystem (every other scene has `inst_est == 0`).
  * Deterministic: a single seeded LCG drives every variant fill, fixed coordinates
  * everywhere else, fixed round-robin instance→variant mapping. ~1k instances + 20
@@ -730,9 +730,9 @@ function buildInstances(graph: SceneGraph, seed = 8): void {
 }
 
 /**
- * `heavy-mixed` — the WORST-CASE continuous-zoom stress scene. Densely packs
- * thousands of EXPENSIVE-to-bake nodes — drop shadows, inner shadows, layer blur,
- * gradients — INTERLEAVED with thousands of text nodes, all in a tight grid so a
+ * `heavy-mixed`: the WORST-CASE continuous-zoom stress scene. Densely packs
+ * thousands of EXPENSIVE-to-bake nodes (drop shadows, inner shadows, layer blur,
+ * gradients) INTERLEAVED with thousands of text nodes, all in a tight grid so a
  * large fraction is on-screen at once at every working zoom band. This is the
  * scene that reproduces the continuous-zoom stutter: a smooth zoom sweep brings
  * many shadow/blur/gradient leaves AND text nodes across band boundaries, so any
@@ -782,7 +782,7 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
       const x = (i % DENSE_COLS) * PITCH;
       const y = Math.floor(i / DENSE_COLS) * PITCH;
       // Kind cycle (period 6): shadow rect, inner-shadow rect, blur rect,
-      // gradient rect, text, text — so every neighborhood mixes all the
+      // gradient rect, text, text, so every neighborhood mixes all the
       // expensive-to-bake kinds AND text. ~33% effects, ~17% gradient, ~33% text.
       const roll = i % 6;
       if (roll === 0 || roll === 1) {
@@ -834,7 +834,7 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
 }
 
 /**
- * B#4 — the PARITY-SURFACE breadth scene. The shadow corpus historically only
+ * B#4: the PARITY-SURFACE breadth scene. The shadow corpus historically only
  * exercised LINEAR gradients, CENTER strokes, and unsmoothed corners, so parity
  * for the rest of render-core's non-text drawing surface was never measured. This
  * fixed-coordinate scene lays out
@@ -844,18 +844,18 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
  *   - radial / angular / diamond gradient fills (only linear was covered),
  *   - INSIDE-aligned stroke + OUTSIDE-aligned stroke (only center was covered),
  *   - a high-cornerSmoothing SQUIRCLE (rounded-rect smoothing was never covered),
- *   - a MULTI-FILL node (two stacked semi-transparent fills — fill ORDER + alpha
+ *   - a MULTI-FILL node (two stacked semi-transparent fills: fill ORDER + alpha
  *     compositing),
- *   - a CLIPPED frame whose child overflows its right/bottom edge (clipContent —
+ *   - a CLIPPED frame whose child overflows its right/bottom edge (clipContent:
  *     the mask the bench's plain frames never exercised),
  *   - an IMAGE node with a deterministic src (fit: 'cover'). NOTE: measuring real
  *     image fit/mask parity needs the asset BYTES registered on BOTH substrates
  *     (the asset-push wiring owned by the parallel asset task). Without it the image
  *     paints the gray placeholder on both, so this node only proves the image-KIND
- *     walk + asset reference cross the wire — true pixel parity is pending that wiring.
+ *     walk + asset reference cross the wire: true pixel parity is pending that wiring.
  *
  * Deterministic: a single seeded LCG drives the multi-fill colors; every transform,
- * gradient stop, stroke, and corner value is a fixed literal — byte-for-byte
+ * gradient stop, stroke, and corner value is a fixed literal: byte-for-byte
  * repeatable. No DASHED stroke node: the engine `Stroke` model carries no dash
  * pattern (dashing is renderer chrome on slice / component-set outlines only), so a
  * dashed stroke is not representable as a scene node here.
@@ -1037,7 +1037,7 @@ export const BENCH_SCENES: Record<BenchSceneId, (graph: SceneGraph) => void> = {
   'mixed-1k': (g) => buildMixed(g, 1000),
   'mixed-10k': (g) => buildMixed(g, 10000),
   'rects-50k': (g) => buildRects(g, 50000),
-  // Gradient cost measurement: an A/B pair with identical geometry — 2000
+  // Gradient cost measurement: an A/B pair with identical geometry; 2000
   // gradients (cycling linear/radial/angular/diamond) vs 2000 solids; the
   // tilePaintUs/gradientFills difference is the pure cost of gradients.
   'gradients-2k': (g) => buildGradients(g, 2000),

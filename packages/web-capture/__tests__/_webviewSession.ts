@@ -7,7 +7,7 @@ export const SNAPSHOT_SLACK = 0.5;
 /**
  * Native's capture-session commands (`capture_session.rs`), answered from a Playwright WebKit
  * page: `evaluate` runs `evaluate_body`, `fetch` reads with the page's cookies, and `snapshot`
- * photographs a document rect from the viewport at the page's CURRENT scroll — it never scrolls —
+ * photographs a document rect from the viewport at the page's CURRENT scroll (it never scrolls)
  * answering `''` unless the rect lies wholly inside the viewport. The web view draws no
  * background, so the grab keeps the page's transparency.
  */

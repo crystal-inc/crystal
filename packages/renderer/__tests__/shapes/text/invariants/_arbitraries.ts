@@ -10,7 +10,7 @@
 import { fc } from '@fast-check/vitest';
 
 /**
- * Plain-text shape — ASCII letters + digits + space, length 1..50.
+ * Plain-text shape: ASCII letters + digits + space, length 1..50.
  * Long enough to expose multi-glyph indexing; short enough to keep the
  * shrunk counter-examples readable when an invariant fails.
  *
@@ -23,7 +23,7 @@ export const arbAsciiText = fc
   .string({ minLength: 1, maxLength: 50 })
   .filter((s) => !/^\s*$/.test(s));
 
-/** Short ASCII text — for tests where 50-char inputs are excessive. */
+/** Short ASCII text: for tests where 50-char inputs are excessive. */
 export const arbShortAsciiText = fc
   .string({ minLength: 1, maxLength: 20 })
   .filter((s) => !/^\s*$/.test(s));
@@ -45,7 +45,7 @@ export const arbMixedText = fc.oneof(
 
 /**
  * Finite, non-NaN floating-point coords. Bounded to keep arithmetic on
- * doubles deterministic — we don't care whether the helpers can take 1e300.
+ * doubles deterministic. We don't care whether the helpers can take 1e300.
  * `fast-check` 4 expects 32-bit float bounds, so we round them through
  * `Math.fround` to avoid the "constraints.min must be a 32-bit float" error.
  */

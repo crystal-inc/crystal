@@ -25,7 +25,7 @@ import { emitTextBody } from './emitText';
 import type { SerializeContext } from './context';
 
 /**
- * The node's OWN body markup — geometry / text / image — in node-local coords.
+ * The node's OWN body markup, geometry / text / image, in node-local coords.
  * Does NOT include children or the group wrapper (the walker in `serialize.ts`
  * owns those). Returns `''` for a body-less node (e.g. slice).
  */
@@ -137,7 +137,7 @@ function rectGeometry(
   const p = ctx.precision;
   const box = `x="0" y="0" width="${fmt(t.width, p)}" height="${fmt(t.height, p)}"`;
 
-  // Corner smoothing (squircle) is drawn as a plain rounded corner — a still-drawn
+  // Corner smoothing (squircle) is drawn as a plain rounded corner: a still-drawn
   // approximation the pure engine can't bake. Never-silent: the loss is REPORTED as
   // an `approximated` outcome (the rounded geometry is DRAWN, but not the squircle).
   if (
@@ -160,8 +160,8 @@ function rectGeometry(
     : uniformCorners(uniformValueOrNull(radius)!);
 
   // What the shape is actually drawn with, before choosing how to write it.
-  // `<rect rx ry>` carries SVG's OWN clamp — rx to half the width and ry to
-  // half the height, INDEPENDENTLY — which would re-round a circular corner the
+  // `<rect rx ry>` carries SVG's OWN clamp (rx to half the width and ry to
+  // half the height, INDEPENDENTLY) which would re-round a circular corner the
   // short edge cuts into an ellipse stretched along the long one. Writing the
   // reduced corner leaves that clamp nothing to do, so the export agrees with
   // the canvas and with the border drawn around it.
@@ -231,7 +231,7 @@ function emitGeometryBody(node: BaseNode, ctx: SerializeContext): string {
 
   const rule = geom.fillRule ? ` fill-rule="${geom.fillRule}"` : '';
 
-  // Common case — no per-side borders, at most one fill and one stroke fold into
+  // Common case: no per-side borders, at most one fill and one stroke fold into
   // a single element.
   if (
     borderPaths.length === 0 &&

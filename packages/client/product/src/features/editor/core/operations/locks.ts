@@ -23,7 +23,7 @@ export { useFrameLockStore };
  * cursor sample decides whether the lock is still needed.
  *
  * Frame locks are per-user SESSION state (`useFrameLockStore`), not document
- * state — like selection/hover, they never enter `WorkspaceDoc`, so they do
+ * state, like selection/hover, they never enter `WorkspaceDoc`, so they do
  * NOT open a labeled workspace action (that also lets them run inside another
  * action, e.g. as a side effect of a layer-panel reparent, without the runner
  * rejecting a nested action). Signature stays `Promise<OperationResult>` for
@@ -163,7 +163,7 @@ export function tryReleaseFrameLock(
 
 // ─── Cleanup ──────────────────────────────────────────────────────────────────
 
-/** Clears any lock for nodeId — call when the node is removed from the scene.
+/** Clears any lock for nodeId: call when the node is removed from the scene.
  *  Session state, not a document action (see `setEscapeLock`). */
 export async function clearLocks(input: {
   nodeId: NodeId;

@@ -3,8 +3,8 @@
  * `loadHarfBuzz()` resolved so the rest of the text pipeline can read
  * the module synchronously once initialization completes.
  *
- * Concurrent callers share the same in-flight promise — no double-load.
- * Singleton state is module-level — process-wide, not test-isolated.
+ * Concurrent callers share the same in-flight promise: no double-load.
+ * Singleton state is module-level: process-wide, not test-isolated.
  * Tests must `vi.resetModules()` between cases.
  *
  * `fontRegistry` uses harfbuzzjs for `(family, weight, italic)` cmap lookups and

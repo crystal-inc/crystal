@@ -95,7 +95,7 @@ export class NodeDragInteraction implements CanvasInteraction {
   /**
    * Mid-gesture modifier change (Shift / Alt / Cmd / Ctrl press or release).
    * Keyed on the physical modifier KEY (press AND release) rather than held
-   * state so a keyUP — where `e.shiftKey` is already false — is not missed.
+   * state so a keyUP (where `e.shiftKey` is already false) is not missed.
    */
   private readonly onKeyChange = (e: KeyboardEvent): void => {
     if (!this.session) return;

@@ -1,6 +1,6 @@
 /**
- * Select everything, copy, paste — again and again, so each round doubles the
- * page — over a `.crystal` file opened the way a user opens one. Headless
+ * Select everything, copy, paste (again and again, so each round doubles the
+ * page) over a `.crystal` file opened the way a user opens one. Headless
  * wall-clock timing of each round's copy, paste and the frames that follow;
  * a profiling aid, to be confirmed on the native app.
  *

@@ -30,7 +30,7 @@ afterEach(() => {
   useSelectionStore.getState().clearSelection();
 });
 
-describe('TokenEditorPopover — create', () => {
+describe('TokenEditorPopover: create', () => {
   it('opens on the preselected type and creates into the default Set', async () => {
     const onClose = vi.fn();
     const { user, doc } = await renderTokenEditor(
@@ -284,7 +284,7 @@ describe('TokenEditorPopover — create', () => {
   });
 });
 
-describe('TokenEditorPopover — edit', () => {
+describe('TokenEditorPopover: edit', () => {
   function seedSizing(doc: WorkspaceDoc) {
     doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
     setTestToken(doc.tokenStore, 'core', 'size.card', {

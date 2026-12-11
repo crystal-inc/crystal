@@ -46,7 +46,7 @@ function makeSubPaths(): SubPath[] {
 /**
  * Real `SceneGraph` + `LocalScene` harness. The gesture previews the vertex
  * drag on `localScene.override` (never the graph), and lands one labeled
- * `state.commit` on release — so `commits.length` is the undo-entry count.
+ * `state.commit` on release, so `commits.length` is the undo-entry count.
  */
 function setup(
   editingPathId: string | null = 'path_1',
@@ -167,7 +167,7 @@ const effectiveVertex0 = (localScene: LocalScene) =>
   localScene.getEffectiveNode('path_1')!.components.path!.subPaths[0]!
     .vertices[0]!;
 
-describe('PathEditInteraction — hit-testing', () => {
+describe('PathEditInteraction: hit-testing', () => {
   it('hits a vertex at its locally projected position', () => {
     const { ctx, localScene, setEditingPathId } = setup();
     const owner = localScene.forOwner('layout-preview');
@@ -319,7 +319,7 @@ describe('PathEditInteraction — hit-testing', () => {
   });
 });
 
-describe('PathEditInteraction — live-edit session (batch-on-release)', () => {
+describe('PathEditInteraction: live-edit session (batch-on-release)', () => {
   it('keeps a one-shot vertex deletion owned until its semantic commit settles', async () => {
     const gate = deferred();
     const { ctx, graph, pressKeydown } = setup('path_1', gate.promise);
@@ -401,7 +401,7 @@ describe('PathEditInteraction — live-edit session (batch-on-release)', () => {
       {} as DOMRect,
     );
     // A genuine wall-clock pause longer than the UndoManager's 500ms coalesce
-    // window — the old per-frame-tracked-write design split here into TWO entries.
+    // window: the old per-frame-tracked-write design split here into TWO entries.
     await new Promise((r) => setTimeout(r, 600));
     interaction.onPointerMove(
       pe('pointermove'),

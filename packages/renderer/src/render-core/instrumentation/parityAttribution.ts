@@ -1,5 +1,5 @@
 /**
- * Task 9c.1 — divergence ATTRIBUTION + parity classification (self-review I3).
+ * Task 9c.1: divergence ATTRIBUTION + parity classification (self-review I3).
  *
  * SSIM tells us where a render-core frame differs from its approved golden; this
  * pass explains why and whether the difference is a parity bug or a re-baseline.
@@ -9,14 +9,14 @@
  * so a divergent window is labeled by the node-kind(s) painted under it. Each
  * labeled region is then classified:
  *
- *   - PARITY-class — geometry / solid fills / strokes / frame clip / corner
+ *   - PARITY-class: geometry / solid fills / strokes / frame clip / corner
  *     radius / selection chrome. render-core must match the golden modulo AA.
  *     A low-SSIM region here is a failure to fix.
- *   - RE-BASELINE-class — text / blur / drop+inner shadow / gradient. Skia is the
+ *   - RE-BASELINE-class: text / blur / drop+inner shadow / gradient. Skia is the
  *     authority and is EXPECTED to look different (better). A divergence here is
  *     NOT a failure; it is flagged for one-time human sign-off, not blocked.
  *
- * A region with mixed kinds takes the MOST PERMISSIVE class present — if any
+ * A region with mixed kinds takes the MOST PERMISSIVE class present. If any
  * re-baseline kind covers the window, the divergence COULD be that kind's known
  * substrate difference, so we don't fail the gate on an ambiguous overlap (the
  * conservative choice for a NON-blocking parity gate; a clean parity-only region
@@ -47,7 +47,7 @@ const TEXT_KIND: NodeType = 'text';
 export interface ProjectedNodeBox {
   id: string;
   kind: NodeType;
-  /** Screen-space (device px) AABB, top-left origin — same space as the frame. */
+  /** Screen-space (device px) AABB, top-left origin: same space as the frame. */
   x: number;
   y: number;
   width: number;
@@ -78,11 +78,11 @@ export interface DivergentRegion {
   /** True if any overlapping box (or a text node) is re-baseline. */
   hasReBaseline: boolean;
   /**
-   * True when this region's divergence is attributable to ANTIALIASED EDGES only —
-   * not a content/geometry bug. Set when the region is sub-floor (a 1–2px AA sliver)
+   * True when this region's divergence is attributable to ANTIALIASED EDGES only,
+   * not a content/geometry bug. Set when the region is sub-floor (a 1-2px AA sliver)
    * OR when none of its divergent windows survive an INTERIOR-ERODE test against the
    * parity-class boxes under it (the fill interior matches; only the perimeter band
-   * diverges, which is rasterizer AA — re-baseline, not parity).
+   * diverges, which is rasterizer AA: re-baseline, not parity).
    */
   aaEdge: boolean;
 }
@@ -98,28 +98,28 @@ export interface AttributionOptions {
    * Erosion margin (device px) applied to a parity-class box before testing whether
    * a divergent window lands in its INTERIOR. A window whose nearest box edge is
    * within this margin is on the PERIMETER (AA-edge band); only windows deeper than
-   * this count as interior content. Default `2 × SSIM window size` (16px @ 8px windows)
-   * — one full window plus slop, so a perimeter window straddling the true edge is
+   * this count as interior content. Default `2 × SSIM window size` (16px @ 8px windows):
+   * one full window plus slop, so a perimeter window straddling the true edge is
    * NEVER mistaken for interior content, while a genuinely shifted/missing block
    * (which floods interior windows) still registers. Edge AA from any rasterizer is
-   * a 1–2px band → it lives entirely in the perimeter; a real bug does not.
+   * a 1-2px band → it lives entirely in the perimeter; a real bug does not.
    */
   aaErodePx?: number;
   /**
    * A divergent region with total area at or below this (device px²) is treated as
-   * an AA sliver regardless of box geometry — a 1-window divergence is a sub-pixel
+   * an AA sliver regardless of box geometry: a 1-window divergence is a sub-pixel
    * seam between two flat regions, never a content bug. Default 64 (one 8×8 window).
    */
   aaMaxSliverAreaPx2?: number;
   /**
-   * B#1 — the erode is CLAMPED per-axis to `dim × erodeFraction` so a node smaller
+   * B#1: the erode is CLAMPED per-axis to `dim × erodeFraction` so a node smaller
    * than `2 × aaErodePx` (≈32 device px) still retains an interior to test. Without
    * this clamp a sub-32px node had NO eroded interior → every divergence on it was
    * misclassified as AA-edge re-baseline (a 24×24 box flooded with SSIM 0.1 passed).
-   * At the corpus's `fit` cameras (scale 0.05–0.18 × dpr 2) nearly every node
+   * At the corpus's `fit` cameras (scale 0.05-0.18 × dpr 2) nearly every node
    * projects below 32px, so the absolute-erode interior test was BLIND there. The
-   * effective per-axis erode is `min(aaErodePx, floor(dim × erodeFraction))` — a
-   * fraction of the node keeps an interior at any size, while a thin 1–2px AA band
+   * effective per-axis erode is `min(aaErodePx, floor(dim × erodeFraction))`: a
+   * fraction of the node keeps an interior at any size, while a thin 1-2px AA band
    * (the perimeter) still never reaches a `≥ erodeFraction`-deep interior window.
    * Default 0.25 (the outer quarter on each side is the AA-perimeter band).
    */
@@ -143,7 +143,7 @@ function overlaps(w: SsimWindow, b: ProjectedNodeBox): boolean {
 
 /**
  * True when a window lies within `band` device px of a box's edge but does NOT
- * overlap it — i.e. it sits in the antialiased-perimeter band JUST OUTSIDE the
+ * overlap it, i.e. it sits in the antialiased-perimeter band JUST OUTSIDE the
  * box's crisp AABB. A re-baseline node's AA edge (an instance-snapshot zoom-flat
  * blur, a gradient/shadow fringe) can bleed one window past its projected box, so
  * an off-box divergent window this close to a re-baseline box is that box's edge,
@@ -164,17 +164,17 @@ function withinEdgeBand(
 }
 
 /**
- * True when a window lies fully inside a box ERODED on all sides — i.e. it samples
+ * True when a window lies fully inside a box ERODED on all sides, i.e. it samples
  * the box's INTERIOR, not its antialiased perimeter band. A window straddling (or
  * just inside) the true edge fails this; only a window deeper than the erode margin
  * passes.
  *
- * B#1 — the erode SCALES with node size: per axis it is `min(erode, dim × fraction)`,
+ * B#1, the erode SCALES with node size: per axis it is `min(erode, dim × fraction)`,
  * so a node smaller than `2×erode` still keeps an interior (its outer `fraction` on
  * each side is the AA band; the inner `1 − 2×fraction` is interior content). A thin
- * 1–2px AA edge lives entirely in that outer band, so it never satisfies this test;
+ * 1-2px AA edge lives entirely in that outer band, so it never satisfies this test;
  * a full-interior bug (missing fill / wrong color / shifted block) floods the inner
- * window and DOES — exactly the small-node distinction the fixed absolute erode lost.
+ * window and DOES, exactly the small-node distinction the fixed absolute erode lost.
  */
 function windowInInterior(
   w: SsimWindow,
@@ -255,7 +255,7 @@ export function attributeDivergence(
     regions.push(buildRegion(cluster, boxes, erode, erodeFraction, sliverArea));
   }
 
-  // Largest divergent area first — the most actionable region leads the report.
+  // Largest divergent area first: the most actionable region leads the report.
   regions.sort((a, b) => b.areaPx2 - a.areaPx2);
   return regions;
 }
@@ -287,12 +287,12 @@ function buildRegion(
   let area = 0;
   const kinds = new Set<NodeType>();
   let hasReBaseline = false;
-  // The parity-class boxes (no re-baseline visual) overlapping this region — these
+  // The parity-class boxes (no re-baseline visual) overlapping this region. These
   // are the ones whose INTERIOR a real draw bug would flood. A re-baseline box
   // already settles the verdict, so we only need parity boxes for the erode test.
   const parityBoxes: ProjectedNodeBox[] = [];
   // The re-baseline boxes (text / blur / shadow / gradient / instance) in the
-  // scene — used for the off-box-fringe test below (their antialiased perimeter
+  // scene: used for the off-box-fringe test below (their antialiased perimeter
   // can bleed one window PAST their crisp projected AABB).
   const reBaselineBoxes: ProjectedNodeBox[] = [];
   for (const b of boxes) {
@@ -337,10 +337,10 @@ function buildRegion(
 
   // Off-box fringe of a RE-BASELINE node: an empty-kinds region (overlaps NO box)
   // whose EVERY window sits in the edge band just outside a re-baseline box is that
-  // node's antialiased perimeter bleeding one window past its crisp AABB (B#2-live —
+  // node's antialiased perimeter bleeding one window past its crisp AABB (B#2-live,
   // the instances-1k / parity-surface zoom-1x false fails: bestShift 0,0 + identical
   // mean RGB proved AA edge, not a content/shift bug). Only fires when NO box
-  // overlaps the region (true gap) AND a re-baseline box is within the band — a
+  // overlaps the region (true gap) AND a re-baseline box is within the band: a
   // window near a PARITY box, or in true empty background, is unaffected.
   const reBaselineEdgeFringe =
     kinds.size === 0 &&
@@ -387,7 +387,7 @@ export interface ParityVerdict {
   pass: boolean;
   /** Parity-class regions that exceed the area cap (the actionable failures). */
   parityFailures: DivergentRegion[];
-  /** Re-baseline-class regions — flagged for human sign-off, NEVER blocking. */
+  /** Re-baseline-class regions: flagged for human sign-off, NEVER blocking. */
   reBaselineRegions: DivergentRegion[];
 }
 
@@ -426,7 +426,7 @@ export function parityVerdict(
   // MSSIM clears the gate when ONLY parity-class divergence is considered. We
   // can't subtract re-baseline windows from the global MSSIM here (we only have
   // regions), so the MSSIM gate is applied as a soft guard alongside the
-  // region-area test — a scene dominated by re-baseline text would otherwise
+  // region-area test: a scene dominated by re-baseline text would otherwise
   // never clear a raw-MSSIM gate. Thus: pass = no parity failures (the primary,
   // attribution-aware signal) AND mssim ≥ gate OR all divergence is re-baseline.
   const allReBaseline = regions.every((r) => r.parityClass === 're-baseline');

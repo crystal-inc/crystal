@@ -158,7 +158,7 @@ export function PerformanceTab({
         </p>
         {profileRecording.persistenceDegraded ? (
           <p className='mt-1 text-amber-400'>
-            persistence degraded — retrying the last unacknowledged batch
+            persistence degraded: retrying the last unacknowledged batch
           </p>
         ) : null}
         {profileRecording.error ? (
@@ -170,11 +170,11 @@ export function PerformanceTab({
 
       {!isRenderCore ? (
         <p className='text-foreground-muted'>
-          canvas inactive ({backend}) — React commits are still recorded
+          canvas inactive ({backend}): React commits are still recorded
         </p>
       ) : (
         <>
-          {/* 1 — CURRENT frame (prominent) */}
+          {/* 1: CURRENT frame (prominent) */}
           <CurrentFramePanel
             summary={view.summary}
             p50={view.p50}
@@ -213,7 +213,7 @@ export function PerformanceTab({
             </section>
           ) : null}
 
-          {/* 1b — renderer-cost sparkline (click a bar → paint-breakdown drill-down) */}
+          {/* 1b: renderer-cost sparkline (click a bar → paint-breakdown drill-down) */}
           <section className='mb-3'>
             <div className='mb-1 font-semibold'>renderer cost</div>
             <Tooltip description="Click a bar to drill into that frame's paint breakdown">
@@ -243,7 +243,7 @@ export function PerformanceTab({
             )}
           </section>
 
-          {/* 1c — TILE HEALTH (correctness, not timing): blank-on-screen + cache hit-rate */}
+          {/* 1c (TILE HEALTH (correctness, not timing)): blank-on-screen + cache hit-rate */}
           <section className='mb-3 border-t border-border pt-2'>
             <div className='mb-1 flex items-center justify-between'>
               <span className='font-semibold'>tiles (correctness)</span>
@@ -278,7 +278,7 @@ export function PerformanceTab({
             />
           </section>
 
-          {/* 1d — GEOMETRY FIXPOINT: what the systems pass wrote, not how long it took */}
+          {/* 1d, GEOMETRY FIXPOINT: what the systems pass wrote, not how long it took */}
           <section className='mb-3 border-t border-border pt-2'>
             <div className='mb-1 font-semibold'>geometry (fixpoint)</div>
             <GeometryFixpoint readout={view.geometry} />
@@ -291,7 +291,7 @@ export function PerformanceTab({
             />
           </section>
 
-          {/* 1d2 — INPUT → PAINT: the metric that is the feeling */}
+          {/* 1d2 (INPUT → PAINT): the metric that is the feeling */}
           <section className='mb-3 border-t border-border pt-2'>
             <div className='mb-1 flex items-center justify-between'>
               <span className='font-semibold'>
@@ -326,7 +326,7 @@ export function PerformanceTab({
             )}
           </section>
 
-          {/* 1e — WHY these frames ran */}
+          {/* 1e: WHY these frames ran */}
           <section className='mb-3 border-t border-border pt-2'>
             <div className='mb-1 font-semibold'>wake attribution</div>
             <WakeAttributionPanel
@@ -336,7 +336,7 @@ export function PerformanceTab({
             />
           </section>
 
-          {/* 1f — the canvas's OWN frame, where the host has a render thread */}
+          {/* 1f: the canvas's OWN frame, where the host has a render thread */}
           {view.last?.snapshot.nativePresent && (
             <section className='mb-3 border-t border-border pt-2'>
               <div className='mb-1 font-semibold'>
@@ -346,7 +346,7 @@ export function PerformanceTab({
             </section>
           )}
 
-          {/* 2 — BUDGET split (the key new view) */}
+          {/* 2: BUDGET split (the key new view) */}
           <section className='mb-3 border-t border-border pt-2'>
             <div className='mb-1 font-semibold'>frame budget (dt split)</div>
             <BudgetBar label='current' split={view.budgetCurrent} />
@@ -354,7 +354,7 @@ export function PerformanceTab({
             <BudgetLegend split={view.budgetCurrent} />
           </section>
 
-          {/* 3 — per-pass (wasm) + ts-stages */}
+          {/* 3: per-pass (wasm) + ts-stages */}
           <section className='mb-3 border-t border-border pt-2'>
             <div className='mb-1 font-semibold'>wasm per-pass</div>
             <StackedBar breakdown={view.current} />
@@ -380,7 +380,7 @@ export function PerformanceTab({
                 {(view.attribution.totalUs / 1000).toFixed(2)}ms (
                 {Math.round(view.attribution.fraction * 100)}%)
                 {view.attribution.fraction > 0.25
-                  ? ' — the pass list does not explain this frame'
+                  ? ': the pass list does not explain this frame'
                   : ''}
               </div>
             )}
@@ -404,7 +404,7 @@ export function PerformanceTab({
             />
           </section>
 
-          {/* 4 — threads / workers / GPU / LoAF lanes */}
+          {/* 4: threads / workers / GPU / LoAF lanes */}
           <section className='mb-3 border-t border-border pt-2'>
             <div className='mb-1 font-semibold'>threads / lanes</div>
             <MainLane summary={view.summary} />
@@ -419,7 +419,7 @@ export function PerformanceTab({
             <LoafLane stats={view.loaf} recent={view.recentLoaf} />
           </section>
 
-          {/* 5 — counters strip */}
+          {/* 5: counters strip */}
           {view.last && (
             <CountersStrip
               frame={view.last}
@@ -428,7 +428,7 @@ export function PerformanceTab({
             />
           )}
 
-          {/* 6 — spike capture + backward-compatible flat canvas export */}
+          {/* 6: spike capture + backward-compatible flat canvas export */}
           <section className='mt-3 border-t border-border pt-2'>
             <div className='mb-1 flex items-center justify-between'>
               <label className='flex items-center gap-1'>
@@ -478,7 +478,7 @@ export function PerformanceTab({
                       className='w-full cursor-pointer text-left text-foreground-muted hover:text-foreground'
                     >
                       ⚠ {s.frameMs.toFixed(1)}ms @ +
-                      {s.relativeSeconds.toFixed(1)}s —{' '}
+                      {s.relativeSeconds.toFixed(1)}s:{' '}
                       {s.topPasses
                         .map(
                           (p) => `${p.label} ${(p.micros / 1000).toFixed(1)}ms`,

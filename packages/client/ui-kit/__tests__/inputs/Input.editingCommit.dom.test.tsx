@@ -109,7 +109,7 @@ describe('<Input.Value> editing commit lifecycle', () => {
     const onChange = vi.fn();
     const { unmount } = renderInput(onChange);
 
-    // Enter editing — the draft is primed to the current value (42) and mirrored
+    // Enter editing: the draft is primed to the current value (42) and mirrored
     // SYNCHRONOUSLY into the ref the unmount cleanup reads. (The render-phase
     // mirror is load-bearing here: an effect-write lags a render and would
     // commit a stale draft on immediate unmount.)

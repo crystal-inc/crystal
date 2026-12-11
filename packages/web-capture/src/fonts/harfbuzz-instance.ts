@@ -33,7 +33,7 @@ export interface HarfbuzzSubsetExports {
  * Pin the given axes while keeping every glyph, table and the remaining axes: the one harfbuzz
  * call sequence shared by the Node worker and the browser loader.
  *
- * SELF-CONTAINED on purpose — the Node loader serializes it with `toString()` into an eval'd
+ * SELF-CONTAINED on purpose: the Node loader serializes it with `toString()` into an eval'd
  * worker, so it must reference nothing outside its own parameters.
  *
  * Returns `null` when the instance is larger than `maxBytes` (it is never copied out); any

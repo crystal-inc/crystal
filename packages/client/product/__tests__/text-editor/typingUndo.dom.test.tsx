@@ -4,7 +4,7 @@
  * reverts the fragment AND keeps editing active on the same node.
  *
  * Without this wiring (the pre-refactor state), `ySyncPlugin` wrote to yjs
- * with its own plugin-key origin, which wasn't in `trackedOrigins` —
+ * with its own plugin-key origin, which wasn't in `trackedOrigins`:
  * typing was silently NOT undoable. doc.undo.undo() would have either
  * no-op'd or popped an unrelated app-level atomic.
  */
@@ -106,7 +106,7 @@ function fragmentText(fragment: Y.XmlFragment): string {
   return para?.content?.map((n) => n.text ?? '').join('') ?? '';
 }
 
-describe('text-editor — unified undo via doc.undo (ySyncPluginKey in trackedOrigins)', () => {
+describe('text-editor: unified undo via doc.undo (ySyncPluginKey in trackedOrigins)', () => {
   it('typing then cmd+z reverts the text fragment but keeps editing active', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc, 'Hi');
@@ -114,7 +114,7 @@ describe('text-editor — unified undo via doc.undo (ySyncPluginKey in trackedOr
     await findProseMirror();
     // Settle the enterEditing atomic onto the undo stack so the first
     // post-enter typing is a fresh stack item (atomic.open() calls
-    // stopCapturing — the next tracked write starts a new entry).
+    // stopCapturing: the next tracked write starts a new entry).
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     const view = useTextEditMode.getState().mountedEditor!.view;
@@ -133,7 +133,7 @@ describe('text-editor — unified undo via doc.undo (ySyncPluginKey in trackedOr
     expect(fragmentText(fragment)).toBe('!');
     expect(doc.undo.undoStackLength).toBe(undoDepthBeforeType + 1);
 
-    // cmd+z — drives the SAME doc.undo the canvas uses.
+    // cmd+z: drives the SAME doc.undo the canvas uses.
     doc.undo.undo();
 
     // PM reverse-syncs the fragment, undo entry pops. Editing stays active.
@@ -142,7 +142,7 @@ describe('text-editor — unified undo via doc.undo (ySyncPluginKey in trackedOr
     expect(doc.undo.undoStackLength).toBe(undoDepthBeforeType);
   });
 
-  it('second cmd+z (after undoing typing) reverts "Enter editing" — unified stack', async () => {
+  it('second cmd+z (after undoing typing) reverts "Enter editing": unified stack', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc, 'Hi');
     useEditingStore.getState().enterEditing(nodeId);

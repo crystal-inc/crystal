@@ -1,7 +1,7 @@
 /**
  * Helpers for reading node transforms with local presence overrides layered
  * on top. During a gesture the dragged nodes' real transforms in the
- * SceneGraphLike are stale — the in-flight values live in `PresenceProvider`.
+ * SceneGraphLike are stale: the in-flight values live in `PresenceProvider`.
  * Renderers and helpers that compute handles, selection bounds, or snap
  * targets from the dragged nodes must merge overrides to stay in sync with
  * what the body renderer is actually drawing.
@@ -44,7 +44,7 @@ export interface EffectiveWorldTransform {
   y: number;
   rotation: number;
   /**
-   * Shear, in degrees — carried for the same reason as `rotation`: everything
+   * Shear, in degrees, carried for the same reason as `rotation`: everything
    * downstream that turns this into corners feeds `getRotatedCornersWorld`,
    * which needs BOTH angles to describe the shape. Dropping it here would make
    * every chrome surface draw a rectangle around a parallelogram.
@@ -509,7 +509,7 @@ export function getEffectiveWorldTransform(
     y: override.transform?.y ?? world.y,
     rotation: override.transform?.rotation ?? world.rotation,
     // `skew` is optional on a transform, so an override that carries no shear
-    // falls through to the composed world value — the committed shear keeps
+    // falls through to the composed world value: the committed shear keeps
     // showing during a gesture that does not touch it. A multi-selection resize
     // DOES produce one (it stretches every member along the selection box's
     // axes, which shears a member sitting at an angle to that box), and it

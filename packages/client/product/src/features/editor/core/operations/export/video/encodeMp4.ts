@@ -6,7 +6,7 @@
  * and H.264 in yuv420 needs even dimensions. `createOpaqueFrameWriter` does
  * both before a frame reaches the encoder: it composites the straight-RGBA
  * frame over an opaque background and pads it to even size with that same
- * background — never scaling it — into one buffer reused for every frame.
+ * background, never scaling it, into one buffer reused for every frame.
  */
 
 /** H.264 configs tried in order: High and Main at level 5.2 then 5.1 (4K60
@@ -53,7 +53,7 @@ export function evenVideoSize(
   return { width: width + (width % 2), height: height + (height % 2) };
 }
 
-/** An opaque background colour, 0–255 per channel. */
+/** An opaque background colour, 0-255 per channel. */
 export interface OpaqueColor {
   r: number;
   g: number;

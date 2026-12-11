@@ -44,7 +44,7 @@ interface Store {
 /**
  * The captures a host keeps for its tabs, under ONE budget.
  *
- * Cache contract — owner: the host object (a module-level `WeakMap` releases the store with the
+ * Cache contract, owner: the host object (a module-level `WeakMap` releases the store with the
  * host); validity: each entry lives `KEPT_CAPTURE_TTL_MS` from when it was kept, and its owner
  * drops it sooner on whatever makes it stale (`KeptCaptures.clear`); capacity:
  * `MAX_KEPT_CAPTURES` entries and `MAX_KEPT_CAPTURE_BYTES` (`capturedPayloadBytes`, the UTF-8

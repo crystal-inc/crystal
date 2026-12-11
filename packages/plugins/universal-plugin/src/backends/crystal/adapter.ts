@@ -38,8 +38,8 @@ import { createCrystalCapabilities } from './capabilities';
 
 /**
  * crystal is a DEFERRED / async-command host: every write is an awaited
- * `surface.*` command, not a live-handle mutation. So — unlike the figma/penpot
- * adapters, which mutate immediately — this adapter's `createNode` / `set*` /
+ * `surface.*` command, not a live-handle mutation. So (unlike the figma/penpot
+ * adapters, which mutate immediately) this adapter's `createNode` / `set*` /
  * `remove` members BUFFER into a {@link CrystalHandle} during the engine's SYNC
  * apply pass, and `flush` translates the whole buffered stream into awaited
  * `surface.*` calls ONCE, after apply. Everything host-neutral (op dispatch,
@@ -58,12 +58,12 @@ import { createCrystalCapabilities } from './capabilities';
 
 /**
  * The five neutral `NodeKind`s are crystal's native node types 1:1 (identity map),
- * so every kind is creatable — `assertNodeKind` never throws. Kept as a
+ * so every kind is creatable: `assertNodeKind` never throws. Kept as a
  * validator hook (not inlined away) so a future non-native neutral kind has an
  * obvious place to degrade.
  */
 const assertKnownNodeKind = (_kind: NodeKind): void => {
-  // identity map — all neutral kinds are native crystal kinds; nothing to reject.
+  // identity map: all neutral kinds are native crystal kinds; nothing to reject.
 };
 
 type ScalarValue = number | string | boolean;
@@ -75,7 +75,7 @@ type ScalarComponent = 'transform' | 'appearance' | 'children';
  * Mappable scalar prop → the crystal COMPONENT + key it writes. The Record's keys
  * are the SOLE source of truth for "which scalars have a faithful crystal
  * COMPONENT mapping": positional/size in `transform`, display flags + blend mode
- * in `appearance`, clip toggle in `children`. (`name` is NOT here — it's a
+ * in `appearance`, clip toggle in `children`. (`name` is NOT here; it's a
  * node-LEVEL field, not a component; see {@link applyScalar}.) `blendMode` is an
  * identity string (the neutral 16 ⊆ crystal's `AppearanceComponent.blendMode` set,
  * so no converter). `scalarRoute` resolves a component route or throws so the
@@ -99,7 +99,7 @@ const SCALAR_ROUTING: Record<
 
 /**
  * Resolve a component-backed scalar's crystal route, or throw the honest degrade
- * for a genuinely-unmapped scalar (`characters`). `name` never reaches here — it's
+ * for a genuinely-unmapped scalar (`characters`). `name` never reaches here. It's
  * intercepted as a node-level field first.
  */
 const scalarRoute = (
@@ -120,7 +120,7 @@ const applyScalar = (
   value: ScalarValue,
 ): void => {
   // `name` is a node-LEVEL field (crystal's `InsertNodeInput.node` carries a
-  // top-level `name`), NOT a component — buffer it onto the handle so flush can
+  // top-level `name`), NOT a component: buffer it onto the handle so flush can
   // carry it through `insertNode`. A real, faithful mapping; never dropped.
   if (prop === 'name') {
     handle.name = String(value);
@@ -130,7 +130,7 @@ const applyScalar = (
   // models `frame` as its only container kind, so a clipContent write targets a
   // frame; native crystal would drop a `children` update on a non-frame node, so we
   // throw a typed Unavailable instead (never silent). Container-ness is a
-  // live-handle fact, so this fires at apply — `assertScalar` passes pre-flight.
+  // live-handle fact, so this fires at apply: `assertScalar` passes pre-flight.
   if (prop === 'clipContent' && handle.nodeKind !== 'frame') {
     throw new Unavailable(
       'node.clipContent',
@@ -139,14 +139,14 @@ const applyScalar = (
     );
   }
   // `blendMode` is an identity string (neutral 16 ⊆ crystal's set), but an out-of-16
-  // value has no faithful target — validate before buffering (never a silent write).
+  // value has no faithful target: validate before buffering (never a silent write).
   if (prop === 'blendMode') assertNeutralBlendMode('crystal', value);
   const route = scalarRoute(prop); // reject genuinely-unmapped scalars (characters)
   const bucket = (handle.components[route.component] ??= {});
   bucket[route.key] = value;
 };
 
-/** Build a crystal fill item from a neutral paint — carries the paint-level opacity onto the Fill wrapper. */
+/** Build a crystal fill item from a neutral paint: carries the paint-level opacity onto the Fill wrapper. */
 const toCrystalFill = (paint: Paint): CrystalFill => ({
   paint: crystalConverter.paintToHost(paint).value,
   opacity: paint.opacity ?? 1,
@@ -154,7 +154,7 @@ const toCrystalFill = (paint: Paint): CrystalFill => ({
 });
 
 /**
- * Build the crystal `layoutGrids` component bag from the neutral grids — the only
+ * Build the crystal `layoutGrids` component bag from the neutral grids: the only
  * per-grid conversion is the color (neutral hex → `CrystalRGBA`); pattern /
  * alignment / count / size / gutter / margin are crystal's names 1:1. Throws
  * `InvalidPaintError` on a malformed hex (never a silent drop).
@@ -248,7 +248,7 @@ const toNeutralCorner = (c: CrystalCornerRadius | undefined): CornerRadius => {
 
 /**
  * A crystal fill wrapper → a neutral {@link Paint}. `crystalConverter.paintToNeutral`
- * reads the paint (throwing a typed {@link Unavailable} for an unreadable type —
+ * reads the paint (throwing a typed {@link Unavailable} for an unreadable type:
  * the never-silent read degrade); the fill-level opacity folds onto the neutral
  * paint's optional `opacity`.
  */
@@ -261,7 +261,7 @@ const toNeutralFill = (f: CrystalFill): Paint => {
  * A raw {@link CrystalRichNode} → the neutral {@link RichNodeSnapshot}. Fills /
  * strokes / effects route through the host→neutral converters, so an unmappable
  * host paint / gradient stroke / effect throws a typed {@link Unavailable} at the
- * READ boundary — never a silent drop. A program fill / stroke / effect has no
+ * READ boundary, never a silent drop. A program fill / stroke / effect has no
  * neutral form, so it is omitted from the snapshot with a `programItem`
  * {@link DegradeWarning} instead of failing the whole read.
  */
@@ -320,7 +320,7 @@ export const crystalRichNodeToNeutral = (
     ...(g.renderedBounds !== undefined
       ? { renderedBounds: g.renderedBounds }
       : {}),
-    // Component/variant properties pass straight through — `CrystalRichNode` already
+    // Component/variant properties pass straight through: `CrystalRichNode` already
     // carries the neutral `{ type, value }` shape (the host resolved def types +
     // active-variant axes before crossing), so no per-property conversion here.
     ...(g.variantProperties !== undefined
@@ -336,7 +336,7 @@ export const crystalRichNodeToNeutral = (
  * The ONLY crystal-specific backend code. Buffers every mutation into a
  * {@link CrystalHandle} during the engine's sync apply pass; `flush` drains the
  * buffered handles into awaited `surface.*` commands. A degrade we lack a
- * mapping for surfaces a typed {@link Unavailable} — never a silent no-op.
+ * mapping for surfaces a typed {@link Unavailable}, never a silent no-op.
  */
 export function crystalAdapter(
   surface: CrystalSurface,
@@ -450,20 +450,20 @@ export function crystalAdapter(
       return [];
     },
     setFills: (handle, paints) => {
-      // toCrystalFill runs crystalConverter.paintToHost — total for every neutral
+      // toCrystalFill runs crystalConverter.paintToHost: total for every neutral
       // paint kind, so no throw here and no soft degrades; buffers to `h.fills`.
       handle.fills = paints.map(toCrystalFill);
       return [];
     },
     setStrokes: (handle, strokes) => {
-      // crystal is the one host with a real stroke conversion — never throws, never degrades.
+      // crystal is the one host with a real stroke conversion, never throws, never degrades.
       handle.strokes = strokes.map(
         (s) => crystalConverter.strokeToHost(s).value,
       );
       return [];
     },
     setEffects: (handle, effects) => {
-      // crystal mirrors @repo/paint's Effect 1:1 (effectToHost is total) — never
+      // crystal mirrors @repo/paint's Effect 1:1 (effectToHost is total), never
       // throws, never degrades; buffered to `handle.effects` and flushed on the
       // insertNode component bag or through exact collection replacement.
       handle.effects = effects.map(
@@ -523,7 +523,7 @@ export function crystalAdapter(
     setConstraints: (handle, value) => {
       // Route through the generic component path: buffer the `constraints`
       // component bag; flush lands it via `insertNode` (new) / `updateComponent`
-      // (existing). crystal has the native per-axis component — no degrade.
+      // (existing). crystal has the native per-axis component: no degrade.
       handle.components.constraints = {
         horizontal: value.horizontal,
         vertical: value.vertical,
@@ -533,12 +533,12 @@ export function crystalAdapter(
     setLayoutGrids: (handle, value) => {
       // Buffer the `layoutGrids` component (whole-array replace); flush lands it
       // via `insertNode` (new) / `updateComponent` (existing). crystal has the
-      // native layout-grid overlay component — no degrade.
+      // native layout-grid overlay component: no degrade.
       handle.components.layoutGrids = toCrystalLayoutGrids(value);
       return [];
     },
     setComponentProperty: (handle, defId, value) => {
-      // Buffer the DESIGN component-property write — flush drains it through
+      // Buffer the DESIGN component-property write: flush drains it through
       // `surface.setInstanceProperty` (NOT `updateComponent`; see the ECS-bag
       // naming-collision note on CrystalHandle.componentProperties). crystal has the
       // native typed model, so this never degrades.
@@ -558,11 +558,11 @@ export function crystalAdapter(
       // Prop-NAME allowlist: `name` is a node-level write, so it bypasses the ECS
       // component routing table. Everything else resolves-or-throws its route.
       if (prop !== 'name') scalarRoute(prop);
-      // Prop-VALUE domain (mirrors applyScalar's value throw — blendMode's neutral 16).
+      // Prop-VALUE domain (mirrors applyScalar's value throw: blendMode's neutral 16).
       assertScalarValue('crystal', prop, value);
     },
     assertFills: (paints) => {
-      // Run the converter and DISCARD — throws the same typed error the write
+      // Run the converter and DISCARD: throws the same typed error the write
       // path throws (InvalidPaintError on bad hex), no handle touched.
       for (const paint of paints) toCrystalFill(paint);
     },
@@ -580,19 +580,19 @@ export function crystalAdapter(
     assertFlexLayout: (_value) => {},
     assertFlexChild: (_value) => {},
     assertCorner: (_value) => {
-      // corner is always mappable on crystal (uniform radius + per-corner) — no degrade.
+      // corner is always mappable on crystal (uniform radius + per-corner): no degrade.
     },
     assertConstraints: (_value: Constraints) => {
-      // crystal has the native per-axis constraint component — always mappable.
+      // crystal has the native per-axis constraint component, always mappable.
     },
     assertLayoutGrids: (value: LayoutGrid[]) => {
-      // Mirror setLayoutGrids: run the converter and DISCARD — throws the same
+      // Mirror setLayoutGrids: run the converter and DISCARD; throws the same
       // InvalidPaintError on a malformed grid color, no handle touched. crystal has
       // the native layout-grid overlay component, so nothing else degrades.
       toCrystalLayoutGrids(value);
     },
     assertComponentProperty: (_defId, _value) => {
-      // crystal has the native typed component-property model (setInstanceProperty) —
+      // crystal has the native typed component-property model (setInstanceProperty),
       // always mappable, nothing to reject in pre-flight.
     },
     assertTarget: (handle, op) => {

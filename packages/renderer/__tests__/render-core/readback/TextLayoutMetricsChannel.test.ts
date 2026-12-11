@@ -15,12 +15,12 @@ import type { TextLayoutMetricsRequest } from '../../../src/text-metrics/types';
 
 /**
  * A REAL record, captured byte-for-byte from render-core's own
- * `encode_text_layout_metrics` — the payload is the single glyph `A` in the
+ * `encode_text_layout_metrics`: the payload is the single glyph `A` in the
  * crate-bundled Inter at 100 px, measured at revision 7.
  *
  * This is the load-bearing fixture: it pins the TypeScript decoder to the Rust
  * encoder's exact byte layout. Nothing in either toolchain notices when the two
- * drift — the wrong numbers would simply appear on the canvas — so a captured
+ * drift (the wrong numbers would simply appear on the canvas) so a captured
  * record is worth more here than one this test could compose for itself.
  *
  * Decoded, it says: version 1, revision 7, logical 68.99 × 121, first line

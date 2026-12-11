@@ -1,5 +1,5 @@
 /**
- * FontLoader — lazy fetcher that turns a (family, weight, italic) request
+ * FontLoader: lazy fetcher that turns a (family, weight, italic) request
  * into a registered harfbuzzjs Font + browser FontFace, on demand.
  *
  * Sits on top of the bundled-font bootstrap: bundled families (the Inter
@@ -19,7 +19,7 @@
  *     so subsequent calls don't retry on every recompute tick. Callers can
  *     observe `getLoadState` to surface UI / telemetry.
  *
- * The renderer never imports `fetch` directly through this — the `fetcher`
+ * The renderer never imports `fetch` directly through this: the `fetcher`
  * option makes it trivial to swap in a mock for tests, an authenticated
  * fetcher for paid CDNs, or a Service-Worker-backed cache without changing
  * the loader's call sites.
@@ -45,7 +45,7 @@ export interface FontLoader {
    * live in the fontRegistry. Rejects on fetch / register failure (and
    * marks the slot `'failed'` so subsequent ticks don't retry-storm).
    *
-   * If `family` isn't in the manifest, resolves immediately as a no-op —
+   * If `family` isn't in the manifest, resolves immediately as a no-op:
    * callers should fall back to the bundled font in that case.
    */
   ensureFontLoaded(
@@ -54,7 +54,7 @@ export interface FontLoader {
     italic: boolean,
   ): Promise<void>;
   /**
-   * Whether the manifest knows `family` — i.e. whether `ensureFontLoaded`
+   * Whether the manifest knows `family`, i.e. whether `ensureFontLoaded`
    * can ever produce bytes for it. `false` means the no-op above is
    * permanent (no network or retry will change it), as opposed to a
    * catalog family that failed to load.
@@ -108,11 +108,11 @@ export interface FontLoaderOptions {
 
 // Centralised axios instance so future cross-cutting concerns (retry,
 // progress events, auth interceptors, telemetry) attach in one place
-// instead of every call site. Kept local to the loader for now — when a
+// instead of every call site. Kept local to the loader for now. When a
 // second consumer (e.g. variable token files from a URL) needs the same
 // behavior, lift this to a shared `@repo/shared/http` module.
 const fontsHttp = axios.create({
-  // 30s ceiling — TTFs are ~150 KB on typical Latin; a 30s wait is a stuck
+  // 30s ceiling: TTFs are ~150 KB on typical Latin; a 30s wait is a stuck
   // network, not a slow one, and we want to surface that as `'failed'`
   // sooner rather than hanging document font prewarming.
   timeout: 30_000,
@@ -128,7 +128,7 @@ const DEFAULT_FETCHER: (url: string) => Promise<ArrayBuffer> = async (url) => {
 /**
  * Fetch a CSS file (typically a fontsource / Google Fonts CSS endpoint) and
  * extract the FIRST `src: url(...)` it declares. Used by the
- * `'css-then-binary'` urlType — Google rotates binary URLs across font
+ * `'css-then-binary'` urlType: Google rotates binary URLs across font
  * versions, so the CSS endpoint is the only stable URL we can hardcode.
  *
  * Returns the raw URL string; the caller fetches it through the same
@@ -167,13 +167,13 @@ interface ParsedSubset {
 
 /**
  * Subset of the JSON shape returned by `https://api.fontsource.org/v1/fonts/{id}`.
- * Only the fields we need to enumerate per-subset binary URLs — the API
+ * Only the fields we need to enumerate per-subset binary URLs: the API
  * returns many more (version, license, npm metadata, …) we deliberately
  * ignore.
  *
  *   - `subsets`: every Unicode subset the family ships (e.g.
  *     `['latin', 'latin-ext', 'cyrillic', 'vietnamese', 'greek']`).
- *   - `unicodeRange`: per-subset CSS `unicode-range` descriptor — the same
+ *   - `unicodeRange`: per-subset CSS `unicode-range` descriptor; the same
  *     syntax Google Fonts emits in CSS, parseable by `parseUnicodeRange`.
  *     Subsets without a declared range fall back to a full-Unicode default.
  */
@@ -186,12 +186,12 @@ interface FontsourceMeta {
  * Convert fontsource API metadata into the same `ParsedSubset[]` shape the
  * Google CSS path produces, so the downstream eager-register and lazy
  * `ensureSubsetForCodepoint` flows treat both sources identically. The
- * `subsetUrlTemplate` is the manifest entry's per-subset binary template
- * — substituted with `{subset}` + `{weight}` + `{style}` here.
+ * `subsetUrlTemplate` is the manifest entry's per-subset binary template:
+ * substituted with `{subset}` + `{weight}` + `{style}` here.
  *
  * `unicodeRange` may be missing for some subsets (e.g. fontsource's `math`
  * /`symbols` blocks). Those get a defensive full-Unicode range so they
- * don't get silently dropped by the eager filter — they just won't ever
+ * don't get silently dropped by the eager filter. They just won't ever
  * match `ensureSubsetForCodepoint` lookups for codepoints already covered
  * by another subset.
  */
@@ -214,7 +214,7 @@ export function buildSubsetsFromFontsourceMeta(
   return out;
 }
 
-// Match `/* label */\n@font-face { ... }` pairs — Google Fonts puts the
+// Match `/* label */\n@font-face { ... }` pairs: Google Fonts puts the
 // subset name in a comment right before each block. Multi-line capture.
 const CSS_LABEL_BLOCK_PATTERN =
   /\/\*\s*([^*]+?)\s*\*\/\s*@font-face\s*\{([\s\S]*?)\}/g;
@@ -224,7 +224,7 @@ const CSS_BARE_BLOCK_PATTERN = /@font-face\s*\{([\s\S]*?)\}/g;
 /**
  * Parse every `@font-face` block in a CSS response. Returns one entry per
  * declared subset, each with the binary URL, the raw `unicode-range`
- * descriptor (CSS syntax — `U+0000-007F, U+0100-017F`), and a human label
+ * descriptor (CSS syntax: `U+0000-007F, U+0100-017F`), and a human label
  * if present in a CSS block comment above the block.
  *
  * Used by the multi-subset registration path to fetch Polish (latin-ext),
@@ -236,7 +236,7 @@ export function extractAllSubsets(css: string): ParsedSubset[] {
   // the labeled pass. Each entry is `[blockStart, blockEnd)` for the inner
   // `@font-face` block (NOT the whole labeled match, which also covers the
   // preceding comment). The bare-block pass checks whether each bare match
-  // starts inside any of these ranges — proper extent overlap instead of
+  // starts inside any of these ranges: proper extent overlap instead of
   // a fragile distance heuristic that broke on real-world CSS where a
   // single `unicode-range` list can run beyond 1000 chars.
   const labeledBlockRanges: Array<[number, number]> = [];
@@ -266,7 +266,7 @@ export function extractAllSubsets(css: string): ParsedSubset[] {
     });
   }
 
-  // Second pass: bare blocks (no label) — only count ones NOT already matched.
+  // Second pass: bare blocks (no label); only count ones NOT already matched.
   CSS_BARE_BLOCK_PATTERN.lastIndex = 0;
   while ((m = CSS_BARE_BLOCK_PATTERN.exec(css)) !== null) {
     // Skip blocks already captured by the labeled pass (proper extent overlap).
@@ -306,13 +306,13 @@ function labelFromUrl(url: string): string {
   return `subset-${(hash >>> 0).toString(36).slice(0, 6)}`;
 }
 
-/** Parsed unicode-range — sorted, non-overlapping `[start, end]` pairs. */
+/** Parsed unicode-range: sorted, non-overlapping `[start, end]` pairs. */
 type CodepointRanges = ReadonlyArray<readonly [number, number]>;
 
 /**
  * Parse a CSS `unicode-range` descriptor into `[start, end]` codepoint pairs,
  * applying the loader's full-Unicode default (`[[0, 0x10FFFF]]`) on empty /
- * no-match input — the loader treats "no declared range" as full coverage.
+ * no-match input: the loader treats "no declared range" as full coverage.
  * The actual token parsing lives in the dependency-free
  * `harfbuzzjs/unicodeRange` leaf module (shared with the registry, which keeps
  * the bare `[]`-on-empty semantic).
@@ -432,14 +432,14 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
   }
 
   /**
-   * Eager subsets — fetched + registered at first ensureFontLoaded for a
+   * Eager subsets: fetched + registered at first ensureFontLoaded for a
    * family. Covers ~99% of European users (Latin scripts) plus Russian /
    * Ukrainian / Bulgarian / Serbian (Cyrillic) + Modern Greek + Vietnamese.
    * Each subset is small (~10-30KB woff2). Total per font: ~70-100KB.
-   * Excluded: Arabic / Hebrew / Thai / Devanagari / CJK — loaded lazily on
+   * Excluded: Arabic / Hebrew / Thai / Devanagari / CJK; loaded lazily on
    * demand. Display fonts often missing Greek;
    * `subsets.filter` against fontsource's reported `meta.subsets` handles
-   * that naturally — no 404 storm.
+   * that naturally: no 404 storm.
    */
   const EAGER_SUBSETS: readonly string[] = [
     'latin',
@@ -459,7 +459,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
    * For `'css-then-binary'` (Google Fonts CSS API), this now fetches the
    * CSS once, parses ALL declared subsets, and registers each eager subset
    * (latin + latin-ext) as a SEPARATE typeface in the registry. The
-   * registry's `getCoveringFont` then routes per-codepoint at shape time —
+   * registry's `getCoveringFont` then routes per-codepoint at shape time:
    * Polish diacritics shape against the latin-ext typeface, basic ASCII
    * shapes against canonical (latin).
    */
@@ -476,14 +476,14 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     const url = urlFor(entry, canonicalWeight, canonicalItalic);
     const work = (async () => {
       try {
-        // Cache fast path — every remote-fetched slot (whether routed via
+        // Cache fast path: every remote-fetched slot (whether routed via
         // 'fontsource-api', 'css-then-binary', or plain 'binary') is keyed
         // on (family, weight, italic, subsetTag) in IndexedDB under the
         // `'google'` source tag (the tag name is a historical label baked
         // into existing user caches; semantically it means "from a remote
         // font catalog" as opposed to `'upload'`). A hit means we already
         // have the canonical TTF (the `latin` subset for multi-subset
-        // fonts) from a prior session — skip both metadata/CSS fetch AND
+        // fonts) from a prior session: skip both metadata/CSS fetch AND
         // the binary fetch and register straight from the cached buffer.
         //
         // Multi-subset fonts (`'fontsource-api'`, `'css-then-binary'`)
@@ -493,7 +493,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         // Trade-off: non-latin subsets (Cyrillic, Vietnamese, …) for a
         // cache-hit family are NOT re-registered here, so coverage outside
         // the latin range falls back to `ensureSubsetForCodepoint` on
-        // first encounter. Acceptable for the cache-hit fast path — the
+        // first encounter. Acceptable for the cache-hit fast path: the
         // vast majority of users only ever type Latin, CJK routes through
         // the system fallback chain regardless.
         const isMultiSubset =
@@ -519,7 +519,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
             axes: { wght: canonicalWeight },
           });
           if (destroyed) return;
-          // Fire-and-forget — bump LRU position without blocking the caller.
+          // Fire-and-forget: bump LRU position without blocking the caller.
           touchFont(
             entry.family,
             canonicalWeight,
@@ -549,10 +549,10 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           const buffer = await fetcher(url);
           if (destroyed) return;
           // Kick off persistence and registration in parallel. Persist
-          // is fire-and-forget — never block first-paint on IDB; register
+          // is fire-and-forget: never block first-paint on IDB; register
           // is awaited because the registry handle is what the renderer
           // needs before it can shape this font. If `registerFont` throws,
-          // the in-flight persist still completes — we keep the binary
+          // the in-flight persist still completes. We keep the binary
           // cached so the next session can retry register from local
           // bytes instead of refetching the network.
           const axes = { wght: canonicalWeight };
@@ -587,12 +587,12 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
   /**
    * Fetch + parse the family's CSS, then register every subset whose label
    * is in `EAGER_SUBSETS` in parallel. The `latin` subset registers as
-   * CANONICAL (no subsetTag) — that's the back-compat "default Inter face"
+   * CANONICAL (no subsetTag). That's the back-compat "default Inter face"
    * the rest of the engine queries via `getRegistered`. Other eager subsets
-   * register with their label as `subsetTag` and their CSS unicode-range —
+   * register with their label as `subsetTag` and their CSS unicode-range:
    * `getCoveringFont` picks them up per-codepoint at shape time.
    *
-   * If the CSS doesn't include any eager subset (rare — e.g. a CJK family
+   * If the CSS doesn't include any eager subset (rare, e.g. a CJK family
    * has its own subset labels), falls back to registering the FIRST
    * `@font-face` block as canonical so the family at least renders SOMETHING.
    */
@@ -624,7 +624,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
    *
    * The fontsource CDN gives stable per-(family, subset, weight, style)
    * binary URLs so the metadata round-trip is the ONLY remote work needed
-   * to enumerate coverage — no need to fetch every face's CSS like Google
+   * to enumerate coverage: no need to fetch every face's CSS like Google
    * does. One JSON fetch per family, then per-subset binaries on demand.
    *
    * Requires `entry.subsetUrlTemplate` (with `{subset}`, `{weight}`,
@@ -680,7 +680,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
    * path and the fontsource-api path. Caches the full subset list for
    * later `ensureSubsetForCodepoint` lookups, then fetches + registers
    * the subset list filtered by `EAGER_SUBSETS` (Latin scripts + Cyrillic
-   * + Greek + Vietnamese — see the constant comment). Non-eager subsets
+   * + Greek + Vietnamese; see the constant comment). Non-eager subsets
    * (Arabic / Hebrew / Thai / Devanagari / CJK) stay deferred until a
    * codepoint encounter triggers `ensureSubsetForCodepoint`.
    */
@@ -711,7 +711,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
       toRegister.map(async (subset) => {
         const buffer = await fetcher(subset.url);
         if (destroyed) return;
-        // `latin` (and any unsubsetted fallback) registers as CANONICAL —
+        // `latin` (and any unsubsetted fallback) registers as CANONICAL:
         // the rest of the engine's `getRegistered` / `getNearestRegistered`
         // path uses the canonical entry. Other subsets register WITH their
         // tag + unicode-range so per-codepoint routing works.
@@ -740,7 +740,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           // Canonical entries register without a `subsetTag` so
           // `getRegistered`/`getNearestRegistered` find them by
           // `(family, weight, italic)` alone, but they DO retain their
-          // `unicodeRange` — `getCoveringFont` + `isCodepointCovered` walk
+          // `unicodeRange`: `getCoveringFont` + `isCodepointCovered` walk
           // that range to tell whether an incoming codepoint is actually
           // covered by the canonical's binary or has fallen through.
           // Without this, every non-ASCII Latin char (è, ñ, …) would
@@ -762,12 +762,12 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
    * whose Cyrillic subset hasn't been fetched yet).
    *
    * No-op when:
-   *   - The slot has no cached subsets (ensureFontLoaded hasn't run yet —
+   *   - The slot has no cached subsets (ensureFontLoaded hasn't run yet;
    *     it WILL run shortly via the engine's missing-font retry path, at
    *     which point the eager subsets land and codepoint coverage may be
    *     resolved without ever hitting this path).
    *   - No cached subset covers the codepoint (the family genuinely
-   *     doesn't have this codepoint — caller falls through to the
+   *     doesn't have this codepoint: caller falls through to the
    *     system fallback chain).
    *   - The covering subset is already loaded.
    *
@@ -776,7 +776,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
    * marks the engine dirty and re-shapes the affected runs.
    */
   // Per-slot dedup for the metadata-prime-on-demand path so a burst of
-  // uncovered codepoints (typing "żółć" — 4 latin-ext chars) collapses
+  // uncovered codepoints (typing "żółć": 4 latin-ext chars) collapses
   // to ONE metadata fetch.
   const primeInFlight = cacheScope.map<string, Promise<void>>();
 
@@ -785,7 +785,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
    * and populate `deferredSubsets[slot]` WITHOUT touching the
    * already-registered canonical face. Used by
    * `ensureSubsetForCodepoint` to recover from the "canonical loaded
-   * via IDB cache, deferredSubsets never primed" gap — see the comment
+   * via IDB cache, deferredSubsets never primed" gap; see the comment
    * inside `ensureSubsetForCodepoint` for the trigger path.
    *
    * No-op for manifest entries that don't carry subset metadata
@@ -834,7 +834,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         if (destroyed) return;
         // Mark `latin` as already-loaded if the canonical TTF for this
         // slot is already in the registry (which it is, by definition,
-        // when we reach this code path — the cache-hit fast path
+        // when we reach this code path: the cache-hit fast path
         // registered it). Otherwise `ensureSubsetForCodepoint` would
         // happily re-fetch it for a basic-ASCII char.
         const loadedLabels = cacheScope.set<string>();
@@ -847,7 +847,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           inFlightLabels: cacheScope.map<string, Promise<void>>(),
         });
       } catch (err) {
-        // Surface but don't throw — failure here is non-fatal; tofu
+        // Surface but don't throw: failure here is non-fatal; tofu
         // rendering is the user-visible signal.
         console.warn(
           `[fontLoader] failed to prime deferred subsets for ${family} ${weight}${italic ? ' italic' : ''}`,
@@ -872,13 +872,13 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     let cache = deferredSubsets.get(slotKey);
     if (!cache) {
       // Two reasons the cache might be empty:
-      //   1. `ensureFontLoaded` hasn't run for this slot yet — common pre-
+      //   1. `ensureFontLoaded` hasn't run for this slot yet; common pre-
       //      first-paint, harmless: the engine's font-load retry will run
       //      `ensureFontLoaded`, which populates the cache, and a future
       //      call to this fn will succeed.
       //   2. The slot's canonical TTF arrived from the IDB cache (hot path
       //      in `bootstrapDocumentFonts.loadCachedFonts`) which skips the
-      //      manifest entirely — so deferredSubsets stays empty even
+      //      manifest entirely, so deferredSubsets stays empty even
       //      though the user can already SEE the latin TTF rendering.
       //      This is the path the subset-load observer hits when a user
       //      types Polish into a previously-cached Roboto: the canonical
@@ -891,7 +891,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
       // for sibling codepoints share the same load.
       await primeDeferredSubsetsForSlot(family, weight, italic);
       cache = deferredSubsets.get(slotKey);
-      if (!cache) return; // Manifest has no entry, or urlType is plain 'binary' — give up.
+      if (!cache) return; // Manifest has no entry, or urlType is plain 'binary': give up.
     }
 
     // Find a subset whose unicode-range covers the codepoint.
@@ -940,7 +940,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     if (destroyed) return;
     const entry = manifestByFamily.get(family);
     if (!entry) {
-      // Family unknown to the manifest — caller is expected to fall back
+      // Family unknown to the manifest: caller is expected to fall back
       // to the bundled font. We intentionally do NOT mark a state here so
       // a future manifest reload would still consider the slot fresh.
       return;
@@ -981,7 +981,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     // handles the precise selection algorithm at lookup time.
     //
     // We mirror load state into BOTH the requested slot (what the caller
-    // asked about — drives UI/telemetry via `getLoadState`) and the
+    // asked about: drives UI/telemetry via `getLoadState`) and the
     // snapped target slot (what actually gets registered). `startFetch`
     // writes the target slot internally; we mirror to the requested slot
     // here so `getLoadState(family, requestedWeight, italic)` stays
@@ -997,7 +997,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
       if (destroyed) return;
       if (weight !== targetWeight) setState(family, weight, italic, 'loaded');
       notify(family, targetWeight, italic);
-      // Notify on the requested slot too when it differs from target — listeners
+      // Notify on the requested slot too when it differs from target: listeners
       // are keyed by what the caller originally asked for, not the snapped slot. Without this,
       // a subscriber that requested `Lato 200` never wakes up even
       // though Lato 100 (or 300) is now in the registry.
@@ -1036,7 +1036,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
  * Pick the closest weight from the given pool. Tie-break toward lower
  * (matches CSS Fonts L4 for ≤500 targets, which is the common case).
  * The fontRegistry's `getNearestRegistered` runs the full L4 algorithm at
- * lookup time — this is just for selecting which static binary to fetch
+ * lookup time. This is just for selecting which static binary to fetch
  * when the exact requested weight isn't in the manifest.
  */
 function nearestWeight(pool: readonly number[], target: number): number {

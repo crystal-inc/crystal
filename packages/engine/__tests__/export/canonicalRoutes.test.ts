@@ -6,7 +6,7 @@ import { join, relative } from 'node:path';
  * SINGLE-OWNER guard for the export routes.
  *
  * The Phase-5 export architecture funnels ALL vector (SVG) output through ONE
- * serializer — `@repo/engine/svg-export`'s `serializeNodeToSvg` — and ALL raster
+ * serializer, `@repo/engine/svg-export`'s `serializeNodeToSvg`, and ALL raster
  * (PNG/JPG) output through ONE channel (`@repo/renderer`'s `ExportChannel`
  * factories; guarded by that package's sibling `canonicalRoutes.test.ts`). The
  * plugin-host bridge and the universal-plugin SDK DELEGATE to these; they never

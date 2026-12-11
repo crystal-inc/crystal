@@ -100,7 +100,7 @@ export function emitEffectsFilter(
         );
         break;
       default:
-        // A new effect type must state its SVG mapping — or say it has none, as
+        // A new effect type must state its SVG mapping, or say it has none, as
         // backgroundBlur does. Falling through silently would drop it from the
         // export with no error anywhere.
         assertNever(e);

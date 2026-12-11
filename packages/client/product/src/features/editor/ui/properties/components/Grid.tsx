@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 interface PropertiesGridProps {
   columns?: 2 | 3;
-  /** Extra classes on the grid — a section overriding its own column gap. */
+  /** Extra classes on the grid: a section overriding its own column gap. */
   className?: string;
   children: ReactNode;
 }

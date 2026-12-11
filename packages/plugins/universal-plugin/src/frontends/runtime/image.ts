@@ -6,15 +6,15 @@ import type { PluginImage, PluginImageHandle } from '../session/types';
  * `WorkspaceDoc.addImage` / `getImage` + the content-hash fn) into the plugin-facing
  * {@link PluginImage} the figma / penpot session façades read off `runtime.image`.
  *
- * `create` is ASYNC — the crystal registry is content-addressed and hashes/writes
+ * `create` is ASYNC: the crystal registry is content-addressed and hashes/writes
  * asynchronously, so the hash comes back off the port (figma's `createImage` is
  * sync; a figma plugin must `await`). `getByHash` returns a LAZY handle whose
  * `getBytesAsync()` hits the port on demand and resolves `null` for an unknown hash.
  *
- * NEUTRAL by construction — no `@repo/*` import.
+ * NEUTRAL by construction: no `@repo/*` import.
  */
 
-/** The host port the image capability drives (R5b) — a content-addressed byte store. */
+/** The host port the image capability drives (R5b): a content-addressed byte store. */
 export interface ImageRegistryPort {
   add(bytes: Uint8Array): Promise<{ hash: string }>;
   get(hash: string): Promise<Uint8Array | null>;

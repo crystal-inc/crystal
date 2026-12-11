@@ -6,7 +6,7 @@ import { unwrapContainer } from '@/features/editor/core/operations/unwrapContain
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
- * Interactive Cmd+Backspace behavior — reads from the selection store and
+ * Interactive Cmd+Backspace behavior: reads from the selection store and
  * delegates to the canonical unwrapContainer op, then sets selection to the
  * promoted children. The canonical op wraps itself in one labeled workspace action so the
  * resulting mutation lands as a single undo entry.

@@ -65,7 +65,7 @@ const rustOutputPath = join(
   'packages/render-core/src/trace/generated_schema_v2.rs',
 );
 const header =
-  '// GENERATED — edit packages/render-core/schema/profiler-trace-v2.json';
+  '// GENERATED: edit packages/render-core/schema/profiler-trace-v2.json';
 
 const schema: Schema = JSON.parse(readFileSync(schemaPath, 'utf8'));
 

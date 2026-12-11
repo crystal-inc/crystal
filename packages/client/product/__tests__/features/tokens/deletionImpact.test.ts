@@ -114,7 +114,7 @@ describe('boundLayerCountForSet', () => {
 
   /**
    * `brand` overrides `color.brand` from `core`: deleting `brand` re-resolves
-   * those layers to `core`'s Token — they change, but nothing breaks.
+   * those layers to `core`'s Token. They change, but nothing breaks.
    */
   it('does not count layers a Set’s override hands back to another Set', () => {
     const context = documentOf(

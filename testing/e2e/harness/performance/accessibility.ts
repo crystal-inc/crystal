@@ -8,8 +8,8 @@ import { observedValue, waitUntilValue } from '../core/wait.ts';
 
 /**
  * Accessibility scale-measurement helpers (CORE, transport-only). Every metric
- * is keyed off the ONE public contract — the canvas root's accessible name and
- * its `aria-busy` readiness attribute — plus web-only in-page diagnostics
+ * is keyed off the ONE public contract, the canvas root's accessible name and
+ * its `aria-busy` readiness attribute, plus web-only in-page diagnostics
  * (`browser.execute`). No editor-harness import, no internal scene locator for
  * an action: the DOM-count / long-task probes are measurement, never a locator.
  *
@@ -26,7 +26,7 @@ declare global {
 
 const MIRROR_NODE_SELECTOR = '[data-node-id]';
 
-/** The engine's chunk budget — no single materialization chunk may exceed it. */
+/** The engine's chunk budget: no single materialization chunk may exceed it. */
 export const CHUNK_BUDGET_MS = 12;
 
 /** Per-scene initial-materialization budgets (warm build) from the plan. */
@@ -80,7 +80,7 @@ export async function waitForCanvasReady(
 
 /**
  * Wall-clock milliseconds from triggering a scene (`prepare`) to the mirror
- * reaching readiness — the initial-materialization metric the scale budgets gate.
+ * reaching readiness: the initial-materialization metric the scale budgets gate.
  */
 export async function measureMaterializationMs(
   target: Readonly<E2ETarget>,

@@ -1,6 +1,6 @@
 /**
  * Handle grabs under render-core use projected selection geometry; there is no
- * selection painter plugin — the `'selection'` plugin name resolves to the
+ * selection painter plugin: the `'selection'` plugin name resolves to the
  * `SelectionHandler` (no `hitTestHandles`). TransformInteraction must STILL start
  * a resize/rotate gesture on a handle grab, by sourcing the handle geometry from
  * the engine context (render-agnostic) instead of `getPlugin('selection')`.
@@ -93,7 +93,7 @@ describe('TransformInteraction handle grab from projected selection geometry', (
   it('does NOT start a gesture when grabbing the interior (no handle)', () => {
     const { ctx } = setup();
     const interaction = new TransformInteraction(ctx);
-    // Dead center of the node (world/screen 150,90) — no handle there.
+    // Dead center of the node (world/screen 150,90): no handle there.
     const grabbed = interaction.onPointerDown(
       downAt(150, 90),
       { x: 150, y: 90 },

@@ -14,7 +14,7 @@ import { RATIO_SOURCE_POLICY } from '../propertyContracts';
 /**
  * Apply a ColorModifier to a base RGBA using the specified color space.
  *
- * Pure — resolves the modifier's `value` (amount) and optional `color`
+ * Pure: resolves the modifier's `value` (amount) and optional `color`
  * (for mix) from the provided context, then applies the operation.
  *
  * NOTE on the `space` parameter:
@@ -63,21 +63,21 @@ export function applyColorModifier(
     return mixColorsInSpace(base, mixLiteral.rgba, amount, mod.space);
   }
 
-  // lighten / darken — shift OKLCH lightness (perceptually uniform).
+  // lighten / darken: shift OKLCH lightness (perceptually uniform).
   const delta = mod.type === 'lighten' ? amount : -amount;
   return adjustLightnessOklch(base, delta);
 }
 
 /**
- * Direct apply — used when the amount and mixWith are already pre-resolved
+ * Direct apply: used when the amount and mixWith are already pre-resolved
  * to concrete values rather than source strings.
  *
  * TODO(modifier-range-asymmetry): `applyColorModifier` REFUSES an amount
- * outside 0–1; this one still clamps, because it returns a colour rather than
+ * outside 0-1; this one still clamps, because it returns a colour rather than
  * an optional and so has no way to say no. The same authored modifier can
  * therefore answer differently depending on which path evaluated it. Closing
  * the gap means widening this return to `RGBA | undefined` and giving every
- * caller something to do with the refusal — deliberately not done here, where
+ * caller something to do with the refusal: deliberately not done here, where
  * the change under way is the source-string path.
  */
 export function applyColorModifierDirect(

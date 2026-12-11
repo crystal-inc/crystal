@@ -7,7 +7,7 @@ import {
 } from '../../src';
 
 /**
- * States built cell by cell — NOT through `applyOps` — so the codec meets what
+ * States built cell by cell, NOT through `applyOps`, so the codec meets what
  * a state can hold rather than what validation lets in: arbitrary clocks
  * (including ones newer than `headSeq`), ABSENT cells, uncreated records,
  * text bodies of any node, nodes under pages, under nodes, in cycles and

@@ -11,7 +11,7 @@ export class LocalLibraryOpenError extends Error {
 }
 
 /**
- * The library an address names belongs to ANOTHER account on this device — an address kept from
+ * The library an address names belongs to ANOTHER account on this device: an address kept from
  * before switching accounts, or a link from someone else's library. Nothing is wrong with either
  * library, so this is never the recovery screen: the signed-in account's own library opens instead.
  */

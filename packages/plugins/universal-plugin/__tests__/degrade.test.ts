@@ -23,10 +23,10 @@ const shearedGradient = () =>
     transform: [1, 0.5, 0, 0, 1, 0],
   });
 
-/** An angle-only linear gradient — no transform, so no shear, so a lossless penpot conversion. */
+/** An angle-only linear gradient: no transform, so no shear, so a lossless penpot conversion. */
 const faithfulGradient = () => linearGradient({ angle: 90, stops: [...STOPS] });
 
-describe('runtime degrade-warning channel — createUniversal onDegrade sink (one-shot)', () => {
+describe('runtime degrade-warning channel: createUniversal onDegrade sink (one-shot)', () => {
   it('a sheared gradient fill fires onDegrade with an enriched DegradeWarning', async () => {
     const { penpot, page } = createFakePenpot();
     const onDegrade = vi.fn<(w: DegradeWarning) => void>();
@@ -42,7 +42,7 @@ describe('runtime degrade-warning channel — createUniversal onDegrade sink (on
       host: 'penpot',
       ref,
     });
-    // The loss is non-fatal — the fill still renders (axis-aligned).
+    // The loss is non-fatal: the fill still renders (axis-aligned).
     expect(page.children[0]!.fills[0]!.fillColorGradient!.type).toBe('linear');
   });
 
@@ -68,7 +68,7 @@ describe('runtime degrade-warning channel — createUniversal onDegrade sink (on
   });
 });
 
-describe('runtime degrade-warning channel — HostBackend.commit returns the landed warnings', () => {
+describe('runtime degrade-warning channel: HostBackend.commit returns the landed warnings', () => {
   it('commit returns the gradientShear warning for a sheared fill', async () => {
     const { penpot } = createFakePenpot();
     const backend = createPenpotBackend(penpot);
@@ -107,7 +107,7 @@ describe('runtime degrade-warning channel — HostBackend.commit returns the lan
   });
 });
 
-describe('runtime degrade-warning channel — openPluginSession onDegrade sink (long-lived)', () => {
+describe('runtime degrade-warning channel: openPluginSession onDegrade sink (long-lived)', () => {
   it('a warning returned by an action commit is forwarded to onDegrade', async () => {
     const { backend } = makeFakeSessionBackend();
     const warning: DegradeWarning = {

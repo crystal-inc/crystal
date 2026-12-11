@@ -17,7 +17,7 @@ import {
 } from '../core/wait.ts';
 
 /**
- * Opening a context menu and choosing something out of it — input and lookup,
+ * Opening a context menu and choosing something out of it: input and lookup,
  * which is what the harness is for. It says nothing about WHAT any entry does,
  * so layers, pages, Token Sets and Tokens all drive the same object.
  */
@@ -29,7 +29,7 @@ export interface ContextMenuHarness {
    * is inside something that scrolls: a rect measured a moment earlier is a
    * promise about where the control WAS, and pressing it asks nothing about
    * what is there now. Measured on the Tokens panel, a chip eight type-groups
-   * down reported `y = 1056` in a 720-tall viewport — the press went past the
+   * down reported `y = 1056` in a 720-tall viewport: the press went past the
    * bottom of the window and the only symptom was a menu that never opened.
    * `rightClickControl` scrolls the control into reach and settles on the point
    * being the control's own, so a control that cannot be reached is reported as
@@ -88,7 +88,7 @@ function requireVisibleName(value: string, subject: string): void {
 
 /**
  * Every lookup below is a CSS role query against the DOM, so this reads a
- * WAI-ARIA menu directly rather than through a native accessibility bridge —
+ * WAI-ARIA menu directly rather than through a native accessibility bridge,
  * which is precisely what `web-chromium` and `macos-embedded` observe. A
  * profile that observes the native tree instead would find no `[role="menu"]`
  * at all, so it is told what is missing rather than shown an empty menu.
@@ -141,7 +141,7 @@ async function readSubmenuPanelIds(): Promise<ReadonlySet<string>> {
 }
 
 /**
- * The rows of one panel, in document order — which for a menu laid out as a
+ * The rows of one panel, in document order, which for a menu laid out as a
  * column is the order a reader scans them in.
  *
  * A submenu is portalled to the document body rather than nested inside the
@@ -267,7 +267,7 @@ export function createContextMenu(
    * The trigger is clicked only when it is not already expanded, because a
    * submenu also opens on hover and the pointer has to travel over the row to
    * reach it. `aria-controls` appearing on the row is what "the submenu is
-   * open" means here — the same publication the panel resolution reads — so a
+   * open" means here, the same publication the panel resolution reads, so a
    * greyed, unopenable trigger fails as this submenu never opening.
    */
   const openSubmenu = async (
@@ -375,7 +375,7 @@ export function createContextMenu(
     async dismiss(): Promise<void> {
       // Escape closes the innermost open level, so an open submenu costs one
       // press of its own. Every press is followed by an observable wait for the
-      // count to drop — nothing here sleeps for a fixed time.
+      // count to drop. Nothing here sleeps for a fixed time.
       for (let level = 0; level < MAX_MENU_DEPTH; level += 1) {
         const open = (await openPanels()).length;
         if (open === 0) return;

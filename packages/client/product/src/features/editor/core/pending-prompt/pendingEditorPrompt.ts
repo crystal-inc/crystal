@@ -1,7 +1,7 @@
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
 /**
- * A first AI message written somewhere other than the editor — the dashboard's prompt — waiting
+ * A first AI message written somewhere other than the editor, the dashboard's prompt, waiting
  * for the file it was written for to open.
  *
  * It is a hand-off, not a cache: at most one prompt waits at a time, keyed by the workspace it

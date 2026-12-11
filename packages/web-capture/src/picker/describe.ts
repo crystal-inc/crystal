@@ -89,8 +89,8 @@ const INLINE_TEXT = new Set([
 ]);
 
 /**
- * What the picked element IS, in words a designer would use — "image", "whole section",
- * `button "Get started"` — without its tag or size. Empty when nothing better than the tag
+ * What the picked element IS, in words a designer would use ("image", "whole section",
+ * `button "Get started"`) without its tag or size. Empty when nothing better than the tag
  * can be said. Reads the element's own attributes, text and (for a bare leaf) its computed
  * background, never its layout.
  */
@@ -189,7 +189,7 @@ function withQuote(kind: string, text: string | null | undefined): string {
 }
 
 /**
- * The overlay label for a targeted element: tag, what it is, and its size —
+ * The overlay label for a targeted element: tag, what it is, and its size;
  * `img · image “Team photo” · 320×200`, `section · whole section · 1280×720`.
  * The kind is dropped where it only repeats the tag (`button “Go” · 80×32`).
  */

@@ -110,7 +110,7 @@ describe('collectLayoutGridsChrome', () => {
   });
 });
 
-describe('collectLayoutGridsChrome — source summary', () => {
+describe('collectLayoutGridsChrome: source summary', () => {
   it('counts source definitions separately from grid geometry on a collapsed frame', () => {
     const nodes = { a: makeFrame('a', { width: 0 }) };
     let version = 1;
@@ -247,7 +247,7 @@ describe('collectLayoutGridsChrome — source summary', () => {
   });
 });
 
-describe('collectLayoutGridsChrome — source metadata receipt parity', () => {
+describe('collectLayoutGridsChrome: source metadata receipt parity', () => {
   function metadataFixture(
     pattern: LayoutGrid['pattern'],
     failureField?: string,
@@ -297,7 +297,7 @@ describe('collectLayoutGridsChrome — source metadata receipt parity', () => {
   );
 });
 
-describe('collectLayoutGridsChrome — source capability compatibility edges', () => {
+describe('collectLayoutGridsChrome: source capability compatibility edges', () => {
   it('keeps stretch grids renderable when their configured fixed size is zero', () => {
     const graph = makeGraph({
       a: makeFrame('a', { width: 0 }, [

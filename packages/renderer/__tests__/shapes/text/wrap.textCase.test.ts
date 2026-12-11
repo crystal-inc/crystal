@@ -58,14 +58,14 @@ describe('wrap.ts textCase source/transformed split', () => {
   });
 
   // Perf-fix regression guards: `widthOf` (and `charBreak`) inside wrap.ts
-  // measure already-transformed text — the prior `applyTextCase` call there
+  // measure already-transformed text; the prior `applyTextCase` call there
   // was redundant work since callers tokenize over `buildRunSourceMap`'s
   // transformed output. These tests pin the correctness invariant: the wrap
   // pass's per-token width math must agree with the per-grapheme advance
   // accumulation used to populate `inlineSize` / `glyphAdvances`.
 
   it('widthOf with long textCase=upper text: glyph advances stay self-consistent', () => {
-    // 50-char transformed run — exercises the hot loop in the wrap pass with
+    // 50-char transformed run: exercises the hot loop in the wrap pass with
     // many widthOf calls. After the perf fix (no per-token applyTextCase),
     // glyphAdvances and inlineSize must still agree, and the transformed
     // length must match grapheme count for the simple ASCII case.
@@ -82,7 +82,7 @@ describe('wrap.ts textCase source/transformed split', () => {
     expect(upperRun.text).toBe('A'.repeat(50));
     expect(upperRun.glyphAdvances.length).toBe(50);
     expect(upperRun.glyphAdvances[49]).toBeCloseTo(upperRun.inlineSize, 0);
-    // Sanity: lower-case baseline is also self-consistent — both code paths
+    // Sanity: lower-case baseline is also self-consistent; both code paths
     // converge on the same width math now that widthOf trusts its input.
     expect(lowerRun.glyphAdvances[49]).toBeCloseTo(lowerRun.inlineSize, 0);
   });
@@ -97,9 +97,9 @@ describe('wrap.ts graphemes and width', () => {
     expect(graphemeBoundaries('a'.repeat(200))).toHaveLength(200);
   });
 
-  it('measureRunWidth letterSpacing math agrees with buildRunsFromGlyphs final advance — surrogate-pair safe', () => {
+  it('measureRunWidth letterSpacing math agrees with buildRunsFromGlyphs final advance: surrogate-pair safe', () => {
     // Bug: `measureRunWidth` (used by wrap-fit + truncation) accumulated
-    // letterSpacing as `(text.length - 1) * letterSpacing` — text.length is
+    // letterSpacing as `(text.length - 1) * letterSpacing`; text.length is
     // CODE UNITS. `buildRunsFromGlyphs` accumulates letterSpacing as
     // `(graphemeCount - 1) * letterSpacing` per the loop in
     // `buildRunsFromGlyphs`. For "a😀b" (3 graphemes, 4 code units) the two
@@ -128,7 +128,7 @@ describe('wrap.ts graphemes and width', () => {
     // measureRunWidth applied to the same text+letterSpacing must produce
     // the same total as the layout pipeline's final cumulative advance.
     const ctx = getMeasureContext();
-    // The caller owns ctx.font (per measureRunWidth's contract) — set it from
+    // The caller owns ctx.font (per measureRunWidth's contract): set it from
     // the run rather than relying on leftover font state from a prior measure.
     ctx.font = buildCanvasFontString(run);
     const measured = measureRunWidth(ctx, 'a😀b', LS);

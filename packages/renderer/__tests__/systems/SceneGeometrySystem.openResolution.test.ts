@@ -1,10 +1,10 @@
 /**
- * SceneGeometrySystem — opening a page resolves each instance root once.
+ * SceneGeometrySystem: opening a page resolves each instance root once.
  *
  * `rebind` captures every container size through an instance-resolved view,
  * which resolves every instance root of the page. The first frame after it is
  * a whole-scene resync, and it used to recapture through a fresh view and
- * then capture a third time at the end of the update — resolving every
+ * then capture a third time at the end of the update, resolving every
  * instance root of the page three times for one answer. On a 100k-node file
  * with ~14k instances that was the bulk of the geometry system's first frame.
  */

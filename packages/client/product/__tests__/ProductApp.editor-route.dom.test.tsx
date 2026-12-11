@@ -36,7 +36,7 @@ import { signedInProductAuth } from './features/auth/_testProductRuntime';
 /**
  * The editor route, composed by `ProductApp` itself.
  *
- * Every provider here comes from the real application composition — that is the
+ * Every provider here comes from the real application composition. That is the
  * whole point. A top-bar test that mounts its own catalog provider passes
  * exactly when production fails, because production is where the provider might
  * not be. Only the canvas is substituted: it needs WASM and a GL surface, and

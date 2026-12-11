@@ -4,7 +4,7 @@
  * Each override is its own node-level key,
  * `instanceOverrides:entry:<instanceOverrideKey(layerPath, property)>`, so two
  * peers overriding different layers (or different properties) of one instance
- * concurrently both keep their change — last-writer-wins per override rather
+ * concurrently both keep their change: last-writer-wins per override rather
  * than per instance. `instanceOverrides:present` marks the component when it
  * holds no override at all.
  *

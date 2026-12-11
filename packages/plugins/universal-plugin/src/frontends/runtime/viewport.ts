@@ -11,7 +11,7 @@ import type { PluginViewport } from '../session/types';
  * hands node ids to the port's `focusBounds`, which resolves their world bounds
  * host-side (figma `scrollAndZoomIntoView(nodes)` / penpot `zoomIntoView(shapes)`).
  *
- * NEUTRAL by construction — no `@repo/*` import.
+ * NEUTRAL by construction: no `@repo/*` import.
  */
 
 /** A snapshot of the viewport: `x`/`y` are the CENTER point, `zoom` the scale (1 = 100%). */

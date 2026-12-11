@@ -281,7 +281,7 @@ export class WasmExportTransport implements ExportTransport {
 
   /**
    * The degradation report render-core published for the export just produced.
-   * Empty on any doubt — a report is a rider on the export, never a reason for
+   * Empty on any doubt: a report is a rider on the export, never a reason for
    * one to fail.
    */
   private readReport(): string {

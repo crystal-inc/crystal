@@ -1,6 +1,6 @@
 {
   "id": "02-multi-paragraph",
-  "description": "Two paragraphs — checks pm offset accounting across the structural close/open tokens.",
+  "description": "Two paragraphs: checks pm offset accounting across the structural close/open tokens.",
   "fragmentJson": {
     "type": "doc",
     "content": [

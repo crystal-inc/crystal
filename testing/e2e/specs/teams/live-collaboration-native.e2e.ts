@@ -45,7 +45,7 @@ function coverage(
 }
 
 describe('Native and web collaboration through real server and Metal canvas', () => {
-  it('COLLAB-NATIVE-001 — physical held native moves and duplicate reach web before commit; incoming web paint and native Undo preserve peer fill', async () => {
+  it('COLLAB-NATIVE-001: physical held native moves and duplicate reach web before commit; incoming web paint and native Undo preserve peer fill', async () => {
     await withNativeCollaboration(
       async ({
         h,

@@ -54,13 +54,13 @@ interface DraftInit {
   editTokenId: TokenId | null;
   editPath: string | null;
   defaultType: TokenType | null;
-  /** Group the new Token joins — its path prefix, without a trailing dot. */
+  /** Group the new Token joins: its path prefix, without a trailing dot. */
   namePrefix?: string | null;
   /** CREATE only: what the value field opens holding instead of the type’s initial value. */
   defaultValue?: TokenValue | null;
 }
 
-/** Everything the create/edit form needs — type, fields, derived flags, handlers. */
+/** Everything the create/edit form needs: type, fields, derived flags, handlers. */
 export interface TokenDraft {
   /** The CONCRETE registry Token type. Fixed in edit mode. */
   type: TokenType;
@@ -110,7 +110,7 @@ export interface TokenDraft {
    * to go without an explicit close (re-targeted, or unmounted with its
    * panel): a valid pending change is committed, an invalid one is discarded.
    * Resolves `false` only when the commit failed (the error is shown). Stable
-   * across renders — it reads the latest draft from refs. Create mode has
+   * across renders: it reads the latest draft from refs. Create mode has
    * nothing previewed and resolves `true`.
    */
   flush: () => Promise<boolean>;
@@ -125,7 +125,7 @@ export interface TokenDraft {
 /**
  * Create/edit form logic for a Token, decoupled from any specific surface.
  *
- * EDIT mode: the type is FIXED to the existing Token's type — no chooser.
+ * EDIT mode: the type is FIXED to the existing Token's type; no chooser.
  * CREATE mode: the designer picks one CONCRETE type from the engine registry.
  * There is no general/amateur funnel and no scope selection: the registry is
  * the only type vocabulary, and a Token's applicability comes from its type's
@@ -137,7 +137,7 @@ export interface TokenDraft {
  *
  * Re-targeting at a different token/type is a REMOUNT: `TokenEditorPopover`'s
  * call sites key it on its target, so this hook re-seeds from `init` naturally
- * (reset-with-key) — there is no imperative reset path.
+ * (reset-with-key). There is no imperative reset path.
  */
 export function useTokenDraft(
   setId: string | null,
@@ -193,7 +193,7 @@ export function useTokenDraft(
    * It SEEDS the field rather than sitting beside it: the `+` the user pressed
    * already answers "which group", and typing continues from there the way a
    * path is read. Keeping it out of the field made the group unerasable, which
-   * is the wrong trade — someone who pressed the wrong `+`, or who wants this
+   * is the wrong trade. Someone who pressed the wrong `+`, or who wants this
    * Token one level up, can now just edit the text.
    *
    * So the field holds the WHOLE path, and nothing is joined on at save: a
@@ -443,8 +443,8 @@ export function useTokenDraft(
     !isEmpty && path !== editPath && destinationLookup.kind !== 'Missing';
 
   // Run engine validators on the typed value + name. Only raw values get
-  // range-checked — references and expressions resolve at display time
-  // and surface errors via the broken-ref badge. Plain const — the React
+  // range-checked: references and expressions resolve at display time
+  // and surface errors via the broken-ref badge. Plain const: the React
   // Compiler memoizes it (a manual useMemo on the derived `type` tripped
   // preserve-manual-memoization).
   const inputError = inputErrors.values().next().value;
@@ -530,7 +530,7 @@ export function useTokenDraft(
     isEmpty,
     isDuplicate,
     name,
-    // Derived from `name`, so it never goes stale — but it is what the body
+    // Derived from `name`, so it never goes stale, but it is what the body
     // actually reads, and listing only its source leaves the compiler unable
     // to prove that and unwilling to keep the memo at all.
     path,

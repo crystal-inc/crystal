@@ -5,7 +5,7 @@
  * single labeled workspace-action boundary) so it lands in the undo stack as a
  * single named entry.
  *
- * Listing pages piggybacks on the scene store's `structuralVersion` — any
+ * Listing pages piggybacks on the scene store's `structuralVersion`: any
  * page add/remove mutates the Y.Doc which in turn wakes scene-level
  * observers. That's coarser than strictly necessary (unrelated node-add
  * also bumps it) but triggering a re-render of the page list on an
@@ -39,7 +39,7 @@ function pageInfo(p: WorkspacePage): PageInfo {
   };
 }
 
-/** Actions only — stable refs, no re-renders on page changes. */
+/** Actions only: stable refs, no re-renders on page changes. */
 export function usePageActions() {
   const ports = useCanvasPorts();
   const captureNavigation = useEditorNavigationIntent();
@@ -170,7 +170,7 @@ export function usePageActions() {
 
 /** Pages list + active page id. Re-renders on page add/remove/rename.
  *  Store-level validity is enforced by `attachActivePageGuard` (wired in
- *  bootstrap) — the hook trusts the store and just reads it. */
+ *  bootstrap): the hook trusts the store and just reads it. */
 export function usePages() {
   const doc = useWorkspaceDoc();
   const activePageId = useCanvasPageStore((s) => s.activePageId);

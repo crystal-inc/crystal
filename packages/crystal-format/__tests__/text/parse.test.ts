@@ -306,7 +306,7 @@ describe('parse (structure diagnostics)', () => {
     const { doc, diagnostics, ok } = parse(text, { mode: 'strict' });
     expect(ok).toBe(false);
     // </Frame> must close the <Frame>, not the innermost open <Rect> it happens to sit
-    // nearest to — so "s" lands as a page root, not a child of "f".
+    // nearest to, so "s" lands as a page root, not a child of "f".
     expect(childrenOf(doc, 'page:p')).toEqual(['f', 's']);
     expect(diagnostics).toEqual([
       expect.objectContaining({

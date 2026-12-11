@@ -1,6 +1,6 @@
 import { canvasStateFixture } from '../_canvasStateFixture';
 /**
- * SelectionHandler — the parent-coverage entry guard.
+ * SelectionHandler: the parent-coverage entry guard.
  *
  * Selected containers stay closed until a completed double-click enters one
  * direct child. Ancestors of a selected child expose its siblings. With no
@@ -65,9 +65,9 @@ const PRESS = {
   instanceCover: { x: 900, y: 500 },
   /** …and its top-left corner over the small badge layer painted above. */
   instanceBadge: { x: 830, y: 430 },
-  /** 200×198 in a 200² parent — two units of rim, well past the slack. */
+  /** 200×198 in a 200² parent: two units of rim, well past the slack. */
   shortChild: { x: 100, y: 900 },
-  /** 240² overhanging a 200² parent — covers it, but is not the same box. */
+  /** 240² overhanging a 200² parent: covers it, but is not the same box. */
   overChild: { x: 500, y: 900 },
   /** A full-size PATH child, which spends its own second click. */
   pathChild: { x: 900, y: 900 },
@@ -77,7 +77,7 @@ const PRESS = {
   back: { x: 100, y: 1300 },
   /** The component SOURCE: a covering layer inside the Default variant. */
   variantCover: { x: 2120, y: 2120 },
-  /** A single-variant set, whose auto-fit padding is 0 — so set box == variant box. */
+  /** A single-variant set, whose auto-fit padding is 0, so set box == variant box. */
   soloVariant: { x: 1500, y: 100 },
 } as const;
 
@@ -116,7 +116,7 @@ function makeProvider(
 ): CanvasStateProvider {
   // A logical instance layer is a selection this fixture must be able to hold
   // and report back, so the selection is kept as targets and the node-id view
-  // is derived from it — not the other way round.
+  // is derived from it, not the other way round.
   const setSelection = (targets: readonly SceneTarget[]) => {
     selectedTargets.splice(0, selectedTargets.length, ...targets);
     selectedIds.clear();
@@ -268,7 +268,7 @@ function setup(
 
   // A component source parked far off-canvas plus one instance of it. `cover`
   // fills the variant, so BOTH the variant's own child and the instance's
-  // LOGICAL child cover their parent exactly as `full` covers `frame` — the
+  // LOGICAL child cover their parent exactly as `full` covers `frame`: the
   // same guard, reached through a concrete node and an instance-layer target.
   add('set', 'frame', { x: 2000, y: 2000, width: 240, height: 240 }, null, {
     componentSet: { defaultVariantId: 'variant', variantAxes: [] },
@@ -289,7 +289,7 @@ function setup(
 
   // A set with ONE variant auto-fits with ZERO padding, so its box IS the
   // variant's box. That makes the pair coincide without the variant covering
-  // anything the user could otherwise click — the set is not clickable at all.
+  // anything the user could otherwise click: the set is not clickable at all.
   add('soloSet', 'frame', { x: 1400, y: 0, width: 200, height: 200 }, null, {
     componentSet: { defaultVariantId: 'soloVariant', variantAxes: [] },
   });
@@ -433,7 +433,7 @@ function pressAt(
   return { x: point.x * scale, y: point.y * scale };
 }
 
-/** Press and release at one point without moving — a completed CLICK. */
+/** Press and release at one point without moving: a completed CLICK. */
 async function click(
   s: Setup,
   point: { readonly x: number; readonly y: number },
@@ -445,7 +445,7 @@ async function click(
 }
 
 /**
- * Press, travel well past MIN_DRAG_THRESHOLD, release — a completed DRAG, with
+ * Press, travel well past MIN_DRAG_THRESHOLD, release: a completed DRAG, with
  * a short lead-in move first, as a real pointer emits.
  */
 async function drag(
@@ -478,7 +478,7 @@ function idsAddedSince(s: Setup, before: ReadonlySet<string>): string[] {
   return [...s.graph.getAllNodes().keys()].filter((id) => !before.has(id));
 }
 
-/** Press and abandon the stream — no release the selection may settle on. */
+/** Press and abandon the stream: no release the selection may settle on. */
 function pressThenCancel(
   s: Setup,
   point: { readonly x: number; readonly y: number },
@@ -492,7 +492,7 @@ function transformOf(s: Setup, id: string) {
   return s.graph.getNode(id)!.components.transform;
 }
 
-describe('SelectionHandler — guarded entry into a parent-covering child', () => {
+describe('SelectionHandler: guarded entry into a parent-covering child', () => {
   it.each([1, 0.31])(
     'enters nested Auto Layout over an image with a projected ancestor at zoom %s',
     async (scale) => {
@@ -728,7 +728,7 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
   );
 
   it('enters the child when the second press nudged too little to be a drag', async () => {
-    // At 2000%, a 10px nudge is half a world unit — under the per-axis world
+    // At 2000%, a 10px nudge is half a world unit: under the per-axis world
     // floor, so it moves nothing and is still the second click.
     const s = setup([], 20);
 
@@ -789,7 +789,7 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
   });
 });
 
-describe('SelectionHandler — guarded entry, modifiers and containers', () => {
+describe('SelectionHandler: guarded entry, modifiers and containers', () => {
   it('applies each guarded modifier to a fresh pointer stream on the same hierarchy', async () => {
     const fixture = setup();
     fixture.handler.destroy();
@@ -972,7 +972,7 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
   it('evaluates the hit child alone, not a full-size sibling behind it', async () => {
     const s = setup();
 
-    // The small child is on top, so one click takes it — the full-size sibling
+    // The small child is on top, so one click takes it: the full-size sibling
     // underneath is never consulted.
     await click(s, PRESS.front);
     expect(s.selectedIds).toEqual(new Set(['front']));
@@ -1016,7 +1016,7 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     // A set with one variant fits it with zero padding, so the boxes coincide
     // and the coverage question says "guard". Inertness answers first: a set is
     // reachable by its name alone, so there is no click for the guard to hand
-    // it — the variant keeps its own.
+    // it; the variant keeps its own.
     const s = setup();
 
     await click(s, PRESS.soloVariant);
@@ -1035,7 +1035,7 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
   });
 });
 
-describe('SelectionHandler — the child is owed the second RELEASE, not the press', () => {
+describe('SelectionHandler: the child is owed the second RELEASE, not the press', () => {
   it('still shows the parent selected between the second press and its release', async () => {
     const s = setup();
     await click(s, PRESS.full);
@@ -1085,7 +1085,7 @@ describe('SelectionHandler — the child is owed the second RELEASE, not the pre
   });
 });
 
-describe('SelectionHandler — a guarded press that never completes as a click', () => {
+describe('SelectionHandler: a guarded press that never completes as a click', () => {
   it('drags the parent, not the child, out of a guarded first press', async () => {
     const s = setup();
 
@@ -1156,7 +1156,7 @@ describe('SelectionHandler — a guarded press that never completes as a click',
   });
 });
 
-describe('SelectionHandler — the deferred selection-box click obeys the guard', () => {
+describe('SelectionHandler: the deferred selection-box click obeys the guard', () => {
   it('keeps deferred selection-box presses subject to the same guard', async () => {
     const fixture = setup(['loose', 'group']);
     try {
@@ -1178,7 +1178,7 @@ describe('SelectionHandler — the deferred selection-box click obeys the guard'
   });
 });
 
-describe('SelectionHandler — the guard reaches logical instance layers', () => {
+describe('SelectionHandler: the guard reaches logical instance layers', () => {
   it('keeps unrelated logical selection from opening a concrete root', async () => {
     const s = setup();
     await click(s, PRESS.instanceCover);

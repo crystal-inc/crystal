@@ -42,7 +42,7 @@ async function setup(): Promise<{
 
 afterEach(() => setCurrentLocalScene(null));
 
-describe('useLayoutChild — parent reactivity', () => {
+describe('useLayoutChild: parent reactivity', () => {
   it('reactively flips isInsideAutoLayout when the parent gains auto-layout', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
@@ -68,7 +68,7 @@ describe('useLayoutChild — parent reactivity', () => {
     expect(result.current.isInsideAutoLayout).toBe(false);
     const baselineRenders = renderCount;
 
-    // Toggle auto-layout on the parent — child's hook must re-derive.
+    // Toggle auto-layout on the parent: child's hook must re-derive.
     await act(async () => {
       page.sceneGraph.updateComponent('parent', 'children', {
         clipContent: true,
@@ -78,7 +78,7 @@ describe('useLayoutChild — parent reactivity', () => {
 
     // The hook must observe the parent's layout change without us needing to
     // poke the child. Asserting a render happened is the signal that the
-    // hook subscribed to the parent — without the parent-subscription fix,
+    // hook subscribed to the parent, without the parent-subscription fix,
     // no re-render fires and `result.current` keeps the stale value.
     expect(renderCount).toBeGreaterThan(baselineRenders);
     expect(result.current.isInsideAutoLayout).toBe(true);

@@ -4,7 +4,7 @@ type XmlChild = ReturnType<Y.XmlFragment['toArray']>[number];
 
 /**
  * True if the Y.XmlFragment contains no non-whitespace text content. Walks
- * the Yjs tree directly — no `y-prosemirror` dependency. Treats Y.XmlText
+ * the Yjs tree directly: no `y-prosemirror` dependency. Treats Y.XmlText
  * nodes as inline text leaves and Y.XmlElement nodes as containers to
  * descend into; opaque Y.XmlHook nodes carry no editable text and are
  * counted as empty.

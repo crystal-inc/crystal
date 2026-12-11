@@ -1,5 +1,5 @@
 /**
- * Shared types for the atomic folder. Pure types — no runtime.
+ * Shared types for the atomic folder. Pure types: no runtime.
  */
 
 /**

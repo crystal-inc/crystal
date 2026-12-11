@@ -129,7 +129,7 @@ describe('hitTest', () => {
   });
 });
 
-describe('hitTest — slice outline', () => {
+describe('hitTest: slice outline', () => {
   it('uses the slice outline until its own interior is selected', () => {
     const g = createStandaloneSceneGraph();
     const transform = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
@@ -171,7 +171,7 @@ describe('hitTest — slice outline', () => {
   });
 });
 
-describe('hitTest — candidateIds filtering', () => {
+describe('hitTest: candidateIds filtering', () => {
   it('finds the deepest visible hit when candidate filtering is omitted', () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame', {
@@ -213,7 +213,7 @@ describe('hitTest — candidateIds filtering', () => {
       back.id,
     );
 
-    // The spatial index at the point would return both — pass both.
+    // The spatial index at the point would return both: pass both.
     expect(
       hitTest(g, { x: 50, y: 50 }, 0, undefined, new Set([back.id, front.id])),
     ).toBe(front.id);
@@ -292,14 +292,14 @@ describe('hitTest — candidateIds filtering', () => {
       },
     } as unknown as ReturnType<typeof createStandaloneSceneGraph>;
 
-    // (50,50) is squarely on the path — but it is not a candidate, so nothing
+    // (50,50) is squarely on the path, but it is not a candidate, so nothing
     // about its shape is ever computed.
     expect(
       hitTest(watched, { x: 50, y: 50 }, 0, undefined, new Set()),
     ).toBeNull();
     expect(contourReads).toBe(0);
 
-    // Named as a candidate, the same point resolves — through the contour.
+    // Named as a candidate, the same point resolves: through the contour.
     expect(
       hitTest(watched, { x: 50, y: 50 }, 0, undefined, new Set([path.id])),
     ).toBe(path.id);
@@ -307,7 +307,7 @@ describe('hitTest — candidateIds filtering', () => {
   });
 });
 
-describe('hitTest — the shape, not the box around it', () => {
+describe('hitTest: the shape, not the box around it', () => {
   it('uses the rotated contour for distance, grab reach and click-through', () => {
     const g = createStandaloneSceneGraph();
     const turned = createNode('rect', {
@@ -443,14 +443,14 @@ describe('hitTest — the shape, not the box around it', () => {
     });
     g.addNode(text);
 
-    // Nothing is drawn at (99, 39) — it is between the letters and the corner —
+    // Nothing is drawn at (99, 39) (it is between the letters and the corner)
     // and it still selects the block.
     expect(hitTest(g, { x: 99, y: 39 })).toBe(text.id);
     expect(hitTest(g, { x: 50, y: 20 })).toBe(text.id);
     expect(hitTest(g, { x: 101, y: 20 })).toBeNull();
   });
 
-  it('gives a container the same rule as anything else — a rounded frame is round', () => {
+  it('gives a container the same rule as anything else: a rounded frame is round', () => {
     // Container rules are unchanged (which containers are hittable, body versus
     // name, and the entry guard all live above this function), but a container's
     // BODY is now its contour like anything else's. A frame's rounded corner is
@@ -473,7 +473,7 @@ describe('hitTest — the shape, not the box around it', () => {
   });
 });
 
-describe('hitTest — the allowance follows the shape', () => {
+describe('hitTest: the allowance follows the shape', () => {
   it('gives a node with no contour the same distance around its box', () => {
     const g = createStandaloneSceneGraph();
     const text = createNode('text', {
@@ -489,7 +489,7 @@ describe('hitTest — the allowance follows the shape', () => {
       hitTest(g, { x: 108, y: 20 }, 0, undefined, undefined, tol),
     ).toBeNull();
     // Off the corner it is the straight line, not the larger axis: 5 and 5 away
-    // on the two axes is 7.07 away, which is past a reach of 6 — even though
+    // on the two axes is 7.07 away, which is past a reach of 6, even though
     // each axis alone is within it.
     expect(
       hitTest(g, { x: 105, y: 45 }, 0, undefined, undefined, tol),
@@ -501,8 +501,8 @@ describe('hitTest — the allowance follows the shape', () => {
 });
 
 /**
- * A block that draws no contour of its own — text, a group, a slice, an
- * instance — is grabbed by its BOX, and that is settled. But the box is the one
+ * A block that draws no contour of its own (text, a group, a slice, an
+ * instance) is grabbed by its BOX, and that is settled. But the box is the one
  * the block is DRAWN in, which is its own `width × height` carried by its
  * complete placement, and not an upright rectangle pinned to where its origin
  * projects to.
@@ -511,12 +511,12 @@ describe('hitTest — the allowance follows the shape', () => {
  * than read back out of the graph, so a change to how a node is placed shows up
  * here as a failure instead of moving the probe along with the answer.
  */
-describe('hitTest — a block with no contour is taken where it is DRAWN', () => {
+describe('hitTest: a block with no contour is taken where it is DRAWN', () => {
   /**
    * The measured case: 200 × 40 at (100, 100), turned 45°, so its centre is
    * (200, 120) and its four drawn corners are these. Reported clickable in the
-   * upright rectangle (100, 100)–(300, 140) — a region it shares only a sliver
-   * of — while its hover outline traced these corners correctly.
+   * upright rectangle (100, 100)-(300, 140), a region it shares only a sliver
+   * of, while its hover outline traced these corners correctly.
    */
   const TURNED_TEXT = {
     transform: { x: 100, y: 100, width: 200, height: 40, rotation: 45 },
@@ -555,8 +555,8 @@ describe('hitTest — a block with no contour is taken where it is DRAWN', () =>
     expect(hitTest(g, { x: 150, y: 60 })).toBe(text.id);
     expect(hitTest(g, { x: 250, y: 190 })).toBe(text.id);
 
-    // Straight out from the middle of the drawn top-left edge, along its normal
-    // — which for a 45° turn is the (1, -1)/√2 direction.
+    // Straight out from the middle of the drawn top-left edge, along its normal,
+    // which for a 45° turn is the (1, -1)/√2 direction.
     const edgeMidpoint = {
       x: (DRAWN_CORNERS[0]!.x + DRAWN_CORNERS[3]!.x) / 2,
       y: (DRAWN_CORNERS[0]!.y + DRAWN_CORNERS[3]!.y) / 2,
@@ -576,8 +576,8 @@ describe('hitTest — a block with no contour is taken where it is DRAWN', () =>
   });
 
   it('carries a group and an instance the same way', () => {
-    // Neither draws a contour of its own — a group is reached through its
-    // children and an instance paints its resolved subtree — so both fall back
+    // Neither draws a contour of its own (a group is reached through its
+    // children and an instance paints its resolved subtree) so both fall back
     // to the box, and both must fall back to the box they are DRAWN in.
     for (const build of [
       () => createNode('group', TURNED_TEXT),
@@ -627,7 +627,7 @@ describe('hitTest — a block with no contour is taken where it is DRAWN', () =>
   it('takes the same skewed text box after a horizontal mirror', () => {
     // 100 × 40 at the origin, skewed 45°: the Y axis lands on (√2/2, √2/2), so
     // the block is the parallelogram (-14.14, 5.86) (85.86, 5.86)
-    // (114.14, 34.14) (14.14, 34.14) — while its upright box is (0,0)–(100,40).
+    // (114.14, 34.14) (14.14, 34.14), while its upright box is (0,0)-(100,40).
     const g = createStandaloneSceneGraph();
     const transform = {
       x: 0,
@@ -662,8 +662,8 @@ describe('hitTest — a block with no contour is taken where it is DRAWN', () =>
   it('carries the block round a turned ancestor rather than projecting its origin', () => {
     // A 400 × 400 frame turned 90° maps a local point (px, py) to
     // (400 − py, px). Its 100 × 40 text child at the frame's origin is therefore
-    // drawn in x ∈ [360, 400], y ∈ [0, 100] — while the child's projected
-    // origin puts its upright box at (330, 30)–(430, 70).
+    // drawn in x ∈ [360, 400], y ∈ [0, 100], while the child's projected
+    // origin puts its upright box at (330, 30)-(430, 70).
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 400, height: 400, rotation: 90 },
@@ -710,7 +710,7 @@ describe('hitTest — a block with no contour is taken where it is DRAWN', () =>
   it('does not hand the block its shadow, any more than a contour is handed one', () => {
     // A stroke is part of the element; an effect is something the element casts.
     // `nodeShapeDistance` has never credited effect padding around a contour, so
-    // the box rule does not credit it either — one rule, whatever the element.
+    // the box rule does not credit it either: one rule, whatever the element.
     const g = createStandaloneSceneGraph();
     const text = createNode('text', {
       transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },

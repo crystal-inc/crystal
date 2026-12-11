@@ -3,7 +3,7 @@
  *
  * This is a WRITER, not a reader: it turns the dotted Token paths of one Set
  * into the nested `{ group: { token: { $value, $type } } }` shape DTCG tooling
- * expects, so a surface can show a Set as JSON. Nothing imports through it —
+ * expects, so a surface can show a Set as JSON. Nothing imports through it:
  * the canonical import/export lane is `tokens/tokenStoreCodec` (native) and
  * `tokens/standardTokenStoreCodec` (standard), and this module deliberately
  * does not grow a counterpart parse function.
@@ -22,7 +22,7 @@ export type TokenPathProjectionConflictKind =
   'ExactPathConflict' | 'TokenGroupConflict';
 
 /**
- * A dotted Token path set cannot be projected onto a JSON tree — two Tokens
+ * A dotted Token path set cannot be projected onto a JSON tree: two Tokens
  * claim the same path, or one Token's path is a strict prefix of another's, so
  * a single key would have to be both a group and a token.
  *

@@ -82,7 +82,7 @@ describe('appendSvgVectorNodes', () => {
 
   it('reports skipped SVG features as warnings (never silent)', async () => {
     // `<text textLength>` imports the run but drops the unrepresentable text
-    // feature — the engine's SVG importer records it in the skip report, which
+    // feature: the engine's SVG importer records it in the skip report, which
     // must surface as a typed warning.
     const withText =
       '<svg width="24" height="24" viewBox="0 0 24 24"><text x="0" y="10" textLength="20">hi</text></svg>';

@@ -9,7 +9,7 @@ import {
 import { useEditorTabsOwner } from './useEditorTabs';
 
 /**
- * ⌘T opens a Space, ⌘1–9 select a tab, and ⌘W closes the active one.
+ * ⌘T opens a Space, ⌘1-9 select a tab, and ⌘W closes the active one.
  * ⌘W never closes the window, even where it closes nothing.
  */
 export function useEditorTabShortcuts(

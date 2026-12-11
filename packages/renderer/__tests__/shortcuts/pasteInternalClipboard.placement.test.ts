@@ -16,9 +16,9 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { PasteContext } from '../../src/interactions/helpers/pastePlacement';
 
 /**
- * Where Cmd+V puts a canvas copy, relative to the selection at paste time —
- * INTO a selected container, directly AFTER a selected layer, or back where
- * the source sat — and that one paste is one undoable transaction.
+ * Where Cmd+V puts a canvas copy, relative to the selection at paste time
+ * (INTO a selected container, directly AFTER a selected layer, or back where
+ * the source sat) and that one paste is one undoable transaction.
  */
 
 const ORIGIN = { kind: 'test-paste' };

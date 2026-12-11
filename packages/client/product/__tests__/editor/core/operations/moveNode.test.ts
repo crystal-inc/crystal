@@ -84,7 +84,7 @@ describe('moveNode (canonical)', () => {
 
   it('refuses a placement the parenting rules reject, without writing', async () => {
     // Untrusted plugin code reaches this operation through `WorkspaceActions`, and
-    // `SceneGraph.moveNode` writes whatever parent link it is handed — so the refusal
+    // `SceneGraph.moveNode` writes whatever parent link it is handed, so the refusal
     // has to happen HERE or the document silently becomes illegal.
     const result = await moveNode({ nodeId: sectionId, newParentId: frameId });
 

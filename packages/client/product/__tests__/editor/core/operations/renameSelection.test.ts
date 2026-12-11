@@ -74,7 +74,7 @@ describe('renameSelection', () => {
 
     expect(result.ok).toBe(true);
     expect(graph.getNode('a')!.name).toBe('Card 1');
-    // 'ghost' was skipped entirely — DFS filter drops unknown ids.
+    // 'ghost' was skipped entirely: DFS filter drops unknown ids.
   });
 
   it('public renameSelection wraps in doc.atomic and labels by selection size', async () => {

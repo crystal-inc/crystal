@@ -37,16 +37,16 @@ import type { PrepareScenarioOptions } from '../../../harness/core/lifecycle/sce
  * back what the panel now says.
  *
  * It lives BESIDE the specs rather than in `harness/` because every one of
- * those acts is a semantic command — "author a Token of type X" is a sentence
+ * those acts is a semantic command: "author a Token of type X" is a sentence
  * about this product, and the harness is deliberately about physical input,
  * accessible lookup, waits and lifecycle instead. Same split, same reason, as
  * `creation/text/_textPropertiesTestKit.ts`.
  *
  * Everything here observes only what a designer observes: accessible names,
- * control values, the tooltip a chip (a Token pill) carries — its path, then
- * `Value: …`, then `Resolved: …` — and the WAI-ARIA menu roles the
- * context-menu harness already reads. That last route is DOM-borne, so this kit
- * — like `harness.editor.contextMenu` — belongs to the two profiles that
+ * control values, the tooltip a chip (a Token pill) carries (its path, then
+ * `Value: …`, then `Resolved: …`) and the WAI-ARIA menu roles the
+ * context-menu harness already reads. That last route is DOM-borne, so this kit,
+ * like `harness.editor.contextMenu`, belongs to the two profiles that
  * observe the document itself (`web-chromium`, `macos-embedded`) and not to the
  * macOS accessibility bridge.
  */
@@ -91,7 +91,7 @@ export type CompositeTokenType = 'typography' | 'effect' | 'stroke';
 export type ScalarTokenType = Exclude<TokenType, CompositeTokenType>;
 
 /**
- * How the panel NAMES each type — the registry's own `label`, which is what the
+ * How the panel NAMES each type: the registry's own `label`, which is what the
  * type group's create action is called (`Add <label> token`).
  */
 export const TOKEN_TYPE_LABEL = {
@@ -144,7 +144,7 @@ const SIX_DIGIT_HEX_CHANNELS = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
  * The colour the `Rectangle` fixture renders when its FIRST fill is `hex`.
  *
  * The fixture stacks a 20% white tint over that first fill, and fills paint in
- * array order, so what the canvas shows is the composite — never the authored
+ * array order, so what the canvas shows is the composite, never the authored
  * colour on its own. Stating the blend here rather than hard-coding the result
  * keeps the arithmetic next to the reason for it, and keeps one copy of it for
  * every spec that probes that shape.
@@ -183,7 +183,7 @@ function hexChannels(hex: string): [number, number, number] {
  * `harness/core/lifecycle/scenario.ts` mirrors the scenario ids: the E2E
  * workspace depends on no product package (see `e2e/package.json`). It lives in
  * the kit rather than in each spec so the files that address the library
- * address ONE copy of it — a second copy is how two specs come to disagree
+ * address ONE copy of it: a second copy is how two specs come to disagree
  * about what `color.brand` resolves to.
  *
  * The scenario is the authority. Drift shows up loudly rather than silently:
@@ -217,14 +217,14 @@ export type TokensLibraryResolved =
   /**
    * A Token that does not resolve at all, and the reason. A disabled Set is
    * absent from the resolution context entirely, so its Tokens have no value to
-   * compare against — which is exactly what a Set-status spec asserts.
+   * compare against, which is exactly what a Set-status spec asserts.
    */
   | { readonly kind: 'unresolvable'; readonly reason: 'disabled-set' };
 
 /** One seeded Token, said in everything a spec needs to address and check it. */
 export interface TokensLibraryEntry {
   readonly type: TokenType;
-  /** The dotted path — the Token's identity and its place in the tree. */
+  /** The dotted path: the Token's identity and its place in the tree. */
   readonly path: string;
   /** The Set it lives in, by the name that Set's row carries in the panel. */
   readonly setName: string;
@@ -236,7 +236,7 @@ export interface TokensLibraryEntry {
 }
 
 /**
- * The three Sets the library is spread across, in cascade order — one per
+ * The three Sets the library is spread across, in cascade order: one per
  * status, because a status only means anything against the other two.
  *
  * `Core` is first, which is the Set the panel shows when it opens, so a spec
@@ -475,7 +475,7 @@ export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
       },
     },
 
-    // The three derived Tokens — a reference, a modifier, an expression. Each
+    // The three derived Tokens: a reference, a modifier, an expression. Each
     // resolves through a different path in the resolver and each must land on a
     // Property exactly the way a literal does.
     {
@@ -546,12 +546,12 @@ export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
     },
   ]);
 
-/** The library by path — how a spec looks one Token up. */
+/** The library by path: how a spec looks one Token up. */
 export const TOKENS_LIBRARY_BY_PATH: ReadonlyMap<string, TokensLibraryEntry> =
   new Map(TOKENS_LIBRARY_ENTRIES.map((entry) => [entry.path, entry]));
 
 /**
- * One exemplar per Token type — the matrix a per-type spec walks.
+ * One exemplar per Token type: the matrix a per-type spec walks.
  *
  * The FIRST row of each type in the enabled Set is its exemplar. The later rows
  * of a type are the sibling and the derived cases, which exist for their
@@ -579,7 +579,7 @@ export const TOKENS_LIBRARY_CASES = {
   reference: 'color.brand',
   /** Resolves through an expression over a Token in the reference-only Set. */
   arithmetic: 'spacing.double',
-  /** The same base as `reference`, lightened — so the two must not be equal. */
+  /** The same base as `reference`, lightened, so the two must not be equal. */
   modifier: 'color.tint',
   /** A Token sitting beside a folder, which the tree has to order above it. */
   folderSibling: 'color.400',
@@ -616,7 +616,7 @@ export function libraryTokenOfType(type: TokenType): TokensLibraryEntry {
 }
 
 /**
- * What a numeric property field shows once this Token is on it — the plain
+ * What a numeric property field shows once this Token is on it: the plain
  * decimal, which is how every length, count and angle control reports itself.
  */
 export function libraryNumberText(path: string): string {
@@ -630,7 +630,7 @@ export function libraryNumberText(path: string): string {
 }
 
 /**
- * What the inspector's swatch shows once this Token is on a paint — six
+ * What the inspector's swatch shows once this Token is on a paint: six
  * lowercase hex digits, because `rgbaToHex` drops the alpha the resolver keeps.
  */
 export function librarySwatch(path: string): string {
@@ -723,7 +723,7 @@ const COMMON_TYPE_LABELS: ReadonlySet<string> = new Set([
 
 /**
  * The Tokens list region inside the work space. Both the work space and the
- * list carry the same accessible name, so this reads as one region either way —
+ * list carry the same accessible name, so this reads as one region either way:
  * `querySelectorAll` returns each chip once however many ancestors match.
  *
  * The canvas Tokens module, which stands in for this panel while it is closed,
@@ -791,7 +791,7 @@ async function prepareTokensSurfaces(
  *
  * Which is exactly why the modal has to be put away HERE. A shared scene means
  * a shared editor, and a scenario reset rebuilds the document without touching
- * the dialog a failing case left open — so one dead case hands the next one a
+ * the dialog a failing case left open, so one dead case hands the next one a
  * modal over its layer rows and a second control for every field name it
  * shares with the inspector. See {@link dismissOpenOverlays}.
  */
@@ -809,7 +809,7 @@ export async function runTokensCase(
       );
     } catch {
       // Preserve the primary test failure if the driver is already unavailable
-      // or a surface refuses to close — the next case reports what it hits.
+      // or a surface refuses to close: the next case reports what it hits.
     }
   }
 }
@@ -822,7 +822,7 @@ export async function runTokensCase(
  * "Open" is read from the panel titlebar's own `⋯` rather than from the
  * button's pressed state: the control that toggles the space is one of several
  * things in the document called `Tokens`, while `More token options` exists
- * only while the panel is on screen — with or without Tokens, where `Add token`
+ * only while the panel is on screen, with or without Tokens, where `Add token`
  * gives way to the empty state's `Create first token`.
  */
 export async function openTokensPanel(harness: Harness): Promise<void> {
@@ -897,7 +897,7 @@ async function showView(harness: Harness, name: string): Promise<void> {
 }
 
 /**
- * Run `body` in the Table and come back to the List afterwards — every other
+ * Run `body` in the Table and come back to the List afterwards: every other
  * command in this kit reads the List (pills, Set filter, Theme rows).
  */
 export async function withTokensTable<T>(
@@ -983,7 +983,7 @@ export async function showTableSet(
 /**
  * Edit one cell the way a spreadsheet is edited: click it, type, Enter. The
  * editing field carries the cell's own name ("Value of color.bg"), and the edit
- * settles on that field closing — the cell's button, which answers to the same
+ * settles on that field closing: the cell's button, which answers to the same
  * name, is not a form control.
  */
 export async function editTableCell(
@@ -995,7 +995,7 @@ export async function editTableCell(
   await harness.input.clickControl(
     await namedControl(harness, name, tokenTableRoot),
   );
-  // `setValue` ends with Enter — the cell's own commit.
+  // `setValue` ends with Enter: the cell's own commit.
   await (await harness.editor.property(name)).setValue(text);
   await waitUntil(
     async () =>
@@ -1014,7 +1014,7 @@ export async function editTableCell(
 /**
  * Found a Token Set by name, in the Table's Sets column.
  *
- * The name IS the whole of a new Set, so this is the `+`, the name, and Enter —
+ * The name IS the whole of a new Set, so this is the `+`, the name, and Enter:
  * the same three moves a designer makes. Settles on the Set's row appearing.
  * Founding a Set opens its stored-value editor and makes it the last-used Set, so
  * Tokens written next land in it.
@@ -1086,7 +1086,7 @@ const MOVE_SET_ROW = { earlier: 'Move up', later: 'Move down' } as const;
 export type TokenSetMove = keyof typeof MOVE_SET_ROW;
 
 /**
- * The control a Set answers to in the panel — the button carrying its name.
+ * The control a Set answers to in the panel: the button carrying its name.
  *
  * The ELEMENT rather than a property control, because what these cases do with
  * a Set row is RIGHT-click it, and the context-menu harness takes a control so
@@ -1105,8 +1105,8 @@ export function tokenSetRowControl(
  * Table's Sets column.
  *
  * The menu rather than the grip: reordering is ONE command with two
- * affordances — the row's drag handle and this pair of entries both call
- * `reorderTokenSets` — and only one of them is reachable by name. Driving the
+ * affordances (the row's drag handle and this pair of entries both call
+ * `reorderTokenSets`) and only one of them is reachable by name. Driving the
  * named one asks the product exactly the same question and asks nothing of
  * where two rows happen to be drawn.
  */
@@ -1137,7 +1137,7 @@ function statusControlName(name: string, status: TokenSetStatusName): string {
 }
 
 /**
- * The status control of one Set — named after the Set AND the status it shows
+ * The status control of one Set: named after the Set AND the status it shows
  * (`Status of Brand: Enabled`), so it is found by trying the three statuses.
  * Precondition: the Table is showing.
  */
@@ -1183,7 +1183,7 @@ async function tokenSetStatusControl(
 
 /**
  * Set one Set's status by hand, in the Table. Every status is one click and one
- * menu choice away. While a Theme is active the product asks first — pass
+ * menu choice away. While a Theme is active the product asks first: pass
  * `confirmThemes` to answer "Change status"; the active Themes are then off.
  */
 export async function setTokenSetStatus(
@@ -1223,7 +1223,7 @@ export async function setTokenSetStatus(
         ) {
           throw new Error(
             `Setting Set ${JSON.stringify(name)} to ${TOKEN_SET_STATUS_LABEL[status]} ` +
-              `asked "${CHANGE_SET_STATUS_DIALOG}" because a Theme is active — ` +
+              `asked "${CHANGE_SET_STATUS_DIALOG}" because a Theme is active: ` +
               'pass { confirmThemes: true } to answer it',
           );
         }
@@ -1253,7 +1253,7 @@ export async function readTokenSetStatus(
 export interface TokenThemeSpec {
   /**
    * The Group it joins. Naming a Group that does not exist yet MAKES it, and
-   * naming one that does JOINS it — which is how two Themes come to be
+   * naming one that does JOINS it, which is how two Themes come to be
    * exclusive of each other, and how two Groups come to be independent.
    */
   readonly group: string;
@@ -1264,7 +1264,7 @@ export interface TokenThemeSpec {
 
 /**
  * Write one Token Theme through Manage: its group (made when
- * it does not exist yet — which is how two Themes become exclusive of each
+ * it does not exist yet, which is how two Themes become exclusive of each
  * other), the Theme itself, and each Set it switches on in the Theme's Sets
  * pane. Set every membership explicitly, so `enables` is the whole of
  * what it turns on.
@@ -1351,7 +1351,7 @@ export async function authorTokenTheme(
 /**
  * Switch Token Themes on through the panel's Theme rows. Each name is one
  * segment of its group's row (≤ 3 Themes per group in every spec), and picking
- * one makes it its group's active Theme — other groups are left as they are.
+ * one makes it its group's active Theme: other groups are left as they are.
  *
  * Each pick settles on the segment publishing itself as pressed.
  */
@@ -1393,7 +1393,7 @@ async function listboxOptions(): Promise<
 }
 
 /**
- * The open list's option for `name` — its label exactly, or `name` followed by
+ * The open list's option for `name`: its label exactly, or `name` followed by
  * one of `suffixes`.
  */
 function listboxOption(
@@ -1437,7 +1437,7 @@ function listboxOption(
 // ── Authoring ───────────────────────────────────────────────────────────────
 
 /**
- * Write one Token through the real editor — type, path, value — and settle on
+ * Write one Token through the real editor (type, path, value) and settle on
  * its chip appearing in the panel.
  *
  * The type is picked in the editor's type grid ("Add token" opens it without
@@ -1446,7 +1446,7 @@ function listboxOption(
  * says that type is authored with.
  *
  * PRECONDITION: nothing is selected on the canvas. The modal's fields are named
- * `Name`, `Value` and — for a composite — the field's own label (`Font size`,
+ * `Name`, `Value` and, for a composite, the field's own label (`Font size`,
  * `Color`, `X`), none of which is namespaced to the modal, so an inspector
  * showing a selected node's properties can offer a second control of the same
  * name. That is a loud failure ("expected one property control"), never a silent
@@ -1503,7 +1503,7 @@ export async function openNewTokenForm(
 }
 
 /**
- * Open one Token's form through the chip's own menu — the way a designer edits
+ * Open one Token's form through the chip's own menu: the way a designer edits
  * a Token they can see.
  *
  * The returned {@link DialogHarness} is what makes this usable WHILE A NODE IS
@@ -1536,7 +1536,7 @@ export async function cancelTokenForm(form: DialogHarness): Promise<void> {
 }
 
 /**
- * Whether the open Token form will accept its draft — the one thing a refusal
+ * Whether the open Token form will accept its draft: the one thing a refusal
  * is visible as.
  *
  * The form states its objection in prose beside the field, but that prose
@@ -1609,7 +1609,7 @@ async function authorTokenValue(
 
 /**
  * A colour is authored through the picker its swatch opens, because the hex
- * field standing beside that swatch has NO accessible name — the wrapping
+ * field standing beside that swatch has NO accessible name: the wrapping
  * `Value` label is claimed by the swatch button, which carries its own. The
  * picker's field is named, so that is the one this drives.
  *
@@ -1634,8 +1634,8 @@ async function authorColorValue(harness: Harness, hex: string): Promise<void> {
  * Which CONTROL that is comes from the control itself rather than a per-type
  * table: an enumerated field renders a native `<select>` and everything else a
  * text field, so a registry field that changes its control needs no change
- * here. A native select cannot be driven by pointer — its list is drawn by the
- * OS — so it goes through the option-click WebDriver defines for exactly this.
+ * here. A native select cannot be driven by pointer (its list is drawn by the
+ * OS) so it goes through the option-click WebDriver defines for exactly this.
  */
 async function setModalField(
   harness: Harness,
@@ -1698,7 +1698,7 @@ export async function readTokenChipLines(
 }
 
 /**
- * Wait until the Tokens panel has no chip for this path — the Token itself is
+ * Wait until the Tokens panel has no chip for this path: the Token itself is
  * gone. Scoped to the panel's list on purpose: a deleted Token's bindings
  * still NAME it elsewhere (the inspector's unresolved pills), and that is the
  * product working, not the Token surviving.
@@ -1783,7 +1783,7 @@ async function tokenChipElement(
 // ── Applying ────────────────────────────────────────────────────────────────
 
 /**
- * Put a Token on the selection with a plain left click — the gesture that asks
+ * Put a Token on the selection with a plain left click: the gesture that asks
  * for the type's DEFAULT property and no question.
  */
 export async function applyToken(
@@ -1828,7 +1828,7 @@ export function tokenBindingControl(field: string): string {
 }
 
 /**
- * What the inspector says a property is bound to — the Token's path, or
+ * What the inspector says a property is bound to: the Token's path, or
  * {@link UNBOUND} when the value was written by hand.
  */
 export async function readTokenBinding(
@@ -1883,8 +1883,8 @@ const DETACH_TOKEN = 'Detach';
 const CREATE_TOKEN_FROM_VALUE = 'Create token from value';
 
 /**
- * Open a property's Token picker through its binding control — the Token
- * trigger beside its label while unbound, its pill once bound — the control
+ * Open a property's Token picker through its binding control (the Token
+ * trigger beside its label while unbound, its pill once bound) the control
  * that also reads the binding back, so a spec opens the picker the way it reads.
  */
 export async function openInspectorTokenPicker(
@@ -1945,8 +1945,8 @@ export async function createTokenFromField(
 /**
  * The one control with this accessible name, as an ELEMENT.
  *
- * Needed wherever a gesture is sent to a control rather than read off it — a
- * right-click on a Set row, a press on an option inside a portalled list — since
+ * Needed wherever a gesture is sent to a control rather than read off it (a
+ * right-click on a Set row, a press on an option inside a portalled list) since
  * the harness's property control publishes what a control SAYS and not the
  * handle its own input routes take.
  */
@@ -2012,7 +2012,7 @@ const INTERACTIVE_ROLES = new Set([
  *
  * A segment of the Theme row is a button whose `title` and inner text both say
  * the Theme's name, so the accessible-name union returns the button AND its
- * text span — one control, two nodes. Narrowing to what can be operated is the
+ * text span: one control, two nodes. Narrowing to what can be operated is the
  * same rule the harness's property lookup applies; a genuine ambiguity between
  * two controls survives it. DOM-only: a native tree names controls, not spans.
  */
@@ -2046,7 +2046,7 @@ async function interactiveWhenAmbiguous(
  * Narrower than the harness's property lookup on purpose: this needs the
  * ELEMENT, so an enumerated field can be chosen through it, and a label
  * answering to the same name is not one. WHICH selectors find a form control is
- * the harness's knowledge, not this file's — so all that is left here is the
+ * the harness's knowledge, not this file's, so all that is left here is the
  * "one or none" decision.
  */
 async function namedFormControl(

@@ -160,8 +160,8 @@ function sizeLimitTokenValue(
  *  clamp (commits `undefined`); a number sets it. Uses `useDraftEditor` so an
  *  empty field is a first-class "no clamp" state, not `0`.
  *
- *  A draft-editor field owns its own `<input>`, so its binding surfaces — the
- *  Token trigger, the bound Token pill, the right-click menu and the picker —
+ *  A draft-editor field owns its own `<input>`, so its binding surfaces (the
+ *  Token trigger, the bound Token pill, the right-click menu and the picker)
  *  come from `TokenDraftField`, as for line height and letter spacing. Without
  *  them a Token bound to `layout.minWidth` (right-click reaches all four
  *  whenever the layer is an auto-layout child) is written and then never shown. */
@@ -222,7 +222,7 @@ function SizeLimitInput({
           <input
             {...bindings}
             aria-label={ariaLabel}
-            placeholder={mixed ? 'Mixed' : '–'}
+            placeholder={mixed ? 'Mixed' : '-'}
             inputMode='numeric'
             className={cn(
               'min-w-0 flex-1 border-none bg-transparent text-right text-control tabular-nums text-foreground outline-none',

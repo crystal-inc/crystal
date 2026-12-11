@@ -4,7 +4,7 @@ import { moveSelection } from '@/features/editor/core/operations/moveSelection';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
- * Interactive layer-drag reparent behavior — reads the current selection
+ * Interactive layer-drag reparent behavior: reads the current selection
  * from the store and delegates to the canonical moveSelection op. The
  * canonical op wraps itself in one labeled workspace action so the whole reparent collapses
  * to one undo step. No-op when nothing is selected.

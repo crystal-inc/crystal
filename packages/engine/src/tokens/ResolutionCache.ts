@@ -1,13 +1,13 @@
 /**
  * Resolver-cache collaborator for `TokenStore`. Sole owner of the three
- * lazily-rebuilt resolution caches — `flatContext`, `enabledPaths`, and the
- * per-owner resolution-snapshot cache — reading canonical token data plus
+ * lazily-rebuilt resolution caches (`flatContext`, `enabledPaths`, and the
+ * per-owner resolution-snapshot cache) reading canonical token data plus
  * the preview projection through an injected `ResolutionSource`. The facade
  * invalidates (or incrementally refreshes) these caches at each observer tick;
  * the flat caches rebuild lazily on the next read.
  *
- * The snapshot-cache key is `storeVersion:projectionContext:scope:effectiveModes`
- * — lazily rebuilt on a `storeVersion` bump (canonical edit) or a projection
+ * The snapshot-cache key is `storeVersion:projectionContext:scope:effectiveModes`:
+ * lazily rebuilt on a `storeVersion` bump (canonical edit) or a projection
  * revision change, so a cached snapshot is returned by reference identity until
  * one of those inputs moves.
  */
@@ -84,7 +84,7 @@ export interface ResolutionSetState {
  */
 export interface ResolutionSource {
   getStoreVersion(): number;
-  /** The document's base font size — what a `rem` in this store is worth. */
+  /** The document's base font size: what a `rem` in this store is worth. */
   getBaseFontSize(): number;
   getSetOrder(): readonly string[];
   getTokenSetStatus(setId: string): TokenSetStatus;
@@ -306,7 +306,7 @@ export class ResolutionCache {
    * active modes. Used by propagation when a node (or an ancestor frame) has
    * a `themeOverrides` component scoping that subtree to specific modes.
    *
-   * Not cached — call sites are expected to be per-node and infrequent; a
+   * Not cached: call sites are expected to be per-node and infrequent; a
    * worker-level cache on `overrides` signature would be premature here.
    */
   getContextWithOverrides(
@@ -397,8 +397,8 @@ export class ResolutionCache {
   }
 
   /**
-   * Preview-scoped invalidation: drop the flat caches, and — when exactly one
-   * owner changed — keep only the snapshots that EXCLUDE that owner (they can't
+   * Preview-scoped invalidation: drop the flat caches, and, when exactly one
+   * owner changed, keep only the snapshots that EXCLUDE that owner (they can't
    * have seen its change); otherwise clear all snapshots.
    */
   invalidatePreviews(affectedOwners: readonly TokenPreviewOwner[]): void {

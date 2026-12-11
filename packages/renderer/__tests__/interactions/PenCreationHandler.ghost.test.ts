@@ -96,7 +96,7 @@ function escapeContext(
   };
 }
 
-describe('PenCreationHandler — staged path creation', () => {
+describe('PenCreationHandler: staged path creation', () => {
   let harness: ReturnType<typeof makeHarness>;
   let handler: PenCreationHandler;
   let canvas: HTMLCanvasElement;

@@ -20,10 +20,10 @@ const VERTEX_TYPES: { value: VertexType; label: string }[] = [
 ];
 
 /**
- * Path vertex editing panel — shown when in path edit mode. Mount the
+ * Path vertex editing panel: shown when in path edit mode. Mount the
  * inner body with `key={editingPathId}` so per-path local state (like
  * the selected vertex) resets cleanly when the user enters a different
- * path — no useEffect reset needed.
+ * path: no useEffect reset needed.
  */
 export default function PathEditSection() {
   const editingPathId = useEditingPathId();

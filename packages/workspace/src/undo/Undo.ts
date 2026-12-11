@@ -11,8 +11,8 @@ import { LocalMutationDeniedError } from '@repo/engine/scene';
  * {@link recordHistoryBatch}), and it inverts recorded steps through a
  * `HistoryTarget`. `Y.UndoManager` is not involved.
  *
- * Tracking. A transaction is tracked (undoable) when its origin — or the
- * origin's constructor — is registered with {@link addTrackedOrigin}. The
+ * Tracking. A transaction is tracked (undoable) when its origin, or the
+ * origin's constructor, is registered with {@link addTrackedOrigin}. The
  * document registers itself; atomic actions register their `LocalOrigin`
  * while open; the product registers the ProseMirror binding key for typing.
  */
@@ -51,10 +51,10 @@ const isNodeEntity = (entity: HistoryEntityPath): boolean =>
   entity.length === (entity[0] === PAGES ? 4 : 2);
 /**
  * The COALESCE window: tracked writes landing within this of each other fold
- * into ONE undo entry — UNLESS `stopCapturing()` closes the group first. Since
+ * into ONE undo entry; UNLESS `stopCapturing()` closes the group first. Since
  * `atomic` always stopCaptures (isolate) and every live-edit session commits a
  * single `atomic` on release, the only writer that RELIES on this window is
- * per-keystroke text typing (the `ySyncPlugin` tracked origin — see the
+ * per-keystroke text typing (the `ySyncPlugin` tracked origin; see the
  * product's `currentDoc.ts`): it merges a keystroke burst into one undo
  * (cf. ProseMirror `newGroupDelay`).
  */

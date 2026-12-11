@@ -440,19 +440,19 @@ function materializeCollectionItemField(
 /**
  * Materialized text views, per SOURCE text value, per applied override.
  *
- * Owner: the source `TextComponent` value, held weakly — `SceneGraph` builds
+ * Owner: the source `TextComponent` value, held weakly; `SceneGraph` builds
  * a new value whenever anything in its document changes, so an entry can
  * never describe a document other than the one it was built from, and it is
  * released with its source. Validity: materialization is a pure function of
  * (source value, body revision, field, serialized value), so the key is
- * exact — the body revision also covers an in-place edit of the source body
+ * exact; the body revision also covers an in-place edit of the source body
  * read before the graph rebuilt the source value. Capacity:
  * {@link MAX_MATERIALIZED_TEXT_PER_SOURCE} per source, cleared wholesale past
  * it.
  *
  * Returning the SAME value for the same inputs is what lets a consumer that
- * memoizes by identity — above all text measurement, whose unchanged-value
- * reuse needs no flatten or encode — recognise an instance occurrence it has
+ * memoizes by identity (above all text measurement, whose unchanged-value
+ * reuse needs no flatten or encode) recognise an instance occurrence it has
  * already measured, instead of seeing a freshly cloned document on every
  * resolve. The views are read-only, like every detached effective node.
  */
@@ -741,7 +741,7 @@ function isSupported(
     // Resolve exactly as the WRITE will. A collection item's `referenceId` is a
     // lazy handle: it is stamped by the first edit that needs to name the item,
     // so a fill nobody has edited yet carries none. Asking for an exact id here
-    // rejected every such item — which is to say, every freshly created shape —
+    // rejected every such item (which is to say, every freshly created shape)
     // for wanting the handle that this very edit would have given it.
     const itemIndex = collectionItemIndexByIdentity(
       items,

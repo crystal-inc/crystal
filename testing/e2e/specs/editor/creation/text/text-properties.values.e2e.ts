@@ -67,9 +67,9 @@ async function editBaselineText(
   });
 }
 
-describe('editor text creation properties — exact values', () => {
+describe('editor text creation properties: exact values', () => {
   for (const valueCase of UNIT_CASES) {
-    it(`TXT-DEF-022 — preserves ${valueCase.property} ${valueCase.input} with its unit`, async () => {
+    it(`TXT-DEF-022: preserves ${valueCase.property} ${valueCase.input} with its unit`, async () => {
       await editBaselineText(async (harness) => {
         const property = await harness.editor.property(valueCase.property);
         await property.setValue(valueCase.input);
@@ -83,7 +83,7 @@ describe('editor text creation properties — exact values', () => {
     });
   }
 
-  it('TXT-DEF-022 — captures horizontal center and vertical middle independently', async () => {
+  it('TXT-DEF-022: captures horizontal center and vertical middle independently', async () => {
     await editBaselineText(async (harness) => {
       const horizontal = await harness.editor.property(
         'Horizontal alignment: center',
@@ -111,7 +111,7 @@ describe('editor text creation properties — exact values', () => {
     });
   });
 
-  it('TXT-DEF-022 — captures horizontal right and vertical top independently', async () => {
+  it('TXT-DEF-022: captures horizontal right and vertical top independently', async () => {
     await editBaselineText(async (harness) => {
       const horizontal = await harness.editor.property(
         'Horizontal alignment: right',
@@ -142,7 +142,7 @@ describe('editor text creation properties — exact values', () => {
     { input: 200_000, expected: 100_000 },
     { input: 0, expected: 1 },
   ] as const) {
-    it(`TXT-DEF-023 — canonicalizes font size ${fontSizeCase.input} to ${fontSizeCase.expected}`, async () => {
+    it(`TXT-DEF-023: canonicalizes font size ${fontSizeCase.input} to ${fontSizeCase.expected}`, async () => {
       await editBaselineText(async (harness) => {
         const fontSize = await harness.editor.property('Size');
         await fontSize.setNumber(fontSizeCase.input);

@@ -57,16 +57,16 @@ describe('allowedBand', () => {
   });
 
   it('guards a same-size comparison (sizeRatio 1) against a nonsensical log2(1) === 0 demand', () => {
-    // log2(1) === 0 — without the `|| 1` guard, this would demand the metric shrink to nothing.
+    // log2(1) === 0: without the `|| 1` guard, this would demand the metric shrink to nothing.
     const band = allowedBand('O(log n)', 1, 1.3);
     expect(band.max).toBeCloseTo(1.3, 5);
     expect(band.min).toBeCloseTo(1 / 1.3, 5);
   });
 });
 
-// Synthetic points, no scenario execution — pins the exact pass/fail boundary the way
+// Synthetic points, no scenario execution: pins the exact pass/fail boundary the way
 // `allowedBand` alone cannot (a real ratio must clear both band arithmetic and point ordering).
-describe('evaluateScalingSeries — the mechanism can PASS and can FAIL', () => {
+describe('evaluateScalingSeries: the mechanism can PASS and can FAIL', () => {
   const flatGate: ScalingGate = {
     metric: 'effectiveSceneGraph',
     script: 'marquee',
@@ -86,8 +86,8 @@ describe('evaluateScalingSeries — the mechanism can PASS and can FAIL', () => 
     expect(verdict.checks[0]!.pass).toBe(true);
   });
 
-  it('FAILS when a value declared O(1) actually grows with scene size — proving the gate can catch a regression', () => {
-    // Synthetic magnitude only, not a claim about product behaviour — a value that roughly
+  it('FAILS when a value declared O(1) actually grows with scene size: proving the gate can catch a regression', () => {
+    // Synthetic magnitude only, not a claim about product behaviour: a value that roughly
     // triples (sizeRatio ≈ 2.992) is nowhere near the O(1) band [1/1.3, 1.3] ≈ [0.77, 1.3].
     const verdict = evaluateScalingSeries(flatGate, [
       point('mixed-1506', 2010),
@@ -136,7 +136,7 @@ describe('evaluateScalingSeries — the mechanism can PASS and can FAIL', () => 
     expect(verdict.pass).toBe(true); // 6010/2010 ≈ 2.99 ≈ the sizeRatio itself
   });
 
-  it('checks EVERY adjacent pair across three scenes — a regression on only the second hop still fails the gate', () => {
+  it('checks EVERY adjacent pair across three scenes: a regression on only the second hop still fails the gate', () => {
     const threeSceneGate: ScalingGate = {
       ...flatGate,
       scenes: ['mixed-1506', 'mixed-4506', 'mixed-15006'],
@@ -300,7 +300,7 @@ describe('real scenario execution', () => {
   /**
    * `marquee.json`'s own scene is `mixed-15006`, but its pointer/camera coordinates are
    * absolute and `buildMixed`/`buildBenchScene` share one grid+seed, so re-pointing `scene` at
-   * a smaller `mixed-*` scene is mechanically valid. Only `effectiveSceneGraph` is asserted —
+   * a smaller `mixed-*` scene is mechanically valid. Only `effectiveSceneGraph` is asserted;
    * see the package README's "marquee/resolveSceneTarget confound" for why asserting
    * `resolveSceneTarget` is O(1) here would be invalid at these two scene sizes.
    */
@@ -328,7 +328,7 @@ describe('real scenario execution', () => {
     expect(verdict.pass).toBe(true);
   }, 60_000); // pair of scenes; needs its own larger override on top of the package-wide default. // marquee does more work per run than hover/pan (below), despite running the identical
 
-  it('resize: resolveSceneTarget stays flat across scene sizes — the committed gate passes on real data', async () => {
+  it('resize: resolveSceneTarget stays flat across scene sizes; the committed gate passes on real data', async () => {
     const script = readScript('resize');
     const points: ScalingPoint[] = [];
     for (const scene of ['mixed-1506', 'mixed-4506']) {
@@ -432,7 +432,7 @@ describe('real scenario execution', () => {
     expect(evaluateScalingSeries(gate, points).pass).toBe(true);
   }, 60_000);
 
-  /** The one test exercising the FULL pipeline — `runScalingGate` itself, not
+  /** The one test exercising the FULL pipeline: `runScalingGate` itself, not
    *  `evaluateScalingSeries` fed pre-computed points like the other two. */
   it('pan: framesSignalled stays flat across scene sizes via the full runScalingGate pipeline', async () => {
     const gates = loadScalingGates(GATES_PATH);

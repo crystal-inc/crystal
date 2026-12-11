@@ -1,5 +1,5 @@
 /**
- * Token authoring surface ops — the seven canonical mutations over the
+ * Token authoring surface ops: the seven canonical mutations over the
  * `TokenStore` (sets, tokens, collections, modes, active modes). Every
  * write receives the expiring token capability from one labeled workspace
  * action; no operation opens an ambient/nested atomic boundary.
@@ -231,7 +231,7 @@ async function _renameToken(
  * Moves a token from `oldPath` to `newPath` inside `setId`. Surfaces the
  * store's `{ conflict }` result as a `rename-conflict` failure (the store
  * leaves both paths untouched in that case). Consumer rewriting (other
- * tokens' refs + node bindings) is NOT performed here — that's the separate
+ * tokens' refs + node bindings) is NOT performed here. That's the separate
  * `renameTokenWithConsumers` operation.
  */
 export async function renameToken(

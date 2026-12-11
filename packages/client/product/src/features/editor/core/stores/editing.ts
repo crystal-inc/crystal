@@ -15,7 +15,7 @@ import type { TextCreationProperties } from '@repo/engine/nodes';
 import type { TextEditingEntrySelection } from '@repo/renderer';
 import { captureActiveTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
-/** Reset fields used by the live PM session — cursor + selection range. */
+/** Reset fields used by the live PM session: cursor + selection range. */
 const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
 
 // ---------------------------------------------------------------------------
@@ -23,7 +23,7 @@ const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
 // ---------------------------------------------------------------------------
 
 /**
- * Cleanup context captured when an editing session starts — pinned to the
+ * Cleanup context captured when an editing session starts: pinned to the
  * page + workspace the session belongs to, so the deferred cleanup
  * microtask in `exitEditing` writes to the right graph even if the scene
  * store re-points in the meantime.
@@ -33,18 +33,18 @@ const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
  * without going through `enterEditing`). Both pin the live graph + doc
  * pair at capture time.
  *
- * History: the original motivation was a page-switch race —
+ * History: the original motivation was a page-switch race;
  * `usePageChangeExitEditing` used to call `exitEditing`, which fires
  * synchronously in the active-page subscriber chain BEFORE
  * `attachSceneGraph(newPageGraph)` swaps the scene store. The cleanup
  * microtask would then read the NEW page's graph and no-op on the OLD
  * page's empty text node. That specific path now goes through
  * `exitEditingSilently` (no microtask, no cleanup), so the page-switch
- * race itself no longer triggers — but the pin remains as defence against
+ * race itself no longer triggers, but the pin remains as defence against
  * future subscribers that might re-introduce the same shape.
  *
  * Held by each store instance rather than published on
- * `EditingStoreState` — consumers of the store
+ * `EditingStoreState`: consumers of the store
  * care about `nodeId` / cursor / selection, not internal cleanup
  * bookkeeping.
  */
@@ -89,11 +89,11 @@ interface EditingStoreState {
   /**
    * User-driven entry into text editing for `nodeId`. Sync-flips Zustand
    * (React mounts the PM EditorView) and fires an atomic that sets the
-   * same target as the doc's local editing session — recorded as a local
+   * same target as the doc's local editing session: recorded as a local
    * history effect, which is what gives the action its undo entry. The
    * selection sidecar's default POST-write snapshot is fine here because
    * the callers (SelectionHandler / CreationHandler / shortcuts) always
-   * `select([nodeId])` BEFORE entering editing — so pre and post
+   * `select([nodeId])` BEFORE entering editing, so pre and post
    * `selectedIds` are identical.
    */
   enterEditing: (
@@ -125,10 +125,10 @@ interface EditingStoreState {
   exitEditing: () => void;
   /**
    * Internal exit path for code that does NOT want an undo entry. Used by:
-   *   - `usePageChangeExitEditing` — page switch already changes the active
+   *   - `usePageChangeExitEditing`: page switch already changes the active
    *     page; undoing a "page-switch exit" would re-enter editing on a
    *     non-active page, which has no sensible UX.
-   *   - `selectionPruning` — the externally-driven node removal that
+   *   - `selectionPruning`: the externally-driven node removal that
    *     triggered it already owns the undo entry; a separate "Exit editing"
    *     entry stacked on top would just create undo noise.
    *
@@ -150,7 +150,7 @@ interface EditingStoreState {
    * re-entering the atomic-wrapping `enterEditing` / `exitEditing` paths
    * (which would create new stack items and recurse).
    *
-   * Prefix `_` marks "internal — not part of the public store contract".
+   * Prefix `_` marks "internal: not part of the public store contract".
    * Components must use `enterEditing` / `exitEditing` instead.
    */
   _setNodeIdFromYjs: (nodeId: string | null) => void;
@@ -215,7 +215,7 @@ export function createEditingStore(
       const pendingTextEntrySelection = entrySelection
         ? { nodeId, value: entrySelection }
         : null;
-      // Bootstrap / disconnected edge case — no doc means no atomic-tracked
+      // Bootstrap / disconnected edge case: no doc means no atomic-tracked
       // edit history available. Fall back to a plain Zustand flip so the
       // canvas can still enter editing; the missing undo coverage is the
       // cost of editing pre-bootstrap.
@@ -240,19 +240,19 @@ export function createEditingStore(
         ...CLEAR_CURSOR,
       });
 
-      // Plain workspace action — the global selection sidecar's POST-write
+      // Plain workspace action: the global selection sidecar's POST-write
       // snapshot is correct here (see contract above). No pre-state override
       // needed.
       //
       // Known race (rare, observable but not incorrect): if `exitEditing`
-      // fires SYNCHRONOUSLY after this enter — within the same JS task —
+      // fires SYNCHRONOUSLY after this enter, within the same JS task,
       // the exit's Zustand flip lands while this enter's action is still
       // queued behind the runner. Order ends up: enter Zustand sync (N) →
       // exit Zustand sync (null) → enter action resolves (yjs N) → bridge
       // sets Zustand N → PM briefly remounts → exit action resolves (yjs
       // null) → bridge sets Zustand null → PM unmounts. A one-frame
       // mount/unmount cycle. Practically requires a sub-100ms enter-exit
-      // dance — humans don't usually trigger this, but synthetic test
+      // dance: humans don't usually trigger this, but synthetic test
       // sequences can.
       runWorkspaceAction(doc, 'Enter editing', () => {
         doc.setLocalEditingNodeId(nodeId);
@@ -346,7 +346,7 @@ export function createEditingStore(
       pendingCleanup = null;
 
       const doc = context.getDocument();
-      // No active editing session OR no doc — just clear local state.
+      // No active editing session OR no doc: just clear local state.
       if (!ctx || !doc) {
         set({
           nodeId: null,
@@ -358,7 +358,7 @@ export function createEditingStore(
         return;
       }
 
-      // Capture editing-on-T as the pre-state — the caller (SelectionHandler)
+      // Capture editing-on-T as the pre-state: the caller (SelectionHandler)
       // typically updates selection AFTER calling exitEditing (clicking
       // outside changes `selectedIds`). Without the override, undo would
       // restore the post-click selection, not the editing-target. With it,
@@ -430,7 +430,7 @@ export function createEditingStore(
     },
 
     _setNodeIdFromYjs: (nodeId) => {
-      // Short-circuit when state is already consistent — avoids spurious
+      // Short-circuit when state is already consistent: avoids spurious
       // Zustand notifications when our own atomic write reflects back through
       // the Y observer (we already sync-flipped before the atomic).
       if (get().nodeId === nodeId) return;
@@ -438,7 +438,7 @@ export function createEditingStore(
       // Keep `pendingCleanup` in sync with the doc's editing session.
       // Without this, an undo that re-restores editing (Cmd+Z reverts "Exit
       // editing" → the session goes back to N) would leave `pendingCleanup`
-      // null — and the next `exitEditing` would hit the early-return and skip
+      // null, and the next `exitEditing` would hit the early-return and skip
       // the cleanup atomic entirely, leaving the session stale at N forever.
       if (nodeId === null) {
         pendingCleanup = null;

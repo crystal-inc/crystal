@@ -6,7 +6,7 @@ import { wrapInContainer } from '@/features/editor/core/operations/wrapInContain
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
- * Interactive "Wrap in frame / section / group" behavior — reads from the
+ * Interactive "Wrap in frame / section / group" behavior: reads from the
  * selection store and delegates to the canonical wrapInContainer op, then sets
  * selection to the new container. The canonical op wraps itself in one labeled workspace action
  * so the resulting mutation lands as a single undo entry. `'group'` is the

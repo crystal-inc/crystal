@@ -260,7 +260,7 @@ describe('moveSelection', () => {
       graph.addNode({ ...createTestNode('rect'), id });
     }
 
-    // Drag a + b up and drop them directly below `d` — i.e. into the slot
+    // Drag a + b up and drop them directly below `d`, i.e. into the slot
     // between c and d, which is index 3 of the pre-move sibling list.
     const result = await _moveSelection({
       nodeIds: ['a', 'b'] as NodeId[],

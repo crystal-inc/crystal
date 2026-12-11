@@ -2,8 +2,8 @@ import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 /**
  * The Position/Layout fields write PER ELEMENT on a multi-selection.
  *
- * These drive the real `TransformInputs` section the way a user does — click the
- * field, type a number, press Enter — and assert what landed in the scene graph.
+ * These drive the real `TransformInputs` section the way a user does (click the
+ * field, type a number, press Enter) and assert what landed in the scene graph.
  * Every case asserts what the field DISPLAYED first, because the defect these
  * replace was a unit mismatch rather than an arithmetic slip: the width field
  * showed one element's width and wrote the SELECTION BOX's, so a user reading
@@ -189,7 +189,7 @@ function expectCornersClose(
  *
  * The animation-frame wait is load-bearing, not padding. Entering edit mode
  * schedules `focus() + select()` on the next frame, and `userEvent` types a
- * whole number faster than that frame arrives — so a `select()` landing between
+ * whole number faster than that frame arrives, so a `select()` landing between
  * two keystrokes selects what has been typed so far and the NEXT character
  * replaces it, leaving a draft like `0` where `250` was asked for. A real user
  * cannot type inside one frame of their own click; the wait puts the test back
@@ -211,7 +211,7 @@ async function typeInto(
   await user.keyboard('{Enter}');
 }
 
-describe('TransformInputs — a multi-selection field writes per element', () => {
+describe('TransformInputs: a multi-selection field writes per element', () => {
   afterEach(() => cleanup());
 
   it.each([false, true])(
@@ -329,7 +329,7 @@ describe('TransformInputs — a multi-selection field writes per element', () =>
     const golden = PANEL_X_PER_ELEMENT;
     const { doc, user } = await renderSelection(golden.members);
 
-    // The two disagree, so the field reads MIXED — which is the ONLY state in
+    // The two disagree, so the field reads MIXED, which is the ONLY state in
     // which "one absolute value for all" and "one delta for all" differ.
     const field = screen.getByLabelText('X') as HTMLInputElement;
     expect(field.value).toBe('');
@@ -405,7 +405,7 @@ describe('TransformInputs — a multi-selection field writes per element', () =>
       ),
     );
 
-    // The two elements disagree, so the field reads MIXED — which is the state
+    // The two elements disagree, so the field reads MIXED, which is the state
     // in which "one absolute value for all" and "one delta for all" differ.
     const field = screen.getByLabelText('Rotation') as HTMLInputElement;
     expect(field.value).toBe('');
@@ -478,7 +478,7 @@ describe('TransformInputs — a multi-selection field writes per element', () =>
     const { doc, user } = await renderSelection(golden.members);
 
     // The unit the field SHOWS. It is one element's width, not the 400-wide
-    // selection box — which is exactly why writing the box was a defect.
+    // selection box, which is exactly why writing the box was a defect.
     const field = screen.getByLabelText('W') as HTMLInputElement;
     expect(field.value).toBe(String(golden.displayedWidth));
 
@@ -500,7 +500,7 @@ describe('TransformInputs — a multi-selection field writes per element', () =>
     // THE SELECTION BOX IS WHERE THE REJECTED ANSWER SHOWS. The replaced rule
     // read the typed number as the BOX's width, so it would leave the box at the
     // typed 200 and shrink both elements to 50. Writing per element leaves the
-    // origins alone, so the box grows to 500 and the gap SHRINKS to 100 — it is
+    // origins alone, so the box grows to 500 and the gap SHRINKS to 100. It is
     // not scaled, the box grew by the width difference alone.
     expect(second.x - (first.x + first.width)).toBe(golden.gapAfter);
     expect(second.x + second.width - first.x).toBe(golden.selectionBoxWidth);
@@ -543,7 +543,7 @@ describe('TransformInputs — a multi-selection field writes per element', () =>
   });
 });
 
-describe('TransformInputs — parent-local affine scrub contract', () => {
+describe('TransformInputs: parent-local affine scrub contract', () => {
   afterEach(() => {
     presenceProvider.setLocalPresence(null);
     setCurrentLocalScene(null);

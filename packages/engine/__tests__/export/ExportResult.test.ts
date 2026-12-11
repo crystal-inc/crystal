@@ -157,7 +157,7 @@ describe('EXPORT_FEATURE_MATRIX', () => {
   it('pdf approximates an inside/outside stroke as a centered stroke (not native vector)', () => {
     // The PDF emitter draws a non-center stroke CENTERED and records
     // `stroke-alignment-approximated` (it does not emit a border-region path),
-    // so the cell is `approximated`, matching the emitter + the SVG cell — NOT
+    // so the cell is `approximated`, matching the emitter + the SVG cell: NOT
     // faithful `vector`. (Corrected: the prior `vector` claim over-stated PDF fidelity.)
     expect(exportMatrixCell('pdf', 'inside-outside-stroke')).toEqual({
       kind: 'approximated',
@@ -179,7 +179,7 @@ describe('EXPORT_FEATURE_MATRIX', () => {
     });
   });
 
-  it('svg OMITS an angular/diamond gradient — the serializer drops it (no vector equivalent, cannot bake)', () => {
+  it('svg OMITS an angular/diamond gradient: the serializer drops it (no vector equivalent, cannot bake)', () => {
     expect(exportMatrixCell('svg', 'angular-gradient')).toEqual({
       kind: 'omitted',
       reason: 'angular-gradient-flattened',
@@ -201,7 +201,7 @@ describe('EXPORT_FEATURE_MATRIX', () => {
     });
   });
 
-  it('svg cannot represent a background (backdrop) blur — it is omitted with backdrop-unsupported', () => {
+  it('svg cannot represent a background (backdrop) blur. It is omitted with backdrop-unsupported', () => {
     expect(exportMatrixCell('svg', 'background-blur')).toEqual({
       kind: 'omitted',
       reason: 'backdrop-unsupported',

@@ -56,7 +56,7 @@ describe('computeSsim', () => {
   });
 
   it('tolerates small uniform luma drift (substrate AA simulation)', () => {
-    // A 1-level brightness shift everywhere — the kind of sub-pixel/AA drift the
+    // A 1-level brightness shift everywhere: the kind of sub-pixel/AA drift the
     // gate must NOT treat as a divergence. SSIM stays very high.
     const a = solidFrame(32, 32, 100, 100, 100);
     const b = solidFrame(32, 32, 101, 101, 101);

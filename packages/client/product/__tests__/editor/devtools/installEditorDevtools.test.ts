@@ -15,7 +15,7 @@ const productAppSource = readFileSync(
   'utf8',
 );
 
-/** A minimal `sessionStorage` — this suite runs in the node environment. */
+/** A minimal `sessionStorage`: this suite runs in the node environment. */
 function stubSessionStorage(): Map<string, string> {
   const entries = new Map<string, string>();
   vi.stubGlobal('sessionStorage', {

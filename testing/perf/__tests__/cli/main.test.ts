@@ -8,7 +8,7 @@ import { runAll } from '../../src/cli/runAll';
 const CWD = resolve(import.meta.dirname, '../..');
 
 /**
- * Spawns the REAL CLI as a subprocess — the only way to prove `cli/main.ts` itself (argv ->
+ * Spawns the REAL CLI as a subprocess: the only way to prove `cli/main.ts` itself (argv ->
  * exit code -> stdout/stderr shape) works, not just the pure pieces it's built from. Uses
  * `spawnSync`, not `execFileSync`: the latter discards stderr on a successful run and only
  * populates it on the thrown-error object for a nonzero exit, so a stderr assertion on a

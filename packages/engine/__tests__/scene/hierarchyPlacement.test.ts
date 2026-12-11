@@ -35,7 +35,7 @@ function hierarchyOf(graph: SceneGraph) {
   return { parents, children };
 }
 
-describe('hierarchy placement — one value per node', () => {
+describe('hierarchy placement: one value per node', () => {
   it('addNode, moveNode and reorderChildren write the composite with the legacy pair', () => {
     const doc = new Y.Doc();
     const graph = graphOn(doc);

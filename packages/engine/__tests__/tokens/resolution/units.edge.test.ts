@@ -1,12 +1,12 @@
 /**
- * Boundary probes for `parseUnitValue` — the grammar gate every dimension
+ * Boundary probes for `parseUnitValue`: the grammar gate every dimension
  * source string passes through. Derived from the regex contract + the
  * Number.isFinite guards, independent of the current output.
  */
 import { describe, expect, it } from 'vitest';
 import { parseUnitValue } from '../../../src/tokens/resolution/units';
 
-describe('parseUnitValue — numeric-input guards', () => {
+describe('parseUnitValue: numeric-input guards', () => {
   it('rejects non-finite numbers (NaN, ±Infinity)', () => {
     expect(parseUnitValue(NaN)).toBeUndefined();
     expect(parseUnitValue(Infinity)).toBeUndefined();
@@ -19,7 +19,7 @@ describe('parseUnitValue — numeric-input guards', () => {
   });
 });
 
-describe('parseUnitValue — string grammar boundaries', () => {
+describe('parseUnitValue: string grammar boundaries', () => {
   it('accepts leading-dot decimals with a unit', () => {
     expect(parseUnitValue('.5rem')).toEqual({ value: 0.5, unit: 'rem' });
     expect(parseUnitValue('-.25rem')).toEqual({ value: -0.25, unit: 'rem' });

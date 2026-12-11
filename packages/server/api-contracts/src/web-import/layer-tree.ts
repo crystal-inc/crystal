@@ -340,7 +340,7 @@ const BaseNode = z.object({
   rect: RectSchema,
   opacity: z.number().min(0).max(1).default(1),
   fills: z.array(FillSchema).default([]),
-  // Additive, default-empty — optional so hand-built nodes (and pre-stroke
+  // Additive, default-empty: optional so hand-built nodes (and pre-stroke
   // payloads) stay valid without spelling them out.
   strokes: z.array(StrokeSchema).optional(),
   effects: z.array(EffectSchema).optional(),
@@ -359,7 +359,7 @@ const BaseNode = z.object({
  *    engine image fill. The normalizer chooses which, based on the source element.
  *
  * MAINTENANCE: this union type is hand-mirrored with `WebImportLayerNodeSchema` below (zod's
- * recursive discriminated-union limitation — the explicit `z.ZodType<…>` annotation makes
+ * recursive discriminated-union limitation: the explicit `z.ZodType<…>` annotation makes
  * `z.infer` tautological, so it cannot catch drift). The schema is the runtime source of truth;
  * keep the two in sync and rely on the per-kind tests to catch schema drift.
  */

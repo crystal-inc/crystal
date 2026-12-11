@@ -1,5 +1,5 @@
 // Public surface of @crystal/universal-plugin, grouped by role. The figma backend is NOT part
-// of this barrel — it lives behind the `@crystal/universal-plugin/figma` subpath so a non-figma
+// of this barrel. It lives behind the `@crystal/universal-plugin/figma` subpath so a non-figma
 // bundle never pulls figma code (guarded by the adapter-isolation test).
 
 // --- SDK meta ---
@@ -16,7 +16,7 @@ export * from './capabilities/descriptor';
 // validateOps, dumpOps, InvalidOpError.
 export * from './ir';
 // The typed error `routeSetOp` throws when a `create` op's config carries an
-// unmapped field — reachable at `backend.commit(ops)`, so a consumer must be
+// unmapped field: reachable at `backend.commit(ops)`, so a consumer must be
 // able to `instanceof`-catch it. Surfaced by an EXPLICIT named re-export (NOT a
 // barrel `export *` from './ir/route') so `routeSetOp` itself stays internal
 // (Task 4 deliberately trimmed it from the public surface).

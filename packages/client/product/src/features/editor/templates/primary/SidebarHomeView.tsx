@@ -56,7 +56,7 @@ const LAYERS_CONTENT_BOTTOM_PADDING = 4;
  * It is not decoration and it is not a margin: the toolbar floats over the
  * canvas along the bottom edge, and this is the room the column leaves it. The
  * number is therefore the column's OWN bottom, and every bound measured "to the
- * bottom" means to here — a drag taken to the window's bottom instead runs the
+ * bottom" means to here: a drag taken to the window's bottom instead runs the
  * card the last 80px over the toolbar, which is what it used to do.
  *
  * Stated once and used twice, as the column's `bottom` and as the origin of
@@ -65,7 +65,7 @@ const LAYERS_CONTENT_BOTTOM_PADDING = 4;
 export const COLUMN_BOTTOM_INSET = 80;
 
 /**
- * What each drag starts from before its region has reported its own height —
+ * What each drag starts from before its region has reported its own height:
  * the first frame only, and every frame under jsdom, which has no layout to
  * report. Layers has no automatic ceiling, so it uses the Tokens ceiling as its seed.
  */
@@ -165,7 +165,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
    * Two facts per module, and they are independent on purpose:
    *
    *   - `floor` is what a rule dragged ABOVE this module has to leave for it.
-   *     Declared, never measured — see the drag bound at the top of this file.
+   *     Declared, never measured; see the drag bound at the top of this file.
    *     An empty Tokens card holds only a sentence, so it reserves the same
    *     floor every module does rather than the palette's; over-reserving stops
    *     a drag a little early, which is the harmless direction.
@@ -201,7 +201,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
    * What a module CLAIMS of the column: its floor, or the height the reader
    * pinned it to when that is SMALLER.
    *
-   * Both halves are declarations the column already holds — the floor above,
+   * Both halves are declarations the column already holds: the floor above,
    * and the pinned height, which is this column's own state. Nothing is
    * measured, so the rule that no module reads a sibling stands untouched.
    *
@@ -216,7 +216,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
    * What each module below has been found to claim, filled in as the modules
    * are resolved.
    *
-   * A plain local, rebuilt every render — it holds no state of its own, it
+   * A plain local, rebuilt every render. It holds no state of its own, it
    * carries an answer from one hook call to the next few lines. A module whose
    * claim has not been resolved yet falls back to its floor, which is the
    * conservative reading and the one every module had before it was pinned.
@@ -229,7 +229,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
    * every module below it.
    *
    * A module that is not on screen reads as if it sat at the very top, which
-   * over-reserves — nothing is dragging it, so the number is never used, and a
+   * over-reserves. Nothing is dragging it, so the number is never used, and a
    * hook is called for it only because a hook cannot be called conditionally.
    */
   const reservedBelow = (module: SidebarModule): number => {
@@ -247,7 +247,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
    *
    * WHETHER there is a rule and WHERE it is drawn are two different questions,
    * and folding them together is what used to leave the column without a bottom
-   * rule. A module with nothing to scale offers none — an empty Tokens card is
+   * rule. A module with nothing to scale offers none: an empty Tokens card is
    * one sentence, and a rule on it would be a control over nothing. Where a rule
    * IS offered, its placement is a fact about POSITION: between two cards it
    * divides them, and the last card's rule rides its own edge because there is
@@ -263,7 +263,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
    * Asked twice, about two different things, which is why it is stated once:
    * it decides where a rule is DRAWN (its own edge, or the gap above the next
    * card), and it decides whether a pinned card may PAINT past the box the
-   * column gave it. Both are the same fact — that there is nothing underneath.
+   * column gave it. Both are the same fact. That there is nothing underneath.
    */
   const endsTheColumn = (module: SidebarModule): boolean =>
     column.length > 0 && column[column.length - 1]!.module === module;
@@ -325,7 +325,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
         style={{
           left: WORK_SURFACE_GUTTER,
           top: CONTROL_ROW_INSET,
-          // The same number the drag bound starts from, said once — the column
+          // The same number the drag bound starts from, said once: the column
           // stops here, so that is where "as far down as it goes" is.
           bottom: COLUMN_BOTTOM_INSET,
           gap: CONTROL_ROW_INSET,
@@ -361,7 +361,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
               as='section'
               aria-label='Layers'
               radius={RIGHT_PANEL_MODULE_RADIUS}
-              // Sized by its content, and the only module that may shrink — so it
+              // Sized by its content, and the only module that may shrink, so it
               // fills what the capped ones leave when the tree is long, and takes
               // only what the tree needs when it is short. Until the reader says
               // otherwise, and then it is exactly as tall as they said.
@@ -369,7 +369,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
               // A pinned card refuses to shrink ONLY while it ends the column,
               // and that condition is the whole of it. Refusing lets the card
               // overflow the box the column gave it and paint past the column's
-              // bottom, over the canvas the column already floats on — which is
+              // bottom, over the canvas the column already floats on, which is
               // what "drag the bottom edge down" has to mean for the module at
               // the bottom, and harmless there because nothing is under it.
               //
@@ -415,11 +415,11 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
         ) : null}
 
         {canvasTokensShown ? (
-          // Last in the column, so its rule rides its own bottom edge — and the
+          // Last in the column, so its rule rides its own bottom edge, and the
           // only module whose pinned height is PAINTED without being CLAIMED.
           //
-          // Unpinned, the box keeps flexbox's automatic minimum — no
-          // `min-height: 0` — which is what carries the module's own floor out
+          // Unpinned, the box keeps flexbox's automatic minimum (no
+          // `min-height: 0`) which is what carries the module's own floor out
           // to the column. Pinned, that relay would carry the PINNED height out
           // instead, and a full column would find it by shrinking Layers, whose
           // bottom edge is this module's top: the reader drags the bottom edge
@@ -436,7 +436,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
             // statement of it: what this module ASKS the column for and what
             // the rule above it must LEAVE are one fact, and two spellings of
             // it would agree until one of them was edited. Pinned shorter than
-            // the floor, both fall to the pinned height — the column stops
+            // the floor, both fall to the pinned height: the column stops
             // holding room the reader has said they do not want.
             pinnedClaim={tokensClaim}
             // Pinned from the panel on the left, it arrives from there: a short

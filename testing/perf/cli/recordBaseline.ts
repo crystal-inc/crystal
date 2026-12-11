@@ -1,6 +1,6 @@
 /**
  * Records ONE commit's complete baseline: runs every committed script against its own
- * declared scene, writes `baselines/<sha>.json`, and prints the path on stdout — nothing else
+ * declared scene, writes `baselines/<sha>.json`, and prints the path on stdout. Nothing else
  * goes to stdout, so a caller can pipe it straight into `git add "$(…)"`.
  *
  * `--sha` is required rather than shelling out to `git rev-parse HEAD`: committing/pushing to

@@ -92,7 +92,7 @@ export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
  * Should this node's transform always snap to whole pixels on commit, even
  * when the user's pixel-grid preference is off? True for container types
  * (frame, section) so they stay pixel-aligned regardless of the toggle.
- * Reads `getGeometryConfig(node).alwaysPixelSnaps` — never branch on
+ * Reads `getGeometryConfig(node).alwaysPixelSnaps`: never branch on
  * `node.type` in the caller.
  */
 export function shouldAlwaysPixelSnap(node: BaseNode): boolean {
@@ -261,7 +261,7 @@ export function getSelectionScopeParentId(
  *         - root + children + Auto Layout → body (the frame's spacing
  *           remains a surface for hover and selection).
  *         - root + children otherwise → label-only (outermost container
- *           body acts as workspace background — users select via the name label).
+ *           body acts as workspace background: users select via the name label).
  *         - nested + children    → body (nested frames are drilled into via
  *           their body, mirroring step-by-step navigation through scope).
  *
@@ -350,9 +350,9 @@ export function isInertContainer(node: BaseNode): boolean {
  * Does this node continuously refit its bounds to the union of its children?
  *
  * ORs the two config surfaces that can carry the flag:
- *  - `getParentingConfig(node).autoFitsToChildren` — node-type level (group).
+ *  - `getParentingConfig(node).autoFitsToChildren`: node-type level (group).
  *  - any component on the node whose `COMPONENT_CONFIG` sets
- *    `autoFitsToChildren` (componentSet — a frame-typed node with the marker).
+ *    `autoFitsToChildren` (componentSet: a frame-typed node with the marker).
  *
  * Mirrors `isInertContainer`. The renderer's scene-geometry projection reads
  * this single predicate for every auto-fitting container.
@@ -369,10 +369,10 @@ export function isAutoFittingContainer(node: BaseNode): boolean {
  * The inset (world-units) an auto-fitting container leaves around its
  * children's union when it refits. The numeric twin of
  * `isAutoFittingContainer`: where that ORs the two config surfaces, this MAXes
- * their padding values —
- *  - `getParentingConfig(node).autoFitPadding` — node-type level (group: 0).
+ * their padding values:
+ *  - `getParentingConfig(node).autoFitPadding`: node-type level (group: 0).
  *  - any auto-fitting component on the node whose `COMPONENT_CONFIG` sets a
- *    non-zero `autoFitPadding` (componentSet: 20 — a frame-typed node with the
+ *    non-zero `autoFitPadding` (componentSet: 20, a frame-typed node with the
  *    marker).
  *
  * Yields 20 for a componentSet-flagged frame (max of frame's 0 + componentSet's
@@ -394,12 +394,12 @@ export function getAutoFitPadding(node: BaseNode): number {
 /**
  * Capability predicate: does this node type allow inline text editing?
  *
- * Reads `getEditingConfig(node).textEditable` — the canonical typeConfig flag.
+ * Reads `getEditingConfig(node).textEditable`: the canonical typeConfig flag.
  * Today only `'text'` returns true; other node types (rect, frame, …) are
  * false. Null-safe so call sites can pass `graph.getNode(id)` directly.
  *
  * This is a CAPABILITY check, not a runtime state check. Use this when
- * asking "can this node be text-edited?" — typically before triggering
+ * asking "can this node be text-edited?": typically before triggering
  * `enterEditing`, or to gate UI affordances (double-click handlers, edit
  * action items). For "is this node currently being edited?", combine with
  * the editing-state lookup (see `isTextEditingActive` in scene/editingState).
@@ -437,7 +437,7 @@ export function getSelectionCapabilityVisibility(
 /**
  * Convenience wrapper around `canAcceptChild` that wires the graph as the
  * source of ancestor + descendant getters. Prefer this over `canAcceptChild`
- * whenever you have a graph in scope — it ensures cycle-prevention and other
+ * whenever you have a graph in scope. It ensures cycle-prevention and other
  * relational validators run correctly. Plain `canAcceptChild` is for callers
  * that intentionally skip relational checks (rare).
  */

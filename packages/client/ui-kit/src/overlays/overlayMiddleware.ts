@@ -11,7 +11,7 @@ import { OVERLAY_VIEWPORT_PADDING } from './constants';
 /**
  * Shared middleware preset so every anchored overlay fits the viewport
  * identically. `size` caps the floating element's height to the available
- * space (it scrolls inside) — this is what stops a tall popover (e.g. the
+ * space (it scrolls inside). This is what stops a tall popover (e.g. the
  * colour picker with its Advanced section open) from overflowing the bottom
  * edge. No hard-coded heights anywhere.
  */

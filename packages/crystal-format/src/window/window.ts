@@ -35,7 +35,7 @@ export interface WindowOptions {
 }
 export interface WindowResult {
   readonly text: string;
-  /** Nodes printed with their full subtree — the base an agent's `replace` may address. */
+  /** Nodes printed with their full subtree: the base an agent's `replace` may address. */
   readonly includedIds: ReadonlySet<string>;
   /** Nodes printed as a single self-closing line with a trailing "n children" comment. */
   readonly collapsedIds: ReadonlySet<string>;
@@ -82,7 +82,7 @@ function subtreeIds(
   return out;
 }
 
-/** How many parents up to the page root — used to reproduce `print`'s own indent scheme
+/** How many parents up to the page root: used to reproduce `print`'s own indent scheme
  * (`'    '` for a page root, two more spaces per level down) without rendering the page. */
 function depthOf(doc: CrystalDocument, node: CrystalNode): number {
   let depth = 0;
@@ -98,7 +98,7 @@ function indentFor(doc: CrystalDocument, node: CrystalNode): string {
   return `    ${'  '.repeat(depthOf(doc, node))}`;
 }
 
-/** The exact overhead of the page's open/close wrapper alone — not the cost of any
+/** The exact overhead of the page's open/close wrapper alone, not the cost of any
  * sibling root the page happens to already carry, which stays collapsed either way. */
 function pageWrapperAllowance(page: CrystalPage): number {
   const { head, close } = pageWrapper(page, { inlineReferences: true });
@@ -124,7 +124,7 @@ function ancestorIds(doc: CrystalDocument, id: string): string[] {
 
 /**
  * Every node that prints a line of its own: the roots of each printed page, and the
- * children of every expanded node — the expanded ones in full, the rest collapsed.
+ * children of every expanded node; the expanded ones in full, the rest collapsed.
  */
 function printedNodeIds(
   doc: CrystalDocument,
@@ -168,7 +168,7 @@ function readWindowWithReferences(
       (n): n is CrystalNode => n !== undefined && n.pageId === options.pageId,
     );
 
-  // `expanded` is always closed under ancestors — a node is printed only if every ancestor is
+  // `expanded` is always closed under ancestors: a node is printed only if every ancestor is
   // expanded, so an expansion that skipped one would count a node as included that the text
   // never shows.
 
@@ -191,7 +191,7 @@ function readWindowWithReferences(
   };
 
   /** What committing `setId` adds: its whole subtree (a component set is expanded
-   * all-or-nothing) plus every ancestor not yet expanded — a set inside a collapsed Section
+   * all-or-nothing) plus every ancestor not yet expanded; a set inside a collapsed Section
    * is printed only once that Section is expanded too. */
   const setExpansion = (setId: string, into: Set<string>): void => {
     for (const member of subtreeIds(doc, setId))
@@ -210,7 +210,7 @@ function readWindowWithReferences(
     }
   };
 
-  // 2. component sets already referenced by the mandatory (focus + ancestors) expansion —
+  // 2. component sets already referenced by the mandatory (focus + ancestors) expansion:
   // always paid for, regardless of budget, same as the focus subtree itself.
   const mandatorySets = new Set<string>();
   for (const id of [...expanded]) {
@@ -250,7 +250,7 @@ function readWindowWithReferences(
    * sets are ancestor-closed, the change is confined to the subtrees of the TOPS of `added`
    * (members whose parent is not also being added): each top goes from its current printed
    * form to its expanded one. A top on a page not printed yet had no printed form at all;
-   * that page costs its `<Page>` wrapper — the page's other, still-collapsed roots are the
+   * that page costs its `<Page>` wrapper: the page's other, still-collapsed roots are the
    * one thing not charged (see the README).
    */
   const marginalCost = (
@@ -299,7 +299,7 @@ function readWindowWithReferences(
     return cost;
   };
 
-  // Program definitions print only for the programs printed nodes use — each one once,
+  // Program definitions print only for the programs printed nodes use: each one once,
   // charged the moment a node using it is first admitted.
   const printedPrograms = new Set<string>();
   const usedPrograms = (ids: Iterable<string>): Set<string> => {
@@ -325,7 +325,7 @@ function readWindowWithReferences(
     return cost;
   };
 
-  // The mandatory render is the only render before the loop, and it seeds `used` — every
+  // The mandatory render is the only render before the loop, and it seeds `used`: every
   // later admission decision is pure arithmetic against locally computed marginal costs,
   // never another full-document render.
   const render = (programIds: readonly string[]) =>
@@ -340,8 +340,8 @@ function readWindowWithReferences(
   let text: string | undefined = render([...printedPrograms]);
   let used = text.length;
 
-  // 4. grow by candidates, nearest first. A candidate that doesn't fit is skipped — not a
-  // stop condition — so a farther, cheaper candidate still gets its chance. A candidate is
+  // 4. grow by candidates, nearest first. A candidate that doesn't fit is skipped, not a
+  // stop condition, so a farther, cheaper candidate still gets its chance. A candidate is
   // admitted whole, together with every component set it newly references.
   for (const candidate of candidates) {
     if (!doc.nodes.has(candidate.id) || expanded.has(candidate.id)) continue;
@@ -362,7 +362,7 @@ function readWindowWithReferences(
     const remaining = options.maxChars - used;
     const nodeCost = marginalCost(added, remaining);
     if (nodeCost > remaining) continue;
-    // Every line the admission newly prints: the added nodes, and each one's children —
+    // Every line the admission newly prints: the added nodes, and each one's children;
     // the collapsed siblings an expanded set ancestor shows included.
     const newlyPrinted = new Set(added);
     for (const id of added)
@@ -378,7 +378,7 @@ function readWindowWithReferences(
   }
 
   // Every printed line's programs: the charged ones, plus any on a newly pulled page's
-  // collapsed roots (uncharged, like those roots themselves — see the README).
+  // collapsed roots (uncharged, like those roots themselves; see the README).
   const printed = printedNodeIds(doc, pages, expanded);
   text ??= render([...printedPrograms, ...usedPrograms(printed)]);
   const collapsedIds = new Set([...printed].filter((id) => !expanded.has(id)));

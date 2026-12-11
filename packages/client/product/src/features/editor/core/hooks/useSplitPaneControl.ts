@@ -44,7 +44,7 @@ export interface SplitPaneHalf {
 
 /**
  * Whether the half `paneId` (`main` or `side`) is half of the split on screen
- * and shows a view — `null` outside a split, outside the tab strip, and for a
+ * and shows a view: `null` outside a split, outside the tab strip, and for a
  * half still choosing what goes there. Cheap enough for layout to ask.
  */
 export function useSplitPaneHalf(paneId: string): SplitPaneHalf | null {

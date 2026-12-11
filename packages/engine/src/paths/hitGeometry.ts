@@ -2,11 +2,11 @@ import type { Point } from '../geometry/types';
 import type { FillRule, SubPath } from '../nodes/types';
 
 /**
- * How far a point is from the region a contour PAINTS — `0` when it is ON it.
+ * How far a point is from the region a contour PAINTS: `0` when it is ON it.
  *
  * That region is the contour's INTERIOR under `fillRule`, plus the band `outset`
  * wide that its strokes paint OUTSIDE the outline. Nothing here reads a fill or
- * a colour — a shape with no fill, or a fully transparent one, occupies exactly
+ * a colour: a shape with no fill, or a fully transparent one, occupies exactly
  * the same region as an opaque one, which is what makes an invisible rectangle
  * still grabbable.
  *
@@ -20,22 +20,22 @@ import type { FillRule, SubPath } from '../nodes/types';
  * whether or not it is closed as drawn: an open path is filled as if its last
  * anchor ran back to its first, which is how it is painted, so it is clickable
  * across the area it visibly fills. The winding is accumulated across ALL
- * subpaths at once, so a compound path's inner ring is a HOLE — under `evenodd`
+ * subpaths at once, so a compound path's inner ring is a HOLE (under `evenodd`
  * whichever way it is wound, under `nonzero` when it is wound back against the
- * outer ring — and a click passes straight through it.
+ * outer ring) and a click passes straight through it.
  *
  * WHAT THE OUTSET MEANS. It is the outward reach of the widest visible stroke
  * (`getNodeStrokeOutset`), and it applies to the segments that are actually
  * DRAWN, so an open path's implied closing edge carries no stroke even though
- * it bounds the fill. The distance to that implied edge is still measured — it
- * is a boundary of the painted region — it simply gets no stroke to stand on.
+ * it bounds the fill. The distance to that implied edge is still measured (it
+ * is a boundary of the painted region) it simply gets no stroke to stand on.
  * Effects are deliberately not part of `outset`, so a shadow or a blur never
  * makes an element bigger to point at.
  *
  * `maxDistance` is how far the caller cares to look: anything farther comes back
  * as `Infinity`. It is a statement about the ANSWER and NEVER about how the
  * answer is reached. Nothing here reads it to decide how finely to resolve a
- * curve, how much of the outline to skip, or whether to look at all — the
+ * curve, how much of the outline to skip, or whether to look at all: the
  * measurement is identical whatever ceiling it is given, so a caller can measure
  * once and compare against any reach it likes, and asking twice cannot disagree
  * with itself. Every shortcut that keyed on the ceiling produced the same bug in
@@ -46,7 +46,7 @@ import type { FillRule, SubPath } from '../nodes/types';
  * each cubic at its y-extrema and bisects the resulting monotone pieces, so the
  * boundary is resolved to floating-point precision and no chord ever cuts a
  * corner. Only the distance outside the outline flattens, and it does so to a
- * tolerance derived from the SEGMENT — its own stroke, or its own bend — so its
+ * tolerance derived from the SEGMENT (its own stroke, or its own bend) so its
  * error stays a fixed small fraction of the thing being measured rather than a
  * fixed distance on the canvas.
  *
@@ -78,7 +78,7 @@ export function distanceToDrawnOutline(
 /**
  * One drawn or implied piece of a contour, as a cubic with ABSOLUTE controls.
  *
- * `curved` is false when NEITHER anchor carries a handle — the piece is then a
+ * `curved` is false when NEITHER anchor carries a handle: the piece is then a
  * straight line and gets the cheaper line rule. A handle that happens to be the
  * zero vector still counts as curved: the two answers agree, so paying for the
  * general path is cheaper than checking.
@@ -89,7 +89,7 @@ export function distanceToDrawnOutline(
  *
  * The eight coordinates travel loose rather than as a `Cubic` value on purpose.
  * This walk runs per candidate per pointer move, and every hit test would
- * otherwise allocate one short-lived object per segment for nothing — the
+ * otherwise allocate one short-lived object per segment for nothing: the
  * numbers are read once, in order, by three call sites that never keep them.
  *
  * Return `true` to stop the walk.
@@ -109,7 +109,7 @@ type SegmentVisitor = (
 
 /**
  * Walk a subpath's segments, ALWAYS including the one from the last anchor back
- * to the first — a fill closes what the outline leaves open, so that edge is
+ * to the first: a fill closes what the outline leaves open, so that edge is
  * part of the region's boundary either way. Only `drawn` tells the two apart.
  */
 function forEachSegment(subPath: SubPath, visit: SegmentVisitor): void {
@@ -135,7 +135,7 @@ function forEachSegment(subPath: SubPath, visit: SegmentVisitor): void {
   }
 }
 
-/** Signed winding plus a raw crossing count — one walk answers both fill rules. */
+/** Signed winding plus a raw crossing count: one walk answers both fill rules. */
 interface CrossingTally {
   winding: number;
   count: number;
@@ -162,8 +162,8 @@ function insideContour(
 /**
  * A ray cast in +x from `point` crosses this segment, or it does not.
  *
- * The rule is half-open in y — a crossing counts when the ray's height is in
- * `[yStart, yEnd)` — so a shared anchor belongs to exactly one of the two
+ * The rule is half-open in y (a crossing counts when the ray's height is in
+ * `[yStart, yEnd)`) so a shared anchor belongs to exactly one of the two
  * segments meeting there, and a horizontal segment lying exactly on the ray
  * counts for neither. The curved case uses the SAME rule on each of its
  * monotone pieces, which is what keeps the two consistent where they meet.
@@ -213,7 +213,7 @@ function cubicAt(
  * Between two turning points the curve is MONOTONE in y, so it meets the ray at
  * most once there and the piece can be treated exactly like a line segment: the
  * same half-open endpoint rule decides whether it crosses, and a bisection finds
- * where. Splitting first is what makes a tangency free — the curve touches the
+ * where. Splitting first is what makes a tangency free: the curve touches the
  * ray at a turning point, both adjoining pieces END at that height rather than
  * passing through it, and neither counts.
  */
@@ -268,7 +268,7 @@ function tallyCubicCrossings(
  * One monotone piece of a cubic, against the ray.
  *
  * The piece is `[tStart, tEnd]` of the whole cubic rather than a cubic of its
- * own, so the parameter list carries both — the piece's bounds and the curve
+ * own, so the parameter list carries both: the piece's bounds and the curve
  * they index into. Subdividing to hand this function four control points would
  * mean building two throwaway cubics per turning point on every pointer move,
  * and the whole reason the curve is split is to avoid that kind of work.
@@ -341,23 +341,23 @@ function quadraticRootsInUnitInterval(
  * with the `outset` its stroke paints. `0` means the point stands on the paint.
  *
  * Curved segments are flattened, and the fineness is a property of the SEGMENT
- * and its stroke ALONE — never of `maxDistance`. That restraint is load-bearing:
+ * and its stroke ALONE, never of `maxDistance`. That restraint is load-bearing:
  * a caller measures a node once and then probes at exactly the number it got
  * back, so the second measurement must be the first one, bit for bit. Letting
  * the ceiling set the tolerance made the second pass flatten a curve more finely
- * than the first, which reports a slightly LARGER distance — and a node then
+ * than the first, which reports a slightly LARGER distance, and a node then
  * refused the very reach it had just asked for.
  *
  * The stroke is credited as a ROUND join: it reaches `outset` from the outline
  * in every direction, so the spike a MITRE join paints past a sharp corner is
  * not part of it. The shortfall is confined to the corner itself and never
  * exceeds the stroke's own width, so what it costs is a few square units of
- * grab area on an acute vertex — not a region anyone aims at.
+ * grab area on an acute vertex, not a region anyone aims at.
  *
  * A segment whose own box is already farther than the nearest thing found SO
  * FAR is skipped without being measured, so the cost tracks the few segments
  * that could actually be the answer. The bound is the running best and nothing
- * else — deliberately not `maxDistance`, for the same reason the tolerance is
+ * else; deliberately not `maxDistance`, for the same reason the tolerance is
  * not: seeding it from the caller's ceiling makes a second pass at a tighter
  * ceiling skip the very segment the first pass answered with, and report
  * `Infinity` for a shape it had just measured.
@@ -416,7 +416,7 @@ function distanceToOutline(
 }
 
 /**
- * Distance from the point to the box holding a segment's control hull — never
+ * Distance from the point to the box holding a segment's control hull, never
  * more than the distance to the segment itself, because a cubic stays inside
  * that hull. Cheap enough to run per segment, and it is what lets the walk skip
  * everything that cannot be the nearest thing.
@@ -425,7 +425,7 @@ function distanceToOutline(
  * `distanceToLocalBox` answer the same question about a box that is already
  * built. This one DERIVES the box from eight loose coordinates and runs per
  * segment inside a pointer move, which is the whole reason those coordinates
- * travel loose — routing it through either sibling would allocate a box per
+ * travel loose: routing it through either sibling would allocate a box per
  * segment for three lines of arithmetic.
  */
 function distanceToHull(
@@ -456,26 +456,26 @@ function distanceToHull(
  * A cubic stays within `(3/4)·M` of the straight line between its endpoints,
  * where `M` is the larger distance from a control point to the third-point of
  * that line, and subdividing into `n` equal pieces divides that bound by `n²`.
- * The tolerance asked of a piece is a hundredth of the stroke it carries, or —
- * where there is no stroke to scale by — a ten-thousandth of the curve's own
+ * The tolerance asked of a piece is a hundredth of the stroke it carries, or
+ * (where there is no stroke to scale by) a ten-thousandth of the curve's own
  * bend, so the answer is always fine RELATIVE TO THE THING BEING MEASURED
  * rather than to a fixed distance that is too coarse on a small curve and too
  * expensive on a large one.
  *
- * Both terms are properties of the segment, so the count is stable across calls
- * — see the note on `distanceToOutline` for why that matters.
+ * Both terms are properties of the segment, so the count is stable across calls;
+ * see the note on `distanceToOutline` for why that matters.
  *
  * The bend term bounds the count at `BEND_LIMITED_STEPS` whatever the curve, so
  * no authored path can spend unbounded time inside a pointer move. That bound is
  * taken here as a MINIMUM against the stroke's own term rather than derived from
  * a tolerance the two terms share, and the difference is not cosmetic: the two
  * spellings are algebraically identical, but dividing by a shared tolerance
- * divides by zero the moment `deviation · 1e-4` underflows — which it does for a
- * curve whose handles are around 1e-320 — and `Math.ceil(Math.sqrt(x / 0))` is
+ * divides by zero the moment `deviation · 1e-4` underflows (which it does for a
+ * curve whose handles are around 1e-320) and `Math.ceil(Math.sqrt(x / 0))` is
  * `Infinity`, which the caller then counts up to. An authored path can carry
  * numbers like that; a pointer move must not hang on one.
  */
-/** `ceil(sqrt(3 / (4 · 1e-4)))` — the count at which a piece is within a
+/** `ceil(sqrt(3 / (4 · 1e-4)))`: the count at which a piece is within a
  *  ten-thousandth of the curve's own bend, and the ceiling on all of them. */
 const BEND_LIMITED_STEPS = 87;
 

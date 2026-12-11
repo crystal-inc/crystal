@@ -72,7 +72,7 @@ test(
       assert.equal(register.status, 200, await register.text());
 
       // The account the E2E run will use, created the real way: register → mail → confirm.
-      // Proven by what it is FOR — a real sign-in that yields a session cookie — rather than
+      // Proven by what it is FOR, a real sign-in that yields a session cookie, rather than
       // by each provisioning step having answered 200.
       const account = await provisionTestAccount(stack);
       const signIn = await fetch(`${stack.apiOrigin}/auth/password/sign-in`, {

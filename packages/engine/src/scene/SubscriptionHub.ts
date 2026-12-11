@@ -1,6 +1,6 @@
 /**
  * Subscription collaborator for `SceneGraph`. Owns node, node-group, children,
- * structure and all listeners and runs observer phase 5 — `fanOut` —
+ * structure and all listeners and runs observer phase 5, `fanOut`,
  * through the shared `safeCall`/`safeEmit` dispatch so one throwing subscriber
  * can't break the batch. Reads into the shadow / sorted-children live via
  * injected accessors so this stays free of the graph's other state slices.
@@ -79,7 +79,7 @@ export class SubscriptionHub {
     };
   }
 
-  /** Phase 3 — fan out to subscribers. `dirty` is the batch's per-batch dirty
+  /** Phase 3: fan out to subscribers. `dirty` is the batch's per-batch dirty
    *  set; `getNode` / `getChildIds` read the (already-rebuilt) shadow + sorted
    *  children the batch produced. */
   fanOut(

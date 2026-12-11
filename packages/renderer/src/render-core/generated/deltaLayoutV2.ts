@@ -1,4 +1,4 @@
-// GENERATED — edit schema/delta-v2.json
+// GENERATED: edit schema/delta-v2.json
 
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
@@ -24,7 +24,7 @@ export const POSITION_OFFSETS = {
   y: 8,
 } as const;
 
-// Fixed RADIAL section record — polygon/star parametric shape data.
+// Fixed RADIAL section record: polygon/star parametric shape data.
 export const RADIAL_RECORD_SIZE = 8;
 export const RADIAL_OFFSETS = {
   pointCount: 0,
@@ -139,7 +139,7 @@ export const BLEND_MODES = {
   'linear-burn': 18,
 } as const;
 
-// UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
+// UPSERT v2 sectionMask bits, which variable sections follow the CORE block.
 export const SECTION_BITS = {
   fills: 1,
   strokes: 2,
@@ -154,7 +154,7 @@ export const SECTION_BITS = {
 } as const;
 
 // Section sub-enums (stroke alignment, endpoints, path vertex types, fill
-// rules, image fits) — shared with the Rust reader through this one schema.
+// rules, image fits): shared with the Rust reader through this one schema.
 export const STROKE_POSITIONS = {
   center: 0,
   inside: 1,

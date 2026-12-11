@@ -7,7 +7,7 @@ interface InlineRenameInputProps {
   /** Receives the TRIMMED name on Enter or blur; Escape cancels. */
   onCommit: (next: string) => void;
   /**
-   * Escape was pressed. A rename has nothing to do — the row keeps its name —
+   * Escape was pressed. A rename has nothing to do (the row keeps its name)
    * so this is for a row that exists only for the edit and has to go with it.
    */
   onCancel?: () => void;
@@ -17,11 +17,11 @@ interface InlineRenameInputProps {
    */
   'aria-label'?: string;
   /**
-   * Shown while the field is empty — which is the whole of a row being CREATED
+   * Shown while the field is empty, which is the whole of a row being CREATED
    * rather than renamed, so it is where such a row says what to type.
    */
   placeholder?: string;
-  /** Padding override — the only thing that differs between call sites. */
+  /** Padding override: the only thing that differs between call sites. */
   className?: string;
 }
 

@@ -53,7 +53,7 @@ export interface EditorHarness extends CreationActions {
   property(name: string): Promise<PropertyControl>;
   /**
    * The open dialog with this accessible name, as a place to look controls up
-   * IN — for when the app shows one name twice at once and the document-scoped
+   * IN, for when the app shows one name twice at once and the document-scoped
    * `property` above can only call that an ambiguity.
    */
   dialog(title: string): DialogHarness;

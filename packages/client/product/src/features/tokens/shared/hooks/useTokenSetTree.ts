@@ -17,8 +17,8 @@ interface UseTokenSetTreeOptions {
 /**
  * The Token Sets tree consumed by the Tokens panel.
  *
- * Every consumer sees the SAME thing — the canonical cascade order, rendered as
- * the `/`-derived folder tree with collapsible folders and drag-to-reorder —
+ * Every consumer sees the SAME thing (the canonical cascade order, rendered as
+ * the `/`-derived folder tree with collapsible folders and drag-to-reorder)
  * and may differ only in chrome. Keeping one derivation makes the status
  * semantics and actions consistent by construction.
  *

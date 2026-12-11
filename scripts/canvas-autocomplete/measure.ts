@@ -52,7 +52,7 @@ export interface Sample {
 export const SCENES = ['small', 'medium', 'large'] as const;
 export const SHAPES: readonly Shape[] = ['insert', 'edit'];
 
-/** The window budget the measurement asks for — large enough that the `large` scene fits whole. */
+/** The window budget the measurement asks for: large enough that the `large` scene fits whole. */
 const MEASURE_WINDOW_TOKENS = 12_000;
 /** Mirrors the session's `K` (runtime/session.ts): three insert samples voted, one edit sample. */
 const K: Record<Shape, number> = { insert: 3, edit: 1 };
@@ -125,7 +125,7 @@ export interface Summary {
   readonly p95TotalMs: number;
   readonly p50ProviderMs: number;
   readonly p95ProviderMs: number;
-  /** Share of the slots the model ANSWERED that did not parse — the rate that gates propagation. */
+  /** Share of the slots the model ANSWERED that did not parse: the rate that gates propagation. */
   readonly unparseableRate: number;
   /** Slots the provider failed to fill: counted apart, so a vendor outage cannot read as bad output. */
   readonly providerErrors: number;

@@ -61,7 +61,7 @@ async function open(nodeIds: readonly string[]): Promise<string> {
   return source;
 }
 
-describe('Open in browser — behavior', () => {
+describe('Open in browser: behavior', () => {
   it('exports the navigate closure as extra roots and nothing else', async () => {
     await setup();
     const html = await open(['home']);

@@ -28,7 +28,7 @@ function mockBox(
   return element;
 }
 
-/** The drawable canvas — pointer target for creating/moving/resizing. */
+/** The drawable canvas: pointer target for creating/moving/resizing. */
 function canvasOf(container: HTMLElement): HTMLElement {
   const canvas = container.querySelector<HTMLElement>(
     '[data-playground-canvas]',
@@ -37,7 +37,7 @@ function canvasOf(container: HTMLElement): HTMLElement {
   return mockBox(canvas, SURFACE.width, SURFACE.height);
 }
 
-/** The tool window's boundary — crossing it sprays the particles. */
+/** The tool window's boundary, crossing it sprays the particles. */
 function toolOf(container: HTMLElement): HTMLElement {
   const tool = container.querySelector<HTMLElement>('[data-tool-playground]');
   if (!tool) throw new Error('playground boundary not rendered');
@@ -293,7 +293,7 @@ describe('ToolPlayground', () => {
   });
 
   // The Layers panel + Inspector are the REAL product panels inside the
-  // snapshot iframe, driven through contentDocument — jsdom loads no iframe
+  // snapshot iframe, driven through contentDocument: jsdom loads no iframe
   // content, so their mirroring is covered by editor-panel-sync.dom.test.ts
   // against the embed file itself.
 

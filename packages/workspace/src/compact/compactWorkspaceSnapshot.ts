@@ -1,5 +1,5 @@
 /**
- * The self-contained state capture of a compact-backed workspace — what
+ * The self-contained state capture of a compact-backed workspace: what
  * `WorkspaceDoc.captureSnapshot()` returns in `update` and
  * `WorkspaceDoc.createEphemeralFromSnapshot()` rebuilds from.
  *
@@ -9,8 +9,8 @@
  *         u32 yjs length   resource Y.Doc update (images, fonts, plugin data, ledgers)
  * ```
  *
- * `WorkspaceDoc.captureSnapshot` writes the EFFECTIVE state, settled — its
- * pending batches folded into a copy of the committed state — so one state
+ * `WorkspaceDoc.captureSnapshot` writes the EFFECTIVE state, settled (its
+ * pending batches folded into a copy of the committed state) so one state
  * captures to the same bytes before and after the server answers, and the
  * pending section is empty. A capture that does carry pending batches (a
  * future writer keeping them apart) is restored as the clone's own pending

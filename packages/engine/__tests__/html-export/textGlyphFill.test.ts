@@ -59,7 +59,7 @@ function exportText(fills: Fill[], resources?: HtmlExportResources) {
   return { body, container, run, warnings: result.warnings };
 }
 
-describe('HTML export — a text node paints its fills on its glyphs', () => {
+describe('HTML export: a text node paints its fills on its glyphs', () => {
   it('resolves inherited, overridden, empty, translucent and hidden fills on distinct glyphs', () => {
     const graph = createStandaloneSceneGraph();
     const red = solid(1, 0, 0);

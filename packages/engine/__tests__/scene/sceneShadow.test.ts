@@ -102,7 +102,7 @@ describe('rebuildShadow', () => {
     expect(node.components.cornerRadius).toBeUndefined();
   });
 
-  it('structural sharing — untouched components reuse prev references', () => {
+  it('structural sharing: untouched components reuse prev references', () => {
     const doc = new Y.Doc();
     const nodes = doc.getMap<Y.Map<unknown>>('nodes');
     doc.transact(() => {
@@ -123,15 +123,15 @@ describe('rebuildShadow', () => {
 
     // Top-level object swapped
     expect(Object.is(first, second)).toBe(false);
-    // transform was touched — new reference
+    // transform was touched: new reference
     expect(
       Object.is(first.components.transform, second.components.transform),
     ).toBe(false);
-    // cornerRadius NOT touched — reused
+    // cornerRadius NOT touched: reused
     expect(
       Object.is(first.components.cornerRadius, second.components.cornerRadius),
     ).toBe(true);
-    // fills NOT touched — reused
+    // fills NOT touched: reused
     expect(Object.is(first.components.fills, second.components.fills)).toBe(
       true,
     );

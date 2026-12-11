@@ -43,8 +43,8 @@ import { assertValidPluginData } from '../../pluginData';
 /**
  * The narrow set of props the adapter writes on a scene node. The figma
  * `SceneNode` union is much wider (Slice / Section / Sticky have no `resize` /
- * `fills` / corner props), but every node this adapter *creates* — rect /
- * ellipse / frame / text / line — carries all of them, so the cast is sound at
+ * `fills` / corner props), but every node this adapter *creates*, rect /
+ * ellipse / frame / text / line, carries all of them, so the cast is sound at
  * runtime. Localized here so the mutation sites stay honestly typed.
  */
 interface WritableNode {
@@ -55,7 +55,7 @@ interface WritableNode {
   opacity: number;
   visible: boolean;
   locked: boolean;
-  /** `MinimalBlendMixin.blendMode` — present on every scene node. */
+  /** `MinimalBlendMixin.blendMode`: present on every scene node. */
   blendMode: BlendMode;
   readonly width: number;
   readonly height: number;
@@ -69,7 +69,7 @@ interface WritableNode {
   strokeAlign: FigmaStrokeAlign;
   dashPattern: number[];
   strokeCap: StrokeCap;
-  // `IndividualStrokesMixin` per-side weights — rect / frame-like nodes carry these
+  // `IndividualStrokesMixin` per-side weights: rect / frame-like nodes carry these
   // independent edge widths alongside the shared `strokeWeight` baseline.
   strokeTopWeight: number;
   strokeRightWeight: number;
@@ -80,7 +80,7 @@ interface WritableNode {
   topRightRadius: number;
   bottomRightRadius: number;
   bottomLeftRadius: number;
-  // `BlendMixin.effects` — the native ambient figma `Effect[]` (drop/inner shadow +
+  // `BlendMixin.effects`: the native ambient figma `Effect[]` (drop/inner shadow +
   // layer/background blur), on every scene node the adapter creates.
   effects: Effect[];
   constraints: Constraints2D;
@@ -137,11 +137,11 @@ interface Constraints2D {
 /**
  * Narrow a `SceneNode` to the writable surface the adapter uses. The wide
  * `SceneNode` union has members (Slice / Section / Sticky) that lack `resize` /
- * `fills` / corner props, so a plain `as WritableNode` won't compile — but every
+ * `fills` / corner props, so a plain `as WritableNode` won't compile, but every
  * node this adapter CREATES (rect / ellipse / frame / text / line) carries them.
  * We cast to the INTERSECTION `SceneNode & WritableNode`: it's a subtype of
  * `SceneNode`, so this is a single narrowing `as` (NOT a `as unknown as`
- * type-laundering) — the created node structurally satisfies it at runtime.
+ * type-laundering); the created node structurally satisfies it at runtime.
  */
 const writable = (node: SceneNode): WritableNode =>
   node as SceneNode & WritableNode;
@@ -674,7 +674,7 @@ const asReadable = (node: BaseNode): ReadableNode =>
 
 /**
  * `NodeKind` → figma factory. The Record's keys are the SOLE source of truth for
- * "which node kinds are creatable" — a new `NodeKind` in the union fails
+ * "which node kinds are creatable": a new `NodeKind` in the union fails
  * compilation here until it gets a factory, and `assertKnownNodeKind` derives its
  * membership check from the same object.
  */
@@ -733,7 +733,7 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
   locked: (n, v) => {
     n.locked = v as boolean;
   },
-  // `MinimalBlendMixin.blendMode` is on every scene node — the neutral 16 lowercase
+  // `MinimalBlendMixin.blendMode` is on every scene node: the neutral 16 lowercase
   // CSS modes are a strict subset of Figma's UPPERCASE set, so the casing map is
   // lossless (see `neutralBlendModeToFigma`).
   blendMode: (n, v) => {
@@ -744,14 +744,14 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
 /**
  * Resolve the writer for a scalar prop, or throw the honest degrade.
  *
- * `clipContent` is NOT in this registry — it is a frame-only, handle-dependent
+ * `clipContent` is NOT in this registry. It is a frame-only, handle-dependent
  * write (Figma spells it `clipsContent`), routed by `setScalar` through
  * {@link setClipsContent} so its container guard fires at APPLY (not pre-flight).
  */
 const scalarSetter = (prop: string): ScalarSetter => {
   const setter = SCALAR_SETTERS[prop];
   if (!setter) {
-    // characters (async setter) — no faithful converter yet, so degrade honestly
+    // characters (async setter): no faithful converter yet, so degrade honestly
     // instead of writing garbage.
     throw new Unavailable(
       'node.' + prop,
@@ -764,11 +764,11 @@ const scalarSetter = (prop: string): ScalarSetter => {
 
 /**
  * Frame-only `clipsContent` write. `clipsContent` lives on `BaseFrameMixin`, so
- * only a frame (or another container) carries it — the `'clipsContent' in handle`
+ * only a frame (or another container) carries it: the `'clipsContent' in handle`
  * check narrows the `SceneNode` union to those members (no cast) AND rejects a
  * non-container target with a typed {@link Unavailable}. Native Figma would
  * silently no-op the assignment on a rect/ellipse; we throw instead (never silent).
- * The container-ness is a live-handle fact, so this can only be decided at apply —
+ * The container-ness is a live-handle fact, so this can only be decided at apply:
  * `assertScalar('clipContent')` passes pre-flight, mirroring the layout-grids /
  * component-property handle-dependent guards.
  */
@@ -819,11 +819,11 @@ const FIGMA_TYPE_TO_KIND: Record<string, ReadableNodeKind> = {
   FRAME: 'frame',
   TEXT: 'text',
   LINE: 'line',
-  // Parametric radial shapes are READ-only in the neutral model — the create
+  // Parametric radial shapes are READ-only in the neutral model: the create
   // surface's `NodeKind` is deliberately narrow, but hydrating an existing
   // polygon/star must map its KIND instead of throwing (never-silent). The
   // parametric params (`pointCount` / `innerRadius`) aren't carried by
-  // `NodeSnapshot` yet — that write/round-trip surface is deferred.
+  // `NodeSnapshot` yet. That write/round-trip surface is deferred.
   POLYGON: 'polygon',
   STAR: 'star',
 };
@@ -882,7 +882,7 @@ const figmaCapabilities = (): Capabilities => {
  * The ONLY figma-specific backend code. Everything host-neutral (op dispatch,
  * atomic pre-flight, external-ref pre-hydration, commit) lives in the shared
  * engine (`../engine.ts`); this adapter just answers each host primitive. A
- * degrade we lack a converter for surfaces a typed {@link Unavailable} — never a
+ * degrade we lack a converter for surfaces a typed {@link Unavailable}, never a
  * silent no-op.
  */
 export function figmaAdapter(
@@ -995,7 +995,7 @@ export function figmaAdapter(
       return [];
     },
     setFills: (handle, paints) => {
-      // figmaConverter.paintToHost throws a typed Unavailable for radial gradients — let it propagate.
+      // figmaConverter.paintToHost throws a typed Unavailable for radial gradients: let it propagate.
       // Figma paint conversion is lossless, so no soft degrades to report.
       writable(handle).fills = paints.map(
         (p) => figmaConverter.paintToHost(p).value,
@@ -1019,7 +1019,7 @@ export function figmaAdapter(
       // Per-side widths are node-level replacement state too (IndividualStrokesMixin).
       // Apply the individual edge weights when present; otherwise RESET all four to
       // the uniform `weight` so a per-side set from a previous write can't survive a
-      // later uniform one — same stale-reset discipline as dashPattern/strokeCap.
+      // later uniform one: same stale-reset discipline as dashPattern/strokeCap.
       const perSide = first.perSideWeight;
       node.strokeTopWeight = perSide?.top ?? first.weight;
       node.strokeRightWeight = perSide?.right ?? first.weight;
@@ -1034,7 +1034,7 @@ export function figmaAdapter(
     },
     setEffects: (handle, effects) => {
       // figma's `BlendMixin.effects` is the native effect array; the four neutral
-      // kinds map 1:1 to figma's four (effectToHost is lossless — no soft degrades).
+      // kinds map 1:1 to figma's four (effectToHost is lossless: no soft degrades).
       writable(handle).effects = effects.map(
         (e) => figmaConverter.effectToHost(e).value,
       );
@@ -1078,19 +1078,19 @@ export function figmaAdapter(
     },
     setLayoutGrids: (handle, value) => {
       // figma's `FrameNode.layoutGrids` is the native overlay array; the neutral
-      // superset maps 1:1 outbound (neutralLayoutGridsToFigma never degrades — only
+      // superset maps 1:1 outbound (neutralLayoutGridsToFigma never degrades: only
       // an unmappable color would throw InvalidPaintError). A non-frame handle
       // surfaces figma's own runtime error at the assignment, not a silent drop.
       writable(handle).layoutGrids = neutralLayoutGridsToFigma(value);
       return [];
     },
     setComponentProperty: (handle, defId, value) => {
-      // figma's `InstanceNode.setProperties({ [name]: value })` — the neutral
+      // figma's `InstanceNode.setProperties({ [name]: value })`: the neutral
       // `defId` IS the figma property name (VARIANT axis or a `#X:Y`-suffixed
       // typed prop). Only an instance carries `setProperties`; the `in` guard
       // narrows the `SceneNode` union to `InstanceNode` so the call is typed with
       // NO cast. A non-instance target is REJECTED with a typed `Unavailable`
-      // (never a silent no-op — see the recorder note; the op is always emitted,
+      // (never a silent no-op; see the recorder note; the op is always emitted,
       // the host adapter is where a non-instance target is refused).
       if (!('setProperties' in handle)) {
         throw new Unavailable(
@@ -1113,26 +1113,26 @@ export function figmaAdapter(
     assertScalar: (prop, value) => {
       // Prop-NAME allowlist: `clipContent` is frame-only; whether the TARGET is a
       // frame is a live-handle fact, so that guard fires at apply (see
-      // setClipsContent), not here — everything else resolves-or-throws its writer.
+      // setClipsContent), not here. Everything else resolves-or-throws its writer.
       if (prop !== 'clipContent') scalarSetter(prop);
-      // Prop-VALUE domain (mirrors the mutator's value throw — blendMode's neutral 16).
+      // Prop-VALUE domain (mirrors the mutator's value throw: blendMode's neutral 16).
       assertScalarValue('figma', prop, value);
     },
     assertFills: (paints) => {
-      // Run the converter and DISCARD — throws the same typed Unavailable (radial
+      // Run the converter and DISCARD: throws the same typed Unavailable (radial
       // gradient) / InvalidPaintError (bad hex) the write path throws, no node touched.
       for (const paint of paints) figmaConverter.paintToHost(paint);
     },
     assertStrokes: (strokes) => {
       // Mirror setStrokes WITHOUT a handle: run the converter per stroke (throws the
-      // same typed Unavailable — a non-zero dashPhase) AND the multi-stroke
+      // same typed Unavailable: a non-zero dashPhase) AND the multi-stroke
       // divergence check, so a divergent set is rejected in pre-flight before any
       // node is materialized (preserves the no-orphan guarantee). Discard the result.
       convertFigmaStrokes(strokes);
     },
     assertEffects: (effects) => {
       // Mirror setEffects WITHOUT a handle: run the converter per effect and DISCARD.
-      // figma maps all four neutral kinds, so this never throws today — kept for
+      // figma maps all four neutral kinds, so this never throws today: kept for
       // parity with the fills/strokes pre-flight (a future unmappable kind throws here).
       for (const e of effects) figmaConverter.effectToHost(e);
     },
@@ -1143,20 +1143,20 @@ export function figmaAdapter(
     assertFlexLayout: assertFigmaFlexLayout,
     assertFlexChild: assertFigmaFlexChild,
     assertCorner: (_value) => {
-      // corner is always mappable on figma (uniform + per-corner) — no degrade.
+      // corner is always mappable on figma (uniform + per-corner): no degrade.
     },
     assertConstraints: (_value: Constraints) => {
-      // figma's 5-value model is the neutral model 1:1 — always mappable.
+      // figma's 5-value model is the neutral model 1:1, always mappable.
     },
     assertLayoutGrids: (value: NeutralLayoutGrid[]) => {
-      // Run the (outbound-total) converter and DISCARD — throws the same
+      // Run the (outbound-total) converter and DISCARD: throws the same
       // InvalidPaintError the write path would on a malformed grid color, no
       // node touched. The frame-only handle check surfaces at apply (figma's own
       // runtime error on a non-frame), matching the setComponentProperty pattern.
       neutralLayoutGridsToFigma(value);
     },
     assertComponentProperty: (_defId, _value) => {
-      // figma has the native typed model (instance.setProperties) — always mappable
+      // figma has the native typed model (instance.setProperties), always mappable
       // in pre-flight (which is handle-free). Whether the TARGET is an instance is a
       // handle-dependent fact, so a non-instance node is rejected at apply with a
       // typed Unavailable (see setComponentProperty), never a silent no-op.
@@ -1252,10 +1252,10 @@ export function figmaAdapter(
  * Convert every neutral stroke to a {@link FigmaStroke} AND enforce figma's SINGLE
  * node-level scalar model. A figma node shares ONE `strokeWeight` / `strokeAlign` /
  * `dashPattern` / `strokeCap` across ALL its paints, so a multi-stroke set whose
- * members DISAGREE on any of those scalars can't map faithfully — a typed
+ * members DISAGREE on any of those scalars can't map faithfully: a typed
  * {@link Unavailable} (via {@link assertUniformFigmaStrokeScalars}), never a silent
  * scalar drop. Returns the converted strokes + the accumulated soft degrades (figma
- * stroke conversion is lossless today, so `degrades` is empty — the envelope shape
+ * stroke conversion is lossless today, so `degrades` is empty: the envelope shape
  * is kept for parity + any future degrade producer). Empty input yields empty arrays.
  * Shared by BOTH `setStrokes` (apply) and `assertStrokes` (pre-flight) so the two
  * passes can never diverge; the per-stroke `figmaConverter.strokeToHost` throws a
@@ -1301,7 +1301,7 @@ function samePerSide(
 
 /**
  * Reject a multi-stroke set whose paints disagree on ANY node-level scalar figma
- * shares (weight / align / dashPattern / cap / per-side weights) — see
+ * shares (weight / align / dashPattern / cap / per-side weights); see
  * {@link convertFigmaStrokes}. figma shares ONE per-side weight set (IndividualStrokes)
  * across all paints too, so members that disagree on it can't map faithfully. A
  * single stroke (or none) can never diverge, so it always passes.

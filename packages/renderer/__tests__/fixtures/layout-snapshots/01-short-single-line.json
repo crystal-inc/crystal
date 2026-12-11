@@ -1,6 +1,6 @@
 {
   "id": "01-short-single-line",
-  "description": "Short single-line ASCII — baseline.",
+  "description": "Short single-line ASCII: baseline.",
   "fragmentJson": {
     "type": "doc",
     "content": [

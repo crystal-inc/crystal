@@ -11,7 +11,7 @@ export interface MixedValueItem {
  * Read-only per-node value list shown inside the `mixedDetails` Popover of a
  * Mixed-mode Input. The host Popover already runs in `focusTransparent` mode
  * (pointer-events: none on the surface) so the focused input keeps focus and
- * receives keystrokes — mirroring `pointer-events-none` on the list interior
+ * receives keystrokes: mirroring `pointer-events-none` on the list interior
  * is defensive but consistent with that contract.
  */
 export function MixedValuesPopover({

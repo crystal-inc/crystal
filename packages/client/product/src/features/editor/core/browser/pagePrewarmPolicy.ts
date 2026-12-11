@@ -18,7 +18,7 @@ const SECRET_PARAMETERS = new Set([
 ]);
 
 /**
- * Whether Insert page may load `url` ahead of the click — a second, hidden load of a page the
+ * Whether Insert page may load `url` ahead of the click: a second, hidden load of a page the
  * user only visited. It may when the address is an ordinary public web page:
  * - `http:` or `https:`;
  * - not on this machine or the local network: not `localhost` (or a `.localhost` name), not a
@@ -50,7 +50,7 @@ export function pagePrewarmAllowed(address: string): boolean {
   return true;
 }
 
-/** `name` split into words — `access_token`, `apiKey`, `session-id` — any of them a secret. */
+/** `name` split into words (`access_token`, `apiKey`, `session-id`) any of them a secret. */
 function namesSecret(name: string): boolean {
   const words = name
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')

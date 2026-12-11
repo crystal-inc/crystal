@@ -52,7 +52,7 @@ function lineForOp(op: Operation): string {
   }
 }
 
-/** Deterministic, human-readable dump of an op stream — one line per op. */
+/** Deterministic, human-readable dump of an op stream: one line per op. */
 export function dumpOps(ops: readonly Operation[]): string {
   return ops.map(lineForOp).join('\n');
 }

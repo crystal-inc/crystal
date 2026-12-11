@@ -9,7 +9,7 @@ import type { ImportWarning } from '@repo/engine/import';
 
 export const GEOMETRY_ATTRS = ['x', 'y', 'w', 'h'] as const;
 
-/** How many position/size values the engine will round on write — types with exact precision excluded. */
+/** How many position/size values the engine will round on write: types with exact precision excluded. */
 export function countRoundedGeometry(doc: CrystalDocument): number {
   let count = 0;
   for (const node of doc.nodes.values()) {
@@ -59,7 +59,7 @@ export function parseErrorMessage(
     )
     .join('; ');
   const problems = diagnostics.length === 1 ? 'problem' : 'problems';
-  return `${diagnostics.length} ${problems} in design.crystal — ${shown}`;
+  return `${diagnostics.length} ${problems} in design.crystal: ${shown}`;
 }
 
 /** A `.crystal` file the importer refused before any workspace was created. */

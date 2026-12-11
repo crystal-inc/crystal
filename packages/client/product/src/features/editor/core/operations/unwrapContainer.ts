@@ -12,7 +12,7 @@ import { unwrapContainer as engineUnwrapContainer } from '@repo/engine/operation
 import { getParentingConfig } from '@repo/engine/nodes';
 
 /**
- * Internal logic for unwrapContainer — pure work, no atomic boundary.
+ * Internal logic for unwrapContainer: pure work, no atomic boundary.
  * Use `unwrapContainer` (without underscore) from external callers.
  */
 async function _unwrapContainer(
@@ -41,9 +41,9 @@ async function _unwrapContainer(
 }
 
 /**
- * Canonical unwrapContainer — multi-target. For each given id, promotes the
+ * Canonical unwrapContainer: multi-target. For each given id, promotes the
  * container's children to its parent (preserving world positions) then removes
- * the container. Non-unwrappable nodes are skipped silently — callers gate
+ * the container. Non-unwrappable nodes are skipped silently: callers gate
  * upstream (canvas context menu hides the action when any non-unwrappable
  * node is selected).
  *

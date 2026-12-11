@@ -116,7 +116,7 @@ test('embedded control activation uses the transformed DOM rect for its ordinary
 });
 
 /**
- * A right-click is not a variant of a click here — it is the same PROMISE
+ * A right-click is not a variant of a click here. It is the same PROMISE
  * about where the pointer lands, kept for the other button. The two tests
  * below are the two halves of that promise: the press is aimed at the
  * control's own point, and a point that is not the control's is refused
@@ -141,7 +141,7 @@ function fakeWebInputBrowser(
     },
     async inputReleaseActions() {},
     // Scrolling a control into view is a question for the DOCUMENT, not a
-    // wheel gesture — see `scrollControlIntoView`. The block it asks for is
+    // wheel gesture; see `scrollControlIntoView`. The block it asks for is
     // the last argument.
     async execute(_fn: unknown, ...args: unknown[]) {
       scrollCalls.push(args[args.length - 1]);

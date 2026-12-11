@@ -43,12 +43,12 @@ export function createSceneEvents(doc: WorkspaceDoc) {
     ): AsyncIterable<NodeAddedEvent> {
       return makeStream<NodeAddedEvent>(opts.signal, (push) => {
         const page = doc.getUserPages()[0]!;
-        // Snapshot existing ids — anything not in here is "new". subscribeAll
+        // Snapshot existing ids: anything not in here is "new". subscribeAll
         // + diff against knownIds gives correct "added" semantics anywhere in
         // the tree (subscribeStructure only catches root-level adds).
         const knownIds = new Set<string>(page.sceneGraph.getAllNodes().keys());
         // Track which IDs we've already pushed for. Operations like
-        // createComponent may attach components in a follow-up batch — so a
+        // createComponent may attach components in a follow-up batch, so a
         // node can be "new" at batch N (filter fails) and then "qualifying"
         // at batch N+1 once its components show up. We re-check on every
         // batch until the filter passes, then push exactly once.

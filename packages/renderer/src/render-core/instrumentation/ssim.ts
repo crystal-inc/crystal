@@ -6,7 +6,7 @@
  * sub-pixel coverage, and font hinting. A structural
  * similarity index (SSIM) over small windows tolerates that substrate drift while
  * still catching real divergence (a missing fill, a wrong stroke alignment, a
- * clipped corner) — exactly the false-positive/true-positive split the parity gate
+ * clipped corner), exactly the false-positive/true-positive split the parity gate
  * needs.
  *
  * This is a standard single-scale windowed SSIM (Wang et al. 2004) computed on a
@@ -18,7 +18,7 @@
  *   - the global SSIM is the MEAN of the per-window terms (MSSIM).
  *
  * The per-window terms are ALSO returned as a coarse `ssimMap` so the attribution
- * pass can label LOW-similarity windows by the node-kind(s) underneath — turning a
+ * pass can label LOW-similarity windows by the node-kind(s) underneath, turning a
  * scalar "they differ" into "they differ HERE, because of THIS kind".
  *
  * Pure: no DOM, no Skia, no rendering deps. Unit-tested against synthetic frames.
@@ -82,7 +82,7 @@ function toLuma(frame: RgbaFrame): Float64Array {
   const out = new Float64Array(width * height);
   for (let i = 0, o = 0; i < out.length; i++, o += 4) {
     const a = data[o + 3]! / 255;
-    // Premultiply over black so an unpainted (alpha 0) pixel reads as 0 luma —
+    // Premultiply over black so an unpainted (alpha 0) pixel reads as 0 luma:
     // both substrates render an opaque doc, so this only matters at the fringes.
     out[i] = lumaAt(data, o) * a;
   }
@@ -91,7 +91,7 @@ function toLuma(frame: RgbaFrame): Float64Array {
 
 /**
  * Compute windowed SSIM between two equal-size RGBA frames. Throws if the
- * dimensions differ — the harness always captures both at the same device size.
+ * dimensions differ: the harness always captures both at the same device size.
  */
 export function computeSsim(
   a: RgbaFrame,

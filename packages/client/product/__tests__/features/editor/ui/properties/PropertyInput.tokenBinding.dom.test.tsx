@@ -97,7 +97,7 @@ function renderWidth(doc: WorkspaceDoc, nodeId: string, mixed = false) {
 /**
  * The right-click focused the input; moving focus into the editor schedules its
  * debounced blur-commit. A person naming the Token takes longer than that, so
- * let it land before typing — as it would — instead of racing the bind.
+ * let it land before typing (as it would) instead of racing the bind.
  */
 const outlastBlurCommit = () =>
   act(() => new Promise((resolve) => setTimeout(resolve, 250)));
@@ -116,7 +116,7 @@ const idleTextHidden = (input: HTMLElement) => {
 const width = (doc: WorkspaceDoc, id: string) =>
   doc.getPages()[0]!.sceneGraph.getNode(id)?.components.transform.width;
 
-describe('PropertyInput — Token binding from the field', () => {
+describe('PropertyInput: Token binding from the field', () => {
   beforeEach(() => {
     HTMLElement.prototype.requestPointerLock = vi.fn();
     Document.prototype.exitPointerLock = vi.fn();

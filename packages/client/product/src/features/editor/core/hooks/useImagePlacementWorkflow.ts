@@ -33,7 +33,7 @@ const LOCAL_ESCAPE_OWNER_SELECTOR = [
   '[role="listbox"]',
 ].join(', ');
 
-/** Image / SVG placement workflow — file picker + click-to-place. */
+/** Image / SVG placement workflow: file picker + click-to-place. */
 export function useImagePlacementWorkflow() {
   const { pendingDrop, setPendingDrop, finishImagePlacement } =
     usePendingDrop();
@@ -58,7 +58,7 @@ export function useImagePlacementWorkflow() {
         if (!isCurrent()) return;
         // TODO(5.8c-svg): standalone SVG import (drag-drop / clipboard) is a
         // click-to-place of ONE transient `_children` tree via
-        // `insertNodeAtPoint`, not a page-level bulk import — it does not fit the
+        // `insertNodeAtPoint`, not a page-level bulk import. It does not fit the
         // `SourceImportIR` → `finalizeSourceImport` path (which allocates pages
         // and inserts a validated forest into a fresh/target workspace). Wiring
         // `parseSvg`'s transient-tree output through the IR, with SVG-as-image

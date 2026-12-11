@@ -8,7 +8,7 @@ const BUDGET_COLORS = {
   gap: '#34495e',
 } as const;
 
-/** What `dt` describes, spelled out — it is not the same thing on both hosts. */
+/** What `dt` describes, spelled out. It is not the same thing on both hosts. */
 function intervalLabel(split: FrameBudgetSplit): string {
   switch (split.intervalMeaning) {
     case 'commit-cadence':
@@ -24,7 +24,7 @@ function intervalLabel(split: FrameBudgetSplit): string {
  * The frame-budget stacked bar: wasm / ts / browser-gap, normalized to `dt`.
  *
  * Where the host does not measure the renderer, its segment is ABSENT rather
- * than zero-width — a zero-width red segment and a renderer that costs nothing
+ * than zero-width: a zero-width red segment and a renderer that costs nothing
  * look identical, and only one of them is true.
  */
 export function BudgetBar({
@@ -68,7 +68,7 @@ export function BudgetBar({
           description={
             measured
               ? `browser/gap ${split.browserGapMs.toFixed(2)}ms`
-              : `unattributed ${split.browserGapMs.toFixed(2)}ms — includes the renderer, which this host does not measure`
+              : `unattributed ${split.browserGapMs.toFixed(2)}ms: includes the renderer, which this host does not measure`
           }
         >
           <div
@@ -126,10 +126,10 @@ export function BudgetLegend({ split }: { split: FrameBudgetSplit }) {
       <div className='text-caption text-foreground-muted'>
         bar total = {intervalLabel(split)}
         {split.intervalMeaning === 'commit-cadence'
-          ? ' — how often this shell ships a frame, NOT the rate the canvas presents at'
+          ? ': how often this shell ships a frame, NOT the rate the canvas presents at'
           : ''}
         {split.intervalMeaning === 'present-to-present'
-          ? ' — the canvas\u2019s own frame, measured on the render thread'
+          ? ': the canvas\u2019s own frame, measured on the render thread'
           : ''}
       </div>
     </>

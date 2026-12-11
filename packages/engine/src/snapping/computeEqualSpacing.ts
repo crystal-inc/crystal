@@ -19,7 +19,7 @@ export interface EqualSpacingSegment {
   y2: number;
   distance: number;
   targetId: string;
-  /** Always `true` here — kept explicit so collect/wire mapping stays obvious. */
+  /** Always `true` here: kept explicit so collect/wire mapping stays obvious. */
   equal: boolean;
 }
 
@@ -56,11 +56,11 @@ interface NeighborGap {
  * neighbor gap on BOTH sides (the same nearest-edge logic as `computeMeasurements`)
  * and, when both sides have a non-zero gap that matches within `epsilon`, emit the
  * matched pair of segments (both flagged `equal`). This is the canonical
- * equal-spacing cue — the dragged box centered between two siblings so its two
+ * equal-spacing cue: the dragged box centered between two siblings so its two
  * gaps become equal.
  *
  * `targets` are the siblings + parent from `getSnapTargets` (already excludes the
- * dragged ids + inert containers). Pure — no graph access, fully unit-tested.
+ * dragged ids + inert containers). Pure: no graph access, fully unit-tested.
  */
 export function computeEqualSpacing(
   movingBounds: Bounds,

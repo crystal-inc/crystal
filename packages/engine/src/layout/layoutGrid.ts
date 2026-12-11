@@ -10,7 +10,7 @@ export interface GridBand {
 
 /**
  * The pure geometry of ONE {@link LayoutGrid} projected onto a frame of the given
- * size — the single source of truth shared by the overlay renderer (L2b) and any
+ * size: the single source of truth shared by the overlay renderer (L2b) and any
  * future snap-target integration.
  *
  * - `columns` → vertical bands on the **x** axis (`axis: 'x'`).
@@ -22,7 +22,7 @@ export interface GridLines {
   axis: 'x' | 'y' | 'both';
   /** Bands on the primary axis (x for columns/grid, y for rows). */
   bands: GridBand[];
-  /** Only for the `grid` pattern — the y-axis cells (the x-axis cells are in `bands`). */
+  /** Only for the `grid` pattern: the y-axis cells (the x-axis cells are in `bands`). */
   crossBands?: GridBand[];
 }
 
@@ -183,7 +183,7 @@ function computeGridLinesImpl(
  * The layout grids on a node, or `[]` when the component is absent. Returns an
  * INDEPENDENT copy each call (fresh array + per-grid clone, incl. the nested
  * `color`) so a caller mutating a returned grid can't leak into the stored
- * reference — matching `getNodeConstraints`' fresh-object precedent.
+ * reference, matching `getNodeConstraints`' fresh-object precedent.
  */
 export function getNodeLayoutGrids(node: BaseNode): LayoutGrid[] {
   const c = node.components.layoutGrids;

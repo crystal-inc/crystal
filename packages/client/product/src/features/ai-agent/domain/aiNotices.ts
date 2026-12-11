@@ -14,9 +14,9 @@ import type { AgentSubagentStatus } from '@/features/agent/domain/agentTimeline'
 /**
  * The AI surface's ONE message catalog and relevance policy.
  *
- * Every warning, error and status line the AI panel shows is decided here —
- * WHICH notices apply right now, how severe each one is, and the words it uses
- * — so no component renders a raw exception, an error code, or a diagnostic
+ * Every warning, error and status line the AI panel shows is decided here
+ * (WHICH notices apply right now, how severe each one is, and the words it uses)
+ * so no component renders a raw exception, an error code, or a diagnostic
  * that does not affect what the user can do at that moment. Components only
  * lay the resulting {@link AiNotice}s out.
  */
@@ -97,7 +97,7 @@ export function localModelsExpected(
 
 /**
  * The explanatory line for the "on this device" group when it offers nothing
- * to pick — the ONE place a local-AI diagnostic is shown while a Crystal model
+ * to pick: the ONE place a local-AI diagnostic is shown while a Crystal model
  * is in use, because it only matters to someone looking for a local model.
  */
 export function localModelsNote(
@@ -115,7 +115,7 @@ export function localModelsNote(
 }
 
 /**
- * The notice for the model a conversation is bound to — shown only when THAT
+ * The notice for the model a conversation is bound to: shown only when THAT
  * model cannot run, because only then does it change what the user can do.
  */
 export function selectedModelNotice(

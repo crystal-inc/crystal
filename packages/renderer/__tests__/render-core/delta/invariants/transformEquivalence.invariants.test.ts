@@ -1,15 +1,15 @@
 /**
- * Task 7d.1 — TS ↔ Rust transform-math equivalence (spec §14.7).
+ * Task 7d.1: TS ↔ Rust transform-math equivalence (spec §14.7).
  *
  * THE DE-RISK GATE before gestures (7e): it is the formal reason hit-test can
  * stay in TS while rendering moves to Rust. TS's `@repo/engine/geometry` drives
  * HIT-TEST + selection bounds; the Rust render-core math drives render culling.
- * Both compute world-space AABBs INDEPENDENTLY — this harness proves they land
+ * Both compute world-space AABBs INDEPENDENTLY. This harness proves they land
  * on the SAME numbers within tolerance across rotated, skewed, and mirrored
  * ancestor chains, leaves, and live modifier boxes.
  *
  * This TS test (a) generates N constrained cases with a FIXED fast-check seed
- * (reproducible/committable — no Date.now/random drift), (b) computes the TS
+ * (reproducible/committable: no Date.now/random drift), (b) computes the TS
  * reference values for all 6 equivalence pairs, (c) writes a deterministic JSON
  * corpus (inputs + TS-expected AABBs) to the render-core crate's fixtures dir
  * (gated behind UPDATE_FIXTURES like genFixturesV2; default = drift-check the
@@ -65,7 +65,7 @@ const CORPUS_FILE = 'transform_corpus.json';
 const UPDATE = process.env.UPDATE_FIXTURES === '1';
 
 /**
- * FIXED fast-check seed — the corpus is reproducible & committable. Bumping it
+ * FIXED fast-check seed: the corpus is reproducible & committable. Bumping it
  * regenerates the corpus (requires UPDATE_FIXTURES=1 + re-commit). Never derive
  * the seed from the clock.
  */
@@ -117,7 +117,7 @@ interface CaseExpected {
   cornersBounds: Bounds;
   /** Pair 2: getNodeRotatedVisualBounds with stroke/effect pad forced to 0. */
   rotatedVisualNoPad: Bounds;
-  /** Pair 3: getNodeWorldBounds — unrotated case (leaf rotation forced 0). */
+  /** Pair 3: getNodeWorldBounds, unrotated case (leaf rotation forced 0). */
   worldBoundsUnrotated: Bounds;
   /** Pair 4: getWorldTransform translation component {x,y} for the leaf. */
   worldTranslation: { x: number; y: number };
@@ -132,7 +132,7 @@ interface CaseExpected {
 }
 
 interface Corpus {
-  /** Provenance — what the consuming Rust test should know. */
+  /** Provenance: what the consuming Rust test should know. */
   meta: {
     seed: number;
     numRuns: number;
@@ -148,7 +148,7 @@ interface Corpus {
 // ── Eps choice (documented for the Rust side) ────────────────────────────────
 //
 // TS does the trig in f64; the Rust render-cull path is f32. A genuine
-// agreement (same composition) diverges only by f32 rounding — at world coords
+// agreement (same composition) diverges only by f32 rounding, at world coords
 // in the low thousands and sizes up to ~2000, the worst-case f32 ULP on a
 // product like `cos·(w/2)` is ~1e-3..1e-2. We compare each AABB component with
 // `|got − want| <= epsAbs + |want|·epsRel`, epsAbs = 5e-2, epsRel = 1e-4. A
@@ -162,8 +162,8 @@ const EPS_REL = 1e-4;
 
 // NOTE: the engine's SceneGraph rounds x/y/width/height to whole integers on
 // store (`roundTransform`, pixel-snapping). The Rust mirror receives those same
-// stored integers over the delta. So we generate INTEGER coords/sizes — no
-// rounding surprise between the generator input and the stored value — and we
+// stored integers over the delta. So we generate INTEGER coords/sizes (no
+// rounding surprise between the generator input and the stored value) and we
 // also read every recorded input back from the graph (canonical stored form),
 // so the Rust side builds its mirror from exactly what the engine stored.
 
@@ -498,10 +498,10 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
     },
   );
 
-  // Pair 1 — committed local corners mapped through the complete world affine.
+  // Pair 1: committed local corners mapped through the complete world affine.
   const cornersBounds = boundsFromPoints(getNodeWorldCorners(graph, leafId)!);
 
-  // Pair 2 — rotated visual bounds with NO stroke/effect padding. We build a
+  // Pair 2: rotated visual bounds with NO stroke/effect padding. We build a
   // pad-free clone (the function sums getNodeStrokeOutset + getEffectPadding);
   // forcing both lists empty makes its output equal pair 1's AABB.
   const padFree = createNode('rect', {
@@ -519,17 +519,17 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
   const graph2 = buildGraph({ ...inputs, strokes: [], effects: [] }).graph;
   const rotatedVisualNoPad = getNodeRotatedVisualBounds(graph2, 'leaf');
 
-  // Pair 3 — unrotated world bounds: the leaf with rotation forced to 0.
+  // Pair 3 (unrotated world bounds): the leaf with rotation forced to 0.
   const graph3 = buildGraph({
     ...inputs,
     leaf: { ...inputs.leaf, rotation: 0, skew: 0, flipHorizontal: false },
   }).graph;
   const worldBoundsUnrotated = getNodeWorldBounds(graph3, 'leaf');
 
-  // Pair 4 — world translation only.
+  // Pair 4: world translation only.
   const worldTranslation = { x: world.x, y: world.y };
 
-  // Pair 5 — effective world AABB under a box override. The fixture modifier is
+  // Pair 5: effective world AABB under a box override. The fixture modifier is
   // parent-LOCAL, exactly what Rust `Modifiers::set_box` receives. Encode it in
   // the real resize/rotate/scale presence transport: local x/y plus the committed
   // parent offset, reversible world-delta rotation, and local box fields. The
@@ -563,12 +563,12 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
     getEffectiveWorldCorners(graph, cache, presence, leafId, frame)!,
   );
 
-  // Pair 6 — scalar painted reach: the max over PER-SIDE write extents,
+  // Pair 6, scalar painted reach: the max over PER-SIDE write extents,
   // mirroring render-core's `painted_outset_per_side` (audit BLOK 4 / P3): a
   // drop shadow's Gaussian WRITES to 3σ = 1.5·radius (σ = radius/2), pushed
   // asymmetrically by the offset; the stroke outset SUMS onto each side.
   // Deliberately NOT the engine's `getEffectPadding` (that's the perceptible
-  // box for hit-test/selection) — the corpus pins the filter WRITE extent the
+  // box for hit-test/selection): the corpus pins the filter WRITE extent the
   // Rust tile-index/cull twins schedule by.
   const paintedOutset = perSideWriteReachMax(leaf);
 
@@ -749,7 +749,7 @@ describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
 
   it('TS is self-consistent: unrotated world bounds == transform box at world xy', () => {
     for (const { inputs, expected } of corpus.cases) {
-      // getNodeWorldBounds is just {worldX, worldY, w, h} — no rotation.
+      // getNodeWorldBounds is just {worldX, worldY, w, h}: no rotation.
       const wb = expected.worldBoundsUnrotated;
       expect(r6(wb.width)).toBe(r6(inputs.leaf.w));
       expect(r6(wb.height)).toBe(r6(inputs.leaf.h));
@@ -789,12 +789,12 @@ describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
     }
     expect(
       existsSync(path),
-      `missing committed ${CORPUS_FILE} — run with UPDATE_FIXTURES=1 to (re)generate`,
+      `missing committed ${CORPUS_FILE}: run with UPDATE_FIXTURES=1 to (re)generate`,
     ).toBe(true);
     const committed = readFileSync(path, 'utf8').trim();
     expect(
       committed,
-      `drift in ${CORPUS_FILE} — run UPDATE_FIXTURES=1 and re-commit`,
+      `drift in ${CORPUS_FILE}: run UPDATE_FIXTURES=1 and re-commit`,
     ).toBe(json);
   });
 });

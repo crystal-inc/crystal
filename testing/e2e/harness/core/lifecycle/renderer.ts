@@ -15,7 +15,7 @@ import {
 const BACKEND_NAMES = {
   wasm: 'Canvas renderer: WASM',
   metal: 'Canvas renderer: Metal',
-  // PLACEHOLDER — the Android render-core backend does not exist yet
+  // PLACEHOLDER: the Android render-core backend does not exist yet
   // (`ANDROID_TARGET.renderer` is a documented placeholder). Kept so the record
   // stays exhaustive over the renderer union; revise the label when the Android
   // product renderer ships.

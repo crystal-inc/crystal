@@ -29,7 +29,7 @@ const NONE: StoredPagePreviews = new Map();
 
 /**
  * The stored page previews of the open document, by page id, from the
- * catalog that lists it — the same catalog its dashboard card reads. Empty
+ * catalog that lists it: the same catalog its dashboard card reads. Empty
  * while no catalog is ready, and for a document another catalog holds.
  */
 export function usePagePreviews(

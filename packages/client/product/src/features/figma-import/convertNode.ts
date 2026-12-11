@@ -74,7 +74,7 @@ export interface ConvertResult {
  * Map every COMPONENT/SYMBOL guid in the document to its Figma tree node,
  * across ALL canvases. Lets a childless INSTANCE on one page resolve a
  * component defined on another (e.g. Figma's hidden components page) so its
- * content can be inlined — the renderer can't texture-snapshot a variant that
+ * content can be inlined: the renderer can't texture-snapshot a variant that
  * lives on a different page.
  */
 export function buildComponentLibrary(
@@ -97,7 +97,7 @@ export function buildComponentLibrary(
  * an instance that was resized. The engine doesn't scale a frame's children, so
  * the ratio is baked into every descendant's LOCAL transform + path geometry
  * (+ corner radii / stroke widths). No-op when the instance matches the
- * component size (the common case — e.g. a 24×24 icon used at 24×24).
+ * component size (the common case, e.g. a 24×24 icon used at 24×24).
  */
 function scaleFlattenedSubtree(
   nodes: readonly BaseNode[],
@@ -182,7 +182,7 @@ function deepGuidKey(guids: readonly FigmaGUID[] | undefined): string {
  * ~0.58×), while the flattened node uses the COMPONENT's own (unscaled)
  * geometry. Absolute bbox therefore differs; the vertex count, subpath count,
  * and bbox aspect ratio do not (uniform scaling preserves all three). Also
- * position-independent — nested instances' derived entries carry geometry but
+ * position-independent: nested instances' derived entries carry geometry but
  * no transform/size.
  */
 function geomSignature(subPaths: readonly SubPath[]): string {
@@ -231,7 +231,7 @@ function geomSignature(subPaths: readonly SubPath[]): string {
  * Beyond fill recolor, a `visible: false` override hides the matched node. Text
  * (`characters`) and component-swap overrides target nodes the geometry bridge
  * can't match to flattened content (a text node has no path signature; a swap
- * repoints a nested subtree), so — never-silent — they warn: faithful
+ * repoints a nested subtree), so, never-silent, they warn: faithful
  * per-instance text/swap resolution is the Layer B renderer rework.
  */
 function applyInstanceOverrides(
@@ -273,7 +273,7 @@ function applyInstanceOverrides(
     const sig = sigByGuid.get(deepGuidKey(ov.guidPath?.guids));
     const target = sig ? nodeBySig.get(sig) : undefined;
 
-    // Fill recolor — apply when the bridge matched a target. An unmatched fill
+    // Fill recolor: apply when the bridge matched a target. An unmatched fill
     // override is legitimately common (a boolean-op operand isn't drawn), so it
     // stays silent, matching the pre-existing behavior.
     if (ov.fillPaints && target?.components.fills) {
@@ -282,7 +282,7 @@ function applyInstanceOverrides(
       };
     }
 
-    // Visibility — hide the matched node.
+    // Visibility: hide the matched node.
     if (ov.visible === false && target) {
       target.components.appearance = {
         ...target.components.appearance,
@@ -290,7 +290,7 @@ function applyInstanceOverrides(
       };
     }
 
-    // Text / swap overrides can't be matched to flattened content — never-silent.
+    // Text / swap overrides can't be matched to flattened content: never-silent.
     if (ov.textData?.characters != null) {
       push(
         'Component property',
@@ -339,9 +339,9 @@ const SKIP_TYPES = new Set(['CONNECTOR', 'NONE']);
  * How a Figma STAR / REGULAR_POLYGON imports. Figma stores BOTH the parametric
  * params (`count`, `starInnerScale`) AND a pre-flattened `fillGeometry` outline.
  * We preserve the PARAMETRIC identity (an editable `radialShape`, whose contour
- * the engine derives via the ONE radial kernel — never a stored path) when the
+ * the engine derives via the ONE radial kernel, never a stored path) when the
  * point count is within the engine's editable range; otherwise we fall back to
- * the flattened path — surfacing the loss (never silent) only when the params
+ * the flattened path: surfacing the loss (never silent) only when the params
  * were actually present but unrepresentable. Returns `null` for non-radial types.
  */
 type RadialDecision =
@@ -370,7 +370,7 @@ function resolveRadial(
     return {
       kind: 'static-path',
       feature,
-      reason: `${feature} has ${count} points, outside the editable range ${RADIAL_MIN_POINT_COUNT}–${RADIAL_MAX_POINT_COUNT}; imported as a static path`,
+      reason: `${feature} has ${count} points, outside the editable range ${RADIAL_MIN_POINT_COUNT}-${RADIAL_MAX_POINT_COUNT}; imported as a static path`,
     };
   }
 
@@ -409,7 +409,7 @@ function mapNodeType(
   // INSTANCE: instance metadata filled in by Pass 2 (resolveInstances).
   // COMPONENT / COMPONENT_SET / SYMBOL: flags applied below in processNode.
   if (figmaType === 'SECTION') return 'section';
-  // GROUP is a pure grouping container — a transform + children with no box of
+  // GROUP is a pure grouping container: a transform + children with no box of
   // its own. It maps to the engine's box-less 'group' node (NOT a frame), so
   // it carries neither fill/stroke nor clip/auto-layout (see processNode).
   if (figmaType === 'GROUP') return 'group';
@@ -417,12 +417,12 @@ function mapNodeType(
 
   // BOOLEAN_OPERATION: Figma pre-flattens the boolean result into the node's
   // own fill/stroke geometry, so it imports as a `path`. This MUST run before
-  // the `hasChildren` promotion below — a boolean op carries its operand
+  // the `hasChildren` promotion below: a boolean op carries its operand
   // shapes as children, but rendering those instead of the flattened result
   // would show every operand (wrong for subtract / intersect / exclude).
   if (figmaType === 'BOOLEAN_OPERATION') return 'path';
 
-  // Any non-frame node carrying children is promoted to a frame — otherwise
+  // Any non-frame node carrying children is promoted to a frame; otherwise
   // the children would be silently dropped (we have no rect-with-children
   // or image-with-children model). Must run before the image-fill check so
   // an image-filled rectangle with a text child keeps its text.
@@ -450,7 +450,7 @@ function mapNodeType(
 
   // STAR / REGULAR_POLYGON: parametric radial shapes. Preserve the parametric
   // identity (an editable `polygon` / `star` node) when the point count is
-  // editable; else route to `path` — Figma's pre-flattened `fillGeometry`, the
+  // editable; else route to `path`: Figma's pre-flattened `fillGeometry`, the
   // same command-blob decode a VECTOR / BOOLEAN_OPERATION / arc-ellipse uses.
   // processNode attaches the `radialShape` params / warns on the static fallback.
   const radial = resolveRadial(figmaType, nc);
@@ -497,7 +497,7 @@ function resolveImageSrc(
   const fit = convertImageFit(imgPaint.imageScaleMode);
   const extras = convertImageCropTile(imgPaint, fit, push);
 
-  // Try ZIP images first (modern .fig format) — match by image hash
+  // Try ZIP images first (modern .fig format): match by image hash
   if (imgPaint.image?.hash) {
     const hashHex = bytesToHex(imgPaint.image.hash);
     const imgBytes = zipImages.get(hashHex);
@@ -517,7 +517,7 @@ function resolveImageSrc(
 
   // The paint references an image, but its bytes are absent from the payload
   // (no matching hash in the zip images, no valid blob). The layer still imports
-  // as an image node, but with an empty box — surface why instead of leaving a
+  // as an image node, but with an empty box: surface why instead of leaving a
   // silent blank.
   push?.(
     'Image',
@@ -544,7 +544,7 @@ function processNode(
   const nc = treeNode.node;
   const nodeType = mapNodeType(treeNode.type, nc, treeNode.children.length > 0);
   if (!nodeType) {
-    // CONNECTOR / NONE, or any type with no engine equivalent — the whole layer
+    // CONNECTOR / NONE, or any type with no engine equivalent: the whole layer
     // (and its subtree) is skipped. Surface it instead of dropping silently.
     push(
       'Layer type',
@@ -571,7 +571,7 @@ function processNode(
   node.id = generateId();
   node.name = nc.name ?? nodeType;
 
-  // Node-scoped warning pusher — attaches this node's id to every loss recorded
+  // Node-scoped warning pusher: attaches this node's id to every loss recorded
   // by the per-component converters below.
   const pushForNode: PushWarning = (feature, reason) =>
     push(feature, reason, node.id);
@@ -579,7 +579,7 @@ function processNode(
   // Radial parametric shapes (polygon / star): preserve the params as an
   // editable `radialShape` (the contour is DERIVED, never stored), or surface
   // the loss when the shape fell back to a static path (never-silent). Same pure
-  // `resolveRadial` mapNodeType used to pick the node type — no drift.
+  // `resolveRadial` mapNodeType used to pick the node type: no drift.
   const radial = resolveRadial(treeNode.type, nc);
   if (radial?.kind === 'parametric') {
     node.components.radialShape = radial.params;
@@ -592,11 +592,11 @@ function processNode(
   }
 
   // A box-less pass-through container (the engine 'group'): it has no paintable
-  // box of its own, so it carries ONLY its children + effects — fill / stroke /
+  // box of its own, so it carries ONLY its children + effects; fill / stroke /
   // clip / corner are dropped (never-silent below). Read from the dedicated
   // node-TYPE `boxless` flag, NOT `nodeType === 'group'` (data-driven: a future
   // box-less container inherits the behavior) and NOT `autoFitsToChildren`
-  // (box-less and auto-fit are independent axes — a container could auto-fit yet
+  // (box-less and auto-fit are independent axes: a container could auto-fit yet
   // own a paintable box). The `componentSet` marker (a frame, not box-less) is
   // applied LATER in this function, so a componentSet frame keeps its box here.
   const isBoxlessContainer = getParentingConfig(node).boxless;
@@ -611,17 +611,17 @@ function processNode(
     };
   }
 
-  // Slice must live at the document root — promote out of any Figma parent and
+  // Slice must live at the document root: promote out of any Figma parent and
   // convert its local transform to absolute world coords using the accumulated
   // parent offset. Other node types keep their parent-relative position.
   if (nodeType === 'slice') {
     promoteToRoot();
   } else if (nodeType === 'section') {
     if (parentFigmaType === 'SECTION') {
-      // Nested section — keep inside its section parent with parent-relative transform.
+      // Nested section: keep inside its section parent with parent-relative transform.
       node.parentId = parentId;
     } else {
-      // Section inside a non-section Figma parent — promote to root with absolute coords.
+      // Section inside a non-section Figma parent: promote to root with absolute coords.
       promoteToRoot();
     }
   } else {
@@ -632,7 +632,7 @@ function processNode(
   const ownKey = guidKey(nc.guid);
   if (ownKey) guidMap.set(ownKey, node.id);
 
-  // Appearance. Deliberately import every node UNLOCKED — Figma files lock
+  // Appearance. Deliberately import every node UNLOCKED: Figma files lock
   // decorative/background layers (e.g. gradient washes), which then can't be
   // selected on canvas or via the layers panel, blocking inspection/debugging.
   // We'd rather surface everything as editable on import than faithfully carry
@@ -645,14 +645,14 @@ function processNode(
   };
 
   // Fills: frames use backgroundPaints, other shapes use fillPaints. A box-less
-  // container (group) never carries a fill — Figma groups can't hold box paint,
+  // container (group) never carries a fill: Figma groups can't hold box paint,
   // but if one somehow arrives we DROP it with a never-silent warning instead of
   // swallowing it.
   if (isBoxlessContainer) {
     if (nc.fillPaints?.length || nc.backgroundPaints?.length) {
       pushForNode(
         'Group fill',
-        'a group carried a fill (a group has no box) — dropped',
+        'a group carried a fill (a group has no box): dropped',
       );
     }
   } else if (nodeType !== 'image' && nodeType !== 'line') {
@@ -697,12 +697,12 @@ function processNode(
 
   // Strokes. Preserve authored stroke paints even when this node type has no
   // strokes component by default, so imports do not silently lose source data.
-  // A box-less container (group) has no box to stroke — drop + warn if present.
+  // A box-less container (group) has no box to stroke: drop + warn if present.
   if (isBoxlessContainer) {
     if (nc.strokePaints?.length) {
       pushForNode(
         'Group stroke',
-        'a group carried a stroke (a group has no box) — dropped',
+        'a group carried a stroke (a group has no box): dropped',
       );
     }
   } else {
@@ -721,7 +721,7 @@ function processNode(
 
   // Corner radius (rect, frame, image). An ELLIPSE with an image fill imports as
   // a rectangular `image` node (the engine has no elliptical image clip), so give
-  // it a full corner radius — half the shorter side — to read as a circle/pill
+  // it a full corner radius, half the shorter side, to read as a circle/pill
   // instead of a square (avatar photos). Every other type uses its authored radius.
   if (node.components.cornerRadius) {
     const ellipseImage = nodeType === 'image' && treeNode.type === 'ELLIPSE';
@@ -771,7 +771,7 @@ function processNode(
     }
   }
 
-  // Path geometry — decode the flattened command stream from the referenced
+  // Path geometry: decode the flattened command stream from the referenced
   // blob (covers VECTOR icons, stroke-only outline icons, and pre-flattened
   // boolean ops).
   if (nodeType === 'path') {
@@ -793,7 +793,7 @@ function processNode(
     }
   }
 
-  // Arrowheads (arrow nodes — mapNodeType promotes LINE to 'arrow' when there
+  // Arrowheads (arrow nodes: mapNodeType promotes LINE to 'arrow' when there
   // is anything to render).
   if (nodeType === 'arrow') {
     const endpoints = convertEndpoints(nc, pushForNode);
@@ -802,7 +802,7 @@ function processNode(
     }
   }
 
-  // Export settings — attach on ANY node type (a designer can mark any layer
+  // Export settings: attach on ANY node type (a designer can mark any layer
   // for export). Data-only: never rendered; backs the future export panel.
   const exportSettings = convertExportSettings(nc, pushForNode);
   if (exportSettings.length > 0) {
@@ -819,7 +819,7 @@ function processNode(
   }
   // Instance flatten → EDITABLE content. Imported component instances are
   // inlined as their real vector children instead of being kept as instances
-  // (which render as a blurry texture-snapshot you can't select/edit — users
+  // (which render as a blurry texture-snapshot you can't select/edit: users
   // expect imported icons to behave like any other SVG/vector). A childless
   // instance inlines its component's content (from any canvas); an instance
   // that already carries its resolved children renders them directly. The
@@ -892,11 +892,11 @@ function processNode(
     if (isBoxlessContainer) {
       // A group keeps its default box-less children bag (clipContent: false, no
       // auto-layout, no grids). Figma groups don't clip or host layout; if this
-      // one requested clipping (a mask) we DROP it — never-silent.
+      // one requested clipping (a mask) we DROP it: never-silent.
       if (nc.frameMaskDisabled === false) {
         pushForNode(
           'Group clip',
-          'a group requested clipping (a group never clips) — dropped',
+          'a group requested clipping (a group never clips): dropped',
         );
       }
     } else {
@@ -925,7 +925,7 @@ function processNode(
         flexLayout: normalizedLayout?.flexLayout ?? null,
       };
 
-      // Layout grids (columns / rows / grid overlay) — frame-only. Unmappable grid
+      // Layout grids (columns / rows / grid overlay): frame-only. Unmappable grid
       // patterns are dropped with a lossy-report entry; `null` when the frame has none.
       const layoutGrids = convertLayoutGrids(nc, pushForNode);
       if (layoutGrids) {
@@ -973,7 +973,7 @@ export function convertFigmaTree(
   const ncMap = new Map<string, NodeChange>();
   const currentCanvasGuids = collectComponentGuids(canvasChildren);
 
-  // Pass 1 — build engine nodes, register Figma guids against engine ids,
+  // Pass 1: build engine nodes, register Figma guids against engine ids,
   // synthetically wrap standalone COMPONENT/SYMBOL in a ComponentSet.
   for (const child of canvasChildren) {
     const id = processNode(
@@ -996,7 +996,7 @@ export function convertFigmaTree(
     }
   }
 
-  // Pass 1 cleanup — slices and promoted sections that were nested in Figma
+  // Pass 1 cleanup: slices and promoted sections that were nested in Figma
   // got flattened to root inside processNode (parentId = null + absolute
   // transform). Their ids weren't surfaced via processNode's return (the
   // recursive call discards it), so collect them here.
@@ -1011,15 +1011,15 @@ export function convertFigmaTree(
     }
   }
 
-  // Pass 2 — resolve INSTANCE.componentSetId/variantId by walking
+  // Pass 2: resolve INSTANCE.componentSetId/variantId by walking
   // from the variant up to its enclosing ComponentSet.
   resolveInstances(nodes, guidMap, ncMap);
 
-  // Pass 3 — fill defaultVariantId on real ComponentSets (synthetic Sets
+  // Pass 3: fill defaultVariantId on real ComponentSets (synthetic Sets
   // already had it set during Pass 1's wrap step).
   establishImportedComponentIdentity(nodes);
 
-  // Pass 4-6 — component properties (CP-F). Refs first (independent); defs after
+  // Pass 4-6: component properties (CP-F). Refs first (independent); defs after
   // Pass 3 so variant axes see the default variant; assignments resolve swap
   // guids against the completed guid map.
   applyComponentPropertyRefs(nodes, ncMap, push);

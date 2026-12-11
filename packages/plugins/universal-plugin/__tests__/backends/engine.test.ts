@@ -8,7 +8,7 @@ import type { Capabilities } from '../../src/capabilities';
 import { Unavailable } from '../../src/errors';
 
 /**
- * A MINIMAL in-memory {@link HostAdapter} over plain record handles — the whole
+ * A MINIMAL in-memory {@link HostAdapter} over plain record handles: the whole
  * host surface a new host would write, faked with zero real infra. It exercises
  * the shared engine's validate → assert-all → pre-hydrate → apply flow without
  * any figma / crystal / penpot code.
@@ -140,7 +140,7 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
   return { adapter, records };
 }
 
-describe('createBackend — shared engine over a HostAdapter', () => {
+describe('createBackend: shared engine over a HostAdapter', () => {
   it('materializes config fields once from one self-contained create op', async () => {
     const { adapter, records } = fakeAdapter();
     const setScalar = vi.spyOn(adapter, 'setScalar');
@@ -167,7 +167,7 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     expect(setCorner).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects atomically — a degrading assertFills throws in pre-flight, creating ZERO records', async () => {
+  it('rejects atomically: a degrading assertFills throws in pre-flight, creating ZERO records', async () => {
     const { adapter, records } = fakeAdapter({ failFills: true });
     const universal = createUniversal(createBackend(adapter));
 
@@ -181,7 +181,7 @@ describe('createBackend — shared engine over a HostAdapter', () => {
   it('leaves NO orphan when a handle-dependent throw lands AFTER a create (immediate-host rollback)', async () => {
     // The pre-flight is handle-FREE, so an unresolvable ref (or a non-instance
     // setProperties / non-board layout-grids on a real host) can only throw during
-    // apply — after an earlier `create` already materialized a node. The engine's
+    // apply, after an earlier `create` already materialized a node. The engine's
     // apply-loop rollback removes it, so the rejected commit leaves zero nodes.
     const { adapter, records } = fakeAdapter();
     const backend = createBackend(adapter);
@@ -195,12 +195,12 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     await expect(backend.commit('half-bad stream', ops)).rejects.toThrow(
       Unavailable,
     );
-    // The create materialized a record, then set-scalar on the missing ref threw —
+    // The create materialized a record, then set-scalar on the missing ref threw:
     // rollback removed the just-created node. No orphan.
     expect(records.length).toBe(0);
   });
 
-  it('rollback removes ONLY nodes created in this commit — a pre-existing edited node is untouched', async () => {
+  it('rollback removes ONLY nodes created in this commit: a pre-existing edited node is untouched', async () => {
     // Pre-hydrate an existing node, then a stream that creates a new node and then
     // throws. The rollback must remove the CREATED node but leave the pre-existing
     // one (it lives in `ctx` via resolveExisting, not in `created`).

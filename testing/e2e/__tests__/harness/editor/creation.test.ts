@@ -21,7 +21,7 @@ import type { CanvasHarness } from '../../../harness/editor/canvas.ts';
 import { webNameSelector } from '../core/accessibility/_fakeAccessibility.ts';
 
 /**
- * The accessibility bridge does not activate a menu item by name — the menu
+ * The accessibility bridge does not activate a menu item by name: the menu
  * opens and nothing fires. Picking a sub-tool therefore has to say so, and that
  * is what this pins: the mechanism is covered elsewhere, this is the call site
  * asking for it. It cost a full macOS run to find the first time.

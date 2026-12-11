@@ -1,8 +1,8 @@
 /**
- * `@repo/engine/export` — the shared, source-independent export fidelity contract.
+ * `@repo/engine/export`: the shared, source-independent export fidelity contract.
  * The SVG (X1), raster (X2), and future PDF exporters all speak this one vocabulary
  * of typed per-element outcomes, resource-aware plans, and the feature-support
- * matrix. This module imports NONE of them — it is the shape they adopt.
+ * matrix. This module imports NONE of them. It is the shape they adopt.
  */
 
 export {

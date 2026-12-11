@@ -93,7 +93,7 @@ export function useTokenVersion(): number {
   );
 }
 
-/** Token-store actions. Stable function refs — no re-renders. */
+/** Token-store actions. Stable function refs: no re-renders. */
 export function useTokenActions() {
   const doc = useWorkspaceDoc();
 
@@ -442,7 +442,7 @@ export function useTokenActions() {
 
       /**
        * Move a Token to another Set at the SAME path. References are by path,
-       * so nothing is rewritten — but the cascade owner may change, so every
+       * so nothing is rewritten, but the cascade owner may change, so every
        * consumer of the path is re-evaluated in the same atomic action.
        */
       moveTokenToSet: (fromSetId: string, path: string, toSetId: string) => {
@@ -767,7 +767,7 @@ function assertNever(value: never): never {
 }
 
 // ---------------------------------------------------------------------------
-// Snapshot helper — re-read the store each time the version bumps.
+// Snapshot helper: re-read the store each time the version bumps.
 // ---------------------------------------------------------------------------
 
 function useTokenSnapshot<T>(

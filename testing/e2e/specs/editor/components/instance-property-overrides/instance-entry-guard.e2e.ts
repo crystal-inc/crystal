@@ -5,7 +5,7 @@ import {
 } from './_instancePropertyOverridesTestKit.ts';
 
 /**
- * Low and right of the caption, so the press lands on `Content` alone — the
+ * Low and right of the caption, so the press lands on `Content` alone: the
  * layer that fills its instance exactly and is therefore the one behind the
  * guard. The caption sits in the upper band of the card.
  */
@@ -18,11 +18,11 @@ const CONTENT_POINT = { x: 0.85, y: 0.85 } as const;
  * with how fast a local driver round-trips: an earlier version of this file put
  * a click before a double click and the first press paired with the second
  * gesture, shifting the pair by one and failing on a product that was correct.
- * Splitting the cases removes the coupling entirely — nothing precedes the
+ * Splitting the cases removes the coupling entirely. Nothing precedes the
  * gesture under test.
  */
-describe('editor component instances — entry guard', () => {
-  it('CMP-ENTER-001 — a completed double click enters a logical child that fills its instance', async () => {
+describe('editor component instances: entry guard', () => {
+  it('CMP-ENTER-001: a completed double click enters a logical child that fills its instance', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await (
         await harness.editor.node('Instance A')
@@ -38,7 +38,7 @@ describe('editor component instances — entry guard', () => {
     });
   });
 
-  it('CMP-ENTER-002 — a selected instance does not give up its covering layer to one click', async () => {
+  it('CMP-ENTER-002: a selected instance does not give up its covering layer to one click', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       // Reached through the Layers panel, so no canvas press precedes the one
       // under test.

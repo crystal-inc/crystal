@@ -623,7 +623,7 @@ describe('preparePageCapture', () => {
 
   /**
    * A host whose first region grab is held until the test lets it go, recording the page-state
-   * steps each root issues — so the order roots touch the shared page is observable.
+   * steps each root issues, so the order roots touch the shared page is observable.
    */
   async function heldGrabHost(): Promise<{
     host: CaptureHost;

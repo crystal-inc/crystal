@@ -31,7 +31,7 @@ function source() {
     live: () => acquired.filter((id) => !released.includes(id)),
     /** Lands immediately, in the microtask the owner acquires on. */
     now: () => () => land(nextId++),
-    /** Lands only when `resolve()` is called — before or after the owner asks. */
+    /** Lands only when `resolve()` is called, before or after the owner asks. */
     deferred: () => {
       const id = nextId++;
       let settle!: (instance: Acquired<Instance>) => void;
@@ -70,7 +70,7 @@ describe('createAcquisitionContext', () => {
     );
 
     // A route that does not need this acquisition must not be replaced by its
-    // failure — that is the whole reason the provider sits above the router.
+    // failure. That is the whole reason the provider sits above the router.
     expect(screen.getByText('children rendered: loading')).toBeTruthy();
     expect(await screen.findByText('children rendered: error')).toBeTruthy();
   });

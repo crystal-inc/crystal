@@ -62,7 +62,7 @@ export function themeHeaderLayout(
     .map(
       (row) =>
         row.themes.find((member) => member.id === row.activeThemeId)?.name ??
-        '—',
+        '-',
     )
     .join(' · ');
   return { kind: 'summary', rows, summary };

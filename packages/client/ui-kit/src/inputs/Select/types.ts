@@ -1,6 +1,6 @@
 /**
  * Option model for {@link Select}. A node is either a selectable leaf
- * (`{ value, label }`) or a group (`{ label, options }`) that nests further —
+ * (`{ value, label }`) or a group (`{ label, options }`) that nests further:
  * arbitrarily deep, unlike a native `<select>`'s single `<optgroup>` level.
  * Flat `SelectOption[]` is still valid (a tree of depth 0), so existing callers
  * pass their options unchanged.
@@ -15,7 +15,7 @@ export interface SelectGroup {
   /** Omit to group a note and options without a header or extra indentation. */
   label?: string;
   options: SelectNode[];
-  /** A non-selectable explanatory line under the header — e.g. why the group
+  /** A non-selectable explanatory line under the header, e.g. why the group
    *  is empty here. Not navigable and not part of typeahead. */
   note?: string;
 }
@@ -102,7 +102,7 @@ export function flattenSelect(nodes: SelectNode[]): {
 
 /**
  * The `/`-joined breadcrumb (ancestor group labels + leaf label) of the leaf
- * whose value matches `value`, depth-first — so a nested selection reads
+ * whose value matches `value`, depth-first, so a nested selection reads
  * unambiguously on the closed trigger. Flat options → just the leaf label.
  * `undefined` when no leaf matches.
  */

@@ -301,5 +301,5 @@ describe('focusNodes', () => {
 });
 
 // There is deliberately no "does nothing for an empty id list" case. `getUnionWorldBounds` returns
-// null for an empty list, so the early return in `focusNodes` is a redundant shortcut — a test for
+// null for an empty list, so the early return in `focusNodes` is a redundant shortcut: a test for
 // it survives deleting the very line it claims to cover, and a test nothing can kill is noise.

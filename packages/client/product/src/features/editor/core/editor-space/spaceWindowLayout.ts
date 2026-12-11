@@ -17,8 +17,8 @@ function hash01(key: string, salt: number) {
 
 /**
  * Windows laid out the way Mission Control lays them out: the whole area is
- * shared out into cells — rows filling the height, cells filling each row's
- * width in proportion to their window — and each window sits in its cell at
+ * shared out into cells (rows filling the height, cells filling each row's
+ * width in proportion to their window) and each window sits in its cell at
  * its own proportions and at its own `weight` of the cell (bigger content,
  * bigger window, as Mission Control keeps windows their relative size), a
  * little off its centre, so the arrangement fills the space without reading

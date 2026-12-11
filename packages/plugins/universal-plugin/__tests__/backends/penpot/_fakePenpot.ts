@@ -7,22 +7,22 @@ import type {
 } from '@penpot/plugin-types';
 
 /**
- * An in-memory subset of Penpot's `Penpot` global — enough surface for the penpot
+ * An in-memory subset of Penpot's `Penpot` global: enough surface for the penpot
  * backend's op-apply / hydrate / selection paths to run end-to-end with no real
  * Penpot and no network. Underscore-prefixed so vitest's test discovery ignores it.
  *
  * It is a PURE STORE: it never converts paints itself. `setFills` on the adapter
  * assigns whatever the real `penpotConverter` produced, so the fake just holds the
- * array — the assertions therefore verify the REAL converter, not a fake stand-in.
+ * array: the assertions therefore verify the REAL converter, not a fake stand-in.
  *
  * The fake is allowed the single localized `as unknown as Penpot` on the factory
- * return (structural, not behavioural) — the object below only implements the
+ * return (structural, not behavioural): the object below only implements the
  * handful of props/methods the adapter actually touches (`x`/`y`/`resize`/
  * `rotation`/`name`/`opacity`/`hidden`/`blocked`/`fills`/`borderRadius*`/`remove`,
  * plus `currentPage.getShapeById`, `currentPage.children`, and `selection`).
  */
 
-/** The mutable shape record the fake materializes — penpot-shaped, backend-writable. */
+/** The mutable shape record the fake materializes: penpot-shaped, backend-writable. */
 export interface FakeShape {
   id: string;
   type: string;
@@ -37,21 +37,21 @@ export interface FakeShape {
   hidden: boolean;
   /** Penpot stores lock as `blocked` (adapter passes through). */
   blocked: boolean;
-  /** `ShapeBase.blendMode` — the neutral 16 lowercase CSS modes 1:1, on every shape. */
+  /** `ShapeBase.blendMode`: the neutral 16 lowercase CSS modes 1:1, on every shape. */
   blendMode: string;
   fills: Fill[];
-  /** `ShapeBase.strokes` — per-stroke width/alignment, so no node-level scalar conflict (clean N:N). */
+  /** `ShapeBase.strokes`: per-stroke width/alignment, so no node-level scalar conflict (clean N:N). */
   strokes: PenpotStroke[];
-  /** `ShapeBase.shadows` — penpot's shadow array (one of its TWO disjoint effect surfaces). */
+  /** `ShapeBase.shadows`: penpot's shadow array (one of its TWO disjoint effect surfaces). */
   shadows: Shadow[];
-  /** `ShapeBase.blur` — penpot's SINGLE blur slot (the other effect surface); absent until set. */
+  /** `ShapeBase.blur`: penpot's SINGLE blur slot (the other effect surface); absent until set. */
   blur?: Blur;
   borderRadius: number;
   borderRadiusTopLeft: number;
   borderRadiusTopRight: number;
   borderRadiusBottomRight: number;
   borderRadiusBottomLeft: number;
-  /** `Board.clipContent` — ONLY a board carries it (present for board shapes). */
+  /** `Board.clipContent`: ONLY a board carries it (present for board shapes). */
   clipContent?: boolean;
   removed: boolean;
   parent: FakeShape | null;
@@ -212,7 +212,7 @@ export function createFakePenpot(): FakePenpot {
       borderRadiusTopRight: 0,
       borderRadiusBottomRight: 0,
       borderRadiusBottomLeft: 0,
-      // Only a board carries `clipContent` — a rect/ellipse/text must NOT have the
+      // Only a board carries `clipContent`: a rect/ellipse/text must NOT have the
       // key, so the adapter's board guard rejects a clipContent write on it.
       ...(type === 'board'
         ? {
@@ -320,7 +320,7 @@ export function createFakePenpot(): FakePenpot {
     createEllipse: () => create('ellipse', 'Ellipse', 100, 100),
     createBoard: () => create('board', 'Board', 100, 100),
     // Real penpot's createText(chars) MAY return null (e.g. empty layout); this
-    // fake always returns a shape so the happy path runs — the null case is out
+    // fake always returns a shape so the happy path runs: the null case is out
     // of scope for this in-memory store.
     createText: (_chars: string) => create('text', 'Text', 100, 20),
     group: (shapes: FakeShape[]) => {

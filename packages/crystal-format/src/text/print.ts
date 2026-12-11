@@ -25,7 +25,7 @@ export interface PrintOptions {
   readonly omitTokens?: boolean;
   /**
    * Print only these program definitions (in document order; an id the document does
-   * not hold is skipped). Default: every program — the full text a file round-trips.
+   * not hold is skipped). Default: every program, the full text a file round-trips.
    */
   readonly programIds?: readonly string[];
 }
@@ -44,7 +44,7 @@ function orderedAttrKeys(node: CrystalNode): string[] {
 }
 
 /**
- * `<Tag id="…" name="…" x={…} …` — no closing `>`; attribute order is `ATTR_SPECS` order.
+ * `<Tag id="…" name="…" x={…} …`: no closing `>`; attribute order is `ATTR_SPECS` order.
  * `collapsed`: an attribute with a `collapsedSummary` prints its summary in the same position.
  */
 export function printOpenTag(

@@ -53,7 +53,7 @@ afterEach(() => {
   useTokensPanelViewStore.setState(useTokensPanelViewStore.getInitialState());
 });
 
-describe('Table left column — Sets', () => {
+describe('Table left column: Sets', () => {
   it('lists Sets as a folder tree and shows one in the table', async () => {
     const onShowSet = vi.fn();
     const { user } = await render(seedSets, { onShowSet });
@@ -113,7 +113,7 @@ describe('Table left column — Sets', () => {
   });
 });
 
-describe('Table left column — Themes', () => {
+describe('Table left column: Themes', () => {
   it('creates the first theme group and opens its theme configuration', async () => {
     const { user, doc } = await render(seedSets);
     await user.click(themes().getByRole('button', { name: 'Add theme group' }));

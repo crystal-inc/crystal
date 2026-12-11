@@ -9,7 +9,7 @@
  */
 import type { EntityKind } from './types';
 
-/** `{ parentId, index }` — the ONE hierarchy property (engine `SYS_PLACEMENT`). */
+/** `{ parentId, index }`: the ONE hierarchy property (engine `SYS_PLACEMENT`). */
 export const SYS_PLACEMENT = 'sys:placement';
 /** `true` while the entity is deleted. Written by `tombstone`, removed by undo. */
 export const SYS_TOMBSTONE = 'sys:tombstone';
@@ -19,7 +19,7 @@ export const SYS_TYPE = 'sys:type';
 export const SYS_NAME = 'sys:name';
 /** A token's Token Set (engine `TOKEN_SET_ID`). */
 export const TOKEN_SET_ID = 'setId';
-/** A theme's Token Theme Group (engine `TOKEN_THEME_GROUP_ID`) — a reference, not an owner. */
+/** A theme's Token Theme Group (engine `TOKEN_THEME_GROUP_ID`): a reference, not an owner. */
 export const TOKEN_THEME_GROUP_ID = 'themeGroupId';
 
 /**

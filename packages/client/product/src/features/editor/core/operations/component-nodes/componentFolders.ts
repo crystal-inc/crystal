@@ -15,7 +15,7 @@ import {
 
 /**
  * Folder operations of the Components panel. A folder is the path in its
- * components' names, so each of these renames components — every component
+ * components' names, so each of these renames components: every component
  * it touches in ONE undo step, on whichever pages they live.
  */
 

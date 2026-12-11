@@ -35,7 +35,7 @@ const edit = () =>
 const rect = (id: string, x: number, extra = '') =>
   `    <Rect id="${id}" name="${id}" x={${x}} y={0} w={100} h={80}${extra} />\n`;
 
-describe('validateCompletion — insert', () => {
+describe('validateCompletion: insert', () => {
   it('accepts only the exact selected gap and preserves an existing suffix identity', () => {
     const request = buildInsertRequest(rowDocument(), {
       pageId: 'p1',
@@ -602,7 +602,7 @@ describe('validateCompletion — insert', () => {
   });
 });
 
-describe('validateCompletion — edit', () => {
+describe('validateCompletion: edit', () => {
   const rewrite = (radius: number) => {
     const request = edit();
     return {

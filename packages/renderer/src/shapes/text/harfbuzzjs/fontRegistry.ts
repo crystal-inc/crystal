@@ -18,9 +18,9 @@ type DriveResourceBytes = (
 
 /**
  * Shared registration of a font binary across two engines:
- *   - the browser FontFace API (`document.fonts`) — needed so DOM measurement
+ *   - the browser FontFace API (`document.fonts`): needed so DOM measurement
  *     and any contenteditable PM overlay use the same metrics as the canvas;
- *   - the harfbuzzjs `Face` + `Font` handles — needed so glyph cmap lookups,
+ *   - the harfbuzzjs `Face` + `Font` handles: needed so glyph cmap lookups,
  *     metrics queries, and table access all key off the exact same outlines.
  *
  * Both registrations come from a single ArrayBuffer source so the two engines
@@ -28,7 +28,7 @@ type DriveResourceBytes = (
  * re-registering the same buffer is a no-op, while replacing a family with a
  * different buffer rotates the hash for downstream resource invalidation.
  *
- * Keying: entries are keyed by `(family, weight, italic)` — registering
+ * Keying: entries are keyed by `(family, weight, italic)`: registering
  * `('Inter', regular)` does NOT replace `('Inter', bold)`. Lookups can ask
  * for a specific weight + italic combo, or use `getNearestRegistered` which
  * applies the CSS Fonts Module Level 4 weight-selection algorithm to find
@@ -37,17 +37,17 @@ type DriveResourceBytes = (
 
 export interface RegisteredFont {
   family: string;
-  weight: number; // 100–900
+  weight: number; // 100-900
   italic: boolean;
   hash: string;
   /**
-   * harfbuzzjs Face — exposes `upem`, `referenceTable(...)`, `getAxisInfos()`,
+   * harfbuzzjs Face: exposes `upem`, `referenceTable(...)`, `getAxisInfos()`,
    * `collectUnicodes()` etc. Some callers need the face for raw table /
    * metadata access (for example computing upem or walking the cmap).
    */
   face: hb.Face;
   /**
-   * harfbuzzjs Font built from `face` — used for codepoint → glyph-id cmap
+   * harfbuzzjs Font built from `face`: used for codepoint → glyph-id cmap
    * lookups (`font.glyph(unicode)` / `font.nominalGlyph(unicode)`) and glyph
    * extents queries during shaping.
    */
@@ -61,7 +61,7 @@ export interface RegisteredFont {
    * Stable identifier for the Unicode subset this binary covers (e.g.
    * `'latin'`, `'latin-ext'`, `'cyrillic'`). When omitted the entry is
    * treated as the family's CANONICAL (full-coverage / un-subsetted)
-   * binary — the kind of bundled TTF that ships with the app.
+   * binary: the kind of bundled TTF that ships with the app.
    *
    * Multiple subset entries can coexist under the same `(family, weight,
    * italic)` slot; the shape pipeline picks the typeface whose subset
@@ -77,7 +77,7 @@ export interface RegisteredFont {
   /**
    * Default variation-axis values applied when the font face is materialized.
    * Used when one variable-font buffer is registered under multiple
-   * (weight, italic) slots — e.g. bundled `InterVariable-Italic.ttf`
+   * (weight, italic) slots, e.g. bundled `InterVariable-Italic.ttf`
    * registered at both (Inter, 400, italic) AND (Inter, 700, italic) so
    * we can lazy-bake italic + bold-italic from one binary. Each slot
    * stores its own axes so shaping and render-core registration use the intended face.
@@ -91,7 +91,7 @@ export interface RegisteredFont {
    * so the subset-load observer skips remote per-subset fetches for the slot:
    * the local binary already covers every real glyph and rare uncovered
    * symbols bake per-char from it via the re-bake observer. Distinct from a
-   * canonical-no-range entry — Google fonts register one of those too for
+   * canonical-no-range entry: Google fonts register one of those too for
    * their first subset, so that alone can't mark "don't fetch subsets".
    */
   bundled?: boolean;
@@ -102,7 +102,7 @@ export interface RegisteredFont {
 export interface RegisterFontOptions {
   /** Clipboard imports may replace only unused slots, unchanged during loading. */
   preserveLiveConsumers?: boolean;
-  /** CSS numeric weight (100–900). Defaults to 400. */
+  /** CSS numeric weight (100-900). Defaults to 400. */
   weight?: number;
   /** Whether this binary is the italic face. Defaults to false. */
   italic?: boolean;
@@ -129,7 +129,7 @@ export interface RegisterFontOptions {
   axes?: Readonly<Record<string, number>>;
   /**
    * Mark this binary as a BUNDLED full-coverage font (whole TTF shipped
-   * locally, e.g. Inter). The subset-load observer skips bundled slots —
+   * locally, e.g. Inter). The subset-load observer skips bundled slots;
    * see `RegisteredFont.bundled` / `isBundledFont`.
    */
   bundled?: boolean;
@@ -148,13 +148,13 @@ export interface RegisterFontOptions {
 //   - Zero or more SUBSET entries (one per `subsetTag`), each carrying a
 //     parsed `unicodeRanges`. The shape pipeline picks per codepoint.
 //
-// Map key shape: `${family}|${weight}|${'italic' | 'normal'}` — engine's
+// Map key shape: `${family}|${weight}|${'italic' | 'normal'}`: engine's
 // `fontTupleKey` (imported as `keyOf`).
 //
-// LRU semantics: `Map` preserves insertion order — `touchSlot(key)` re-
+// LRU semantics: `Map` preserves insertion order; `touchSlot(key)` re-
 // inserts the slot at the tail so the oldest-touched slot is always the
 // first one returned by `keys().next()`. Eviction drops the head slot
-// when the size exceeds `getCurrentCap()` (dynamic — grows with the
+// when the size exceeds `getCurrentCap()` (dynamic: grows with the
 // active doc's font count up to `HARD_CAP`). Eviction releases the browser
 // `FontFace` registration; the harfbuzzjs `Face`/`Font` handles are
 // FinalizationRegistry-managed
@@ -203,7 +203,7 @@ let currentDocFontCount = 0;
  * workspace dispose via the per-workspace `DocObserverHandle.dispose()`.
  *
  * Also one-shot warns when the doc references more fonts than `HARD_CAP`
- * can hold — those fonts will render with system fallback because the
+ * can hold. Those fonts will render with system fallback because the
  * LRU evicts them under load.
  */
 export function setCurrentDocFontCount(count: number): void {
@@ -267,7 +267,7 @@ function evictOldestSlot(): void {
 
 // Idempotency cache for concurrent `registerFont` calls under the same key +
 // buffer. Without it, two parallel calls both pass the "exists?" check, both
-// await harfbuzzjs construction, and the second overwrites the first — the
+// await harfbuzzjs construction, and the second overwrites the first: the
 // first Face/Font handles are leaked. Keyed by `${mapKey}|${hash}` so a
 // same-key / different-buffer pair still races to teardown the existing
 // entry once.
@@ -646,7 +646,7 @@ export function getCoveringFont(
   const entries = registry.get(key);
   if (!entries || entries.length === 0) return null;
   touchSlot(key);
-  // Try entries with explicit unicodeRanges first — first match wins.
+  // Try entries with explicit unicodeRanges first: first match wins.
   // Canonical entries that were registered with a unicodeRange (e.g. the
   // `latin` subset of a Google Fonts family) ARE checked here so non-ASCII
   // Latin chars covered by latin's range route correctly to the canonical
@@ -660,7 +660,7 @@ export function getCoveringFont(
   // No declared range matched → fall back to the canonical entry (the
   // bundled face with no unicodeRanges, e.g. Inter Variable TTF which
   // covers everything natively). If no such entry exists, return the
-  // first entry — caller's glyph will render as notdef but the
+  // first entry: caller's glyph will render as notdef but the
   // bookkeeping doesn't break.
   return (
     entries.find((e) => e.subsetTag === undefined && !e.unicodeRanges) ??
@@ -676,7 +676,7 @@ export function getCoveringFont(
  * to the canonical because nothing matched". A `false` return is the
  * trigger to lazy-fetch the covering subset.
  *
- * Note: a true canonical entry (no `unicodeRanges` — the bundled Inter
+ * Note: a true canonical entry (no `unicodeRanges`: the bundled Inter
  * Variable TTF) is NOT considered covering here, because we can't tell
  * what it actually has glyphs for without probing the typeface. Treat it
  * as "unknown coverage" and let the renderer fall through to system
@@ -708,7 +708,7 @@ export function isCodepointCovered(
  * fallback decisions follow the real cmap rather than declared `unicode-range`
  * metadata.
  *
- * Returns `null` when no face is registered yet OR HarfBuzz hasn't loaded —
+ * Returns `null` when no face is registered yet OR HarfBuzz hasn't loaded:
  * coverage is unknown. Callers mirror `coverageSplit`'s cold-start rule: treat
  * `null` (and `true`) as "keep on this slot", route to fallback only on a
  * definitive `false`.
@@ -735,7 +735,7 @@ export function isCodepointCoveredByCmap(
  * `{ bundled: true }`, e.g. Inter's local `InterVariable.ttf`). The
  * subset-load observer uses this to skip remote per-subset fetches: the
  * bundled binary already covers every real glyph and rare uncovered symbols
- * bake per-char from it via the re-bake observer — so fetching a remote
+ * bake per-char from it via the re-bake observer, so fetching a remote
  * subset for a bundled slot is always wasted work.
  */
 export function isBundledFont(
@@ -749,7 +749,7 @@ export function isBundledFont(
 }
 
 /**
- * Returns the slot's CANONICAL entry — the bundled / unsubsetted typeface
+ * Returns the slot's CANONICAL entry: the bundled / unsubsetted typeface
  * the bootstrap path registered. Subset entries are NOT returned here; use
  * `getRegisteredAllSubsets` or `getCoveringFont` for the per-codepoint
  * shape-pipeline use case.
@@ -774,9 +774,9 @@ export function getRegistered(
  *   - If `italic` was requested but no italic face exists at that weight,
  *     fall back to the non-italic face at the same weight.
  *   - For weight selection, use the CSS Fonts L4 directional walk:
- *       • target weight ≤ 500 — try DOWN to 400, then UP from 401;
- *       • target weight ≥ 600 — try UP, then DOWN.
- *     (The 401–499 sub-range still falls back DOWN first per the spec.)
+ *       • target weight ≤ 500: try DOWN to 400, then UP from 401;
+ *       • target weight ≥ 600: try UP, then DOWN.
+ *     (The 401-499 sub-range still falls back DOWN first per the spec.)
  *   - If no italic face exists for any weight in the family, fall back to a
  *     non-italic face of the same family.
  *
@@ -798,7 +798,7 @@ export function getNearestRegistered(
     return pickByCssWeightAlgorithm(sameSlant, weight);
   }
 
-  // Italic was requested but none registered — fall back to non-italic of the
+  // Italic was requested but none registered: fall back to non-italic of the
   // same family per CSS Fonts L4 ("matching font face" step).
   if (italic) {
     const nonItalic = getAllRegistered().filter(
@@ -813,7 +813,7 @@ export function getNearestRegistered(
 }
 
 /**
- * Returns ALL registered entries across all slots — canonical and subset.
+ * Returns ALL registered entries across all slots: canonical and subset.
  * Used by the shape pipeline to build the harfbuzzjs font provider with every
  * available typeface registered (so per-codepoint fallback resolves to
  * the subset whose `unicodeRanges` cover the character).
@@ -875,7 +875,7 @@ export function clearFontRegistry(): void {
  *   - target ≥ 600: search UP to 900, then DOWN from target-1.
  *
  * We implement this as a sort over `(directionalDistance, fallbackDistance)`
- * tuples — same outcome, simpler code:
+ * tuples; same outcome, simpler code:
  *   - "preferred direction first" → bias the comparator so candidates in the
  *     preferred direction sort before candidates in the wrong direction at
  *     the same absolute distance.
@@ -924,9 +924,9 @@ function teardown(entry: RegisteredFont): void {
     ).document?.fonts;
     fonts?.delete?.(entry.fontFace);
   } catch {
-    // Browser API absent or threw — non-fatal.
+    // Browser API absent or threw: non-fatal.
   }
-  // harfbuzzjs Face/Font handles use FinalizationRegistry — no explicit
+  // harfbuzzjs Face/Font handles use FinalizationRegistry: no explicit
   // `.delete()` exists. The library reclaims native memory once the JS
   // references drop, which happens when the entry is removed from the
   // registry below.
@@ -940,7 +940,7 @@ async function registerBrowserFontFace(
   unicodeRange?: string,
   publish = true,
 ): Promise<{ fontFace: FontFace; publish(): void }> {
-  // The browser API isn't available in every test environment — jsdom doesn't
+  // The browser API isn't available in every test environment: jsdom doesn't
   // implement FontFace by default. Fall back to a stub FontFace so the
   // harfbuzzjs side stays registered. Production code paths run in a real
   // browser where these globals exist.
@@ -953,7 +953,7 @@ async function registerBrowserFontFace(
   }
   // The browser FontFace API supports per-(family, weight, style) descriptors
   // so DOM measurement can resolve the right face when CSS asks for a given
-  // weight. `unicodeRange` adds per-codepoint routing — when multiple
+  // weight. `unicodeRange` adds per-codepoint routing. When multiple
   // subsets are registered under the same family, the browser picks the
   // typeface whose declared range covers each rendered character. Without
   // it, the browser uses the LAST registered face for everything, which

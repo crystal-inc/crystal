@@ -45,21 +45,21 @@ describe('decodeVectorCommands', () => {
     expect(closed).toBe(true);
     expect(vertices).toHaveLength(3);
 
-    // v0 — move target, no handles
+    // v0: move target, no handles
     expect(vertices[0]).toMatchObject({
       x: 10,
       y: 20,
       handleIn: null,
       handleOut: null,
     });
-    // v1 — line target; cubic that follows sets its handleOut = c1 - v1 (relative)
+    // v1: line target; cubic that follows sets its handleOut = c1 - v1 (relative)
     expect(vertices[1]).toMatchObject({
       x: 30,
       y: 20,
       handleIn: null,
       handleOut: { x: 10, y: 0 },
     });
-    // v2 — cubic end; handleIn = c2 - v2 (relative)
+    // v2: cubic end; handleIn = c2 - v2 (relative)
     expect(vertices[2]).toMatchObject({
       x: 50,
       y: 40,

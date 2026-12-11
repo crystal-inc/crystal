@@ -170,7 +170,7 @@ describe('computeSnap', () => {
   // ── Completeness: every moving like-axis line snaps to every target
   // like-axis line (full 3×3 cross-match per axis). Pins the behavior that
   // a moving LEFT can snap to a target RIGHT/CENTER, a moving CENTER to a
-  // target edge, etc. — not just same-key-to-same-key. ──
+  // target edge, etc. not just same-key-to-same-key. ──
   describe('cross-axis line matching (3×3)', () => {
     it('moving right edge snaps to sibling left edge (adjacency on the other side)', () => {
       // moving.right = 100, sibling.left = 98 → delta 2, snap right→98.
@@ -248,7 +248,7 @@ describe('computeSnap', () => {
       // from every sibling point (> threshold), so the ONLY two in-threshold
       // candidates are the edge + center at the same delta. X_TARGET_KEYS iterates
       // edges before centers and computeSnap keeps the FIRST candidate at a given
-      // delta — so the snap lands on the EDGE (value 0), not the center (value 20).
+      // delta, so the snap lands on the EDGE (value 0), not the center (value 20).
       const moving = { x: 10, y: 500, width: 300, height: 40 };
       const siblings: SnapTarget[] = [
         {

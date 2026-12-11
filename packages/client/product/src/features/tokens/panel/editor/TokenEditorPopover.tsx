@@ -36,7 +36,7 @@ import { DraftValidationContext } from '@repo/ui-kit/hooks';
 import { TokenEditScope } from './TokenEditScope';
 import type { TokenEditorFlush, TokenEditorTarget } from './useTokenEditor';
 
-/** Editor width (px) — spec §4.5's ~272px anchored card. */
+/** Editor width (px): spec §4.5's ~272px anchored card. */
 export const TOKEN_EDITOR_WIDTH = 272;
 const FIELD_LABEL = 'text-property-label text-app-label-muted';
 const INPUT =
@@ -59,7 +59,7 @@ interface TokenEditorPopoverProps {
 /**
  * The one Token editor (spec §4.5), anchored beside whatever opened it. Create
  * commits on Enter / "Create"; Esc cancels. Edit previews live and commits on
- * close (✕ / Esc / Enter) — and when it is replaced or unmounted, through
+ * close (✕ / Esc / Enter), and when it is replaced or unmounted, through
  * `draft.flush`; a failed commit keeps it open, an unsavable draft stays open
  * on Enter and is discarded on ✕ / Esc. Remount per target (`key`).
  *

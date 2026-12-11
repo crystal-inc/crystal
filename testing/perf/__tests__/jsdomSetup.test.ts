@@ -29,8 +29,8 @@ describe('installJsdomStubs', () => {
     expect(() => surface!.canvas.releasePointerCapture(1)).not.toThrow();
     expect(surface.canvas.hasPointerCapture(1)).toBe(false);
     expect(document.body.contains(surface.container)).toBe(true);
-    // A real ResizeObserver constructed against the stub must not throw —
-    // this is the guard `canvasDensityWatcher` needs to survive init.
+    // A real ResizeObserver constructed against the stub must not throw.
+    // This is the guard `canvasDensityWatcher` needs to survive init.
     expect(() =>
       new ResizeObserver(() => {}).observe(surface!.canvas),
     ).not.toThrow();
@@ -54,7 +54,7 @@ describe('installJsdomStubs', () => {
     first.restore();
     expect(window.devicePixelRatio).toBe(originalDpr);
 
-    // A DIFFERENT dpr on the second cycle — if restore() had hard-coded a
+    // A DIFFERENT dpr on the second cycle. If restore() had hard-coded a
     // "put it back to 1" default, or had failed to snapshot the descriptor
     // at all, this is the case that would catch it.
     const second = installJsdomStubs({ width: 800, height: 600, dpr: 3 });

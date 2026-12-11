@@ -40,7 +40,7 @@ export function ThemeColumnsTable({
 
   // The Value mode's search (`matchesTokenQuery`): a literal, case-insensitive
   // substring of the path or the value. A row here has one value per Theme, so
-  // it matches when ANY column's resolved text does — what the user reads.
+  // it matches when ANY column's resolved text does: what the user reads.
   const needle = query.trim().toLowerCase();
   const allRows = model?.rows ?? [];
   const rows =
@@ -159,7 +159,7 @@ export function ThemeColumnsTable({
                         <Tooltip
                           description={`Not defined under ${column.name}`}
                         >
-                          <span className='px-1 text-app-label-muted'>—</span>
+                          <span className='px-1 text-app-label-muted'>-</span>
                         </Tooltip>
                       </td>
                     );

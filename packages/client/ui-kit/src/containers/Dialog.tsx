@@ -40,7 +40,7 @@ interface DialogProps {
   /** `bare` drops the panel surface (fill, border, shadow) so the caller's
    *  `style` dresses the dialog on its own. Default: `panel`. */
   surface?: 'panel' | 'bare';
-  /** Accessible name for the dialog (`aria-label`). Strongly recommended — a
+  /** Accessible name for the dialog (`aria-label`). Strongly recommended: a
    *  dialog with no name is announced as just "dialog". */
   ariaLabel?: string;
   children: ReactNode;
@@ -56,7 +56,7 @@ const DRAG_HANDLE = '[data-dialog-header]';
  *  Pass `anchor` to open at a specific position and enable dragging.
  *
  *  Escape is the overlay subsystem's, not this component's. A dialog that must
- *  survive it says so in its own `onClose` — every guard in the app today (a
+ *  survive it says so in its own `onClose`: every guard in the app today (a
  *  capture mid-flight, a rename mutation still in the air) already reads that
  *  way, so the key and the ✕ are refused by one rule instead of two. */
 export function Dialog({
@@ -79,16 +79,16 @@ export function Dialog({
     onOpenChange: (next) => {
       if (!next) onClose();
     },
-    // A dialog has nothing to anchor AGAINST — a centered one is centred by its
-    // own backdrop and a dragged one is placed by the hand that moved it — so
+    // A dialog has nothing to anchor AGAINST (a centered one is centred by its
+    // own backdrop and a dragged one is placed by the hand that moved it) so
     // `null` skips positioning entirely and no `autoUpdate` loop is started to
     // fight either of them. `floatingStyles` is deliberately not read.
     anchor: null,
     role: 'dialog',
     // Escape belongs to `useDismiss`, which listens on the DOCUMENT. That is
     // the whole point of routing through here: this component used to handle
-    // the key on its own element, so the moment focus left the subtree — Save
-    // unmounting the button that held it is enough — the key went to <body>
+    // the key on its own element, so the moment focus left the subtree (Save
+    // unmounting the button that held it is enough) the key went to <body>
     // and a full-screen modal could no longer be put away.
     //
     // Outside-press stays ours. For a centered dialog the floating element IS
@@ -106,7 +106,7 @@ export function Dialog({
   return (
     <OverlayPortal nodeId={nodeId}>
       {/* Centered dialogs are blocking modals (trap + inert siblings). The
-          DRAGGABLE variant is a movable panel, NOT modal — `modal` would
+          DRAGGABLE variant is a movable panel, NOT modal: `modal` would
           aria-hide sibling portals, including a ContextMenu opened from a row
           inside it. `modal={false}` keeps focus management without inerting. */}
       <FloatingFocusManager
@@ -198,7 +198,7 @@ function DraggableContent({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Owns drag-from-header AND keeps the modal on-screen: clamps on every move,
-  // on window resize, and on mount/show — so the initial anchor position is
+  // on window resize, and on mount/show, so the initial anchor position is
   // pulled into view and the modal can never be dragged fully off-screen.
   useDragBounds({
     targetRef: containerRef,

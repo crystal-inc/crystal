@@ -35,14 +35,14 @@ interface PreparedControlActivation {
 export interface ControlActivationOptions {
   readonly scrollContainer?: ControlElement;
   /**
-   * Which button the pointer presses. `'secondary'` is a right-click — the
+   * Which button the pointer presses. `'secondary'` is a right-click: the
    * gesture that asks a control for its context menu.
    *
    * A secondary press is ALWAYS aimed at a point, on every adapter: no
    * accessibility bridge offers "open this control's menu" by name, so there is
    * no named route to fall back on. Saying so here rather than at each call
-   * site is what keeps the reachability guarantee below — scroll it into view,
-   * then settle on the point BEING the control's own — attached to a
+   * site is what keeps the reachability guarantee below (scroll it into view,
+   * then settle on the point BEING the control's own) attached to a
    * right-click as firmly as it is to a click.
    */
   readonly button?: 'primary' | 'secondary';
@@ -53,17 +53,17 @@ export interface ControlActivationOptions {
    * Why this control cannot be reached by NAME, when it cannot.
    *
    * On Mac2 a control is normally activated through the accessibility bridge by
-   * naming it, which asks nothing of its reported geometry — see the handler
+   * naming it, which asks nothing of its reported geometry; see the handler
    * table below for why that matters. Four kinds of control are not reachable
    * that way, and each says which it is:
    *
-   * - `'takes-focus'` — typing follows the click. Naming activates a web input
+   * - `'takes-focus'`: typing follows the click. Naming activates a web input
    *   without moving focus into it, so the keystrokes would go nowhere.
-   * - `'menu-item'` — the bridge does not activate a menu item by name at all:
+   * - `'menu-item'`, the bridge does not activate a menu item by name at all:
    *   measured, the menu stayed open and the item never fired.
-   * - `'opens-menu'` — a web button must dispatch a real pointer click so its
+   * - `'opens-menu'`: a web button must dispatch a real pointer click so its
    *   portalled menu is reliably mounted before the option lookup begins.
-   * - `'requires-pointer-event'` — the native accessibility action is accepted
+   * - `'requires-pointer-event'`: the native accessibility action is accepted
    *   but the WebKit control does not receive the pointer event it handles.
    *
    * These controls need a verified pointer aim. A covered text input can
@@ -88,7 +88,7 @@ interface ControlActivation {
 
 interface ActivationRequest {
   readonly elementId: string;
-  /** Absent when the control is named rather than aimed at — see the handlers. */
+  /** Absent when the control is named rather than aimed at; see the handlers. */
   readonly program: InputProgram | undefined;
   readonly aimed: boolean;
 }
@@ -132,14 +132,14 @@ const ACTIVATION_HANDLERS = Object.freeze({
     async ({ program }) => {
       await executeProgram(requireProgram(program));
     },
-  // A CONTROL IS NAMED; A POINT IS AIMED AT — and on Mac2 the choice is forced.
+  // A CONTROL IS NAMED; A POINT IS AIMED AT, and on Mac2 the choice is forced.
   //
   // The native accessibility bridge reports geometry for a web control that is
   // not always the control's own: measured, a 32pt square button reported 174pt
   // wide, inflated leftward across the menu triggers preceding it, right edge
   // correct and left edge not, while the buttons that ARE menus reported their
-  // true width. A point derived from such a rect lands on a neighbouring control
-  // — silently, and only on this profile.
+  // true width. A point derived from such a rect lands on a neighbouring control:
+  // silently, and only on this profile.
   //
   // So an activation-only control is NAMED: XCTest sends a real click to the
   // real control, and it is the only party that knows where the control is. A
@@ -206,7 +206,7 @@ interface PointerAimMiss {
  *
  * - the control had walked BELOW THE FOLD as the list grew, so the aim landed
  *   outside the window and hit nothing at all;
- * - a floating affordance was painted OVER it — the panel's tools pill, pinned
+ * - a floating affordance was painted OVER it: the panel's tools pill, pinned
  *   to the bottom-right of the list, covering the `+` of whichever type-group
  *   row happened to scroll under it;
  * - the overlay SCROLLBAR raised by the scroll this very function performs was
@@ -214,19 +214,19 @@ interface PointerAimMiss {
  *   sits, and swallowed the point for about two seconds.
  *
  * None of the three raised anything. The test reported the CONSEQUENCE several
- * steps later — a panel that never opened — and the click into nothing was
+ * steps later, a panel that never opened, and the click into nothing was
  * nowhere in the story.
  *
  * So: scroll the minimum, and if the aim is already the control's own, leave
  * the view exactly as the test arranged it. Otherwise put the control in the
  * MIDDLE of its scroll port, which is what answers both a control against the
- * fold and one under something pinned to an edge, and then WAIT — without
+ * fold and one under something pinned to an edge, and then WAIT, without
  * scrolling again, since re-scrolling would keep re-raising the very scrollbar
  * that has to fade. A control that never becomes reachable is reported as
  * ITSELF, naming what the pointer would have hit instead.
  *
  * Only the control ITSELF, or something inside it, counts as reached. An
- * ANCESTOR does not — and that distinction is the whole of the third case
+ * ANCESTOR does not, and that distinction is the whole of the third case
  * above: a shown overlay scrollbar is reported by the DOM as a hit on the
  * SCROLL CONTAINER, which is an ancestor of nearly everything it holds, so
  * treating ancestors as the control would call every obstructed aim a hit.
@@ -239,14 +239,14 @@ interface PointerAimMiss {
  * the element's origin, and it only falls back to `Element.scrollIntoView` when
  * that action THROWS. In the packaged macOS app's WebView the wheel action is
  * accepted and scrolls nothing, so the fallback never runs and the control
- * stays exactly where it was — which is how a Token chip below the fold came to
+ * stays exactly where it was, which is how a Token chip below the fold came to
  * be reported as "outside the window" 55 times in one run while the same chip
  * on web was reached without comment.
  *
  * A synthesized wheel gesture is also the wrong PRIMITIVE here. This function
  * is not reproducing a user's scrolling; it is establishing a precondition, and
  * a precondition wants the deterministic API rather than a gesture whose effect
- * has to be measured afterwards to be believed. `instant` for the same reason —
+ * has to be measured afterwards to be believed. `instant` for the same reason:
  * a smooth scroll would still be travelling when the aim is next measured.
  */
 async function scrollControlIntoView(
@@ -276,7 +276,7 @@ async function scrollControlIntoView(
  *
  * The edge that matters here is the RIGHT one: the Tokens panel's overlay
  * scrollbar sits over its container's right edge, and a type group's `+` is
- * 20px wide and right-aligned there — so the centre of that button is under the
+ * 20px wide and right-aligned there, so the centre of that button is under the
  * scrollbar and the button never becomes reachable. On the web that scrollbar
  * fades after about two seconds and the wait below outlived it; in the packaged
  * macOS app it does not fade at all, which is 13 authoring cases that could
@@ -317,7 +317,7 @@ type AimOutcome =
 
 /**
  * Bring a control into view and settle on a point inside it that the pointer
- * will actually reach — then hand that point BACK.
+ * will actually reach, then hand that point BACK.
  *
  * Returning it is the point of the exercise. This used to prove the centre was
  * reachable and leave the caller to compute a click point of its own, which was
@@ -392,7 +392,7 @@ async function prepareControlForPointer(
  */
 const POINTER_AIM_TIMEOUT_MS = 5000;
 
-/** What the wait settles ON — an aim that is the control's own. */
+/** What the wait settles ON: an aim that is the control's own. */
 const POINTER_AIM_REACHED = 'the control itself';
 
 /**
@@ -403,15 +403,15 @@ function describeMiss(miss: PointerAimMiss | null): string {
   if (miss === null) return POINTER_AIM_REACHED;
   const where = `point ${JSON.stringify(miss.point)} of rect ${JSON.stringify(miss.rect)} in viewport ${JSON.stringify(miss.viewport)}`;
   return miss.hit === null
-    ? `nothing at ${where} — it is outside the window`
+    ? `nothing at ${where}: it is outside the window`
     : `${miss.hit} painted over ${where}`;
 }
 
 /**
  * The name of this question, passed to the page.
  *
- * A control element is asked TWO things through the same `execute` channel — its
- * bounds, and what the pointer would hit at them — and the call itself says
+ * A control element is asked TWO things through the same `execute` channel (its
+ * bounds, and what the pointer would hit at them) and the call itself says
  * which only by the function it carries. Naming the question is what lets a fake
  * DOM answer the one it was asked instead of returning its bounds to both.
  */
@@ -580,7 +580,7 @@ export function createControlActivation(
         activationOptions.button !== 'secondary',
       );
       if (verifiedAim !== null && 'activate' in verifiedAim) return verifiedAim;
-      // Scrolling happens only inside a container the caller named — see
+      // Scrolling happens only inside a container the caller named; see
       // `scrollMac2ControlIntoView` for why nothing else is scrolled.
       const aimed =
         activationOptions.mustBeAimed !== undefined ||

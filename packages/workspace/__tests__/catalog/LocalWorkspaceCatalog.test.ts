@@ -40,7 +40,7 @@ async function ownProject(
 
 /**
  * The bootstrap-seeded project, for cases that need a valid placement but never
- * list it back — creating one would be an extra mutation, and the notification
+ * list it back: creating one would be an extra mutation, and the notification
  * cases here count those.
  */
 async function seededProjectId(
@@ -260,7 +260,7 @@ describe('LocalWorkspaceCatalog', () => {
       await expect(reopened.getLocalIdentity()).resolves.toEqual(identity);
       await reopened.destroy();
       expect(inspectResources(dbName)).toBe(0);
-      // Four ids per bootstrap — user, team, first project, first workspace — generated once
+      // Four ids per bootstrap (user, team, first project, first workspace) generated once
       // however many times the catalog is reopened.
       expect(generateId).toHaveBeenCalledTimes(4);
     } finally {

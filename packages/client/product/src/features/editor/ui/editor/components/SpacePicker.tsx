@@ -18,7 +18,7 @@ import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 import { usePagePreviews } from '@/features/editor/core/page-previews/usePagePreviews';
 
 /**
- * A card's look: a canvas pane in miniature — the pane's radius and its
+ * A card's look: a canvas pane in miniature, the pane's radius and its
  * shadow. A page's card is painted in that page's own canvas colour; the
  * others in the plain surface.
  */
@@ -39,7 +39,7 @@ interface SpaceCard {
 /**
  * The empty half of a split: what can go beside the view on screen. Every
  * other page and
- * open browser as a card — a large preview of what it holds and its name —
+ * open browser as a card, a large preview of what it holds and its name,
  * two to a row, each group ending in a card that starts a new one, scrolling
  * when the list is long.
  */
@@ -154,8 +154,8 @@ export function SpacePicker() {
   );
 }
 
-/** One kind of view, its cards two to a row — each a preview large enough
- *  to recognise — and nothing when there is none. */
+/** One kind of view, its cards two to a row: each a preview large enough
+ *  to recognise, and nothing when there is none. */
 function CardGroup({
   label,
   cards,

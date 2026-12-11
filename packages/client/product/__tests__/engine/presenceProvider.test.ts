@@ -10,7 +10,7 @@ async function freshProvider() {
   return mod;
 }
 
-describe('presenceProvider — keyed subscription for local-only plugin preview', () => {
+describe('presenceProvider: keyed subscription for local-only plugin preview', () => {
   it('filters local and shared preview notifications and reports exact deletion', async () => {
     const { presenceProvider: p } = await freshProvider();
     const cb = vi.fn();

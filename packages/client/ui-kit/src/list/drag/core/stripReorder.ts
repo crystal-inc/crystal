@@ -125,7 +125,7 @@ export function resolveStripPull({
   };
 }
 
-/** Asked for less motion, slots still go where they belong — only instantly. */
+/** Asked for less motion, slots still go where they belong: only instantly. */
 function prefersReducedMotion(): boolean {
   return (
     typeof window.matchMedia === 'function' &&

@@ -89,7 +89,7 @@ export function ColorModifierEditor({
       <label className={MODIFIER_FIELD_CLASS_NAME}>
         <span className='text-[var(--foreground-muted)]'>Amount</span>
         <Tooltip
-          description={error ?? 'Amount — number 0–1 or {token} reference'}
+          description={error ?? 'Amount: number 0-1 or {token} reference'}
         >
           <TokenInput
             {...bindings}
@@ -126,7 +126,7 @@ export function ColorModifierEditor({
 
 /**
  * Accepts a literal number in [0, 1] or a `{token}`/`$token` reference.
- * Engine resolves the source string later — the picker only needs to confirm
+ * Engine resolves the source string later: the picker only needs to confirm
  * shape so we don't store junk like "abc" as the modifier amount.
  */
 function parseAmount(input: string): ParseResult<string> {
@@ -138,7 +138,7 @@ function parseAmount(input: string): ParseResult<string> {
     return { ok: true, value: trimmed };
   return {
     ok: false,
-    error: 'Expected a number in 0–1 or a {token} reference',
+    error: 'Expected a number in 0-1 or a {token} reference',
   };
 }
 

@@ -84,10 +84,10 @@ interface StagedBase {
   /**
    * Stage a `set-component-property` op for one component/variant property on this
    * node (`defId` = the property's stable host key). NOT a settable field (it has
-   * no create-config route) — a dedicated emit method, so it lives on the handle
+   * no create-config route): a dedicated emit method, so it lives on the handle
    * for the façade's `setProperties`/`setVariantProperty` to call. The op is ALWAYS
    * staged here; whether the TARGET is a valid carrier is a HOST-adapter decision at
-   * commit — only an instance carries these properties, so figma / crystal reject a
+   * commit: only an instance carries these properties, so figma / crystal reject a
    * non-instance target with a typed `Unavailable`, and penpot rejects typed props
    * outright (penpot#7518). It is NEVER a silent no-op at the host.
    */
@@ -103,7 +103,7 @@ interface StagedBase {
   insertChild(index: number, child: Pick<StagedAll, 'ref'>): void;
 }
 
-/** Per-kind staged shape — only the fields that kind can carry. */
+/** Per-kind staged shape: only the fields that kind can carry. */
 interface StagedByKind {
   rect: StagedBase & {
     fills: Paint[];
@@ -126,7 +126,7 @@ interface StagedByKind {
   line: StagedBase & { strokes: Stroke[]; effects: Effect[] };
 }
 
-/** The wide handle `node(id)` / `selection` hand back — every writable property. */
+/** The wide handle `node(id)` / `selection` hand back: every writable property. */
 export interface StagedAll extends StagedBase {
   fills: Paint[];
   strokes: Stroke[];

@@ -21,8 +21,8 @@ import {
 interface DefaultApplyPolicy {
   readonly properties: readonly TokenPropertyTarget[];
   /**
-   * `'one'` — the first preferred Property the layer actually has.
-   * `'all'` — every target of every listed Property, because the type names a
+   * `'one'`: the first preferred Property the layer actually has.
+   * `'all'`, every target of every listed Property, because the type names a
    * whole set rather than one slot: a size is both axes, a stroke width is the
    * width of every stroke.
    */
@@ -30,7 +30,7 @@ interface DefaultApplyPolicy {
 }
 
 /**
- * Where a left click puts each Token type — the table a designer would argue
+ * Where a left click puts each Token type: the table a designer would argue
  * with, written down instead of emerging from the order in which
  * `collectAvailableTargets` happens to push things.
  *
@@ -39,9 +39,9 @@ interface DefaultApplyPolicy {
  *
  * A type names more than one Property only where those Properties are the
  * same idea wearing different clothes. A colour is paint, and a layer's paint
- * is its fill, then its stroke, then a shadow's colour — each is still "the
+ * is its fill, then its stroke, then a shadow's colour: each is still "the
  * colour of this layer". `spacing` names only `layout.gap`, because the rest
- * of its `appliesTo` — positions, shadow geometry — are different ideas that
+ * of its `appliesTo` (positions, shadow geometry) are different ideas that
  * merely happen to be measured in the same units.
  *
  * The three composite types name the Property they own for the record only.
@@ -89,11 +89,11 @@ const DEFAULT_APPLY: Readonly<Record<TokenType, DefaultApplyPolicy>> = {
  * target" fallback. It read as a safety net and was really a coin toss on the
  * order of a list nobody wrote for this purpose: `spacing` on a layer with no
  * auto-layout has no gap to set, so the click fell through to whatever came
- * first in its `appliesTo` — the layer's X on a plain shape, the shadow's blur
+ * first in its `appliesTo`; the layer's X on a plain shape, the shadow's blur
  * on a shadowed one. Both write a Property the user did not ask for, and one
  * of them visibly slides the shape sideways. A click that cannot honour its
  * type's default declines instead; right-click still offers every compatible
- * target, so nothing becomes unreachable — the user is only asked which one.
+ * target, so nothing becomes unreachable: the user is only asked which one.
  *
  * Right-click "Apply as …" bypasses this and passes an explicit `target` to
  * `applyToken`. Callers wanting the canonical scalar default can read
@@ -172,7 +172,7 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
     { kind: 'appearance-visibility' },
   );
 
-  // Spacing — auto-layout padding + gap when the frame has layout.
+  // Spacing: auto-layout padding + gap when the frame has layout.
   if (hasComponent(node, 'children') && node.components.children.flexLayout) {
     targets.push(...FLEX_LAYOUT_LENGTH_BINDING_TARGETS);
   }
@@ -187,7 +187,7 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
     targets.push(...FLEX_ITEM_BOUND_BINDING_TARGETS);
   }
 
-  // Border radius — all + 4 corners when the node supports cornerRadius.
+  // Border radius: all + 4 corners when the node supports cornerRadius.
   if (node.components.cornerRadius) {
     targets.push(
       { kind: 'cornerRadius', field: 'all' },
@@ -198,7 +198,7 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
     );
   }
 
-  // Stroke width — one entry per stroke. `itemIndex` pins each target to its
+  // Stroke width: one entry per stroke. `itemIndex` pins each target to its
   // exact stroke so a fan-out over several UNSTAMPED strokes stamps each item
   // correctly (see `ensureCollectionReferenceId`).
   if (strokes) {
@@ -231,7 +231,7 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
 
 /**
  * All binding targets on a node compatible with the given token type,
- * in canonical order — the first element is the heuristic best-match target.
+ * in canonical order: the first element is the heuristic best-match target.
  *
  * Callers (e.g. right-click "Apply as..." submenu) walk the list when the
  * user wants to pick an explicit target instead of the default. The

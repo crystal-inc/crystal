@@ -81,7 +81,7 @@ export interface InputHandler extends EnginePlugin {
   /**
    * Which of the measured gestures this handler is performing RIGHT NOW, for
    * input→paint latency. `null` (or absent) means this handler's input is not
-   * measured — an unclassified sample would land in whichever bucket happened
+   * measured: an unclassified sample would land in whichever bucket happened
    * to be nearest, which is worse than a gap.
    *
    * Asked per event, because one handler performs more than one: a click on a
@@ -260,7 +260,7 @@ export class InteractionLayer extends EngineLayer {
     if (!this.context?.interactionTasks.canStart()) return;
     this.reconcileContext();
     // Classify BEFORE dispatching. A pointer-up ENDS its gesture, so asking the
-    // handler afterwards asks about a gesture that no longer exists — the
+    // handler afterwards asks about a gesture that no longer exists: the
     // release of a drag would report itself as a selection.
     const activeBefore = this.activeHandler;
     const gestureBefore =
@@ -302,7 +302,7 @@ export class InteractionLayer extends EngineLayer {
       }
       throw error;
     }
-    // A gesture in flight owns chrome that lives NOWHERE ELSE — the marquee
+    // A gesture in flight owns chrome that lives NOWHERE ELSE: the marquee
     // band, a creation preview, the guides a snap is drawing. None of it is in
     // the document, so no scene or selection change announces it, and a frame
     // has to be asked for or the gesture is invisible until something else
@@ -313,7 +313,7 @@ export class InteractionLayer extends EngineLayer {
     //
     // Asked for HERE, once, rather than in each gesture: this is the only place
     // that knows a gesture is latched, so an interaction cannot be written that
-    // forgets to draw itself. `activeBefore` covers the release — `pointerup`
+    // forgets to draw itself. `activeBefore` covers the release: `pointerup`
     // clears the handler inside `dispatch`, and the frame that removes the band
     // is the one that matters most. An idle hover latches nothing and so still
     // wakes nothing; render-on-demand is unchanged outside a gesture.

@@ -13,7 +13,7 @@ import { seededRandom } from '../../../scripts/canvasPerfStatistics.mjs';
 /**
  * Canvas performance rig. Explicit-only: it measures, it asserts nothing about
  * speed. Each step drives real input through the application and reads back
- * the in-page probe (`window.__crystalPerf`, E2E builds only) — frame gaps,
+ * the in-page probe (`window.__crystalPerf`, E2E builds only): frame gaps,
  * TS engine stage time, render-core time, input dispatch time.
  *
  *   CRYSTAL_PERF_SCENES=modern-100k,mixed-100k   scenes to run (default both)
@@ -38,8 +38,8 @@ import { seededRandom } from '../../../scripts/canvasPerfStatistics.mjs';
 
 /**
  * CRYSTAL_PERF_FILE=<file.crystal> measures a user's file instead of a scene:
- * select everything, copy, paste — CRYSTAL_PERF_DOUBLINGS times (default 9),
- * each round doubling the page — and nothing else.
+ * select everything, copy, paste (CRYSTAL_PERF_DOUBLINGS times (default 9),
+ * each round doubling the page) and nothing else.
  */
 const PERF_FILE = process.env.CRYSTAL_PERF_FILE ?? null;
 const DOUBLINGS = Number(process.env.CRYSTAL_PERF_DOUBLINGS ?? 9);
@@ -601,7 +601,7 @@ describe('canvas performance rig', function () {
         trackSceneWebProcess(webProcessesBeforeLoad);
       save();
       // CRYSTAL_PERF_REOPEN=1 reloads the app so the steps run on the file as
-      // a user meets it — opened from disk — not on a scene the editor watched
+      // a user meets it, opened from disk, not on a scene the editor watched
       // being written (with that session's history and pending geometry).
       if (process.env.CRYSTAL_PERF_REOPEN === '1')
         report.reopenMs = await reopen(

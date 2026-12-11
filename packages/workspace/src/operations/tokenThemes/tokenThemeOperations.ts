@@ -176,7 +176,7 @@ export function deleteTokenTheme(
   const result = mutation.themes().deleteTokenTheme(themeId);
   if (result.ok) {
     // Deleting the last Token Theme takes its Group too, and a node's override is
-    // keyed by GROUP — so an override naming that Group has to go in the same
+    // keyed by GROUP, so an override naming that Group has to go in the same
     // action, or it survives pointing at nothing.
     const removedGroupId = result.removedGroupId;
     const scopes = removeNodeOverrides(

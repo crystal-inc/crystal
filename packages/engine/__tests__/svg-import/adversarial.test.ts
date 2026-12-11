@@ -3,8 +3,8 @@ import { parseSvg, MAX_SVG_NESTING_DEPTH } from '../../src/svg-import/parseSvg';
 import type { BaseNode } from '../../src/nodes/types';
 
 /**
- * Adversarial / oversized SVG + CSS inputs. Every case must FAIL GRACEFULLY —
- * a clean typed error, a bounded result, or a skip-report entry — never a
+ * Adversarial / oversized SVG + CSS inputs. Every case must FAIL GRACEFULLY
+ * (a clean typed error, a bounded result, or a skip-report entry) never a
  * crash, hang, unbounded allocation, or OOM. Malicious markup does not abort
  * the boundary uncontrollably; it is rejected or bounded at `parseSvg`.
  */
@@ -22,11 +22,11 @@ function countNodes(root: BaseNode): number {
   return n;
 }
 
-describe('parseSvg — adversarial inputs', () => {
+describe('parseSvg: adversarial inputs', () => {
   it('does NOT expand XML entities (billion-laughs stays bounded, no OOM)', async () => {
     // A classic entity-expansion bomb: &lol9; would expand to ~10^9 "lol" if the
     // parser processed internal DTD entities. svgson (xml-reader) does not expand
-    // custom entities, so `&lol9;` stays literal text — bounded output, no OOM.
+    // custom entities, so `&lol9;` stays literal text: bounded output, no OOM.
     // This is a REGRESSION GUARD: the input is already safe.
     const entities = `<!DOCTYPE lolz [
       <!ENTITY lol "lol">
@@ -89,7 +89,7 @@ describe('parseSvg — adversarial inputs', () => {
 
   it('handles a pathologically long single selector/value without crashing', async () => {
     // A 200k-char class selector + a 200k-char declaration value. css-tree is
-    // robust to these — bounded parse, import continues. REGRESSION GUARD.
+    // robust to these: bounded parse, import continues. REGRESSION GUARD.
     const bigSel = '.' + 'a'.repeat(200_000);
     const bigVal = 'stroke-width:' + '9'.repeat(200_000);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>${bigSel}{${bigVal}}</style><rect width="5" height="5"/></svg>`;

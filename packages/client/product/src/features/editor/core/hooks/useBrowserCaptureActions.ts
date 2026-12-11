@@ -219,14 +219,14 @@ export function useBrowserCaptureActions(
       const out = await capture('selection');
       if (!out) return;
       copyCapturedLayers(out.ir);
-      notify(`Copied “${out.name}” — paste with ⌘V`, {});
+      notify(`Copied “${out.name}”. Paste with ⌘V`, {});
     });
   };
 
   /**
    * Ref callback for the browser's root element: listens to the picker pill for
    * as long as that element is mounted. A new callback every render makes React
-   * swap the subscription, so a press always acts on the editor as it is now —
+   * swap the subscription, so a press always acts on the editor as it is now,
    * without an effect, and without writing a ref during render.
    */
   const listenToPicker = () =>

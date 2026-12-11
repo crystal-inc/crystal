@@ -8,7 +8,7 @@ import { useLayersContext } from '../context/LayersContext';
 
 /** Page list with drag reorder, inline rename, and context menu. The
  *  primary add-page entry-point lives on the section header (via
- *  `Layers.AddPageButton`) — this component renders only the rows. */
+ *  `Layers.AddPageButton`). This component renders only the rows. */
 export function LayersPages() {
   const { pages, activePageId } = usePages();
   const {

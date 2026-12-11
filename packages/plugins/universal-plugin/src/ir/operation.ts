@@ -54,7 +54,7 @@ export interface NodeSnapshot {
 /**
  * The self-contained write stream. A `create` op CARRIES its fully-resolved
  * config (defaults ⊕ overrides) so a host can materialize the node from the
- * create op alone — no out-of-band defaults contract. The typed `set-*` ops
+ * create op alone: no out-of-band defaults contract. The typed `set-*` ops
  * then re-state exactly the fields the author touched.
  */
 export type Operation =
@@ -81,9 +81,9 @@ export type Operation =
     }
   | { kind: 'set-fills'; ref: NodeId; value: Paint[] }
   | { kind: 'set-strokes'; ref: NodeId; value: Stroke[] }
-  // Replace the WHOLE effect array on a node (the neutral `Effect[]` — every kind:
+  // Replace the WHOLE effect array on a node (the neutral `Effect[]` (every kind):
   // drop/inner shadow + layer/background blur). Field-routed from the `effects`
-  // create-config field. ONE field carries all kinds — no runtime classification.
+  // create-config field. ONE field carries all kinds: no runtime classification.
   | { kind: 'set-effects'; ref: NodeId; value: Effect[] }
   | { kind: 'set-text'; ref: NodeId; characters: string }
   | {
@@ -123,7 +123,7 @@ export type Operation =
   | { kind: 'set-layout-grids'; ref: NodeId; value: LayoutGrid[] }
   // Set ONE component/variant property on an instance node. `defId` is the
   // property's stable host key (a crystal `def.id`, a Figma property name, or a
-  // penpot variant-axis name — the façade passes it through verbatim). NOT a
+  // penpot variant-axis name: the façade passes it through verbatim). NOT a
   // create-config field (it has no `configField` row), so it is emitted directly
   // by the façade's `setProperties`/`setVariantProperty`, never via `routeSetOp`.
   | {

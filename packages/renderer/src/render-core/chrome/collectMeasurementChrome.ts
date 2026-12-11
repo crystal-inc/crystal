@@ -43,7 +43,7 @@ export interface CollectedMeasurementChrome {
  * Build the measurement chrome (segments + red number labels) from the engine's
  * measurements. Both end-ticks are drawn on every segment (edge caps). The
  * number text is the rounded pixel gap, anchored at the segment midpoint and
- * lifted just above it — see `measureNumber` for how that is stated.
+ * lifted just above it; see `measureNumber` for how that is stated.
  */
 export function collectMeasurementChrome(
   measurements: readonly Measurement[],
@@ -69,7 +69,7 @@ export function collectMeasurementChrome(
 /**
  * A distance-number label anchored at a segment's midpoint, reading left to
  * right and lifted straight up off it (shared by all three measurement
- * collectors — drag gaps, equal-spacing, and alt-measure). `color` defaults to
+ * collectors: drag gaps, equal-spacing, and alt-measure). `color` defaults to
  * the measurement red; equal-spacing passes magenta so its markers read as one
  * set.
  *
@@ -77,7 +77,7 @@ export function collectMeasurementChrome(
  * placement model: it states its own placement directly, and it is deliberately
  * the SAME placement it has always had. The tangent is world +x and the outward
  * normal world -y (screen up), which is upright regardless of how the elements
- * being measured are turned — a number that leaned with the thing it measures
+ * being measured are turned: a number that leaned with the thing it measures
  * would be harder to read, not easier.
  */
 function measureNumber(
@@ -95,7 +95,7 @@ function measureNumber(
     tangentY: 0,
     normalX: 0,
     normalY: -1,
-    // The shared plain-text label gap — the same clearance a container name
+    // The shared plain-text label gap: the same clearance a container name
     // keeps off its frame's edge. Unchanged for measurements.
     gapPx: CONTAINER_LABEL_GAP_PX,
     fontSize: MEASURE_LABEL_FONT_PX,
@@ -109,7 +109,7 @@ function measureNumber(
  * Map the engine's equal-spacing segments (7c.3, the "distribute evenly"
  * affordance) into chrome: each matched gap becomes a red `FlatMeasureLine` with
  * the `equalMark` flag set (render-core draws the small `=` at the midpoint in
- * magenta) plus a MAGENTA distance number — so the equal markers read as one set,
+ * magenta) plus a MAGENTA distance number, so the equal markers read as one set,
  * distinct from plain red measurements. Both end-ticks are drawn, same as the
  * drag-gap collector.
  */
@@ -139,7 +139,7 @@ export function collectEqualSpacingChrome(
 
 /**
  * Map the engine's Alt/Option measure-on-hover lines (7c.3) into chrome: each H/V
- * dimension line becomes a red `FlatMeasureLine` (NO equal mark — these are plain
+ * dimension line becomes a red `FlatMeasureLine` (NO equal mark: these are plain
  * distance measures, not an equalize cue) plus a red distance number at the
  * midpoint. The line's own `startTick` / `endTick` flags ride through.
  */

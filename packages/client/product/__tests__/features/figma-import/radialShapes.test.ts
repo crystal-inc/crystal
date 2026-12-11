@@ -6,10 +6,10 @@ import { treeNode } from './_fixtures';
 /**
  * Radial parametric shapes (REGULAR_POLYGON / STAR) round-trip their parametric
  * identity when the point count is within the engine's editable range; otherwise
- * they fall back to the Figma-flattened `fillGeometry` path — never silently.
+ * they fall back to the Figma-flattened `fillGeometry` path, never silently.
  */
 
-/** Build a commandsBlob (tag 1=MOVE 2=LINE 0=CLOSE) — mirrors convertPath.test.ts. */
+/** Build a commandsBlob (tag 1=MOVE 2=LINE 0=CLOSE): mirrors convertPath.test.ts. */
 function cmdBlob(...cmds: number[][]): Uint8Array {
   const size = cmds.reduce((n, c) => n + 1 + (c.length - 1) * 4, 0);
   const bytes = new Uint8Array(size);
@@ -28,7 +28,7 @@ function cmdBlob(...cmds: number[][]): Uint8Array {
 const pentagonBlob = () =>
   cmdBlob([1, 12, 0], [2, 24, 9], [2, 19, 24], [2, 5, 24], [2, 0, 9], [0]);
 
-describe('.fig import — radial parametric shapes (polygon / star)', () => {
+describe('.fig import: radial parametric shapes (polygon / star)', () => {
   it('maps a REGULAR_POLYGON with a point count to a parametric polygon node', () => {
     const poly = treeNode('REGULAR_POLYGON', 'Hexagon', {
       size: { x: 40, y: 40 },

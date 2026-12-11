@@ -14,7 +14,7 @@ import {
 /**
  * The two wasm operations font normalization needs. Node and the browser load the same wasm
  * differently (`./fonts/node`, `./fonts/browser`); the bytes they produce are identical.
- * Both resolve `null` or reject on failure — the normalizer treats either as "no font" —
+ * Both resolve `null` or reject on failure, the normalizer treats either as "no font",
  * except that an instance larger than `maxBytes` rejects with `CaptureLimitError`.
  */
 export interface FontWasmLoaders {
@@ -57,7 +57,7 @@ export interface NormalizedFont {
  * face: WOFF2 decoded (its advertised size checked before decoding), the table directory
  * validated, and every rendered variation axis except `wght` pinned into the outlines.
  *
- * A font over `maxBytes` — compressed, advertised, decoded or instanced — throws
+ * A font over `maxBytes` (compressed, advertised, decoded or instanced) throws
  * `CaptureLimitError`, so a capture can tell a blown budget from a bad font. Malformed,
  * unsupported or un-instanceable input resolves `null`.
  */

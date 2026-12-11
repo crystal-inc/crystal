@@ -103,11 +103,11 @@ describe('gradientTransform ⟺ penpot handles', () => {
       endX: 0.5,
       endY: 0,
     });
-    // A collapsed gradient has no faithful axis — the loss is reported, never silent.
+    // A collapsed gradient has no faithful axis: the loss is reported, never silent.
     expect(collapsed.exact).toBe(false);
   });
 
-  it('reports exact:false for a sheared transform (penpot cannot hold shear) — never silent', () => {
+  it('reports exact:false for a sheared transform (penpot cannot hold shear), never silent', () => {
     // Row0 carries a shear (m01 = 0.5); penpot's axis+implied-perpendicular model
     // drops it. The map still yields axis-aligned handles, but the loss is reported.
     const sheared = gradientTransformToPenpotPoints([1, 0.5, 0, 0, 1, 0]);

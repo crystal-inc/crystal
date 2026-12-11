@@ -1,5 +1,5 @@
 /**
- * The Tokens header's quiet controls — one look for every text and icon
+ * The Tokens header's quiet controls; one look for every text and icon
  * button in it, so no single action outweighs the rest: 28px, secondary ink,
  * a soft fill under the pointer.
  */

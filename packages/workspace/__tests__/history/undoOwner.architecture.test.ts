@@ -6,8 +6,8 @@
  * The one allowed construction is the Yjs store's own restoration primitive
  * (`@repo/engine`'s `crdt/yjsHistory.ts`, `YjsHistoryTarget.undoWith`): a
  * throwaway manager, never registered with the document, that performs one
- * Yjs redo of exactly the items a history step names — Yjs exports no other
- * way to redo an item — and the same per text body (`scene/textBodyStore.ts`,
+ * Yjs redo of exactly the items a history step names, Yjs exports no other
+ * way to redo an item, and the same per text body (`scene/textBodyStore.ts`,
  * a body document's own revert of one recorded change, as the plan has text
  * steps use the body's own undo machinery). The differential test's oracle
  * lives in `__tests__/`.

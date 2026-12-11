@@ -41,7 +41,7 @@ export interface Stop {
  * space (the SAME convention as crystal's engine `GradientTransform` and Figma's
  * `gradientTransform`: `u(x, y) = m00·x + m01·y + m02`). Absent = axis-aligned
  * (identity), so a transform-less gradient is unchanged. Carries rotation AND
- * shear — the axis-only `angle` cannot express shear, so a bearing transform is
+ * shear: the axis-only `angle` cannot express shear, so a bearing transform is
  * the faithful path and `angle` becomes a derived fallback.
  */
 export type GradientTransform = [

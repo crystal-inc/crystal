@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * The agent sessions this run of the app has worked with — started, opened or
- * seen running — which the editor lists as its active Tasks. The whole history
+ * The agent sessions this run of the app has worked with (started, opened or
+ * seen running) which the editor lists as its active Tasks. The whole history
  * stays in the AI panel; this is the short list for the current sitting.
  *
  * Kept in `sessionStorage`, so it survives a reload and is gone once the app

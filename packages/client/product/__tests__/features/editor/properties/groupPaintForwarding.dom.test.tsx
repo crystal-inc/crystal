@@ -1,11 +1,11 @@
 /**
- * Integration test — each GROUP style property follows its explicit policy.
+ * Integration test: each GROUP style property follows its explicit policy.
  *
  * A group is box-less, so Fill / Stroke / Corner Radius target compatible
  * descendants. Effects, transform, opacity, and blend are real group
  * properties. This renders the actual `PrimaryPropertiesPanel` for a
- * single-group selection — exercising the real `resolveStyleTargetIds` wiring
- * in `SelectionInspector`, not a duplicate — and asserts against `doc.scene`,
+ * single-group selection (exercising the real `resolveStyleTargetIds` wiring
+ * in `SelectionInspector`, not a duplicate) and asserts against `doc.scene`,
  * never callback spies.
  */
 import { describe, expect, it, afterEach } from 'vitest';
@@ -71,7 +71,7 @@ async function setupGroupSelection(
   return rendered;
 }
 
-describe('group paint forwarding — property panel', () => {
+describe('group paint forwarding: property panel', () => {
   it('adding a fill fans out to BOTH children in one undo entry, group untouched', async () => {
     const { doc, user } = await setupGroupSelection();
     const page = doc.getPages()[0]!;
@@ -139,7 +139,7 @@ describe('group paint forwarding — property panel', () => {
   it('editing corner radius targets compatible descendants and survives ungrouping', async () => {
     const { doc, user } = await setupGroupSelection();
     const page = doc.getPages()[0]!;
-    // Corner radius lives in Appearance, beside opacity — open by default.
+    // Corner radius lives in Appearance, beside opacity: open by default.
     await user.click(screen.getByRole('textbox', { name: 'Corner radius' }));
     const input = screen.getByRole('textbox', {
       name: 'Corner radius',
@@ -170,7 +170,7 @@ describe('group paint forwarding — property panel', () => {
   });
 });
 
-describe('group paint forwarding — mixed children', () => {
+describe('group paint forwarding: mixed children', () => {
   it('collapsing the mixed fill forwards ONE fill to BOTH children in one undo, group untouched', async () => {
     const { doc, user } = await setupGroupSelection({
       a: solidFill(1, 0, 0),

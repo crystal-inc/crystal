@@ -7,8 +7,8 @@ const PULSE_PERIOD_MS = 2000;
 /**
  * The pulse classes every loading placeholder shares. The delay reads a phase
  * set by the nearest {@link useLoadingPulsePhase} owner, so placeholders that
- * mount at different moments — the route's loading surface, then the
- * workspace's, then the editor's canvas placeholder — pulse in step instead of
+ * mount at different moments (the route's loading surface, then the
+ * workspace's, then the editor's canvas placeholder) pulse in step instead of
  * restarting the animation at every hand-off.
  */
 export const LOADING_PULSE_CLASS_NAME =
@@ -30,7 +30,7 @@ export function useLoadingPulsePhase(): CSSProperties {
 
 /**
  * One placeholder stroke standing in for text or a control that is not known
- * yet — a file name, a layer row, a toolbar button. Decorative: whatever owns
+ * yet: a file name, a layer row, a toolbar button. Decorative: whatever owns
  * the region announces the loading state, so the bar itself is hidden from
  * assistive technology. It pulses unless the reader asked for reduced motion.
  */

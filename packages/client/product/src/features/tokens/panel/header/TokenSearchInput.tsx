@@ -2,7 +2,7 @@ import { Search } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 
 /**
- * The Tokens panel's one search field — List and Table share it. Its look
+ * The Tokens panel's one search field: List and Table share it. Its look
  * matches the Components panel's search, so the left panel's tabs open on the
  * same field.
  */

@@ -74,14 +74,14 @@ describe('roundedRectPathD', () => {
     // All four ask the same, so every edge halves: 5 on the 10-tall edges,
     // which is the smaller of each corner's two shares. (The answer coincides
     // with the retired "half the smaller dimension" clamp because the demands
-    // are equal — it is the sharing rule that produces it, see below.)
+    // are equal; it is the sharing rule that produces it, see below.)
     expect(d).toContain('A 5 5');
   });
 
   it('lets a corner whose neighbour asks nothing take the whole edge', () => {
     // The uneven-corner reproduction, exported: 100 × 300 with a radius of 100 on the
     // top-left corner only. The exported fill has to be the shape the canvas
-    // fill draws — and the border drawn around it — rather than a third
+    // fill draws, and the border drawn around it, rather than a third
     // reading that cuts every corner to half the SHORTER side, 50.
     const d = roundedRectPathD(100, 300, {
       topLeft: 100,

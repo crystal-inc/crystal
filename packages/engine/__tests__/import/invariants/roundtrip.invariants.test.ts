@@ -28,17 +28,17 @@ import {
 /**
  * Semantic import→export→import→export round-trip property (Task 5.10e).
  *
- * For each fixed-structure fixture across the SUPPORTED feature set — fuzzed over
- * sizes/colours/counts — the loop must:
+ * For each fixed-structure fixture across the SUPPORTED feature set, fuzzed over
+ * sizes/colours/counts, the loop must:
  *   1. introduce NO fidelity loss beyond the EXPLICIT tolerated allow-list
  *      ({@link TOLERATED_ROUND_TRIP_DEGRADATIONS}); a new untolerated degradation
  *      FAILS the property (never-silent regression guard);
- *   2. converge to a SEMANTICALLY-EQUAL scene — the 2nd round's visible content
+ *   2. converge to a SEMANTICALLY-EQUAL scene: the 2nd round's visible content
  *      (painted-leaf world bounds + paints, text runs + marks) equals the 1st's.
  *      Compared as a semantic digest, NOT as raw SVG: the SVG round trip is NOT a
  *      byte fixed point by design (a fill-less root frame emits an invisible
  *      `fill="none"` rect that re-imports as a path, and a frame demotes to a
- *      group nesting one level deeper each round) — but the VISIBLE, painted
+ *      group nesting one level deeper each round), but the VISIBLE, painted
  *      content is stable, which is what "semantically equal" means;
  *   3. keep the SAME loss across rounds (the tolerated loss is idempotent, not
  *      accumulating).
@@ -56,14 +56,14 @@ function assertGeometryConverges(rt: RoundTripResult): void {
   expect(allDegradationsTolerated(rt.report2)).toBe(true);
   // (3) the loss is stable across rounds (same codes).
   expect(degradationCodes(rt.report1)).toEqual(degradationCodes(rt.report2));
-  // (2) the visible scene converges — import→export→import→export yields the same
+  // (2) the visible scene converges: import→export→import→export yields the same
   // painted content (a semantically-equal scene).
   const d1 = sceneDigest(rt.graph1, rt.rootId1);
   const d2 = sceneDigest(rt.graph2, rt.rootId2);
   expect(d2).toEqual(d1);
 }
 
-describe('SVG round-trip — the tolerated allow-list is explicit + non-empty', () => {
+describe('SVG round-trip: the tolerated allow-list is explicit + non-empty', () => {
   it('names every tolerated degradation (guard against tolerate-everything)', () => {
     expect(TOLERATED_ROUND_TRIP_DEGRADATIONS.size).toBeGreaterThan(0);
     expect(
@@ -72,7 +72,7 @@ describe('SVG round-trip — the tolerated allow-list is explicit + non-empty', 
   });
 });
 
-describe('SVG round-trip — supported geometry + paint converge with no new loss', () => {
+describe('SVG round-trip: supported geometry + paint converge with no new loss', () => {
   it.prop([dimArb, dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })(
     'solid-fill rect',
     async (w, rw, rh, fill) => {
@@ -183,7 +183,7 @@ describe('SVG round-trip — supported geometry + paint converge with no new los
       dy,
     });
     const rt = await roundTrip(svg0);
-    // the drop shadow round-trips as a faithful filter — no degradation.
+    // the drop shadow round-trips as a faithful filter: no degradation.
     expect(degradationCodes(rt.report1)).toEqual([]);
     assertGeometryConverges(rt);
   });

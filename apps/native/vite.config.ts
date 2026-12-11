@@ -36,7 +36,7 @@ const workspaceRoot = resolve(__dirname, '../..');
  * Browser preview talks to its own origin (the proxy below) and to server
  * documents through the server's catalog. A Teams (catalog v2) account can
  * open only files that catalog owns, so the device-local catalog would leave
- * every new or imported file unopenable — the hosted release pairs the same
+ * every new or imported file unopenable: the hosted release pairs the same
  * two settings.
  */
 export const browserPreviewEnv = {

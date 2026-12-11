@@ -29,7 +29,7 @@ export interface WalkContext {
   report: SkipReportBuilder;
   /** Inherited style from the parent chain. */
   inheritedStyle: InheritedStyle;
-  /** Set of ids currently being resolved via <use> — guards against circular references. */
+  /** Set of ids currently being resolved via <use>: guards against circular references. */
   resolvingRefs: Set<string>;
   /** Parsed `<style>` rules from the document. Empty when no `<style>` is present. */
   stylesheet: readonly StyleRule[];
@@ -90,7 +90,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
         transform,
         inheritedStyle: toInheritedStyle(style),
       });
-      // SVG <g> is a pure grouping primitive — a transform + children container
+      // SVG <g> is a pure grouping primitive: a transform + children container
       // with no box of its own (no fill, no stroke, no clip). The engine's
       // 'group' node is the faithful mapping: its defaults definition seeds
       // the container discriminator (`children.clipContent: false`) plus the
@@ -98,7 +98,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       // or corner radius, so paint-box gates skip it. No frame-only semantics
       // are grafted on.
       //
-      // Transform stays {0,0,0,0} here — `parseSvg` runs a post-pass
+      // Transform stays {0,0,0,0} here: `parseSvg` runs a post-pass
       // (`relocalizeFrame`) that computes the tight bbox bottom-up (a group
       // auto-fits to its children). Localizing here would freeze the group's
       // bbox before any late-resolved descendant learns its real size.
@@ -141,11 +141,11 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       const img = convertImageElement(node);
       return img ? [img] : null;
     }
-    // Consumed earlier — collectDefs / collectStylesheet read these before walking.
+    // Consumed earlier: collectDefs / collectStylesheet read these before walking.
     case 'defs':
     case 'style':
       return null;
-    // SVG-spec metadata — informational only, never renders.
+    // SVG-spec metadata: informational only, never renders.
     case 'title':
     case 'desc':
     case 'metadata':
@@ -194,7 +194,7 @@ function bboxOfSubPaths(subPaths: SubPath[]): {
   height: number;
 } {
   const { minX, minY, maxX, maxY } = computeSubPathsBounds(subPaths);
-  // Empty subpath list — degenerate but valid (e.g. <path d=""/>).
+  // Empty subpath list: degenerate but valid (e.g. <path d=""/>).
   if (!Number.isFinite(minX)) return { width: 0, height: 0 };
   return { width: maxX - minX, height: maxY - minY };
 }
@@ -269,7 +269,7 @@ function pathNodeFromD(
   // Phases (top-down):
   //   1. parse `d` → PathComponent with absolute, cubic-only segments
   //   2. bake clipPath into geometry (destructive, lossy for open subpaths)
-  //   3. compute element bbox — only needed for objectBoundingBox gradients
+  //   3. compute element bbox: only needed for objectBoundingBox gradients
   //   4. localise vertices so the path node has a meaningful transform AABB
   //   5. assemble the engine node with fills / strokes / effects
   let pathComp = convertPathD(d, transformStr, style.fillRule);

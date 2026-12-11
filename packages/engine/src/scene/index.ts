@@ -118,7 +118,7 @@ export {
 } from './hierarchyProjection';
 export { rebuildShadow } from './shadow';
 export { SceneSchemaError, type SceneSchemaIssue } from './errors';
-// Key constants + fractional-index helpers — re-exported so `@repo/workspace`
+// Key constants + fractional-index helpers: re-exported so `@repo/workspace`
 // (TokenStore, catalog adapters, WorkspaceDoc) can share the same Y.Map
 // conventions without reaching into engine internals via relative paths.
 export * from './keys';

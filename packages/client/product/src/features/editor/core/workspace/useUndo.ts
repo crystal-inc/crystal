@@ -16,22 +16,22 @@ import {
  *   - On `stack-item-added` (either stack), snapshot current canvas
  *     selection into `stackItem.meta`. Yjs fires this for BOTH the
  *     original write AND when an item is pushed onto the opposite stack
- *     during undo/redo — so by snapshotting every time we also capture
+ *     during undo/redo, so by snapshotting every time we also capture
  *     the "post-undo" selection.
  *   - On `stack-item-popped`, restore the selection from the popped
  *     item's meta. The snapshot on the popped item was taken at the
- *     write boundary — which is the state we want to restore to.
+ *     write boundary, which is the state we want to restore to.
  *   - Workaround for yjs#611: re-snapshot on every add so the post-undo
  *     + new-write path retains meta (otherwise the fresh undo-stack
  *     entry would have empty meta).
  *
  * What is NOT in the sidecar (and why):
- *   - `editing.nodeId` — the doc's local editing session rides history as
+ *   - `editing.nodeId`: the doc's local editing session rides history as
  *     a local effect; the `editingSessionsBridge` fans it into Zustand.
- *   - PM cursor / selection range — y-prosemirror's reverse-sync owns
+ *   - PM cursor / selection range: y-prosemirror's reverse-sync owns
  *     it, and `yUndoBridge` stamps PM's relative position onto a
  *     separate stack-item meta key for accurate restore.
- *   - Viewport, activeTool, frameLock, theme — session-local, not
+ *   - Viewport, activeTool, frameLock, theme: session-local, not
  *     history-worthy.
  */
 
@@ -59,9 +59,9 @@ interface UndoSnapshot {
  *   - `useSelectionStore` (scene targets, hover target, editingPathId).
  *
  * Intentionally NOT restored here:
- *   - `editing.nodeId` — the doc's local editing session rides history as a
+ *   - `editing.nodeId`: the doc's local editing session rides history as a
  *     local effect; the editing bridge fans the change into Zustand.
- *   - PM cursor / selection range — y-prosemirror's reverse-sync handles
+ *   - PM cursor / selection range: y-prosemirror's reverse-sync handles
  *     it naturally, and `yUndoBridge` stamps PM's relative position onto
  *     a separate stack-item meta key for accurate restore.
  */
@@ -91,7 +91,7 @@ export function useUndo(doc: WorkspaceDoc): {
 } {
   const undoManager = doc.undo;
 
-  // Stable snapshot identity — useSyncExternalStore requires the same
+  // Stable snapshot identity: useSyncExternalStore requires the same
   // reference when nothing has changed, so memoize and compare structurally.
   const snapshotRef = useRef<UndoSnapshot | undefined>(undefined);
 

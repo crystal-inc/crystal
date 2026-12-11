@@ -8,7 +8,7 @@ import type { CompositeTokenBinding } from './useCompositeTokenBinding';
 
 interface CompositeTokenSlotProps {
   readonly binding: CompositeTokenBinding;
-  /** `Text style` / `Effect` / `Stroke style` — the readout is `Token binding: <name>`. */
+  /** `Text style` / `Effect` / `Stroke style`: the readout is `Token binding: <name>`. */
   readonly name: string;
 }
 

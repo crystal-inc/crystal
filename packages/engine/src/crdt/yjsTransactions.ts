@@ -7,7 +7,7 @@ import type * as Y from 'yjs';
  * `_transactionCleanups`). This module is the ONE place in the engine that
  * reads them; everything above it asks the questions below instead. The
  * scene graph's read-your-own-writes path no longer needs Yjs's per-type
- * change sets at all — it answers from its own `SceneTransaction` overlay —
+ * change sets at all (it answers from its own `SceneTransaction` overlay)
  * and only uses this module to learn WHETHER a transaction is open, whether
  * it is the sole unpublished one, and whether the engine opened it.
  *

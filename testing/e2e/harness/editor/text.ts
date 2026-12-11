@@ -358,7 +358,7 @@ export function createTextEditor(
         state.selectionStart === expectedStart &&
         state.selectionEnd === expectedEnd,
       {
-        description: `text range from offset ${anchorOffset} to ${focusOffset} (ProseMirror positions ${expectedStart}–${expectedEnd})`,
+        description: `text range from offset ${anchorOffset} to ${focusOffset} (ProseMirror positions ${expectedStart}-${expectedEnd})`,
       },
     );
   }

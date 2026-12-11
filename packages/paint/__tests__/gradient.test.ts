@@ -14,7 +14,7 @@ const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };
 
 describe('interpolateColor', () => {
   // The doc contract: "Endpoints are returned exactly to avoid floating-point
-  // drift." Returning the SAME object reference is the strongest form of that —
+  // drift." Returning the SAME object reference is the strongest form of that;
   // guards the `if (t <= 0) return a` / `if (t >= 1) return b` fast paths.
   it('returns the exact endpoint object at and beyond t=0 / t=1', () => {
     expect(interpolateColor(RED, BLUE, 0)).toBe(RED);

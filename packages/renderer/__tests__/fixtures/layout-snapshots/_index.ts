@@ -2,7 +2,7 @@
  * Helpers for the layout-snapshot golden corpus.
  *
  * Underscore-prefixed so vitest's test-discovery glob (`*.test.ts`) ignores
- * this file. Not a runnable spec — support code consumed by the matching
+ * this file. Not a runnable spec: support code consumed by the matching
  * `layoutSnapshot.test.ts` and the one-off `_capture.ts` baseline generator.
  *
  * Each fixture is a JSON file with shape:
@@ -11,7 +11,7 @@
  * `fragmentJson` is a ProseMirror-shaped JSON tree built from the text schema
  * exported by `@repo/engine/nodes`. `textSchema.nodeFromJSON` validates it
  * against the schema and `prosemirrorJSONToYXmlFragment` round-trips it into
- * a `Y.XmlFragment` — the exact same construction path the editor uses.
+ * a `Y.XmlFragment`: the exact same construction path the editor uses.
  */
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
@@ -36,7 +36,7 @@ export function buildFragmentFromJson(json: unknown): Y.XmlFragment {
 }
 
 /**
- * Reduce a `LayoutResult` to the cutover contract — the subset of fields
+ * Reduce a `LayoutResult` to the cutover contract: the subset of fields
  * that the post-Task-9 implementation must match byte-for-byte.
  *
  * Numeric fields are rounded to 3 decimals to bake the ±0.5px tolerance
@@ -44,15 +44,15 @@ export function buildFragmentFromJson(json: unknown): Y.XmlFragment {
  * is noise from the FP measurement path; we lock the visible truth.
  *
  * Fields intentionally elided from the snapshot:
- *   - `LayoutRun.glyphAdvances` — per-glyph FP arithmetic; not stable
+ *   - `LayoutRun.glyphAdvances`: per-glyph FP arithmetic; not stable
  *     across measurement backends.
- *   - `LayoutRun.graphemeToCodeUnit` / `graphemeToSourceCodeUnit` —
+ *   - `LayoutRun.graphemeToCodeUnit` / `graphemeToSourceCodeUnit`:
  *     derived from the run's text + textCase; covered by `sourceText`
  *     equality.
- *   - `LayoutRun.hyperlink` — null in every fixture; restore if added.
- *   - `LayoutLine.baseline` — derived from blockSize * 0.8 in current
+ *   - `LayoutRun.hyperlink`: null in every fixture; restore if added.
+ *   - `LayoutLine.baseline`: derived from blockSize * 0.8 in current
  *     impl; not part of the public contract.
- *   - `LayoutRun.textDecoration*` sub-marks — null when textDecoration is
+ *   - `LayoutRun.textDecoration*` sub-marks: null when textDecoration is
  *     `'none' | 'underline' | 'strike' | 'underline-strike'` (no fixture
  *     uses sub-marks); a future fixture adding them must extend the
  *     reducer alongside the JSON change.
@@ -103,7 +103,7 @@ export interface LayoutSnapshot {
   lines: LineSnapshot[];
 }
 
-/** Round to 3 decimals — bakes ±0.5px tolerance into the snapshot. */
+/** Round to 3 decimals: bakes ±0.5px tolerance into the snapshot. */
 function r(n: number): number {
   return Math.round(n * 1000) / 1000;
 }

@@ -44,7 +44,7 @@ export interface WireAutoLayoutProjection<
    * False when Flex allocations exhaust their convergence budget. `nodes`
    * then carries the batch's geometry from before any Flex solve (instances
    * still resolved), as the scene geometry projection keeps stored geometry
-   * when it cannot settle — a layout that never settles must not take the rest
+   * when it cannot settle: a layout that never settles must not take the rest
    * of the page off the wire with it.
    */
   readonly converged: boolean;
@@ -58,7 +58,7 @@ const MAX_TRACED_UNSETTLED_IDS = 16;
  * it entered the batch with (a wire mirror still holding an earlier projected
  * allocation). A container whose solve gives a child container a size
  * different from this baseline pulls that child into the settlement, so a
- * changed allocation reaches the descendants it moves — and only those.
+ * changed allocation reaches the descendants it moves, and only those.
  */
 export type ReflowBaseline = (
   id: string,

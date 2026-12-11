@@ -10,7 +10,7 @@ import type { EngineSystem } from '../../systems/SystemLayer';
 /**
  * Holder for the live snap guides, registered under the `'snap'` plugin name. It
  * exposes the same surface the
- * gestures already call — `setGuides` / `clearGuides` / `getGuides` — so the snap
+ * gestures already call, `setGuides` / `clearGuides` / `getGuides`, so the snap
  * math (`DragSnapHelper`, `TransformInteraction`) keeps pushing guides through
  * `getPlugin('snap')?.setGuides(...)` verbatim, and `ChromeProducer` reads them
  * back via `getGuides()` to feed the chrome channel.
@@ -111,7 +111,7 @@ export class SnapGuideStore implements EngineSystem {
     this.context?.requestRender();
   }
 
-  /** The current snap guides — read by `ChromeProducer` each frame. */
+  /** The current snap guides: read by `ChromeProducer` each frame. */
   getGuides(): readonly SnapLine[] {
     this.validateTargets();
     return this.guides;

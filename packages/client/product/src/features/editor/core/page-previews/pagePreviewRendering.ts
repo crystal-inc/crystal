@@ -26,7 +26,7 @@ export const PAGE_PREVIEW_FRAMING: WorkspacePreviewFraming = {
 
 /**
  * The camera a page preview is rendered through: fitted to the page's PRIMARY
- * content — its main cluster of work, not a far-off sketch or a stray marker —
+ * content (its main cluster of work, not a far-off sketch or a stray marker)
  * and derived from the page alone, so the same page always gives the same
  * picture. An empty page parks the origin mid-tile.
  */

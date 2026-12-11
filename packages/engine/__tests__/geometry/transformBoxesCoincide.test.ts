@@ -1,5 +1,5 @@
 /**
- * `transformBoxesCoincide` — whether two placed boxes occupy EXACTLY the same
+ * `transformBoxesCoincide`: whether two placed boxes occupy EXACTLY the same
  * rectangle, under the full affine of both.
  *
  * Not "mostly the same", and not "one covers the other": the same size, the same
@@ -9,8 +9,8 @@
  * clipping, stroke and effects describe what is PAINTED and are ignored.
  *
  * It takes placed boxes rather than node ids because its callers compare things
- * that reach geometry by different routes — a concrete node through
- * `nodeWorldAffine`, a logical instance layer through its resolved affine — and
+ * that reach geometry by different routes (a concrete node through
+ * `nodeWorldAffine`, a logical instance layer through its resolved affine) and
  * only one of them has an id in the graph.
  */
 import { describe, it, expect } from 'vitest';
@@ -57,7 +57,7 @@ function box(spec: BoxSpec, ancestor?: Affine2D): TransformBox {
 
 const PARENT = box({ width: 200, height: 140 });
 
-describe('transformBoxesCoincide — the boxes are the same rectangle', () => {
+describe('transformBoxesCoincide: the boxes are the same rectangle', () => {
   it('accepts a child placed exactly on its parent', () => {
     expect(
       transformBoxesCoincide(box({ width: 200, height: 140 }), PARENT),
@@ -113,7 +113,7 @@ describe('transformBoxesCoincide — the boxes are the same rectangle', () => {
   });
 });
 
-describe('transformBoxesCoincide — anything short of identical is refused', () => {
+describe('transformBoxesCoincide: anything short of identical is refused', () => {
   it('refuses a larger child that merely contains its parent', () => {
     // The old rule counted this as full coverage. It is not the same rectangle.
     expect(
@@ -134,7 +134,7 @@ describe('transformBoxesCoincide — anything short of identical is refused', ()
   });
 });
 
-describe('transformBoxesCoincide — degenerate geometry fails closed', () => {
+describe('transformBoxesCoincide: degenerate geometry fails closed', () => {
   it('fails closed independently for non-finite or empty dimensions in either role', () => {
     for (const [label, affected, spec] of [
       ['NaN width', 'child', { width: Number.NaN, height: 140 }],

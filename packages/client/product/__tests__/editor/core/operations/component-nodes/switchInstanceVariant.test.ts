@@ -18,7 +18,7 @@ import { openEditorDoc } from '../../../../_editorDoc';
  * Switching an instance between variants of DIFFERENT natural sizes.
  *
  * Nothing propagates a component's size to its instances, so an instance keeps
- * whatever box it has — and against a differently-sized variant that box reads
+ * whatever box it has, and against a differently-sized variant that box reads
  * as a size the user chose. A variant SWITCH is the one moment where the
  * document can tell the two apart: both variants are in hand, so an instance
  * still matching the OLD variant exactly was never resized.

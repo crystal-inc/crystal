@@ -164,8 +164,8 @@ describe('useAgentTimeline', () => {
         ),
       },
     );
-    // The replay has folded a RUNNING turn — that state happened days ago,
-    // not now — and the chat keeps showing nothing for this session.
+    // The replay has folded a RUNNING turn (that state happened days ago,
+    // not now) and the chat keeps showing nothing for this session.
     await waitFor(() =>
       expect(replay.timelines.getSnapshot('s1').timeline.turns[0]?.phase).toBe(
         'running',

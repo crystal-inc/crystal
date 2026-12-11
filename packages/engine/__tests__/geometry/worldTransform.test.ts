@@ -79,11 +79,11 @@ describe('getWorldTransform', () => {
   });
 });
 
-describe('getWorldTransform — descendants orbit their ancestors', () => {
+describe('getWorldTransform: descendants orbit their ancestors', () => {
   // The parent spins 90° about its own centre (100, 100). That carries the
   // child's box from x∈[100,110] y∈[0,10] round to x∈[190,200] y∈[100,110], so
-  // its origin lands at (190, 100). Adding the offsets up — what this function
-  // used to do — leaves the child at (100, 0), a place the scene never draws it.
+  // its origin lands at (190, 100). Adding the offsets up (what this function
+  // used to do) leaves the child at (100, 0), a place the scene never draws it.
   const orbit = () =>
     chain([
       { x: 0, y: 0, width: 200, height: 200, rotation: 90 },
@@ -141,7 +141,7 @@ describe('getWorldTransform — descendants orbit their ancestors', () => {
   });
 });
 
-describe('getWorldTransform — mirroring', () => {
+describe('getWorldTransform: mirroring', () => {
   // A flip negates the X column, which makes the determinant negative. Reading
   // the angle straight off that column reports 180°, i.e. a node that is merely
   // mirrored would claim to be upside down. The sign belongs in scaleX instead.
@@ -169,7 +169,7 @@ describe('getWorldTransform — mirroring', () => {
   });
 });
 
-describe('getWorldTransform — skew', () => {
+describe('getWorldTransform: skew', () => {
   it('composes parent and leaf skew, reporting stretch when both are skewed', () => {
     const { graph, leafId } = chain([{ skew: 30 }, { skew: 0 }]);
     const parentId = graph.getNode(leafId)!.parentId!;
@@ -194,7 +194,7 @@ describe('getWorldTransform — skew', () => {
 // matrix carries no stretch, feeding the reported placement plus the node's own
 // size BACK through the canonical converter must rebuild that matrix. If it
 // does, every consumer pairing this struct with `transformAffine` is exact.
-describe('getWorldTransform — round-trips through the canonical converter', () => {
+describe('getWorldTransform: round-trips through the canonical converter', () => {
   const ancestor = fc.record({
     x: fc.integer({ min: -500, max: 500 }),
     y: fc.integer({ min: -500, max: 500 }),

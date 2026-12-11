@@ -6,7 +6,7 @@ import type { BaseNode, NodeType } from '../../src/nodes/types';
 import { createStandaloneSceneGraph } from '../../src/testing';
 
 /** A node of `type` at a named id, sized so nothing is square and nothing is
- *  symmetric — a symmetric layout collapses distinct candidate points onto one
+ *  symmetric: a symmetric layout collapses distinct candidate points onto one
  *  and lets a wrong answer pass. */
 function node(type: NodeType, id: string, x: number, y: number): BaseNode {
   return {

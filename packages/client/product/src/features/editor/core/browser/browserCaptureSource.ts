@@ -33,12 +33,12 @@ export interface BrowserPaneView {
 /**
  * A browser tab's captures, answered ahead of time where it can: `capturePage` takes exactly the
  * request `captureFromBrowser` makes, and answers it from work begun before the click when that
- * work captured the same page — the same document, address, viewport and density — and from a
+ * work captured the same page (the same document, address, viewport and density) and from a
  * fresh hidden load otherwise. Either way the answer is a fresh hidden load's: one made for the
  * click, or one made at most `KEPT_CAPTURE_TTL_MS` before it, since which the guest has seen no
  * navigation, title change or the user focusing it (an element: from a page prepared at most
- * that long before the pick). A page that changes without any of those — a timer, a live
- * feed — can have moved on within that window.
+ * that long before the pick). A page that changes without any of those (a timer, a live
+ * feed) can have moved on within that window.
  */
 export interface BrowserCaptureSource extends Required<
   Pick<BrowserHost, 'capturePage'>
@@ -143,7 +143,7 @@ function pageKey(
 }
 
 /**
- * Insert page's capture of what the tab shows, to make ahead of the click — only a page that has
+ * Insert page's capture of what the tab shows, to make ahead of the click: only a page that has
  * loaded without error, at an address the prewarm policy lets be loaded a second time.
  */
 function pageTarget(

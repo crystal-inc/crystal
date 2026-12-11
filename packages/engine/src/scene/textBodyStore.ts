@@ -43,9 +43,9 @@ import {
  * - LAZY: a body document is built from its carrier the first time anyone
  *   reads or edits it, then follows the carrier (entries appended by peers,
  *   by undo, by a page clone) as they arrive.
- * - FORWARDING: every change made to a body document locally — an edit
+ * - FORWARDING: every change made to a body document locally (an edit
  *   through {@link TextBodyStore.edit}, the text editor's `ySyncPlugin`, an
- *   undo of a body change — is appended to its carrier inside the workspace
+ *   undo of a body change) is appended to its carrier inside the workspace
  *   transaction that is open (or one opened with the body transaction's own
  *   origin), so undo grouping, edit authority and change classification see
  *   the same origin a nested body write always carried.
@@ -343,7 +343,7 @@ export function textBodyChangeIsLive(
 const EXTERNAL_TEXT_BODY: unique symbol = Symbol('external-text-body');
 
 /**
- * A text body held OUTSIDE the node's storage — the compact store keeps each
+ * A text body held OUTSIDE the node's storage: the compact store keeps each
  * body as its own document and hands the node reader this handle under
  * {@link TEXT_BODY} instead of a carrier. `fragment()` is the live body.
  */
@@ -634,8 +634,8 @@ export function nodeMapTextBody(
 /**
  * Move a legacy nested body (`text:doc`) into a body document of its own.
  * Must run inside a transaction on the node's document. The conversion is
- * deterministic — every peer converting the same node at the same state
- * writes the same first entry — and colour-range anchors are re-anchored onto
+ * deterministic (every peer converting the same node at the same state
+ * writes the same first entry) and colour-range anchors are re-anchored onto
  * the new body, keeping their range ids. Returns the new carrier, or `null`
  * when the node has no legacy body.
  */

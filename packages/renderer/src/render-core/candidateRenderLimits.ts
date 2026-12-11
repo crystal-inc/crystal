@@ -6,7 +6,7 @@ export const CANDIDATE_RENDER_LIMITS = Object.freeze({
   maxDimension: 8_192,
   /**
    * World units on one axis of a scaled viewport or root. Only a numeric guard: render-core
-   * holds world coordinates as f32, and at 2^20 a world unit is still resolved to 1/16 — far
+   * holds world coordinates as f32, and at 2^20 a world unit is still resolved to 1/16; far
    * finer than one device pixel at any scale `maxDimension` leaves (≤ 1/128 there).
    */
   maxWorldDimension: 1_048_576,

@@ -17,13 +17,13 @@ import type {
 import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 
 /**
- * Corner radius: one value, or four, and how smoothly they turn — the fields,
+ * Corner radius: one value, or four, and how smoothly they turn; the fields,
  * without a section of their own. They sit in Appearance, as in Figma: the one
  * radius beside opacity, its expand / smoothing controls in that row's gutter,
  * the four corners and the smoothing amount underneath.
  *
- * A radius of zero is a FACT about the node — worth reading at a glance the way
- * an opacity of 100% is — so the field is always here when the selection can
+ * A radius of zero is a FACT about the node (worth reading at a glance the way
+ * an opacity of 100% is) so the field is always here when the selection can
  * be rounded, never behind a `+`.
  */
 export function CornerRadiusFields({
@@ -49,7 +49,7 @@ export function CornerRadiusFields({
     setSmoothing,
   } = useCornerRadius(selection.targets);
   const nodeId = selection.bindingNodeId;
-  // Radial shapes (polygon/star) are uniform-radius-only — never show the
+  // Radial shapes (polygon/star) are uniform-radius-only, never show the
   // per-corner grid or the link/unlink toggle for them (per-corner values would
   // silently drop all rounding in the kernel).
   const showPerCorner = perCorner && supportsPerCorner;
@@ -65,8 +65,8 @@ export function CornerRadiusFields({
       values.bottomRight,
     ]).size > 1;
 
-  // The smoothing slider stays revealed once opened — independent of its value
-  // — so dragging to 0 doesn't collapse it. A non-zero stored value also keeps
+  // The smoothing slider stays revealed once opened, independent of its value,
+  // so dragging to 0 doesn't collapse it. A non-zero stored value also keeps
   // it open. Reset the manual-open flag when the selection changes (render-time
   // pattern, no effect).
   const [showSmoothing, setShowSmoothing] = useState(false);
@@ -105,13 +105,13 @@ export function CornerRadiusFields({
   /**
    * When smoothing is offered.
    *
-   * Expanding the corners is the ordinary way in — collapsed, the row states
+   * Expanding the corners is the ordinary way in: collapsed, the row states
    * one value and offers the one control that acts on it, and a second button
    * there asks a second question before the first is answered.
    *
    * But that rule assumes expanding is POSSIBLE. A polygon or a star takes one
    * radius at every vertex, so it never offers the expand control, and gating
-   * on expansion alone put its smoothing behind a door it does not have — the
+   * on expansion alone put its smoothing behind a door it does not have: the
    * engine's corner kernel smooths a star exactly as it smooths a rectangle,
    * and the panel was the only thing saying otherwise.
    *
@@ -169,7 +169,7 @@ export function CornerRadiusFields({
 
   return (
     <>
-      {/* One row, one gutter — even while the corners are expanded, so the
+      {/* One row, one gutter, even while the corners are expanded, so the
        *  four values line up under the one they stand for and the gutter
        *  beside them stays a single column. */}
       <Properties.Field
@@ -226,7 +226,7 @@ export function CornerRadiusFields({
             )}
 
           {/* Smoothing is one more field in the block, on the row the
-           *  smoothing toggle closes the gutter on — not a slider of its own. */}
+           *  smoothing toggle closes the gutter on, not a slider of its own. */}
           {offerSmoothing &&
             smoothingVisible &&
             guard(

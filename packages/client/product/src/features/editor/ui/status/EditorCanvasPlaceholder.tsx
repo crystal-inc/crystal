@@ -22,7 +22,7 @@ import { LoadingTrack } from '@/shared/components/LoadingTrack';
 /**
  * Where the loading bar centres: the canvas OPENING when the placeholder is
  * drawn on the editor's window-pinned canvas surface (which publishes the
- * opening as `--canvas-opening-*`), else the placeholder's own box — which on
+ * opening as `--canvas-opening-*`), else the placeholder's own box, which on
  * the loading surface IS the pane. Either way the bar sits on the pane's
  * centre, so it does not move when the editor takes over.
  */
@@ -40,7 +40,7 @@ const OPENING_BOX_STYLE: CSSProperties = {
  * ONE component on both sides of the editor mounting. The loading surface draws
  * it in its canvas pane while the file opens; the mounted editor keeps it over
  * its canvas until the renderer reports the first painted frame, so the canvas
- * region never changes appearance between the two — it goes from this
+ * region never changes appearance between the two. It goes from this
  * placeholder straight to the document.
  *
  * `lifted` fades it out (150 ms, none under reduced motion) and it then leaves
@@ -57,7 +57,7 @@ export function EditorCanvasPlaceholder({
   readonly lifted?: boolean;
   /**
    * The colour the canvas will paint when the document shows: the page's own, when the caller
-   * knows it, else the theme's default canvas — so the field never changes colour as it lifts.
+   * knows it, else the theme's default canvas, so the field never changes colour as it lifts.
    */
   readonly canvasColor?: string;
   /** The file being opened: the loading bar shows how far its opening has come. */
@@ -120,7 +120,7 @@ const FILL_MS = 150;
  * took last time, as a compositor animation, so it keeps moving while the
  * document's decode holds the thread. A soft band sweeps the unfilled track
  * meanwhile, so a bar standing between milestones never reads as frozen.
- * Decorative — the placeholder announces the loading state. Under reduced
+ * Decorative: the placeholder announces the loading state. Under reduced
  * motion it moves only at milestones and the sweep is off.
  */
 function CanvasLoadingBar({ workspaceId }: { readonly workspaceId?: string }) {

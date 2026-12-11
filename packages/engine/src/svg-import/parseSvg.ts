@@ -16,10 +16,10 @@ import { parseStyleSheet, type StyleRule } from './styleSheet';
 /**
  * Maximum nesting depth of SVG elements we will traverse. The recursive
  * collect / walk / relocalize passes below descend one (in fact several)
- * JS call frames per SVG nesting level, so a pathologically deep document —
- * thousands of nested `<g>` — would overflow the native call stack with an
+ * JS call frames per SVG nesting level, so a pathologically deep document,
+ * thousands of nested `<g>`, would overflow the native call stack with an
  * uncontrolled `RangeError: Maximum call stack size exceeded` (observed at
- * ~1.5–2k levels). Real SVGs, even complex illustrator exports, nest at most
+ * ~1.5-2k levels). Real SVGs, even complex illustrator exports, nest at most
  * a few dozen levels; this cap sits far above realistic content yet well below
  * the stack-overflow point, so an adversarial document fails with a clean,
  * typed error at this boundary instead of crashing the recursion.
@@ -53,7 +53,7 @@ export async function parseSvg(
   options: ParseSvgOptions = {},
 ): Promise<ParseSvgResult> {
   // svgson's parser throws a raw `TypeError` ("Cannot read properties of undefined
-  // (reading 'children')") on malformed / incomplete markup — e.g. a tag truncated
+  // (reading 'children')") on malformed / incomplete markup, e.g. a tag truncated
   // mid-attribute. Wrap it so EVERY caller (web-import, drag-drop, clipboard) gets a
   // clean, intentional rejection at this boundary instead of a leaked dependency crash.
   let ast: INode;
@@ -101,8 +101,8 @@ export async function parseSvg(
 
   // Collect every `<style>` block in the tree and parse it once. Complex
   // selectors (descendant combinators, pseudo-classes, …) are surfaced
-  // through the skip report; simple `.cls / #id / element` selectors —
-  // which is what icon exporters emit — feed the per-element resolver.
+  // through the skip report; simple `.cls / #id / element` selectors
+  // (which is what icon exporters emit) feed the per-element resolver.
   const stylesheet = collectStylesheet(ast, (sel) =>
     report.add('css-complex-selector', sel),
   );
@@ -130,7 +130,7 @@ export async function parseSvg(
   // each direct child rather than the root itself.
   for (const child of children) relocalizeFrame(child);
 
-  // Transient — caller extracts and detaches before persisting.
+  // Transient: caller extracts and detaches before persisting.
   (root as { _children?: unknown })._children = children;
 
   return {

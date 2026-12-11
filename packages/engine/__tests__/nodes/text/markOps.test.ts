@@ -100,7 +100,7 @@ describe('applyMarkToYFragment', () => {
     expect(colorMark?.attrs?.tokenRef).toBe('var.brand.font');
   });
 
-  it('honors range parameter — only affects characters within range', () => {
+  it('honors range parameter: only affects characters within range', () => {
     const { fragment } = seedFragmentWithText('Hello world');
     applyMarkToYFragment(fragment, 'fontWeight', 700, {
       range: { from: 1, to: 6 },
@@ -128,7 +128,7 @@ describe('applyParagraphAttrToYFragment', () => {
 
   it('applies textAlign only to paragraphs within the given range', () => {
     const { fragment } = seedFragmentWithTwoParagraphs();
-    // Range 0–5 covers only the first paragraph ("one" = 3 chars inside para, plus
+    // Range 0-5 covers only the first paragraph ("one" = 3 chars inside para, plus
     // the paragraph open/close tokens). Paragraph 2 starts after position 5.
     applyParagraphAttrToYFragment(fragment, 'textAlign', 'right', {
       range: { from: 0, to: 5 },

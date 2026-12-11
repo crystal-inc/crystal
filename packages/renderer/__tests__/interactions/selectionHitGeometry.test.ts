@@ -79,7 +79,7 @@ describe('buildSelectionHitGeometry', () => {
   it('skips zero-dimension single selections (no draggable surface)', () => {
     const graph = makeGraph({ a: makeNode('a', { width: 0, height: 50 }) });
     // A zero-extent box is dropped from the DRAWABLE geometry, but the scope it
-    // came from is still what the gesture would be measured against — there is
+    // came from is still what the gesture would be measured against. There is
     // simply nothing to grab on it.
     const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
     expect({ handles: geom.handles, corners: geom.corners }).toEqual({
@@ -90,7 +90,7 @@ describe('buildSelectionHitGeometry', () => {
 
   /**
    * A node the model SHEARED is a parallelogram, and its handles have to ride
-   * that shape — otherwise the user grabs where nothing is drawn, and the
+   * that shape; otherwise the user grabs where nothing is drawn, and the
    * accessibility mirror (which projects the shear) certifies positions the
    * canvas never painted.
    *

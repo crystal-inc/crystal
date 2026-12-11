@@ -260,7 +260,7 @@ export function createDistributionRig() {
             'AI conversation',
           );
           return (await chat.getText()).includes(
-            'Done — I added the Agent Hero card.',
+            'Done: I added the Agent Hero card.',
           );
         },
         { description: 'the completed scripted agent answer', timeout: 60000 },

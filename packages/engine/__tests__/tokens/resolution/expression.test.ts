@@ -44,7 +44,7 @@ it('evaluates every supported math function', () => {
   }
 });
 
-describe('evaluateExpression — references', () => {
+describe('evaluateExpression: references', () => {
   it('resolves dotted and plain paths in both reference spellings', () => {
     expect(
       evaluateExpression(

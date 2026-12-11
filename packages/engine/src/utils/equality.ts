@@ -1,5 +1,5 @@
 /**
- * `shallowEqual` — same-keys / same-values check, used to skip redundant
+ * `shallowEqual`: same-keys / same-values check, used to skip redundant
  * Y.Map writes that would otherwise bump the doc version.
  */
 export function shallowEqual(a: unknown, b: unknown): boolean {

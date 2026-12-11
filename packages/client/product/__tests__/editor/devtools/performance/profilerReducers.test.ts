@@ -32,7 +32,7 @@ import {
   type ProfilerFrame,
 } from '@/features/editor/devtools/tabs/performance/profilerReducers';
 
-/** A zero-valued snapshot with the given overrides — keeps the tests terse. */
+/** A zero-valued snapshot with the given overrides: keeps the tests terse. */
 function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
   const zero = {
     frameType: 0,
@@ -99,7 +99,7 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
   return { ...zero, ...over };
 }
 
-/** A `PaintBreakdown` from per-field overrides, the rest zero — keeps tests terse. */
+/** A `PaintBreakdown` from per-field overrides, the rest zero: keeps tests terse. */
 function paint(over: Partial<PaintBreakdown> = {}): PaintBreakdown {
   return { ...PAINT_BREAKDOWN_ZERO, ...over };
 }
@@ -809,7 +809,7 @@ describe('computeCurrentFrameSummary', () => {
     const summary = computeCurrentFrameSummary(f);
     expect(summary.dtMs).toBe(18);
     expect(summary.totalFrameMs).toBe(22); // wall-clock timer
-    expect(summary.renderCostMs).toBe(19); // Σ passes (15 + 4) — the honest cost
+    expect(summary.renderCostMs).toBe(19); // Σ passes (15 + 4): the honest cost
     expect(summary.tsEngineMs).toBe(2);
     expect(summary.dominant.label).toBe('tile_paint');
     expect(summary.dominant.ms).toBe(15);

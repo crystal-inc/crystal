@@ -35,7 +35,7 @@ export type EvalContext = {
    */
   visited: Set<string>;
   /**
-   * The document's base font size — what a `rem` is worth here.
+   * The document's base font size: what a `rem` is worth here.
    *
    * REQUIRED. `makeEvalContext` is the only builder and always resolves one
    * (explicit override → the resolution context's own → `DEFAULT_BASE_FONT_SIZE`),
@@ -48,8 +48,8 @@ export type EvalContext = {
    * back to walking the reference. Supplied by `makeEvalContext` when the
    * caller threads a `TokenResolutionMemo`.
    *
-   * The literal is the earlier walk's own object, returned verbatim — never a
-   * value reconstructed from the resolved result — so a memo hit and a real hop
+   * The literal is the earlier walk's own object, returned verbatim, never a
+   * value reconstructed from the resolved result, so a memo hit and a real hop
    * are structurally indistinguishable, unit tag included.
    */
   resolveMemoized?: (
@@ -84,7 +84,7 @@ function evalSourceInner(
   descended: string[],
 ): EvalResult {
   // Reference hops are a tail call, so they are walked with a loop rather than
-  // recursion — a 5000-long alias chain would otherwise blow the JS stack.
+  // recursion: a 5000-long alias chain would otherwise blow the JS stack.
   let current = ast;
   for (;;) {
     switch (current.kind) {
@@ -114,7 +114,7 @@ function evalSourceInner(
 
       case 'expression': {
         // Substitute {refs} with their numeric values, then evaluate via expr-eval.
-        // This is provisional — handles dimension/number expressions only.
+        // This is provisional: handles dimension/number expressions only.
         // Color expressions (darken/mix/etc.) will be broadened in Phase 3.
         const expr = current.expr;
         try {
@@ -181,7 +181,7 @@ function evalSourceInner(
           // Hardened parser rejects non-whitelisted built-ins (`sqrt`, `random`,
           // trig, etc.) at parse time. Belt-and-braces: walk the AST after
           // parse and reject any identifier outside the whitelist that isn't
-          // also a numeric literal context — catches edge cases where the
+          // also a numeric literal context; catches edge cases where the
           // parser would otherwise resolve via `Math.*` reflection.
           const parsed = hardenedParser.parse(substituted);
           for (const sym of parsed.symbols({ withMembers: false })) {
@@ -211,7 +211,7 @@ function evalSourceInner(
           // worked in RATIO space, because that is what lets `50% * 20px` be
           // ten, while a `%` literal's `value` is the percentage itself (`50%`
           // is `{ value: 50 }`). Multiplying back by a hundred is what makes
-          // `120% * 1` the same literal as `120%` — same unit, same number,
+          // `120% * 1` the same literal as `120%`: same unit, same number,
           // same verdict from any Property policy that reads it.
           //
           // The trip out and back is a divide and a multiply in binary

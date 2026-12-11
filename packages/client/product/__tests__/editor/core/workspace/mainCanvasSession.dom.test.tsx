@@ -3963,7 +3963,7 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
   );
   await screen.findByText(`Ready ${next.id}`);
   // Another document's page is on screen now: the split's second canvas
-  // leaves the screen, but the view — and the document it holds — stay.
+  // leaves the screen, but the view, and the document it holds, stay.
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );

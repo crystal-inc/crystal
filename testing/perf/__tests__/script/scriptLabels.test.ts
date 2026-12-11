@@ -14,7 +14,7 @@ describe('SCRIPT_LABELS', () => {
     }
   });
 
-  it('carries no entry for an id that is not a committed script — the map cannot silently drift ahead of scripts/', () => {
+  it('carries no entry for an id that is not a committed script: the map cannot silently drift ahead of scripts/', () => {
     const ids = new Set(listScriptIds());
     for (const labelledId of Object.keys(SCRIPT_LABELS)) {
       expect(
@@ -27,7 +27,7 @@ describe('SCRIPT_LABELS', () => {
   it('states the settling CONSEQUENCE for the two camera-only scripts, not the wheel/pinch/drag gesture their ids name', () => {
     // The controller ruling this closes: `zoom` and `pan` are built entirely
     // from `camera` steps (one exact `setViewport` per step), never a routed
-    // wheel/pinch/scroll event — see `runScript.ts`'s `runCamera` and the
+    // wheel/pinch/scroll event; see `runScript.ts`'s `runCamera` and the
     // package README's "Scenario scripts". The label has to say what the
     // script actually measures.
     for (const id of ['zoom', 'pan']) {

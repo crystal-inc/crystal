@@ -4,30 +4,30 @@
  *
  * A document is a set of ENTITIES, each a flat map of PROPERTIES
  * (`key -> JSON value`). An entity is named by a path (`['pages', pageId,
- * 'nodes', nodeId]`, `['tokenSets', setId]`, …); a nested entity — a
- * collection row, an override map, a text body — is named by its parent's
+ * 'nodes', nodeId]`, `['tokenSets', setId]`, …); a nested entity (a
+ * collection row, an override map, a text body) is named by its parent's
  * path plus one segment. This is the target compact model's shape, and it is
  * also what the current Yjs storage already is underneath: every Y.Map is an
  * entity and every primitive key in it is a property.
  *
  * A store reports each change it commits as ordered {@link HistoryStep}s:
  *
- * - `property` — one key went from `before` to `after` (either may be
+ * - `property`: one key went from `before` to `after` (either may be
  *   {@link ABSENT}).
- * - `lifecycle` — an entity came into existence, stopped existing, or was
+ * - `lifecycle`: an entity came into existence, stopped existing, or was
  *   replaced by another incarnation. An incarnation is an opaque
  *   {@link EntityInstance}: the store, not history, knows how to bring a
  *   removed incarnation back (a Yjs redo of the original item, or clearing a
- *   tombstone). Restoring the SAME incarnation — rather than re-creating one
- *   from recorded values — keeps every older step that refers to it
+ *   tombstone). Restoring the SAME incarnation, rather than re-creating one
+ *   from recorded values, keeps every older step that refers to it
  *   applicable, which matters most for text bodies.
- * - `text` — an in-place edit of a text body, kept as the body's own opaque
+ * - `text`: an in-place edit of a text body, kept as the body's own opaque
  *   history unit ({@link TextChange}); it is reverted by the body's own
  *   machinery, which merges with concurrent edits character by character.
  *
  * Inverting a step never consults anything but the step and the store's
  * current state: a property is written back only while it still holds the
- * value this step wrote (so a later writer — another user, the agent — wins,
+ * value this step wrote (so a later writer (another user, the agent) wins,
  * like merge3 "theirs wins"), and an incarnation is removed or restored only
  * while the entity is still in the state this step left it in.
  */

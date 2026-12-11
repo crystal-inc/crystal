@@ -8,19 +8,19 @@ export interface HoverIntentBindings {
 }
 
 /**
- * Intent-delayed hover handler — fires `callback` after the user has settled
+ * Intent-delayed hover handler: fires `callback` after the user has settled
  * on an element for `delayMs`. Cancels on `pointerleave` / `blur` so a cursor
  * sweep through a long list never triggers the callback for every row.
  *
  * Mirrors the intent-on-hover pattern used by mature font pickers and the
- * "prerender on hover" technique. 100–150 ms is the sweet spot — short enough
+ * "prerender on hover" technique. 100-150 ms is the sweet spot: short enough
  * to feel responsive when the user actually settles, long enough to suppress
  * sweep noise.
  *
  * Focus mirrors enter (so keyboard arrow-key navigation fires the same
  * intent), blur mirrors leave. Unmount cancels any pending timer.
  *
- * The returned bindings are stable references — safe to spread into element
+ * The returned bindings are stable references: safe to spread into element
  * props without forcing re-render of the consuming row component.
  */
 export function useHoverIntent(
@@ -28,8 +28,8 @@ export function useHoverIntent(
   delayMs: number,
 ): HoverIntentBindings {
   const timerRef = useRef<number | null>(null);
-  // Read the latest callback via a ref so the bindings stay reference-stable
-  // — consumers spreading them into a memo'd row component then aren't
+  // Read the latest callback via a ref so the bindings stay reference-stable:
+  // consumers spreading them into a memo'd row component then aren't
   // re-rendered when only `callback` identity changes.
   const callbackRef = useRef(callback);
   callbackRef.current = callback;

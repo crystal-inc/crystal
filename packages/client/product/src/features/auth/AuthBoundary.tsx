@@ -184,7 +184,7 @@ function AuthScreen({ route }: { readonly route: Route }) {
       return <SignInScreen notice={route.notice} />;
     default:
       // A product address without a session: sign in, and the same address draws the product
-      // once the session opens — nothing to remember, because nothing was navigated away.
+      // once the session opens. Nothing to remember, because nothing was navigated away.
       return <SignInScreen />;
   }
 }

@@ -97,7 +97,7 @@ function webp(b: Uint8Array): Size | null {
 
 /**
  * Walks the marker segments to the first start-of-frame, noting the EXIF
- * orientation on the way: orientations 5–8 turn the picture a quarter, so it
+ * orientation on the way: orientations 5-8 turn the picture a quarter, so it
  * is drawn with its width and height swapped.
  */
 function jpeg(b: Uint8Array): Size | null {
@@ -122,7 +122,7 @@ function jpeg(b: Uint8Array): Size | null {
       const orientation = exifOrientation(b, at + 4, at + 2 + length);
       if (orientation !== null) turned = orientation >= 5 && orientation <= 8;
     }
-    // SOF0–SOF15, except DHT (C4), JPG (C8) and DAC (CC).
+    // SOF0-SOF15, except DHT (C4), JPG (C8) and DAC (CC).
     if (
       marker >= 0xc0 &&
       marker <= 0xcf &&

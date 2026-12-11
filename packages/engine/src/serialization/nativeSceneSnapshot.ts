@@ -740,7 +740,7 @@ function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV4): unknown {
 }
 
 /**
- * The value snapshot IDENTITY is computed over — the validated snapshot with
+ * The value snapshot IDENTITY is computed over: the validated snapshot with
  * every gradient stop id removed. Hash THIS (or call `hashNativeSceneSnapshot`)
  * whenever you need a snapshot digest.
  *
@@ -759,7 +759,7 @@ export function nativeSceneSnapshotIdentityValue(input: unknown): unknown {
  * Deliberately NOT the hash pre-image: `hashNativeSceneSnapshot` hashes
  * `nativeSceneSnapshotIdentityValue`, which drops stop ids, so
  * `hashNativeSceneSnapshot(x) !== hashCanonicalJsonValue(canonicalize(x))`.
- * Never derive a digest by hashing this string — hash the identity value.
+ * Never derive a digest by hashing this string: hash the identity value.
  * (The sibling resource-bundle pair IS symmetric; this one is not.)
  */
 export function canonicalizeNativeSceneSnapshot(input: unknown): string {
@@ -767,7 +767,7 @@ export function canonicalizeNativeSceneSnapshot(input: unknown): string {
 }
 
 /**
- * The snapshot's identity digest — `hashCanonicalJsonValue` of
+ * The snapshot's identity digest: `hashCanonicalJsonValue` of
  * `nativeSceneSnapshotIdentityValue`, so gradient stop ids are EXCLUDED and two
  * visually identical gradients hash the same.
  *
@@ -814,7 +814,7 @@ export class NativeScenePlacementError extends Error {
  * declared roots, in the order declared, each with the transform it is placed
  * by.
  *
- * Exported for the same reason as `nativeSceneSnapshotIdentityValue` — a
+ * Exported for the same reason as `nativeSceneSnapshotIdentityValue`: a
  * checkpoint's placement is hashed by the server and re-checked by the client,
  * so the pre-image has to be one definition rather than two that agree today.
  */

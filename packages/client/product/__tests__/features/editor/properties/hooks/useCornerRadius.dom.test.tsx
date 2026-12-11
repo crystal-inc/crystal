@@ -140,7 +140,7 @@ describe('useCornerRadius', () => {
       result.current.cr.setUniform(9);
     });
 
-    // INVARIANT: no graph write during the preview — committed value + version
+    // INVARIANT: no graph write during the preview; committed value + version
     // are untouched; the overlay carries the live radius.
     expect(
       page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius,
@@ -219,7 +219,7 @@ describe('useCornerRadius', () => {
   it('reports supportsPerCorner=false for radial shapes (polygon/star), true for rect', async () => {
     // Regression: radial shapes are uniform-radius-only (the kernel reads a
     // scalar and ignores a tuple), so the UI must NOT offer the per-corner
-    // toggle for them — a tuple would silently drop all rounding.
+    // toggle for them; a tuple would silently drop all rounding.
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({

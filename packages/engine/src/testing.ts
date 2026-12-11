@@ -3,7 +3,7 @@
  *
  *   import { createStandaloneSceneGraph } from '@repo/engine/testing';
  *
- * NEVER import this module from production code — the subpath export exists
+ * NEVER import this module from production code: the subpath export exists
  * specifically so test-only usage stays visible in imports and lintable
  * out of application code.
  */

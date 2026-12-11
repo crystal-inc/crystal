@@ -37,7 +37,7 @@ describe('recording host', () => {
     const { host, counts } = createRecordingHost();
     host.applyDeltas(bufferWithRecordCount(5));
     host.applyDeltas(bufferWithRecordCount(3));
-    // A buffer too small to hold a header contributes bytes but no records —
+    // A buffer too small to hold a header contributes bytes but no records:
     // the same short-buffer guard `bulkCalls` already relies on.
     host.applyDeltas(new ArrayBuffer(4));
 

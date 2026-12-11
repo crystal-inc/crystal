@@ -29,7 +29,7 @@ export function convertEffects(
     const type = effectTypeMap[e.type ?? ''];
     if (!type) {
       // Effect type outside the engine's 4 (drop/inner shadow, layer/background
-      // blur) — e.g. a noise/texture effect, or a future type. Surface the drop.
+      // blur), e.g. a noise/texture effect, or a future type. Surface the drop.
       push?.(
         'Effect',
         `"${e.type ?? 'Unknown'}" effect isn't supported and was dropped`,
@@ -55,7 +55,7 @@ export function convertEffects(
     }
 
     // Per-effect blend mode (Figma's DropShadowEffect/InnerShadowEffect.blendMode).
-    // Only set a non-default — omitted means the renderer's 'normal' (SrcOver).
+    // Only set a non-default: omitted means the renderer's 'normal' (SrcOver).
     // convertBlendMode surfaces a warning for anything with no engine equivalent
     // (e.g. LINEAR_BURN) instead of dropping it silently.
     const blendMode = convertBlendMode(e.blendMode, push);

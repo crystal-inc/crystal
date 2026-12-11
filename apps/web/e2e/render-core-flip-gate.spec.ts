@@ -6,10 +6,10 @@
  * navigates to the harness, runs all three measured axes via
  * `window.__FLIP_GATE__.runGate()`, reads the assembled scorecard, and ASSERTS:
  *
- *   - Axis 2 — caret input→paint p95 < 20ms AND first-frame correct.
- *   - Axis 4 — frame-pacing ≥95% on-time, idle === 0, plus the B#7 Partial-ratio
+ *   - Axis 2: caret input→paint p95 < 20ms AND first-frame correct.
+ *   - Axis 4: frame-pacing ≥95% on-time, idle === 0, plus the B#7 Partial-ratio
  *     ceiling + worst-Partial-frame delta gate.
- *   - Axis 3 — IME composition→doc→repaint PIPELINE passes for every path. Glyph
+ *   - Axis 3: IME composition→doc→repaint PIPELINE passes for every path. Glyph
  *     correctness is deliberately NOT asserted (the 9R-5P relabel / B#6: a
  *     headless harness draws tofu for an unbundled script and still re-rasters a
  *     tile, so a pipeline-PASS must never be read as glyph-verified).
@@ -97,7 +97,7 @@ async function openHarness(page: Page): Promise<void> {
 
 test.describe('render-core flip gate', () => {
   // runGate drives 40 caret edits + 120 pacing frames + IME + a 600ms idle
-  // window — generous but BOUNDED. The default per-test timeout (90s) covers it.
+  // window: generous but BOUNDED. The default per-test timeout (90s) covers it.
   test('caret / pacing / IME axes pass', async ({ page }) => {
     await openHarness(page);
 
@@ -106,7 +106,7 @@ test.describe('render-core flip gate', () => {
       undefined,
     );
 
-    // LIVE flip-readiness numbers — the committed record.
+    // LIVE flip-readiness numbers: the committed record.
     console.log('\n=== render-core flip gate (LIVE) ===');
     console.log(
       `  caret: p50=${card.caret.stats.p50.toFixed(2)} p95=${card.caret.stats.p95.toFixed(2)} ` +
@@ -132,7 +132,7 @@ test.describe('render-core flip gate', () => {
         ` → ${card.ime.pass ? 'PASS' : 'FAIL'}`,
     );
 
-    // AXIS 2 — caret latency. p95 < 20ms AND first-frame correct.
+    // AXIS 2: caret latency. p95 < 20ms AND first-frame correct.
     expect(
       card.caret.stats.count,
       'caret latency samples recorded',
@@ -143,7 +143,7 @@ test.describe('render-core flip gate', () => {
     );
     expect(card.caret.pass).toBe(true);
 
-    // AXIS 4 — frame-pacing. ≥95% on-time, idle 0, plus the B#7 ceilings.
+    // AXIS 4: frame-pacing. ≥95% on-time, idle 0, plus the B#7 ceilings.
     expect(
       card.pacing.stats.pacedFrames,
       'paced frames recorded',
@@ -162,17 +162,17 @@ test.describe('render-core flip gate', () => {
       'no perceptibly-long Partial frame',
     ).toBeLessThan(card.pacing.partialMaxDeltaGateMs);
     // TIGHTENING (pacing diagnosis 2026-07-03): even the WORST paced frames must
-    // stay inside the same vsync train — p99 under the 1.5×period dropped-frame
+    // stay inside the same vsync train; p99 under the 1.5×period dropped-frame
     // boundary. Measured headroom: edits p99=20.6ms vs the 25ms boundary.
     expect(
       card.pacing.stats.deltaStats.p99,
       'p99 inter-frame delta inside the vsync train (<1.5×period)',
     ).toBeLessThan(16.7 * 1.5);
     // THE DIRECT BUDGET GATE (pacing diagnosis 2026-07-03): measured per-frame
-    // engine WORK (TS stages + wasm render) must fit the 60fps budget — this is
+    // engine WORK (TS stages + wasm render) must fit the 60fps budget. This is
     // the "no frame's work may exceed 16.7ms" intent, gated on the work itself
     // rather than on scheduler-jittered callback timestamps. Measured headroom
-    // today: edit-frame work is ~2–4ms.
+    // today: edit-frame work is ~2-4ms.
     expect(
       card.pacing.stats.workStats.count,
       'work samples recorded',
@@ -183,7 +183,7 @@ test.describe('render-core flip gate', () => {
     ).toBeLessThan(16.7);
     expect(card.pacing.pass).toBe(true);
 
-    // AXIS 3 — IME PIPELINE pass for every path (glyph-correctness NOT asserted,
+    // AXIS 3: IME PIPELINE pass for every path (glyph-correctness NOT asserted,
     // honoring the 9R-5P relabel: a headless run re-rasters a tile even for tofu).
     expect(card.ime.paths.length, 'IME paths exercised').toBeGreaterThan(0);
     for (const p of card.ime.paths) {

@@ -4,7 +4,7 @@ import type { NativePresentMetrics } from '@repo/renderer/render-core/readback/F
  *
  * On this host `render()` posts a buffered frame over IPC and returns; the render
  * loop lives on its own thread and schedules itself. So the shell's inter-sample
- * delta is the COMMIT CADENCE — how often the product ships a frame — and the rate
+ * delta is the COMMIT CADENCE, how often the product ships a frame, and the rate
  * the canvas actually presents at is invisible from JavaScript. render-core's
  * render thread measures its own cycle and APPENDS it to the `read_frame_metrics`
  * reply, after the shared fixed-layout block. This decodes that appendix.
@@ -45,19 +45,19 @@ export const NATIVE_PRESENT_METRICS_MAGIC = 0x314d504e;
  *
  * The four phases sum to {@link presentToPresentMs} EXACTLY (the Rust recorder
  * rounds each instant once, so they tile the interval rather than nearly tiling
- * it) — with one documented exception: the very first presented frame has no
+ * it), with one documented exception: the very first presented frame has no
  * predecessor, so it reports a `0` interval alongside real phases rather than
  * inventing an interval measured from thread start.
  */
 /**
  * The shape itself lives in `@repo/renderer` beside the rest of the frame-metrics
  * vocabulary, because that is where the profiler reads it from. This module owns
- * the WIRE — how the block identifies itself and how its bytes decode — and the
+ * the WIRE, how the block identifies itself and how its bytes decode, and the
  * native host attaches the decoded value to the snapshot.
  */
 export type { NativePresentMetrics } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 
-/** The all-zero block — no cycle has completed (or the host predates the block). */
+/** The all-zero block: no cycle has completed (or the host predates the block). */
 export const ZERO_NATIVE_PRESENT_METRICS: NativePresentMetrics = Object.freeze({
   presentToPresentMs: 0,
   betweenFramesMs: 0,
@@ -70,15 +70,15 @@ export const ZERO_NATIVE_PRESENT_METRICS: NativePresentMetrics = Object.freeze({
 
 /**
  * Decode the native present block out of a `read_frame_metrics` reply. Returns
- * `null` when the reply does not carry one — "absent" is the honest answer, and a
+ * `null` when the reply does not carry one: "absent" is the honest answer, and a
  * frame time decoded out of somebody else's counters would be indistinguishable
  * from a real catastrophic one.
  *
  * `expectedOffset` is where the block SHOULD start: the shared layout's length.
  * If the magic is not there, the block is looked for at the TAIL, because it is
  * always the last thing in the reply. That second try is what makes a
- * shared-layout skew — a native binary built against one `FRAME_METRICS_BYTES`
- * and a decoder shipped against another — recover instead of silently reporting a
+ * shared-layout skew (a native binary built against one `FRAME_METRICS_BYTES`
+ * and a decoder shipped against another) recover instead of silently reporting a
  * canvas that never presents. Both candidates are magic-checked, so neither can
  * decode noise.
  *

@@ -40,7 +40,7 @@ export interface PenpotRichCtx {
 /**
  * neutral node kind → the penpot `Shape['type']` string a plugin reads back.
  * Penpot has NO line primitive (its frame is a board), so this is the four
- * mappable kinds only — the façade never constructs a `line` handle with a kind.
+ * mappable kinds only: the façade never constructs a `line` handle with a kind.
  */
 const PENPOT_TYPE: Record<ReadableNodeKind, string | null> = {
   rect: 'rectangle',
@@ -75,7 +75,7 @@ function penpotType(kind: ReadableNodeKind): string {
  * stays `png`, `jpeg` → `jpg`, `svg` stays `svg`, and `pdf` stays `pdf`.
  * Any other host type produces a never-silent {@link Unavailable}. Penpot's `skipChildren`
  * is a DIFFERENT axis from the neutral `contentsOnly` (child inclusion vs box clip),
- * so it is deliberately NOT conflated — only the shared `scale` + `format` cross.
+ * so it is deliberately NOT conflated: only the shared `scale` + `format` cross.
  */
 export function mapPenpotExportConfig(config: Export): ExportNodeOptions {
   switch (config.type) {
@@ -100,19 +100,19 @@ export function mapPenpotExportConfig(config: Export): ExportNodeOptions {
  * The slice of the penpot shape API this thin façade re-shapes. Reads/writes are
  * 1:1 with a {@link StagedAll} handle EXCEPT the penpot inbound quirks:
  *
- * - **Boolean polarity** — penpot stores visibility as `hidden` (INVERSE of the
+ * - **Boolean polarity**: penpot stores visibility as `hidden` (INVERSE of the
  *   neutral `visible`) and lock as `blocked`; the setter/getter invert `hidden`
  *   and pass `blocked` straight through, so the neutral `visible`/`locked` mirror
  *   penpot's backend adapter (which inverts the same way outbound).
- * - **Corner** — penpot's `borderRadius` maps to the neutral `cornerRadius`.
- * - **Fills** — INBOUND paint on `fills` set (penpot `Fill[]` → neutral, via
+ * - **Corner**: penpot's `borderRadius` maps to the neutral `cornerRadius`.
+ * - **Fills**: INBOUND paint on `fills` set (penpot `Fill[]` → neutral, via
  *   {@link penpotConverter}).
  *
  * `type` is present only when the node's kind is known at construction (a freshly
  * created node); a `node(id)` / `selection` handle omits it, so reading `.type`
  * there throws `Unimplemented`.
  *
- * `get fills` returns the stored NEUTRAL paints (a bounded read — empty for an
+ * `get fills` returns the stored NEUTRAL paints (a bounded read: empty for an
  * existing node that wasn't written this run); `set fills` accepts penpot fills.
  */
 export interface PenpotShape {
@@ -135,7 +135,7 @@ export interface PenpotShape {
   get borderRadius(): CornerRadius;
   set borderRadius(v: CornerRadius);
   /**
-   * penpot `shape.constraintsHorizontal` / `constraintsVertical` — the two axes
+   * penpot `shape.constraintsHorizontal` / `constraintsVertical`: the two axes
    * are separate props with axis-specific edge names. Read/write penpot's own
    * enums; the façade maps to/from the neutral value on the staged handle.
    * Bounded read (staged buffer, default `left`/`top` for an unwritten node).
@@ -152,7 +152,7 @@ export interface PenpotShape {
   resize(w: number, h: number): void;
 
   /**
-   * penpot `shape.export(config)` — render THIS shape to bytes (png/jpeg/pdf) or a
+   * penpot `shape.export(config)`: render THIS shape to bytes (png/jpeg/pdf) or a
    * string (svg). Present only on a SESSION run (the export capability is threaded
    * via the {@link import('../runWithFacade').FacadeContext}); on a one-shot run
    * reaching for it throws `Unimplemented('penpot.node.export')`.
@@ -160,7 +160,7 @@ export interface PenpotShape {
   export(config: Export): Promise<Uint8Array | string>;
 
   /**
-   * Penpot's VARIANT-axis setter (its variant model, penpot#7518) — maps one axis
+   * Penpot's VARIANT-axis setter (its variant model, penpot#7518): maps one axis
    * to a `set-component-property` op. Penpot has NO figma-style bulk `setProperties`
    * / typed props, so THAT surface throws {@link Unavailable} below.
    */
@@ -168,10 +168,10 @@ export interface PenpotShape {
   /**
    * TYPED component properties are UNAVAILABLE on penpot (its plugin API has no
    * BOOLEAN / TEXT / INSTANCE_SWAP model, penpot#7518). This getter always throws
-   * `Unavailable` — never-silent, matching the descriptor's penpot `unavailable`.
+   * `Unavailable`: never-silent, matching the descriptor's penpot `unavailable`.
    */
   get componentProperties(): Record<string, ComponentPropertyValue>;
-  /** Figma-style bulk typed setter — UNAVAILABLE on penpot; always throws `Unavailable`. */
+  /** Figma-style bulk typed setter: UNAVAILABLE on penpot; always throws `Unavailable`. */
   setProperties(values: Record<string, string | boolean>): void;
   setPluginData(key: string, value: string): void;
   setSharedPluginData(namespace: string, key: string, value: string): void;
@@ -186,14 +186,14 @@ export interface PenpotShape {
   get bounds(): RenderedBounds | null;
   get characters(): string;
   set characters(value: string);
-  /** Penpot `variantProps` — a variant's current axis values (rich run only). */
+  /** Penpot `variantProps`: a variant's current axis values (rich run only). */
   get variantProps(): Record<string, string>;
 }
 
 /**
  * Wrap a recorder {@link StagedAll} handle as a penpot shape. A pure name map onto
- * the staged read/write surface — no logic beyond the inbound paint conversion +
- * the boolean-polarity/corner renames — behind {@link makeStrictProxy} so any
+ * the staged read/write surface, no logic beyond the inbound paint conversion +
+ * the boolean-polarity/corner renames, behind {@link makeStrictProxy} so any
  * unmapped penpot shape API (`shape.blur`, `shape.strokes`, `shape.constraintsH`,
  * …) throws `Unimplemented('penpot.node.<x>')` rather than reading back a silent
  * `undefined`.
@@ -309,7 +309,7 @@ export function penpotShapeProxy(
     setVariantProperty(property: string, value: string): void {
       staged.setComponentProperty(property, value);
     },
-    // TYPED props are unavailable on penpot — both the read and the bulk setter throw
+    // TYPED props are unavailable on penpot: both the read and the bulk setter throw
     // `Unavailable` (never-silent) rather than exposing a shape penpot can't back.
     get componentProperties(): Record<string, ComponentPropertyValue> {
       throw new Unavailable(

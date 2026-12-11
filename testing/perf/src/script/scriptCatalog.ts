@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import type { Script } from './types';
 
 /** The one place that resolves the committed `scripts/*.json` directory into ids and parsed
- *  `Script`s — both `gates/scaling.ts` and `cli/main.ts` import from here rather than each
+ *  `Script`s: both `gates/scaling.ts` and `cli/main.ts` import from here rather than each
  *  keeping their own copy. */
 const SCRIPTS_DIR = resolve(import.meta.dirname, '../../scripts');
 
@@ -21,13 +21,13 @@ export function loadScriptFile(scriptId: string): Script {
   const path = resolve(SCRIPTS_DIR, `${scriptId}.json`);
   if (!existsSync(path)) {
     throw new Error(
-      `no script "${scriptId}.json" under ${SCRIPTS_DIR} — known scripts: ${listScriptIds().join(', ')}`,
+      `no script "${scriptId}.json" under ${SCRIPTS_DIR}; known scripts: ${listScriptIds().join(', ')}`,
     );
   }
   const script = JSON.parse(readFileSync(path, 'utf8')) as Script;
   if (script.id !== scriptId) {
     throw new Error(
-      `scripts/${scriptId}.json declares id "${script.id}" — filename and id must match`,
+      `scripts/${scriptId}.json declares id "${script.id}"; filename and id must match`,
     );
   }
   return script;

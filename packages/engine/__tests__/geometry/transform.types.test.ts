@@ -10,7 +10,7 @@ import {
  * The lint guard (`@repo/eslint-config/transform-guard`) stops a guarded file
  * building a matrix from an angle. It cannot state the OTHER half of the rule:
  * that these two entry points still take their skew angle, and take it with no
- * DEFAULT. A default is what made a dropped shear silent — `skewDeg = 0`
+ * DEFAULT. A default is what made a dropped shear silent: `skewDeg = 0`
  * compiles at a five-argument call, returns the corners of a different,
  * unsheared shape, and reports nothing. Without one, the compiler's arity check
  * visits every call site, present and future, which is why the property worth

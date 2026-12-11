@@ -21,11 +21,11 @@ interface UseScrubOptions {
   /** Fires once when a scrub gesture begins (pointer-down on the drag label). */
   onScrubStart?: () => void;
   /** Fires once when a scrub ends normally (pointer released). Pairs with
-   *  `onScrubStart` to bracket the gesture — a batch-on-release write path
+   *  `onScrubStart` to bracket the gesture: a batch-on-release write path
    *  commits its single undo entry here. */
   onScrubEnd?: () => void;
   /** Fires once when a scrub is abandoned (Escape). The gesture produced live
-   *  previews but should leave NO committed change — the write path reverts to
+   *  previews but should leave NO committed change: the write path reverts to
    *  the pre-scrub state here. */
   onScrubCancel?: () => void;
 }

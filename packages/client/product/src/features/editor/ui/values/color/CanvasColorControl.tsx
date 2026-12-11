@@ -17,7 +17,7 @@ export function CanvasColorControl({ className }: { className?: string }) {
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   // A color-picker DRAG fires onChange every frame; route it through the
   // batch-on-release gesture so the whole drag previews live on the canvas
-  // while the page itself stays untouched until release — one undo step.
+  // while the page itself stays untouched until release: one undo step.
   const { begin, preview, commit, cancel } =
     useOwnedCanvasBackgroundLiveEditSession(setBackground);
   const draggingRef = useRef(false);

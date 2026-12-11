@@ -62,7 +62,7 @@ export interface ConvertResult {
  * Decide the engine node type for a captured layer.
  *
  * `frame` (carries children) and `text` (carries editable content) keep their
- * own type even with a CSS background-image — demoting either would drop their
+ * own type even with a CSS background-image: demoting either would drop their
  * payload, and a text→image demotion would produce a malformed image+text node.
  * Ellipses keep their silhouette, frames keep children, and current captures use
  * real image paints. Preserve legacy childless rect-image promotion for older payloads.
@@ -259,8 +259,8 @@ async function processNode(
         );
       } catch (err) {
         // A truncated / malformed `<svg>` (the capture-truncation case) makes the
-        // engine's parseSvg reject cleanly. Report it as a typed asset diagnostic
-        // — NOT an unhandled throw — and fall through to an (empty) placeholder so
+        // engine's parseSvg reject cleanly. Report it as a typed asset diagnostic,
+        // NOT an unhandled throw, and fall through to an (empty) placeholder so
         // the layer isn't dropped entirely.
         const reason = err instanceof Error ? err.message : String(err);
         warnings.push({
@@ -269,7 +269,7 @@ async function processNode(
         });
       }
     } else {
-      // SVG node with empty markup — nothing to decode; fall through to a default
+      // SVG node with empty markup. Nothing to decode; fall through to a default
       // (empty) path placeholder and surface the loss.
       warnings.push({
         feature: 'Web import',
@@ -280,11 +280,11 @@ async function processNode(
 
   const nodeType = resolveNodeType(layer);
 
-  // Resolve an image src once — shared by the SVG-as-image interception (next)
+  // Resolve an image src once: shared by the SVG-as-image interception (next)
   // and the image-node build (below).
   let imageSrc: string | null = null;
   // True when the asset resolved but exceeded the import size cap and was
-  // dropped — suppresses the later "asset missing" warning (we already reported
+  // dropped: suppresses the later "asset missing" warning (we already reported
   // the more specific "too large" loss).
   let assetOversized = false;
   if (nodeType === 'image') {
@@ -295,7 +295,7 @@ async function processNode(
     const resolved = assetId ? resolveImageSrc(assetId, assets) : null;
 
     // Oversized-asset guard: a data URL far beyond a sane cap is DROPPED (never
-    // staged into the node) and reported — a giant asset is never persisted into
+    // staged into the node) and reported; a giant asset is never persisted into
     // the CRDT document / handed to the renderer unbounded, and a giant
     // SVG-as-image is skipped BEFORE `parseSvg` decodes it. The node falls
     // through to an empty box.
@@ -409,8 +409,8 @@ async function processNode(
   if (nodeType === 'image') {
     const isImageElement = layer.kind === 'image';
     if (layer.kind === 'ellipse') {
-      // An ellipse with a background image flattens to a rectangular image node
-      // — the elliptical clip is lost. Surface it rather than dropping silently.
+      // An ellipse with a background image flattens to a rectangular image node:
+      // the elliptical clip is lost. Surface it rather than dropping silently.
       warnings.push({
         nodeId: node.id,
         feature: 'Web import',
@@ -423,7 +423,7 @@ async function processNode(
         fit: isImageElement ? (layer.imageFit ?? 'fill') : 'cover',
       };
     } else if (!assetOversized) {
-      // Asset missing from the payload — skip the src (the node renders as an
+      // Asset missing from the payload: skip the src (the node renders as an
       // empty box) and surface the loss rather than dropping it silently. An
       // asset dropped for being OVERSIZED already reported its own loss above.
       warnings.push({
@@ -443,7 +443,7 @@ async function processNode(
       : coalesceCapturedText(layer)) {
       // Per-node resilience: a single child that fails to convert (malformed SVG,
       // an unexpected shape, a bad text doc, …) is SKIPPED with a warning instead
-      // of aborting the WHOLE import — the same "surface the loss, never fail
+      // of aborting the WHOLE import; the same "surface the loss, never fail
       // silently" contract the rest of this file follows. The catch sits at the
       // nearest parent, so only the failing child's subtree is dropped; siblings
       // and already-pushed ancestors survive.
@@ -455,7 +455,7 @@ async function processNode(
         const reason = err instanceof Error ? err.message : String(err);
         warnings.push({
           feature: 'Web import',
-          reason: `Skipped "${child.name || child.kind}" — conversion failed: ${reason}`,
+          reason: `Skipped "${child.name || child.kind}" (conversion failed: ${reason})`,
         });
       }
     }
@@ -520,7 +520,7 @@ export async function convertWebLayers(
     const reason = err instanceof Error ? err.message : String(err);
     warnings.push({
       feature: 'asset',
-      reason: `Skipped "${tree.root.name || tree.root.kind}" — conversion failed: ${reason}`,
+      reason: `Skipped "${tree.root.name || tree.root.kind}" (conversion failed: ${reason})`,
     });
   }
   const scrollScenes = lowerCapturedScrollScenes(

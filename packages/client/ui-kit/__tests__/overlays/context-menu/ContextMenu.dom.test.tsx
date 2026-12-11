@@ -47,7 +47,7 @@ function openRoot() {
   fireEvent.contextMenu(screen.getByText('right-click me'));
 }
 
-describe('ContextMenu — root menu', () => {
+describe('ContextMenu: root menu', () => {
   it('opens the root on right-click and portals the submenu on hover', async () => {
     const user = userEvent.setup();
     render(<MenuFixture />);
@@ -185,7 +185,7 @@ describe('ContextMenu — root menu', () => {
   });
 });
 
-describe('ContextMenu — selection', () => {
+describe('ContextMenu: selection', () => {
   it('opens a submenu by click, selects its item and closes both menus', async () => {
     // Skip userEvent's leading hover so the hover delay cannot satisfy this check.
     const user = userEvent.setup({ skipHover: true });
@@ -286,7 +286,7 @@ describe('ContextMenu.ButtonTrigger', () => {
   });
 });
 
-describe('ContextMenu.ButtonTrigger — keyboard', () => {
+describe('ContextMenu.ButtonTrigger: keyboard', () => {
   function ButtonMenuPairFixture() {
     return (
       <ContextMenu>
@@ -349,7 +349,7 @@ describe('ContextMenu.ButtonTrigger — keyboard', () => {
   });
 });
 
-describe('ContextMenu.Item — icon', () => {
+describe('ContextMenu.Item: icon', () => {
   it('keeps icon rows accessible by command name and reachable through typeahead', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
@@ -392,7 +392,7 @@ describe('ContextMenu.Item — icon', () => {
   });
 });
 
-describe('ContextMenu.Item — shortcut hint', () => {
+describe('ContextMenu.Item: shortcut hint', () => {
   it('preserves the accessible command name and selects the row carrying a shortcut', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
@@ -426,7 +426,7 @@ describe('ContextMenu.Item — shortcut hint', () => {
   });
 });
 
-describe('ContextMenu.SubTrigger — disabled', () => {
+describe('ContextMenu.SubTrigger: disabled', () => {
   function DisabledSubFixture({ disabled }: { disabled: boolean }) {
     return (
       <ContextMenu>
@@ -448,7 +448,7 @@ describe('ContextMenu.SubTrigger — disabled', () => {
   const subTrigger = () =>
     screen.getByRole('menuitem', { name: 'Reset specific changes' });
 
-  // `disabled` flips at runtime — the row is greyed until the instance has
+  // `disabled` flips at runtime: the row is greyed until the instance has
   // overrides to reset. That flip is the whole reason the reference is dropped
   // by passing `null` into `useMergeRefs` (a constant-length array) instead of
   // by shortening it, so it is the path that has to be pinned.
@@ -485,7 +485,7 @@ describe('ContextMenu.SubTrigger — disabled', () => {
   });
 });
 
-describe('ContextMenu — dismissal', () => {
+describe('ContextMenu: dismissal', () => {
   it('Escape closes the menu without reaching a window fallback', async () => {
     const user = userEvent.setup();
     const canvasFallback = vi.fn();

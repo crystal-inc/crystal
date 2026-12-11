@@ -6,7 +6,7 @@
  * reader's strip; the pages list at the end of the strip reaches every page.
  *
  * `null` means the reader has never changed the set for this workspace, and
- * then every page is open — the strip they had before tabs could be closed.
+ * then every page is open: the strip they had before tabs could be closed.
  * The first change materializes the set, after which a page someone ELSE adds
  * arrives closed (in the pages list) rather than pushing into this strip.
  */
@@ -54,7 +54,7 @@ export interface ClosedPageTabs {
 
 /**
  * Closing tabs: the pages leave the strip, and if the active one was among
- * them its NEIGHBOUR takes over — the next surviving tab, else the previous
+ * them its NEIGHBOUR takes over; the next surviving tab, else the previous
  * one. The last tab cannot be closed: a strip with nothing on it has no page
  * to show, so a request that would empty it closes nothing.
  */
@@ -90,7 +90,7 @@ interface OpenPageTabsState {
   workspaceId: string | null;
   open: readonly string[] | null;
   setWorkspaceId: (workspaceId: string, legacyKey?: string) => void;
-  /** Replace the open set — the result of `closePageTab` / `openPageTab`. */
+  /** Replace the open set: the result of `closePageTab` / `openPageTab`. */
   setOpen: (open: readonly string[] | null) => void;
 }
 

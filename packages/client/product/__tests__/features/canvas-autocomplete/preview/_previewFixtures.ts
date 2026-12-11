@@ -30,7 +30,7 @@ export function pageDocument(): CrystalDocument {
   return { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
 }
 
-/** One frame `f1` with three rects in a row — the window a completion is validated against. */
+/** One frame `f1` with three rects in a row: the window a completion is validated against. */
 export function rowDocument(): CrystalDocument {
   let doc = pageDocument();
   doc = withNode(

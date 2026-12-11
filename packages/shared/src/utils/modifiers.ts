@@ -4,8 +4,8 @@
 
 /**
  * True if the "mod" modifier (Cmd on macOS, Ctrl on Windows/Linux) is held.
- * Accepts any event-like object that carries modifier state — KeyboardEvent,
- * MouseEvent, WheelEvent, PointerEvent — via a structural type.
+ * Accepts any event-like object that carries modifier state (KeyboardEvent,
+ * MouseEvent, WheelEvent, PointerEvent) via a structural type.
  * Platform-blind; use `normalizeCanvasModifiers` when Cmd and Control differ.
  */
 export function hasMod(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
@@ -14,7 +14,7 @@ export function hasMod(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
 
 /**
  * Whether the shortcut vocabulary is Apple's (⌘/⌥) rather than Ctrl/Alt, read
- * from the user agent. Not "which OS is this shell built for" — only the native
+ * from the user agent. Not "which OS is this shell built for": only the native
  * host answers that.
  */
 export function isApplePlatformUA(userAgent: string): boolean {
@@ -29,7 +29,7 @@ export interface ModifierState {
   readonly shiftKey: boolean;
 }
 
-/** Nothing held — the base a test or a synthetic event spreads over. */
+/** Nothing held: the base a test or a synthetic event spreads over. */
 export const EMPTY_MODIFIERS: ModifierState = {
   metaKey: false,
   ctrlKey: false,
@@ -45,11 +45,11 @@ export const EMPTY_MODIFIERS: ModifierState = {
 export interface CanvasModifiers {
   /** Deep-select / drill: Cmd on Apple platforms, Ctrl everywhere else. */
   readonly primary: boolean;
-  /** Option/Alt — turns a Move into a Duplicate. */
+  /** Option/Alt: turns a Move into a Duplicate. */
   readonly duplicate: boolean;
-  /** PHYSICAL Control — the temporary snap bypass, on every platform. */
+  /** PHYSICAL Control: the temporary snap bypass, on every platform. */
   readonly snapBypass: boolean;
-  /** Shift — constrain the gesture to one axis. */
+  /** Shift: constrain the gesture to one axis. */
   readonly axisLock: boolean;
 }
 

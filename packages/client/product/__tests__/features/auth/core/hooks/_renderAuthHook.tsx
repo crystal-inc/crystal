@@ -11,7 +11,7 @@ import { BASE_URL, createFakeAuthServer } from '../../_fakeAuthServer';
 
 /**
  * Renders the two auth hooks together over one real `BrowserAuthSession` and one real
- * `PasswordAuthApi`, both talking to the fake server — so an action's effect is read back
+ * `PasswordAuthApi`, both talking to the fake server, so an action's effect is read back
  * through `useSession`, exactly as a screen would see it.
  */
 export function renderAuthHooks(

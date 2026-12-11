@@ -52,7 +52,7 @@ function parseStops(node: INode, elementOpacity: number): ColorStop[] {
     const offsetParsed = offsetRaw.endsWith('%')
       ? parseFloat(offsetRaw) / 100
       : parseFloat(offsetRaw);
-    // `parseFloat("abc")` is NaN — Math.min/max of NaN is NaN, so without
+    // `parseFloat("abc")` is NaN: Math.min/max of NaN is NaN, so without
     // this guard `ColorStop.position` would silently escape its 0-1 contract
     // and break renderers downstream (CanvasGradient.addColorStop throws).
     const offset = Number.isFinite(offsetParsed) ? offsetParsed : 0;
@@ -142,10 +142,10 @@ export function convertRadialGradient(
   //     to 0-1 against the element bbox.
   // Engine `RadialGradientPaint` always wants normalised 0-1 coords.
   //
-  // Radius ignores `gradientTransform`'s scale component on purpose — a
+  // Radius ignores `gradientTransform`'s scale component on purpose: a
   // full transform would turn a circle into an ellipse with a rotation,
   // which our model can't represent without breaking compatibility.
-  // Real-world SVG gradients use translate/rotate on the radial — the
+  // Real-world SVG gradients use translate/rotate on the radial: the
   // visible result is identical with this simplification.
   const gradTransform = node.attributes.gradientTransform ?? '';
   const t = applyTransformToPoint(gradTransform, cx, cy);

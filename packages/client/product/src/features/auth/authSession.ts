@@ -32,7 +32,7 @@ export interface BrowserAuthPrincipal {
 
 /**
  * A provider the SERVER publishes. The product never names one, never assembles a provider URL,
- * and never assumes one exists — an empty list is a configuration answer, not a bug to paper over.
+ * and never assumes one exists: an empty list is a configuration answer, not a bug to paper over.
  */
 export interface BrowserAuthProvider {
   readonly provider: string;
@@ -45,7 +45,7 @@ export type BrowserAuthSnapshot =
   | Readonly<{
       status: 'authenticated';
       principal: BrowserAuthPrincipal;
-      /** Epoch ms the access credential stops verifying — the server's number, never a guess. */
+      /** Epoch ms the access credential stops verifying: the server's number, never a guess. */
       expiresAt: number;
       /** Epoch ms after which a refresh should be scheduled. Also the server's number. */
       refreshAfter: number;
@@ -56,12 +56,12 @@ export type BrowserAuthSnapshot =
 
 /**
  * What an authenticated request carries, whichever carrier the host chose. A caller applies it
- * as given — `credentials` to `fetch`, `headers` onto the request — and never inspects it, so no
+ * as given (`credentials` to `fetch`, `headers` onto the request) and never inspects it, so no
  * request site knows whether it is sending a cookie with a CSRF proof or a bearer token.
  */
 export interface RequestAuthorization {
   /**
-   * The credential presented: the CSRF proof or the access token. Compared, never parsed — it
+   * The credential presented: the CSRF proof or the access token. Compared, never parsed: it
    * changes exactly when the session rotates, which is how a caller tells a request that lost a
    * race with rotation from a session that is gone.
    */
@@ -75,13 +75,13 @@ export interface RpcSessionAuthority {
   getRequestAuthorization(): Promise<RequestAuthorization>;
   /**
    * The server answered 401 to a request that carried `rejected`. Resolves to the authorization
-   * to retry that request with ONCE, or `null` when there is none — the session has then already
+   * to retry that request with ONCE, or `null` when there is none: the session has then already
    * published what it became, and the caller only reports the failure.
    *
    * A request that lost a race with rotation gets the current credential. Otherwise the carrier
    * decides: a cookie session is over; a bearer session refreshes first, once for every request
    * rejected meanwhile, because an access token that expired while the machine slept says
-   * nothing about the refresh token — and N parallel refreshes would each spend the token the
+   * nothing about the refresh token, and N parallel refreshes would each spend the token the
    * previous one was handed, which the server treats as theft and answers by revoking the family.
    */
   reauthorize(
@@ -101,7 +101,7 @@ export interface BrowserAuthSession extends RpcSessionAuthority {
   hasVerifiedCookieSession(signal: AbortSignal): Promise<boolean>;
   /**
    * Opens the session a sign-in or confirmation just issued, given that response's body. A cookie
-   * carrier ignores the body — the cookie already landed in the jar — and reads the session; a
+   * carrier ignores the body, the cookie already landed in the jar, and reads the session; a
    * bearer carrier keeps the issued pair first. Either way the session is then read through
    * `GET /auth/session`, the one path that decides who is signed in.
    */
@@ -162,7 +162,7 @@ function epochMs(value: unknown): value is number {
 /**
  * The ONE reading of a server-published provider list, shared by the session payload and the
  * signed-out `GET /auth/providers` answer so the two can never accept different shapes. `null`
- * for anything the server did not shape exactly — a caller reports it rather than guessing.
+ * for anything the server did not shape exactly: a caller reports it rather than guessing.
  */
 export function parseAuthProviders(
   value: unknown,
@@ -270,7 +270,7 @@ function parseSessionPayload(
 /**
  * The token pair a native-origin sign-in, confirmation or refresh answers with. Only the two
  * tokens are kept: the principal and expiries arrive again, as the server's own numbers, from
- * `GET /auth/session` — the one read that decides who is signed in and when to refresh.
+ * `GET /auth/session`; the one read that decides who is signed in and when to refresh.
  */
 function parseIssuedTokens(value: unknown): Readonly<{
   accessToken: string;
@@ -475,7 +475,7 @@ export function createBrowserAuthSession(
    * Keeps a freshly issued pair: the refresh token goes to the host BEFORE the access token is
    * used for anything. The server spends a refresh token on use and revokes the whole family when
    * a spent one comes back, so a rotation that is not kept would sign the user out at the next
-   * launch — replaying the old token is exactly what a thief would do.
+   * launch: replaying the old token is exactly what a thief would do.
    */
   const keepIssued = async (
     bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
@@ -513,8 +513,8 @@ export function createBrowserAuthSession(
   };
 
   /**
-   * Spends the kept refresh token for a new pair. `null` when the server refused it — spent,
-   * revoked or expired — in which case it is forgotten too: it can never work again, and
+   * Spends the kept refresh token for a new pair. `null` when the server refused it (spent,
+   * revoked or expired) in which case it is forgotten too: it can never work again, and
    * presenting it again would only look like theft to the server.
    */
   const exchangeKeptToken = async (

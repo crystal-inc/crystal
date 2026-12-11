@@ -43,16 +43,16 @@ interface ValueSourceInputProps extends Pick<
   tokenType?: TokenSourceGrammar;
   /** Compact rows already show the authored source and reserve no hint line. */
   showResolvedHint?: boolean;
-  /** Path of the token being edited — excluded from suggestions to prevent self-reference. */
+  /** Path of the token being edited: excluded from suggestions to prevent self-reference. */
   excludePath?: string;
   className?: string;
   /** Classes for the wrapping element (the `relative` positioning context that
    * hosts the input + the absolute hint/suggestions). The input itself only
    * fills this wrapper, so a flex-row host (the property panel) must size the
-   * wrapper here — e.g. `flex-1 min-w-0` — or the input overflows its cell. */
+   * wrapper here (e.g. `flex-1 min-w-0`) or the input overflows its cell. */
   containerClassName?: string;
   placeholder?: string;
-  /** Accessible name for the input — forwarded to the `<input aria-label>`. */
+  /** Accessible name for the input: forwarded to the `<input aria-label>`. */
   ariaLabel?: string;
   /** Fired when the input gains focus (after the dropdown bookkeeping). Lets a
    * parent seed the editable draft on focus (e.g. swap a displayed px number
@@ -60,7 +60,7 @@ interface ValueSourceInputProps extends Pick<
   onFocus?: () => void;
   /**
    * The host's cancel. When given, Escape first closes any open suggestions
-   * (keeping focus), and with none open calls this INSTEAD of blurring — so the
+   * (keeping focus), and with none open calls this INSTEAD of blurring, so the
    * blur-commit never fires behind a cancel. Omitted, Escape blurs and commits
    * as before.
    */
@@ -198,7 +198,7 @@ export function ValueSourceInput({
 
   function handleBlur() {
     // If a commit already fired (Enter / suggestion-select), don't schedule a
-    // second one — that would re-commit the now-resolved px and wipe the entry.
+    // second one. That would re-commit the now-resolved px and wipe the entry.
     if (committedExplicitly.current) {
       committedExplicitly.current = false;
       setShowSuggestions(false);

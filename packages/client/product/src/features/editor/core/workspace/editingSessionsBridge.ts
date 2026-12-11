@@ -12,7 +12,7 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
  *
  * Where the bridge earns its keep:
  *   - Undo / redo. The history entry's local effect restores the session,
- *     the subscription fires here, and Zustand catches up — without any
+ *     the subscription fires here, and Zustand catches up, without any
  *     direct call to `enterEditing` (which would re-enter the
  *     atomic-wrapping path and create another stack item, looping forever).
  *

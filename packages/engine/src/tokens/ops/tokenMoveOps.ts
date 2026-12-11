@@ -1,11 +1,11 @@
 /**
- * Cross-set move + duplicate ops for `TokenStore` — move a token to a new
+ * Cross-set move + duplicate ops for `TokenStore`: move a token to a new
  * set/path, duplicate one as a fresh identity, and the atomic batch duplicate.
  *
  * A move is a property write: a flat record gets its `setId` / `path`
  * rewritten in place, so two concurrent moves of one token converge on ONE
- * Set. A legacy nested record is converted on its first move — deleted from
- * its Set's map and recreated flat — after which it moves like any other.
+ * Set. A legacy nested record is converted on its first move, deleted from
+ * its Set's map and recreated flat, after which it moves like any other.
  * Free functions over `TokenStoreInternals`; the facade keeps thin public
  * delegators. Moved from the facade unchanged; facade state routes through
  * `internals`.

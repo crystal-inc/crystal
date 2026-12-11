@@ -57,7 +57,7 @@ export interface AccessibilityBuildSchedulerOptions {
  * a new build (or cancelling) supersedes the in-flight one, so a stale chunk that
  * still fires performs no work, materializes no duplicate, and never completes.
  *
- * The first chunk runs synchronously inside `start()` — a small tree therefore
+ * The first chunk runs synchronously inside `start()`: a small tree therefore
  * materializes eagerly (no empty first frame), while a large tree does bounded
  * work up front and defers the rest through `scheduleChunk`.
  */
@@ -162,7 +162,7 @@ export class AccessibilityBuildScheduler {
     if (generation !== this.generation || this.plan !== plan) return;
     let materializedThisChunk = 0;
     while (this.stack.length > 0) {
-      // Yield once the budget is spent — but only after at least one node this
+      // Yield once the budget is spent, but only after at least one node this
       // chunk, so a coarse clock (or a single expensive node) can never starve
       // forward progress. One node is the smallest indivisible unit of work.
       if (

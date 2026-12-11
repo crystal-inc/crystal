@@ -3,10 +3,10 @@ import type { LayoutLine } from './types';
 /**
  * Compute the horizontal start-offset for a line given its textAlign and the
  * available width. Returns the X coordinate of the first glyph relative to the
- * paragraph's content box (NOT including paragraphIndent / listIndent — those
+ * paragraph's content box (NOT including paragraphIndent / listIndent; those
  * are handled by the caller).
  *
- * For `justify`, the start is always 0 — slack is distributed by
+ * For `justify`, the start is always 0: slack is distributed by
  * {@link computeJustifySlack} which writes into `line.justifySlack`.
  */
 export function computeAlignmentOffset(
@@ -24,7 +24,7 @@ export function computeAlignmentOffset(
 /**
  * For `justify` lines, the slack is `availableWidth - lineContentWidth` and
  * gets distributed between glyphs at render time. The last line of each
- * paragraph and any single-line paragraph stays left-aligned — industry
+ * paragraph and any single-line paragraph stays left-aligned: industry
  * standard (CSS, Word, Pages).
  *
  * Returns `0` when the line shouldn't be justified or `availableWidth` is

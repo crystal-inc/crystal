@@ -1,5 +1,5 @@
 /**
- * Pure argv parser for `cli/main.ts` — no filesystem, no process exit, no
+ * Pure argv parser for `cli/main.ts`: no filesystem, no process exit, no
  * console output, so every branch is a cheap in-process unit test. `main.ts`
  * is the only caller that turns a `CliArgsError` into a stderr message and a
  * nonzero exit code.
@@ -8,17 +8,17 @@ import { parseArgs as parseNodeArgs, type ParseArgsConfig } from 'node:util';
 import { renderUsage, type CliOptionSpec } from './renderUsage';
 
 export interface CliArgs {
-  /** `--script` values, in the order given. Empty means "not specified" —
+  /** `--script` values, in the order given. Empty means "not specified":
    *  the caller (`runAll`) defaults to every committed script. */
   scripts: string[];
-  /** Empty means "not specified" — each script runs against its OWN declared `.scene`.
+  /** Empty means "not specified": each script runs against its OWN declared `.scene`.
    *  Non-empty is the deliberately opt-in expensive path: crossed with every script. */
   scenes: string[];
-  /** `--json <path>` — write results there instead of stdout. */
+  /** `--json <path>`: write results there instead of stdout. */
   jsonPath: string | null;
   /** `undefined` (flag never given) means counters only, no timing field at all. */
   repeat: number | undefined;
-  /** `--compare <ref>` — a git ref to diff the current tree against. */
+  /** `--compare <ref>`: a git ref to diff the current tree against. */
   compareRef: string | null;
   help: boolean;
 }
@@ -34,7 +34,7 @@ function parseRepeat(raw: string): number {
 }
 
 /** `node:util`'s `parseArgs`, with every thrown error turned into a
- *  `CliArgsError` — the one shape every CLI in this package turns into a
+ *  `CliArgsError`: the one shape every CLI in this package turns into a
  *  stderr message and a nonzero exit. Shared by every `src/cli/*Args.ts`. */
 export function runParseArgs<T extends ParseArgsConfig>(
   config: T,
@@ -46,7 +46,7 @@ export function runParseArgs<T extends ParseArgsConfig>(
   }
 }
 
-/** Keys double as flag names (`--${key}`) and feed `renderUsage` below —
+/** Keys double as flag names (`--${key}`) and feed `renderUsage` below:
  *  one declaration per option, parsed AND documented from it. */
 export const OPTIONS = {
   script: {
@@ -75,7 +75,7 @@ export const OPTIONS = {
     valueHint: '<n>',
     description:
       'Run each (script, scene) pair n times and report wall-clock timing (totalMs/meanMs) alongside ' +
-      'the counters. Timing is a human signal only — never gated, never diffed by --compare. ' +
+      'the counters. Timing is a human signal only, never gated, never diffed by --compare. ' +
       'Omitted: counters only.',
   },
   compare: {
@@ -83,7 +83,7 @@ export const OPTIONS = {
     valueHint: '<ref>',
     description:
       'Run the CURRENT tree and a real, isolated `git worktree` checkout of <ref>, then print a ' +
-      'before/after diff of the counters (never the timing). Meaningful only on one constant machine — ' +
+      'before/after diff of the counters (never the timing). Meaningful only on one constant machine: ' +
       'see the package README\'s "Why counters, not timings".',
   },
   help: { type: 'boolean', short: 'h', description: 'Show this help.' },

@@ -80,7 +80,7 @@ export function PaintRow({
         </>
       }
     >
-      {/* Two fields side by side — the colour, then its opacity — each its
+      {/* Two fields side by side (the colour, then its opacity) each its
           own surface, with no rule between them. */}
       <ColorOpacityRow
         color={
@@ -115,7 +115,7 @@ export function PaintRow({
             max={100}
             // Opacity's Token is bound from the colour picker, beside its
             // opacity slider; this field shows a bound Token's pill but offers no
-            // trigger, so it reserves no trigger width — `100%` fits exactly.
+            // trigger, so it reserves no trigger width: `100%` fits exactly.
             showUnboundTokenPicker={false}
             className='w-[52px] shrink-0 !gap-0.5 !px-2 [&_.min-w-8]:!min-w-0'
           />

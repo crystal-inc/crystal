@@ -92,7 +92,7 @@ it('reports each broken image on its own node and still stages a later valid ima
       name: 'Blob image',
       assetId: 'blob',
       reason:
-        'Image source could not be staged for "Blob image" — unsupported "blob:" URL (expected a data: URL); blob URLs do not survive capture',
+        'Image source could not be staged for "Blob image": unsupported "blob:" URL (expected a data: URL); blob URLs do not survive capture',
     },
     {
       name: 'Missing photo',

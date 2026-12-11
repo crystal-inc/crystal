@@ -8,8 +8,8 @@ export interface SplitPair {
 /**
  * Which two pages a split made by dragging `pageId` onto a pane shows.
  *
- * A tab released over the SIDE pane goes beside the tab it sat next to — the
- * one before it, else the one after — the way a browser pairs a dragged tab
+ * A tab released over the SIDE pane goes beside the tab it sat next to (the
+ * one before it, else the one after) the way a browser pairs a dragged tab
  * with its neighbour. Released over MAIN, it takes Main and is paired with
  * the tab after it; when it is the last tab there is nothing to pair with, and
  * the side opens empty so a canvas or a browser can be chosen there.

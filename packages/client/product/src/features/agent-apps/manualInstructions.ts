@@ -19,7 +19,7 @@ export type ManualClient = (typeof MANUAL_CLIENTS)[number];
 
 /**
  * How to add Crystal to one app by hand, the way local tools are usually added: one line with the
- * app's own CLI, the entry for its settings file, or — for any other app — the common MCP config
+ * app's own CLI, the entry for its settings file, or, for any other app, the common MCP config
  * entry. Nothing else: no flags beyond what the line needs. Claude Code's line names the user
  * scope, since by default it adds a server to the current folder's project only.
  */

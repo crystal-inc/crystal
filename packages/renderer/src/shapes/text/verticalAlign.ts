@@ -5,11 +5,11 @@ import type { TextComponent } from '@repo/engine/nodes';
  * How far DOWN the block axis a text node's content starts inside its own box.
  *
  * In `autoResize === 'fixed'`, the text box has a defined height and the
- * content may not fill it — `verticalAlign` decides where the unused slack
+ * content may not fill it: `verticalAlign` decides where the unused slack
  * goes (`top` = at the bottom, `middle` = split, `bottom` = at the top).
  *
  * In all other autoResize modes, the box hugs its content vertically so there
- * is no slack to distribute — verticalAlign is ignored.
+ * is no slack to distribute: verticalAlign is ignored.
  *
  * Stated once, and as a pure function of four numbers rather than of a
  * laid-out line list, because two callers need the SAME answer from two

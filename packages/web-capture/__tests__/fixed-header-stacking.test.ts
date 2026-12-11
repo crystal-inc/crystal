@@ -117,7 +117,7 @@ const cases = [
   { style: 'view-transition-name:none', expected: 'floating-nav' },
 ];
 it.each(headerCaseBatches(cases))(
-  '$browser keeps nested fixed headers in their CSS stacking contexts ($first–$last)',
+  '$browser keeps nested fixed headers in their CSS stacking contexts ($first-$last)',
   async ({ browser, entries }) => {
     const { page, html } = await headerFixturePage(browser);
     for (const [index, entry] of entries.entries()) {
@@ -173,7 +173,7 @@ const compositeCases = [
   },
 ];
 it.each(headerCaseBatches(compositeCases))(
-  '$browser preserves the source header paint order with composite styles ($first–$last)',
+  '$browser preserves the source header paint order with composite styles ($first-$last)',
   async ({ browser, entries }) => {
     const { page, html } = await headerFixturePage(browser);
     for (const [index, entry] of entries.entries()) {

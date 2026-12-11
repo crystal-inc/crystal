@@ -7,7 +7,7 @@ import { neutralHexToPenpot, penpotColorToNeutralHex } from './color';
 /**
  * ONE penpot effect, reified as a discriminated union.
  *
- * Penpot has NO single effect type — a node carries `shadows: Shadow[]` PLUS an
+ * Penpot has NO single effect type: a node carries `shadows: Shadow[]` PLUS an
  * optional `blur: Blur` (two disjoint surfaces), so a single neutral {@link NeutralEffect}
  * maps to exactly one of them (same reasoning Figma's stroke reification uses: no host
  * single type, so reify). The `kind` tag lets the converter narrow without a cast.
@@ -88,7 +88,7 @@ export function convertEffectToPenpot(e: NeutralEffect): PenpotEffect {
  * `hidden` inverts to `visible`; the penpot `Color` folds to a `#rrggbb(aa)` hex;
  * `offsetX`/`offsetY` → `offset`; `spread` carries through. A `layer-blur` reads back
  * as the neutral `blur` (penpot never emits a `backgroundBlur`, so that neutral kind
- * is an outbound-only impossibility — the documented asymmetry).
+ * is an outbound-only impossibility: the documented asymmetry).
  *
  * Loud degrades (never-silent): a penpot shadow with NO `style` (no definite neutral
  * effect type to fabricate), and a gradient shadow color (via {@link readShadowColor}).
