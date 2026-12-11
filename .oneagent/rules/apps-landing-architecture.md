@@ -50,9 +50,217 @@ pnpm --filter landing verify:seo http://localhost:3002
 ```
 
 The check requests real HTML and checks canonical URLs, social metadata,
-initial product content, WebSite data, robots.txt, sitemap.xml, excluded editor
-snapshots, and a real 404. Pass the production origin after deployment as well.
+initial product content, structured data, robots.txt, sitemap.xml, llms.txt,
+excluded editor snapshots, and a real 404. Pass the production origin after
+deployment as well.
+
+Search engines and AI answer engines read the landing through two outputs,
+both built from `landingCopy` so they cannot drift from the page:
+
+- `src/lib/structured-data.ts`: one schema.org graph (Organization, WebSite,
+  SoftwareApplication, FAQPage). Its FAQ must be the questions the page shows.
+- `src/lib/llms-txt.ts`, served at `/llms.txt`: the site in Markdown for
+  language models (llmstxt.org).
 
 In Umami, `waitlist_signup_success` counts API responses that create a new
 subscriber (201); `waitlist_signup_existing` records returning subscribers (200).
 Never send form email addresses to analytics.
+
+## Languages
+
+The site is in English, Simplified Chinese, Hindi, Japanese, Spanish and
+Brazilian Portuguese (`src/i18n/locales.ts`). Every page lives under
+`src/app/[locale]/`; English has no prefix (`/pricing`), every other language
+has its own (`/ja/pricing`).
+
+`src/proxy.ts` picks the language of an unprefixed address: the one the reader
+chose in the footer (the `crystal-locale` cookie), else the one read in the
+country Cloudflare places them in (`cf-ipcountry`, `COUNTRY_LOCALES`), else
+English. Another language redirects (307, never cached); English is served
+from `/en` by a rewrite, and `/en/…` redirects to the unprefixed address. The
+browser's language is not read.
+
+The words are dictionaries in `src/content/i18n/<locale>.ts`, each the full
+shape of `landingCopy` (`src/content/landing-copy.ts`, English, the source).
+Server components take `locale` and read `getCopy(locale)`; client components
+read `useCopy()`, which holds only the page's language. Internal links go
+through `LocaleLink` or `localizePath`, so data keeps plain paths.
+`__tests__/i18n/` checks every dictionary has English's shape and keeps its
+links and ids, and that every page has a body in every language.
+
+The legal pages (`/terms`, `/privacy`) are English only: every language links
+to them unprefixed. Each page's `alternates` name all its languages for
+search engines, and the sitemap lists each with its translations.
+
+## Shader canvases
+
+`connectShaderCanvas` (`src/components/shader-canvas.ts`) runs every WebGL
+surface on the landing. It draws only on screen, caps the backing store, and
+draws at the program's `frameRate` (30 by default), not the display's: the
+brand's programs drift slowly, and a 120 Hz display would otherwise draw each
+canvas four times over. A program that follows the pointer asks for 60.
+
+## Blog
+
+`/blog` lists the posts in `src/content/blog/posts.ts`, newest first. A post
+is that entry (slug, date, draft) plus its words in every language's
+dictionary (`blogPosts.<slug>`: title, description, author) and
+its body in each language at `src/content/blog/<locale>/<slug>.mdx`.
+
+A post's cover (`src/components/blog/post-cover.tsx`) is the editor's top
+left corner (`public/editor-canvas.webp`) rising out of the brand's cobalt
+fog, the mark above it.
+
+A post with `draft: true` is listed and served in development only, marked
+Draft and never indexed; the sitemap and `/blog/rss.xml` never include drafts
+in any environment. Publish by removing `draft`.
+
+## Docs
+
+`/docs` is the product's documentation. `src/content/docs/pages.ts` registers
+its sections and pages in sidebar order; the navigation's Product menu, the
+sidebar, the pager, search and the sitemap all read that registry. A page is
+that entry, its title and description in each dictionary (`docPages`), and
+its body in each language at `src/content/docs/<locale>/<section>/<slug>.mdx`.
+Its H2s and H3s get anchors at build time, in the heading's own script, and
+make the page's "On this page" list. The MDX components (`Steps`, `Callout`,
+`Kbd`, `Figure`, `Related`) are in `src/components/docs/mdx.tsx`; bodies
+import nothing, the page passes them in.
+
+Every statement about the product is checked against the editor's code, with
+UI labels written exactly as the editor shows them. The editor is in English,
+so its labels stay in English in every language's docs.
+
+### Figures
+
+A docs figure is a capture of the real editor, never a mock-up.
+`scripts/docs-figures/` signs in to a running Crystal, imports
+`example.crystal.txt` as a new file, and runs each figure in `figures.mjs`:
+it opens a page of the example, selects a layer by its id or opens a menu, and
+returns the box to crop. The crop is saved at 2× to
+`public/docs/figures/<id>.webp`, and its size to `src/content/docs/figures.json`.
+A page shows it with `<Figure id='<id>' alt='…' />`.
+
+```bash
+pnpm web:dev   # the editor at http://localhost:5173
+CRYSTAL_DOCS_EMAIL=… CRYSTAL_DOCS_PASSWORD=… \
+  pnpm --filter landing docs:figures [--file <editor URL>] [id…]
+```
+
+The account is any account on that editor. Each run imports a new copy of the
+example; `--file` reuses one imported before. Name ids to capture only those.
+A figure that fails does not stop the others: the run lists it, saves a
+screenshot of what the browser saw, and exits non-zero.
+
+## Download page
+
+`/download` (`src/components/download-page.tsx`) is a sky page, as pricing and
+contact are: the title, then a Mac's Dock with Crystal among other apps over
+the installers of the current stable release. It recommends the installer for the
+visitor's chip and keeps the other under **Other version**. The Dock's icons
+in `public/download/dock/` are each app's own icon as macOS renders it.
+
+## Toolkit
+
+The toolkit section (`src/components/toolkit-tiles.tsx`) shows what Crystal
+does, never how other tools compare. Each of `landingCopy.toolkit.rows` is a
+capability in the editor's words and one sentence on what it gives you
+(`detail`): the capability in ink, the sentence muted. Every capability is a
+card of one frame in one grid. The rows named in `TILES` show the editor at
+work: the agent building a page in the editor, its layers listed as they
+land and a card's properties once selected (the `agent-build` scene), and
+the same turn over MCP in Claude Code's terminal (`agent-turn`). A tile may name a row
+told in a card under it (`under`: the plan you already pay for, under MCP,
+its ground the providers' marks); every other row is a card of text under
+the editor's own icon. Every sentence is a claim about the product: check it
+against the editor before it ships.
+
+## Scenes
+
+The landing's product animations are scenes: static pages under
+`public/scenes/<id>.html`, built from the real product components and embedded
+in the page by `SceneFrame` as inert iframes. One scene clock drives each page,
+so any moment can be shown exactly, previewed, captured as video and checked.
+
+```
+scenes/
+  kit/
+    build.mjs        author-time helpers: render product components, compile the
+                     product stylesheet, bundle the page script, write the page
+    runtime/         the page script: clock, timeline helpers, host bridge, preview
+    chrome/          editor pieces scenes share: the agent's canvas presence,
+                     and captures/ of the titlebar and Agents button
+  <id>/
+    build.mjs        builds the scene with the kit
+    scene.ts         the page script's entry
+    sources/         product renders and exported images the scene uses
+```
+
+**Writing a scene.** A scene is a `SceneDefinition` whose `render(t)` sets
+the page's whole discrete state at scene time `t` (stage shown, typed text,
+elements present). Motion is Web Animations: `track` and `keyframesAt` for the
+scene's own, and CSS keyframes from the product, which the clock positions from
+the moment their element appeared (`markStart`, `presence`). Never use
+`setTimeout`, `setInterval`, `Date.now()` or unseeded randomness in a scene:
+time comes only from the clock, which is what makes seeking, capture and
+reduced motion exact. Canvas content is per-layer images exported from Crystal
+at 2×.
+
+**Editor panels** are the editor's own, never rebuilt: `kit.renderInEditor`
+runs a scene's `*.capture.tsx` inside the product's `dom` test project, which
+opens the scene's `.crystal` design in a real in-memory document, renders the
+panels (Layers, Properties) and returns their markup. `agent-build` writes its
+design one edit at a time and takes the tree after each, then selects a card
+as a canvas click does and takes its properties. Frames the agent writes grow
+and reveal as the editor's do (`chrome/insert-reveal.ts`: 300 ms growth,
+150 ms fade per inserted band).
+
+A scene may name **segments** (`segments: { chat: [from, to], … }`), stretches
+of its timeline the page can play and loop on their own: `SceneFrame` posts
+`play` with the segment in the box's `data-scene-segment`, and holds the scene
+at the moment shown while the box has `data-scene-hold` or is off screen,
+going on from there when it is let go or comes back; a scene starts from its
+segment's start only when first played or switched to another segment. Both are attributes, so a scroll or
+hover handler steers a scene without a render. `?view=<name>` marks the page
+(`<html data-view>`) so one scene can be shown as two frames of one timeline,
+each drawing part of it.
+
+```bash
+pnpm --filter landing scenes:build [id…]   # write public/scenes/
+```
+
+With the dev server running:
+
+- `http://localhost:3001/scenes/<id>.html?preview` adds a scrubber with play,
+  speed and a marker per labelled moment.
+- `?t=<ms>` shows one moment; reduced motion shows the scene's `still`.
+- `pnpm --filter landing scenes:capture <id> [--fps 60] [--scale 2] [--from ms] [--to ms]`
+  writes PNG frames and, with ffmpeg installed, an MP4 to `scenes-out/`
+  (ignored by git).
+- `pnpm --filter landing scenes:check` loads every scene twice and seeks it
+  backwards, and fails if any labelled moment or the reduced-motion still
+  differs. Pixels may differ by 2/255, or by up to 8/255 when the page's state
+  (every element's attributes and text, every animation's time) is exactly the
+  same: Chromium repaints a moved anti-aliased edge a little differently.
+
+The hero's window (`hero-editor`) is the editor as it draws one canvas pane:
+the titlebar's active tab runs into the white work-surface tray, and the canvas
+pane sits 6px inside it. Layers fading with `opacity` are promoted from the
+start (`will-change: opacity`), or they raster differently after the fade.
+The window is 16:10 at every size, and the sky behind it (`hero-stage.tsx`) is
+measured from the window's foot in window heights, so the two scale as one.
+Phones get the same window, scaled down whole.
+
+Scrolled to, the hero's window settles on its way up the screen
+(`hero-merge.ts`, on screens 900px and wider, not under reduced motion), by
+the scroll position alone and the same both ways, holding only where the
+screen is too low to settle on the way, and only while it settles. Reached
+on the way down, the page is caught there for a moment (`catchScroll` in
+`landing-motion.tsx`: at least 350ms, until the wheel is quiet, at most
+900ms), so a quick scroll does not carry past it. The copy goes, and the
+window becomes the `agent-turn` scene, with Claude Code's
+terminal (`agent-turn.html?view=terminal`) behind its lower left, and the
+section's intro comes in above with a switch: **Build in chat** or **MCP**
+brings its window to the front and plays its segment, `chat` for the editor,
+whose agent panel drives the canvas, `mcp` for the terminal. Clicking the
+window behind does the same.

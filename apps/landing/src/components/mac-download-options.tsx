@@ -4,8 +4,17 @@ import { useMountEffect } from '@repo/shared/react';
 import { useState, type MouseEvent } from 'react';
 import { celebrateDownload } from './download-confetti';
 import { useDownloadEvents } from './use-download-events';
-import styles from './waitlist-screen.module.css';
+import { format } from '../content/i18n/copy-type';
+import { useCopy, useLocale } from '../i18n/locale-context';
+import { localizePath } from '../i18n/locales';
+import { AppleMark } from './brand-marks';
 import downloadStyles from './mac-download-options.module.css';
+
+/** The landing's pills (globals.css): the one action dark, the rest white. */
+const PRIMARY =
+  'hero-primary hero-action inline-flex items-center justify-center rounded-full font-medium text-white';
+const SECONDARY =
+  'hero-secondary hero-action inline-flex items-center justify-center rounded-full font-medium text-ink';
 
 type Chip = 'appleSilicon' | 'intel';
 type Device = Chip | 'mac' | 'other';
@@ -17,11 +26,6 @@ type BrowserInfo = Navigator & {
       hints: string[],
     ) => Promise<{ architecture?: string }>;
   };
-};
-
-const chipNames: Record<Chip, string> = {
-  appleSilicon: 'Apple Silicon',
-  intel: 'Intel',
 };
 
 function isMac(browser: BrowserInfo): boolean {
@@ -58,6 +62,10 @@ export function MacDownloadOptions({
   appleSilicon?: string;
   intel?: string;
 }) {
+  const copy = useCopy().macDownload;
+  const locale = useLocale();
+  const downloadFor = (chip: Chip) =>
+    format(copy.downloadFor, { chip: copy[chip] });
   const recordClick = useDownloadEvents();
   const [device, setDevice] = useState<Device | null>(null);
   const hasInstallers = Boolean(appleSilicon && intel);
@@ -75,12 +83,10 @@ export function MacDownloadOptions({
   if (!appleSilicon || !intel) {
     return (
       <>
-        <p className={styles.description}>
-          The Mac installers are temporarily unavailable.
-        </p>
+        <p className={downloadStyles.unavailable}>{copy.unavailable}</p>
         <a
-          className={styles.submit}
-          href='/download'
+          className={PRIMARY}
+          href={localizePath(locale, '/download')}
           onClick={(event) => {
             if (
               window.location.hash &&
@@ -94,7 +100,7 @@ export function MacDownloadOptions({
             }
           }}
         >
-          Try again
+          {copy.tryAgain}
         </a>
       </>
     );
@@ -122,15 +128,15 @@ export function MacDownloadOptions({
       {unsupported && (
         <button
           type='button'
-          className={`${styles.submit} ${downloadStyles.unsupported}`}
+          className={`${SECONDARY} ${downloadStyles.unsupported}`}
           disabled
         >
-          Only macOS is supported
+          {copy.unsupported}
         </button>
       )}
       {detected && (
         <a
-          className={styles.submit}
+          className={PRIMARY}
           href={installers[detected]}
           onClick={(event) => handleDownload(event, detected)}
           onAuxClick={(event) => {
@@ -138,7 +144,8 @@ export function MacDownloadOptions({
           }}
           rel='noreferrer'
         >
-          Download for {chipNames[detected]}
+          <AppleMark className='action-mark' />
+          {downloadFor(detected)}
         </a>
       )}
       <details className={downloadStyles.versions}>
@@ -146,16 +153,16 @@ export function MacDownloadOptions({
           className={
             showOtherVersion
               ? downloadStyles.disclosure
-              : `${styles.submit} ${downloadStyles.choose}`
+              : `${PRIMARY} ${downloadStyles.choose}`
           }
         >
-          {showOtherVersion ? 'Other version' : 'Choose your Mac version'}
+          {showOtherVersion ? copy.otherVersion : copy.chooseVersion}
         </summary>
         <div className={downloadStyles.alternatives}>
           {alternatives.map((chip) => (
             <a
               key={chip}
-              className={downloadStyles.secondary}
+              className={SECONDARY}
               href={installers[chip]}
               onClick={(event) => handleDownload(event, chip)}
               onAuxClick={(event) => {
@@ -163,14 +170,10 @@ export function MacDownloadOptions({
               }}
               rel='noreferrer'
             >
-              Download for {chipNames[chip]}
+              {downloadFor(chip)}
             </a>
           ))}
-          {!detected && (
-            <p className={downloadStyles.hint}>
-              To find your chip, choose Apple menu → About This Mac.
-            </p>
-          )}
+          {!detected && <p className={downloadStyles.hint}>{copy.chipHint}</p>}
         </div>
       </details>
     </div>

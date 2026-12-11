@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useId, type JSX } from 'react';
 
 /** The two path outlines of the mark, shared with the intro animation. */
 export const CRYSTAL_MARK_PATHS = [
@@ -12,18 +12,27 @@ export const CRYSTAL_MARK_VIEW_BOX = '-32 -32 452 450';
 type CrystalMarkProps = {
   className?: string;
   solid?: boolean;
+  /** Fill a solid mark with the primary pill's dark gradient, not flat ink. */
+  shaded?: boolean;
 };
+
+/** The primary pill's fill (.hero-primary), top to bottom. */
+const SHADE = ['#424245', '#0a0a0d'] as const;
 
 export function CrystalMark({
   className,
   solid = false,
+  shaded = false,
 }: CrystalMarkProps): JSX.Element {
+  const shadeId = useId();
+  const fill = solid ? (shaded ? `url(#${shadeId})` : 'currentColor') : 'none';
+
   return (
     <svg
       aria-hidden='true'
       className={className}
       data-brand-mark='crystal'
-      fill={solid ? 'currentColor' : 'none'}
+      fill={fill}
       focusable='false'
       stroke={solid ? 'none' : 'currentColor'}
       strokeLinecap='round'
@@ -32,6 +41,14 @@ export function CrystalMark({
       viewBox={CRYSTAL_MARK_VIEW_BOX}
       xmlns='http://www.w3.org/2000/svg'
     >
+      {shaded ? (
+        <defs>
+          <linearGradient id={shadeId} x1='0' x2='0' y1='0' y2='1'>
+            <stop offset='0' stopColor={SHADE[0]} />
+            <stop offset='1' stopColor={SHADE[1]} />
+          </linearGradient>
+        </defs>
+      ) : null}
       {CRYSTAL_MARK_PATHS.map((d) => (
         <path d={d} key={d.slice(0, 16)} />
       ))}

@@ -1,0 +1,229 @@
+エージェントは、スクリーンショットやクリック単位の操作でCrystalのデザインを扱うのではありません。`.crystal`形式のテキストとして読み書きします。ファイル内のすべてのレイヤー、トークン、テーマ、プログラムには正確なテキスト表現が1つあり、そのテキストから同じデザインに戻せます。
+
+[内蔵エージェント](/docs/agents/built-in-agent)も[MCPで接続したエージェント](/docs/agents/connect-your-agent)もこの形式を使います。**Export .crystal**も同じで、デザイン全体をファイルに保存し、あとでCrystalで開き直せます。
+
+## なぜテキストなのか
+
+テキストは、言語モデルが最も得意とする読み書きの対象で、しかも正確です。エージェントには、どのフレームがオートレイアウトを使っているか、どの色がトークン由来か、どのレイヤーがどのコンポーネントのインスタンスかといった、デザインの本当の構造が見えます。書き込むときは、意図したレイヤーと属性だけを正確に変更し、追加したものは普通の編集できるデザインになります。
+
+すべてのレイヤーは、編集をまたいで同じ`id`を保ちます。そのためエージェントは、周りを書き直すことなく1つのレイヤーの1つの属性だけを変えられ、同じフレームをあなたとエージェントが同時に編集していても、Crystalは双方の変更をマージできます。
+
+作ったものを確認するとき、エージェントはテキストから想像するのではなく、Crystal自身のレンダラーでレンダリングします。
+
+## まずは見てみる
+
+1つのトークンセット、テーマ、カードを持つ小さなファイルを、Crystalが書き出すとこうなります。
+
+```text
+<Crystal version="1" baseFontSize={16}>
+  <Tokens id="brand" name="Brand">
+    color brand.color {
+      accent: #5b6cff;
+      ink: #14161f;
+      surface: #ffffff;
+    }
+    spacing brand.space {
+      lg: 24;
+      md: 16;
+    }
+  </Tokens>
+  <Themes>
+    <ThemeGroup id="mode" name="Mode" active="light">
+      <Theme id="light" name="Light" sets={{"brand":"enabled"}} />
+    </ThemeGroup>
+  </Themes>
+  <Page id="home" name="Home">
+    <Frame id="card" name="Pricing card" x={0} y={0} w={320} h={180} fill="#ffffff" radius={16} layout="column" padding={24} gap={12}>
+      <Text id="card.title" name="Title" x={24} y={24} w={272} h={32}>Team plan</Text>
+      <Text id="card.body" name="Body" x={24} y={68} w={272} h={40}>Everything your studio needs, <b>billed yearly</b>.</Text>
+      <Rect id="card.bar" name="Bar" x={24} y={120} w={272} h={4} fill="#5b6cff" radius={2} />
+    </Frame>
+  </Page>
+</Crystal>
+```
+
+JSXのように読めます。各タグが1つのレイヤーで、入れ子の構造はレイヤーパネルに表示される階層そのものです。文字列は引用符で囲み、数値、真偽値、JSONの値は波かっこで囲みます。
+
+## ファイルの構成
+
+ルートの`<Crystal>`要素は、形式のバージョンとファイルの基準フォントサイズを持ちます。その中のセクションは、常に次の順に並びます。
+
+| セクション   | 内容                                                                            |
+| ------------ | ------------------------------------------------------------------------------- |
+| `<Tokens>`   | セクションごとに1つの[トークンセット](/docs/editor/design-tokens)とそのトークン |
+| `<Themes>`   | テーマグループと、各テーマがオンにするトークンセット                            |
+| `<Programs>` | ファイルが使う[プログラム](/docs/editor/programs)のソースとノブ                 |
+| `<Page>`     | ページごとに1つ、ページ順に並び、そのページのレイヤーを持つ                     |
+
+コンポーネントには専用のセクションはありません。コンポーネントセットは、ほかのレイヤーと同じくページの中にあります。
+
+## レイヤー
+
+タグは、キャンバスでおなじみのレイヤーの種類です。
+
+| タグ                                  | レイヤー                                                          |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| `Frame`                               | フレーム。オートレイアウトを使える唯一のレイヤー                  |
+| `Group`、`Section`                    | グループとセクション                                              |
+| `Rect`、`Ellipse`、`Polygon`、`Star`  | 図形                                                              |
+| `Line`、`Arrow`、`Path`               | 線、矢印、[ベクター](/docs/editor/vectors)のパス                  |
+| `Text`                                | テキストレイヤー。内容はインラインのマークアップ                  |
+| `Image`、`Slice`                      | 画像レイヤーと書き出し用スライス                                  |
+| `ComponentSet`、`Variant`、`Instance` | コンポーネントセット、そのバリアントの1つ、配置されたインスタンス |
+
+すべてのレイヤーに`id`と`name`があります。位置とサイズ（`x`、`y`、`w`、`h`）は常に書かれます。そのほかの属性は既定値と異なるときだけ書かれるので、シンプルなレイヤーは短いままです。
+
+## 属性
+
+属性には短い名前を使います。よく出てくるものは次のとおりです。
+
+| グループ         | 属性                                                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 変形             | `x`、`y`、`w`、`h`、`rotation`、`flipH`                                                                                 |
+| 外観             | `fill`、`stroke`、`strokeWidth`、`strokeAlign`、`radius`、`smoothing`、`opacity`、`blend`、`effects`、`visible`、`clip` |
+| オートレイアウト | `layout`、`gap`、`padding`、`justify`、`align`、`distribute`、`wrap`、`wSizing`、`hSizing`                              |
+| レイアウトの子   | `sizeW`、`sizeH`、`minW`、`maxW`、`minH`、`maxH`、`absolute`                                                            |
+| テキスト         | `autoResize`、`vAlign`、`truncate`、`maxLines`                                                                          |
+| コンポーネント   | `axes`、`defaultVariant`、`variant`、`of`、`ofSet`、`layer`、`overrides`、`props`                                       |
+| トークン         | `bind`、`themes`                                                                                                        |
+
+単色は`fill="#5b6cff"`のように16進数で書きます。グラデーション、画像、複数の塗り、プログラムの塗りなど、それより複雑なものはJSONの配列で書きます。数値の小数点以下は最大4桁です。
+
+### オートレイアウト
+
+[オートレイアウト](/docs/editor/frames-and-auto-layout)は、プロパティパネルで設定するのと同じ形で書きます。フレームには`layout="row"`または`layout="column"`と、`gap`、`padding`（1つの数値、または`[top, right, bottom, left]`）を付けます。`justify`と`align`には`start`、`center`、`end`、`baseline`、`wSizing`と`hSizing`には`fixed`または`hug`を指定します。各子は、フレームに沿ったサイズの決め方を`sizeW`と`sizeH`で示します。`fixed`、`hug`、`fill`のいずれかです。
+
+```text
+<Frame id="list" name="List" x={40} y={40} w={360} h={200} layout="column" justify="start" align="center" padding={[16,24,16,24]} gap={8} wSizing="fixed" hSizing="hug">
+  <Text id="list.intro" name="Intro" x={0} y={0} w={312} h={60} sizeW="fill" autoResize="auto-height">Ship faster with fewer handoffs.</Text>
+  <Ellipse id="list.dot" name="Dot" x={0} y={0} w={12} h={12} fill="#5b6cff" />
+</Frame>
+```
+
+### テキスト
+
+`Text`レイヤーの内容はインラインのマークアップです。`<b>`、`<i>`、`<u>`、`<s>`で文字列の一部にスタイルを付け、`<span>`で一部に独自の`size`、`family`、`weight`、`fill`を指定します。`<p>`は独自の`align`と`spacing`を持つ段落を作り、`<ul>`、`<ol>`、`<li>`でリストを作ります。`&`、`<`、`>`は`&amp;`、`&lt;`、`&gt;`と書きます。
+
+```text
+<Text id="t1" name="Intro" x={0} y={0} w={312} h={60} autoResize="auto-height"><p align="center" spacing={12}>Ship <span size={20} family="Inter" weight={600}>faster</span> with <i>fewer</i> handoffs.</p><ul><li>Tokens</li><li>Components</li></ul></Text>
+```
+
+`autoResize`は、テキストボックスの広がり方を決めます。`fixed`、`auto-height`、`auto-width`、`auto-both`のいずれかです。
+
+## トークンとテーマ
+
+`<Tokens>`の中では、接頭辞が共通する同じ種類のトークンをブロックとして書きます。種類、接頭辞、そしてトークンごとに1つの`name: value;`です。値は波かっこで別のトークンを参照でき、数値のトークンでは計算もできます。1つのトークンを`path: type = value`として単独の行で書くこともでき、`--`の後に説明を付けられます。
+
+```text
+<Tokens id="brand" name="Brand">
+  color brand.color {
+    accent: #5b6cff;
+    link: {brand.color.accent};
+  }
+  spacing brand.space {
+    md: 16;
+    lg: {brand.space.md} * 1.5;
+  }
+  brand.radius.card: borderRadius = "12" -- "Cards and dialogs"
+</Tokens>
+```
+
+トークンの種類は、`color`、`number`、`dimension`、`opacity`、`sizing`、`spacing`、`borderRadius`、`strokeWidth`、`fontSize`、`lineHeight`、`letterSpacing`、`fontFamily`、`fontWeight`、`textCase`、`textDecoration`、`boolean`、`typography`、`effect`、`stroke`です。
+
+`<Themes>`はテーマグループを並べます。各`<Theme>`は、セットごとに`"enabled"`、`"reference-only"`、`"disabled"`のいずれかで、どのトークンセットをオンにするかを示します。
+
+```text
+<Themes>
+  <ThemeGroup id="mode" name="Mode" active="light">
+    <Theme id="light" name="Light" sets={{"brand":"enabled"}} />
+    <Theme id="dark-theme" name="Dark" sets={{"brand":"enabled","dark":"enabled"}} />
+  </ThemeGroup>
+</Themes>
+```
+
+レイヤーをトークンにバインドするには、`fill="{brand.color.surface}"`や`gap="{brand.space.md}"`のように、属性の値としてトークンのパスを波かっこで書きます。Crystalはこれをバインディングとして保存し、レイヤーを書き出すときは長い形、つまり解決済みの値の横に`bind={…}`属性を付けた形で示します。
+
+## コンポーネント
+
+`ComponentSet`はバリアントの軸と既定のバリアントを宣言し、組み合わせごとに1つの`Variant`を持ちます。`Instance`は、表示するバリアントを`of`で、そのセットを`ofSet`で指定します。
+
+```text
+<ComponentSet id="button" name="Button" x={400} y={0} w={120} h={40} defaultVariant="button.default" axes={[{"defaultValue":"Default","id":"state","name":"State","values":["Default","Hover"]}]}>
+  <Variant id="button.default" name="State=Default" x={0} y={0} w={120} h={40} fill="#5b6cff" radius={8} variant={{"state":"Default"}} />
+  <Variant id="button.hover" name="State=Hover" x={0} y={0} w={120} h={40} fill="#4453e6" radius={8} variant={{"state":"Hover"}} />
+</ComponentSet>
+<Instance id="cta" name="Button" x={400} y={80} w={120} h={40} of="button.default" ofSet="button" />
+```
+
+`variant`は軸の`id`をキーとし、軸ごとに1つの値を持ちます。バリアントが1つだけのコンポーネントは、`axes={[]}`と`variant={{}}`を使います。インスタンスがレイヤーに加えた変更は`overrides`に書かれます。オーバーライドの動作は[コンポーネント](/docs/editor/components)を参照してください。
+
+## プログラム
+
+`<Programs>`は各プログラムの定義を持ちます。役割（`fill`または`effect`）、`inputs`としてのノブ、`<Source>`内のSkSLソースです。レイヤーは、プログラムを`programId`で指定してノブの値を設定したプログラムの塗りまたはエフェクトを通じて、プログラムを使います。
+
+```text
+<Programs>
+  <Program id="aurora" name="Aurora" role="fill" inputs={[{"default":1,"label":"Speed","max":4,"min":0,"name":"speed","type":"number"}]}>
+    <Source>uniform float speed; half4 main(float2 p) { return half4(0.2, 0.3, 0.9, 1); }</Source>
+  </Program>
+</Programs>
+```
+
+```text
+<Rect id="glow" name="Glow" x={24} y={80} w={272} h={80} fill={[{"opacity":1,"paint":{"inputs":{"speed":1.5},"programId":"aurora","type":"program"},"visible":true}]} />
+```
+
+## エージェントが大きなファイルを読む方法
+
+エージェントは、ファイル全体を一度に読み込みません。1つのページの一部分を読みます。要求したレイヤー、またはあなたの選択範囲は、親と最も近い兄弟とともに完全に書き出され、それ以外はすべて1行に折りたたまれます。折りたたまれたコンテナは、自己終了タグと、子の数を示すコメントで書かれます。
+
+```text
+<Frame id="footer" name="Footer" x={0} y={1800} w={1440} h={320} />{/* 6 children */}
+```
+
+中を見る必要があるとき、エージェントは折りたたまれたレイヤーを`id`で読みます。埋め込み画像はデータではなく、`src="asset:image/png;sha256=…;bytes=…"`のような短いハンドルで表示され、エージェントは画像を保つためにハンドルをそのまま残します。
+
+## .crystalファイルを保存して開く
+
+`.crystal`ファイルはパッケージです。`.crystal`テキストとしてのデザインに、使っている画像とフォント、それらを一覧にしたマニフェストが含まれます。どのファイルからでも書き出しで作れます。
+
+<Steps>
+
+1. エディタ上部のファイル名をクリックし、**Export .crystal**を選びます。ダッシュボードでファイルのカードを右クリックし、**Export .crystal**を選ぶこともできます。
+2. 保存先を選びます。
+3. もう一度開くには、ダッシュボードで**Import**をクリックして**Import .crystal**を選ぶか、`.crystal`ファイルをプロジェクトのファイル一覧にドロップします。
+
+</Steps>
+
+読み込むと、常に新しいファイルが作られます。詳しくは[読み込み](/docs/files/import)と[書き出し](/docs/files/export)を参照してください。
+
+<Callout kind='note' title='テキストだけでは読み込めない'>
+
+**Import .crystal**が読むのは、**Export .crystal**が書き出すパッケージ化されたファイルです。`.crystal`マークアップだけのテキストファイルは有効なパッケージではないため、直接は読み込めません。
+
+</Callout>
+
+## トラブルシューティング
+
+### 「This is not a valid .crystal file. Try exporting it again.」
+
+ファイルが完全な`.crystal`パッケージではないか、Crystalが受け付けるサイズを超えています。元のファイルからもう一度書き出し、転送中にコピーが途中で切れていないか確認してください。
+
+### 「This .crystal file contains invalid design data.」
+
+パッケージは開けましたが、デザインのテキストにエラーがあります。未知のタグ、受け付けない値を持つ属性、同じ`id`を持つ2つのレイヤーなどです。Crystalはテキストを厳密に読むため、エラーが1つでもあると読み込みは止まります。テキストを手で編集するのではなく、Crystalからデザインを書き出し直してください。
+
+### 位置が1ピクセル未満ずれた
+
+Crystalは、位置とサイズを整数のピクセルで保存します。読み込んだファイルに小数の値があると、Crystalはそれを丸め、その数を読み込み時の警告の**Geometry**に表示します。
+
+## 次に読む
+
+<Related
+  pages={[
+    'agents/connect-your-agent',
+    'agents/built-in-agent',
+    'files/import',
+    'files/export',
+  ]}
+/>

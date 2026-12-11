@@ -1,0 +1,170 @@
+/* ——— Download (download-section.tsx): the download among its ghosts, rows
+   of keys across the whole page under the section's intro, fading into it
+   from the one that is live; a quiet note for Windows under it. */
+
+.download-section {
+  justify-items: center;
+  gap: 24px;
+}
+
+.download-intro {
+  text-align: center;
+}
+
+.download-note {
+  margin: 0;
+  color: #6b6b74;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+
+/* Keys in units of --key, so the whole field scales with the page. */
+.download-keys {
+  --key: clamp(64px, 6vw, 96px);
+  --key-height: calc(var(--key) * 0.66);
+  --key-radius: calc(var(--key) * 0.18);
+  --key-gap: calc(var(--key) * 0.14);
+
+  /* Edge to edge, out of the section's column. */
+  display: grid;
+  width: 100vw;
+  justify-self: start;
+  margin-inline: calc(50% - 50vw);
+  margin-block: -8px -16px;
+  justify-content: center;
+  gap: var(--key-gap);
+  overflow: hidden;
+  padding-block: 8px;
+  -webkit-mask-image: radial-gradient(
+    ellipse 50% 50% at 50% 50%,
+    black 14%,
+    rgb(0 0 0 / 35%) 55%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 50% 50% at 50% 50%,
+    black 14%,
+    rgb(0 0 0 / 35%) 55%,
+    transparent 100%
+  );
+}
+
+.download-keys-row {
+  display: flex;
+  justify-content: center;
+  gap: var(--key-gap);
+}
+
+/* Every other row steps half a key, as a keyboard's rows do; the live
+   row moves so the download stands at the centre (--row-shift, in keys). */
+.download-keys-row {
+  transform: translateX(calc(var(--key) * var(--row-shift, 0)));
+}
+
+.download-keys-row:nth-child(even) {
+  --row-shift: 0.5;
+}
+
+.download-key {
+  display: inline-flex;
+  width: calc(var(--key) * var(--key-width));
+  height: var(--key-height);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--key-radius);
+  background: var(--object-face);
+  box-shadow: var(--object-rest);
+  color: rgb(10 10 13 / 22%);
+}
+
+.download-key-mark {
+  width: calc(var(--key-height) * 0.32);
+  height: calc(var(--key-height) * 0.32);
+  margin-top: -0.1em;
+}
+
+/* The one that works: the landing's dark pill, lifted off the field. */
+.download-key.is-live {
+  position: relative;
+  z-index: 1;
+  box-shadow: var(--object-lifted);
+  color: #ffffff;
+  font-size: clamp(15px, 1.15vw, 17px);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+/* Keys act as keys: one goes down at once under the pointer and comes back
+   up slowly, so a pointer crossing the field leaves a short wake. */
+.download-key:not(.is-live) {
+  transition:
+    transform 420ms var(--motion-out),
+    background-color 420ms ease,
+    box-shadow 420ms ease,
+    color 420ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .download-key:not(.is-live):hover {
+    background: #f7f7f8;
+    box-shadow:
+      inset 0 0 0 1px rgb(10 10 13 / 9%),
+      inset 0 1px 2px rgb(10 10 13 / 6%);
+    color: rgb(10 10 13 / 38%);
+    transform: translateY(1.5px) scale(0.985);
+    transition-duration: 70ms;
+  }
+
+  /* The download rises to the pointer; pressed, it goes down. */
+  .download-key.is-live:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.download-key:not(.is-live):active {
+  transform: translateY(2.5px) scale(0.975);
+  transition-duration: 50ms;
+}
+
+.download-key.is-live:active {
+  filter: brightness(1);
+  transform: translateY(1px) scale(0.97);
+  transition-duration: 60ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .download-key {
+    transition: none;
+  }
+
+  .download-key:not(.is-live):hover,
+  .download-key:not(.is-live):active,
+  .download-key.is-live:hover,
+  .download-key.is-live:active {
+    transform: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .download-keys {
+    --key: 72px;
+    -webkit-mask-image: radial-gradient(
+      ellipse 60% 50% at 50% 50%,
+      black 25%,
+      transparent 100%
+    );
+    mask-image: radial-gradient(
+      ellipse 60% 50% at 50% 50%,
+      black 25%,
+      transparent 100%
+    );
+  }
+
+  .download-key.is-live {
+    width: auto;
+    padding-inline: 18px;
+  }
+}

@@ -1,0 +1,816 @@
+/* ——— Docs: the home as the landing's section intro over each section's
+   pages as cards in the blog's material; a page as the sidebar beside one
+   reading column, its prose the blog's (blog.css). */
+
+.docs-shell {
+  --blog-ink: #0a0a0d;
+  --blog-muted: #6b6b74;
+  --blog-line: rgb(10 10 13 / 10%);
+
+  min-height: 70vh;
+  color: var(--blog-ink);
+}
+
+/* ——— Home */
+
+.docs-home {
+  display: grid;
+  gap: 72px;
+  width: var(--hero-content-width);
+  margin-inline: auto;
+  padding-block: 112px 120px;
+}
+
+.docs-home-section {
+  display: grid;
+  gap: 20px;
+  scroll-margin-top: calc(var(--header-height) + 24px);
+}
+
+.docs-home-section-head h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 540;
+  letter-spacing: -0.02em;
+}
+
+.docs-home-section-head p {
+  margin: 0;
+  color: var(--blog-muted);
+  font-size: 15px;
+}
+
+.docs-home-pages {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-home-page {
+  display: grid;
+  height: 100%;
+  align-content: start;
+  gap: 6px;
+  padding: 18px 20px;
+  border: 1px solid var(--blog-line);
+  border-radius: 14px;
+  background: #ffffff;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 160ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .docs-home-page:hover {
+    border-color: rgb(10 10 13 / 22%);
+  }
+}
+
+.docs-home-start {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A start card: the page's editor capture on the canvas grey, then its name. */
+.docs-home-feature {
+  display: grid;
+  height: 100%;
+  align-content: start;
+  gap: 6px;
+  padding: 8px 8px 20px;
+  border: 1px solid var(--blog-line);
+  border-radius: 18px;
+  background: #ffffff;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 160ms ease;
+}
+
+.docs-home-feature > span:not(.docs-home-feature-stage) {
+  padding-inline: 12px;
+}
+
+/* The capture rises from the stage's foot, cut by it: a panel reads at its
+   own scale, from its top, however tall it is. */
+.docs-home-feature-stage {
+  display: flex;
+  overflow: hidden;
+  height: 220px;
+  margin-bottom: 12px;
+  justify-content: center;
+  padding-top: 24px;
+  border-radius: 12px;
+  background: #f4f4f5;
+}
+
+.docs-home-feature-stage img {
+  width: min(84%, 340px);
+  height: auto;
+  align-self: flex-start;
+  border-radius: 10px;
+  box-shadow: var(--editor-panel-shadow);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .docs-home-feature:hover {
+    border-color: rgb(10 10 13 / 22%);
+  }
+}
+
+.docs-home-page-title {
+  font-size: 16px;
+  font-weight: 540;
+  letter-spacing: -0.015em;
+}
+
+.docs-home-page-description {
+  color: var(--blog-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* ——— A page, in three columns as the best docs set one (Tailwind's,
+   Raycast's): search and every page on the left, the reading column, and
+   the page's own sections on the right. The side columns stay in view. */
+
+.docs-layout {
+  --docs-rail: 248px;
+  --docs-toc: 208px;
+
+  display: grid;
+  grid-template-columns: var(--docs-rail) minmax(0, 1fr) var(--docs-toc);
+  gap: 64px;
+  width: min(1360px, 100% - 64px);
+  margin-inline: auto;
+}
+
+.docs-rail,
+.docs-toc {
+  position: sticky;
+  top: var(--header-height);
+  align-self: start;
+  max-height: calc(100svh - var(--header-height));
+  overflow-y: auto;
+  padding-block: 40px 48px;
+}
+
+.docs-rail {
+  display: grid;
+  align-content: start;
+  gap: 24px;
+}
+
+.docs-search-button {
+  display: flex;
+  width: 100%;
+  height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--blog-line);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--blog-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.docs-search-button svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.docs-search-button span {
+  flex: 1;
+  text-align: left;
+}
+
+.docs-search-button kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--blog-line);
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .docs-search-button:hover {
+    border-color: rgb(10 10 13 / 22%);
+    color: var(--blog-ink);
+  }
+}
+
+.docs-sidebar-section + .docs-sidebar-section {
+  margin-top: 24px;
+}
+
+.docs-sidebar-title {
+  margin: 0 0 6px;
+  padding-inline: 12px;
+  color: var(--blog-ink);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.docs-sidebar ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-sidebar a {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  padding-inline: 12px;
+  border-radius: 8px;
+  color: var(--blog-muted);
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .docs-sidebar a:hover {
+    background: var(--editor-row-hover);
+    color: var(--blog-ink);
+  }
+}
+
+.docs-sidebar a[aria-current='page'] {
+  background: var(--editor-row-hover);
+  color: var(--blog-ink);
+  font-weight: 500;
+}
+
+/* ——— On this page */
+
+.docs-toc[hidden] {
+  display: block;
+  visibility: hidden;
+}
+
+.docs-toc-title {
+  margin: 0 0 10px;
+  color: var(--blog-ink);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.docs-toc ul {
+  margin: 0;
+  padding: 0;
+  border-left: 1px solid var(--blog-line);
+  list-style: none;
+}
+
+.docs-toc a {
+  display: block;
+  margin-left: -1px;
+  padding: 5px 0 5px 14px;
+  border-left: 1px solid transparent;
+  color: var(--blog-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+  transition: color 120ms ease;
+}
+
+.docs-toc li[data-level='3'] a {
+  padding-left: 26px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .docs-toc a:hover {
+    color: var(--blog-ink);
+  }
+}
+
+.docs-toc a[aria-current='location'] {
+  border-left-color: var(--blog-ink);
+  color: var(--blog-ink);
+}
+
+/* ——— The reading column */
+
+.doc {
+  min-width: 0;
+  max-width: 760px;
+  padding-block: 48px 120px;
+  color: #3d3d45;
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.doc h2,
+.doc h3 {
+  scroll-margin-top: calc(var(--header-height) + 24px);
+}
+
+.doc h2 {
+  margin-top: 64px;
+  padding-top: 0;
+}
+
+/* A heading's own link, shown beside it on hover. */
+.heading-anchor {
+  margin-left: 8px;
+  color: var(--blog-muted);
+  font-weight: 400;
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+:is(.post, .doc) .heading-anchor {
+  text-decoration: none;
+}
+
+:is(h2, h3):hover > .heading-anchor,
+.heading-anchor:focus-visible {
+  opacity: 1;
+}
+
+.doc-header {
+  margin-bottom: 40px;
+  padding-bottom: 32px;
+  border-bottom: 1px solid var(--blog-line);
+}
+
+.doc-breadcrumb {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  color: var(--blog-muted);
+  font-size: 14px;
+}
+
+.doc-breadcrumb a {
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .doc-breadcrumb a:hover {
+    color: var(--blog-ink);
+  }
+}
+
+.doc-header h1 {
+  margin: 0 0 12px;
+  color: var(--blog-ink);
+  font-size: 40px;
+  font-weight: 540;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.doc-lead {
+  margin: 0;
+  color: var(--blog-muted);
+  font-size: 19px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* Tables (shortcuts, settings) in the prose's hairlines. */
+.doc table {
+  width: 100%;
+  margin: 8px 0 28px;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.doc th,
+.doc td {
+  padding: 10px 16px 10px 0;
+  border-bottom: 1px solid var(--blog-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.doc th {
+  color: var(--blog-ink);
+  font-weight: 560;
+}
+
+.doc td:first-child {
+  color: var(--blog-ink);
+  white-space: nowrap;
+}
+
+/* ——— Content components (components/docs/mdx.tsx) */
+
+/* Keys: each a small cap in the editor's hairline, as menus print them. */
+.doc-kbd {
+  display: inline-flex;
+  gap: 3px;
+  vertical-align: 1px;
+}
+
+.doc-kbd kbd {
+  display: inline-grid;
+  min-width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0 5px;
+  border: 1px solid var(--blog-line);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--blog-ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* Steps: an ordered list as numbered stops on one line. */
+.doc-steps ol {
+  padding-left: 0;
+  counter-reset: step;
+  list-style: none;
+}
+
+.doc-steps li {
+  position: relative;
+  padding: 0 0 4px 44px;
+  counter-increment: step;
+}
+
+.doc-steps li + li {
+  margin-top: 16px;
+}
+
+.doc-steps li::before {
+  position: absolute;
+  top: 1px;
+  left: 0;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 999px;
+  background: #f0f0f2;
+  color: var(--blog-ink);
+  content: counter(step);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.doc-steps li:not(:last-child)::after {
+  position: absolute;
+  top: 34px;
+  bottom: -12px;
+  left: 12.5px;
+  width: 1px;
+  background: var(--blog-line);
+  content: '';
+}
+
+.doc-callout {
+  margin: 8px 0 28px;
+  padding: 14px 18px;
+  border: 1px solid var(--blog-line);
+  border-radius: 12px;
+  background: #f7f7f8;
+  font-size: 15px;
+}
+
+.doc-callout[data-kind='tip'] {
+  border-color: rgb(19 54 196 / 16%);
+  background: rgb(19 54 196 / 4%);
+}
+
+.doc-callout[data-kind='warning'] {
+  border-color: rgb(196 120 19 / 22%);
+  background: rgb(196 120 19 / 6%);
+}
+
+.doc-callout-title {
+  margin: 0 0 4px !important;
+  color: var(--blog-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.doc-callout-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* A capture of the editor on its canvas grey, the panel at its own size. */
+.doc-figure {
+  margin: 12px 0 32px;
+}
+
+.doc-figure-stage {
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  border: 1px solid var(--blog-line);
+  border-radius: 16px;
+  background: #f4f4f5;
+}
+
+.doc-figure[data-wide] .doc-figure-stage {
+  padding: 20px;
+}
+
+.doc-figure img {
+  height: auto;
+  border-radius: 12px;
+  box-shadow: var(--editor-panel-shadow);
+}
+
+.doc-figure figcaption {
+  margin-top: 10px;
+  color: var(--blog-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.doc-related {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 0 !important;
+  list-style: none !important;
+}
+
+.doc-related li + li {
+  margin-top: 0;
+}
+
+.doc-related-card {
+  display: grid;
+  height: 100%;
+  gap: 2px;
+  padding: 14px 18px;
+  border: 1px solid var(--blog-line);
+  border-radius: 14px;
+  transition: border-color 160ms ease;
+}
+
+:is(.post, .doc) .doc-related-card {
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .doc-related-card:hover {
+    border-color: rgb(10 10 13 / 22%);
+  }
+}
+
+.doc-related-section {
+  color: var(--blog-muted);
+  font-size: 12px;
+}
+
+.doc-related-title {
+  color: var(--blog-ink);
+  font-size: 15px;
+  font-weight: 540;
+}
+
+.doc-related-description {
+  color: var(--blog-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* ——— Pager */
+
+.docs-pager {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 72px;
+  padding-top: 32px;
+  border-top: 1px solid var(--blog-line);
+}
+
+.docs-pager-link {
+  display: grid;
+  gap: 2px;
+  padding: 14px 18px;
+  border: 1px solid var(--blog-line);
+  border-radius: 14px;
+  transition: border-color 160ms ease;
+}
+
+:is(.post, .doc) .docs-pager-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .docs-pager-link:hover {
+    border-color: rgb(10 10 13 / 22%);
+  }
+}
+
+.docs-pager-link[data-rel='next'] {
+  grid-column: 2;
+  text-align: right;
+}
+
+.docs-pager-label {
+  color: var(--blog-muted);
+  font-size: 13px;
+}
+
+.docs-pager-title {
+  color: var(--blog-ink);
+  font-size: 15px;
+  font-weight: 540;
+}
+
+/* ——— Search */
+
+.docs-search {
+  width: min(640px, 100% - 32px);
+  max-height: min(560px, 100% - 96px);
+  margin: 12vh auto auto;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  overflow: visible;
+}
+
+.docs-search::backdrop {
+  background: rgb(10 10 13 / 24%);
+  backdrop-filter: blur(2px);
+}
+
+.docs-search-panel {
+  overflow: hidden;
+  border: 1px solid var(--editor-edge);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: var(--editor-panel-shadow);
+}
+
+.docs-search-input {
+  width: 100%;
+  height: 56px;
+  padding: 0 20px;
+  border: 0;
+  border-bottom: 1px solid var(--blog-line);
+  outline: none;
+  color: var(--blog-ink);
+  font-size: 17px;
+}
+
+.docs-search-results {
+  max-height: 420px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.docs-search-results [role='option'] {
+  display: grid;
+  gap: 1px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.docs-search-results [aria-selected='true'] {
+  background: var(--editor-row-hover);
+}
+
+.docs-search-section {
+  color: var(--blog-muted);
+  font-size: 12px;
+}
+
+.docs-search-title {
+  color: var(--blog-ink);
+  font-size: 15px;
+  font-weight: 540;
+}
+
+.docs-search-description {
+  color: var(--blog-muted);
+  font-size: 13px;
+}
+
+.docs-search-empty {
+  padding: 18px 14px;
+  color: var(--blog-muted);
+  font-size: 14px;
+}
+
+/* ——— Home's head: the intro and the search beside it */
+
+.docs-home-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 48px;
+}
+
+.docs-home-head .docs-search-button {
+  width: 280px;
+  height: 40px;
+}
+
+/* Below the width of all three columns the page's own list folds away. */
+@media (max-width: 1199px) {
+  .docs-layout {
+    grid-template-columns: var(--docs-rail) minmax(0, 1fr);
+    gap: 48px;
+  }
+
+  .docs-toc {
+    display: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .docs-home {
+    width: calc(100% - 64px);
+  }
+
+  .docs-home {
+    padding-block: 72px 96px;
+  }
+
+  .docs-home-pages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .docs-home-start {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The page list folds away; search, the home and the pager lead
+     between pages. */
+  .docs-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .docs-rail {
+    position: static;
+    max-height: none;
+    padding-block: 24px 0;
+  }
+
+  .docs-sidebar {
+    display: none;
+  }
+
+  .docs-home-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 24px;
+  }
+
+  .docs-home-head .docs-search-button {
+    width: 100%;
+  }
+
+  .doc {
+    padding-block: 32px 96px;
+  }
+
+  .doc-related {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .docs-home,
+  .docs-layout {
+    width: calc(100% - 40px);
+  }
+
+  .doc-figure-stage {
+    padding: 16px;
+  }
+
+  .docs-home-pages {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doc-header h1 {
+    font-size: 32px;
+  }
+}

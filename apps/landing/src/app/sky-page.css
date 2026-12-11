@@ -1,0 +1,70 @@
+/* ——— Sky page (sky-page.tsx): one centred column over the hero's sky,
+   which rises from the page's foot. Pricing and contact. */
+
+.sky-page {
+  /* At least the window's height under the header, so the sky ends at the
+     window's foot on a tall screen. The column is centred in the spare
+     height (auto margins below). */
+  display: flex;
+  min-height: calc(100svh - var(--header-height));
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+  padding-bottom: 72px;
+}
+
+/* The hero's sky (hero-stage.tsx) as a band along the page's foot, edge to
+   edge: with no editor window to hang on, it is white at its top and
+   cobalt below with the fan of light, cut where it is deepest. */
+.sky-page-sky {
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  height: 600px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Taller than the band, so the sky's own return to white, swelling up and
+   down along the page, falls below it everywhere. */
+.sky-page-sky .hero-stage {
+  inset: 0 0 auto;
+  height: 132%;
+}
+
+.sky-page .hero-copy {
+  margin-block: auto;
+  padding-block: 40px 112px;
+}
+
+/* The hero's copy as one column, at every width. */
+.hero-copy-grid.sky-page-column {
+  display: flex;
+  width: min(var(--hero-content-width), 760px);
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  text-align: center;
+}
+
+.sky-page-column .hero-description {
+  align-self: center;
+  text-wrap: pretty;
+}
+
+.sky-page-column .hero-actions {
+  justify-content: center;
+  margin-top: 24px;
+}
+
+@media (max-width: 899px) {
+  .hero-copy-grid.sky-page-column {
+    width: calc(100% - 64px);
+  }
+}
+
+@media (max-width: 640px) {
+  .hero-copy-grid.sky-page-column {
+    width: calc(100% - 40px);
+  }
+}

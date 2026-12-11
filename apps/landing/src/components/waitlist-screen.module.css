@@ -69,8 +69,10 @@
   text-decoration: none;
   transition: color 150ms;
 }
-.back:hover {
-  color: #17191f;
+@media (hover: hover) and (pointer: fine) {
+  .back:hover {
+    color: #17191f;
+  }
 }
 .formArea {
   flex: 1;
@@ -82,7 +84,7 @@
   width: 100%;
   max-width: 360px;
   margin: 0 auto;
-  animation: arrive 350ms ease both;
+  animation: arrive 300ms var(--motion-out) both;
 }
 .title {
   margin: 0;
@@ -92,6 +94,10 @@
   letter-spacing: -0.055em;
   font-weight: 550;
   outline: none;
+}
+/* Focused by script to be announced, not a control: no focus ring. */
+.title:focus-visible {
+  box-shadow: none;
 }
 .description {
   margin: 16px 0 0;
@@ -181,8 +187,10 @@
 .consent input:checked::after {
   visibility: visible;
 }
-.consent:hover input:not(:checked) {
-  border-color: #8a8b93;
+@media (hover: hover) and (pointer: fine) {
+  .consent:hover input:not(:checked) {
+    border-color: #8a8b93;
+  }
 }
 .optional {
   color: #a4a4ac;
@@ -207,13 +215,15 @@
   cursor: pointer;
   transition:
     background 150ms,
-    transform 150ms;
+    transform 160ms var(--motion-out);
 }
-.submit:hover {
-  background: #303138;
+@media (hover: hover) and (pointer: fine) {
+  .submit:hover {
+    background: #303138;
+  }
 }
 .submit:active {
-  transform: scale(0.99);
+  transform: scale(0.98);
 }
 .submit:disabled {
   opacity: 0.6;
@@ -258,8 +268,10 @@
   color: inherit;
   text-decoration: none;
 }
-.footer a:hover {
-  color: #17191f;
+@media (hover: hover) and (pointer: fine) {
+  .footer a:hover {
+    color: #17191f;
+  }
 }
 .successMark {
   display: grid;
@@ -328,6 +340,11 @@
   outline: 2px solid #17191f;
   outline-offset: 5px;
 }
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
 @keyframes arrive {
   from {
     opacity: 0;
@@ -362,6 +379,16 @@
     flex-direction: column;
     padding: 10px;
   }
+  /* The logo, the form and the footer share one gutter. */
+  .accessScreen {
+    --access-inline-padding: 20px;
+    --access-top-padding: 16px;
+    padding: var(--access-top-padding) var(--access-inline-padding) 14px;
+  }
+  .brand,
+  .back {
+    min-height: 44px;
+  }
   .visual {
     min-height: 290px;
     padding: 24px;
@@ -379,7 +406,7 @@
     padding: 16px 18px 14px;
   }
   .back {
-    font-size: 11px;
+    font-size: 14px;
   }
   .formArea {
     padding: 26px 0 48px;
@@ -397,11 +424,17 @@
   .submit {
     margin-top: 16px;
   }
-  .privacyNote {
-    font-size: 10px;
+  .consent {
+    font-size: 14px;
   }
+  .privacyNote,
   .footer {
-    font-size: 10px;
+    font-size: 12px;
+  }
+  .footer a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
   }
 }
 @media (min-width: 701px) {
@@ -411,7 +444,10 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .formContent {
-    animation: none;
+    animation: fade 200ms ease;
+  }
+  .submit:active {
+    transform: none;
   }
   .submit,
   .back,

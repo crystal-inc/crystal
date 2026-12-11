@@ -1,0 +1,139 @@
+Si ya trabajas con un agente de programación, también puede diseñar en Crystal. La app para Mac incluye un servidor MCP, así que Claude Code, Codex, Cursor y otros clientes MCP pueden leer el archivo que tienes abierto, cambiarlo y ver el resultado, con las mismas herramientas de diseño que usa el [agente integrado](/docs/agents/built-in-agent).
+
+## Cómo funciona
+
+MCP, el Model Context Protocol, es la forma estándar en que los agentes de programación llaman a herramientas externas. El servidor de Crystal es un servidor stdio local: tu agente lo inicia como un pequeño proceso en tu Mac, y ese proceso se comunica con la app de Crystal a través de la red de loopback de tu Mac. Viene incluido en la app, así que no hay nada que instalar y no necesitas tener Node.js.
+
+Tu agente trabaja en el archivo abierto en el editor de Crystal, y cada cambio aparece en el lienzo en cuanto se hace. El agente lee y escribe el diseño como [texto .crystal](/docs/agents/crystal-format) y renderiza los frames con el propio renderizador de Crystal para ver lo que ha creado.
+
+Como el servidor se ejecuta en tu Mac, solo pueden usarlo los agentes que se ejecutan en ese mismo Mac. Un agente alojado en la nube no puede acceder a él.
+
+## Conecta Claude Code, Codex o Cursor
+
+No tienes que ejecutar ningún comando de configuración. Cada vez que abres Crystal e inicias sesión, la app se añade como servidor MCP llamado `crystal` a los agentes que encuentra en tu Mac:
+
+| Agente      | Se detecta si existe                                   | Configuración que actualiza Crystal                |
+| ----------- | ------------------------------------------------------ | -------------------------------------------------- |
+| Claude Code | `~/.claude.json`, o ese archivo en `CLAUDE_CONFIG_DIR` | La lista `mcpServers` de ese mismo archivo         |
+| Codex       | `~/.codex`, o la carpeta de `CODEX_HOME`               | `[mcp_servers.crystal]` en el `config.toml` de ahí |
+| Cursor      | `~/.cursor`                                            | La lista `mcpServers` de `~/.cursor/mcp.json`      |
+
+Crystal solo cambia su propia entrada. Tus otros servidores, tus ajustes y, en Codex, tus comentarios se quedan como están. Crystal también elimina las entradas `crystal` que escribió para una instalación que ya no existe, como una copia de la app que borraste.
+
+<Steps>
+
+1. Instala Claude Code, Codex o Cursor y ejecútalo una vez para que exista su configuración.
+2. Abre Crystal e inicia sesión.
+3. Empieza una sesión nueva en tu agente, o recarga sus servidores MCP si ya hay una en marcha.
+4. Comprueba que aparece `crystal`. En Claude Code, ejecuta `/mcp` en una sesión; en Codex, ejecuta el comando de abajo.
+
+</Steps>
+
+```bash
+codex mcp list
+```
+
+Si instalas uno de estos agentes después de Crystal, cierra Crystal y vuelve a abrirlo para que pueda añadirse.
+
+## Conecta otro cliente MCP
+
+Cualquier cliente MCP capaz de iniciar un servidor stdio local puede usar Crystal. La forma más sencilla de añadirlo es copiar la entrada `crystal` que Crystal escribió para Claude Code o Cursor. Tiene esta forma, con las rutas de tu Mac en lugar de los puntos suspensivos:
+
+```json
+{
+  "mcpServers": {
+    "crystal": {
+      "type": "stdio",
+      "command": "…/node",
+      "args": ["…/mcp.mjs", "--stdio", "--connection", "…/connection.json"]
+    }
+  }
+}
+```
+
+El comando es el runtime de Node que Crystal instala para sí mismo, y el archivo de conexión le indica al servidor cómo encontrar la app en ejecución. Copia las rutas tal cual; Crystal las mantiene al día en las entradas que gestiona, pero no en una copia que hayas hecho tú.
+
+## Dale una tarea a tu agente
+
+<Steps>
+
+1. Abre en Crystal el archivo en el que quieres trabajar y, si quieres, selecciona el frame que debe cambiar.
+2. Pídeselo a tu agente en su propio chat, por ejemplo: "En Crystal, crea una sección de precios debajo del hero seleccionado, usando los tokens del archivo".
+3. Observa el lienzo. Crystal marca las páginas y los frames en los que trabaja el agente.
+4. Sigue editando si quieres. Cuando cambias algo que el agente también está cambiando, se conservan tus valores y se le indica al agente qué atributos has sobrescrito.
+
+</Steps>
+
+El agente parte de tu selección, así que seleccionar primero es la forma más rápida de orientarlo. Si Crystal no está abierto cuando el agente llama a una herramienta, Crystal se abre y la llamada espera a que haya un archivo abierto en el editor.
+
+Un agente conectado puede cambiar cualquier cosa del archivo, añadir páginas y editar tokens, temas y programas. Nunca borra una página.
+
+### Cuando el agente termina
+
+Las marcas del lienzo desaparecen cuando el agente llama a `complete_node_work`, algo que la herramienta le pide hacer antes de su respuesta final. Si el agente se detiene sin hacerlo, las marcas desaparecen solas tras unos 50 segundos sin una nueva llamada a una herramienta de Crystal. Ese tiempo de espera solo cambia lo que muestra el lienzo; no detiene al agente.
+
+## Herramientas que recibe tu agente
+
+| Herramienta          | Qué hace                                                                                                                                                                            |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guide`              | Referencia del formato .crystal y de las funciones de diseño de Crystal: layout, texto, componentes, tokens, programas y más                                                        |
+| `read`               | Lee parte de una página como texto .crystal, empezando por tu selección, con las capas de su alrededor desplegadas y el resto contraído a una línea cada una                        |
+| `edit`               | Cambia el archivo: inserta, reestiliza, mueve, duplica, sustituye y elimina capas, añade páginas y edita tokens, temas y programas                                                  |
+| `look`               | Renderiza frames con el renderizador de Crystal y devuelve la imagen, junto con las capas cuyo tamaño real difiere de lo escrito, las fuentes sustituidas y las imágenes que faltan |
+| `assets`             | Enumera las imágenes y fuentes que usa el diseño, y qué capas las usan                                                                                                              |
+| `search_icons`       | Busca iconos por significado en la biblioteca de iconos de Crystal                                                                                                                  |
+| `place_icon`         | Coloca un icono como capa vectorial editable                                                                                                                                        |
+| `search_images`      | Busca fotos de stock; después `edit` coloca una en un frame o una forma como relleno de imagen                                                                                      |
+| `export`             | Exporta capas como PNG, JPG, SVG o PDF con la exportación propia de Crystal, ya sea de vuelta al agente o mediante tu diálogo de guardado                                           |
+| `navigate`           | Muestra una página, selecciona capas y hace zoom sobre ellas en tu editor. Cambia la vista, nunca el archivo                                                                        |
+| `comments`           | Enumera, lee, responde, resuelve y reabre hilos de comentarios. Las respuestas aparecen como escritas por Crystal                                                                   |
+| `browser`            | Carga una página web, incluida una en `localhost`, y devuelve una captura que el agente puede usar como referencia                                                                  |
+| `code_project`       | Crea o vincula un proyecto de código local e inicia su vista previa                                                                                                                 |
+| `complete_node_work` | Indica a Crystal que el agente ha terminado, lo que borra sus marcas del lienzo                                                                                                     |
+
+Cada llamada a `edit` se aplica como un único cambio. Si una parte de una edición no se puede aplicar, por ejemplo una capa colocada donde no está permitido, esa parte se le comunica al agente y el resto se aplica igualmente.
+
+Algunas herramientas solo aparecen donde pueden funcionar. `export` y `navigate` necesitan el lienzo, así que no están disponibles mientras haya un archivo abierto sin él, y `comments` no está en los archivos que no admiten comentarios. Tu agente obtiene la lista actual cuando recarga sus servidores MCP.
+
+<Callout kind='note' title='Mismas herramientas, distinto bucle'>
+
+Un agente conectado y el agente integrado llaman a las mismas herramientas de diseño, pero tu agente mantiene su propia conversación, su modelo y su prompt. Crystal no ejecuta un segundo agente detrás del servidor MCP.
+
+</Callout>
+
+## Solución de problemas
+
+### Crystal no aparece en mi agente
+
+Comprueba que la configuración del agente ya existía antes de que se iniciara Crystal: Claude Code necesita `~/.claude.json`, que escribe la primera vez que se ejecuta, y Codex y Cursor necesitan sus carpetas en tu carpeta de inicio. Luego cierra y vuelve a abrir Crystal, inicia sesión y empieza una sesión nueva en el agente.
+
+### Mi propia entrada `crystal` no se ha sustituido
+
+Si ya existe un servidor llamado `crystal` que no escribió Crystal, o que pertenece a otra instalación de Crystal, Crystal no lo toca y no conecta ese agente. Cambia el nombre de esa entrada o elimínala, y vuelve a abrir Crystal.
+
+### Una llamada a una herramienta responde "Crystal is not ready"
+
+El servidor está en marcha, pero no hay ningún archivo abierto en el editor. Abre el archivo en el que quieres que trabaje el agente y pídele que lo intente de nuevo.
+
+### El agente trabaja en el archivo equivocado
+
+El agente siempre trabaja en el archivo abierto en el editor. Cambia al archivo correcto en Crystal antes de pedirle algo.
+
+### Una llamada a una herramienta agotó el tiempo de espera
+
+Crystal espera alrededor de un minuto a que el editor responda a una llamada. Si una escritura agotó el tiempo, se le indica al agente que vuelva a leer el archivo antes de repetirla, para que el cambio no se haga dos veces. Revisa el lienzo y pídele al agente que continúe.
+
+### El agente dice que no puede editar el archivo
+
+Tu cuenta puede ver el archivo, pero no editarlo. Pide acceso de edición a quien sea propietario del archivo, o trabaja en una copia.
+
+## ¿Y ahora qué?
+
+<Related
+  pages={[
+    'agents/crystal-format',
+    'agents/built-in-agent',
+    'files/export',
+    'files/mac-app',
+  ]}
+/>

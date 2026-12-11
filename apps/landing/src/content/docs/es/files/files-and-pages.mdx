@@ -1,0 +1,193 @@
+Un archivo de Crystal es un diseño. Contiene una o más páginas, y cada página es su propio lienzo con sus propias capas. Los archivos se buscan y organizan en el dashboard (panel principal), y abres un archivo para trabajar en sus páginas en el editor.
+
+Esta página explica cómo se guardan y organizan los archivos, cómo crearlos y cambiarles el nombre, y cómo añadir, ordenar y gestionar las páginas que contienen.
+
+## Cómo encajan archivos y páginas
+
+| Elemento | Qué es                                                                             | Dónde se gestiona                               |
+| -------- | ---------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Archivo  | Un diseño, con un nombre, sus páginas, sus componentes, tokens e imágenes.         | El dashboard y el menú del archivo en el editor |
+| Página   | Un lienzo independiente dentro de un archivo. Cada página tiene sus propias capas. | Las pestañas de página y la ventana **Pages**   |
+| Proyecto | Un grupo de archivos relacionados en el dashboard.                                 | La barra lateral del dashboard, en **Projects** |
+| Drafts   | Tu espacio personal para archivos que aún no están en un proyecto (borradores).    | La barra lateral del dashboard                  |
+
+Crystal guarda mientras trabajas. No hay comando Guardar ni cambios sin guardar: cada edición se conserva en cuanto la haces. Para tener una copia aparte de un archivo fuera de Crystal, expórtalo como archivo `.crystal`; consulta [Exportar](/docs/files/export).
+
+## El dashboard
+
+El dashboard es lo primero que ves al abrir Crystal. Su barra lateral tiene:
+
+- **New file**, que crea un archivo en el lugar que estás viendo.
+- **Search**, que encuentra cualquier archivo o proyecto por su nombre.
+- **Home**, con accesos directos en **Start something** y los archivos que abriste hace poco.
+- **Recents**, todos los archivos que has abierto, del más reciente al más antiguo.
+- **Drafts**, tus archivos que no están en un proyecto, con un contador al lado.
+- **Shared with me**, archivos que otras personas compartieron contigo, cuando tu cuenta trabaja con archivos en la nube.
+- **Projects**, tus proyectos, seguidos de **New project**.
+
+## Crea un archivo
+
+<Steps>
+
+1. Abre el lugar donde debe estar el archivo: **Home** o **Drafts** para un borrador personal, o un proyecto.
+2. Haz clic en **New file** en la barra lateral, o pulsa <Kbd keys='⌘ N' />.
+
+</Steps>
+
+Crystal crea un archivo vacío y lo abre. Desde **Home**, **Recents** y **Drafts**, el archivo va a Drafts. Desde la página de un proyecto, va a ese proyecto.
+
+También puedes empezar un archivo a partir de algo que ya tienes: un archivo `.fig` de Figma, un archivo `.crystal` o una página web publicada. Cada uno se convierte en un archivo nuevo; consulta [Importar](/docs/files/import).
+
+## Organiza los archivos
+
+### Agrupa archivos en un proyecto
+
+<Steps>
+
+1. Haz clic en **New project** al final de la lista **Projects** de la barra lateral, o en la tarjeta **New project** de **Start something** en **Home**.
+2. Ponle nombre al proyecto.
+3. Abre el proyecto y haz clic en **New file**, o haz clic derecho en la tarjeta de un archivo existente y elige **Move…**.
+
+</Steps>
+
+### Renombra, mueve, exporta o envía a la papelera un archivo
+
+Haz clic derecho en la tarjeta de un archivo en el dashboard. El menú ofrece lo que tienes permitido hacer con ese archivo:
+
+| Opción                  | Qué hace                                                                    |
+| ----------------------- | --------------------------------------------------------------------------- |
+| **Rename**              | Cambia el nombre del archivo.                                               |
+| **Move…**               | Abre **Move file**, donde eliges el proyecto al que moverlo.                |
+| **Share…**              | Comparte un archivo en la nube con otras personas.                          |
+| **Duplicate to Drafts** | Crea tu propia copia de un archivo que alguien compartió contigo.           |
+| **Show in project**     | Abre el proyecto al que pertenece el archivo.                               |
+| **Export .crystal**     | Guarda el archivo completo como archivo `.crystal`.                         |
+| **Move to trash**       | Mueve el archivo a la papelera, tras confirmarlo. Su contenido se conserva. |
+
+No todas las opciones aparecen en todos los archivos. **Share…** y **Duplicate to Drafts**, por ejemplo, solo se muestran donde corresponde.
+
+### Encuentra un archivo
+
+Haz clic en **Search** en la parte superior de la barra lateral, o pulsa <Kbd keys='⌘ K' />, y escribe parte del nombre de un archivo o proyecto.
+
+## Trabaja con un archivo en el editor
+
+El nombre del archivo aparece arriba a la izquierda del editor. Si el archivo está en un proyecto, primero va el nombre del proyecto, como en `Website / Landing redesign`.
+
+Haz clic en el nombre para abrir el menú del archivo. Su parte superior te permite saltar a otro archivo: los cuatro que abriste más recientemente, **New file** y, en **Projects**, **Drafts** y cada uno de tus proyectos. Su parte inferior actúa sobre el archivo que tienes abierto.
+
+<Figure
+  id='file-menu'
+  alt='La parte inferior del menú del archivo, con New file, Pages…, Rename file y Export .crystal.'
+  caption='El menú del archivo. Haz clic en el nombre del archivo, arriba en el editor, para abrirlo.'
+/>
+
+| Opción              | Qué hace                                                              |
+| ------------------- | --------------------------------------------------------------------- |
+| **New file**        | Crea un archivo nuevo junto a este y lo abre.                         |
+| **Pages…**          | Abre la ventana **Pages**, que muestra todas las páginas del archivo. |
+| **Rename file**     | Convierte el nombre en un campo en el que puedes escribir.            |
+| **Export .crystal** | Guarda el archivo completo como archivo `.crystal`.                   |
+
+Para renombrar el archivo más rápido, haz doble clic en su nombre.
+
+## Páginas
+
+Usa las páginas para dividir un diseño en partes que van juntas pero no deberían compartir lienzo: pantallas de distintos flujos, exploraciones, una página de componentes, una de tokens. Cada página tiene sus propias capas. Los componentes y los tokens pertenecen a todo el archivo, así que un componente creado en una página puede colocarse como instancia en cualquier otra; consulta [Componentes](/docs/editor/components).
+
+Cada página del archivo aparece como una pestaña en la barra de título, en el orden de las páginas. La pestaña activa aparece resaltada.
+
+<Figure
+  id='page-tabs'
+  alt='Pestañas de página en la barra de título: Layout, que está activa, luego Components, Tokens, Programs y Shapes, y un botón New page.'
+  caption='Cada página es una pestaña. El signo más del final añade una página.'
+  wide
+/>
+
+### Añade una página
+
+Haz clic en **New page**, el signo más después de la última pestaña. Crystal añade una página con un nombre numerado, como `Page 4`, y la abre. También puedes hacer clic en **New page** en la parte inferior de la ventana **Pages**.
+
+### Cambia de página
+
+Haz clic en una pestaña, o pulsa de <Kbd keys='⌘ 1' /> a <Kbd keys='⌘ 9' /> para abrir la pestaña de esa posición. Mantén pulsado <Kbd keys='⌘' /> para ver el número de cada pestaña.
+
+### Cambia el nombre de una página
+
+Haz doble clic en la pestaña, escribe el nuevo nombre y pulsa Return. También puedes pasar el puntero por la pestaña activa, hacer clic en su botón **…** y elegir **Rename**, o hacer clic derecho en cualquier pestaña y elegir **Rename**.
+
+<Figure
+  id='page-menu'
+  alt='La pestaña de la página activa con su menú de opciones abierto, que muestra Rename y Delete page.'
+  caption='La pestaña activa tiene su propio menú de opciones.'
+/>
+
+### Reordena las páginas
+
+Arrastra una pestaña a la izquierda o a la derecha. El orden de las páginas del archivo cambia en consecuencia.
+
+### Duplica o elimina una página
+
+Haz clic derecho en una pestaña:
+
+- **Duplicate** copia la página con todo lo que contiene y abre la copia.
+- **Delete page** elimina la página. También está en el menú **…** de la pestaña.
+
+Un archivo siempre tiene al menos una página, así que **Delete page** no está disponible mientras quede solo una.
+
+El menú del clic derecho también incluye **Manage pages…**, que abre la ventana **Pages**.
+
+## La ventana Pages
+
+Cuando un archivo tiene más páginas de las que caben en la barra de título, usa la ventana **Pages**. Ábrela desde el menú del archivo con **Pages…**, o haz clic derecho en cualquier pestaña de página y elige **Manage pages…**.
+
+- Haz clic en el nombre de una página para abrirla.
+- Haz clic derecho en una página para **Rename**, **Duplicate** y **Delete page**.
+- Haz clic en **New page**, abajo, para añadir una.
+
+### Agrupa páginas
+
+<Steps>
+
+1. En la ventana **Pages**, marca la casilla de cada página que quieras agrupar.
+2. Haz clic en **Group selected**.
+3. Escribe un nombre para el grupo y pulsa Return.
+
+</Steps>
+
+Haz clic en el nombre de un grupo para contraerlo o expandirlo. Haz clic derecho para cambiarle el nombre con **Rename**, darle un color con **Color**, contraerlo con **Collapse**, expandirlo con **Expand** o deshacerlo con **Ungroup**. Al desagrupar se conservan las páginas; solo desaparece el grupo.
+
+## Atajos de teclado
+
+| Acción                                     | Atajo                                   |
+| ------------------------------------------ | --------------------------------------- |
+| Archivo nuevo (en el dashboard)            | <Kbd keys='⌘ N' />                      |
+| Buscar archivos y proyectos                | <Kbd keys='⌘ K' />                      |
+| Abrir la pestaña de página de esa posición | <Kbd keys='⌘ 1' /> a <Kbd keys='⌘ 9' /> |
+| Mostrar los números de pestaña             | Mantén pulsado <Kbd keys='⌘' />         |
+
+## Solución de problemas
+
+### El botón New page aparece en gris
+
+Todavía no puedes editar el archivo. Un archivo en la nube se abre en modo de solo lectura hasta que Crystal confirma que puedes editarlo. Mientras espera, el editor muestra "Connecting to verify this file. Editing will be available when sync is ready." La edición se activa sola cuando termina la comprobación.
+
+### Delete page no está disponible
+
+Es la única página del archivo. Añade otra página primero y luego elimina esta.
+
+### Un archivo muestra "Can't reach the server"
+
+Un archivo en la nube necesita conexión para abrirse. Crystal sigue intentándolo; haz clic en **Retry connection** para volver a intentarlo al momento. Los archivos de tu biblioteca local en el Mac se abren sin conexión; consulta [La app para Mac](/docs/files/mac-app).
+
+<Callout kind='tip' title='Guarda una copia bajo tu control'>
+  Una exportación `.crystal` contiene todas las páginas, componentes, tokens e
+  imágenes del archivo. Exporta una antes de una reestructuración grande y
+  podrás recuperar el archivo entero con [Importar](/docs/files/import).
+</Callout>
+
+## ¿Y ahora qué?
+
+<Related
+  pages={['files/import', 'files/export', 'files/mac-app', 'editor/components']}
+/>

@@ -1,0 +1,192 @@
+O Crystal desenha formas como vetores, então elas ficam nítidas em qualquer zoom e em qualquer tamanho de exportação. Você pode começar com uma forma pronta, desenhar seu próprio caminho com a Pen ou o Pencil, ou transformar qualquer forma em caminho e remodelá-la ponto a ponto.
+
+Use as ferramentas de forma para os blocos básicos de uma interface: fundos, divisores, avatares, selos, setas. Recorra à Pen quando precisar de um contorno personalizado, como um ícone, um símbolo de logo ou uma curva decorativa.
+
+## Formas e caminhos
+
+Existem dois tipos de camada vetorial:
+
+- **Formas**: retângulos, elipses, polígonos, estrelas, linhas e setas. Uma forma é definida por poucas configurações, como tamanho, raio de canto ou número de pontas. Você a altera pelo painel de propriedades e pelas alças dela, não ponto a ponto.
+- **Caminhos** (paths): contornos livres feitos de pontos, chamados vértices, unidos por segmentos retos ou curvos. Cada segmento curvo é moldado por alças que saem dos vértices. Você pode editar cada vértice e cada alça.
+
+Você pode transformar qualquer forma em caminho quando precisar remodelá-la livremente. Veja [Transforme uma forma em caminho](#transforme-uma-forma-em-caminho).
+
+## Encontre as ferramentas de desenho
+
+As ferramentas de desenho ficam na barra de ferramentas, na parte de baixo do editor. **Shapes** e **Pen** têm cada uma um menu: clique na seta ao lado do ícone para escolher outra ferramenta.
+
+<Figure
+  id='toolbar'
+  alt='A barra de ferramentas inferior do editor: os botões Move, Frame, Shapes e Pen, cada um com a seta de menu, depois Text, Comment, o seletor Live mode e, separado, o botão do agente do Crystal.'
+  caption='A barra de ferramentas. Shapes e Pen abrem cada um um menu de ferramentas relacionadas.'
+/>
+
+<Figure
+  id='shapes-menu'
+  alt='O menu Shapes aberto acima da barra de ferramentas, listando Rectangle R, Ellipse O, Polygon G, Star A, Line L, Arrow Shift L e Image Command Shift K.'
+  caption='O menu Shapes mostra cada ferramenta com seu atalho.'
+/>
+
+| Ferramenta    | Tecla              | O que desenha                |
+| ------------- | ------------------ | ---------------------------- |
+| **Rectangle** | <Kbd keys='R' />   | Um retângulo ou quadrado     |
+| **Ellipse**   | <Kbd keys='O' />   | Uma elipse ou círculo        |
+| **Polygon**   | <Kbd keys='G' />   | Um polígono regular          |
+| **Star**      | <Kbd keys='A' />   | Uma estrela                  |
+| **Line**      | <Kbd keys='L' />   | Uma linha reta               |
+| **Arrow**     | <Kbd keys='⇧ L' /> | Uma linha com ponta de seta  |
+| **Pen**       | <Kbd keys='P' />   | Um caminho, um ponto por vez |
+| **Pencil**    | <Kbd keys='⇧ P' /> | Um caminho à mão livre       |
+
+O menu Shapes também traz **Image** (<Kbd keys='⌘ ⇧ K' />), que abre um seletor de arquivos para você inserir uma imagem.
+
+## Desenhe uma forma
+
+<Steps>
+
+1. Pressione a tecla da forma ou escolha-a no menu **Shapes**.
+2. Arraste no canvas. Segure <Kbd keys='⇧' /> para manter um retângulo quadrado ou uma elipse circular. Em uma linha ou seta, <Kbd keys='⇧' /> trava o ângulo em passos de 45°.
+3. Solte. A forma fica selecionada para você estilizá-la na hora.
+
+</Steps>
+
+Clique sem arrastar para inserir uma forma no tamanho padrão. Enquanto você arrasta, o snapping alinha a forma às camadas próximas. Segure <Kbd keys='Control' /> para desligar o snapping momentaneamente.
+
+Se você começar a desenhar sobre um frame, a forma vai para dentro dele.
+
+### Configurações de polígono e estrela
+
+Selecione um polígono ou uma estrela e a seção correspondente aparece no painel de propriedades.
+
+| Campo     | Vale para          | O que faz                                                                | Intervalo |
+| --------- | ------------------ | ------------------------------------------------------------------------ | --------- |
+| **Count** | Polígono e estrela | O número de lados, ou o número de pontas de uma estrela                  | De 3 a 60 |
+| **Ratio** | Só estrela         | A distância dos cantos internos até o centro. Quanto menor, mais pontuda | Até 100%  |
+
+Um polígono novo tem 3 lados, e uma estrela nova tem 5 pontas.
+
+## Desenhe um caminho com a Pen
+
+<Steps>
+
+1. Pressione <Kbd keys='P' /> para escolher a Pen.
+2. Clique no canvas para colocar o primeiro ponto. Cada clique seguinte adiciona um segmento reto.
+3. Para fazer uma curva, arraste em vez de clicar. Você puxa alças que curvam o segmento. Segure <Kbd keys='⇧' /> enquanto arrasta para travar a alça em passos de 45°, ou <Kbd keys='⌥' /> para quebrar a alça e deixar o próximo segmento sair em outro ângulo.
+4. Termine o caminho:
+   - Clique no primeiro ponto para fechá-lo em uma forma.
+   - Ou pressione <Kbd keys='Return' /> para deixá-lo aberto.
+
+</Steps>
+
+Quando você termina fechando o caminho ou pressionando <Kbd keys='Return' />, o Crystal volta para a ferramenta Move com o novo caminho selecionado. Pressione <Kbd keys='Esc' /> para terminar o caminho e manter a Pen pronta para o próximo.
+
+Errou um ponto? Pressione <Kbd keys='Delete' /> ou <Kbd keys='⌘ Z' /> enquanto desenha para remover o último ponto colocado.
+
+<Figure
+  id='pen-path'
+  alt='Um caminho fechado em forma de lente desenhado com a Pen, selecionado, com o tamanho de 360 por 200 mostrado abaixo.'
+  caption='Um caminho fechado feito com quatro pontos. Arrastar em cada ponto gerou os lados curvos.'
+/>
+
+Um caminho novo tem contorno e não tem preenchimento. Adicione um preenchimento na seção **Fill** se quiser uma forma sólida.
+
+### Desenhe à mão livre com o Pencil
+
+Pressione <Kbd keys='⇧ P' />, segure o ponteiro e desenhe. O traço vira um caminho quando você solta. Caminhos do Pencil são caminhos comuns, então você pode editar os pontos depois.
+
+## Edite um caminho
+
+Clique duas vezes em um caminho para entrar na edição de pontos. Os vértices e as alças aparecem no canvas.
+
+<Figure
+  id='path-edit'
+  alt='O caminho em forma de lente na edição de pontos: quatro pontos de ancoragem no contorno, com alças bézier saindo dos pontos laterais.'
+  caption='Edição de pontos. Arraste um vértice para movê-lo ou arraste uma alça para remodelar a curva ao lado.'
+/>
+
+- **Arraste um vértice** para movê-lo.
+- **Arraste uma alça** para remodelar a curva.
+- <Kbd keys='⇧' />
+  **-clique** em vértices para selecionar vários e depois arraste um para mover
+  todos.
+- **Clique duas vezes em um vértice** para alterná-lo entre canto vivo e curva suave.
+- Pressione <Kbd keys='Delete' /> para remover os vértices selecionados.
+- Clique em uma área vazia do canvas ou pressione <Kbd keys='Esc' /> para parar de editar.
+
+Cada arraste é um passo no histórico de desfazer, então <Kbd keys='⌘ Z' /> desfaz o movimento inteiro.
+
+### Edite pontos com precisão
+
+Enquanto você edita um caminho, a seção **Path Edit** aparece no painel de propriedades.
+
+| Controle                       | O que faz                                                         |
+| ------------------------------ | ----------------------------------------------------------------- |
+| **Vertex**                     | Escolhe um vértice em uma lista, numerada na ordem do desenho     |
+| **X** e **Y**                  | A posição exata do vértice                                        |
+| **Type**                       | Como as duas alças do vértice se relacionam. Veja a tabela abaixo |
+| **Close path** / **Open path** | Une as duas pontas do caminho ou abre-o de novo                   |
+| **Delete vertex**              | Remove o vértice escolhido                                        |
+
+| Tipo de vértice  | Alças                                                                |
+| ---------------- | -------------------------------------------------------------------- |
+| **Straight**     | Sem alças. O vértice é um canto vivo                                 |
+| **Mirrored**     | As duas alças ficam alinhadas e com o mesmo comprimento              |
+| **Asymmetric**   | As duas alças ficam alinhadas, mas podem ter comprimentos diferentes |
+| **Disconnected** | Cada alça se move sozinha, então o caminho pode virar bruscamente    |
+
+## Transforme uma forma em caminho
+
+Selecione uma única forma, como um retângulo, uma elipse ou uma estrela, e pressione <Kbd keys='⌘ E' /> para achatá-la (flatten). Ela vira um caminho com os mesmos preenchimentos, contornos e efeitos, no mesmo lugar da lista de camadas. Clique duas vezes nela para editar os pontos.
+
+O flatten não tem volta. O caminho perde as configurações da forma, como **Count** ou raio de canto, então ajuste-as antes.
+
+## Traga vetores de outros lugares
+
+Copie código SVG, ou um arquivo SVG, de outro app e cole no canvas com <Kbd keys='⌘ V' />. O Crystal o adiciona como camadas editáveis. Para outras formas de trazer artes, veja [Importação](/docs/files/import).
+
+## Atalhos de teclado
+
+No Windows e no Linux, use Ctrl no lugar de ⌘ e Alt no lugar de ⌥.
+
+| Ação                                        | Teclas                                                                 |
+| ------------------------------------------- | ---------------------------------------------------------------------- |
+| Rectangle, Ellipse, Polygon, Star           | <Kbd keys='R' />, <Kbd keys='O' />, <Kbd keys='G' />, <Kbd keys='A' /> |
+| Line, Arrow                                 | <Kbd keys='L' />, <Kbd keys='⇧ L' />                                   |
+| Pen, Pencil                                 | <Kbd keys='P' />, <Kbd keys='⇧ P' />                                   |
+| Inserir uma imagem                          | <Kbd keys='⌘ ⇧ K' />                                                   |
+| Achatar uma forma em caminho                | <Kbd keys='⌘ E' />                                                     |
+| Remover o último ponto da Pen               | <Kbd keys='Delete' />                                                  |
+| Terminar um caminho aberto e voltar ao Move | <Kbd keys='Return' />                                                  |
+| Terminar um caminho e manter a Pen          | <Kbd keys='Esc' />                                                     |
+| Restringir enquanto desenha                 | Segure <Kbd keys='⇧' />                                                |
+| Desenhar sem snapping                       | Segure <Kbd keys='Control' />                                          |
+
+## Solução de problemas
+
+### Clicar duas vezes no meu retângulo não mostra os pontos
+
+A edição de pontos só funciona em caminhos. Pressione <Kbd keys='⌘ E' /> para achatar a forma em caminho primeiro e depois clique duas vezes nela.
+
+### Meu caminho da Pen sumiu quando pressionei Esc
+
+Um caminho precisa de pelo menos dois pontos. Se você tinha colocado só um, <Kbd keys='Esc' /> o descarta. Coloque um segundo ponto antes de terminar.
+
+### Meu caminho tem contorno, mas não tem cor dentro
+
+Caminhos novos começam com contorno e sem preenchimento. Adicione um preenchimento na seção **Fill**.
+
+<Callout kind='note' title='O flatten funciona em uma camada por vez'>
+  Selecione exatamente uma forma. <Kbd keys='⌘ E' /> não faz nada com várias
+  camadas selecionadas, nem com uma camada que já é um caminho.
+</Callout>
+
+## E agora?
+
+<Related
+  pages={[
+    'editor/frames-and-auto-layout',
+    'editor/components',
+    'files/import',
+    'files/export',
+  ]}
+/>

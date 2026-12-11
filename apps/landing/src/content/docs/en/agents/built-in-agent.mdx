@@ -1,0 +1,164 @@
+Crystal's editor has a design agent built in. You describe a screen, a component or a change in a chat beside the canvas, and the agent builds it on your canvas while you watch. What it makes is ordinary design: frames with auto layout, text, vectors, components and tokens that you select and keep editing by hand.
+
+## How the built-in agent works
+
+The agent doesn't run on a Crystal model of its own. It runs on **Claude Code** from Anthropic or **Codex** from OpenAI, installed and signed in on your Mac with your own account: a Claude or ChatGPT subscription, or an API key. Crystal downloads the agent for you and starts it when you send a message.
+
+The agent reads and writes your design as [.crystal text](/docs/agents/crystal-format), the exact text form of every layer, token, theme and program. It uses the same tools as an [agent you connect yourself](/docs/agents/connect-your-agent): it reads part of a page, edits it, and renders the result with Crystal's own renderer to check its work.
+
+| You need                  | Details                                                      |
+| ------------------------- | ------------------------------------------------------------ |
+| The Mac app               | The agent runs on your Mac, so it isn't available on the web |
+| A file stored on your Mac | The agent works on files in your local library               |
+| Claude Code or Codex      | Connected in **Settings**, under **Agents**                  |
+
+## Connect Claude Code or Codex
+
+The first time you open the Mac app, onboarding offers to connect an agent. You can connect one, or switch how it signs in, at any time in **Settings**.
+
+<Steps>
+
+1. Open **Settings** from the account menu, or press <Kbd keys='⌘ ,' />, and go to **Agents**.
+2. Find **Claude Code** or **Codex** and click **Connect**.
+3. Under **Connection method**, choose **Subscription** to sign in with your Claude or ChatGPT plan, or **Direct API** to use an API key. **Direct API** asks for an **Anthropic API key** or an **OpenAI API key**.
+4. Click **Connect with subscription** or **Connect with API**.
+5. With **Subscription**, finish signing in in the browser window that opens, then come back to Crystal.
+
+</Steps>
+
+If the agent isn't installed yet, Crystal downloads and verifies it first and shows the progress in the same place. You never need a terminal. Each agent's row shows its status:
+
+| Status           | Meaning                                                          |
+| ---------------- | ---------------------------------------------------------------- |
+| **Ready**        | Installed and signed in. The button reads **Change connection**. |
+| **Setup needed** | Not installed or not signed in yet. Click **Connect**.           |
+| **Checking…**    | Crystal is checking the agent on your Mac.                       |
+| **Unavailable**  | Crystal can't reach the agent right now.                         |
+
+You can connect both agents and pick between their models per conversation.
+
+## Start a conversation
+
+<Figure
+  id='toolbar'
+  alt='The bottom toolbar with Move, Frame, Shapes, Pen, Text and Comment, the Live mode switch, and the Crystal button at the right end.'
+  caption='The Crystal button at the right end of the toolbar opens a prompt for the agent.'
+/>
+
+<Steps>
+
+1. Open a file stored on your Mac.
+2. Click the **Crystal** button at the right end of the toolbar. A prompt opens above the toolbar.
+3. Type what you want, for example "a settings screen for a podcast app, with a sidebar and a profile form".
+4. Press <Kbd keys='↩' /> to send. Use <Kbd keys='⇧ ↩' /> for a new line.
+
+</Steps>
+
+The conversation opens in the chat panel beside the canvas, and later messages go in the panel's prompt. Press <Kbd keys='⌘ E' /> to show or hide the chat; it reopens on the conversation you last had open, or on a new one.
+
+Each file keeps its own conversations. Click **New chat** to start fresh, and **Show chats** to list the earlier ones. Conversations are saved, so they are still there after you restart Crystal. In an empty prompt, <Kbd keys='↑' /> brings back the message you sent last.
+
+## Point the agent at the right layers
+
+The agent knows which page you are on and what you have selected. When you select layers while the prompt is open, they appear in your message as references, so "make this card denser" means the card you selected. Selecting a frame before you ask is the most reliable way to aim the agent.
+
+The agent can still work anywhere in the file. It can add pages, but it never deletes one.
+
+## Attach files and links
+
+You can add up to 8 attachments to one message: drop files onto the chat, paste them, or use **Add attachments** in the prompt. **Attach a reference link** adds a web address.
+
+| Attachment | Supported                |
+| ---------- | ------------------------ |
+| Images     | PNG, JPEG, SVG           |
+| Text       | TXT, MD, CSV, HTML, JSON |
+| Size       | Up to 10 MB each         |
+
+Some models can't view images. With one of them selected, Crystal tells you "This model cannot view images; it can only see their attachment names."
+
+## Choose a model
+
+The **AI model** picker sits in the prompt. Models are grouped by the agent that runs them: **Claude** ("via your Claude Code sign-in") and **Codex** ("via your Codex sign-in"). An icon beside the model name shows where it runs.
+
+You can change the model in the middle of a conversation. Crystal asks first, in a **Switch to …?** dialog: the new model reviews the conversation so far, so its first reply may take longer. Choose **Switch model** or **Keep current**.
+
+## Follow and steer the work
+
+Changes land on the canvas as the agent makes them, and Crystal marks the frames it is working in. In the chat, each step the agent takes appears as a row, so you can see when it reads, edits or renders a frame to look at it.
+
+You can keep working while the agent runs. If you change a layer the agent is also changing, your edit wins: the agent keeps your values and adapts.
+
+- To stop a turn, click **Stop generation**, or press <Kbd keys='esc' /> twice in the prompt. Changes made so far stay.
+- When a turn finishes, **Show changes** selects everything it built and frames it on the canvas.
+- When a turn fails or you stopped it, **Try again** runs it again.
+
+## What the agent can do
+
+The agent works with the same building blocks you do:
+
+- build screens and sections with frames, [auto layout](/docs/editor/frames-and-auto-layout), text, shapes and vectors
+- restyle, move, resize, duplicate and restructure existing layers
+- create and extend [design tokens](/docs/editor/design-tokens) and themes, and bind layers to them
+- build [components](/docs/editor/components) with variants, and place instances
+- place icons from Crystal's icon library as editable vectors, and fill frames with stock photos
+- write [programs](/docs/editor/programs), the shader fills and effects with knobs you tune in the properties panel
+- render what it made and fix spacing, contrast and text that doesn't fit
+
+## Hand a comment to the agent
+
+A comment thread can become a task. Open the thread and click **Send to agent** in its header. The chat panel opens on the conversation that picks the thread up, and the button stays disabled while that run is going.
+
+## Reverse what the agent did
+
+<Callout kind='warning' title='Undo covers your own edits'>
+
+In a file stored on your Mac, the agent's changes are not part of your <Kbd keys='⌘ Z' /> history. Undo takes back your own edits and never the agent's, and the other way around.
+
+</Callout>
+
+To reverse something the agent did, tell it in the same conversation, for example "put the header back the way it was", or edit the layers yourself. Before a large change, you can duplicate the frame you are about to change so you have a copy to compare with.
+
+## What leaves your Mac
+
+For a file stored on your Mac, the agent works on a copy of the document kept on your Mac, and nothing from the document is sent to Crystal's servers. When the agent searches for a stock photo, only the search words go out. Your AI provider receives what Claude Code or Codex sends it, as with any other use of those tools.
+
+## Troubleshooting
+
+### The prompt says "Set up your agents"
+
+No agent is connected yet. Click **Set up** to open **Settings** at **Agents**, then connect Claude Code or Codex as described above.
+
+### Settings shows "Agents are available on desktop"
+
+You are not in the Mac app. The built-in agent needs Claude Code or Codex on your Mac, so it is only available there.
+
+### "Couldn't open the sign-in browser"
+
+**Subscription** sign-in opens your default browser. Check that a default browser is set in macOS, then click **Connect with subscription** again. If you would rather not use a browser, choose **Direct API** and paste an API key.
+
+### "There isn't enough free space for Claude Code"
+
+Crystal couldn't download the agent. Free some disk space, then click **Try again** in the agent's row.
+
+### "This file is too large for AI on this device."
+
+The on-device agent has a size limit per file. Move the part you want to work on into a smaller file, for example by copying its frames into a new file, and ask there.
+
+### "The AI usage limit was reached"
+
+Your Claude or ChatGPT plan has hit its limit. The message says when it resets when your provider reports it. Wait until then, or switch the connection to **Direct API**.
+
+### "This turn gathered more context than the agent can hold"
+
+The request touched more of the design than fits in one turn. Select a smaller part of the design and ask again.
+
+## Where next?
+
+<Related
+  pages={[
+    'agents/connect-your-agent',
+    'agents/crystal-format',
+    'editor/programs',
+    'files/mac-app',
+  ]}
+/>

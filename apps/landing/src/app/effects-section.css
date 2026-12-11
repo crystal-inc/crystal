@@ -1,0 +1,164 @@
+/* ——— Beyond what an editor can draw (effects-section.tsx). A strip of
+   tiles in the landing's material: the three in the column are live GPU
+   programs raised off the page, each over its caption; a blank tile at
+   each end runs out past the column and fades with the page's edges.
+   Without WebGL a tile shows its CSS stand-in, the program's own colours. */
+
+/* The page's rhythm (--section-space) from the directions' keyboard, whose
+   blank last row fades into it; below, less the strip's own room under its
+   captions (.effect-field), so the questions stand as far off as every
+   section does. */
+.effects-section.landing-section {
+  padding-bottom: calc(var(--section-space) - 24px);
+}
+
+/* Edge to edge, out of the section's column. */
+.effect-field {
+  width: 100vw;
+  margin-inline: calc(50% - 50vw);
+  overflow: hidden;
+  padding-block: 8px 24px;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 calc(50% - var(--hero-content-width) / 2),
+    #000 calc(50% + var(--hero-content-width) / 2),
+    transparent
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 calc(50% - var(--hero-content-width) / 2),
+    #000 calc(50% + var(--hero-content-width) / 2),
+    transparent
+  );
+}
+
+/* Three tiles fill the column; the ghosts take the same width beyond it. */
+.effect-row {
+  --tile-gap: 24px;
+  --tile: calc((var(--hero-content-width) - 2 * var(--tile-gap)) / 3);
+
+  display: grid;
+  grid-template-columns: repeat(5, var(--tile));
+  justify-content: center;
+  gap: var(--tile-gap);
+}
+
+.effect-tiles {
+  display: contents;
+}
+
+.effect-item {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+}
+
+.effect-stage {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  border-radius: 20px;
+  background: var(--object-face);
+  box-shadow: var(--object-raised);
+}
+
+.effect-item.is-ghost .effect-stage {
+  box-shadow: var(--object-rest);
+}
+
+.effect-stage[data-effect='light'] {
+  background: linear-gradient(to bottom, #0a1f7a, #1336c4);
+}
+
+.effect-stage[data-effect='flow'] {
+  background: radial-gradient(#1336c4 1.6px, #f4f5f7 2px) 0 0 / 11px 11px;
+}
+
+.effect-stage[data-effect='lens'] {
+  background: radial-gradient(#c7c9d1 1.3px, #fafafa 1.8px) 0 0 / 18px 18px;
+  cursor: crosshair;
+}
+
+.effect-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.effect-caption {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--editor-muted);
+  font-size: 17px;
+  letter-spacing: -0.012em;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.effect-caption strong {
+  color: #0a0a0d;
+  font-weight: 500;
+}
+
+/* Narrower: the strip scrolls sideways under a thumb, without its ghosts.
+   Each tile takes most of the column, so the next one shows at the edge
+   and says there is more; a tile settles at the column's left edge. */
+@media (max-width: 899px) {
+  .effect-field {
+    width: auto;
+    margin-inline: calc(-1 * var(--strip-inset));
+    overflow-x: auto;
+    padding: 4px var(--strip-inset) 16px;
+    -webkit-mask-image: none;
+    mask-image: none;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: var(--strip-inset);
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    --strip-inset: 32px;
+  }
+
+  .effect-field::-webkit-scrollbar {
+    display: none;
+  }
+
+  .effect-row {
+    grid-template-columns: none;
+    grid-auto-columns: min(60%, 340px);
+    grid-auto-flow: column;
+    justify-content: start;
+    gap: 16px;
+  }
+
+  .effect-item {
+    gap: 14px;
+    scroll-snap-align: start;
+  }
+
+  .effect-item.is-ghost {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .effect-field {
+    --strip-inset: 20px;
+  }
+
+  .effect-row {
+    grid-auto-columns: 76%;
+    gap: 12px;
+  }
+
+  .effect-stage {
+    border-radius: 16px;
+  }
+
+  .effect-caption {
+    font-size: 15px;
+  }
+}

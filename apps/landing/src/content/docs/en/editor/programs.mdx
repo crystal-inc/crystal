@@ -1,0 +1,143 @@
+A program is a small shader that draws on the canvas. It lets a layer show something the ordinary tools can't: a moving gradient, a field of lines that bends around the pointer, a dithered photo, a ripple that follows a click. Programs run live on the canvas, so they can animate over time and respond to the pointer.
+
+Agents write programs. You describe the visual, an agent writes the code and decides which values a designer should be able to change. Those values are the program's knobs, and you tune them in the properties panel like any other setting, without touching code.
+
+<Figure
+  id='program-canvas'
+  alt='A frame named Hero background, 640 by 360, filled with a soft blue aurora band across a pale background, drawn by an animated program.'
+  caption='A frame filled by an Aurora program. In Live mode the band drifts slowly.'
+/>
+
+## What a program can do
+
+A program is used in one of two ways:
+
+| Use              | Where it appears        | What it does                                                                                                                |
+| ---------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| **As a fill**    | The **Fill** section    | Paints the layer's shape the way a gradient would, inside its corners and clipping.                                         |
+| **As an effect** | The **Effects** section | Takes what the layer already shows, including an image, and transforms it: distortion, halftone, duotone, pixelation, glow. |
+
+A program changes only how its layer looks. It doesn't move other layers, change layout or run app logic. Keep real text, buttons and layout as ordinary layers, and use a program for the part that needs custom drawing, such as a background, a texture or an image treatment.
+
+One program can be used by many layers in a file, and each layer keeps its own knob values.
+
+## Add a program
+
+There is no code editor for programs in Crystal. You ask an agent.
+
+<Steps>
+
+1. Select the layer the program should draw on, such as a frame for a background.
+2. Click **Crystal** at the end of the toolbar to open the [built-in agent](/docs/agents/built-in-agent), or use an [agent you connect](/docs/agents/connect-your-agent).
+3. Describe the visual. Be specific about motion, colour and interaction, for example "a slow aurora band in deep blue behind the hero" or "dither this photo in two inks".
+4. The agent writes the program, gives it knobs and applies it to your layer.
+
+</Steps>
+
+To change what the program does beyond its knobs, ask the agent again: "make the band thinner and add a second colour", "react to the pointer".
+
+### Reuse a program
+
+Copy a layer that uses the program and paste it, in the same file or in another one. The program travels with the layer. If the other file already has the same program, the paste reuses it instead of adding a duplicate.
+
+## Tune a program's knobs
+
+Select the layer. The program shows as one row in the **Fill** or **Effects** section, with its name, the usual show and remove buttons, and an opacity field.
+
+<Figure
+  id='program-fill'
+  alt='The Fill section showing a program fill row labelled Aurora with a sparkle icon, at 100% opacity.'
+  caption='A program fill reads as one row, named after the program.'
+/>
+
+Click the program's name to expand its knobs.
+
+<Figure
+  id='program-knobs'
+  alt='The Aurora fill expanded, showing knobs in three groups: Motion with Speed 0.40, Shape with Spread 1.20, and Color with Tint #1336C4.'
+  caption='Knobs grouped under Motion, Shape and Color. The agent chose the groups and ranges.'
+/>
+
+Each knob has one control:
+
+| Knob type | Control                                                                                                 |
+| --------- | ------------------------------------------------------------------------------------------------------- |
+| Number    | A scrub field, kept within the knob's range. It can show a unit, such as `px`, `%`, `deg`, `s` or `ms`. |
+| Point     | An X and Y pair, measured across the layer from 0 to 1                                                  |
+| Color     | The colour picker                                                                                       |
+| Toggle    | A switch                                                                                                |
+| Choice    | A segmented control, or a menu when there are many options                                              |
+
+Related knobs sit together under a heading, like **Motion** or **Color**. Scrubbing a number or dragging in the colour picker previews live, and counts as one step for undo when you let go.
+
+A program has at most 16 knobs, and a choice knob at most 12 options.
+
+### Tune several layers at once
+
+Select layers that use the same program. The knobs show together, and a knob whose values differ reads **Mixed**. Set it, and that one value is written to every layer.
+
+If the selected layers use different programs, the row reads **Mixed** and shows no knobs.
+
+### Knobs on component instances
+
+On an instance of a component, changing a knob is an override like any other. Reset it from **Instance options** beside the layer's name. See [Components](/docs/editor/components).
+
+## Preview animation and pointer effects
+
+The switch at the end of the toolbar sets the canvas mode:
+
+| Mode            | What you see                         |
+| --------------- | ------------------------------------ |
+| **Live mode**   | Programs animate.                    |
+| **Static mode** | Every program holds its first frame. |
+
+Static mode is useful when motion distracts you while you work on the layout around a program.
+
+Normally, clicks on the canvas select and move layers. To try a program's pointer response, hold <Kbd keys='Q' />. While <Kbd keys='Q' /> is held, the pointer belongs to the programs on the canvas, and the editor doesn't select, hover or move anything. Let go to get the normal pointer back.
+
+<Callout kind='tip' title='Test pointer effects without losing your selection'>
+  Hold <Kbd keys='Q' /> and move or click over the layer. Your selection stays
+  exactly as it was.
+</Callout>
+
+## Export a program
+
+How a program comes out depends on the format. See [Export](/docs/files/export) for the full steps.
+
+| Export        | What you get                                                                                                                                         |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PNG, JPG, PDF | A still image of the layer.                                                                                                                          |
+| MP4 video     | The program in motion. Set **Duration** (0.5 to 60 seconds), scale (0.25× to 4×) and **Frame rate** (24, 30 or 60 fps), then click **Export video**. |
+
+Video export works on one selected layer at a time.
+
+**Open in browser**, beside the layer's name, previews a frame as a web page. Program fills appear there as still images of their first frame.
+
+## Troubleshooting
+
+### The program row says "Missing program"
+
+The layer uses a program the file doesn't have, so there are no knobs. This happens while a copy is still syncing, or when a paste couldn't bring the program along. The knobs appear as soon as the program arrives. If it never does, ask the agent to apply the program again.
+
+### My program doesn't move
+
+The canvas is in Static mode. Click the switch at the end of the toolbar to turn on **Live mode**. If it still doesn't move, the program may not be animated: ask the agent to add motion.
+
+### Clicking the layer selects it instead of triggering the effect
+
+Hold <Kbd keys='Q' /> while you click or move the pointer.
+
+### Changing a knob on the component doesn't reach an instance
+
+The instance has its own value for that knob or overrides the whole fill or effect list. Reset it from **Instance options**.
+
+## Where next?
+
+<Related
+  pages={[
+    'agents/built-in-agent',
+    'agents/connect-your-agent',
+    'editor/components',
+    'files/export',
+  ]}
+/>

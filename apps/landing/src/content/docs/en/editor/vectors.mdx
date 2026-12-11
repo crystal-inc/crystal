@@ -1,0 +1,191 @@
+Crystal draws shapes as vectors, so they stay sharp at any zoom and any export size. You can start from a ready-made shape, draw your own path with the Pen or the Pencil, or turn any shape into a path and reshape it point by point.
+
+Use the shape tools for the common building blocks of an interface: backgrounds, dividers, avatars, badges, arrows. Reach for the Pen when you need a custom outline, such as an icon, a logo mark or a decorative curve.
+
+## Shapes and paths
+
+There are two kinds of vector layer:
+
+- **Shapes**: rectangles, ellipses, polygons, stars, lines and arrows. A shape is defined by a few settings, such as its size, corner radius or number of points. You change it through the properties panel and its handles, not point by point.
+- **Paths**: free outlines made of points, called vertices, joined by straight or curved segments. Each curved segment is shaped by handles that stick out of its vertices. You can edit every vertex and handle.
+
+You can turn any shape into a path when you need to reshape it freely. See [Turn a shape into a path](#turn-a-shape-into-a-path).
+
+## Find the drawing tools
+
+The drawing tools live in the toolbar at the bottom of the editor. **Shapes** and **Pen** each have a menu: click the chevron beside the icon to pick a different tool.
+
+<Figure
+  id='toolbar'
+  alt='The bottom toolbar of the editor: Move, Frame, Shapes and Pen buttons each with a menu chevron, then Text, Comment, the Live mode switch, and the Crystal agent button on its own.'
+  caption='The toolbar. Shapes and Pen each open a menu of related tools.'
+/>
+
+<Figure
+  id='shapes-menu'
+  alt='The Shapes menu open above the toolbar, listing Rectangle R, Ellipse O, Polygon G, Star A, Line L, Arrow Shift L and Image Command Shift K.'
+  caption='The Shapes menu shows each tool with its shortcut.'
+/>
+
+| Tool          | Key                | What it draws               |
+| ------------- | ------------------ | --------------------------- |
+| **Rectangle** | <Kbd keys='R' />   | A rectangle or square       |
+| **Ellipse**   | <Kbd keys='O' />   | An ellipse or circle        |
+| **Polygon**   | <Kbd keys='G' />   | A regular polygon           |
+| **Star**      | <Kbd keys='A' />   | A star                      |
+| **Line**      | <Kbd keys='L' />   | A straight line             |
+| **Arrow**     | <Kbd keys='⇧ L' /> | A line with an arrowhead    |
+| **Pen**       | <Kbd keys='P' />   | A path, one point at a time |
+| **Pencil**    | <Kbd keys='⇧ P' /> | A freehand path             |
+
+The Shapes menu also holds **Image** (<Kbd keys='⌘ ⇧ K' />), which opens a file picker so you can place a picture.
+
+## Draw a shape
+
+<Steps>
+
+1. Press the shape's key, or choose it from the **Shapes** menu.
+2. Drag on the canvas. Hold <Kbd keys='⇧' /> to keep a rectangle square or an ellipse circular. For a line or arrow, <Kbd keys='⇧' /> snaps the angle to 45° steps.
+3. Release. The shape is selected so you can style it right away.
+
+</Steps>
+
+Click without dragging to place a shape at a default size. Snapping lines the shape up with nearby layers as you drag. Hold <Kbd keys='Control' /> to switch snapping off for the moment.
+
+If you start drawing over a frame, the shape goes inside that frame.
+
+### Polygon and star settings
+
+Select a polygon or a star and its section appears in the properties panel.
+
+| Field     | Applies to       | What it does                                                    | Range      |
+| --------- | ---------------- | --------------------------------------------------------------- | ---------- |
+| **Count** | Polygon and star | The number of sides, or the number of points on a star          | 3 to 60    |
+| **Ratio** | Star only        | How far the inner corners sit from the centre. Lower is spikier | Up to 100% |
+
+A new polygon has 3 sides, and a new star has 5 points.
+
+## Draw a path with the Pen
+
+<Steps>
+
+1. Press <Kbd keys='P' /> to pick the Pen.
+2. Click on the canvas to place the first point. Each further click adds a straight segment.
+3. To make a curve, drag instead of clicking. You pull out handles that bend the segment. Hold <Kbd keys='⇧' /> while dragging to snap the handle to 45° steps, or <Kbd keys='⌥' /> to break the handle so the next segment can leave at a different angle.
+4. Finish the path:
+   - Click the first point to close it into a shape.
+   - Or press <Kbd keys='Return' /> to leave it open.
+
+</Steps>
+
+When you finish by closing the path or by pressing <Kbd keys='Return' />, Crystal switches back to the Move tool with the new path selected. Press <Kbd keys='Esc' /> instead to finish the path and keep the Pen ready for the next one.
+
+Made a wrong point? Press <Kbd keys='Delete' /> or <Kbd keys='⌘ Z' /> while drawing to remove the last point you placed.
+
+<Figure
+  id='pen-path'
+  alt='A closed, lens-shaped path drawn with the Pen, selected, with its size of 360 by 200 shown below it.'
+  caption='A closed path made with four points. Dragging at each point gave the curved sides.'
+/>
+
+A new path has a stroke and no fill. Add a fill in the **Fill** section if you want a solid shape.
+
+### Draw freehand with the Pencil
+
+Press <Kbd keys='⇧ P' />, hold the pointer down and draw. The stroke becomes a path when you let go. Pencil paths are ordinary paths, so you can edit their points afterwards.
+
+## Edit a path
+
+Double-click a path to enter point editing. Its vertices and handles appear on the canvas.
+
+<Figure
+  id='path-edit'
+  alt='The lens-shaped path in point editing: four anchor points on its outline, with bezier handles extending from the side points.'
+  caption='Point editing. Drag a vertex to move it, or drag a handle to reshape the curve next to it.'
+/>
+
+- **Drag a vertex** to move it.
+- **Drag a handle** to reshape the curve.
+- <Kbd keys='⇧' />
+  **-click** vertices to select several, then drag one to move them all.
+- **Double-click a vertex** to switch it between a sharp corner and a smooth curve.
+- Press <Kbd keys='Delete' /> to remove the selected vertices.
+- Click empty canvas or press <Kbd keys='Esc' /> to stop editing.
+
+Each drag is one step in your undo history, so <Kbd keys='⌘ Z' /> undoes the whole move.
+
+### Edit points precisely
+
+While you edit a path, the **Path Edit** section appears in the properties panel.
+
+| Control                        | What it does                                             |
+| ------------------------------ | -------------------------------------------------------- |
+| **Vertex**                     | Picks a vertex from a list, numbered in drawing order    |
+| **X** and **Y**                | The vertex's exact position                              |
+| **Type**                       | How the vertex's two handles relate. See the table below |
+| **Close path** / **Open path** | Joins the path's two ends, or opens it again             |
+| **Delete vertex**              | Removes the chosen vertex                                |
+
+| Vertex type      | Handles                                                    |
+| ---------------- | ---------------------------------------------------------- |
+| **Straight**     | No handles. The vertex is a sharp corner                   |
+| **Mirrored**     | Both handles stay in line and the same length              |
+| **Asymmetric**   | Both handles stay in line but can be different lengths     |
+| **Disconnected** | Each handle moves on its own, so the path can turn sharply |
+
+## Turn a shape into a path
+
+Select a single shape, such as a rectangle, ellipse or star, and press <Kbd keys='⌘ E' /> to flatten it. It becomes a path with the same fills, strokes and effects, in the same place in the layers list. Double-click it to edit its points.
+
+Flattening is one-way. The path no longer has the shape's settings, such as **Count** or corner radius, so set those first.
+
+## Bring in vectors from elsewhere
+
+Copy SVG markup, or an SVG file, from another app and paste it onto the canvas with <Kbd keys='⌘ V' />. Crystal adds it as layers you can edit. For other ways to bring in artwork, see [Import](/docs/files/import).
+
+## Keyboard shortcuts
+
+On Windows and Linux, use Ctrl for ⌘ and Alt for ⌥.
+
+| Action                                 | Keys                                                                   |
+| -------------------------------------- | ---------------------------------------------------------------------- |
+| Rectangle, Ellipse, Polygon, Star      | <Kbd keys='R' />, <Kbd keys='O' />, <Kbd keys='G' />, <Kbd keys='A' /> |
+| Line, Arrow                            | <Kbd keys='L' />, <Kbd keys='⇧ L' />                                   |
+| Pen, Pencil                            | <Kbd keys='P' />, <Kbd keys='⇧ P' />                                   |
+| Place an image                         | <Kbd keys='⌘ ⇧ K' />                                                   |
+| Flatten a shape into a path            | <Kbd keys='⌘ E' />                                                     |
+| Remove the last Pen point              | <Kbd keys='Delete' />                                                  |
+| Finish an open path and return to Move | <Kbd keys='Return' />                                                  |
+| Finish a path and keep the Pen         | <Kbd keys='Esc' />                                                     |
+| Constrain while drawing                | Hold <Kbd keys='⇧' />                                                  |
+| Draw without snapping                  | Hold <Kbd keys='Control' />                                            |
+
+## Troubleshooting
+
+### Double-clicking my rectangle doesn't show its points
+
+Point editing works on paths only. Press <Kbd keys='⌘ E' /> to flatten the shape into a path first, then double-click it.
+
+### My Pen path disappeared when I pressed Esc
+
+A path needs at least two points. If you had placed only one, <Kbd keys='Esc' /> discards it. Place a second point before you finish.
+
+### My path has an outline but no colour inside
+
+New paths start with a stroke and no fill. Add a fill in the **Fill** section.
+
+<Callout kind='note' title='Flatten works on one layer at a time'>
+  Select exactly one shape. <Kbd keys='⌘ E' /> does nothing with several layers
+  selected, or with a layer that is already a path.
+</Callout>
+
+## Where next?
+
+<Related
+  pages={[
+    'editor/frames-and-auto-layout',
+    'editor/components',
+    'files/import',
+    'files/export',
+  ]}
+/>

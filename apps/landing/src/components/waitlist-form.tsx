@@ -1,55 +1,23 @@
 'use client';
 
-import Link from 'next/link';
-import { useRef, useState, type ComponentProps, type JSX } from 'react';
-import { trackEvent } from '../lib/analytics';
+import { useCopy } from '../i18n/locale-context';
+import { LocaleLink } from '../i18n/locale-link';
+import type { ComponentProps, JSX } from 'react';
+import { useWaitlistSignup } from './use-waitlist-signup';
 import styles from './waitlist-screen.module.css';
 
-type SubmitState =
-  | { phase: 'idle' | 'submitting' | 'success' }
-  | { phase: 'error'; message: string };
-const GENERIC_ERROR = 'Something went wrong. Please try again.';
-
 export function WaitlistForm(): JSX.Element {
-  const [state, setState] = useState<SubmitState>({ phase: 'idle' });
-  const submitting = useRef(false);
-  const handleSubmit: NonNullable<ComponentProps<'form'>['onSubmit']> = async (
+  const copy = useCopy().waitlist;
+  const { state, join } = useWaitlistSignup();
+  const handleSubmit: NonNullable<ComponentProps<'form'>['onSubmit']> = (
     event,
   ) => {
     event.preventDefault();
-    if (submitting.current) return;
-    submitting.current = true;
     const formData = new FormData(event.currentTarget);
-    const email = formData.get('email');
-    const newsletterConsent = formData.get('newsletterConsent') === 'on';
-    setState({ phase: 'submitting' });
-    try {
-      const response = await fetch('/api/waitlist', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, newsletterConsent }),
-      });
-      if (response.ok) {
-        trackEvent(
-          response.status === 201
-            ? 'waitlist_signup_success'
-            : 'waitlist_signup_existing',
-        );
-        setState({ phase: 'success' });
-        return;
-      }
-      const body = (await response.json().catch(() => null)) as {
-        error?: { message?: string };
-      } | null;
-      setState({
-        phase: 'error',
-        message: body?.error?.message ?? GENERIC_ERROR,
-      });
-    } catch {
-      setState({ phase: 'error', message: GENERIC_ERROR });
-    } finally {
-      submitting.current = false;
-    }
+    void join({
+      email: formData.get('email'),
+      newsletterConsent: formData.get('newsletterConsent') === 'on',
+    });
   };
 
   if (state.phase === 'success')
@@ -73,27 +41,28 @@ export function WaitlistForm(): JSX.Element {
             node?.focus();
           }}
         >
-          You&apos;re on the list.
+          {copy.successTitle}
         </h1>
         <p className={styles.description} role='status'>
-          We&apos;ll email you when your invitation is ready.
+          {copy.successDescription}
         </p>
-        <Link href='/' className={`${styles.submit} ${styles.successAction}`}>
-          Back to Crystal <span aria-hidden='true'>↗</span>
-        </Link>
+        <LocaleLink
+          href='/'
+          className={`${styles.submit} ${styles.successAction}`}
+        >
+          {copy.successAction} <span aria-hidden='true'>↗</span>
+        </LocaleLink>
       </div>
     );
 
   return (
     <div className={styles.formContent}>
-      <h1 className={styles.title}>Join the waitlist.</h1>
-      <p className={styles.description}>
-        Leave your email for an invitation to try Crystal.
-      </p>
+      <h1 className={styles.title}>{copy.title}</h1>
+      <p className={styles.description}>{copy.description}</p>
       <form
         className={styles.form}
         onSubmit={handleSubmit}
-        aria-label='Join the waitlist'
+        aria-label={copy.formLabel}
         aria-busy={state.phase === 'submitting'}
       >
         <fieldset
@@ -101,7 +70,7 @@ export function WaitlistForm(): JSX.Element {
           disabled={state.phase === 'submitting'}
         >
           <label className={styles.emailLabel} htmlFor='waitlist-email'>
-            Email address
+            {copy.emailLabel}
           </label>
           <input
             className={styles.email}
@@ -112,7 +81,7 @@ export function WaitlistForm(): JSX.Element {
             autoComplete='email'
             autoCapitalize='none'
             spellCheck={false}
-            placeholder='Email address'
+            placeholder={copy.emailLabel}
             aria-describedby={
               state.phase === 'error' ? 'waitlist-error' : undefined
             }
@@ -120,8 +89,8 @@ export function WaitlistForm(): JSX.Element {
           <label className={styles.consent}>
             <input name='newsletterConsent' type='checkbox' />
             <span>
-              Send me product updates{' '}
-              <span className={styles.optional}>(optional)</span>
+              {copy.newsletter}{' '}
+              <span className={styles.optional}>{copy.optional}</span>
             </span>
           </label>
           {state.phase === 'error' ? (
@@ -134,7 +103,7 @@ export function WaitlistForm(): JSX.Element {
             type='submit'
             disabled={state.phase === 'submitting'}
           >
-            {state.phase === 'submitting' ? 'Joining…' : 'Join the waitlist'}
+            {state.phase === 'submitting' ? copy.submitting : copy.submit}
             <svg
               aria-hidden='true'
               width='18'
@@ -154,7 +123,9 @@ export function WaitlistForm(): JSX.Element {
         </fieldset>
       </form>
       <p className={styles.privacyNote}>
-        Read our <Link href='/privacy'>privacy policy</Link>.
+        {copy.privacyBefore}{' '}
+        <LocaleLink href='/privacy'>{copy.privacyLink}</LocaleLink>
+        {copy.privacyAfter}
       </p>
     </div>
   );
