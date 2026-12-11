@@ -15,7 +15,7 @@ function mapOne(raw: string | undefined, push?: PushWarning): EndpointStyle {
   if (!raw || raw === 'NONE') return 'none';
   if (raw.includes('CIRCLE')) return 'circle';
   if (KNOWN_ARROW_VARIANTS.has(raw)) return 'arrow';
-  // Unknown endpoint style. The source HAS a terminal marker (value ≠ NONE) —
+  // Unknown endpoint style. The source HAS a terminal marker (value ≠ NONE):
   // only its exact shape is unmodellable. The engine already collapses the
   // recognised arrow-family shapes (triangle / diamond / …) to the generic
   // 'arrow', so an unknown variant degrades the SAME way: keep a visible

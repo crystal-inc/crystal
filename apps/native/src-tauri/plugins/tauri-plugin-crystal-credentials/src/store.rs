@@ -92,7 +92,7 @@ impl Serialize for CredentialError {
 /// the contract ("absent is `None`, clearing is idempotent") is stated once and
 /// checked against every implementation by the same assertions.
 pub trait RefreshTokenStore: Send + Sync {
-    /// The stored token, or `None` when there is none — absence is the normal
+    /// The stored token, or `None` when there is none: absence is the normal
     /// signed-out state, not an error.
     fn load(&self) -> Result<Option<RefreshToken>, CredentialError>;
 

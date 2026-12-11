@@ -1,4 +1,4 @@
-const PAN_RADIUS = 2000; // world px — sweeps across many grid tiles
+const PAN_RADIUS = 2000; // world px: sweeps across many grid tiles
 
 export function panPosition(tMs: number): { x: number; y: number } {
   const phase = (tMs / 10_000) * 2 * Math.PI;
@@ -20,7 +20,7 @@ export interface DragOrigin {
 /**
  * Drag: synthetic PointerEvents on the canvas element (goes through the real
  * input path). `origin` is the client-space grab point; defaults to the canvas
- * center for standalone use. A real pointerup carries `buttons: 0` — only the
+ * center for standalone use. A real pointerup carries `buttons: 0`: only the
  * down/move frames hold the primary button.
  */
 export function dispatchDragFrame(

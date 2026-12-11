@@ -49,7 +49,7 @@ function idsThatRejectBulkAdaptation(
   });
 }
 
-describe('serializeNodeToSvg — bounded scene walk', () => {
+describe('serializeNodeToSvg: bounded scene walk', () => {
   it('serializes a deep instance hierarchy with linear logical-path work', () => {
     const depth = 512;
     const red: Fill = {

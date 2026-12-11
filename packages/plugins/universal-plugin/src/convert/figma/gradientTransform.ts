@@ -3,7 +3,7 @@ import type { GradientTransform } from '../../paint';
 
 /**
  * A neutral 2×3 gradient transform (row-major flat-6, box → gradient-unit space)
- * IS a Figma `Transform` with the rows unflattened — both use the identical
+ * IS a Figma `Transform` with the rows unflattened: both use the identical
  * `u(x, y) = row0 · (x, y, 1)` box→unit convention, so this is a pure reshape,
  * NOT a lossy re-projection.
  */
@@ -27,7 +27,7 @@ export function figmaTransformToFlat(t: Transform): GradientTransform {
  * `u(x,y) = row0 · (x, y, 1)` runs 0→1 along the intended direction; the
  * perpendicular axis `v` uses `(-dy, dx)`.
  *
- * NOTE: this is a box-edge mapping — the endpoints land on the box edges along
+ * NOTE: this is a box-edge mapping; the endpoints land on the box edges along
  * the axis, so at off-axis corners `u` may fall outside [0,1]. That's the
  * simplification (not a magic-corner exact fit) and is acceptable for v1.
  */

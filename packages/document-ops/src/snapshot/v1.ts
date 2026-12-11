@@ -1,5 +1,5 @@
 /**
- * `CDS1` — the first snapshot encoding, kept so stored CDS1 snapshots still
+ * `CDS1`: the first snapshot encoding, kept so stored CDS1 snapshots still
  * decode. New snapshots are CDS2 (`./v2`).
  *
  *   "CDS1" | u32 LE header length | UTF-8 JSON header | text body bytes
@@ -26,7 +26,7 @@ interface SnapshotHeader {
   readonly text: readonly (readonly (string | number)[])[];
 }
 
-/** The CDS1 bytes of a state's live view — for compatibility tests and measurement only. */
+/** The CDS1 bytes of a state's live view, for compatibility tests and measurement only. */
 export function encodeSnapshotV1(state: CompactDocumentState): Uint8Array {
   const kinds: EntityKind[] = [];
   const keys: string[] = [];

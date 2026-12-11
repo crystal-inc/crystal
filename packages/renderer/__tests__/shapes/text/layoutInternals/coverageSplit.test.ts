@@ -153,7 +153,7 @@ describe('splitRunsByCoverage', () => {
     // Lobster has 'n' (0x6E) but not combining tilde (0x303). Decomposed ñ.
     // CSS Fonts L4 § 5.3: if font fails ANY codepoint in cluster, fall
     // back the whole cluster. Otherwise the combining mark would render
-    // in another font's coordinate space over Lobster's base — visually broken.
+    // in another font's coordinate space over Lobster's base: visually broken.
     seedCoverage('Lobster', [0x6e]);
     seedCoverage('Noto Sans Arabic', [0x6e, 0x303]);
     const run = makeRun({ text: 'n\u0303', pmStart: 0, pmEnd: 2 });
@@ -187,7 +187,7 @@ describe('splitRunsByCoverage', () => {
     });
     const out = splitRunsByCoverage([run]);
     // The 5-codepoint emoji is one grapheme; whole cluster falls back
-    // (or stays — depending on cluster-first-codepoint coverage check).
+    // (or stays: depending on cluster-first-codepoint coverage check).
     // Intl.Segmenter sees ZWJ-joined emoji as one cluster.
     expect(out.length).toBeGreaterThanOrEqual(2);
     // 'H' kept on Lobster
@@ -217,7 +217,7 @@ describe('splitRunsByCoverage', () => {
     seedCoverage('Noto Sans Arabic', [0x17c, 0x142, 0x107]); // ż, ł, ć
     const run = makeRun({ text: 'Hżłći', pmStart: 0, pmEnd: 5 });
     const out = splitRunsByCoverage([run]);
-    // Expect 3 segments: H (Lobster), żłć (fallback — collapsed), i (Lobster)
+    // Expect 3 segments: H (Lobster), żłć (fallback: collapsed), i (Lobster)
     expect(out).toHaveLength(3);
     expect(out[0]).toMatchObject({ text: 'H', fontFamily: 'Lobster' });
     expect(out[1]).toMatchObject({

@@ -28,7 +28,7 @@ interface CompositeFieldInputProps {
   field: TokenCompositeField;
   /** The authored source for this part, or `''` when the part is absent. */
   source: string;
-  /** Commit the part. `''` means "not set" — an optional part is then removed. */
+  /** Commit the part. `''` means "not set": an optional part is then removed. */
   onChange: (source: string) => void;
   /** Label column width, so a group of fields lines up. */
   labelWidth?: string;
@@ -41,7 +41,7 @@ interface CompositeFieldInputProps {
 /**
  * ONE composite field, authored the way the registry says its Token type is.
  *
- * The control, its options and its fallback all come from the field's schema —
+ * The control, its options and its fallback all come from the field's schema,
  * so Typography's `fontSize` gets the font-size autocomplete rather than a
  * generic dimension one, Effect's kind gets its declared options, and
  * a field the registry adds is authorable with no change here.
@@ -119,7 +119,7 @@ export function CompositeFieldInput({
  * A `switch` with no `default`, returning `ReactElement` rather than
  * `ReactNode`. Both halves are load-bearing: without the `default` a new
  * control kind falls through, and `ReactNode` ADMITS the `undefined` that
- * falling through produces — so annotating the narrower type is what turns a
+ * falling through produces, so annotating the narrower type is what turns a
  * silently-rendered text box into a compile error. The claim this file makes,
  * that a kind the registry adds is authorable here without a change, is only
  * true because adding one fails to compile until it is handled.
@@ -159,7 +159,7 @@ function renderControl({
           {/* An optional enumerated field must be able to say "not set":
            *  without this a select would author a value the designer never
            *  chose, and a part nobody filled in must not be persisted. */}
-          {field.required ? null : <option value=''>—</option>}
+          {field.required ? null : <option value=''>-</option>}
           {containsReference(source) && (
             <option value={source}>{source}</option>
           )}

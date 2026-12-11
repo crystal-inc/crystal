@@ -71,7 +71,7 @@ function makeFragmentWithText(text: string): Y.XmlFragment {
 
 /**
  * Multi-paragraph fragment. Used by arrow-navigation tests where the cursor
- * must move between visual lines — `\n` in PM is a paragraph boundary, so
+ * must move between visual lines: `\n` in PM is a paragraph boundary, so
  * each entry becomes its own paragraph node.
  */
 function makeMultiParagraphFragment(paragraphs: string[]): Y.XmlFragment {
@@ -220,7 +220,7 @@ async function findProseMirror(): Promise<HTMLElement> {
   throw new Error('ProseMirror editable did not mount');
 }
 
-describe('EditorMount — initial selection', () => {
+describe('EditorMount: initial selection', () => {
   it('uses canonical baseline metrics and no wrapping in the viewport overlay', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc);
@@ -440,13 +440,13 @@ describe('EditorMount — initial selection', () => {
 
 /**
  * The PM contenteditable is the only DOM element that receives focus during
- * text editing — the visible glyphs come from render-core. Without ARIA roles a
+ * text editing: the visible glyphs come from render-core. Without ARIA roles a
  * screen reader sees a generic contenteditable, not a text input; without
  * `spellcheck=false` the browser may paint red squigglies that leak through
  * the transparent editable on top of the canvas-rendered text. Both are
  * cheap one-line attribute writes after `EditorView` is constructed.
  */
-describe('EditorMount — cursor + selection propagation', () => {
+describe('EditorMount: cursor + selection propagation', () => {
   it('captures local transitions except transient phases of one pointer gesture', () => {
     const state = EditorState.create({
       schema: textSchema,
@@ -559,12 +559,12 @@ describe('EditorMount — cursor + selection propagation', () => {
     useEditingStore.getState().enterEditing(nodeId);
 
     const editable = await findProseMirror();
-    // Skip user.click — jsdom doesn't implement elementFromPoint, which PM's
+    // Skip user.click: jsdom doesn't implement elementFromPoint, which PM's
     // mousedown handler invokes via posAtCoords. Focus directly and type.
     // Post-T4.2: the selection-decoration plugin's `pointerdown` handler
     // intercepts userEvent's internal click and dispatches an engine-derived
     // selection. With zero-rect host bounds in jsdom this lands at pos 0,
-    // breaking the typing flow — pass `skipClick: true` so userEvent's
+    // breaking the typing flow: pass `skipClick: true` so userEvent's
     // keyboard step runs against the already-focused editable.
     editable.focus();
     await user.type(editable, 'abc', { skipClick: true });
@@ -680,7 +680,7 @@ describe('EditorMount — cursor + selection propagation', () => {
 
     // jsdom doesn't translate keyboard arrow events into PM selection moves
     // (no native selectionchange). Dispatch a TextSelection transaction
-    // directly through the live view — that's exactly the code path PM uses
+    // directly through the live view. That's exactly the code path PM uses
     // when the browser drives selection via shift+arrow in a real browser.
     const view = useTextEditMode.getState().mountedEditor!.view;
     const docSize = view.state.doc.content.size;
@@ -743,15 +743,15 @@ describe('EditorMount — cursor + selection propagation', () => {
 /**
  * Vertical arrow navigation must follow the engine's text layout, not the
  * browser's DOM line geometry. PM's default ArrowDown uses
- * `Range.getClientRects` against the contenteditable's painted lines — those
+ * `Range.getClientRects` against the contenteditable's painted lines. Those
  * lines can drift from the render-core lines on proportional fonts,
  * percent line-height, or any font-fallback divergence. The keymap built in
  * `buildNavigationKeymap` maps the current PM head to the engine layout,
  * walks one line in the requested direction, and snaps back to the closest
- * grapheme on that line. Same geometry the caret paints from — they cannot
+ * grapheme on that line. Same geometry the caret paints from. They cannot
  * desync.
  */
-describe('EditorMount — engine-driven arrow navigation', () => {
+describe('EditorMount: engine-driven arrow navigation', () => {
   function dispatchKey(
     target: HTMLElement,
     key: string,

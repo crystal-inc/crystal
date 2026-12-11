@@ -22,7 +22,7 @@ export const APPROXIMATE_LINE_HEIGHT_RATIO = 1.2;
 
 /**
  * Default font size (px) used as the cold-start fallback when no `fontSize`
- * mark is resolvable — empty-paragraph line-height seeding (`layout.ts`) and
+ * mark is resolvable: empty-paragraph line-height seeding (`layout.ts`) and
  * caret sizing with no adjacent run (`caretPosition.ts`). Matches the text
  * schema's default `fontSize`.
  */
@@ -34,8 +34,8 @@ export const DEFAULT_FONT_SIZE = 16;
  *
  * Same standing as {@link APPROXIMATE_LINE_HEIGHT_RATIO}: an approximation for
  * the position pipeline, never the authority. Auto-layout baseline alignment
- * reads `TextLayoutMetrics.firstLine.baselineFromTop` — the real baseline of
- * the real line box — and does not come through here.
+ * reads `TextLayoutMetrics.firstLine.baselineFromTop`, the real baseline of
+ * the real line box, and does not come through here.
  *
  * `layout.ts` uses this for every laid-out line's `baseline` field.
  */
@@ -43,7 +43,7 @@ export const APPROXIMATE_BASELINE_RATIO = 0.8;
 
 /**
  * Resolve a `lineHeight` mark value to a pixel height, for the in-thread
- * position pipeline. Sizing does not come through here — see
+ * position pipeline. Sizing does not come through here; see
  * {@link APPROXIMATE_LINE_HEIGHT_RATIO}.
  *
  * - `auto`     → `fontSize * APPROXIMATE_LINE_HEIGHT_RATIO` (an approximation)
@@ -130,7 +130,7 @@ let measureCtx: TextMeasureContext | null = null;
  * Lazy-initialized Canvas 2D context used by the IN-THREAD position pipeline
  * (wrap, truncate, caret) when no explicit environment supplies one.
  *
- * This is not, and must not become, a text-SIZING authority — sizing goes
+ * This is not, and must not become, a text-SIZING authority: sizing goes
  * through `TextLayoutMetricsProvider`, backed by render-core's canonical
  * implementation. Canvas 2D remains here because the caret and selection band need
  * SOMETHING to place a glyph boundary with in the frames before render-core's
@@ -189,14 +189,14 @@ export function measureRunWidth(
  *
  * These are not shaped advances. Measuring
  * each grapheme on its own defeats shaping: it loses the kerning between
- * neighbours — `AV` measures 137.98 shaped and 131.15 apart, `To` 124.51
- * against 116.70 — and it cannot form a ligature at all. So this is an
+ * neighbours (`AV` measures 137.98 shaped and 131.15 apart, `To` 124.51
+ * against 116.70) and it cannot form a ligature at all. So this is an
  * approximation of glyph positions, used only by the in-thread caret/selection
  * pipeline in the frames before render-core's layout snapshot arrives with the
  * real ones. Nothing SIZES a node from it.
  *
  * It is the single source of that per-grapheme walk for BOTH `wrap.ts`'s
- * `buildRunsFromGlyphs` and `truncate.ts`'s `rebuildRun` — the two must agree
+ * `buildRunsFromGlyphs` and `truncate.ts`'s `rebuildRun`: the two must agree
  * grapheme-for-grapheme, or wrap-fit and ellipsis-fit drift from the geometry
  * that was laid out. The caller sets `ctx.font` (via `buildCanvasFontString`)
  * first.

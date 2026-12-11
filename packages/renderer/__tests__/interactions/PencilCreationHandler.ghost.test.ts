@@ -71,7 +71,7 @@ function escapeContext(
   };
 }
 
-describe('PencilCreationHandler — LocalScene ghost preview', () => {
+describe('PencilCreationHandler: LocalScene ghost preview', () => {
   let harness: ReturnType<typeof makeHarness>;
   let handler: PencilCreationHandler;
   let canvas: HTMLCanvasElement;

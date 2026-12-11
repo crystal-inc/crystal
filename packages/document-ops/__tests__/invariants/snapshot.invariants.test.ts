@@ -138,7 +138,7 @@ describe('CDS2 snapshot invariants', () => {
       for (const { batch, seq } of accepted.slice(0, half))
         replayBatch(prefix, batch, seq);
       const restored = decodeSnapshot(encodeSnapshot(prefix, { clocks: true }));
-      // Replaying EVERY batch — the old ones again, in reverse — converges on the original.
+      // Replaying EVERY batch (the old ones again, in reverse) converges on the original.
       for (const { batch, seq } of [...accepted].reverse())
         replayBatch(restored, batch, seq);
       expect(restored.canonicalCells()).toBe(state.canonicalCells());

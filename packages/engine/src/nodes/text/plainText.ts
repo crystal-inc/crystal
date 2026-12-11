@@ -71,14 +71,14 @@ export function materializeTextOverrideOnYFragment(
  * Replace a text node's entire content with a single paragraph of plain text.
  *
  * Mirrors the write-back pattern in `applyMarkToYFragment` / `createInitialTextDoc`:
- * builds a fresh PM doc (one paragraph holding the given text — or an empty
+ * builds a fresh PM doc (one paragraph holding the given text, or an empty
  * paragraph for `''`) and syncs it into the Y.XmlFragment via
  * `prosemirrorJSONToYXmlFragment`. y-prosemirror's `ySyncPlugin` picks up the
  * change and updates any live PM view.
  *
- * Plain-text only by design — paragraph attrs, inline marks, and lists are
+ * Plain-text only by design: paragraph attrs, inline marks, and lists are
  * dropped. Mark / paragraph / list edits go through their own ops. Runs inside
- * whatever Yjs transaction the caller has open — no `transact()` of its own.
+ * whatever Yjs transaction the caller has open: no `transact()` of its own.
  */
 export function setPlainTextOnYFragment(
   yFragment: Y.XmlFragment,
@@ -116,14 +116,14 @@ export function readPlainText(yFragment: unknown): string {
 
 /**
  * Count the top-level BLOCK nodes (paragraphs / lists) in a Y.XmlFragment's PM
- * doc — i.e. how many block boundaries the doc carries.
+ * doc, i.e. how many block boundaries the doc carries.
  *
  * This is the CORRECT multi-paragraph detector, distinct from
  * `readPlainText(fragment).includes('\n')`: that cheap proxy false-positives
  * because `setPlainTextOnYFragment` writes a literal typed '\n' INTO a single
  * paragraph's text run (one block, but `readPlainText` would still surface the
  * '\n' from `textBetween`). Counting `doc.childCount` answers "how many real
- * block boundaries exist" regardless of inline newline characters — which is
+ * block boundaries exist" regardless of inline newline characters, which is
  * exactly what consumers mapping char offsets → PM positions need, since each
  * block boundary costs 2 PM positions but only 1 char in the '\n'-joined view.
  *

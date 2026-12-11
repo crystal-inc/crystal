@@ -76,11 +76,11 @@ export function findFrameAtPoint(
  * Resolve a world-space drop point into `(parentId, localX, localY)`:
  *
  *  1. Locate the deepest frame containing the point via `findFrameAtPoint`.
- *  2. Apply `parentPredicate` to that frame (e.g. skip ComponentSets) —
+ *  2. Apply `parentPredicate` to that frame (e.g. skip ComponentSets):
  *     a `false` result falls back to root.
  *  3. Subtract the parent's world offset so coordinates land in local space.
  *
- * Pure read — does NOT mutate the graph or insert anything. Shared by the
+ * Pure read: does NOT mutate the graph or insert anything. Shared by the
  * real `insertAtWorldPoint` (which inserts the node after this resolves)
  * and the LocalScene preview interpreter (which only needs the resolved
  * coordinates to position a ghost).

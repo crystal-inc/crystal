@@ -1,7 +1,7 @@
 import { createCacheScope, decodeDataUrl } from '@repo/shared';
 
 export interface RegisteredAsset {
-  /** The image node's `src` string — the serializer's intern key (`assetIdFor`). */
+  /** The image node's `src` string: the serializer's intern key (`assetIdFor`). */
   src: string;
   /** The encoded image bytes (PNG/JPEG/…) the core decodes lazily at first paint. */
   bytes: Uint8Array;

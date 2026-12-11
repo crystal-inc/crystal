@@ -20,7 +20,7 @@ export class NavigationHandler extends BaseInputHandler {
   readonly name = 'navigation';
 
   /**
-   * Everything this handler does to a pointer is camera movement — panning with
+   * Everything this handler does to a pointer is camera movement, panning with
    * space or a middle button, and wheel-driven zoom. One answer, no state to
    * inspect.
    */
@@ -65,7 +65,7 @@ export class NavigationHandler extends BaseInputHandler {
   }
 
   isActiveInMode(_mode: InteractionMode): boolean {
-    // NavigationHandler is always active — it handles panning/zooming in any mode.
+    // NavigationHandler is always active. It handles panning/zooming in any mode.
     return true;
   }
 
@@ -93,7 +93,7 @@ export class NavigationHandler extends BaseInputHandler {
     });
 
     // If the window loses focus while Space is held (e.g. Alt+Tab), the keyup
-    // for Space will never fire and spaceDown stays true permanently — every
+    // for Space will never fire and spaceDown stays true permanently: every
     // subsequent click would trigger panning instead of selection. Reset on blur.
     this.handleBlur = () => {
       this.spaceDown = false;

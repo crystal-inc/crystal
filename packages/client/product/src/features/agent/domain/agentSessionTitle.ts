@@ -2,7 +2,7 @@ import { splitCanvasReferences } from '@repo/api-contracts';
 
 /**
  * A session's title as a reader sees it. The server titles a session from its first message,
- * whose canvas references are stored as `[label](crystal-node:…)` — and a title cut to length can
+ * whose canvas references are stored as `[label](crystal-node:…)`, and a title cut to length can
  * end inside one. Both read as their label alone, the way the chat draws them.
  */
 export function agentSessionDisplayTitle(title: string): string {

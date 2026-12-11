@@ -16,7 +16,7 @@ pub mod trace;
 pub mod scene;
 
 // Tile grid: bidirectional tile↔shape mapping + invalidation (the spatial core
-// of the renderer-v2 perf hypothesis — tiling + culling + cache).
+// of the renderer-v2 perf hypothesis, tiling + culling + cache).
 pub mod tiles;
 
 // Render loop: the timesliced frame scheduler (Full/Partial) over scheduled
@@ -48,10 +48,10 @@ pub mod platform;
 
 // Native driver: the render thread owning `RenderState` behind an
 // export-mirroring channel (the native analog of `wasm_api`). Gated to the
-// native Metal build — it must NOT leak into the featureless or emscripten
+// native Metal build. It must NOT leak into the featureless or emscripten
 // builds: it drives render OFF the input thread via std threads (the native
 // model), which the single-threaded emscripten target neither has nor wants.
-// The module itself is platform-agnostic over the `FrameTarget` trait — it does
+// The module itself is platform-agnostic over the `FrameTarget` trait. It does
 // NOT import `platform::metal`; the concrete Metal target is supplied by the
 // caller (apps/native).
 #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
@@ -60,7 +60,7 @@ pub mod native_api;
 // Export subsystem (Task 5.3): the direct vector-PDF emitter walks the scene
 // mirror + reuses the raster export's geometry helpers to emit a PDF via krilla.
 // Plain `pub mod` (not cfg(test)) so it also compiles for
-// wasm32-unknown-emscripten — the emscripten check keeps krilla building there.
+// wasm32-unknown-emscripten: the emscripten check keeps krilla building there.
 pub mod export;
 
 /// Deterministic identity of the compiled render-core artifact.

@@ -4,7 +4,7 @@ import { canAcceptChildInGraph } from '../nodes/typeConfig/accessors';
 
 /**
  * Returns true when `node` can legally be retyped to `newType` without
- * violating its current parent's `canAcceptChild` rules — e.g. a frame
+ * violating its current parent's `canAcceptChild` rules, e.g. a frame
  * nested inside another frame cannot become a section, because section's
  * `allowedParentTypes: ['section']` restricts the parent.
  *
@@ -27,7 +27,7 @@ export function canConvertNodeType(
 
 /**
  * Change a node's `type` in-place. All components (fills, strokes, transform,
- * children, …) are preserved — only the `type` field flips. Used by the
+ * children, …) are preserved: only the `type` field flips. Used by the
  * "Convert to section" / "Convert to frame" canvas actions, where the user
  * wants to swap container semantics (e.g. section's `scalesDescendants: false`
  * vs frame's `true`) without touching the node's visual settings.

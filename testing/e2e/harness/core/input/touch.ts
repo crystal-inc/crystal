@@ -8,7 +8,7 @@ import type { W3cPointerInputSource } from './encoding/w3c.ts';
  * The SAME semantic gesture builders that drive mouse targets (`gesture.ts`:
  * click / drag / long-press / double-click / right-click) are replayed here as
  * a `pointerType: "touch"` W3C pointer sequence, so `createInput` can hand a
- * touch target the identical `Input` / `PointerInput` surface — the shared
+ * touch target the identical `Input` / `PointerInput` surface: the shared
  * editor scenarios and the `editor.node(name)` API never branch on the target.
  * A mouse "click" is a touch "tap", a mouse "drag" is a touch "drag": same
  * ordered trace, different pointer transport.
@@ -21,7 +21,7 @@ import type { W3cPointerInputSource } from './encoding/w3c.ts';
  * routing rejects keyboard and wheel programs before this boundary.
  */
 
-/** W3C pointer type for a finger contact — a real touch, not a mouse. */
+/** W3C pointer type for a finger contact: a real touch, not a mouse. */
 const TOUCH_POINTER_TYPE = 'touch' as const;
 
 /** Distinct pointer ids for a synchronized two-finger gesture (pinch/rotate). */
@@ -35,13 +35,13 @@ const SECONDARY_FINGER_ID = 'crystal-touch-2';
  */
 const MIN_TOUCH_MOVE_DURATION_MS = 2;
 
-/** Travel time of each finger during a pinch — a protocol field, not a sleep. */
+/** Travel time of each finger during a pinch: a protocol field, not a sleep. */
 export const PINCH_TRAVEL_DURATION_MS = 300;
 
 /**
  * Half the initial finger separation for a pinch, in viewport px. The two
  * fingers start `±PINCH_START_SPREAD_PX` from the center and travel to
- * `±(PINCH_START_SPREAD_PX * scale)` — `scale > 1` spreads the fingers (zoom
+ * `±(PINCH_START_SPREAD_PX * scale)`: `scale > 1` spreads the fingers (zoom
  * in), `scale < 1` draws them together (zoom out).
  */
 const PINCH_START_SPREAD_PX = 80;
@@ -133,7 +133,7 @@ export function createTouchInputBinding(
         { x: Math.round(center.x + endSpread), y: center.y },
       );
 
-      // One synchronized multi-action drives both fingers together — the W3C
+      // One synchronized multi-action drives both fingers together: the W3C
       // pinch pattern. Neither finger is `perform`ed on its own.
       await driver.actions([finger1, finger2]);
     },

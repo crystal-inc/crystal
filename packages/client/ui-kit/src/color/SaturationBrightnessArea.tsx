@@ -11,7 +11,7 @@ const COLOR_AREA_KEYBOARD_STEP = 0.01;
 interface SaturationBrightnessAreaProps {
   hsva: HSVA;
   onChange: (hsva: HSVA) => void;
-  /** Fired when a drag/click begins (before the first `onChange`) — lets a
+  /** Fired when a drag/click begins (before the first `onChange`): lets a
    *  consumer open a batch-on-release write session so the whole gesture is one
    *  undo entry. Purely a callback out; this component holds no session state. */
   onInteractionStart?: () => void;

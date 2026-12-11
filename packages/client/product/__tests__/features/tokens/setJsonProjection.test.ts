@@ -3,7 +3,7 @@
  *
  * The contract is that the projection is TOTAL over the Token paths a user is
  * allowed to author. Dotted paths are the product's grouping feature, and
- * nothing stops a Set from holding both `color.brand` and `color.brand.hover` —
+ * nothing stops a Set from holding both `color.brand` and `color.brand.hover`,
  * but DTCG's nested tree cannot represent that pair, because `brand` would have
  * to be a token and a group at once.
  *
@@ -93,7 +93,7 @@ describe('projectTokenSetToDtcgJson', () => {
 
   /**
    * The store refuses a same-path pair on write, but it models a name conflict
-   * as a live LOOKUP result — so a merge can still produce one, and the re-key
+   * as a live LOOKUP result, so a merge can still produce one, and the re-key
    * from ids to paths is where it would silently drop a Token.
    */
   it('reports two Tokens claiming one path instead of dropping one', () => {

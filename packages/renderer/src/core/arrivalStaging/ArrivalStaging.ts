@@ -184,7 +184,7 @@ type MutableDirty = DirtyFlags & {
 /**
  * The single owner of landing state for one bound graph (one per
  * `RenderCoreGraphBinding`; reset on rebind). Admission happens where every
- * consumer learns what changed — the flushed `DirtyFlags` — and the one
+ * consumer learns what changed, the flushed `DirtyFlags`, and the one
  * predicate `isStaged` is what systems, interactions and chrome ask.
  */
 export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {

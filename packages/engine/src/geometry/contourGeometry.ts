@@ -1,16 +1,16 @@
 /**
  * A contour, carried out of a node's own space into the world.
  *
- * The engine describes a shape as `SubPath[]` in the node's LOCAL space —
- * `[0, width] × [0, height]` — with each vertex's bezier handles stored as
+ * The engine describes a shape as `SubPath[]` in the node's LOCAL space
+ * (`[0, width] × [0, height]`) with each vertex's bezier handles stored as
  * OFFSETS from their anchor. Anything that has to draw that shape somewhere
  * else needs the same curve expressed as absolute points in the space it draws
  * in, and it needs it through the node's COMPLETE affine: a projected origin
  * plus a rotation would drop ancestor shear, composed axis scale and mirroring,
  * and place the outline off the shape it is outlining.
  *
- * An affine maps a cubic to a cubic — control points map linearly and the curve
- * follows — so mapping the anchors and the handle ENDPOINTS is exact. Nothing
+ * An affine maps a cubic to a cubic, control points map linearly and the curve
+ * follows, so mapping the anchors and the handle ENDPOINTS is exact. Nothing
  * is flattened here, and deliberately: the consumer that draws this knows the
  * zoom it is drawing at, and a polyline resolved for one zoom is visibly
  * faceted at the next one up.
@@ -35,7 +35,7 @@ export interface WorldContourVertex {
   handleIn: WorldPoint | null;
   /** Absolute world endpoint of the out-handle, or null when absent. */
   handleOut: WorldPoint | null;
-  /** True on the FIRST vertex of each subpath — where a new ring begins. */
+  /** True on the FIRST vertex of each subpath, where a new ring begins. */
   startsSubPath: boolean;
 }
 

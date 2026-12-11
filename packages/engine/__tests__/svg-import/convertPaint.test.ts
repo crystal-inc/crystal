@@ -41,7 +41,7 @@ describe('resolvePaintValue', () => {
   });
 
   it('CSS keyword matching is case-insensitive (per CSS spec)', () => {
-    // `fill="NONE"` and `fill="CURRENTCOLOR"` are valid SVG — browsers
+    // `fill="NONE"` and `fill="CURRENTCOLOR"` are valid SVG: browsers
     // render them correctly. Reject only on actual non-keyword garbage.
     expect(
       resolvePaintValue('NONE', 1, '#000', emptyDefs, elementBox),

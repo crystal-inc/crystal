@@ -15,24 +15,24 @@ use crate::scene::paint_data::{FillRule, PathData, SubPath};
 use super::corner_kernel::{contour_corner_radii, round_contour_corners};
 use super::paths::bezier_path;
 
-/// The box's four corner points, clockwise from the top-left — the ring the
+/// The box's four corner points, clockwise from the top-left: the ring the
 /// corner kernel rounds. Corner order is the engine's `[tl, tr, br, bl]`, so a
 /// radius and the corner it belongs to travel together from the wire to here.
 fn box_ring(w: f64, h: f64) -> [(f64, f64); 4] {
     [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]
 }
 
-/// The radius each corner actually gets (corner order `[tl, tr, br, bl]`) —
+/// The radius each corner actually gets (corner order `[tl, tr, br, bl]`):
 /// the box's ring put through the corner kernel, and nothing else. The answer
 /// is the model's: the two corners of an edge split it in PROPORTION to what
 /// they ask for, which lets a lone large radius beside a zero one take the
 /// whole edge, and cuts two greedy neighbours to their shares rather than each
 /// to half the edge.
 ///
-/// Every RRect-shaped consumer goes through here — the unsmoothed fill
+/// Every RRect-shaped consumer goes through here (the unsmoothed fill
 /// silhouette below, the outside-stroke ring (`render/strokes.rs`), the
 /// drop-shadow mask (`render/effects/drop_shadow.rs`) and the dashed slice
-/// marker (`render/primitives.rs`) — because an `RRect` carries per-corner
+/// marker (`render/primitives.rs`)) because an `RRect` carries per-corner
 /// radii rather than a contour and all of them have to be the same rectangle.
 ///
 /// Radii come back non-negative and finite for ANY box: a box that cannot be
@@ -50,7 +50,7 @@ pub fn budgeted_corner_radii(w: f32, h: f32, radii: [f32; 4]) -> [f32; 4] {
 }
 
 /// Build the Skia `RRect` for `rect` with engine-order `[tl, tr, br, bl]`
-/// radii (callers pass ALREADY-budgeted radii — see `budgeted_corner_radii`).
+/// radii (callers pass ALREADY-budgeted radii; see `budgeted_corner_radii`).
 /// Single construction point shared by the fill silhouette and the stroke
 /// pass's outside-ring builder (`render/strokes.rs`), so the Skia corner-order
 /// mapping can't drift between the two.
@@ -77,7 +77,7 @@ pub fn rrect_with_radii(rect: Rect, radii: [f32; 4]) -> RRect {
 /// THE ONE PLACE THE MODEL AND THE PAINT DIFFER, stated deliberately. Without
 /// smoothing the kernel emits its corner as a cubic approximating a quarter
 /// arc; an `RRect` draws that arc EXACTLY, so the two agree to within
-/// `2.7e-4 · r` — a known property of the approximation, roughly a hundredth of
+/// `2.7e-4 · r`: a known property of the approximation, roughly a hundredth of
 /// a pixel at any radius a designer types. The exact arc is what is painted
 /// because it is what the other three RRect consumers above paint, and because
 /// Skia rasterizes an `RRect` analytically; routing the commonest shape in the

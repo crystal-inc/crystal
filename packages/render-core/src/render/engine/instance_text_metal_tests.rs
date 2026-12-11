@@ -1,6 +1,6 @@
 //! A promoted component must still show its text.
 //!
-//! Metal-gated because a variant snapshot is baked into a GPU render target —
+//! Metal-gated because a variant snapshot is baked into a GPU render target:
 //! the promotion path does not exist without one.
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
@@ -47,7 +47,7 @@ fn white_fill() -> Vec<Fill> {
     }]
 }
 
-/// A black label inside the variant — the thing a component with a caption has.
+/// A black label inside the variant: the thing a component with a caption has.
 fn label(parent: u32) -> Shape {
     label_at(LABEL, parent, 6.0, 6.0, 160.0, 40.0, 28.0)
 }
@@ -120,7 +120,7 @@ fn label_saying(
     }
 }
 
-/// Darkest pixel in a box — glyphs are black on white, so a box holding text
+/// Darkest pixel in a box: glyphs are black on white, so a box holding text
 /// reads far darker than one holding only the card's fill.
 fn darkest(state: &mut RenderState, x: i32, y: i32, w: i32, h: i32) -> u8 {
     let px = state.sample_pixels(x, y, w, h);
@@ -150,7 +150,7 @@ fn label_ink_of_first_instance(variant_x: f32, variant_y: f32) -> Option<(u8, u3
     state.pool.upsert(variant);
     state.pool.upsert(label(VARIANT));
 
-    // Enough instances to cross the promotion threshold — which is the whole
+    // Enough instances to cross the promotion threshold, which is the whole
     // point: the same component below the threshold renders correctly, so a
     // count is what decides whether the caption survives.
     for i in 0..INSTANCES {
@@ -196,7 +196,7 @@ fn a_promoted_component_still_shows_its_label() {
     );
     assert!(
         ink < 100,
-        "a promoted component must still draw its label — darkest pixel in the caption box was {ink}, \
+        "a promoted component must still draw its label: darkest pixel in the caption box was {ink}, \
          which is the card fill with no glyphs on it",
     );
 }
@@ -205,7 +205,7 @@ fn a_promoted_component_still_shows_its_label() {
 /// canvas, usually far off screen, while its instances are what the user is
 /// looking at. Nothing inside the visible area belongs to the variant, so a
 /// text pass that lays out only what the viewport query returns leaves the
-/// variant's caption unmeasured — and the bake that follows draws a blank card.
+/// variant's caption unmeasured, and the bake that follows draws a blank card.
 #[test]
 fn a_promoted_component_off_screen_still_shows_its_label() {
     let Some((ink, bakes)) = label_ink_of_first_instance(6000.0, 6000.0) else {
@@ -217,7 +217,7 @@ fn a_promoted_component_off_screen_still_shows_its_label() {
     );
     assert!(
         ink < 100,
-        "a component parked off screen must still draw its label through its instances — \
+        "a component parked off screen must still draw its label through its instances: \
          darkest pixel in the caption box was {ink}, which is the card fill with no glyphs on it",
     );
 }
@@ -226,7 +226,7 @@ fn a_promoted_component_off_screen_still_shows_its_label() {
 ///
 /// The pre-pass works to a deadline and a per-frame cap, so the first frame
 /// leaves some of these unmeasured. That is ordinary; what must not happen is
-/// the bake running anyway, because its output is CACHED — the instances would
+/// the bake running anyway, because its output is CACHED: the instances would
 /// go on blitting a card with holes in it for as long as the snapshot stays
 /// valid, which no later frame repairs.
 #[test]
@@ -239,7 +239,7 @@ fn a_bake_waits_for_captions_the_text_pass_has_not_measured_yet() {
 ///
 /// The pre-pass measures the captions over several frames either way. What
 /// differs is who repaints when one catches up: a bake dirties the instances it
-/// belongs to, and the inline path has nothing of the kind — the caption lives
+/// belongs to, and the inline path has nothing of the kind; the caption lives
 /// inside a component parked off canvas, so re-deriving ITS tiles dirties a
 /// region nobody is looking at.
 #[test]
@@ -331,7 +331,7 @@ fn blank_caption_boxes_after_settling(instances: u32, component_at: f32) {
         .collect();
     assert!(
         blank.is_empty(),
-        "a settled frame must show every caption of the component — {} of {labels} boxes \
+        "a settled frame must show every caption of the component: {} of {labels} boxes \
          held nothing but card fill (first few: {:?})",
         blank.len(),
         &blank[..blank.len().min(6)],
@@ -342,7 +342,7 @@ fn blank_caption_boxes_after_settling(instances: u32, component_at: f32) {
 /// instance of it.
 ///
 /// The bake used to render no text at all, so a group carrying a characters
-/// override was excluded from promotion — the inline path was the only one that
+/// override was excluded from promotion: the inline path was the only one that
 /// could draw the overridden string. Now that the bake gets the same layouts the
 /// tile walk does, including the per-(node, string) override layouts, the
 /// exclusion would only mean a slower path for the same picture.
@@ -436,7 +436,7 @@ fn assert_promoted_override_caption(normalized: bool) {
     let ink = darkest(&mut state, 44, 44, 150, 40);
     assert!(
         ink < 100,
-        "a promoted component must draw the caption its instances override it with — \
+        "a promoted component must draw the caption its instances override it with: \
          darkest pixel in the caption box was {ink}, and the component's own caption is blank",
     );
 }
@@ -552,7 +552,7 @@ fn inline_instance_culls_its_overridden_caption_with_the_paragraph_it_draws() {
 
 /// A caption ADDED to a component after its instances are already on screen.
 ///
-/// The variant's facts — including which text it draws — are cached across
+/// The variant's facts, including which text it draws, are cached across
 /// frames, and only a delta drops them. Dropping only the entries a delta made
 /// stale is what keeps an edit from re-walking every component in the file, but
 /// it means an eviction that misses this variant leaves the new caption out of
@@ -628,7 +628,7 @@ fn a_caption_added_to_a_component_reaches_the_instances_already_on_screen() {
     let ink = darkest(&mut state, 44, 94, 150, 40);
     assert!(
         ink < 100,
-        "a caption added to a component must reach its instances — darkest pixel below the \
+        "a caption added to a component must reach its instances: darkest pixel below the \
          first one was {ink}, so the new label was never measured or never baked",
     );
 }
@@ -638,12 +638,12 @@ fn a_caption_added_to_a_component_reaches_the_instances_already_on_screen() {
 /// The per-variant facts are a cached summary of the component's subtree, and
 /// the delta path drops the ones an edit made stale by walking INSTANCE links.
 /// A component with no instances has none to walk, so an edit made in that
-/// window names nothing — and the summary is still there, describing the
+/// window names nothing, and the summary is still there, describing the
 /// component as it was, when someone drags a fresh instance out of it.
 ///
 /// Detach the last instance, add a caption, place a new instance: the ordinary
-/// way a component gets a label. Detaching leaves the node in the scene — it
-/// just stops being an instance — so there is no removal to fall back on, and
+/// way a component gets a label. Detaching leaves the node in the scene (it
+/// just stops being an instance) so there is no removal to fall back on, and
 /// the edit has to be attributed by the subtree it lands in.
 #[test]
 fn a_component_edited_while_nothing_used_it_still_renders_its_new_caption() {
@@ -741,7 +741,7 @@ fn a_component_edited_while_nothing_used_it_still_renders_its_new_caption() {
     assert!(
         ink < 100,
         "a caption added while the component was unused must render once it is used \
-         again — darkest pixel below the first one was {ink}, so the cached summary of \
+         again: darkest pixel below the first one was {ink}, so the cached summary of \
          the component was never dropped",
     );
 }

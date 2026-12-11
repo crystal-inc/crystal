@@ -6,12 +6,12 @@ import { usePanelContext } from '@/shared/panel';
 /**
  * How the right panel relates to the work surface.
  *
- * `track` takes width from it — the surface narrows as the panel opens, which
+ * `track` takes width from it: the surface narrows as the panel opens, which
  * is what a document-list layout wants. `overlay` floats above it, so the
  * canvas keeps its full size and the panel covers part of it.
  *
- * Everything else — the landmark, the collapse behaviour, the geometry read
- * from the panel controller — is identical, which is why one component serves
+ * Everything else (the landmark, the collapse behaviour, the geometry read
+ * from the panel controller) is identical, which is why one component serves
  * both.
  */
 export type RightPanelPlacement = 'track' | 'overlay';

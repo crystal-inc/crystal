@@ -11,8 +11,8 @@ _Avoid_: Slice contents, slice container
 
 ## Selection
 
-**Shape, not box.** A hit is tested against the element as drawn — a rotated
-rectangle, a polygon, a star — not the box around it. A slice is hit on its
+**Shape, not box.** A hit is tested against the element as drawn (a rotated
+rectangle, a polygon, a star), not the box around it. A slice is hit on its
 outline only; its interior is pass-through.
 
 **A selected element's box is a grab surface.** Clicking inside it but beside the
@@ -34,7 +34,7 @@ Auto Layout retains its own entry rules.
 
 **Containers.** A container's body is hit when it is empty or already entered;
 otherwise its children are, and the container is taken by its name. A name is
-always a hit surface for its own element. A component set is never hit — hits
+always a hit surface for its own element. A component set is never hit: hits
 pass through it, which is what makes its variants directly reachable. Hidden and
 locked elements are never hit.
 

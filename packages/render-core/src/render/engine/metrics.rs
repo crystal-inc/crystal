@@ -4,7 +4,7 @@ use crate::budget::VramBudget;
 use crate::render::eviction::EvictionReport;
 use skia_safe::{AlphaType, ColorType, ImageInfo};
 
-/// Fixed serialized size of the frame-metrics read-back buffer — the byte
+/// Fixed serialized size of the frame-metrics read-back buffer: the byte
 /// offsets are enumerated field-by-field in the layout table in
 /// `wasm_api::read_frame_metrics` (u32 = 4, f64 = 8; the table is renumbered
 /// whenever a field is added or removed, and the TS parser reads the SAME
@@ -12,14 +12,14 @@ use skia_safe::{AlphaType, ColorType, ImageInfo};
 ///
 /// NOT VERSIONED: this read-back is a fixed-size layout with no magic/version
 /// byte (unlike the scene delta). The drift guard is the byte-length check on
-/// both sides — the TS parser throws on a buffer shorter than this, and the
+/// both sides: the TS parser throws on a buffer shorter than this, and the
 /// round-trip test pins the layout. Fields are ADDED at the END; existing
 /// offsets never move.
 pub const FRAME_METRICS_BYTES: usize = 348;
 
 /// Serialize a frame's `FrameMetrics` + a `VramReport` into the fixed
-/// wire layout (little-endian; field order + widths are LOAD-BEARING — the TS
-/// parser mirrors them EXACTLY). PURE: values in, bytes out — the caller owns
+/// wire layout (little-endian; field order + widths are LOAD-BEARING: the TS
+/// parser mirrors them EXACTLY). PURE: values in, bytes out; the caller owns
 /// the reads (`crate::metrics::frame_metrics()` + `state.vram_report()`) and the
 /// return buffer, so the same packer serves the wasm read-back and the native
 /// driver. Counts are `u32`; byte figures (which can run to hundreds of MiB) are
@@ -30,7 +30,7 @@ pub fn pack_frame_metrics(
     out: &mut [u8; FRAME_METRICS_BYTES],
 ) {
     // Cursor-advancing writers over `out`. Plain `fn`s (not closures) so the
-    // borrow of `o` ends at each call — no `drop(closure)` release dance.
+    // borrow of `o` ends at each call: no `drop(closure)` release dance.
     fn put_u32(out: &mut [u8; FRAME_METRICS_BYTES], o: &mut usize, val: u32) {
         out[*o..*o + 4].copy_from_slice(&val.to_le_bytes());
         *o += 4;
@@ -77,9 +77,9 @@ pub fn pack_frame_metrics(
     put_u32(out, o, m.total_frame_us);
     // 8e.2: image GPU (re)uploads this frame, appended at the very END.
     put_u32(out, o, m.image_uploads);
-    // Blank visible tiles (no cached texture at schedule time) — appended at END.
+    // Blank visible tiles (no cached texture at schedule time): appended at END.
     put_u32(out, o, m.blank_visible_tiles);
-    // Blit stretch × 1000 (blur proxy) — appended at END. 1000 = sharp.
+    // Blit stretch × 1000 (blur proxy): appended at END. 1000 = sharp.
     put_u32(out, o, m.blit_stretch_milli);
     // SNAPSHOT-POOL DIAGNOSTICS: variant snapshots + effect-node candidates.
     put_u32(out, o, v.snapshot_variant_count as u32);
@@ -148,18 +148,18 @@ impl RenderState {
     /// EYEDROPPER PIXEL READ-BACK (9b.7). Read a `w × h` rect of the on-screen
     /// surface at device-pixel origin `(x, y)` as tightly-packed UNPREMULTIPLIED
     /// RGBA8888 (`w * h * 4` bytes, row-major, top-left first). The only
-    /// renderer→TS pixel channel besides the text-layout snapshots — after the
+    /// renderer→TS pixel channel besides the text-layout snapshots, after the
     /// eyedropper reads from this rendered surface.
     ///
     /// TOP-LEFT SCREEN SPACE. `SkSurface::read_pixels` returns logical (top-left)
-    /// pixels regardless of the backing surface origin — Skia internally flips for
+    /// pixels regardless of the backing surface origin: Skia internally flips for
     /// a BottomLeft GL surface (the web Ganesh-GL framebuffer). So `(x, y)` is the
     /// SAME top-left screen coordinate on native Metal (TopLeft) and web WebGL
     /// (BottomLeft); the caller does NOT apply a manual Y-flip. The 1×1 read is the
     /// common case (single pixel under the cursor); a small `w × h` supports an
     /// averaged/zoom loupe.
     ///
-    /// The read assumes the LAST `render` was `flush_and_submit`-ed (it is — every
+    /// The read assumes the LAST `render` was `flush_and_submit`-ed (it is: every
     /// frame ends that way). A read whose rect falls outside the surface, has a
     /// non-positive size, or whose GPU read-back fails returns an empty vec (the
     /// TS binding decodes that as "no color").
@@ -195,7 +195,7 @@ impl RenderState {
     }
 
     /// The per-pool cross-pool eviction report from the MOST RECENT frame
-    /// (phase 8b.2). Pure observability — the forced-eviction test reads it to
+    /// (phase 8b.2). Pure observability: the forced-eviction test reads it to
     /// assert the priority ORDER held (cold instances/images shed before any
     /// visible tile). All-zero on a frame that stayed under the soft target.
     pub fn last_eviction_report(&self) -> EvictionReport {
@@ -203,10 +203,10 @@ impl RenderState {
     }
 
     /// TEST PROBE (phase 8b.2): the number of cached tiles currently inside the
-    /// CURRENT viewport's visible range — used to assert visible tiles are NOT
+    /// CURRENT viewport's visible range; used to assert visible tiles are NOT
     /// evicted by the cross-pool policy (they're excluded from the cold set).
     pub fn visible_cached_tile_count(&self) -> usize {
-        // BAKE space — `bake_factors` keys are bake-space tile coordinates.
+        // BAKE space: `bake_factors` keys are bake-space tile coordinates.
         let (visible, _) = visible_interest_rects(&self.bake_viewport());
         self.bake_factors
             .keys()
@@ -233,31 +233,31 @@ impl RenderState {
     }
 
     /// Build a full `VramReport` (phase 8a.2): the GROUND-TRUTH Skia
-    /// resource-cache numbers (`read_vram(&self.ctx)` — count + bytes +
+    /// resource-cache numbers (`read_vram(&self.ctx)`: count + bytes +
     /// purgeable) plus a per-pool ATTRIBUTED estimate from this state's own
     /// pools. Read by the native bench once per frame after `render`.
     ///
-    /// The attributed split is diagnostic — the GATE caps on `resource_bytes`.
+    /// The attributed split is diagnostic: the GATE caps on `resource_bytes`.
     /// The tile pool counts resident texture bytes; the instance + image pools
     /// are size-derived estimates; `text_atlas_residual` is the leftover.
     pub fn vram_report(&self) -> crate::metrics::VramReport {
         let (resource_count, resource_bytes, purgeable_bytes) =
             crate::metrics::read_vram(&self.ctx);
 
-        // TILE: exact — a resident texture costs TILE_BYTES; known-empty slots cost no GPU bytes.
+        // TILE: exact, a resident texture costs TILE_BYTES; known-empty slots cost no GPU bytes.
         let tile_est = self.textures.byte_usage();
 
         // INSTANCE (8d.3): the variant snapshots now live in the unified
-        // SnapshotPool — their attributed share is the pool's `Variant`-keyed
+        // SnapshotPool; their attributed share is the pool's `Variant`-keyed
         // bytes (recorded EXACTLY at bake, no re-derivation). Split out here so
         // `snapshot_est` below (the effect-leaf share) doesn't double-count it.
         let instance_est: usize = self.snapshot_pool.variant_byte_usage();
 
         // IMAGE: Σ GPU-texture dims × 4, plus the 1/3 mip-chain overhead ONLY for a
-        // MIPMAPPED texture (8e.1 gated mipmaps — an at/above-native asset uploads
+        // MIPMAPPED texture (8e.1 gated mipmaps: an at/above-native asset uploads
         // plain, so it carries NO mip chain and pays no +1/3). Only the RESIDENT
-        // `gpu_texture` occupies VRAM; an undecoded `bytes`-only entry — or one whose
-        // texture 8b.2 evicted (keeping only the CPU `cpu_source`) — is host memory.
+        // `gpu_texture` occupies VRAM; an undecoded `bytes`-only entry (or one whose
+        // texture 8b.2 evicted (keeping only the CPU `cpu_source`)) is host memory.
         let image_est: usize = self
             .assets
             .values()
@@ -277,7 +277,7 @@ impl RenderState {
 
         // RETAINED PREVIOUS-GENERATION snapshots (FIX #18): the zoom-settle
         // anti-blank under-layer's attributed share. Σ w × h × 4 per retained
-        // snapshot — an UPPER bound (a snapshot whose live surface wasn't
+        // snapshot: an UPPER bound (a snapshot whose live surface wasn't
         // rewritten yet still shares the texture via copy-on-write). Previously
         // these bytes landed in `text_atlas_residual`, hiding a transient pinned
         // spike of up to the whole visible set in the exact frame the cross-pool
@@ -290,11 +290,11 @@ impl RenderState {
             .sum();
 
         // TEXT-ATLAS RESIDUAL (diagnostic): whatever Skia holds beyond the known
-        // pools — Skia text resources and internal buffers. Saturating sub
+        // pools; Skia text resources and internal buffers. Saturating sub
         // clamps at 0 when the known-pool estimate exceeds Skia's packed bytes.
         // PROGRAM EFFECTS: pre-pass content bakes (pool) + on-demand occurrence
         // bakes. Their GPU surfaces are Skia-budgeted, so they are inside
-        // `resource_bytes` — the number eviction decides on — already.
+        // `resource_bytes`, the number eviction decides on, already.
         let program_effect_est = self.snapshot_pool.program_effect_byte_usage()
             + self.program_effect_occurrences.borrow().byte_usage();
         // PROGRAM STATES: two budgeted GPU buffers per held state.
@@ -329,14 +329,14 @@ impl RenderState {
     /// ⇒ full fidelity. Used by the fast-mode engage-gating test to assert the
     /// magnitude + sustain logic directly, without depending on tile-cache raster
     /// timing (`save_layers` is only nonzero on frames that actually re-rasterize).
-    /// Not part of the FFI surface — a native test helper, like `vram_report`.
+    /// Not part of the FFI surface: a native test helper, like `vram_report`.
     pub fn fast_mode_active_for_test(&self) -> bool {
         self.last_interacting_for_test
     }
 
     /// TEST-ONLY: content hashes recomputed (memo misses) in the last frame's
-    /// staleness scan — the BLOK 3.3 gate observable. Not part of the FFI
-    /// surface — a native test helper, like `vram_report`.
+    /// staleness scan, the BLOK 3.3 gate observable. Not part of the FFI
+    /// surface: a native test helper, like `vram_report`.
     pub fn content_hash_recomputes_for_test(&self) -> u32 {
         self.content_hash_recomputes_last
     }
@@ -346,7 +346,7 @@ impl RenderState {
     /// 8f.1 warm-up isolation test to prove the warm-up scratch never leaks onto
     /// the real frame. Reads the GPU-backed surface via `read_pixels` through the
     /// context. Returns an empty vec if the read-back fails (degenerate surface).
-    /// Not part of the FFI surface — a native test helper, like `vram_report`.
+    /// Not part of the FFI surface: a native test helper, like `vram_report`.
     pub fn read_screen_rgba_for_test(&mut self) -> Vec<u8> {
         let w = self.screen.width();
         let h = self.screen.height();
@@ -371,7 +371,7 @@ mod tests {
 
     /// Pin the wire layout at representative offsets across the buffer.
     /// The TS parser (`FrameMetricsSnapshot.ts`) reads the SAME sequence, so the
-    /// offsets here are the shipped contract — if this test disagrees with the
+    /// offsets here are the shipped contract. If this test disagrees with the
     /// packing code, the TEST is wrong (the code is the wire format).
     #[test]
     fn pack_frame_metrics_round_trips_known_fields() {

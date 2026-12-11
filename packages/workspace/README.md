@@ -15,45 +15,45 @@ Put differently: engine is a set of reusable document-model primitives. Workspac
 
 ```
 src/
-├── index.ts                  — public barrel
-├── testing.ts                — @repo/workspace/testing subpath export
+├── index.ts                  # public barrel
+├── testing.ts                # @repo/workspace/testing subpath export
 │
-├── design-document/          — top-level design document composition
-│   ├── WorkspaceDoc.ts       — one open workspace (owns Y.Doc + everything below)
-│   └── WorkspacePage.ts      — per-page wrapper (owns one SceneGraph)
+├── design-document/          # top-level design document composition
+│   ├── WorkspaceDoc.ts       # one open workspace (owns Y.Doc + everything below)
+│   └── WorkspacePage.ts      # per-page wrapper (owns one SceneGraph)
 │
-├── indexes/                  — cross-page lookup indexes, kept in sync via NodeLifecycleHooks
-│   ├── ValueSourceIndex.ts   — referenced source path → exact ConsumerAddress[]
-│   ├── PropertySourceDiagnostics.ts — runtime invalid-binding state by ConsumerAddress
-│   └── ComponentRegistry.ts  — componentSet ids per page
+├── indexes/                  # cross-page lookup indexes, kept in sync via NodeLifecycleHooks
+│   ├── ValueSourceIndex.ts   # referenced source path → exact ConsumerAddress[]
+│   ├── PropertySourceDiagnostics.ts # runtime invalid-binding state by ConsumerAddress
+│   └── ComponentRegistry.ts  # componentSet ids per page
 │
-├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract for product integrations (WorkspaceSurface, events, reads, awareness, actions, plus event/snapshot/view shapes)
-│   ├── index.ts              — barrel of surface types
-│   └── types.ts              — WorkspaceSurface, WorkspaceEvents/Reads/Awareness/Actions, all *Event / *View / SceneSnapshot / PageMeta / WorkspaceMeta
+├── surface/                  # @repo/workspace/surface subpath export: types-only surface contract for product integrations (WorkspaceSurface, events, reads, awareness, actions, plus event/snapshot/view shapes)
+│   ├── index.ts              # barrel of surface types
+│   └── types.ts              # WorkspaceSurface, WorkspaceEvents/Reads/Awareness/Actions, all *Event / *View / SceneSnapshot / PageMeta / WorkspaceMeta
 │
-├── operations/               — @repo/workspace/operations subpath export — typed operation specs, LocalScene preview interpreter, committed-doc mutation helpers
-│   ├── index.ts              — barrel
-│   ├── types.ts              — Operation discriminated union, OperationResult<T>, 16 *Input shapes (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
-│   ├── applyOpToLocalScene.ts — isolated preview interpreter (Operation → LocalScene ghosts)
-│   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
-│   ├── addNodesOutsideHistory.ts — addNodesOutsideHistory(doc, pageId, nodes): page roots that are real content but never in undo history (add, the user's own edits and deletion, removal; removal finds them on whichever page they moved to and keeps anything else put inside them) — a stand-in a background job owns, e.g. an import's placeholder frame
-│   ├── createImportedWorkspace.ts — createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
-│   ├── values/                — direct atomic Property-source prepare+edit, indexed propagation, and consumer routing
-│   └── candidate/            — retained document compatibility helpers
-│       ├── preparedCandidateResourceStore.ts — verified resource bodies for snapshot hydration
-│       ├── rawWorkspaceUpdateProtection.ts — protected-root guard for raw updates
-│       └── index.ts          — public raw-update guard
+├── operations/               # @repo/workspace/operations subpath export: typed operation specs, LocalScene preview interpreter, committed-doc mutation helpers
+│   ├── index.ts              # barrel
+│   ├── types.ts              # Operation discriminated union, OperationResult<T>, 16 *Input shapes (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
+│   ├── applyOpToLocalScene.ts # isolated preview interpreter (Operation → LocalScene ghosts)
+│   ├── insertNodeForest.ts   # insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
+│   ├── addNodesOutsideHistory.ts # addNodesOutsideHistory(doc, pageId, nodes): page roots that are real content but never in undo history (add, the user's own edits and deletion, removal; removal finds them on whichever page they moved to and keeps anything else put inside them): a stand-in a background job owns, e.g. an import's placeholder frame
+│   ├── createImportedWorkspace.ts # createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
+│   ├── values/                # direct atomic Property-source prepare+edit, indexed propagation, and consumer routing
+│   └── candidate/            # retained document compatibility helpers
+│       ├── preparedCandidateResourceStore.ts # verified resource bodies for snapshot hydration
+│       ├── rawWorkspaceUpdateProtection.ts # protected-root guard for raw updates
+│       └── index.ts          # public raw-update guard
 │
-├── snapshots/                — canonical native scene data ⇄ a workspace
-│   ├── createWorkspaceFromNativeSnapshot.ts — validated hydration into an ephemeral document
-│   └── tokenSetResourceShape.ts — portable path-keyed ⇄ canonical identity-keyed mapping
+├── snapshots/                # canonical native scene data ⇄ a workspace
+│   ├── createWorkspaceFromNativeSnapshot.ts # validated hydration into an ephemeral document
+│   └── tokenSetResourceShape.ts # portable path-keyed ⇄ canonical identity-keyed mapping
 │
-├── web-import/               — @repo/workspace/web-import: captured web layers → SourceImportIR
+├── web-import/               # @repo/workspace/web-import: captured web layers → SourceImportIR
 │                               with an injected font resolver; shared by product import and agent URL attachments
 │
-├── undo/Undo.ts              — the undo surface: labels, scopes, effects, receipts, events
-├── history/HistoryManager.ts — store-agnostic history: performs undo / redo / atomic rollback
-└── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
+├── undo/Undo.ts              # the undo surface: labels, scopes, effects, receipts, events
+├── history/HistoryManager.ts # store-agnostic history: performs undo / redo / atomic rollback
+└── persistence/Persistence.ts # y-indexeddb wrapper with StrictMode safety
 ```
 
 The CRDT primitives (`SceneGraph`, `TokenStore`, `transact`, `FractionalIndex`, observer helpers, `NodeLifecycleHooks`) live in `@repo/engine` and are used directly.
@@ -72,7 +72,7 @@ const doc = await WorkspaceDoc.open({
 // → y-indexeddb attached, initial sync awaited, default page seeded if empty
 ```
 
-The sequencing guarantee is critical: **construct → attach → await sync → seed only if empty**. Never call `new WorkspaceDoc(...)` directly — the constructor is private. Seeding in the constructor would collide with persistence loading previously-saved state and cause duplicate-page accumulation on every re-entry (amplified 2× under React StrictMode). A concurrent-open coalescer ensures parallel `open()` calls on the same `workspaceId` share the same in-flight boot.
+The sequencing guarantee is critical: **construct → attach → await sync → seed only if empty**. Never call `new WorkspaceDoc(...)` directly: the constructor is private. Seeding in the constructor would collide with persistence loading previously-saved state and cause duplicate-page accumulation on every re-entry (amplified 2× under React StrictMode). A concurrent-open coalescer ensures parallel `open()` calls on the same `workspaceId` share the same in-flight boot.
 
 A server-backed document can defer that seed. With `onFreshDocument: async () => 'await-authority'`, an empty document binds no roots, writes nothing and starts no runtime; `isAwaitingAuthority()` is true and only `ydoc`, `id`, `captureSnapshot` and `destroy` are usable. The owner then calls `completeFreshHydration('seed')` when the server reports the document missing, or `completeFreshHydration('authoritative')` once the server's state has been applied to `ydoc` (an empty state rejects with `WorkspaceAuthoritativeStateEmptyError`, code `AUTHORITATIVE_STATE_EMPTY`). `whenHydrated()` resolves when initialization completes. The option is ignored for persisted documents, and without it every fresh document seeds as before. Because `open()` is pooled per id, the first opener's policy wins.
 
@@ -92,7 +92,7 @@ Barrel exports from `./src/index.ts`:
 | `inspectRawWorkspaceUpdateProtection`                                                   | checks raw updates before document persistence                                            |
 | `inspectWorkspaceSnapshot`                                                              | checks a complete state before it becomes a stored document, without building it          |
 
-`SceneGraph`, `TokenStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/tokens` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
+`SceneGraph`, `TokenStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/tokens` directly: consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
 
 ## Document-wide value previews
 
@@ -185,24 +185,24 @@ Never import `@repo/workspace/testing` from production code.
 
 ```
 ydoc
-├── meta               Y.Map<string, unknown>   — workspaceId, workspaceName, createdAt, updatedAt, storeVersion, baseFontSize
+├── meta               Y.Map<string, unknown>   # workspaceId, workspaceName, createdAt, updatedAt, storeVersion, baseFontSize
 ├── pages              Y.Map<pageId, Y.Map>
-│     └── <pageId>     Y.Map                   — sys:id, sys:name, sys:index, sys:version, nodes
-│           └── nodes  Y.Map<nodeId, Y.Map>    — managed by engine's SceneGraph
-├── tokenSets          Y.Map<tokenSetId, Y.Map> — Token Sets with nested `tokens`
-├── themes             Y.Map<themeId, Y.Map>    — Token Themes with `tokenSetStatuses`
-├── themeGroups        Y.Map<themeGroupId, Y.Map> — Token Theme Groups with `themeIds`
-├── activeThemes       Y.Map<themeGroupId, themeId> — shared Token Theme context
+│     └── <pageId>     Y.Map                   # sys:id, sys:name, sys:index, sys:version, nodes
+│           └── nodes  Y.Map<nodeId, Y.Map>    # managed by engine's SceneGraph
+├── tokenSets          Y.Map<tokenSetId, Y.Map> # Token Sets with nested `tokens`
+├── themes             Y.Map<themeId, Y.Map>    # Token Themes with `tokenSetStatuses`
+├── themeGroups        Y.Map<themeGroupId, Y.Map> # Token Theme Groups with `themeIds`
+├── activeThemes       Y.Map<themeGroupId, themeId> # shared Token Theme context
 ├── tokenSetStatuses   Y.Map<tokenSetId, 'enabled' | 'reference-only' | 'disabled'>
-├── programs           Y.Map<programId, Y.Map> — program definitions (name, role, source, inputs, pass?, bleed?), `doc.programs`
-└── comments           Y.Map<threadId, Y.Map>  — comment threads (CommentStore), outside history
+├── programs           Y.Map<programId, Y.Map>  # program definitions (name, role, source, inputs, pass?, bleed?), `doc.programs`
+└── comments           Y.Map<threadId, Y.Map>  # comment threads (CommentStore), outside history
 ```
 
-This view's text-editing target is NOT in the Y.Doc. `doc.setLocalEditingNodeId(...)` inside `doc.atomic('Enter editing' / 'Exit editing', …)` records it as a local history effect (`Undo.recordLocalEffect`) on that action's undo entry — minting the entry when the action writes nothing else — so undo/redo restore it while the document stays untouched. Older documents may still carry a legacy `editingSessions` root; it stays in `KNOWN_ROOTS` (hydration and raw-update protection accept it) and is otherwise ignored.
+This view's text-editing target is NOT in the Y.Doc. `doc.setLocalEditingNodeId(...)` inside `doc.atomic('Enter editing' / 'Exit editing', …)` records it as a local history effect (`Undo.recordLocalEffect`) on that action's undo entry, minting the entry when the action writes nothing else, so undo/redo restore it while the document stays untouched. Older documents may still carry a legacy `editingSessions` root; it stays in `KNOWN_ROOTS` (hydration and raw-update protection accept it) and is otherwise ignored.
 
 Each page gets its own `SceneGraph` instance scoped to `page.nodes`. The Token store reads the five canonical top-level Y.Maps (`tokenSets` / `themes` / `themeGroups` / `activeThemes` / `tokenSetStatuses`). Older root names are unsupported schema, not compatibility aliases.
 
-Node layout inside `yNodes.get(nodeId)` is documented in `@repo/engine/scene/keys.ts` — `sys:*` for identity + ordering, per-component prefixes (`transform:`, `appearance:`, `text:`, …) for scalars, bare keys (`fills`, `strokes`, `effects`, `points`, `path`, `bindings`, `themeOverrides`) for nested Y types.
+Node layout inside `yNodes.get(nodeId)` is documented in `@repo/engine/scene/keys.ts`: `sys:*` for identity + ordering, per-component prefixes (`transform:`, `appearance:`, `text:`, …) for scalars, bare keys (`fills`, `strokes`, `effects`, `points`, `path`, `bindings`, `themeOverrides`) for nested Y types.
 
 A text node's body is a Y.Doc of its own, owned by the engine's `TextBodyStore` (one per workspace Y.Doc; `WorkspaceDoc` disposes it on destroy). The node map carries the body's update log under `text:body`, so persistence, sync, snapshots and page duplication carry bodies without anything here knowing about them; a legacy nested `text:doc` is read in place and converted on its first write. See the engine README, "Body documents".
 
@@ -211,14 +211,14 @@ A text node's body is a Y.Doc of its own, owned by the engine's `TextBodyStore` 
 All mutations route through `transact(ydoc, origin, fn)` from `@repo/engine/scene`. Two
 wrappers stamp the right origin:
 
-- **`doc.atomic(label, fn)`** — user-visible action. `fn` can be sync or async (any number
+- **`doc.atomic(label, fn)`**: user-visible action. `fn` can be sync or async (any number
   of `await`s inside). The method always returns `Promise<T>`. Every Y.Doc write inside
   becomes:
   - one entry on the undo stack, labeled
   - one outbound update bundle for collaboration peers: on Yjs the action
     holds the document (`outboundHeld` / `onOutboundRelease`) and the realtime
-    client sends every local update written meanwhile — chunks across `await`s
-    and the rollback compensation included — as one `Y.mergeUpdates` record on
+    client sends every local update written meanwhile, chunks across `await`s
+    and the rollback compensation included, as one `Y.mergeUpdates` record on
     release (a lone update unchanged; split at 64 MiB, or the inline frame size
     without a staged transport). Local persistence still writes per transaction,
     and a hosted document's durable outbox keeps each update of a hold that
@@ -228,12 +228,12 @@ wrappers stamp the right origin:
   - one IndexedDB flush
   - one selection sidecar snapshot
 
-  Reentrant: nested `atomic(...)` calls from within an outer atomic's `fn` are no-ops —
+  Reentrant: nested `atomic(...)` calls from within an outer atomic's `fn` are no-ops;
   writes flow into the outer atom under the outer's label. Top-level `atomic` calls
   serialize through a per-doc `ActionQueue` so concurrent callers (e.g. `Promise.all`)
   never overlap. `open()` and `commit()` both call `Undo.stopCapturing()` so an
   atomic's entry never coalesces with a sibling write that lands within history's
-  500 ms capture window — necessary because the window merges same-window writes
+  500 ms capture window: necessary because the window merges same-window writes
   across origins (so e.g. a `ySyncPlugin` typing burst that fires right after
   `'Enter editing'` would otherwise be undone together with it). `doc.undo.undo` /
   `redo` run through the same queue, so Cmd+Z waits for an in-flight atomic.
@@ -243,7 +243,7 @@ wrappers stamp the right origin:
   thrown to the caller (with `rolledBack: true` signaling document state is restored).
 
 ```ts
-// User-visible gesture — one labeled undo stack entry.
+// User-visible gesture: one labeled undo stack entry.
 await doc.atomic('Move', () => {
   for (const id of selectedIds) {
     page.sceneGraph.updateComponent(id, 'transform', { x: newX, y: newY });
@@ -251,7 +251,7 @@ await doc.atomic('Move', () => {
 });
 ```
 
-- **`doc.ephemeralLive(fn)`** — drag-tick presence writes during a gesture. NOT
+- **`doc.ephemeralLive(fn)`**: drag-tick presence writes during a gesture. NOT
   tracked by undo. Bypasses the action queue. Paired with one `doc.atomic` on pointerup
   to land the whole gesture as a single labeled undo step.
 
@@ -273,7 +273,7 @@ local history effects, receipts and amendments. `peekUndoLabel()` / `peekRedoLab
 return the top entry's label for UI display; `on('stack-item-added' |
 'stack-item-popped', cb)` lets sidecars stamp and read `meta` on entries (an entry's
 `label` and labelled `origin` are mirrored into its `meta` before any subscriber runs).
-A transaction is tracked when its origin — or its constructor — was registered with
+A transaction is tracked when its origin, or its constructor, was registered with
 `addTrackedOrigin` (the document itself, open atomic origins, the ProseMirror binding
 key).
 
@@ -293,7 +293,7 @@ It knows nothing about Yjs: an entry is `{ label, origin, meta, steps, effects }
 before/after, entity `lifecycle` incarnations, opaque per-body `text` changes) and
 `effects` are local history effects and receipt amendments. Every transaction the
 document classifies as history's (`Undo.classifyHistoryTransaction`: tracked, written
-by history, or — while an atomic is open — another writer's) reaches it through
+by history, or, while an atomic is open, another writer's) reaches it through
 `attachYjsHistoryRecorder`.
 
 Undo inverts an entry's steps newest first, each only while the store still holds what
@@ -305,8 +305,8 @@ delete still apply. The writes undo makes are recorded like any others and becom
 redo entry.
 
 **Retention.** Each tracked or history batch carries what the store kept alive for it
-(removed content, deleted text). It follows the action — an undone entry hands it to its
-redo counterpart — and is released (and the Yjs content collected) when the action leaves
+(removed content, deleted text). It follows the action (an undone entry hands it to its
+redo counterpart) and is released (and the Yjs content collected) when the action leaves
 history from the bottom: trimmed past 100 entries, or `clear()`. An entry discarded from
 the top (redo invalidated, rolled back, found dead) hands its retention to the newest
 remaining undo entry instead, since an older entry may still reach an incarnation
@@ -317,15 +317,15 @@ only their own redo would bring back. Memory is therefore bounded by what the at
 open.
 
 **Atomic rollback.** A failed atomic is rolled back by `HistoryManager.rollbackScope`
-from the steps the action recorded — one compensation transaction, newest first, theirs
-wins — then the action's entries are dropped (each emits `stack-item-popped`, with
+from the steps the action recorded (one compensation transaction, newest first, theirs
+wins), then the action's entries are dropped (each emits `stack-item-popped`, with
 `activeHistoryAction === 'rollback'`) and the detached redo branch is restored, unless
 another tracked writer's entries (typing) remain from the action's time, which invalidate
-it as a commit would. While an action is open, other writers' transactions — including a held
-action's (below) — are observed: a key a peer wrote during the action re-bases the action's step on the peer's value (rollback stops there, it never
+it as a commit would. While an action is open, other writers' transactions (including a held
+action's, below) are observed: a key a peer wrote during the action re-bases the action's step on the peer's value (rollback stops there, it never
 writes past it), and an entity the action created is NOT removed while content a peer
 wrote into it during the action survives (a remote node on a page the action added, text
-typed into a body it created) — the action's own writes inside still go. This replaces
+typed into a body it created); the action's own writes inside still go. This replaces
 the earlier `Y.UndoManager.deleteFilter` / remote-dependency / metadata-journal machinery.
 
 **Held actions and nodes outside history.** `doc.holdAction(label)` writes one action
@@ -348,7 +348,7 @@ its own out first, keeping its place on the canvas.
 
 **Other tracked writers during an action.** A long action (sliced Duplicate page,
 imports, a sliced `applyPatch`) stays one entry holding only its own writes (its origin
-and the document's). Another tracked writer — typing through the ProseMirror binding —
+and the document's). Another tracked writer, typing through the ProseMirror binding,
 keeps entries of its own, coalescing only with its own writes in the 500 ms window. A
 rollback takes only the action's entries: the typing entries stay.
 
@@ -358,8 +358,8 @@ action's entry can be older than typing it later wrote over). For every property
 writer meets meanwhile, history keeps the order of the writes: each entry's latest
 write, over a base no entry can take back. Undoing an entry removes only its writes,
 and the property takes the newest remaining write (or the base); redo puts them back;
-a rollback removes the action's writes for good. Writes outside history — a peer's, a
-discarded held action's, an entry trimmed off the bottom — are permanent and win over
+a rollback removes the action's writes for good. Writes outside history (a peer's, a
+discarded held action's, an entry trimmed off the bottom) are permanent and win over
 everything older, and a value the store holds that the timeline does not expect is
 such a write. A timeline lives in memory only while the entries
 that wrote it are in history, holds at most one write per entry, and one left with a
@@ -370,7 +370,7 @@ Intended differences from `Y.UndoManager` (pinned by `__tests__/history/history-
 everything else by the differential property test in `__tests__/history/invariants/`,
 which keeps a test-only `Y.UndoManager` oracle, `_yjsUndoOracle.ts`, injected through
 `WorkspaceTesting.openFromUpdate`'s undo factory): the manager judges the store's state
-where Yjs judges item history — a peer storing the value we wrote does not make our undo
+where Yjs judges item history: a peer storing the value we wrote does not make our undo
 dead; a peer value restored by our own undo is not overwritten by a deeper undo; a
 re-created and undone id does not block restoring the original. It also avoids two Yjs
 defects: undoing a delete after a peer wrote into the deleted node restores the node
@@ -380,7 +380,7 @@ next sync.
 
 ### `atomicWithStackItemMeta(doc, label, patchMeta, fn)`
 
-Generic helper for "open a labelled atomic AND stamp custom meta onto the resulting stack item before the global sidecar runs". The default flow is the global subscriber (e.g. `useUndoSelectionSidecar` in apps/web) writing a POST-write snapshot on every `stack-item-added`. For atomics where the post-write state isn't what should be restored on undo (the wrapper / unwrap / delete-selection / create-via-tool family — anything that mutates `selectedIds` as part of the same action), this helper lets the caller stamp PRE-write meta + raise an opt-out flag the global subscriber respects.
+Generic helper for "open a labelled atomic AND stamp custom meta onto the resulting stack item before the global sidecar runs". The default flow is the global subscriber (e.g. `useUndoSelectionSidecar` in apps/web) writing a POST-write snapshot on every `stack-item-added`. For atomics where the post-write state isn't what should be restored on undo (the wrapper / unwrap / delete-selection / create-via-tool family; anything that mutates `selectedIds` as part of the same action), this helper lets the caller stamp PRE-write meta + raise an opt-out flag the global subscriber respects.
 
 ```ts
 await atomicWithStackItemMeta(
@@ -397,10 +397,10 @@ await atomicWithStackItemMeta(
 Contract:
 
 - `patchMeta` fires synchronously while the stack item is on top of the undo stack. It can `meta.set(...)` any keys.
-- If the atomic body produces NO tracked Yjs writes, no stack item is created — `patchMeta` is never invoked. The internal one-shot listener self-unsubscribes; a `finally { off() }` safety belt cleans up regardless so stale listeners never stamp the NEXT atomic.
+- If the atomic body produces NO tracked Yjs writes, no stack item is created: `patchMeta` is never invoked. The internal one-shot listener self-unsubscribes; a `finally { off() }` safety belt cleans up regardless so stale listeners never stamp the NEXT atomic.
 - Data-driven, not order-dependent. Whether the global subscriber's listener fires before or after this helper's, the final stack-item meta is consistent because callers stamp explicit opt-out flags (e.g. `SKIP_GLOBAL_SELECTION_KEY`) instead of racing to write the same key last.
 
-Apps/web's `atomicWithPreSelectionSnapshot` is a thin specialization of this — bakes in the SKIP flag + selection-snapshot key so callers only pass the snapshot itself.
+Apps/web's `atomicWithPreSelectionSnapshot` is a thin specialization of this: bakes in the SKIP flag + selection-snapshot key so callers only pass the snapshot itself.
 
 Change-source classification and geometry source recognition belong to the
 owning `WorkspaceDoc`. It installs `classifyChangeSource` on every page graph,
@@ -424,8 +424,8 @@ exact publication proof; effective geometry still resolves normally.
 
 Kept in sync via per-page `NodeLifecycleHooks` (hook contract defined in `@repo/engine/scene`):
 
-- **`ValueSourceIndex`** — `referenced source path → ConsumerAddress[]`, where each address preserves page, direct-node or instance-override ownership, and the exact binding target. A source is indexed under every referenced path, so `{a} * {b}` registers under both. Exact consumer keys back propagation, diagnostics, and rename-with-consumers; a bounded `page + owner node → Set<consumerKey>` reverse lookup keeps removal O(k) instead of scanning all paths.
-- **`ComponentRegistry`** — `pageId → Set<componentSetId>`. Used by renderer
+- **`ValueSourceIndex`**: `referenced source path → ConsumerAddress[]`, where each address preserves page, direct-node or instance-override ownership, and the exact binding target. A source is indexed under every referenced path, so `{a} * {b}` registers under both. Exact consumer keys back propagation, diagnostics, and rename-with-consumers; a bounded `page + owner node → Set<consumerKey>` reverse lookup keeps removal O(k) instead of scanning all paths.
+- **`ComponentRegistry`**: `pageId → Set<componentSetId>`. Used by renderer
   scene-geometry projection and component operations.
 
 Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from both indexes, attached via `SceneGraph.setHooks`. On page removal, both indexes drop the page's entries.
@@ -434,10 +434,10 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 
 `Persistence` wraps `y-indexeddb` with two pieces of glue:
 
-- **StrictMode safety** — `destroy()` awaits the provider's in-flight `whenSynced` before tearing down so React 19's double-mount-then-unmount (yjs/y-indexeddb#20) doesn't truncate the IDB write.
-- **Canonical DB name** — `workspaceDbName(id)` derives the IndexedDB database name from the workspace id, so distinct workspaces get isolated stores.
+- **StrictMode safety**: `destroy()` awaits the provider's in-flight `whenSynced` before tearing down so React 19's double-mount-then-unmount (yjs/y-indexeddb#20) doesn't truncate the IDB write.
+- **Canonical DB name**: `workspaceDbName(id)` derives the IndexedDB database name from the workspace id, so distinct workspaces get isolated stores.
 
-The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
+The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out: hooks and seeding run on a hydrated document, never a half-loaded one.
 
 ## Imports that hold their place
 
@@ -510,7 +510,7 @@ message; deleting the first message deletes the thread, deleting a reply
 empties it. A message may record an agent hand-off
 (`{ sessionId, turnId, status }`).
 
-Comments are document content — they sync, persist and move the revision — but
+Comments are document content (they sync, persist and move the revision) but
 are never undone: writes use the untracked `COMMENTS_ORIGIN` and the root is not
 one of history's roots. They go through the document's write guard, so only
 someone who can edit the document can comment. Reads are snapshots, rebuilt
@@ -530,7 +530,7 @@ thrown on. Older clients reject a document carrying this root
 
 A page may carry a `role` (`PageRole`, page key `role`); absent, or any value but
 `library`, is an ordinary page. A **library page** holds component definitions
-the document uses but nobody works on — the copies a `.fig` file keeps on its
+the document uses but nobody works on: the copies a `.fig` file keeps on its
 internal canvas, and later the copies of components used from a library. A
 document has at most one: `ensureLibraryPage()` answers it, adding it as
 `Library components` (after every page, in no group) when there is none, and
@@ -550,7 +550,7 @@ change, and a client older than it shows the page as an ordinary one.
 
 ## Page canvas background
 
-`WorkspacePage.canvasBackground` is the page's own stored background (`parsePageCanvasBackground` refuses anything that is not a whole one), or `null`. `DEFAULT_PAGE_CANVAS_COLOR` (`#fafafa`) is the light-theme colour a page without one is drawn on — the product's default work surface is this constant — and `pagePreviewBackground(page)` is the colour a page preview is drawn on: the stored colour, else that default, never the viewer's theme or preference.
+`WorkspacePage.canvasBackground` is the page's own stored background (`parsePageCanvasBackground` refuses anything that is not a whole one), or `null`. `DEFAULT_PAGE_CANVAS_COLOR` (`#fafafa`) is the light-theme colour a page without one is drawn on (the product's default work surface is this constant) and `pagePreviewBackground(page)` is the colour a page preview is drawn on: the stored colour, else that default, never the viewer's theme or preference.
 
 ## Revisions and snapshots
 
@@ -561,11 +561,11 @@ Two APIs answer two different questions, and mixing them up is expensive.
 | `doc.getRevision()`     | flat in document size (~0.1–0.5ms) | "has the document moved, and is it the state a stored artifact was built from?" |
 | `doc.captureSnapshot()` | O(document size)                   | "give me bytes I can rebuild this document from"                                |
 
-`getRevision()` hashes an encoded Yjs snapshot — the state vector **plus** the delete set. That pair is a complete identity of document state (every item any client created, and which of them are deleted), it is stable across processes and tabs, and its encoding stays small no matter how much content the document holds. A plain state vector is not enough: a deletion would not move it.
+`getRevision()` hashes an encoded Yjs snapshot: the state vector **plus** the delete set. That pair is a complete identity of document state (every item any client created, and which of them are deleted), it is stable across processes and tabs, and its encoding stays small no matter how much content the document holds. A plain state vector is not enough: a deletion would not move it.
 
 It deliberately does not reuse `computeImageHash` from `@repo/shared`. That digest answers "are these the same bytes", which is a different question with a different migration cost; a document identity must not be pinned to the image registry's key format.
 
-`captureSnapshot()` returns `{ workspaceId, update, revision }` — a full, self-contained serialization, so it belongs on deliberate capture paths (rendering a preview, handing a document to an isolated worker) and nowhere near a per-edit path. `WorkspaceDoc.createEphemeralFromSnapshot(snapshot)` rebuilds an unpersisted, fully initialized document from one.
+`captureSnapshot()` returns `{ workspaceId, update, revision }`: a full, self-contained serialization, so it belongs on deliberate capture paths (rendering a preview, handing a document to an isolated worker) and nowhere near a per-edit path. `WorkspaceDoc.createEphemeralFromSnapshot(snapshot)` rebuilds an unpersisted, fully initialized document from one.
 
 ```ts
 // Cheap: fires once per committed Yjs transaction (every keystroke,
@@ -578,7 +578,7 @@ const stop = doc.subscribeRevision((revision) =>
 const snapshot = doc.captureSnapshot();
 ```
 
-`subscribeRevision` hands the listener a revision, never a snapshot — a subscription that materialized the document would make every keystroke cost the whole document. Yjs flattens nested transactions before emitting `afterTransaction`, so one outer transaction yields exactly one notification.
+`subscribeRevision` hands the listener a revision, never a snapshot: a subscription that materialized the document would make every keystroke cost the whole document. Yjs flattens nested transactions before emitting `afterTransaction`, so one outer transaction yields exactly one notification.
 
 ## Compact conversion
 
@@ -612,12 +612,12 @@ product sets it from `VITE_DOCUMENT_STORE`). The public surface is unchanged;
 
 What lives where:
 
-- **Compact entities** — `meta` (workspace meta + active themes / set
+- **Compact entities**: `meta` (workspace meta + active themes / set
   statuses), `page` / `pageGroup` (strip position and group are the
   placement), nodes (one `CompactSceneGraph` per page, handed out as the page's
   `sceneGraph`), tokens (the unchanged `TokenStore` over `CompactTokenMirror`).
   Text bodies are per-node Y.Docs whose updates are `text` ops.
-- **Resource Y.Doc** (`doc.ydoc` on this backend) — images, fonts, font
+- **Resource Y.Doc** (`doc.ydoc` on this backend): images, fonts, font
   bodies, plugin data and the server ledgers, unchanged. Plugin data stays
   undoable: ONE history spans both stores through `RoutedHistoryTarget`
   (`['pluginData', …]` paths to the Y.Doc, everything else to the compact
@@ -650,14 +650,14 @@ Writes and history:
 - `getRevision()` folds the committed batch chain, the pending op ids and the
   resource Y.Doc's identity; an acknowledgement without an interleaving
   remote batch does not move it. `captureSnapshot()` is a `CWS1` capture
-  (the effective state as one settled CDS2 snapshot — the same state gives
-  the same bytes whether or not the server answered — plus the resource
+  (the effective state as one settled CDS2 snapshot (the same state gives
+  the same bytes whether or not the server answered) plus the resource
   update);
   `createEphemeralFromSnapshot` recognises it.
 
 Transport. A compact document connects to a `CompactTransport`
 (`compact.transport`): a link that is the document's `CompactOutbox` and
-answers through `acknowledge` / `reject` / `applyRemote` / `resendPending` —
+answers through `acknowledge` / `reject` / `applyRemote` / `resendPending`,
 the seam the v4 realtime client implements. Without one it talks to a
 `CompactLoopbackServer`: a private TRUSTING one by default (sequences every
 batch locally, holds no state), or a shared VALIDATING one (runs `applyOps`
@@ -672,8 +672,8 @@ snapshot reload of the same generation). The Yjs realtime client refuses compact
 state; hosted compact sessions use the separate v4 batch realtime client.
 
 Persistence (`persistence/CompactPersistence.ts`, `WorkspaceDoc.open` on this
-backend): a write-ahead log in `<db>:compact` — the CDS2 committed snapshot,
-the batches sequenced since, and the unanswered pending batches — written one
+backend): a write-ahead log in `<db>:compact` (the CDS2 committed snapshot,
+the batches sequenced since, and the unanswered pending batches) written one
 small IndexedDB transaction per ledger event, compacted after 500 log entries
 or 5 s of quiet. Reopening replays the log and restores and re-sends the
 pending batches, so a reload keeps local edits. Beside them it keeps the
@@ -690,14 +690,14 @@ compact store with `CRYSTAL_WORKSPACE_BACKEND=compact` (read by
 
 ## Editing sessions
 
-`doc.setLocalEditingNodeId(nodeId | null)` sets this view's editing target with history (see above); `doc.setLocalEditingNodeIdSilently(nodeId | null)` sets it without any history entry, used by system-driven exits — page switch, selection pruning on external node removal. History replay applies only while the target is still the value the entry set, so a later change wins. `doc.getLocalEditingNodeId()` reads it; `doc.subscribeEditingSessions(cb)` notifies on every change, including undo/redo (the product editing-store bridge).
+`doc.setLocalEditingNodeId(nodeId | null)` sets this view's editing target with history (see above); `doc.setLocalEditingNodeIdSilently(nodeId | null)` sets it without any history entry, used by system-driven exits: page switch, selection pruning on external node removal. History replay applies only while the target is still the value the entry set, so a later change wins. `doc.getLocalEditingNodeId()` reads it; `doc.subscribeEditingSessions(cb)` notifies on every change, including undo/redo (the product editing-store bridge).
 
 ## House rules
 
 - **Every mutation goes through `transact(...)`** (or `await doc.atomic(...)` / `doc.ephemeralLive`). Use `doc.atomic` for user-visible actions so the undo label is set.
-- **Never attach `observeDeep` on an ancestor of `yNodes`** — use shallow `observe` + per-entity observers. (See the engine README's observer pipeline notes for why.)
+- **Never attach `observeDeep` on an ancestor of `yNodes`**: use shallow `observe` + per-entity observers. (See the engine README's observer pipeline notes for why.)
 - **Hooks must not mutate synchronously**. Defer with `queueMicrotask()` if you must.
-- **Respect the constructor's privacy** — go through `WorkspaceDoc.open()` (production) or `WorkspaceTesting.open()` (tests).
+- **Respect the constructor's privacy**: go through `WorkspaceDoc.open()` (production) or `WorkspaceTesting.open()` (tests).
 - **Shadow cache is reference-stable across unchanged slots** (managed by engine). When writing consumers, lean on `Object.is` comparisons.
 - **`Y.Array` entries inside fills/strokes/effects carry `sys:index`**. Use `sortedArrayEntriesBySysIndex` from `@repo/engine/scene` to read them in order.
 

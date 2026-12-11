@@ -9,10 +9,10 @@ import { expect } from 'vitest';
  * `SpatialMirrorAffine.browser.test.ts` (real Chromium, reads the matrix the CSS
  * engine resolved that list to). Both compare against `transformAffine` for the
  * same transform, so agreement is only possible if the CSS means what it looks
- * like — a substring check could not tell the difference.
+ * like: a substring check could not tell the difference.
  *
  * The mirror emits one `matrix()` under `transform-origin: 0 0`, so the expected
- * value is `transformAffine` UNCONJUGATED — there is no origin translate pair
+ * value is `transformAffine` UNCONJUGATED. There is no origin translate pair
  * left to wrap it in. The evaluator below nonetheless stays general over the
  * whole transform-list grammar rather than narrowing to `matrix`: a regression
  * to named operations then lands here as a different MATRIX, which says what
@@ -33,15 +33,15 @@ export interface MirrorAffineCase {
  *
  * Chosen so every plausible way of getting the CSS wrong moves at least one
  * matrix component by O(1) rather than by a rounding error:
- *   - skew absent, and skew explicitly `0` — the rows that pin "adding the field
+ *   - skew absent, and skew explicitly `0`: the rows that pin "adding the field
  *     changed nothing" for every node that has no shear;
- *   - skew with no rotation, in both signs — isolates the SIGN of the shear,
+ *   - skew with no rotation, in both signs: isolates the SIGN of the shear,
  *     which a rotated case can disguise;
- *   - rotation together with skew — the two are independent and must not collapse
+ *   - rotation together with skew: the two are independent and must not collapse
  *     into one another;
- *   - skew together with a flip — pins the reflection to the RIGHT of the
+ *   - skew together with a flip: pins the reflection to the RIGHT of the
  *     rotate-skew matrix, where `transformAffine` puts it;
- *   - a rotation past a half turn — no accidental absolute values or wrapping;
+ *   - a rotation past a half turn: no accidental absolute values or wrapping;
  *   - a shear near the persistable bound, where the Y axis is nearly parallel to
  *     the X axis, so the Y column's LENGTH is what a wrong shear notation gets
  *     wrong by the largest factor (`sec 89°` is 57).
@@ -147,8 +147,8 @@ const TRANSLATION_KEYS = ['tx', 'ty'] as const;
  * Tolerances for {@link expectAffineEqual}, one per KIND of component.
  *
  * A basis cell is dimensionless and of order 1; a translation is a length and
- * can be in the hundreds. Whatever rounds them — our own formatting, or a
- * browser re-serializing a computed style — rounds them to a shared number of
+ * can be in the hundreds. Whatever rounds them (our own formatting, or a
+ * browser re-serializing a computed style) rounds them to a shared number of
  * DIGITS, so the absolute residue it leaves is proportional to the magnitude,
  * and one bound cannot describe both without being far too loose for the half it
  * does not fit.
@@ -162,7 +162,7 @@ export interface AffineTolerance {
  * Assert two matrices agree component by component.
  *
  * Compared as six scalars rather than with `toEqual` so a failure names the
- * component that drifted — a wrong shear sign shows up in `c`/`d` alone, and a
+ * component that drifted: a wrong shear sign shows up in `c`/`d` alone, and a
  * Y column built as `(tan k, 1)` instead of `(sin k, cos k)` shows up as one
  * that is `sec k` too long.
  */
@@ -267,8 +267,8 @@ function functionMatrix(name: string, args: readonly number[]): Affine2D {
  *
  * jsdom hands `getComputedStyle().transform` back as the unparsed declaration,
  * so the jsdom spec has to do the CSS engine's job itself. Written generically
- * over the function grammar — NOT over the particular list the mirror happens to
- * emit — so a changed order, a changed sign or a dropped function all land as a
+ * over the function grammar, NOT over the particular list the mirror happens to
+ * emit, so a changed order, a changed sign or a dropped function all land as a
  * different matrix rather than passing unnoticed. The real-browser spec checks
  * this evaluator against Chromium on the same corpus.
  */

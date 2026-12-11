@@ -7,7 +7,7 @@ const MAX_EXPORT_TEXT_WORKING_BYTES = 512 * 1024 * 1024;
 /**
  * Text-layout working memory render-core's raster export admits for this scene's text, by
  * render-core's own admission rule (`render/text/layout.rs`: a 64 KiB allowance per constructed
- * paragraph plus 256 bytes per input byte, every pass admitted up front — two passes covers a
+ * paragraph plus 256 bytes per input byte, every pass admitted up front; two passes covers a
  * truncation re-fit or a text stroke).
  */
 export function sceneTextLayoutBytes(graph: SceneGraphLike): number {

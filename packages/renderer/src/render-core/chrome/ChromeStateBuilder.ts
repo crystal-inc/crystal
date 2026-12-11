@@ -30,7 +30,7 @@ import type { CollectedSelectionChrome } from './collectSelectionChrome';
  * which owns the move-tool gating). 7f.3 fills the REMOTE channel:
  * `remoteCursors` (the eased positions from `RemoteCursorInterpolator`) onto the
  * `cursors` wire array, and `remoteSelections` (each peer's box in their color)
- * onto the dedicated remote-selection wire path — both additive, the local
+ * onto the dedicated remote-selection wire path; both additive, the local
  * selection / cursor-empty path is untouched.
  */
 
@@ -52,7 +52,7 @@ export interface ChromeStateInputs {
   /**
    * Precomputed hover outline (the hovered element's world CONTOUR) from
    * `collectHoverChrome`, which owns the gating (move tool, hovered). `null`
-   * when no outline. A SELECTED element still gets one — the selection frame is
+   * when no outline. A SELECTED element still gets one: the selection frame is
    * a rectangle with handles, this is the element's own shape.
    */
   hover: FlatChromeHover | null;
@@ -82,7 +82,7 @@ export interface ChromeStateInputs {
   penGuides?: readonly FlatPenGuide[];
   /**
    * Precomputed layout-grid overlay bands from `collectLayoutGridsChrome`, which
-   * walks EVERY frame-with-grids in the scene (not just the selection — the
+   * walks EVERY frame-with-grids in the scene (not just the selection: the
    * reference tool shows grids on unselected frames too). Empty when no frame carries a
    * visible layout grid.
    */
@@ -109,7 +109,7 @@ export interface ChromeStateInputs {
    */
   measureLabels?: readonly FlatChromeLabel[];
   /**
-   * Remote collaborators' cursors (7f.3) — already EASED world positions from
+   * Remote collaborators' cursors (7f.3): already EASED world positions from
    * `RemoteCursorInterpolator.tick(now)`, which holds the per-user smoothing
    * state and is ticked by the caller each frame. The builder stays pure: it just
    * forwards the eased positions onto the `cursors` wire array. Empty until
@@ -137,7 +137,7 @@ export interface ChromeStateInputs {
 /** Build the per-frame chrome snapshot from the current imperative inputs. */
 export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
   // The shared size badge rides the labels array; container
-  // labels (7b.5) are APPENDED alongside them — both feed the one Rust
+  // labels (7b.5) are APPENDED alongside them: both feed the one Rust
   // label-draw path, but they're separate concerns. Where the two describe the
   // SAME box, `collectSelectionChrome` has already placed them on opposite
   // edges of it, so there is no collision check between the arrays here.

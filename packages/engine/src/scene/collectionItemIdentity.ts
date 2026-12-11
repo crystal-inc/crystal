@@ -2,7 +2,7 @@
  * Resolve an item id against a VIEW of a collection (a POJO array), with one
  * safe fallback for LEGACY rows stored before ids were mandatory: when no item
  * carries `itemId`, the intent's transient `itemIndex` hint (or the only
- * unstamped item) names the row the id was fabricated for — and only an
+ * unstamped item) names the row the id was fabricated for, and only an
  * unstamped row may be named that way, so the fallback can never redirect an
  * edit onto an item that has an identity of its own. Every row written today
  * has an id, so the fallback answers only for such legacy rows; the write

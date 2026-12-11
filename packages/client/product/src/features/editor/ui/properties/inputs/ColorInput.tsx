@@ -155,14 +155,14 @@ export function ColorInput({
         : null,
   });
   const opacityBindable = !!(nodeId && opacityBinding);
-  // Named after the PROPERTY — `Token binding: Fill 1 color` — matching every
+  // Named after the PROPERTY (`Token binding: Fill 1 color`) matching every
   // other bound property, so one lookup finds a binding whatever its type.
   const bindingAccessibleName = `Token binding: ${ariaLabel}`;
 
   // A PLAIN color carrying a modifier: the entry's `source` is a hex LITERAL (not
   // a token reference) and a modifier rides on it. In that case the swatch /
   // fill shows the RESOLVED (modified) color, but the picker must edit the BASE
-  // hex — otherwise editing would compound the modifier. Bound colors (with or
+  // hex; otherwise editing would compound the modifier. Bound colors (with or
   // without a modifier) are NOT base-edited here: their base is the token, and
   // editing through the picker detaches (current behavior).
   const literalModifier =

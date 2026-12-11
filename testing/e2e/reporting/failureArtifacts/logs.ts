@@ -1,6 +1,6 @@
 /**
  * Pure diagnostic-log bounding helpers, shared by the failure-artifact
- * collector. No filesystem, WebDriver, or process access — every function
+ * collector. No filesystem, WebDriver, or process access: every function
  * takes bytes/strings and returns bytes, so the collector's size policy is
  * unit-testable in isolation.
  *
@@ -66,7 +66,7 @@ export function truncateTail(
   }
 
   // The notice references only values known up front (originalBytes, maxBytes),
-  // so its length is fixed before the tail is sized — no circular dependency.
+  // so its length is fixed before the tail is sized: no circular dependency.
   const notice = Buffer.from(
     `[crystal-e2e] original ${originalBytes} bytes exceeded the ${maxBytes}-byte cap; showing the tail\n`,
     'utf8',
@@ -95,7 +95,7 @@ export function truncateTail(
 /**
  * Running accumulator that enforces the per-attempt total budget across every
  * diagnostic file. Stateful but IO-free: the collector calls `fit` for text it
- * writes (truncating to whichever is smaller — the per-file cap or the budget
+ * writes (truncating to whichever is smaller: the per-file cap or the budget
  * left) and `reserve` for binary/referenced bytes it cannot truncate. Opt-in
  * native video is never routed through here, so it stays outside the budget.
  */

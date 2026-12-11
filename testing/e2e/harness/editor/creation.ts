@@ -317,8 +317,8 @@ async function selectMenuTool(
       `Actionable menu item query lost its sole match for ${JSON.stringify(selection.item)}`,
     );
   }
-  // A menu item is not activated by name on Mac2 — the menu stays open and
-  // nothing fires — so this one is aimed at.
+  // A menu item is not activated by name on Mac2 (the menu stays open and
+  // nothing fires) so this one is aimed at.
   await input.clickControl(control, { mustBeAimed: 'menu-item' });
 }
 

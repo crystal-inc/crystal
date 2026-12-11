@@ -3,7 +3,7 @@ import { createContext, useCallback, useMemo, useState } from 'react';
 /**
  * A way for something opened ON TOP of an overlay to keep that overlay up.
  *
- * Stacked overlays each dismiss on their own — Escape, an outside press — and
+ * Stacked overlays each dismiss on their own (Escape, an outside press) and
  * nothing ties the one underneath to the one on top. Whichever handler takes
  * the key or the press first would put the host away while a question it owns
  * (a confirmation, say) is still open over it. `hold()` says "not now" until

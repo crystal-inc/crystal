@@ -1,8 +1,8 @@
 /**
  * Composes the server process environment for one E2E auth-stack run.
  *
- * apps/server/.env.example is the base — the same starting point the private local launcher
- * uses — so any var this module doesn't know about (a new optional knob added to env.ts)
+ * apps/server/.env.example is the base, the same starting point the private local launcher
+ * uses, so any var this module doesn't know about (a new optional knob added to env.ts)
  * flows through unchanged instead of silently vanishing. On top of that base, this run's
  * actual container endpoints, its fixed API port, its web origin, and its freshly generated
  * secrets are applied as explicit overrides.
@@ -16,7 +16,7 @@
 // AUTH_OIDC_PROVIDERS_JSON goes too, because the E2E stack runs with zero OIDC providers:
 // password sign-in through the real register → confirm flow is the only method it needs, and
 // development's optional providers are not part of this isolated stack. Zero providers has to be
-// spelled as an ABSENT variable — the server rejects an explicit '[]' at boot (its schema
+// spelled as an ABSENT variable: the server rejects an explicit '[]' at boot (its schema
 // demands at least one entry whenever the variable is set).
 const EXCLUDED_KEYS: ReadonlySet<string> = new Set([
   'AUTH_GOOGLE_CLIENT_ID',
@@ -32,7 +32,7 @@ export const AUTH_CONFIRM_PAGE_PATH = '/auth/confirm';
 
 /**
  * The origin the packaged macOS app's webview sends. The server returns session tokens in a
- * response body — the bearer carrier — only to an origin in `AUTH_NATIVE_ORIGINS`, and a
+ * response body, the bearer carrier, only to an origin in `AUTH_NATIVE_ORIGINS`, and a
  * browser page cannot claim a non-http(s) Origin, so admitting it on every run changes nothing
  * for a web run while letting a native run sign in at all.
  */
@@ -53,7 +53,7 @@ export interface AuthStackEndpoints {
 /**
  * Minimal dotenv-shaped parser for apps/server/.env.example: comments (`#`), blank lines, and
  * `KEY=VALUE` pairs, with single-quoted values unwrapped (the file's own
- * `AUTH_OIDC_PROVIDERS_JSON='[...]'` needs this). Deliberately not a shell — the file is never
+ * `AUTH_OIDC_PROVIDERS_JSON='[...]'` needs this). Deliberately not a shell: the file is never
  * executed, only read as key/value text, so nothing in its JSON payloads or comments can run.
  */
 function parseEnvExample(source: string): Record<string, string> {
@@ -114,12 +114,12 @@ export function composeServerEnv(
     // network while a run lasts.
     BIND_ADDRESS: '127.0.0.1',
     LOCAL_DOCUMENT_PROVISIONING_TENANT_ID: 'e2e-tenant',
-    // The web origin doubles as the CORS/CSRF allow-list entry and the auth mail-link host —
+    // The web origin doubles as the CORS/CSRF allow-list entry and the auth mail-link host:
     // one value, so the stack can never mail a link to an origin it also refuses at the door.
     API_PUBLIC_ORIGIN: webOrigin,
     AUTH_NATIVE_ORIGINS: E2E_NATIVE_APP_ORIGIN,
     // main/compose.ts and main/api.ts only mount the auth + realtime surfaces under
-    // `production` — see the NODE_ENV comment in apps/server/.env.example.
+    // `production`; see the NODE_ENV comment in apps/server/.env.example.
     NODE_ENV: 'production',
     // The unified agent runs its real loop against a deterministic model (apps/server
     // src/main/agent/e2e-scripted-model.ts): no Vertex, no Chromium render, no device. The server

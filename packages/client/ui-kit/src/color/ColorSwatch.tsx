@@ -33,10 +33,10 @@ interface ColorSwatchProps {
   value?: string;
   /**
    * Multi-selection: paints diverge across the selection. Renders a brand-
-   * gradient "M" on a neutral swatch instead of the paint preview — a compact
+   * gradient "M" on a neutral swatch instead of the paint preview: a compact
    * "Mixed" signal that fits any swatch size (the full word lives beside the
    * swatch). The "M" is filled (via `background-clip: text`) with the app's
-   * `--primary-gradient` — the SAME single brand-gradient token the primary
+   * `--primary-gradient`: the SAME single brand-gradient token the primary
    * pill uses, so the mark's colors can never drift from the logo's.
    */
   mixed?: boolean;
@@ -102,7 +102,7 @@ export function ColorSwatch({
   );
 
   // A swatch is a real <button> ONLY when it's interactive. Without an onClick it's
-  // presentational — render a <span> so a swatch placed inside another <button>
+  // presentational: render a <span> so a swatch placed inside another <button>
   // (e.g. a color-row trigger) doesn't nest buttons (invalid HTML → hydration error).
   if (!onClick) {
     return (

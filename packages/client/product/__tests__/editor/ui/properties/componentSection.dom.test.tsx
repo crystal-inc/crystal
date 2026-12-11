@@ -1,5 +1,5 @@
 /**
- * Integration test — grouped per-axis VARIANT dropdowns in the property panel's
+ * Integration test: grouped per-axis VARIANT dropdowns in the property panel's
  * ComponentSection (C1). Renders the section for a real instance backed by a
  * `Size × State` component set and drives the custom `Select` the way a user
  * does, asserting against `doc.scene` (the instance's resolved `variantId`),
@@ -86,7 +86,7 @@ const GRID = [
   'Size=Large, State=Hover', // v3
 ];
 
-describe('ComponentSection — grouped VARIANT axes', () => {
+describe('ComponentSection: grouped VARIANT axes', () => {
   it('shows source name and variant axes for an instance whose component lives on another page', async () => {
     const rendered = await renderWithDoc(<div />);
     const { doc } = rendered;
@@ -289,7 +289,7 @@ describe('ComponentSection — grouped VARIANT axes', () => {
   it('shows labelled variant axes and resizes an untouched instance when an axis changes', async () => {
     // The dropdown is the path a designer actually takes, and it switches
     // variants through `setInstanceProperty`, not through the manual variant
-    // picker — so the wiring is worth pinning here. Which instances get resized
+    // picker, so the wiring is worth pinning here. Which instances get resized
     // and which keep their size is pinned on the operation itself, both ways,
     // in `setInstanceProperty.test.ts`.
     const rendered = await renderWithDoc(<div />);

@@ -39,7 +39,7 @@ function parsed(error: string | null, value: string) {
 
 /**
  * Theme groups and their themes in management: groups are created inline,
- * themes are configured in their own view, and names can be renamed inline — a group's menu
+ * themes are configured in their own view, and names can be renamed inline; a group's menu
  * opens from its `⋯` button as well as a right click, and a Theme's Rename /
  * Delete are also in the membership pane's header. Clicking a Theme shows its
  * Set membership in the right pane; which Theme is ACTIVE is chosen in the

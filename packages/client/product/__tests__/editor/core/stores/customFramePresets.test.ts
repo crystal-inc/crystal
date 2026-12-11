@@ -8,7 +8,7 @@ import {
 
 /**
  * Env is assigned by file name (the node project), so `window` is absent by
- * default — stub a minimal in-memory `window.localStorage` so the preferences
+ * default: stub a minimal in-memory `window.localStorage` so the preferences
  * seam has a backing store. Matches `canvasPreferences.test.ts`.
  */
 function createLocalStorageMock() {

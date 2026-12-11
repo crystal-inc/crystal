@@ -11,7 +11,7 @@ import {
 } from '../../domain/effectiveTokens';
 
 /**
- * One Set's Tokens as the Table lists them — the List's own derivation
+ * One Set's Tokens as the Table lists them: the List's own derivation
  * narrowed to that Set, so a disabled or reference-only Set's rows carry the
  * same reason the List's dimmed pills do.
  */

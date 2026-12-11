@@ -14,7 +14,7 @@ export interface TextDocParagraph {
 }
 
 /**
- * Build a `Y.XmlFragment` holding a populated PM text doc — one paragraph per
+ * Build a `Y.XmlFragment` holding a populated PM text doc: one paragraph per
  * entry, each paragraph carrying its runs (text + typography marks). A paragraph
  * with no runs becomes an empty PM paragraph (`content: []`), which both an
  * empty text node and a blank line between paragraphs need.

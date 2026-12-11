@@ -41,7 +41,7 @@ const FLUSH_WORK_SPACE_SURFACE_BOUNDS = {
  * work row below the shared top bar.
  *
  * It deliberately does NOT reuse `WorkSurfaceFrameSurface`. That surface is a
- * hole — the renderer is a full-window layer underneath it, so it hardcodes
+ * hole: the renderer is a full-window layer underneath it, so it hardcodes
  * `pointerEvents: 'none'` and anything drawn "in" it is really drawn behind it.
  * A space is the opposite: opaque, and it takes input. The framed variant
  * shares the radius, gutter and a subtle border so the two still read as one
@@ -85,7 +85,7 @@ export function AppShellWorkSpace({
       // No background of its own: the framed variant's gutter must show the
       // shell through it, while the flush surface paints the whole slot. A
       // framed gutter comes OUT of the panel's width rather than being added to
-      // it, so the titlebar above — which is that same width — still ends where
+      // it, so the titlebar above (which is that same width) still ends where
       // the space does.
     >
       {/* The surface keeps its full width while the reveal reserves its space.

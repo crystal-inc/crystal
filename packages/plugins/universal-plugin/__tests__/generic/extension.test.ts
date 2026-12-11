@@ -10,10 +10,10 @@ import type { Capabilities } from '../../src/capabilities';
  * PROOF: a whole new host is ONE `HostAdapter` module + ZERO core edits.
  *
  * `sampleAdapter` below is a complete SAMPLE HOST written entirely inside this
- * test — a ~35-line in-memory `HostAdapter<Rec>` storing created records in a
+ * test: a ~35-line in-memory `HostAdapter<Rec>` storing created records in a
  * local array, with the `assert*` validators mirroring its (trivial) mappers.
  * Wiring it through the SHARED engine (`createBackend`) and the SHARED frontend
- * (`createUniversal`) is all it takes to get the full write surface — nothing in
+ * (`createUniversal`) is all it takes to get the full write surface. Nothing in
  * `src/` changes to add this host. That is the mega-generic guarantee: a host is
  * an adapter, not a fork of the engine.
  */
@@ -55,7 +55,7 @@ function sampleAdapter(): {
     placeNode: () => {},
     groupNodes: (handles) => ({ kind: 'group', children: [...handles] }),
     ungroup: () => {},
-    // The SINGLE scalar write path — every scalar (x, name, opacity, …) lands here.
+    // The SINGLE scalar write path: every scalar (x, name, opacity, …) lands here.
     setScalar: (h, prop, value) => {
       scalarWrites.push([prop, value]);
       h[prop] = value;
@@ -106,7 +106,7 @@ function sampleAdapter(): {
       const i = records.indexOf(h);
       if (i >= 0) records.splice(i, 1);
     },
-    // The pure validators mirror the (trivial) mappers — nothing degrades on this host.
+    // The pure validators mirror the (trivial) mappers. Nothing degrades on this host.
     assertNodeKind: () => {},
     assertPlacement: () => {},
     assertGroup: () => {},
@@ -147,7 +147,7 @@ describe('new host = one HostAdapter module (mega-generic guarantee)', () => {
     expect(rec.fills).toEqual([solid('#ff0000')]);
   });
 
-  // A new SCALAR capability is one `SCALAR_SETTERS` / adapter-table entry — no core
+  // A new SCALAR capability is one `SCALAR_SETTERS` / adapter-table entry: no core
   // edit. Every scalar routes through the SAME `setScalar` adapter entry, so proving
   // `name` reaches the record via that one path is an honest demonstration of the
   // "one row" claim (not a throwaway op smuggled into the Operation union).

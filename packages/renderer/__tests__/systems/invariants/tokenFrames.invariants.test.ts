@@ -130,7 +130,7 @@ type Write =
   | { kind: 'font-size'; size: number };
 
 // What a Token change (add, edit, remove, Theme or status switch) can do to
-// geometry: propagation writes the bound values of its consumers — a node's
+// geometry: propagation writes the bound values of its consumers; a node's
 // own component, an instance override (instance root or a layer inside it),
 // or a text mark such as a bound font size.
 const write: fc.Arbitrary<Write> = fc.oneof(

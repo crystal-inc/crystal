@@ -702,10 +702,10 @@ fn region_geometry_rejects_finite_values_that_overflow_the_device_transform() {
     }
 }
 
-/// Task 5.5 — the effect-island BAKE core (CPU, no GPU/metal). A drop-shadow
+/// Task 5.5: the effect-island BAKE core (CPU, no GPU/metal). A drop-shadow
 /// rect's isolated subtree, baked through the SAME `paint_export_subtree` +
 /// `effect_island_geometry` recipe `bake_effect_islands` uses, must carry BOTH
-/// the fill AND the baked shadow — proving effects bake IN (reused, not
+/// the fill AND the baked shadow, proving effects bake IN (reused, not
 /// reimplemented), over the MINIMAL box+outset region.
 #[test]
 fn effect_island_bakes_the_drop_shadow_into_an_isolated_raster() {
@@ -758,7 +758,7 @@ fn effect_island_bakes_the_drop_shadow_into_an_isolated_raster() {
     assert_eq!(center[3], 255, "fill is opaque");
 
     // A pixel just OUTSIDE the rect box (the top-left reach margin), still INSIDE
-    // the island, carries the baked drop shadow — the effect is IN the island, not
+    // the island, carries the baked drop shadow: the effect is IN the island, not
     // dropped. The box's device left/top edge is `reach × scale`; sample a few px
     // inside that margin where the (spread-dilated) shadow is strong.
     let margin = ((reach[0].min(reach[1]) * scale) as i32 - 4).max(1);
@@ -1027,12 +1027,12 @@ fn visible_resource_priority_includes_the_tile_touched_by_a_rotated_stroke() {
     ));
 }
 
-/// GAP 2 — variant snapshot base matrix (export). An instance renders its
-/// variant; export paints it INLINE (no viewport snapshots — empty instance
+/// GAP 2: variant snapshot base matrix (export). An instance renders its
+/// variant; export paints it INLINE (no viewport snapshots: empty instance
 /// provider), so the inline fallback's base matrix MUST cancel the variant's
 /// stored `(x, y)` and land it at the instance's SCALED origin. A wrong base
 /// matrix paints the far-away variant off the export surface → a blank center.
-/// Headless (raster surface, solid-fill variant frame — no GPU/text needed).
+/// Headless (raster surface, solid-fill variant frame: no GPU/text needed).
 /// Fixed by `82c3df10` (export → inline variant painting); this locks the
 /// variant-position invariant against regression at a non-1 scale + offset.
 #[test]
@@ -1075,7 +1075,7 @@ fn export_paints_instance_variant_at_scaled_origin_via_inline_base_matrix() {
         &modifiers,
         &EmptyImageProvider,
         // Empty instance provider ⇒ the walk takes the INLINE fallback (no
-        // snapshot), exercising the inline base matrix — the export path.
+        // snapshot), exercising the inline base matrix: the export path.
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
@@ -1096,7 +1096,7 @@ fn export_paints_instance_variant_at_scaled_origin_via_inline_base_matrix() {
     );
 }
 
-/// GAP 4 — `contents_only = false` must union the WHOLE subtree's VISUAL
+/// GAP 4: `contents_only = false` must union the WHOLE subtree's VISUAL
 /// bounds, so a child whose DROP SHADOW (an EFFECT, not geometry) reaches past
 /// the parent frame's own box isn't clipped away. The existing
 /// `contents_only_false_expands_to_the_subtree_visual_union` covers a
@@ -1112,7 +1112,7 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
     pool.upsert(frame);
     // Child fully INSIDE the frame box, but with a big drop shadow whose
     // spread alone (60) guarantees its reach spills past the frame on every
-    // side — independent of the exact blur-write-reach formula.
+    // side: independent of the exact blur-write-reach formula.
     pool.upsert(Shape {
         id: 2,
         parent: 1,
@@ -1135,7 +1135,7 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
     });
     let modifiers = Modifiers::new();
 
-    // contents-only clips to the frame's OWN box — the child's shadow is out.
+    // contents-only clips to the frame's OWN box: the child's shadow is out.
     assert_eq!(
         export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 1, true),
         Some((0.0, 0.0, 100.0, 100.0))
@@ -1155,14 +1155,14 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
     let exp_r = (frame_box.x + frame_box.w).max(child_visual.x + child_visual.w);
     let exp_b = (frame_box.y + frame_box.h).max(child_visual.y + child_visual.h);
 
-    // The union equals frame ∪ child-visual — the shadow reach is included.
+    // The union equals frame ∪ child-visual: the shadow reach is included.
     assert_eq!(
         export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 1, false),
         Some((exp_l, exp_t, exp_r - exp_l, exp_b - exp_t))
     );
 
     // …and it strictly expands past the frame on every side because of the
-    // EFFECT reach (not geometry) — the clip this gap forbids would drop it.
+    // EFFECT reach (not geometry): the clip this gap forbids would drop it.
     assert!(
         exp_l < frame_box.x,
         "shadow expands the union left past the frame"
@@ -1181,7 +1181,7 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
     );
 }
 
-/// GAP 3 — native WIDTH/HEIGHT constraints. The wasm host
+/// GAP 3: native WIDTH/HEIGHT constraints. The wasm host
 /// (`wasm_api::export_node`) and the native host (`native_api` `Msg::ExportNode`)
 /// BOTH route through `RenderState::export_node` → this ONE `export_device_size`,
 /// so the device dimensions, the `MAX_EXPORT_PX` cap, the `ceil` rounding, and
@@ -1201,7 +1201,7 @@ fn export_device_size_is_the_single_capped_source_for_both_hosts() {
         export_device_size(cap + 1.0, 10.0, 1.0).is_none(),
         "one past MAX_EXPORT_PX → rejected (empty export, never downscaled)"
     );
-    // A fractional device size rounds UP (ceil) — never a partial-pixel cut.
+    // A fractional device size rounds UP (ceil), never a partial-pixel cut.
     assert_eq!(export_device_size(10.4, 10.6, 1.0), Some((11, 11)));
     // scale is the DPR/scale multiplier applied identically on both hosts.
     assert_eq!(export_device_size(100.0, 50.0, 2.0), Some((200, 100)));

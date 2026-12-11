@@ -188,7 +188,7 @@ function TokenRowView({
             {entry.token.description}
           </span>
         ) : (
-          <span className='text-app-label-muted'>—</span>
+          <span className='text-app-label-muted'>-</span>
         ),
       )}
     </tr>
@@ -394,7 +394,7 @@ export function TokenTable({
             ? `No tokens match “${query.trim()}”`
             : set
               ? 'This set is empty'
-              : 'No sets yet — add a token to create one'}
+              : 'No sets yet. Add a token to create one'}
         </p>
       ) : null}
       {listActions.confirmDialog}

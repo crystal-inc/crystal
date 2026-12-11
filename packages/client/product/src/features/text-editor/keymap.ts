@@ -33,7 +33,7 @@ import type { EditingNodeSnapshot } from './selectionDecoration';
 /**
  * Build the text-editor keymap plugin set.
  *
- * `editTextBody` edits the active text node's body through its graph — the
+ * `editTextBody` edits the active text node's body through its graph: the
  * mark and paragraph-alignment shortcuts (`Mod-b/i/u`, `Mod-l/e/r/Shift-j`)
  * write through it via the engine commands (`toggleBold`, `setTextAlign`, …;
  * see `packages/engine/src/nodes/text/commands.ts`).
@@ -86,7 +86,7 @@ export function buildTextKeymap(
  * PM's `EditorState.storedMarks` is `readonly Mark[] | null`. The renderer's
  * caret mapper accepts the structural subset {@link CaretMarkLike} so it
  * doesn't grow a `prosemirror-model` dependency. The structural fields
- * (`type.name`, `attrs`) match PM's `Mark` shape exactly — widening only.
+ * (`type.name`, `attrs`) match PM's `Mark` shape exactly, widening only.
  */
 function toCaretMarks(
   marks: readonly Mark[] | null,
@@ -97,13 +97,13 @@ function toCaretMarks(
 /**
  * Vertical-arrow + Home/End navigation that reads the same engine layout
  * that paints the caret. PM's `baseKeymap` ArrowDown navigates via
- * `Range.getClientRects` against the contenteditable's DOM lines — those
+ * `Range.getClientRects` against the contenteditable's DOM lines. Those
  * lines can drift from canvas-painted lines on proportional fonts, percent
  * line-height, or any font-fallback divergence. Mounting this keymap with
  * HIGHER priority than `baseKeymap` makes vertical navigation match the
  * caret's visible path by construction.
  *
- * `getNode` returns the live editing node snapshot — same closure
+ * `getNode` returns the live editing node snapshot: same closure
  * `selectionDecorationPlugin` consumes, so layout decisions stay coherent
  * across caret painting and arrow navigation.
  *

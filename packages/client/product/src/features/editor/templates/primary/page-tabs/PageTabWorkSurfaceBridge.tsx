@@ -52,7 +52,7 @@ export function connectPageTabWorkSurfaceGeometry(
   candidate: HTMLElement,
   frame: HTMLElement,
   onChange: GeometryListener,
-  /** The frame's outer corner radius — the corner the tab has to clear. */
+  /** The frame's outer corner radius: the corner the tab has to clear. */
   frameCornerRadius: number = WORK_SURFACE_CORNER_RADIUS,
 ): () => void {
   if (typeof ResizeObserver === 'undefined') {

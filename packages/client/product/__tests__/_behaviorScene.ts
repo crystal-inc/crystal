@@ -15,7 +15,7 @@ function behavior(...entries: BehaviorEntry[]) {
 /**
  * A page frame whose three cards share a `Lift` hover, a CTA navigating to a
  * frame that no longer exists, and an instance of a component whose one layer
- * carries a `Bounce` press — the shapes the Behavior section aggregates.
+ * carries a `Bounce` press: the shapes the Behavior section aggregates.
  *
  * At the test root because the collector and the section DOM test both read it.
  */
@@ -114,7 +114,7 @@ export function seedBehaviorScene(graph: SceneGraph) {
 
 /**
  * A component A whose variant holds an instance of component B, and an
- * instance of A inside the frame `nested-page` — so the layers of `ia` come
+ * instance of A inside the frame `nested-page`, so the layers of `ia` come
  * from TWO component sets.
  */
 export function seedNestedSourceScene(graph: SceneGraph) {

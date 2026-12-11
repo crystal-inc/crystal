@@ -7,9 +7,9 @@ import { useMountEffect } from './useMountEffect';
  * invoked (no stale-callback risk), and the pending timer is cleared on
  * unmount.
  *
- *   - `trigger()` — (re)schedule. Each call resets the countdown.
- *   - `flush()` — fire immediately, clearing any pending timer.
- *   - `cancel()` — clear pending timer without firing.
+ *   - `trigger()`: (re)schedule. Each call resets the countdown.
+ *   - `flush()`: fire immediately, clearing any pending timer.
+ *   - `cancel()`: clear pending timer without firing.
  */
 export function useDebouncedCallback(callback: () => void, delay: number) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

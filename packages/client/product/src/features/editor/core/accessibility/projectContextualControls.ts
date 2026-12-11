@@ -28,7 +28,7 @@ import {
  *
  * Resize + rotation handles follow the renderer's selection-box model: a SINGLE
  * selection projects per-node handles; a MULTI selection projects ONE set per
- * TRANSFORM SCOPE — the same boxes the canvas draws — each owned by an indexed
+ * TRANSFORM SCOPE, the same boxes the canvas draws, each owned by an indexed
  * synthetic `Selection` owner. Connector endpoints, corner-radius handles, and
  * path controls stay PER-node.
  *

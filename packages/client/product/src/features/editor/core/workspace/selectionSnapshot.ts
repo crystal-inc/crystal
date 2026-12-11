@@ -5,7 +5,7 @@ import type { SceneSelectionSnapshot } from '@/features/editor/core/selection/sc
  * Shape and meta keys for the selection sidecar that rides on history
  * stack items. Owned by `useUndoSelectionSidecar` (the global capture +
  * restore loop) but shared with surfaces that need to hijack a specific
- * stack item's snapshot — e.g. the "exit editing + delete empty text"
+ * stack item's snapshot, e.g. the "exit editing + delete empty text"
  * combined atomic overrides the snapshot so undoing the delete re-selects
  * the restored node.
  *
@@ -14,7 +14,7 @@ import type { SceneSelectionSnapshot } from '@/features/editor/core/selection/sc
  * entry as a local effect (the product editingSessionsBridge fans its
  * changes into Zustand). The PM cursor / selection range lives in PM and is restored by
  * the `yUndoBridge` plugin via its own `prevSel` meta on the same stack
- * item — separate key, no collision.
+ * item: separate key, no collision.
  */
 
 export const SELECTION_KEY = 'selectionSnapshot';
@@ -26,7 +26,7 @@ export const SELECTION_KEY = 'selectionSnapshot';
  * stays. Used by `atomicWithPreSelectionSnapshot` for atomics whose pre-
  * and post-write selection differ (e.g. "Exit editing + delete empty text").
  *
- * Data-driven alternative to relying on listener-registration order — this
+ * Data-driven alternative to relying on listener-registration order. This
  * way the global sidecar reads the flag and skips, instead of writing first
  * and trusting a later override to win.
  */

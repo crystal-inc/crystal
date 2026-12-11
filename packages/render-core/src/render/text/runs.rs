@@ -117,7 +117,7 @@ pub(super) fn visit_runs(
     });
 }
 
-/// The paragraph's shaped text (each span's `apply_text_case` output, in order —
+/// The paragraph's shaped text (each span's `apply_text_case` output, in order,
 /// exactly what `Paragraph` shaped, so `utf8_starts` index into it) and each span's
 /// byte end in it.
 pub fn paragraph_text(paragraph: &TextParagraph) -> (String, Vec<usize>) {

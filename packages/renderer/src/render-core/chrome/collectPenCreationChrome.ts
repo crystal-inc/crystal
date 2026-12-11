@@ -32,7 +32,7 @@ import type { FlatPathVertex, FlatPenGuide } from './encodeChrome';
 export interface CollectPenCreationChromeInputs {
   /** The live pen-creation preview state, or null when no pen gesture is active. */
   pen: PenPreviewState | null;
-  /** The current viewport — only needed for the hint/connect proximity radii. */
+  /** The current viewport: only needed for the hint/connect proximity radii. */
   viewport: ViewportState;
 }
 
@@ -68,7 +68,7 @@ export function collectPenCreationChrome(
   const pathVertices: FlatPathVertex[] = [];
   const penGuides: FlatPenGuide[] = [];
 
-  // Vertex squares for all placed vertices (anchors only — handles are emitted
+  // Vertex squares for all placed vertices (anchors only: handles are emitted
   // for the last vertex below).
   for (const v of allVertices) {
     const world = toWorld(v);

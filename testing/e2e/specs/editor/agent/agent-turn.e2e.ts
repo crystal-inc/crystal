@@ -9,7 +9,7 @@ import { createHarness } from '../../../harness/index.ts';
 
 /** Mirrors the server's loopback-only scripted model. */
 const SCRIPTED_MODEL_NAME = 'E2E scripted model';
-const SCRIPTED_ANSWER = 'Done — I added the Agent Hero card.';
+const SCRIPTED_ANSWER = 'Done: I added the Agent Hero card.';
 const SCRIPTED_FRAME = 'Agent Hero';
 const SCRIPTED_CHILD = 'Agent Card';
 const TURN_TIMEOUT_MS = 60_000;
@@ -62,8 +62,8 @@ async function completedRunTime(): Promise<string> {
   return duration;
 }
 
-describe('editor agent — persistent conversation', () => {
-  it('AGENT-TURN-001 — streams a design and reopens its conversation and layers', async () => {
+describe('editor agent: persistent conversation', () => {
+  it('AGENT-TURN-001: streams a design and reopens its conversation and layers', async () => {
     await harness.app.prepareScenario('empty');
     await harness.editor.setPanels('open');
 

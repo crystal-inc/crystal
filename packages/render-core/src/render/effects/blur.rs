@@ -66,8 +66,8 @@ pub(crate) fn apply_solid_blur(canvas: &Canvas, paint: &mut Paint, sigma: f32) {
 }
 
 /// LEAF-SOLID LAYER-BLUR FUSION (consumed by the paint walk). For a LEAF whose
-/// only drawable is one ordinary solid fill — no strokes, no shadow effects,
-/// exactly one visible layer blur — the blur equals a MASK blur of the
+/// only drawable is one ordinary solid fill (no strokes, no shadow effects,
+/// exactly one visible layer blur) the blur equals a MASK blur of the
 /// silhouette times the constant fill color (linearity: blur(c·α) = c·blur(α)). The
 /// walk then skips the per-shape `save_layer` (the measured ~250 ms per-layer
 /// floor on a dense 480-leaf field) and rides the σ on the fill paint. The
@@ -97,15 +97,15 @@ pub fn fused_leaf_blur_sigma(shape: &Shape, is_container: bool) -> Option<f32> {
     let mut blur_radius: Option<f32> = None;
     for e in shape.effects.iter().filter(|e| e.visible) {
         // Fusion carries ONE layer blur on the fill paint and nothing else, so
-        // any effect the registry marks as blocking it — a shadow that would
-        // have to blur too, a frosted backdrop that would stay sharp — sends
+        // any effect the registry marks as blocking it (a shadow that would
+        // have to blur too, a frosted backdrop that would stay sharp) sends
         // the node down the layered route instead.
         if crate::render::effects::blocks_blur_fusion(e) {
             return None;
         }
         if e.kind == EffectKind::Blur && e.radius > 0.0 {
             if blur_radius.is_some() {
-                return None; // stacked blurs — keep the layered route
+                return None; // stacked blurs: keep the layered route
             }
             blur_radius = Some(e.radius);
         }
@@ -134,25 +134,25 @@ pub fn fused_leaf_blur_sigma(shape: &Shape, is_container: bool) -> Option<f32> {
 /// radius/2 each, array order = nested order), returning how many layers were
 /// pushed so the caller can
 /// `restore()` them after painting the node's WHOLE scope (shadows, body,
-/// children — see the blur-children note in `paint.rs`). BackgroundBlur takes a
+/// children; see the blur-children note in `paint.rs`). BackgroundBlur takes a
 /// different route: its layer carries a backdrop filter, so it reads the tile
 /// content already beneath the node (`push_background_blur`) rather than
 /// blurring the node's own paint.
 ///
 /// `sigma_cap` (LOCAL units) is the Penpot `EFFECT_BLEED_PX` rule: on the tile
 /// path the bleed margin bounds how far the blur may SAMPLE past the tile
-/// edge, so σ is capped at margin/3 — a giant blur renders slightly tighter
+/// edge, so σ is capped at margin/3; a giant blur renders slightly tighter
 /// but CONTINUOUS instead of seaming at tile boundaries (each side of an edge
 /// would otherwise miss different out-of-margin content). `f32::INFINITY` off
 /// the tile path (variant snapshots).
 ///
 /// `bounds` (node-LOCAL space, the CTM at this call) bounds the layer
-/// allocation: an UNBOUNDED `save_layer` allocates a full-canvas offscreen —
+/// allocation: an UNBOUNDED `save_layer` allocates a full-canvas offscreen,
 /// on the 768² bleed scratch that made ONE small blurred leaf cost a
 /// whole-scratch layer, and a dense field paid it PER SHAPE (measured 91×
 /// plain fills; the heavy-mixed effects mule). The caller passes the shape's
-/// painted box (box ∪ painted reach) for leaves and clipping frames — their
-/// content cannot paint outside it — and `None` for open containers (children
+/// painted box (box ∪ painted reach) for leaves and clipping frames, their
+/// content cannot paint outside it, and `None` for open containers (children
 /// may overflow arbitrarily; correctness over the win there).
 pub fn push_layer_blurs(
     canvas: &Canvas,

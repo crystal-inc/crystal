@@ -47,7 +47,7 @@ function securityFailure(
  * Deletes the app's refresh-token entry from outside the app. This is the launcher's backstop
  * around a run: the worker signs out through the product, which clears the entry through the
  * app's own `clear_refresh_token`, but a crashed app or a killed worker never gets that far. It
- * works on an item the app created — deleting needs no access to the secret — and never reads it.
+ * works on an item the app created (deleting needs no access to the secret) and never reads it.
  */
 export async function forgetNativeRefreshToken(
   service: string,
@@ -60,7 +60,7 @@ export async function forgetNativeRefreshToken(
   throw securityFailure('delete', service, result);
 }
 
-/** Whether the entry exists — attributes only, the secret is never read. */
+/** Whether the entry exists: attributes only, the secret is never read. */
 export async function nativeRefreshTokenExists(
   service: string,
   run: SecurityCommand = runSecurity,

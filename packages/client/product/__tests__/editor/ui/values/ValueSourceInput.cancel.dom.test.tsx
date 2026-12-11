@@ -40,7 +40,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
 
 afterEach(cleanup);
 
-describe('ValueSourceInput — Escape', () => {
+describe('ValueSourceInput: Escape', () => {
   it('calls onCancel instead of blurring, and never commits after it', async () => {
     const onCommit = vi.fn();
     const onCancel = vi.fn();

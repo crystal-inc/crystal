@@ -1,9 +1,9 @@
 /**
- * Reference handling — the single surface for detecting, extracting, and
+ * Reference handling: the single surface for detecting, extracting, and
  * rewriting token references in a source string. Both `{path}` and
  * `$path` syntaxes are accepted everywhere, in line with the DTCG ecosystem.
  *
- * Consumers SHOULD NOT use the raw `REFERENCE_RE` regex directly — go
+ * Consumers SHOULD NOT use the raw `REFERENCE_RE` regex directly: go
  * through these helpers. They handle whitespace, mixed syntaxes, and the
  * pure-vs-embedded distinction in one place.
  */
@@ -36,12 +36,12 @@ export function findReferences(source: string): string[] {
 }
 
 /**
- * Quick check — does the source contain any reference start? Cheaper than
+ * Quick check: does the source contain any reference start? Cheaper than
  * `findReferences` for hot paths where you only need yes/no.
  *
  * Two-stage: a `String.includes` pre-check on the reference-start chars
  * (V8's ATOM path for single-char patterns is ~40% faster than even a
- * minimal Irregexp scan — see v8-reviews issue 6633), then the full
+ * minimal Irregexp scan; see v8-reviews issue 6633), then the full
  * non-global regex test only when at least one start char is present.
  */
 export function containsReference(source: string): boolean {
@@ -116,7 +116,7 @@ export function replaceReferences(
 /**
  * Replace every reference (in either `{path}` or `$path` form) with the
  * string returned by `resolve(path)`. The path passed to `resolve` is the
- * bare, trimmed path — without braces or `$`. Non-reference text passes
+ * bare, trimmed path, without braces or `$`. Non-reference text passes
  * through untouched.
  *
  * Examples:

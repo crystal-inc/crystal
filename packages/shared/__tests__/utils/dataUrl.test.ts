@@ -18,7 +18,7 @@ describe('decodeDataUrl', () => {
   });
 
   it('returns an err (never throws) for an invalid base64 payload', () => {
-    // `@` is outside the base64 alphabet — `atob` throws; the decoder must catch
+    // `@` is outside the base64 alphabet: `atob` throws; the decoder must catch
     // it and report, not crash the caller.
     const result = decodeDataUrl('data:image/png;base64,@@@not-base64@@@');
     expect(result.ok).toBe(false);

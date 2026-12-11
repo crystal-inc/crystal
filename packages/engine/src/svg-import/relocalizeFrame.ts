@@ -11,16 +11,16 @@ import { hasComponent } from '../nodes/guards';
  * in the parent's coord space, parseSvg sets the resolved text outlines on
  * placeholders, then this pass walks the tree bottom-up and computes each
  * container's tight bbox (a group auto-fits to its children). Going bottom-up
- * matters — a group containing a late-resolved child only learns that child's
+ * matters: a group containing a late-resolved child only learns that child's
  * real size after the child itself has been relocalized.
  *
- * Skips the root SVG frame — it stays at its declared `width`/`height`, even
+ * Skips the root SVG frame. It stays at its declared `width`/`height`, even
  * if content occupies only part of the frame (standard import semantics).
  * Callers should invoke `relocalizeFrame` on each direct child of the root,
  * not on the root itself.
  *
  * The union-fit applies to any container (a node carrying a `children`
- * component — frame or group). No-op for leaf nodes (e.g. paths are already
+ * component: frame or group). No-op for leaf nodes (e.g. paths are already
  * localized at parse time via `localizePath`).
  */
 export function relocalizeFrame(frame: BaseNode): void {
@@ -45,7 +45,7 @@ export function relocalizeFrame(frame: BaseNode): void {
   }
   if (!Number.isFinite(minX)) return;
 
-  // Already perfectly localized — leave alone.
+  // Already perfectly localized: leave alone.
   const t = frame.components.transform;
   if (minX === 0 && minY === 0 && maxX === t.width && maxY === t.height) return;
 

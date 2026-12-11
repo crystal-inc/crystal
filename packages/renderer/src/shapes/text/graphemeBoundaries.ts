@@ -14,7 +14,7 @@ function getCompatibilitySegmenter(): Intl.Segmenter | null {
  * Uses `Intl.Segmenter` when available (all modern browsers since 2021,
  * Firefox 125+). Falls back to one-boundary-per-code-unit otherwise.
  *
- * For `"a😀b"` returns `[0, 1, 3]` — 😀 is one grapheme spanning code units
+ * For `"a😀b"` returns `[0, 1, 3]`: 😀 is one grapheme spanning code units
  * 1..2 (surrogate pair).
  */
 export function graphemeBoundaries(

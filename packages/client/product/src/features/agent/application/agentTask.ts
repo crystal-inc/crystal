@@ -39,7 +39,7 @@ export type AgentTaskEnd =
 /**
  * The model a task runs on: the one the user last chose for this document (its
  * newest session's model) while it remains a picker choice, else the first
- * available choice — what a new chat in the AI panel starts with.
+ * available choice; what a new chat in the AI panel starts with.
  */
 export async function chooseAgentTaskModel(
   service: Pick<AgentSessionService, 'listModels' | 'listSessions'>,

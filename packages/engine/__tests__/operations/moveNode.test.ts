@@ -9,10 +9,10 @@ import {
   worldCentre,
 } from './_worldPlacement';
 
-describe('moveNodePreservingWorldPosition — under a rotated ancestor', () => {
+describe('moveNodePreservingWorldPosition: under a rotated ancestor', () => {
   // "Preserving the world position" means the node's CENTRE does not move. A
-  // new parent that rotates it necessarily changes its orientation — the node
-  // turns in place — but it must not travel. Subtracting the new parent's world
+  // new parent that rotates it necessarily changes its orientation, the node
+  // turns in place, but it must not travel. Subtracting the new parent's world
   // origin from the node's world position measures along WORLD axes while the
   // stored value is read along the PARENT's, so the node lands somewhere else
   // entirely.
@@ -55,12 +55,12 @@ describe('moveNodePreservingWorldPosition — under a rotated ancestor', () => {
     const localBefore = { ...graph.getNode(node.id)!.components.transform };
 
     // Lifting to the root needs a fractional local position, which the graph
-    // snaps to whole units — so the hop out is exact only to that snap.
+    // snaps to whole units, so the hop out is exact only to that snap.
     moveNodePreservingWorldPosition(graph, node.id, null);
     expectSamePoint(worldCentre(graph, node.id), before, PIXEL_SNAP_TOLERANCE);
 
-    // Coming back lands on whole units again, so the round trip closes exactly
-    // — both the position on screen and the stored numbers.
+    // Coming back lands on whole units again, so the round trip closes exactly:
+    // both the position on screen and the stored numbers.
     moveNodePreservingWorldPosition(graph, node.id, rotated.id);
     expectSamePoint(worldCentre(graph, node.id), before);
 

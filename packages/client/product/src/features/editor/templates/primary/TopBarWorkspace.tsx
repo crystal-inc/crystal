@@ -56,8 +56,8 @@ import {
 import { WorkspaceNamePlaceholder } from './shell/WorkspaceNamePlaceholder';
 
 /**
- * The name shares the page tabs' quiet metrics but one step up in weight —
- * it names the document, they name its parts. `translate-y-px` is an optical
+ * The name shares the page tabs' quiet metrics but one step up in weight.
+ * It names the document, they name its parts. `translate-y-px` is an optical
  * correction, not layout: the active tab hangs one pixel into the canvas and
  * the traffic lights centre on the bar's true middle, so text centred by flex
  * alone reads a pixel high next to both.
@@ -75,13 +75,13 @@ const NAME_INPUT_CLASS_NAME =
 const MENU_ROW_CLASS_NAME =
   'flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-section-label font-medium text-app-inverted-foreground transition-colors hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30';
 
-/** A project's name heading its group of workspaces — a label, not a row. */
+/** A project's name heading its group of workspaces: a label, not a row. */
 const MENU_GROUP_LABEL_CLASS_NAME =
   'select-none px-2.5 pb-1 pt-2 text-caption font-semibold uppercase tracking-wide text-app-inverted-foreground/50';
 
 /**
  * The crumb is context in a tight bar, so a name ending in the word "project"
- * drops it — "Default's project" reads as "Default's / Netflix", the crumb's
+ * drops it: "Default's project" reads as "Default's / Netflix", the crumb's
  * own position already saying it is a project. Only the SHORT display does
  * this: the menu's group headings and the accessible label keep the full name,
  * and a name that IS just "Project" keeps it too rather than vanishing.
@@ -92,8 +92,8 @@ function projectCrumbLabel(name: string): string {
 }
 
 /**
- * The bar's leading cluster: the way back to the dashboard — a chevron, the
- * "one level up" glyph, rather than an iconographic destination — then the
+ * The bar's leading cluster: the way back to the dashboard (a chevron, the
+ * "one level up" glyph, rather than an iconographic destination) then the
  * open workspace's location and name.
  */
 export function TopBarWorkspace({
@@ -126,16 +126,16 @@ export function TopBarWorkspace({
 /**
  * The catalog names the workspace, lists its siblings and performs the rename,
  * and the editor deliberately opens without one (private browsing, storage
- * exhausted). Until it has answered there is nothing true to write here — a
+ * exhausted). Until it has answered there is nothing true to write here (a
  * wrong name ("Untitled") flashing right before the real one is worse than a
- * placeholder — so the bar holds the same placeholder the loading surface
+ * placeholder) so the bar holds the same placeholder the loading surface
  * showed. If the catalog never becomes ready there is nothing to offer, and
  * the bar renders nothing rather than a dead control.
  */
 function WorkspaceName() {
   const availability = useWorkspaceNameAvailability();
   const doc = useOptionalWorkspaceDoc();
-  // No open document — a bar rendered outside the booted editor tree — means
+  // No open document, a bar rendered outside the booted editor tree, means
   // there is no workspace to name; degrade to quiet bar, don't throw.
   if (!doc || availability === 'unavailable') return null;
   if (availability === 'loading') return <WorkspaceNamePlaceholder />;
@@ -177,7 +177,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
           inputStyle={{ width: renameWidth ?? RENAME_FALLBACK_WIDTH }}
         />
       ) : (
-        // ONE select: the whole crumb — project, slash, name — is a single
+        // ONE select: the whole crumb (project, slash, name) is a single
         // trigger. The project reads muted and the name carries the weight,
         // so the label still says "context / subject" while there is only one
         // thing to click; changing PROJECT and changing WORKSPACE are both
@@ -189,7 +189,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
             aria-haspopup='menu'
             aria-expanded={open}
             // Explicit, because the visible spans concatenate into
-            // "DraftsLanding redesign" for assistive tech — the label restores
+            // "DraftsLanding redesign" for assistive tech: the label restores
             // the separator the aria-hidden slash only draws.
             aria-label={project ? `${project.name} / ${name}` : name}
             className={NAME_TRIGGER_CLASS_NAME}

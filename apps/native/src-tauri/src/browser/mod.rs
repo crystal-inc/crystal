@@ -43,7 +43,7 @@ async fn on_main<T: Send + 'static>(
 
 /// Whether `url`'s host name resolves on this device (`host_lookup.rs`):
 /// `"resolves"`, `"unresolvable"` (the resolver says the name does not exist)
-/// or `"unknown"` — which includes no answer within its bound. Contacts nothing
+/// or `"unknown"`, which includes no answer within its bound. Contacts nothing
 /// but the system resolver, off the main thread.
 #[tauri::command]
 pub async fn browser_resolve_host(

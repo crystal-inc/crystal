@@ -337,7 +337,7 @@ test('Mac2 uses the same indexed names through native title selectors', async ()
     'Remove fill 2',
     'Add fill',
     // These controls live in the Inspector, so clicking one locates the panel
-    // first — it is the scroll container, and only a named container is ever
+    // first. It is the scroll container, and only a named container is ever
     // scrolled toward.
     'Inspector',
   ]);

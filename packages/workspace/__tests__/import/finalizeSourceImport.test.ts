@@ -126,7 +126,7 @@ describe('finalizeSourceImport', () => {
     });
 
     expect(spy).toHaveBeenCalledWith({ fonts: [], images: [] });
-    // The pre-existing bytes are untouched — finalize never overwrote them.
+    // The pre-existing bytes are untouched: finalize never overwrote them.
     expect(doc.getImage(HASH)).toEqual(original);
   });
 
@@ -137,7 +137,7 @@ describe('finalizeSourceImport', () => {
     const page = doc.getPages()[0]!;
     const nodesBefore = page.sceneGraph.getAllNodes().size;
 
-    // Dangling root — `rootIds` names a node that isn't in the page.
+    // Dangling root: `rootIds` names a node that isn't in the page.
     const invalid: SourceImportIR = {
       pages: [
         {

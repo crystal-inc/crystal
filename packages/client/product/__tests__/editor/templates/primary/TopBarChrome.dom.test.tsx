@@ -192,15 +192,15 @@ describe('primary editor top-bar chrome', () => {
     expect(
       screen.getByRole('button', { name: 'Go to dashboard' }),
     ).toBeTruthy();
-    // ONE select: the whole crumb — project, slash, name — is a single
+    // ONE select: the whole crumb (project, slash, name) is a single
     // trigger, reading "context / subject" with only one thing to click.
     const display = screen.getByRole('button', {
       name: "Default's project / Landing redesign",
     });
     expect(display.classList.contains('text-label')).toBe(true);
     expect(display.classList.contains('font-medium')).toBe(true);
-    // The crumb SHOWS the shortened name — the trailing "project" word is
-    // the slash's job — while the accessible label keeps the full one.
+    // The crumb SHOWS the shortened name (the trailing "project" word is
+    // the slash's job) while the accessible label keeps the full one.
     expect(display.textContent).toContain("Default's");
     expect(display.textContent).not.toContain("Default's project");
 
@@ -221,7 +221,7 @@ describe('primary editor top-bar chrome', () => {
     expect(screen.queryByRole('menu')).toBeNull();
 
     // Renaming moved INTO the menu, mounting the field straight into its
-    // input — the flow `WorkspaceNameField.initiallyEditing` exists for.
+    // input: the flow `WorkspaceNameField.initiallyEditing` exists for.
     await user.click(
       screen.getByRole('button', {
         name: "Default's project / Landing redesign",

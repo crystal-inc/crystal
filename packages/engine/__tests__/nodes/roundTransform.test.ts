@@ -29,7 +29,7 @@ describe('roundTransform', () => {
 /**
  * ROUNDING IS THE ONLY STEP THAT CAN DELETE A BOX. A node stored with a zero
  * extent advertises no handles and no rotate corners, and a gesture asking how
- * much longer an axis should get has no ratio to grow from — so nothing on the
+ * much longer an axis should get has no ratio to grow from, so nothing on the
  * canvas can give it its size back. Every gesture writes through here, so the
  * guarantee belongs here rather than in whichever one happens to reach zero
  * first (a resize dragged onto its own anchor is only the easiest way).

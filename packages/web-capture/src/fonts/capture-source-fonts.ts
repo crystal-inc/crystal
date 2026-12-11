@@ -162,7 +162,7 @@ export async function captureSourceFonts(
       (face) => rangeOrNormal(declaredFontWeights(face.weight)),
     );
   // Start, in the order the loop below consumes them, the one normalization every usage asks for
-  // first — its first family with faces, that family's best face, its first URL — so they run
+  // first (its first family with faces, that family's best face, its first URL) so they run
   // concurrently instead of one after another. The loop still consumes each in turn and makes
   // every decision (budgets, fallbacks, warnings) in its own order; a job it never consumes
   // costs work, never a different tree.
@@ -319,12 +319,12 @@ function requestKey(values: Readonly<Record<string, number>>): string {
  * same axes: the normalizer's output is a function of exactly those (and the byte budget, one
  * per capture). Different sizes of an optically sized face often clamp to one pinned `opsz`, so
  * their requests differ while their instances do not. Which axes a source has is known only
- * once its bytes are decoded — by the normalizer, which reports them as `sourceAxes` — so the
+ * once its bytes are decoded (by the normalizer, which reports them as `sourceAxes`) so the
  * first request for a source runs alone, and the ones after it are matched on their pins.
  * A source whose axes never come back keeps one job per distinct request.
  *
  * `start` answers the same promise for the same request; it rejects only with a
- * `CaptureLimitError`, a budget the capture must fail on, at whichever consumer awaits it — or,
+ * `CaptureLimitError`, a budget the capture must fail on, at whichever consumer awaits it, or,
  * once `signal` has aborted, with its reason: a job that has not taken its slot by then never
  * starts, and a running one hands the signal on to `host.normalizeFont`.
  */
@@ -462,7 +462,7 @@ function rangeOrNormal(range: FontWeightRange | 'auto'): FontWeightRange {
  * Whether the browser fakes the bold of `usage` over the face it matched, and the heaviest weight
  * that face declares (null when it declares none). It does when the page allows synthesis, asks
  * for 600 or more and the face reaches no further than below 600. A face declaring no weight
- * reaches as far as its own `wght` axis on an engine that reads it (`'font-range'`) — known only
+ * reaches as far as its own `wght` axis on an engine that reads it (`'font-range'`): known only
  * when that very face was normalized; otherwise it counts as 400.
  */
 function synthesizedBold(

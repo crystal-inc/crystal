@@ -6,8 +6,8 @@ import { fillToAttrs, strokeToAttrs } from './emitPaint';
 import type { SerializeContext } from './context';
 
 /**
- * Emit a text node as the outlines of everything it paints — glyphs, list
- * markers, decorations — one `<path>` per outline and Fill layer, so the SVG
+ * Emit a text node as the outlines of everything it paints (glyphs, list
+ * markers, decorations) one `<path>` per outline and Fill layer, so the SVG
  * shows the design without the reader having its fonts. Text the provider
  * cannot lay out is left out and reported `text-outlines-deferred`.
  *

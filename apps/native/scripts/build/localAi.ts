@@ -64,8 +64,8 @@ exec "$node" "$@"
 }
 
 /**
- * Finder metadata. Finder writes it into any folder it shows, at any moment —
- * also into a build stage while it is being assembled — so it is never part of
+ * Finder metadata. Finder writes it into any folder it shows, at any moment
+ * (also into a build stage while it is being assembled) so it is never part of
  * the helper: not copied, not hashed into the manifest.
  */
 const FINDER_METADATA = '.DS_Store';

@@ -1,8 +1,8 @@
 /**
- * Panel resize — drag handle behaviour, clamping, and persistence.
+ * Panel resize: drag handle behaviour, clamping, and persistence.
  *
  * Pointer drags use `fireEvent` (not userEvent) because we need precise
- * `clientX` control across a down → move → up sequence — the one case the
+ * `clientX` control across a down → move → up sequence: the one case the
  * testing conventions reserve fireEvent for.
  */
 import React from 'react';
@@ -181,7 +181,7 @@ describe('Panel.ResizeHandle', () => {
  * is anchored to, so `top` is to `left` what `bottom` is to `right`: the handle
  * sits on the far edge, and dragging away from the anchor grows the panel.
  */
-describe('Panel.ResizeHandle — vertical axis', () => {
+describe('Panel.ResizeHandle: vertical axis', () => {
   afterEach(() => {
     cleanup();
   });
@@ -234,7 +234,7 @@ describe('Panel.ResizeHandle — vertical axis', () => {
     expect(aside().style.height).toBe('100px');
   });
 
-  it('inverts the sign for a bottom panel — dragging UP grows it', () => {
+  it('inverts the sign for a bottom panel: dragging UP grows it', () => {
     renderVertical({ side: 'bottom', defaultSize: 240 });
 
     dragY(500, 440);

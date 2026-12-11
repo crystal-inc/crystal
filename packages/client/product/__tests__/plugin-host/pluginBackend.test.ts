@@ -223,7 +223,7 @@ describe('normalizeCrystalInsertNode', () => {
   });
 });
 
-describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTesting doc', () => {
+describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTesting doc', () => {
   let doc: WorkspaceDoc;
   let selectionStream: ReturnType<typeof pushable>;
   let surface: WorkspaceSurface;

@@ -7,7 +7,7 @@ import { createSetPropertyIntent } from '@repo/engine/operations';
 import { useEditSelection } from './useEditSelection';
 import { PROPERTY_TARGET } from '../propertyTargets';
 
-/** A fresh export row — PNG @1× with no suffix (the common design-tool default). */
+/** A fresh export row: PNG @1× with no suffix (the common design-tool default). */
 export function makeDefaultExportSetting(): ExportSetting {
   return { format: 'png', scale: 1, suffix: '', contentsOnly: true };
 }
@@ -43,7 +43,7 @@ export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {
   return {
     settings,
     // The panel always shows one row, the virtual default, when nothing is
-    // stored — so adding to an empty list adds a SECOND row beside it.
+    // stored, so adding to an empty list adds a SECOND row beside it.
     addExport: () => write([...shown(), makeDefaultExportSetting()]),
     updateExport: (index: number, patch: Partial<ExportSetting>) => {
       write(shown().map((s, i) => (i === index ? { ...s, ...patch } : s)));

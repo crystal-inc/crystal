@@ -284,7 +284,7 @@ describe('cross-canvas instance flatten (task 5)', () => {
       size: { x: 24, y: 24 },
     });
 
-    // The converted canvas holds ONLY the instance — its component is cross-canvas.
+    // The converted canvas holds ONLY the instance: its component is cross-canvas.
     const { nodes } = convertFigmaTree([instance], [], new Map(), library);
 
     const inst = nodes.find((n) => n.name === 'IconUse')!;
@@ -319,7 +319,7 @@ describe('cross-canvas instance flatten (task 5)', () => {
 
     const inst = nodes.find((n) => n.name === 'SameUse')!;
     // Imported instances are inlined as editable vector content (not kept as a
-    // non-selectable texture-snapshot instance) — same-canvas included.
+    // non-selectable texture-snapshot instance): same-canvas included.
     expect(
       hasComponent(inst, 'instance'),
       'same-canvas instance is flattened, not kept as an instance',
@@ -399,8 +399,8 @@ describe('instance fill overrides (derived geometry bridge)', () => {
     );
 
     const inner = nodes.find((n) => n.name === 'inner')!;
-    // The (3,6) content offset from the component frame must survive flattening —
-    // this is what positions the icon correctly inside the instance.
+    // The (3,6) content offset from the component frame must survive flattening.
+    // This is what positions the icon correctly inside the instance.
     expect(inner.components.transform).toMatchObject({
       x: 3,
       y: 6,
@@ -444,7 +444,7 @@ describe('instance fill overrides (derived geometry bridge)', () => {
 
   it('recolors the matching flattened piece via the derived geometry bridge (different guid space)', () => {
     // Override + derived use a DIFFERENT guid space (151/152) than the component
-    // definition (51/52) — the real-world case a direct guid match cannot solve.
+    // definition (51/52): the real-world case a direct guid match cannot solve.
     const instance = treeNode('INSTANCE', 'Use', {
       size: { x: 24, y: 24 },
       symbolData: {
@@ -486,9 +486,9 @@ describe('instance fill overrides (derived geometry bridge)', () => {
 
   it('preserves base colors on pieces the override does not target (2-color icon)', () => {
     // Clock-like: circle (base gray) + hand (base white); override recolors ONLY
-    // the circle. The hand must keep its base color — derived-rendering would have
+    // the circle. The hand must keep its base color: derived-rendering would have
     // lost it (no per-piece base), the flatten bridge keeps it.
-    // circle = triangle geometry (blob 0), hand = square geometry (blob 1) — distinct
+    // circle = triangle geometry (blob 0), hand = square geometry (blob 1): distinct
     // signatures so the override (circle) matches its piece, not the hand.
     const circle = treeNode('VECTOR', 'circle', {
       guid: makeGuid(61),

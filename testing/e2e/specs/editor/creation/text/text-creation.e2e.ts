@@ -17,7 +17,7 @@ import {
 const INTER_16_AUTO_LINE_HEIGHT = 19;
 
 describe('editor text creation', () => {
-  it('CMN-CREATE-TEXT + TXT-DEF-001 — creates baseline auto-sized text from a top-left click', async () => {
+  it('CMN-CREATE-TEXT + TXT-DEF-001: creates baseline auto-sized text from a top-left click', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareBaselineTextSession(harness);
 
@@ -68,7 +68,7 @@ describe('editor text creation', () => {
     });
   });
 
-  it('TXT-DEF-034 — click and drag share typography but retain independent geometry modes', async () => {
+  it('TXT-DEF-034: click and drag share typography but retain independent geometry modes', async () => {
     await runTextCreationCase(
       async (harness) => {
         await prepareIndependentTextCase(harness);

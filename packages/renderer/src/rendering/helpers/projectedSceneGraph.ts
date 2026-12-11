@@ -12,12 +12,12 @@ import type { SceneGraphLike } from '@repo/engine/scene';
  * one thing that actually differs between such views: how a single node is
  * projected.
  *
- * Every reader that walks a graph reaches nodes through more than `getNode` —
+ * Every reader that walks a graph reaches nodes through more than `getNode`:
  * `getParent`, `getChildren`, `getAncestors`, `getDescendants` and
  * `getAllNodes` all hand back nodes too, and a view that projected only the
  * first would answer one way to a hit test and another way to a bounds walk.
  * Restating those five per view is how such a gap gets left, so they are
- * derived here, once, from the projection — and a view says only what it does
+ * derived here, once, from the projection, and a view says only what it does
  * to a node.
  *
  * The input graph supplies topology unless a preview supplies effective child

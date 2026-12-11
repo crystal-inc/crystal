@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { WorkspaceTesting } from '../src/testing';
 import { AtomicError } from '../src/atomic/AtomicError';
 
-describe('doc.atomic — integration', () => {
+describe('doc.atomic: integration', () => {
   it('runs deduplicated out-of-undo rollback callbacks in LIFO order', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'atomic-rollback-callback-order',

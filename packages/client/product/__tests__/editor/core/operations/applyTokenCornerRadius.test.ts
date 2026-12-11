@@ -5,7 +5,7 @@
  *     individually (each writes one slot of `PerCornerValue`)
  *
  * Regression guard for the refactor that replaced the custom shorthand
- * input with `PropertyInput` — the uniform mode now goes through the same
+ * input with `PropertyInput`: the uniform mode now goes through the same
  * binding pipeline as per-corner.
  */
 import { describe, expect, it, beforeEach } from 'vitest';
@@ -24,7 +24,7 @@ import { applyToken } from '@/features/editor/core/operations/values/apply';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { DIMENSION_CASES } from '@engine-test/tokens/_dimensionCases';
 
-describe('borderRadius token binding — uniform & per-corner', () => {
+describe('borderRadius token binding: uniform & per-corner', () => {
   let doc: WorkspaceDoc;
 
   beforeEach(async () => {

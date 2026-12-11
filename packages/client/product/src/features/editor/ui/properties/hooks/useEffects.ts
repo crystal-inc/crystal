@@ -191,7 +191,7 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
     },
     /**
      * Every selected layer's program effect at one row, or none when some
-     * layer has no program effect there — the row then reads as programs that
+     * layer has no program effect there: the row then reads as programs that
      * differ (no knobs).
      */
     programEffectsAt: (index: number): readonly ProgramEffect[] => {

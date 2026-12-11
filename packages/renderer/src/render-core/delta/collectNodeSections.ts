@@ -40,14 +40,14 @@ export interface NodeSections {
   radial?: RadialWireData;
   image?: ImageComponent;
   text?: FlatTextDoc;
-  /** B.1a — instance `componentProperties` values OR a child's ref def-ids. */
+  /** B.1a: instance `componentProperties` values OR a child's ref def-ids. */
   componentProps?: FlatComponentProps;
   instanceOverrides?: FlatInstanceOverrides;
 }
 
 /**
  * Collect the node's wire sections (fixed order: fills, strokes, effects,
- * points, path, image, text, componentProps, radial — each present iff
+ * points, path, image, text, componentProps, radial, each present iff
  * non-empty/applicable) and their sectionMask.
  *
  * COMPONENT PROPS (B.1a): an INSTANCE serializes as bare CORE for its variant
@@ -98,7 +98,7 @@ export function sectionsOf(
 
   if (isInstance) {
     // Instance: bare CORE (variant snapshot) + a componentProps section carrying
-    // its `componentPropertyReferences` PREFIX (CP-E — a NESTED instance binds
+    // its `componentPropertyReferences` PREFIX (CP-E: a NESTED instance binds
     // its `mainComponent` to an outer's INSTANCE_SWAP def; an outer instance has
     // none) FOLLOWED BY its `componentProperties` values.
     const componentProps = instanceComponentPropsSection(
@@ -152,7 +152,7 @@ export function sectionsOf(
     sections.text = text;
     sections.mask |= SECTION_BITS.text;
   }
-  // B.1a — a variant-child that binds its visibility / text / nested-instance to
+  // B.1a: a variant-child that binds its visibility / text / nested-instance to
   // a component property emits its `componentPropertyReferences` (interned
   // def-ids). Emitted iff at least one slot is bound (an all-unbound refs
   // component would just decode to `None`).

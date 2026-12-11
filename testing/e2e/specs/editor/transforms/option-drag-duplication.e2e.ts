@@ -24,16 +24,16 @@ import { createHarness } from '../../../harness/index.ts';
  */
 const VIEWPORT = { x: 200, y: 0, scale: 1 } as const;
 
-/** A plain rect at the document root — 60,420, 120 x 80. */
+/** A plain rect at the document root: 60,420, 120 x 80. */
 const SENTINEL = 'History Sentinel';
 const SENTINEL_COPY = 'History Sentinel 1';
-/** An instance of `Main Component`'s Default variant — 380,40, 240 x 140. */
+/** An instance of `Main Component`'s Default variant: 380,40, 240 x 140. */
 const INSTANCE = 'Instance A';
 const INSTANCE_COPY = 'Instance A 1';
 
 /**
  * Landings chosen EMPTY and clear of every snap target by well over
- * `SNAP_THRESHOLD` (6) — including the copy's own source, which a Duplicate
+ * `SNAP_THRESHOLD` (6), including the copy's own source, which a Duplicate
  * does not exclude. Moving fixture nodes eats this margin; re-derive it.
  */
 const SENTINEL_DELTA = { x: 150, y: 20 } as const;
@@ -62,7 +62,7 @@ function shiftedBy(bounds: Rect, delta: Point): Rect {
 
 /**
  * The source's colour, after checking the destination does not ALREADY render
- * it — otherwise the mid-drag assertion could pass with no copy drawn.
+ * it; otherwise the mid-drag assertion could pass with no copy drawn.
  */
 async function expectedCopyAppearance(
   harness: Harness,
@@ -80,7 +80,7 @@ async function expectedCopyAppearance(
   );
   if (channelDistance(destinationBefore, sourcePixel) <= COPY_PIXEL_TOLERANCE) {
     throw new Error(
-      `${name}'s drag destination already renders ${formatPixel(destinationBefore)}, which is indistinguishable from the node itself at ${formatPixel(sourcePixel)} — the mid-drag check could not fail`,
+      `${name}'s drag destination already renders ${formatPixel(destinationBefore)}, which is indistinguishable from the node itself at ${formatPixel(sourcePixel)}: the mid-drag check could not fail`,
     );
   }
   return sourcePixel;
@@ -175,7 +175,7 @@ async function optionDragDuplicate(
 describe('editor option drag duplication', () => {
   const harness = createHarness();
 
-  it('DUP-DRAG-001 — Option-drag copies an ordinary node and an existing instance, and one Undo removes each copy', async () => {
+  it('DUP-DRAG-001: Option-drag copies an ordinary node and an existing instance, and one Undo removes each copy', async () => {
     await harness.app.prepareScenario('component-instance-property-overrides', {
       viewport: VIEWPORT,
     });

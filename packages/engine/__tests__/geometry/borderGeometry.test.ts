@@ -12,7 +12,7 @@ import { cornerReaches } from './_borderReadback';
 import type { SubPath } from '../../src/nodes/types';
 import { rectToSubPath } from '../../src/paths/conversion';
 
-// The KAPPA quarter-arc constant — mirrored from paths/conversion.ts. The value
+// The KAPPA quarter-arc constant: mirrored from paths/conversion.ts. The value
 // is the contract, so it is pinned here explicitly.
 const KAPPA = 0.5522847498;
 
@@ -116,7 +116,7 @@ describe('roundedRectContour', () => {
     expect(sub.vertices[1]!.y).toBeCloseTo(-e);
   });
 
-  it('radius larger than half the (post-inset) side is CLAMPED — no vertex crosses the box center', () => {
+  it('radius larger than half the (post-inset) side is CLAMPED: no vertex crosses the box center', () => {
     const sub = roundedRectContour({
       width: 100,
       height: 60,
@@ -266,7 +266,7 @@ describe('roundedRectContour edge budget', () => {
   it("a corner's HORIZONTAL reach is budgeted on its horizontal edge alone", () => {
     // 300 × 100, top-left elliptical (rx 200, ry 50), every other corner sharp.
     // The top edge is 300 long and the top-right asks nothing of it, so rx = 200
-    // fits comfortably — the much shorter vertical edge must not cut it down.
+    // fits comfortably: the much shorter vertical edge must not cut it down.
     const sub = roundedRectContour({
       width: 300,
       height: 100,
@@ -285,7 +285,7 @@ describe('roundedRectContour edge budget', () => {
 
   it('the sharing is decided on the INSET working rect, not on the box', () => {
     // 100 × 300 inset by 8 left / 4 right: the working top span is 88, and a
-    // lone top-left corner asking 92 gets all 88 of it — not 44.
+    // lone top-left corner asking 92 gets all 88 of it, not 44.
     const sub = roundedRectContour({
       width: 100,
       height: 300,
@@ -363,7 +363,7 @@ describe('roundedRectContour edge budget', () => {
   });
 
   it('a negative or non-finite reach reads as sharp, as the kernel reads it', () => {
-    // `Infinity` reads as 0 rather than saturating to the edge — a deliberate
+    // `Infinity` reads as 0 rather than saturating to the edge: a deliberate
     // change of contract, and the reading the kernel already applies to a
     // node's own radius, so an unmeasurable request leaves the fill and the
     // border with the same sharp corner instead of two different ones.
@@ -398,7 +398,7 @@ describe('roundedRectContour edge budget', () => {
 
 // -- borderRegion: alignment split + CSS elliptical inner corners -------------
 
-/** Per-corner scalar (circular) radii — the rect's own corner radii. */
+/** Per-corner scalar (circular) radii: the rect's own corner radii. */
 function scalarRadii(r: number): CornerValues<number> {
   return { topLeft: r, topRight: r, bottomRight: r, bottomLeft: r };
 }
@@ -496,7 +496,7 @@ describe('borderRegion', () => {
     expect(ib.maxY).toBeCloseTo(60);
   });
 
-  it('sharp corners (radius 0) stay SHARP under an outward stroke — not rounded by the stroke width', () => {
+  it('sharp corners (radius 0) stay SHARP under an outward stroke, not rounded by the stroke width', () => {
     // A 0-radius corner must miter, never round to the stroke width. The outer
     // contour of a sharp rect + outside stroke is a plain expanded rect (4
     // straight vertices), not an 8-vertex rounded rect.
@@ -568,7 +568,7 @@ describe('borderRegion', () => {
 
   it('a per-side border traces the same corner its fill is drawn with', () => {
     // The reproduction end to end: 100 × 300, radius 100 on the top-left
-    // corner only, and a PER-SIDE stroke — which is what makes this a border
+    // corner only, and a PER-SIDE stroke, which is what makes this a border
     // ring rather than an ordinary outline. The fill sweeps a quarter circle
     // across the whole top edge; the border must turn in the same place.
     const box = { width: 100, height: 300 };
@@ -593,7 +593,7 @@ describe('borderRegion', () => {
     // 300 wide but only 100 tall, radius 200 on the top-left. The corner is
     // round, so its one radius is bounded by BOTH edges it sits on and the
     // short left edge wins: the fill draws a circle of 100. Budgeting each axis
-    // on its own edge cannot see that coupling on its own — the long top edge
+    // on its own edge cannot see that coupling on its own: the long top edge
     // would let rx reach 200 and the corner would come out an ellipse.
     const box = { width: 300, height: 100 };
     const weight = perSideValue({ top: 10, right: 4, bottom: 6, left: 8 });
@@ -644,7 +644,7 @@ describe('borderRegion', () => {
       ry: drawn,
     });
 
-    // centre: half out, half in — an elliptical corner on both rings, because
+    // centre: half out, half in; an elliptical corner on both rings, because
     // the per-side widths differ between the two axes.
     const [centreOuter, centreInner] = borderRegion(
       box,
@@ -660,7 +660,7 @@ describe('borderRegion', () => {
     // The inner ring's own edge can be the tighter of the two, and then the
     // per-axis budget is what holds the corner inside it. This corner already
     // filled the box's 100-tall left edge, and shrinking a corner that asks
-    // nothing cannot go below 0 — so the bottom-left's 3 units of inset buy no
+    // nothing cannot go below 0, so the bottom-left's 3 units of inset buy no
     // headroom, and 95 does not fit the 92-tall inner ring. It takes all 92.
     expect(cornerReaches(centreInner!, 4, 5, 298, 97).topLeft).toEqual({
       rx: drawn! - 4, // 96, and the 292-wide inner top edge has room

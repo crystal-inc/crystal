@@ -1,4 +1,4 @@
-//! The macOS [`IsolationAdapter`] — launches the guest inside the packaged
+//! The macOS [`IsolationAdapter`]: launches the guest inside the packaged
 //! `CrystalPluginHost.xpc` service and speaks to it through the libxpc client.
 //!
 //! The service's identity ([`MacOsSandboxConfig`]) is the host app's value, derived
@@ -23,13 +23,13 @@ pub struct MacOsSandboxConfig {
     pub code_signing_requirement: String,
 }
 
-/// The packaged service's location inside the app bundle + its executable name —
+/// The packaged service's location inside the app bundle + its executable name:
 /// fixed by this crate's `build-macos-host.sh`.
 const BUNDLE_RELATIVE_PATH: &str = "XPCServices/CrystalPluginHost.xpc";
 const SERVICE_BUNDLE_NAME: &str = "CrystalPluginHost.xpc";
 const SERVICE_EXECUTABLE: &str = "CrystalPluginHost";
 
-/// Handshake / execute reply ceilings — a wedged service can't hang the host.
+/// Handshake / execute reply ceilings: a wedged service can't hang the host.
 const AUTHENTICATE_TIMEOUT: Duration = Duration::from_secs(2);
 const EXECUTE_TIMEOUT: Duration = Duration::from_secs(30);
 

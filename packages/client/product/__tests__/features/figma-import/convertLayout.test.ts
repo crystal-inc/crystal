@@ -33,7 +33,7 @@ function normalizeFigmaAutoLayout(
   );
 }
 
-describe('convertLayout — primary axis distribution', () => {
+describe('convertLayout: primary axis distribution', () => {
   it('[AL-IMPORT-009] encodes every current distribution to the exact Plugin enum', () => {
     expect(encodeFigmaCurrentPrimaryAxisAlignment('between')).toBe(
       'SPACE_BETWEEN',
@@ -54,7 +54,7 @@ describe('convertLayout — primary axis distribution', () => {
     });
     expect(decoded).toEqual({ value: 'between', diagnostics: [] });
     // The decoder answers with the whole legacy vocabulary, two of whose
-    // values — `baseline` and `packed` — the current encoder does not accept.
+    // values, `baseline` and `packed`, the current encoder does not accept.
     // Narrowing here is what lets the round trip below be the same claim the
     // assertion above just made, instead of an assertion the compiler cannot
     // check.
@@ -480,7 +480,7 @@ describe('convertLayout — primary axis distribution', () => {
   });
 });
 
-describe('convertLayoutChild — flex-grow', () => {
+describe('convertLayoutChild: flex-grow', () => {
   it('decodes current physical sizing and positioning shorthands', () => {
     expect(
       convertLayoutChild(
@@ -564,7 +564,7 @@ describe('convertLayoutChild — flex-grow', () => {
   });
 });
 
-describe('normalizeFigmaAutoLayout — geometry-first legacy migration', () => {
+describe('normalizeFigmaAutoLayout: geometry-first legacy migration', () => {
   function child(id: string, x: number, width: number, rotation = 0) {
     const node = createNode('rect', {
       transform: { x, y: 0, width, height: 20, rotation },
@@ -1392,7 +1392,7 @@ describe('normalizeFigmaAutoLayout — geometry-first legacy migration', () => {
   });
 });
 
-describe('convertLayout — baseline cross-align (L3-baseline)', () => {
+describe('convertLayout: baseline cross-align (L3-baseline)', () => {
   it('maps Figma BASELINE counter-align to our baseline', () => {
     expect(
       convertLayout(nc({ stackCounterAlignItems: 'BASELINE' }))?.alignment
@@ -1414,7 +1414,7 @@ describe('convertLayout — baseline cross-align (L3-baseline)', () => {
   });
 });
 
-describe('convertLayoutChild — min/max sizing (L3-minmax)', () => {
+describe('convertLayoutChild: min/max sizing (L3-minmax)', () => {
   it('[AL-IMPORT-026] decodes raw Kiwi minSize/maxSize vectors onto physical bounds', () => {
     expect(
       convertLayoutChild(

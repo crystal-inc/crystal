@@ -3,22 +3,22 @@
 #
 # The submodule routinely sits on a local working branch (≠ the recorded
 # pointer), so `git add -A` / `git commit -a` would otherwise sweep that bump
-# into an unrelated commit — and `submodule.<name>.ignore` does NOT stop the
+# into an unrelated commit, and `submodule.<name>.ignore` does NOT stop the
 # staging (it only hides the change from `status`). Pointer bumps are CI's job
 # (the bump-server-submodule workflow); locally we never commit them.
 #
 # So: silently UNSTAGE any staged submodule pointer and let the rest of the
 # commit through (a visible notice prints what was dropped). If the pointer was
-# the ONLY staged change, abort instead — git decides "is there anything to
+# the ONLY staged change, abort instead: git decides "is there anything to
 # commit?" BEFORE this hook runs, so without the abort it would create an empty
 # commit. Intentional bump: `BUMP_SUBMODULE=1 git commit …` keeps it staged.
 #
-# ONE EXCEPTION — REGISTERING a submodule (a staged gitlink at a path HEAD does
+# ONE EXCEPTION: REGISTERING a submodule (a staged gitlink at a path HEAD does
 # not carry one for) is KEPT. That commit must land the `.gitmodules` entry and
 # the gitlink TOGETHER: unstaging just the gitlink produces a commit whose
 # .gitmodules names a submodule git has no pointer for, and from then on every
 # teammate's ensure-links.sh reports "submodule not initialized" forever, with no
-# pointer to fix it from. An add is also not what this guard exists for — there is
+# pointer to fix it from. An add is also not what this guard exists for. There is
 # no pre-existing pointer being swept along, so CI's bump bot is not the owner.
 [ -n "${BUMP_SUBMODULE:-}" ] && exit 0
 cd "$(git rev-parse --show-toplevel)"
@@ -49,7 +49,7 @@ if [ "${#adds[@]}" -gt 0 ]; then
   {
     echo "ℹ Keeping a submodule REGISTRATION in this commit:"
     printf '     %s\n' "${adds[@]}"
-    echo "  (an add must land together with its .gitmodules entry — make sure"
+    echo "  (an add must land together with its .gitmodules entry: make sure"
     echo "   .gitmodules is staged too, or teammates get an uninitializable stub)"
   } >&2
 fi
@@ -67,7 +67,7 @@ git restore --staged -- "${bumps[@]}" 2>/dev/null \
 # Pointer was the only staged change → nothing left; abort so git doesn't create
 # an empty commit (its emptiness check already ran, before this hook).
 if git diff --cached --quiet; then
-  echo "  nothing else was staged — aborting (nothing to commit)." >&2
+  echo "  nothing else was staged, aborting (nothing to commit)." >&2
   exit 1
 fi
 exit 0

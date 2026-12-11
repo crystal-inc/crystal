@@ -379,8 +379,8 @@ function applyPlannedCollection(
 /**
  * The stored id of the item an intent addresses. The item's own id when one
  * carries it (read live, so earlier writes in this transaction count); else the
- * legacy fallback — the intent's id was fabricated for a row stored without
- * one, located by `collectionItemIndexByIdentity` on the view — and that row is
+ * legacy fallback (the intent's id was fabricated for a row stored without
+ * one, located by `collectionItemIndexByIdentity` on the view) and that row is
  * stamped with the intent's id now, as part of the write it precedes.
  * `undefined` when the intent names no item, or names a row that turned out to
  * carry a different identity.

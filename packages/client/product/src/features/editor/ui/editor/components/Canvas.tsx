@@ -7,7 +7,7 @@ import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
 import type { ReactNode } from 'react';
 import { CommentLayer } from '@/features/comments/ui/CommentLayer';
 
-/** Full canvas experience — root + image placer + canvas context menu. */
+/** Full canvas experience: root + image placer + canvas context menu. */
 export function EditorCanvas({ children }: { children?: ReactNode }) {
   return (
     <CanvasContextMenu.Root>

@@ -2,10 +2,10 @@
  * Property-based invariants for the walk + predicates surface.
  *
  * Properties under test:
- *   - mapSources(v, identity) === v          — identity-stable
+ *   - mapSources(v, identity) === v: identity-stable
  *   - mapSources is pure: same input → same output structurally
  *   - forEachSource(v) and mapSources(v, t)  visit the same set of strings
- *   - hasSource ⇒ hasParts is false (and vice versa) — mutually exclusive
+ *   - hasSource ⇒ hasParts is false (and vice versa): mutually exclusive
  */
 import { describe, expect } from 'vitest';
 import { it } from '@fast-check/vitest';

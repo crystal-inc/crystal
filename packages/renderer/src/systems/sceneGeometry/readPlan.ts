@@ -392,8 +392,8 @@ export function createGeometryDepthReader(
 
 /**
  * A stage's affected ids in hierarchy order. The projection computes each
- * order once and hands it to every stage of every fixpoint pass — the
- * hierarchy does not change while it runs — instead of each stage sorting
+ * order once and hands it to every stage of every fixpoint pass (the
+ * hierarchy does not change while it runs) instead of each stage sorting
  * the whole set again (a whole-scene projection sorts every node). A context
  * without it (a stage run on its own) sorts here, with the same comparator.
  */

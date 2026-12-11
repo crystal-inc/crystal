@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { runAll, type RunTarget } from '../../src/cli/runAll';
 import { PERF_METRICS } from '../../src/metrics/result';
 
-// Every scenario invocation below is pinned to `mixed-1506` — the cheapest
-// committed scene — to keep this file in the same sub-second-to-low-single-
+// Every scenario invocation below is pinned to `mixed-1506`, the cheapest
+// committed scene, to keep this file in the same sub-second-to-low-single-
 // -digit-second range as the rest of this package's test suite (see the
 // package README's "Scaling gates" for why mixed-15006 is excluded from
 // anything that runs by default).
@@ -67,7 +67,7 @@ describe('runAll', () => {
   });
 
   it("defaults to a script's own declared scene when none is given", async () => {
-    // drag-one.json bakes `"scene": "mixed-1506"` — see scripts/drag-one.json.
+    // drag-one.json bakes `"scene": "mixed-1506"`; see scripts/drag-one.json.
     const { results } = await runAll({ scriptIds: ['drag-one'] });
     expect(new Set(results.map((r) => r.scene))).toEqual(
       new Set(['mixed-1506']),

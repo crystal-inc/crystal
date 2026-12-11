@@ -10,7 +10,7 @@
  * deleted nested Set map had, where Yjs dropped the write.
  *
  * Canonical-state shadow owned by `TokenStore`, rebuilt from the Y.Map at
- * hydration and kept in step by `onFlatTokensChanged` — not a cache.
+ * hydration and kept in step by `onFlatTokensChanged`, not a cache.
  */
 
 import type * as Y from 'yjs';

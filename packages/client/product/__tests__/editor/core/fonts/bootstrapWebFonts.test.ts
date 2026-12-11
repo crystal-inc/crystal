@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Hoisted mocks — `vi.mock` calls are lifted to the top of the file, so any
+// Hoisted mocks: `vi.mock` calls are lifted to the top of the file, so any
 // `vi.fn()` referenced inside the factory must be declared in `vi.hoisted`.
 const {
   registerFontMock,
@@ -57,8 +57,8 @@ const {
 }));
 
 // Stub the renderer surface the bootstrap depends on so the test runs without
-// a real font fetch or live browser font registration. `loadHarfBuzz` is left real —
-// harfbuzzjs runs in node — so `bootstrapBundledFonts` resolves its
+// a real font fetch or live browser font registration. `loadHarfBuzz` is left real
+// (harfbuzzjs runs in node) so `bootstrapBundledFonts` resolves its
 // belt-and-braces `await hbPromise`.
 vi.mock('@repo/renderer', async () => {
   const actual =
@@ -88,7 +88,7 @@ vi.mock('@repo/engine/nodes', async () => {
 });
 
 // The bundled Inter TTFs are imported as `?url` strings. Stub them so the test
-// doesn't depend on vitest's asset resolution — axios (mocked below) never
+// doesn't depend on vitest's asset resolution: axios (mocked below) never
 // actually fetches them anyway.
 vi.mock('@/assets/fonts/InterVariable.ttf?url', () => ({
   default: '/inter.ttf',
@@ -105,14 +105,14 @@ vi.mock('@/assets/fonts/NotoSansArabic-Regular.ttf?url', () => ({
 //   - the product's bootstrapBundledFonts calls `axios.get(...)` for the Inter TTFs.
 //   - @repo/renderer/fontLoader calls `axios.create({ timeout })` for its OWN
 //     per-instance client, then `.get(...)` on that.
-// Both flow through `axiosGetMock` here — `create` returns the same shape the
+// Both flow through `axiosGetMock` here: `create` returns the same shape the
 // consumer sees.
 vi.mock('axios', () => {
   const instance = { get: axiosGetMock };
   return { default: { ...instance, create: () => instance } };
 });
 
-// Dynamic import — `bootstrapBundledFonts` memoises its in-flight promise on
+// Dynamic import: `bootstrapBundledFonts` memoises its in-flight promise on
 // module scope, so `vi.resetModules()` between tests is what makes each spec's
 // "first call" actually first.
 async function loadFresh() {
@@ -205,7 +205,7 @@ describe('bootstrapBundledFonts registers bundled faces on the harfbuzz byte bus
     expect(slots.filter((slot) => slot.fallback)).toHaveLength(1);
   });
 
-  it('rejects when Inter registration fails — bundled font registration is required', async () => {
+  it('rejects when Inter registration fails: bundled font registration is required', async () => {
     registerFontMock.mockRejectedValueOnce(new Error('register failed'));
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const bootstrapBundledFonts = await loadFresh();
@@ -672,7 +672,7 @@ describe('loadDocumentFonts StrictMode loser-bootstrap gate (font-count)', () =>
   });
 });
 
-describe('createDocObserverHandle — font-load observer wiring', () => {
+describe('createDocObserverHandle: font-load observer wiring', () => {
   function fakeScene(label: string) {
     return {
       getAllNodes: () => new Map(),
@@ -736,7 +736,7 @@ describe('createDocObserverHandle — font-load observer wiring', () => {
 
   it('rewireForScene onto the scene it already observes keeps that observer (no second page scan)', async () => {
     // Publishing the first page re-points the handle at the scene it was
-    // created for. Re-attaching there re-read every text node of the page —
+    // created for. Re-attaching there re-read every text node of the page:
     // a third full scan of modern-100k on every open.
     vi.resetModules();
     const fontUnsub = vi.fn();
@@ -813,7 +813,7 @@ describe('createDocObserverHandle — font-load observer wiring', () => {
     expect(setCurrentDocFontCountMock).toHaveBeenCalledExactlyOnceWith(0);
   });
 
-  it('StrictMode race — loser handle disposing AFTER winner attaches leaves the winner intact', async () => {
+  it('StrictMode race: loser handle disposing AFTER winner attaches leaves the winner intact', async () => {
     // Two bootstraps run concurrently. The loser's dispose must NOT detach the
     // winner's observer, nor reset the shared font-count (the winner owns it).
     vi.resetModules();
@@ -837,7 +837,7 @@ describe('createDocObserverHandle — font-load observer wiring', () => {
     expect(winnerFontUnsub).not.toHaveBeenCalled();
     // Loser's own observer IS detached.
     expect(loserFontUnsub).toHaveBeenCalledTimes(1);
-    // The shared font-count slot must NOT be reset — winner is still owner.
+    // The shared font-count slot must NOT be reset: winner is still owner.
     expect(setCurrentDocFontCountMock).not.toHaveBeenCalled();
 
     // Winner's dispose still works and resets the slot (it was the owner).

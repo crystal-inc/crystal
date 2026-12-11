@@ -80,7 +80,7 @@ interface StoredPreview {
  *
  * The editor's thread does no rendering and no fingerprinting: once the editor
  * is idle it captures one snapshot and hands it to the worker, then forwards the
- * document's updates (coalesced per frame) and says which pages to look at — all
+ * document's updates (coalesced per frame) and says which pages to look at; all
  * of them on start, an edited page once it has been quiet for 2.5 s. The worker
  * answers each page as unchanged or with a new picture, which is committed
  * against the fingerprint the store held, in the order the pictures arrive, so
@@ -91,7 +91,7 @@ interface StoredPreview {
  * instances a component set on another page changes with it, and the worker's
  * fingerprints say which pages did. Where the worker cannot render (no WebGL2
  * `OffscreenCanvas`), or cannot follow the document (a compact one), the same
- * pages are fingerprinted and rendered on this thread instead — but only while
+ * pages are fingerprinted and rendered on this thread instead, but only while
  * the editor is hidden, as a file card is: one copy of a 12k-node document
  * takes a second to rebuild, in one block no idle slice can bound. Pages
  * queued while the editor is on screen wait for it to be hidden. An empty page
@@ -378,7 +378,7 @@ export function localPagePreviewBaker(
   };
 
   /**
-   * The queued pages, rendered here from ONE copy of the document — while the
+   * The queued pages, rendered here from ONE copy of the document, while the
    * editor stays hidden and the document holds still. A page that moved since
    * is left queued for a copy of its own.
    */
@@ -463,8 +463,8 @@ export function localPagePreviewBaker(
       if (removed) void retain();
     };
     sync();
-    // Every later change to the page list — a page added, a page's canvas
-    // background — can change what a picture shows.
+    // Every later change to the page list (a page added, a page's canvas
+    // background) can change what a picture shows.
     const onPages = (): void => {
       sync();
       documentChanged();

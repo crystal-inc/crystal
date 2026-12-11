@@ -29,7 +29,7 @@ describe('profile contract', () => {
     expect(ProfileUpdateSchema.parse({})).toEqual({});
   });
 
-  it('refuses a field the update does not own — the account, or the address, cannot ride along', () => {
+  it('refuses a field the update does not own: the account, or the address, cannot ride along', () => {
     expect(
       ProfileUpdateSchema.safeParse({ bio: 'x', userId: 'someone-else' })
         .success,

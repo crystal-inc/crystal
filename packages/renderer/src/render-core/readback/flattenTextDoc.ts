@@ -22,7 +22,7 @@ import {
 
 /**
  * Flatten a text node's container config + `Y.XmlFragment` doc into the wire's
- * {@link FlatTextDoc} — the shape the v2 encoder consumes. This is the one
+ * {@link FlatTextDoc}: the shape the v2 encoder consumes. This is the one
  * place the render-core boundary touches ProseMirror/Yjs for text: it reads the
  * PM-JSON via the engine's `textFragmentToPmJson`, resolves marks-absent runs
  * to the engine font defaults, and accumulates each run's source PM position
@@ -51,8 +51,8 @@ interface ResolvedMarks {
 /**
  * The typing style a paragraph with NO runs is measured and painted at.
  *
- * An empty ProseMirror paragraph carries no run marks — PM keeps the pending
- * style in the editor's `storedMarks`, not in the document — so the only style
+ * An empty ProseMirror paragraph carries no run marks (PM keeps the pending
+ * style in the editor's `storedMarks`, not in the document) so the only style
  * this function could otherwise resolve for it is the engine defaults. That is
  * the right answer for every paragraph except the one the caret is sitting in:
  * a node created by clicking with a 30px typing size must size to a 30px line
@@ -68,7 +68,7 @@ export interface FlatTextEmptyParagraphStyle {
   readonly fontWeight: number;
   readonly italic: boolean;
   readonly fontSize: number;
-  /** Tagged `LineHeightValue` — `{ unit: 'auto' | 'px' | 'percent', value? }`. */
+  /** Tagged `LineHeightValue`, `{ unit: 'auto' | 'px' | 'percent', value? }`. */
   readonly lineHeight: unknown;
 }
 
@@ -418,7 +418,7 @@ function resolveMarks(
  * DEFAULT style, and render-core seeds that default from the paragraph's FIRST
  * span (`build_paragraph`, `empty_paragraph_first_line` reads `spans.first()`).
  * A paragraph that reaches the wire with `spans: []` therefore has nothing to
- * seed the default from and collapses to an unstyled 17px line — in geometry
+ * seed the default from and collapses to an unstyled 17px line, in geometry
  * AND in paint, since both read this one function. Emitting one empty-text span
  * at index 0 is what makes a click-created node sizeable on its first frame and
  * what gives a blank line between two paragraphs its real height.
@@ -464,7 +464,7 @@ function emptyParagraphSpan(
  * child; every non-doc block contributes +1 open / +1 close; text contributes
  * `text.length`. Each span's `pmStart` is the cursor at its first character.
  *
- * A paragraph with no text runs gets one synthesized zero-length run — see
+ * A paragraph with no text runs gets one synthesized zero-length run; see
  * {@link emptyParagraphSpan} and {@link FlatTextEmptyParagraphStyle}.
  *
  * TODO(vertical-trim): keep `leadingTrim` out of this boundary until
@@ -602,8 +602,8 @@ export function flattenTextNode(
 }
 
 /**
- * Text never draws a program fill — the node default or a `fills` mark —
- * render-core only diagnoses one — so a span leaves program fills off the
+ * Text never draws a program fill, the node default or a `fills` mark,
+ * render-core only diagnoses one, so a span leaves program fills off the
  * wire. (Node fills, strokes and effects keep theirs, at their engine index.)
  */
 function withoutProgramFills(fills: readonly Fill[]): Fill[] {

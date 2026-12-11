@@ -38,7 +38,7 @@ export type LogsCopyState =
   | { readonly status: 'error'; readonly message: string };
 
 export interface LogsTabState {
-  /** Is the trace store installed — i.e. is anything being collected at all? */
+  /** Is the trace store installed, i.e. is anything being collected at all? */
   readonly available: boolean;
   /** Flip collection on or off for this tab. Off is the default every session. */
   readonly setTraceEnabled: (enabled: boolean) => void;
@@ -82,7 +82,7 @@ function recorderForInstalledStore(): TraceRecorder | null {
 
 export function useLogsTab(isVisible: () => boolean): LogsTabState {
   // The trace store can be installed and disposed at runtime, and a recorder is
-  // bound to ONE store instance — a recorder over a disposed store subscribes to
+  // bound to ONE store instance: a recorder over a disposed store subscribes to
   // a publisher nothing writes to any more. So the recorder is state that is
   // swapped (and re-attached) whenever collection is turned on or off.
   const [recorder, setRecorder] = useState<TraceRecorder | null>(
@@ -119,7 +119,7 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
     setActiveCount(recorder?.getActiveCount() ?? 0);
   }, [recorder]);
 
-  // Attach the current recorder, and re-attach whenever collection is toggled —
+  // Attach the current recorder, and re-attach whenever collection is toggled,
   // by this tab or by anything else holding the switch.
   useMountEffect(() => {
     let currentRecorder: TraceRecorder | null = null;

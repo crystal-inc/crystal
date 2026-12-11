@@ -109,7 +109,7 @@ export function withoutNode(doc: CrystalDocument, id: string): CrystalDocument {
 }
 
 /**
- * Canonical string of the whole document — Map order is irrelevant, sibling order is not.
+ * Canonical string of the whole document: Map order is irrelevant, sibling order is not.
  * An empty `childOrder` entry is ignored: it carries no information `childrenOf` doesn't
  * already give as `[]` for an absent key, and a mutator that leaves one behind (or one that
  * deletes the key instead) must fingerprint identically either way.
@@ -202,7 +202,7 @@ export function documentEquals(
 /**
  * `pageIds` plus every page holding a component set or variant their instances render, through
  * `ofSet` / `of`, the ids in `overrides` / `props`, and instance-swap defaults,
- * transitively — what drawing those pages needs. In document page order.
+ * transitively: what drawing those pages needs. In document page order.
  */
 export function pagesRendering(
   doc: CrystalDocument,

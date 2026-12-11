@@ -9,7 +9,7 @@ export type WithMixed<T> = T | typeof MIXED;
 
 /**
  * Reduce a per-item read to either the common value or `MIXED`. `undefined` when
- * `items` is empty (no selection). Equality defaults to `Object.is` — pass a
+ * `items` is empty (no selection). Equality defaults to `Object.is`: pass a
  * custom predicate when comparing structural values (paints, transforms, …).
  * A read may report MIXED itself, which ends the scan without comparing it.
  */
@@ -31,17 +31,17 @@ export function commonOrMixed<T, Item = string>(
 /**
  * Reduce a list of already-collected values to either the common value or
  * `MIXED`. Companion to `commonOrMixed` for callers whose source isn't a
- * per-id read — collect from a PM walk, a yjs observer, a flat array, etc.
+ * per-id read: collect from a PM walk, a yjs observer, a flat array, etc.
  *
  * Accepts `WithMixed<T>[]` so it composes with itself. If any element is
- * already `MIXED` the result is `MIXED` — propagation is automatic, the
+ * already `MIXED` the result is `MIXED`: propagation is automatic, the
  * `eq` predicate only needs to handle the concrete `T` shape.
  *
  *   Within a text node: PM walk → `T[]` → `reduceToMixed`.
  *   Across selected text nodes: per-node `WithMixed<T>` → `reduceToMixed`.
  *
  * Empty input returns `fallback` (sensible default for the field, e.g. `16`
- * for fontSize) rather than `undefined` — callers that need the empty signal
+ * for fontSize) rather than `undefined`: callers that need the empty signal
  * gate on their input length upstream.
  */
 export function reduceToMixed<T>(

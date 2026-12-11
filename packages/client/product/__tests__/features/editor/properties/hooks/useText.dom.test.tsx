@@ -55,7 +55,7 @@ async function setup(): Promise<{
 /**
  * Replace the text node's fragment content with the given inline text inside
  * a single paragraph. Done because `createNode('text')` seeds an empty
- * paragraph (no inline runs) — `applyMarkToYFragment` over an empty doc has
+ * paragraph (no inline runs): `applyMarkToYFragment` over an empty doc has
  * no characters to attach the mark to, so we have to put text in first.
  */
 function seedText(
@@ -107,7 +107,7 @@ function setParagraphAttrOnAll(
 }
 
 /**
- * Within-node MIXED — set the mark on just a sub-range so the first half of
+ * Within-node MIXED: set the mark on just a sub-range so the first half of
  * the seeded text carries the new value while the rest keeps the default.
  * Range positions are picked relative to the seeded "hello world" content;
  * `{ from: 1, to: 4 }` covers "hel" (the first paragraph opens at pos 0, so
@@ -271,7 +271,7 @@ describe('useText', () => {
         });
       });
 
-      // No active editing — whole-doc reduction sees both 700 ("hello") and 400 ("world") → MIXED.
+      // No active editing: whole-doc reduction sees both 700 ("hello") and 400 ("world") → MIXED.
       useEditingStore.setState({
         nodeId: null,
         cursorPos: 0,
@@ -284,7 +284,7 @@ describe('useText', () => {
       );
       expect(result.current!.fontWeight).toBe(MIXED);
 
-      // Active editing with PM selection over just "hello" — read narrows, MIXED → 700.
+      // Active editing with PM selection over just "hello": read narrows, MIXED → 700.
       useEditingStore.setState({
         nodeId: 't1',
         cursorPos: 6,
@@ -294,7 +294,7 @@ describe('useText', () => {
       rerender();
       expect(result.current!.fontWeight).toBe(700);
 
-      // Move selection over just "world" — should read 400.
+      // Move selection over just "world": should read 400.
       useEditingStore.setState({
         nodeId: 't1',
         cursorPos: 12,
@@ -304,7 +304,7 @@ describe('useText', () => {
       rerender();
       expect(result.current!.fontWeight).toBe(400);
 
-      // Selection spanning the boundary — MIXED again.
+      // Selection spanning the boundary: MIXED again.
       useEditingStore.setState({
         nodeId: 't1',
         cursorPos: 9,
@@ -347,7 +347,7 @@ describe('useText', () => {
         });
       });
 
-      // Editing t1 with selection over "hello" — but the panel is selecting t2.
+      // Editing t1 with selection over "hello", but the panel is selecting t2.
       useEditingStore.setState({
         nodeId: 't1',
         cursorPos: 6,

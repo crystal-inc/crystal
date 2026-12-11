@@ -6,7 +6,7 @@ edition = "2021"
 [lib]
 crate-type = ["rlib"]
 
-# Emscripten emits the glue .js+.wasm ONLY when linking a binary — an empty main
+# Emscripten emits the glue .js+.wasm ONLY when linking a binary: an empty main
 # is mandatory (pattern from rust-skia/wasm-example and Penpot render-wasm). The
 # explicit name avoids the package default ("render-core.js"); the build scripts
 # copy "render_core.js".
@@ -18,8 +18,8 @@ path = "src/main.rs"
 # A document's raster images are PNG, JPEG, GIF or WebP (`webp`); `svg` comes
 # with every published WebP-enabled prebuilt. Only the browser draws through GL.
 skia-safe = { version = "0.158", features = ["textlayout", "svg", "webp"] }
-# krilla PDF emitter (Task 5.3 — src/export/pdf). Pure-Rust (tiny-skia-path /
-# subsetter / skrifa — NO Skia/C conflict). Pinned; default-features off so we
+# krilla PDF emitter (Task 5.3: src/export/pdf). Pure-Rust (tiny-skia-path /
+# subsetter / skrifa: NO Skia/C conflict). Pinned; default-features off so we
 # drop `simple-text` (rustybuzz) and keep only raster-images (the emitter draws
 # text as glyph OUTLINES + images as rasters, never krilla's own text shaping).
 # Non-optional so `cargo check --target wasm32-unknown-emscripten` keeps krilla +
@@ -75,7 +75,7 @@ required-features = ["metal"]
 name = "golden_metal"
 required-features = ["metal"]
 
-# Apple-native Metal surface creation (src/platform/metal.rs). Optional —
+# Apple-native Metal surface creation (src/platform/metal.rs). Optional:
 # activated by the `metal` feature; compiled for macOS and iOS targets.
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 objc2 = { version = "0.6.3", default-features = false, optional = true }
@@ -93,7 +93,7 @@ objc2-metal = { version = "0.3.2", default-features = false, optional = true, fe
 # `CALayer` is REQUIRED alongside `CAMetalLayer`: objc2-quartz-core gates the
 # `CAMetalLayer` *struct* re-export behind `all(feature = "CALayer", feature =
 # "CAMetalLayer")` (the layer extends CALayer). Without it the type never
-# reaches the crate root and `use …::CAMetalLayer` fails to resolve — a
+# reaches the crate root and `use …::CAMetalLayer` fails to resolve: a
 # standalone-build break that the apps/native graph masked via feature
 # unification (its NSView path pulls `CALayer` transitively).
 objc2-quartz-core = { version = "0.3.2", default-features = false, optional = true, features = ["objc2-core-foundation", "objc2-metal", "CABase", "CALayer", "CAMetalLayer"] }
@@ -117,7 +117,7 @@ hex = "0.4.3"
 sha2 = "=0.11.3"
 figma_squircle = "0.1.0"
 # TEST-ONLY: property-based / fuzz-style testing (mirrors fast-check on the TS
-# side — see .oneagent/rules/testing-conventions.md at the repo root). Backs
+# side; see .oneagent/rules/testing-conventions.md at the repo root). Backs
 # tests/delta_fuzz.rs, the safety net over the v2 delta reader
 # (src/scene/apply_delta_v2.rs) ahead of the P0 #12/#13 fixes.
 proptest = "1.11.0"
@@ -128,11 +128,11 @@ proptest = "1.11.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # TEST-ONLY: the PDF PARITY ORACLE (tests/pdf_parity.rs). `hayro` is a pure-Rust,
-# CPU-only PDF interpreter/renderer (krilla's author's sibling project — no Skia/C,
+# CPU-only PDF interpreter/renderer (krilla's author's sibling project: no Skia/C,
 # no GPU, `#![forbid(unsafe_code)]`). It rasterizes the vector PDF our `export::pdf`
 # emitter produces so the parity test can pixel-compare it against render-core's OWN
 # Skia raster of the same scene. A `[dev-dependencies]` entry NEVER enters the
 # shipping wasm/native `render-core` binary (dev-deps compile only for tests/benches/
-# examples), so the emscripten build is unaffected — verified with
+# examples), so the emscripten build is unaffected: verified with
 # `cargo check --release --target wasm32-unknown-emscripten`.
 hayro = "=0.10.0"

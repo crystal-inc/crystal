@@ -13,7 +13,7 @@ export interface PenpotGradientPoints {
  * converter-boundary loss report, mirroring {@link import('./strokeDash').PenpotDashResult}
  * and {@link import('./image').PenpotScaleResult}. `exact` is `false` when the
  * transform carried structure penpot's axis+implied-perpendicular model cannot hold
- * (shear, a non-orthonormal perpendicular, a collapsed axis) — so the loss is
+ * (shear, a non-orthonormal perpendicular, a collapsed axis), so the loss is
  * REPORTED, never a silent reshape.
  */
 export interface PenpotGradientPointsResult {
@@ -24,12 +24,12 @@ export interface PenpotGradientPointsResult {
 /** Per-element tolerance for the shear-detection round-trip (box-normalized values ~[0,1]). */
 const GRADIENT_ROUND_TRIP_EPS = 1e-6;
 
-/** The raw axis recovery — the box points on the gradient axis (`u = 0`/`u = 1`, baseline `v = 0`). */
+/** The raw axis recovery: the box points on the gradient axis (`u = 0`/`u = 1`, baseline `v = 0`). */
 function recoverPenpotPoints(t: GradientTransform): PenpotGradientPoints {
   const [m00, m01, m02, m10, m11, m12] = t;
   const det = m00 * m11 - m01 * m10;
   if (Math.abs(det) < 1e-9) {
-    // A near-singular 2×2 (collapsed gradient) has no faithful axis — box diagonal.
+    // A near-singular 2×2 (collapsed gradient) has no faithful axis: box diagonal.
     return { startX: 0.5, startY: 1, endX: 0.5, endY: 0 };
   }
   // (x, y) = M⁻¹ · ((u, v) − (m02, m12)); baseline v = 0.
@@ -52,7 +52,7 @@ function recoverPenpotPoints(t: GradientTransform): PenpotGradientPoints {
  *
  * Penpot's model is an axis + width with an IMPLIED perpendicular, so any SHEAR
  * (non-orthogonal `u`/`v`) or non-orthonormal perpendicular in the matrix is DROPPED.
- * The loss is detected MATH-AGNOSTICALLY: a faithful conversion round-trips —
+ * The loss is detected MATH-AGNOSTICALLY: a faithful conversion round-trips;
  * `penpotPointsToGradientTransform(recoveredPoints) ≈ t` (per-element ε). When it
  * diverges, penpot-unrepresentable structure was dropped, so `exact` is `false`
  * (never a silent reshape); a collapsed gradient reports `exact: false` the same way.
@@ -94,7 +94,7 @@ export function penpotPointsToGradientTransform(
  * Build the Penpot gradient endpoints for a gradient at `angleDeg`.
  *
  * Penpot's `startX/startY/endX/endY` are BOX-NORMALIZED to [0,1] (relative to the
- * shape's bounds — the `.d.ts` example uses `startX: 0.5, startY: 0, endX: 0.5,
+ * shape's bounds: the `.d.ts` example uses `startX: 0.5, startY: 0, endX: 0.5,
  * endY: 1, width: 1`), so the mapping needs no shape size. CSS angle convention:
  * 0° points up, 90° points right, in a y-down space. The endpoints lie on the box
  * midline so the gradient runs 0→1 along the intended direction:

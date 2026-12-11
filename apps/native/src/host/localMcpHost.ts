@@ -42,7 +42,7 @@ export function createNativeLocalMcpHost(
 
 /**
  * The device's choice is a file the shell reads without the relay; looking at the agent apps and
- * writing their configurations goes through the relay, which is (re)started first — at launch it
+ * writing their configurations goes through the relay, which is (re)started first, at launch it
  * may still be waiting for the Node runtime.
  */
 export function createNativeMcpClientSetup(

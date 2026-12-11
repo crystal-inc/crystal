@@ -4,20 +4,20 @@
  * `finalizeSourceImport` (`@repo/workspace`) commits into a workspace.
  *
  * This is the figma sibling of web-import's `convertWebLayersToSourceIR`:
- * `convertFigmaTree` already produces engine `BaseNode[]` per canvas — the IR
+ * `convertFigmaTree` already produces engine `BaseNode[]` per canvas; the IR
  * adds exactly the three things every importer converges on:
  *
  *   1. **Multi-page grouping.** Each figma CANVAS becomes one IR `page`, named
  *      after the canvas (falling back to `Page N`). `finalizeSourceImport` maps
- *      IR pages to doc pages positionally — reusing the fresh workspace's seeded
+ *      IR pages to doc pages positionally, reusing the fresh workspace's seeded
  *      default page and allocating surplus.
  *   2. **Content-addressed assets.** Each converted image NODE's inline data-URL
  *      (`ImageComponent.src`, built by `resolveImageSrc`) is decoded to bytes,
  *      content-hashed with the SAME digest the doc image registry's other
  *      callers use (`computeImageHash`), and stored ONCE in `ir.assets`
  *      (`hash → bytes`); the node is recorded in the page's `imageNodeAssets`
- *      (`nodeId → hash`). Byte-identical images — across nodes or across canvases
- *      — collapse to one asset entry (the shared `Map` keys on the hash), so
+ *      (`nodeId → hash`). Byte-identical images, across nodes or across canvases,
+ *      collapse to one asset entry (the shared `Map` keys on the hash), so
  *      dedup is free. The node KEEPS its `src` data-URL as the transitional
  *      render channel (see the `TODO(ImageComponent.imageHash)` in
  *      `finalizeSourceImport`); the staged registry copy is what a later
@@ -47,7 +47,7 @@ import { createWarningCollector } from './importWarnings';
  * the IR's parents-first invariant (and `insertNodeForest`, which finalize runs)
  * needs every node's parent already present. Walk the tree breadth-first from
  * the roots: emit a node once its parent is in, then queue its children. Nodes
- * unreachable from `rootIds` (shouldn't happen, but cheap to guard) are dropped —
+ * unreachable from `rootIds` (shouldn't happen, but cheap to guard) are dropped:
  * they'd have no live parent anyway.
  */
 function orderParentsFirst(
@@ -130,8 +130,8 @@ export function convertFigmaTreeToSourceIR(
       );
 
     // Stage this canvas's image nodes (shared with web import). The `.fig`
-    // importer reproduces its historical silent skip — a non-data or undecodable
-    // src keeps its inline `src` and renders from it — so staging `failures` are
+    // importer reproduces its historical silent skip (a non-data or undecodable
+    // src keeps its inline `src` and renders from it) so staging `failures` are
     // ignored. Merge the page-local assets into the canvas-shared store; identical
     // bytes across canvases collapse to one entry (both keyed on the same hash).
     const { imageNodeAssets, assets: pageAssets } = stageImageNodeAssets(nodes);

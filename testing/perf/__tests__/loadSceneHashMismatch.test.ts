@@ -9,15 +9,15 @@ import {
 /**
  * The hash-mismatch guard is the only thing standing between an unverified scene and a
  * measurement. Deliberately its OWN test file: vitest's per-file module isolation gives this
- * file a FRESH, empty `verifiedSceneCache` for `mixed-1506` — without that, this test's
+ * file a FRESH, empty `verifiedSceneCache` for `mixed-1506`, without that, this test's
  * mutated manifest entry could be masked by `loadScene.test.ts`'s own already-verified result
  * and never exercise the mismatch path.
  */
-describe('loadScene — hash mismatch', () => {
+describe('loadScene: hash mismatch', () => {
   it('throws before any node reaches the caller document, naming the scene id, both hashes, and the re-bless command', async () => {
     const sceneId = 'mixed-1506';
     // `SCENE_MANIFEST` is typed `Readonly` (so ordinary callers can't write
-    // it) but is not `Object.freeze`d — cast through `unknown` to mutate it
+    // it) but is not `Object.freeze`d: cast through `unknown` to mutate it
     // for this one test, and restore it in `finally` below.
     const manifest = SCENE_MANIFEST as unknown as Record<
       string,

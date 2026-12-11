@@ -7,7 +7,7 @@ interface StyleOverrideDotProps {
 
 /**
  * Marks a field that no longer follows its composite style (spec §5.3). It sits
- * on the field's corner — the field's wrapper must be `relative` — so it takes
+ * on the field's corner (the field's wrapper must be `relative`) so it takes
  * no width. A style is re-applied as a whole, so resetting clears every override.
  */
 export function StyleOverrideDot({

@@ -1,7 +1,7 @@
 import type { PerfResult, DragReleaseTiming } from '../metrics/result';
 import type { TimingResult } from './runAll';
 
-/** The one `target` string this CLI ever emits — the harness only runs
+/** The one `target` string this CLI ever emits: the harness only runs
  *  node-headless today; a future target adds a value here, not a second field. */
 const CLI_TARGET = 'node-headless' as const;
 

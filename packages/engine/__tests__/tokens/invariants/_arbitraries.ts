@@ -10,7 +10,7 @@ import type {
   ColorSpace,
 } from '../../../src/tokens/types';
 
-/** Bare token path — letters/digits/underscore/hyphen, dot-separated. */
+/** Bare token path: letters/digits/underscore/hyphen, dot-separated. */
 export const arbPath = fc
   .array(
     fc
@@ -109,7 +109,7 @@ export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
         ? { type: 'color', source }
         : { type: 'color', source, modifier },
     ),
-  // Composite — typography (parts)
+  // Composite: typography (parts)
   fc
     .record({
       fontFamily: fc.option(arbSource, { nil: undefined }),
@@ -117,12 +117,12 @@ export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
       fontWeight: fc.option(arbSource, { nil: undefined }),
     })
     .map((parts): TokenValue => ({ type: 'typography', parts })),
-  // Composite — typography (whole-source ref)
+  // Composite: typography (whole-source ref)
   arbReferenceForm.map((source): TokenValue => ({
     type: 'typography',
     source,
   })),
-  // Composite — border (parts)
+  // Composite: border (parts)
   fc
     .record({
       color: fc.option(arbSource, { nil: undefined }),
@@ -130,7 +130,7 @@ export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
       style: fc.option(arbSource, { nil: undefined }),
     })
     .map((parts): TokenValue => ({ type: 'stroke', parts })),
-  // Composite — one effect
+  // Composite: one effect
   arbEffectPart.map((parts): TokenValue => ({ type: 'effect', parts })),
   fc
     .tuple(

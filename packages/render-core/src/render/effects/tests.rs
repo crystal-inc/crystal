@@ -1,6 +1,6 @@
 //! Unit + golden tests for the `effects` pass. White-box: poke the concern fns
-//! directly + read pixels. (The one test that needs a file-private helper —
-//! `max_visible_background_blur_radius` — lives inline in `backdrop.rs`.)
+//! directly + read pixels. (The one test that needs a file-private helper,
+//! `max_visible_background_blur_radius`, lives inline in `backdrop.rs`.)
 
 use super::*;
 use crate::render::arrows::ARROWHEAD_LENGTH;
@@ -89,7 +89,7 @@ fn inner_shadow(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Effe
 /// `body_rgba` onto a transparent 384² surface, translated to the shape's
 /// world position (local-space contract). The body is drawn first (so the
 /// "inner shadow over the fill" relation is observable), then the inner
-/// shadows — mirroring the paint walk's body → children → inner-shadow
+/// shadows, mirroring the paint walk's body → children → inner-shadow
 /// order for a leaf shape.
 fn inner_shadow_over_body_surface(shape: &Shape, body_rgba: u32, world_opacity: f32) -> Surface {
     let mut surface = surfaces::raster_n32_premul((384, 384)).expect("raster surface");
@@ -155,10 +155,10 @@ fn tile_surface(pool: &ShapesPool, tile: (i32, i32), vp: &Viewport) -> Surface {
         &crate::render::instances::EmptyInstanceProvider,
         &crate::render::text::EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
-        // Seed from the test scale (no hysteresis) — matches the old raw
+        // Seed from the test scale (no hysteresis): matches the old raw
         // per-tile `scale >= LOD_SHADOWS` check the shadow-LOD tests rely on.
         crate::render::lod::lod_flags_for(vp.scale),
-        false, // fast_mode off — full fidelity
+        false, // fast_mode off: full fidelity
         None,
     );
     surface
@@ -195,7 +195,7 @@ fn read_px(surface: &mut Surface, x: i32, y: i32) -> [u8; 4] {
     px
 }
 
-/// Per-channel closeness (±tol) — blur kernels are device-approximated.
+/// Per-channel closeness (±tol): blur kernels are device-approximated.
 fn assert_px_close(got: [u8; 4], want: [u8; 4], tol: i16, ctx: &str) {
     for (i, (&g, &w)) in got.iter().zip(want.iter()).enumerate() {
         let d = (g as i16 - w as i16).abs();
@@ -213,7 +213,7 @@ fn drop_shadow_linear_dodge_blend_adds_onto_backdrop() {
     // A hard (radius 0) opaque-RED drop shadow with linear-dodge blend,
     // drawn OVER an opaque-GREEN backdrop: native Skia `Plus` adds the
     // channels → yellow, so the GREEN channel survives (255). A Normal-blend
-    // shadow would OVERWRITE to red (G = 0) — the green channel is the
+    // shadow would OVERWRITE to red (G = 0): the green channel is the
     // discriminator proving the effect's blend mode actually reaches the
     // shadow paint (Q6 end-to-end + Q7's linear-dodge → Plus mapping).
     let mut s = filled_rect(40.0, 40.0, 120.0, 120.0, RED);
@@ -260,7 +260,7 @@ fn drop_shadow_sigma_is_radius_half() {
     );
     // (95,150): d = 4.5 → Φ(−1.125) = 0.130 → α ≈ 33. SIGMA
     // DISCRIMINATOR: the σ = 0.577·8 + 0.5 = 5.116 approximation predicts
-    // Φ(−0.880) = 0.190 → α ≈ 48 — outside this pin's ±7 band.
+    // Φ(−0.880) = 0.190 → α ≈ 48; outside this pin's ±7 band.
     assert_px_close(
         read_px(&mut surface, 95, 150),
         [0, 0, 0, 33],
@@ -279,7 +279,7 @@ fn drop_shadow_sigma_is_radius_half() {
 fn spread_grows_rrect_corners_geometrically_not_boxy() {
     // Rrect (200,200) 100×100 r=10, spread 6, radius 0 (no blur → crisp
     // geometry). D3: shadow silhouette = rect outset by 6 with corner
-    // radii 10 + 6 = 16 — TL arc center stays at local (10,10).
+    // radii 10 + 6 = 16; TL arc center stays at local (10,10).
     let mut s = filled_rect(200.0, 200.0, 100.0, 100.0, RED);
     s.corner_radius = [10.0; 4];
     s.effects = vec![drop_shadow(BLACK, (0.0, 0.0), 0.0, 6.0)];
@@ -349,7 +349,7 @@ fn spread_on_ellipse_outsets_the_radius() {
 
 #[test]
 fn spread_on_path_kind_falls_back_to_dilate() {
-    // `path` kind: no closed-form outset — spread routes through
+    // `path` kind: no closed-form outset; spread routes through
     // image_filters::dilate (the ONLY dilate route). Closed 60×60 square
     // sub-path at (100,100), spread 6, radius 0.
     let square = SubPath {
@@ -389,7 +389,7 @@ fn spread_on_path_kind_falls_back_to_dilate() {
         2,
         "past dilate",
     );
-    // Corner (95,95): Chebyshev (4.5, 4.5) < 6 → covered — documents the
+    // Corner (95,95): Chebyshev (4.5, 4.5) < 6 → covered; documents the
     // BOXY corner the morphological fallback produces (rect-family kinds
     // avoid exactly this via the geometric route).
     assert_px_close(
@@ -405,7 +405,7 @@ fn spread_on_path_kind_falls_back_to_dilate() {
 #[test]
 fn stroke_only_shape_shadows_the_stroke_ring_not_the_bbox() {
     // Rect (100,100) 100×100, NO fill, center stroke w=8, shadow offset
-    // (20,0), radius 0. The shadow is the translated RING — the interior
+    // (20,0), radius 0. The shadow is the translated RING: the interior
     // must stay EMPTY (TS today wrongly fills the whole primitive/bbox;
     // re-baseline, matrix §3).
     let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, 0);
@@ -478,7 +478,7 @@ fn shadow_alpha_folds_color_alpha_and_world_opacity() {
 #[test]
 fn shadows_paint_under_the_body_in_array_order() {
     // TS parity (applyEffects.ts): each shadow container is inserted
-    // before the main graphics — stacking [shadow0, shadow1, body], so
+    // before the main graphics: stacking [shadow0, shadow1, body], so
     // the FIRST effect is bottom-most and the body covers both. Red rect
     // with shadow A (blue, offset (120,0)) then B (green, offset (60,0)),
     // radius 0 each.
@@ -555,7 +555,7 @@ fn layer_blur_on_a_container_blurs_its_children() {
     // BLUR-CHILDREN DECISION pin (TS evidence in the paint.rs module
     // note): a frame's blur applies to its children too. Non-clipping
     // frame with blur 8; child rect LOCAL (150,0) → world (250,100),
-    // entirely OUTSIDE the frame body — its edge must still blur.
+    // entirely OUTSIDE the frame body: its edge must still blur.
     let mut pool = ShapesPool::new();
     let mut f = filled_rect(100.0, 100.0, 100.0, 100.0, 0);
     f.kind = Kind::Frame;
@@ -591,16 +591,16 @@ fn layer_blur_on_a_container_blurs_its_children() {
 fn low_zoom_preserves_perceptible_shadows_and_layer_blur_but_drops_tiny_shadows() {
     // PER-EFFECT shadow LOD (the fix): a shadow is judged on ITS OWN footprint,
     // not a single global zoom flag. Shape A's crisp shadow (offset 40 →
-    // footprint 40 world) is 8 device px at scale 0.2 — perceptible — so it STAYS,
+    // footprint 40 world) is 8 device px at scale 0.2, perceptible, so it STAYS,
     // even though 0.2 is below the old global LOD_SHADOWS (0.25) that used to drop
     // EVERY shadow. Shape B's blur is NEVER gated (it changes the shape's own
     // look, not a cast shadow). A genuinely tiny shadow still drops.
     let mut pool = ShapesPool::new();
-    // A: shadowed rect — crisp shadow offset (0,40).
+    // A: shadowed rect, crisp shadow offset (0,40).
     let mut a = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
     a.effects = vec![drop_shadow(BLACK, (0.0, 40.0), 0.0, 0.0)];
     pool.upsert(a);
-    // B: blurred rect — radius 40 → σ 20 world.
+    // B: blurred rect, radius 40 → σ 20 world.
     let mut b = filled_rect(300.0, 100.0, 100.0, 100.0, RED);
     b.id = 2;
     b.effects = vec![layer_blur(40.0)];
@@ -609,12 +609,12 @@ fn low_zoom_preserves_perceptible_shadows_and_layer_blur_but_drops_tiny_shadows(
     // scale 0.2 < LOD_SHADOWS (0.25): the PERCEPTIBLE shadow still paints.
     // The reported bug: a TINY shape with a HUGE drop shadow. 8×8 body, black
     // shadow spread 100 (footprint radius+spread+offset = 8+100+0 = 108 world
-    // px). Rendered at scale 0.2 — BELOW the old global LOD_SHADOWS (0.25) that
+    // px). Rendered at scale 0.2: BELOW the old global LOD_SHADOWS (0.25) that
     // dropped EVERY shadow regardless of size. The shadow's on-screen footprint
-    // is 108 × 0.2 ≈ 22 device px — nowhere near imperceptible — so the
+    // is 108 × 0.2 ≈ 22 device px, nowhere near imperceptible, so the
     // per-effect gate MUST keep painting it. (Before: the global flag killed it,
     // and a clearly-visible 22 px shadow vanished the instant you zoomed past
-    // 0.25 — exactly the two screenshots.)
+    // 0.25, exactly the two screenshots.)
     let mut s = filled_rect(256.0, 256.0, 8.0, 8.0, 0xFFFFFFFF);
     s.effects = vec![drop_shadow(BLACK, (0.0, 0.0), 8.0, 100.0)];
     s.id = 3;
@@ -622,8 +622,8 @@ fn low_zoom_preserves_perceptible_shadows_and_layer_blur_but_drops_tiny_shadows(
     s.y += 400.0;
     pool.upsert(s);
     // The perf side of the per-effect gate: a SMALL shadow (footprint 8 world:
-    // radius 8, no spread/offset) at scale 0.2 is 8 × 0.2 = 1.6 device px — below
-    // the ~4 px perceptibility floor AND below the global threshold — so it is
+    // radius 8, no spread/offset) at scale 0.2 is 8 × 0.2 = 1.6 device px (below
+    // the ~4 px perceptibility floor AND below the global threshold) so it is
     // still dropped (the zoom-out perf win is preserved for the many tiny
     // shadows). Only genuinely-large casts survive.
     let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
@@ -681,7 +681,7 @@ fn low_zoom_preserves_perceptible_shadows_and_layer_blur_but_drops_tiny_shadows(
 fn shadow_is_continuous_across_a_tile_boundary() {
     // Shadowed rect straddling the x = 512 tile seam: rect (470,100)
     // 100×100, shadow radius 16 (σ 8), no offset. The shadow band above
-    // the top edge must read the SAME value on both sides of the seam —
+    // the top edge must read the SAME value on both sides of the seam:
     // adjacent world pixels (511.5, 90.5) in tile (0,0) and (512.5, 90.5)
     // in tile (1,0).
     let mut pool = ShapesPool::new();
@@ -707,7 +707,7 @@ fn shadow_is_continuous_across_a_tile_boundary() {
 
 #[test]
 fn painted_reach_unculls_stroke_and_shadow_overhang() {
-    // Both shapes' BODIES miss tile (0,0) entirely — only their painted
+    // Both shapes' BODIES miss tile (0,0) entirely: only their painted
     // reach (outside stroke band / offset shadow) crosses back into it.
     // Pre-C.1 the body-rect cull skipped them (the KNOWN CULLING GAP).
     let mut pool = ShapesPool::new();
@@ -775,7 +775,7 @@ fn painted_outset_covers_the_filter_write_extent() {
     assert_eq!(painted_outset(&s), 3.0);
 
     // Stroke outset + effect write-extent SUM per side: the shadow of a
-    // stroke ring reaches stroke_outset + shadow reach past the box —
+    // stroke ring reaches stroke_outset + shadow reach past the box;
     // a max would under-cover the band. Sides = 20 + [14, 10, 14, 18].
     let mut s = filled_rect(0.0, 0.0, 10.0, 10.0, RED);
     s.strokes = vec![solid_stroke(RED, 20.0, StrokePosition::Outside)];
@@ -794,7 +794,7 @@ fn per_side_reach_is_asymmetric_and_ignores_inward_effects() {
     assert_eq!(painted_outset_per_side(&s), [0.0, 14.0, 44.0, 14.0]);
 
     // Inner shadow is SrcIn-clipped to the silhouette; backgroundBlur
-    // draws only inside the silhouette — neither reaches outward.
+    // draws only inside the silhouette: neither reaches outward.
     let mut s = filled_rect(0.0, 0.0, 10.0, 10.0, RED);
     s.effects = vec![inner_shadow(BLACK, (10.0, 10.0), 20.0, 5.0)];
     assert_eq!(painted_outset_per_side(&s), [0.0; 4]);
@@ -805,7 +805,7 @@ fn per_side_reach_is_asymmetric_and_ignores_inward_effects() {
 fn blur_write_reach_is_three_sigma() {
     // Lockstep guard: the reach's 1.5·radius IS 3 × `shadow_sigma(radius)`
     // (σ = radius/2). If the σ mapping ever changes, this fails and the
-    // reach must follow — the write extent and the filter can't drift.
+    // reach must follow: the write extent and the filter can't drift.
     let mut s = filled_rect(0.0, 0.0, 10.0, 10.0, RED);
     s.effects = vec![layer_blur(20.0)];
     assert_eq!(painted_outset(&s), 3.0 * shadow_sigma(20.0));
@@ -814,7 +814,7 @@ fn blur_write_reach_is_three_sigma() {
 #[test]
 fn painted_outset_covers_arrowhead_reach() {
     // Arrow with a head + a visible stroke → at least ARROWHEAD_LENGTH
-    // (the wings/dots draw past the polyline bbox — the documented
+    // (the wings/dots draw past the polyline bbox: the documented
     // culling gap, closed in C.1 step 1b).
     let mut s = filled_rect(0.0, 0.0, 100.0, 0.0, 0);
     s.kind = Kind::Arrow;
@@ -841,7 +841,7 @@ fn painted_outset_covers_arrowhead_reach() {
 fn stroke_ring_shadow_band_is_not_culled_by_a_max_reach() {
     // Stroke-only rect (NO fill): outside stroke w=8 → right ring band at
     // x ∈ [488, 496]; dropShadow offset (20,0) r=0 spread 0 translates it
-    // to x ∈ [508, 516] — up to stroke_outset + offset = 28 past the box
+    // to x ∈ [508, 516]: up to stroke_outset + offset = 28 past the box
     // edge (488). The former max(8, 20) = 20 reach pinned the outset AABB
     // at 488 + 20 = 508 < 512, silently culling the shape from tile (1,0)
     // and clipping the band's outer region. The engine-parity SUM (28)
@@ -911,7 +911,7 @@ fn inner_shadow_darkens_inside_the_offset_edge_alpha_honored() {
     // reads α ≈ 93 with the honored 0.8 tint.
     // ALPHA DISCRIMINATOR: the chain is LINEAR in the tint alpha (the
     // color_filter SrcOut multiplies it), so today's TS hardcoded 0.5 would
-    // read 93 × (0.5/0.8) ≈ 58 here — outside this ±10 band. The honored
+    // read 93 × (0.5/0.8) ≈ 58 here; outside this ±10 band. The honored
     // 0.8 reads ≈ 93.
     assert_px_close(
         read_px(&mut surface, 150, 102),
@@ -939,7 +939,7 @@ fn inner_shadow_darkens_inside_the_offset_edge_alpha_honored() {
         "outside silhouette clipped"
     );
     // OFFSET ASYMMETRY: world 198 (local y = 98, 2 px above the bottom
-    // edge) reads ≈ 42 — present, but markedly weaker than the top's 93.
+    // edge) reads ≈ 42; present, but markedly weaker than the top's 93.
     // The directional +2 offset is observable.
     let bottom = read_px(&mut surface, 150, 198);
     assert!(
@@ -953,7 +953,7 @@ fn inner_shadow_spread_chokes_the_lit_area() {
     // CHOKE (D3 inner): positive spread DILATES the inverse → grows the
     // shadowed band inward → CONTRACTS the lit (un-shadowed) interior. Same
     // rect, NO offset (symmetric), radius 8 (σ 4), black opaque. Compare a
-    // pixel ≈ 7 px inside the top edge — near-lit at spread 0, clearly
+    // pixel ≈ 7 px inside the top edge: near-lit at spread 0, clearly
     // shadowed once the band dilates 4 px inward.
     let base = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
 
@@ -986,7 +986,7 @@ fn inner_shadow_spread_chokes_the_lit_area() {
 fn inner_shadow_on_rrect_clips_to_the_rounded_corner() {
     // Rrect (100,100) 100×100 r=10, inner shadow radius 0 (crisp), spread 4,
     // black opaque, no offset. With radius 0 the inverse is the source
-    // silhouette's complement dilated 4 px inward then SrcIn-clipped — a
+    // silhouette's complement dilated 4 px inward then SrcIn-clipped: a
     // 4-px crisp band hugging the ROUNDED outline. The corner curvature is
     // preserved by the SrcIn clip to the rrect silhouette.
     let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
@@ -997,7 +997,7 @@ fn inner_shadow_on_rrect_clips_to_the_rounded_corner() {
     // Just OUTSIDE the rounded TL corner (world 102,102): local (2,2),
     // distance from the arc center (10,10) ≈ 11.3 > 10 → outside the rrect
     // silhouette → SrcIn clips → transparent (the corner is ROUND, not
-    // square — a rect silhouette would paint here).
+    // square: a rect silhouette would paint here).
     assert_eq!(
         read_px(&mut surface, 102, 102),
         [0, 0, 0, 0],
@@ -1013,7 +1013,7 @@ fn inner_shadow_on_rrect_clips_to_the_rounded_corner() {
 
 #[test]
 fn inner_shadow_paints_over_the_fill() {
-    // ORDER (e): an inner shadow paints OVER the body fill — a fill pixel
+    // ORDER (e): an inner shadow paints OVER the body fill; a fill pixel
     // near the offset edge is DARKENED by the shadow, not the other way
     // round. Red body, black inner shadow radius 8 offset (0,2) α 0.8;
     // over-body surface composites body first, then the shadow.
@@ -1232,10 +1232,10 @@ fn effects_scene_matches_golden() {
         return;
     }
     // A missing golden FAILS (it is committed); regenerate explicitly with
-    // UPDATE_GOLDEN=1 — never silently.
+    // UPDATE_GOLDEN=1, never silently.
     assert!(
         path.exists(),
-        "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+        "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
         path.display()
     );
     let expected = std::fs::read(&path).expect("read golden");
@@ -1250,20 +1250,20 @@ fn inner_shadow_golden_path() -> PathBuf {
         .join("inner_shadow.png")
 }
 
-/// Dedicated inner-shadow scene — every C.2 surface, each shape's body a
+/// Dedicated inner-shadow scene: every C.2 surface, each shape's body a
 /// solid fill so the recessed look reads clearly. All within tile (0,0) at
 /// scale 1. Kept SEPARATE from `effects_paint.png` (which has no inner
 /// shadows) so the drop-shadow golden stays binary-identical.
 fn build_inner_shadow_scene() -> ShapesPool {
     let mut pool = ShapesPool::new();
 
-    // A: light rect, soft inner shadow pushed DOWN — recessed top edge.
+    // A: light rect, soft inner shadow pushed DOWN; recessed top edge.
     let mut a = filled_rect(30.0, 30.0, 120.0, 100.0, 0xE8E8E8FF);
     a.id = 1;
     a.effects = vec![inner_shadow(0x000000B0, (0.0, 6.0), 12.0, 0.0)];
     pool.upsert(a);
 
-    // B: rrect r=18, inner shadow offset down-right + choke — band hugs the
+    // B: rrect r=18, inner shadow offset down-right + choke; band hugs the
     // rounded corners.
     let mut b = filled_rect(190.0, 30.0, 120.0, 100.0, 0xFFFFFFFF);
     b.id = 2;
@@ -1271,21 +1271,21 @@ fn build_inner_shadow_scene() -> ShapesPool {
     b.effects = vec![inner_shadow(0x1A1A40CC, (4.0, 4.0), 10.0, 4.0)];
     pool.upsert(b);
 
-    // C: ellipse with a soft uniform inner shadow — a recessed disc.
+    // C: ellipse with a soft uniform inner shadow, a recessed disc.
     let mut c = filled_rect(350.0, 30.0, 110.0, 100.0, 0x33CC66FF);
     c.id = 3;
     c.kind = Kind::Ellipse;
     c.effects = vec![inner_shadow(0x003311CC, (0.0, 0.0), 14.0, 0.0)];
     pool.upsert(c);
 
-    // D: crisp choke (radius 0, spread 8) — sharp inset ring inside a flat
+    // D: crisp choke (radius 0, spread 8); sharp inset ring inside a flat
     // colored rect.
     let mut d = filled_rect(40.0, 190.0, 120.0, 100.0, 0xFFAA00FF);
     d.id = 4;
     d.effects = vec![inner_shadow(0x553300FF, (0.0, 0.0), 0.0, 8.0)];
     pool.upsert(d);
 
-    // E: two stacked inner shadows (array order) — outer green choke, inner
+    // E: two stacked inner shadows (array order); outer green choke, inner
     // blue choke; the LAST sits top-most in the inner ring.
     let mut e = filled_rect(200.0, 190.0, 120.0, 100.0, 0xFF3344FF);
     e.id = 5;
@@ -1295,7 +1295,7 @@ fn build_inner_shadow_scene() -> ShapesPool {
     ];
     pool.upsert(e);
 
-    // F: a drop shadow AND an inner shadow on the same shape — drop UNDER
+    // F: a drop shadow AND an inner shadow on the same shape; drop UNDER
     // the body, inner OVER it (the full effect-order stack in one shape).
     let mut f = filled_rect(360.0, 190.0, 110.0, 100.0, 0x6699FFFF);
     f.id = 6;
@@ -1306,14 +1306,14 @@ fn build_inner_shadow_scene() -> ShapesPool {
     ];
     pool.upsert(f);
 
-    // G: translucent inner shadow over a saturated fill — alpha honored
+    // G: translucent inner shadow over a saturated fill; alpha honored
     // (re-baseline; TS would clamp to 0.5).
     let mut g = filled_rect(60.0, 350.0, 120.0, 100.0, 0x9933CCFF);
     g.id = 7;
     g.effects = vec![inner_shadow(0x00000066, (3.0, 3.0), 16.0, 0.0)];
     pool.upsert(g);
 
-    // H: inner shadow inside a non-clipping frame — the inner shadow is the
+    // H: inner shadow inside a non-clipping frame; the inner shadow is the
     // frame's OWN silhouette, drawn after its child (a small inset rect).
     let mut h = filled_rect(230.0, 350.0, 130.0, 100.0, 0xDDDDDDFF);
     h.id = 8;
@@ -1351,7 +1351,7 @@ fn inner_shadow_scene_matches_golden() {
     }
     assert!(
         path.exists(),
-        "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+        "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
         path.display()
     );
     let expected = std::fs::read(&path).expect("read golden");
@@ -1433,7 +1433,7 @@ fn background_blur_frosts_the_content_already_painted_beneath_it() {
     // A translucent node (50% white fill) over a SHARP blue|red seam at x=192,
     // backgroundBlur radius 40 → σ = 20. After the walk, the seam UNDER the
     // node must be a SMOOTH gradient (blue and red bleed across it) instead of
-    // a hard edge — that is the whole observable effect.
+    // a hard edge. That is the whole observable effect.
     let mut pool = ShapesPool::new();
     // Node covers x ∈ [92, 292], straddling the seam; alpha 0x80 = 50%.
     pool.upsert(backdrop_node(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80, 40.0));
@@ -1480,7 +1480,7 @@ fn background_blur_frosts_the_content_already_painted_beneath_it() {
 fn a_frosted_node_never_takes_the_fused_blur_shortcut() {
     // Fusion rides the layer-blur σ on the FILL paint instead of opening a
     // layer. That is invisible for an ordinary blurred chip, but a frosted
-    // node ALSO opens a backdrop layer — fusing would blur the fills while
+    // node ALSO opens a backdrop layer: fusing would blur the fills while
     // leaving the frost sharp, whereas the layered route blurs both. One
     // document must not render two ways depending on which route it takes.
     let mut s = filled_rect(0.0, 0.0, 100.0, 100.0, 0xFFFFFFFF);
@@ -1703,7 +1703,7 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
 #[test]
 fn background_blur_under_an_invisible_ancestor_frosts_nothing() {
     // The walk early-returns on an invisible node BEFORE recursing, so an
-    // invisible ancestor hides its whole subtree — including the frost. Under
+    // invisible ancestor hides its whole subtree, including the frost. Under
     // the old screen-space pass this cascade had to be re-implemented by hand;
     // here it is structural, and this test pins that it stays so.
     let mut pool = ShapesPool::new();
@@ -1719,7 +1719,7 @@ fn background_blur_under_an_invisible_ancestor_frosts_nothing() {
 
     let mut surface = backdrop_over_split(&pool, 192.0);
 
-    // The seam stays SHARP everywhere the node would have frosted it — the
+    // The seam stays SHARP everywhere the node would have frosted it: the
     // same probe points the positive test uses.
     let left = read_px(&mut surface, 162, 192);
     assert_eq!(
@@ -1738,7 +1738,7 @@ fn background_blur_under_an_invisible_ancestor_frosts_nothing() {
 #[test]
 fn background_blur_follows_the_node_transform() {
     // The frost is painted inside the node's own matrix scope, so it lands
-    // wherever the walk places the node — no separate device CTM to keep in
+    // wherever the walk places the node: no separate device CTM to keep in
     // step with the blit.
     let mut pool = ShapesPool::new();
     // Small node at world (40,40) 40×40, radius 20.
@@ -1746,7 +1746,7 @@ fn background_blur_follows_the_node_transform() {
 
     // factor 2 (scale 2), pan world (50, 50). Node world (40..80, 40..80)
     // → device: x = (40+50)*2 = 180 .. (80+50)*2 = 260; y = 180 .. 260. So the
-    // node's device box is [180,260]² — its LEFT edge sits ON the seam (180).
+    // node's device box is [180,260]²: its LEFT edge sits ON the seam (180).
     let base = skia_safe::Matrix::scale((2.0, 2.0)) * skia_safe::Matrix::translate((50.0, 50.0));
     let mut surface = paint_over_split(&pool, 180.0, &base, 2.0, 512);
 
@@ -1771,7 +1771,7 @@ fn background_blur_follows_the_node_transform() {
 // paint walk, the reach budget, the tile bleed budget, the blur-fusion fast
 // path and the PDF emitter. Each of those sites answers for one kind in its
 // own file, so nothing today shows them together and nothing forces a new
-// kind to answer them all — a kind simply omitted from a site compiles and
+// kind to answer them all: a kind simply omitted from a site compiles and
 // silently does nothing there.
 //
 // The table is built through an EXHAUSTIVE match, so a fifth kind cannot be
@@ -1787,7 +1787,7 @@ struct EffectPolicy {
     /// Forces the layered blur route instead of the fused-fill shortcut.
     blocks_blur_fusion: bool,
     /// Still means the same thing when baked into an isolated offscreen
-    /// surface — the component-instance snapshot.
+    /// surface: the component-instance snapshot.
     survives_isolation: bool,
     /// What the vector PDF emitter does with a node carrying it.
     pdf: PdfOutcome,
@@ -1820,7 +1820,7 @@ fn expected_policy(kind: EffectKind) -> EffectPolicy {
             survives_isolation: true,
             pdf: PdfOutcome::Rasterize,
         },
-        // SrcIn-clipped to the silhouette — never leaves the box.
+        // SrcIn-clipped to the silhouette, never leaves the box.
         EffectKind::InnerShadow => EffectPolicy {
             widens_painted_bounds: false,
             claims_tile_bleed: false,
@@ -1842,7 +1842,7 @@ fn expected_policy(kind: EffectKind) -> EffectPolicy {
             claims_tile_bleed: true,
             blocks_blur_fusion: true,
             // Reads the page behind the node, which an isolated snapshot
-            // surface does not contain — such a variant is kept off the
+            // surface does not contain: such a variant is kept off the
             // snapshot path and painted inline instead.
             survives_isolation: false,
             pdf: PdfOutcome::VectorWithoutEffect,
@@ -1917,8 +1917,8 @@ fn actual_policy(kind: EffectKind) -> EffectPolicy {
 
     // Fusion is only ever offered to a leaf carrying ONE layer blur, so the
     // question is whether adding this kind alongside it forces the layered
-    // route. The layer blur is the fusion SUBJECT, so it is not added twice
-    // — stacked blurs decline fusion on their own, which would otherwise
+    // route. The layer blur is the fusion SUBJECT, so it is not added twice:
+    // stacked blurs decline fusion on their own, which would otherwise
     // report every kind as blocking.
     let mut fusable = filled_rect(0.0, 0.0, 100.0, 100.0, 0xFFFFFFFF);
     fusable.effects = if kind == EffectKind::Blur {

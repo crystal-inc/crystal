@@ -52,7 +52,7 @@ function sceneWith(children: readonly ChildSpec[]) {
  * A graph holding the very node objects passed in, so a test can mutate one IN
  * PLACE. The real `SceneGraph` replaces a node's transform object on every
  * write, which hides the difference between a scope that copied its members'
- * transforms and one that merely aliased them — this double exposes it.
+ * transforms and one that merely aliased them. This double exposes it.
  */
 function graphOfNodes(nodes: readonly BaseNode[]): SceneGraphLike {
   const byId = new Map(nodes.map((node) => [node.id, node]));

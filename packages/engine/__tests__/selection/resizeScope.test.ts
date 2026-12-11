@@ -280,7 +280,7 @@ const AABB_SCALE =
  * sits at orientation 0, where a shared-rotation frame and the parent frame
  * coincide, so an implementation measuring in either would pass the lot. This
  * pair shares a 30° rotation and is lopsided, which is exactly where the two
- * candidate boxes come apart — and the reference tool was measured to draw, and
+ * candidate boxes come apart, and the reference tool was measured to draw, and
  * to resize from, the AXIS-ALIGNED one (see `__goldens__/scopeTransforms.ts`).
  */
 describe('resizeScope measures a multi-element selection in the parent frame', () => {
@@ -447,7 +447,7 @@ describe('resizeScope measures a lone element in its own frame', () => {
     expect(held.x).toBeCloseTo(LONE_WEST_MID.x, 6);
     expect(held.y).toBeCloseTo(LONE_WEST_MID.y, 6);
 
-    // The AABB's west edge is a different point, and it MOVES — so the two
+    // The AABB's west edge is a different point, and it MOVES, so the two
     // frames cannot both be passing this.
     const aabbWestMid = { x: s.bounds.x, y: s.bounds.y + s.bounds.height / 2 };
     const image = mapAffinePoint(matrix, aabbWestMid);
@@ -509,7 +509,7 @@ const RAD = 180 / Math.PI;
 
 /**
  * SHEARING IS THE FEATURE. A member turned relative to its scope comes out of a
- * one-axis stretch as a parallelogram — that is what a stretched selection does
+ * one-axis stretch as a parallelogram. That is what a stretched selection does
  * in every tool that has one, and it is why the transform model carries `skew`
  * at all. Nothing here guards against it.
  */
@@ -555,7 +555,7 @@ describe('resizeScope shears members that are turned relative to the scope', () 
  * through it. Dragging a handle onto the opposite edge is a routine move, and the
  * matrix it asks for is singular: composed onto a turned member it decomposes to
  * a skew of ±90°, which is exactly what that gate rejects. So the factor is kept
- * away from zero here — the only place that knows the drag is a gesture and not
+ * away from zero here: the only place that knows the drag is a gesture and not
  * a stored value.
  */
 describe('resizeScope refuses to hand a singular matrix to the write path', () => {
@@ -611,7 +611,7 @@ describe('resizeScope refuses to hand a singular matrix to the write path', () =
   it('mirrors on the way THROUGH the floor, not once past it', () => {
     // The frame where the drag has crossed the anchor but not yet cleared the
     // floor. A floor that took the magnitude and dropped the sign would leave
-    // the selection un-mirrored for that frame and snap it over on the next —
+    // the selection un-mirrored for that frame and snap it over on the next:
     // a flicker exactly at the crossing, and one the ±1 cases cannot see because
     // their magnitude never reaches the floor.
     const s = scope();
@@ -635,7 +635,7 @@ describe('resizeScope refuses to hand a singular matrix to the write path', () =
 
   it('leaves an axis with no extent alone rather than inventing one', () => {
     // Members on one horizontal line: there is no height to grow from, so the
-    // ratio is undefined and the axis is left at 1 — the same answer the
+    // ratio is undefined and the axis is left at 1; the same answer the
     // single-element path gives a degenerate start box.
     const flat: Scope = {
       parentId: 'f1',

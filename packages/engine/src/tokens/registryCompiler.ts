@@ -97,7 +97,7 @@ function validateAuthoredSource(
  * The authoring schema of one composite part.
  *
  * A part naming a Token type is authored exactly as that Token is. A KEYWORD
- * part — one with no Token type of its own — is a select over its own
+ * part, one with no Token type of its own, is a select over its own
  * `options` and accepts no functions at all, because there is no Token type a
  * reference could legally point at.
  */
@@ -419,7 +419,7 @@ export type StandardTypeLookup =
  * The alias table wins, because a spelling listed there is by construction one
  * we do not emit. A canonical spelling shared by several Crystal types (every
  * length is DTCG's `dimension`) needs the exact type out of our own extension
- * metadata — except when one of those types IS the spelling, which is what
+ * metadata, except when one of those types IS the spelling, which is what
  * lets a plain DTCG `dimension` land on Dimension rather than fail as
  * ambiguous.
  */
@@ -429,7 +429,7 @@ export function resolveStandardTokenType(
   options: {
     /** Exact Crystal type carried by our own extension metadata, if any. */
     readonly exactType?: string;
-    /** Whether the wire value carries a unit — decides a by-value alias. */
+    /** Whether the wire value carries a unit: decides a by-value alias. */
     readonly dimensional?: boolean;
   } = {},
 ): StandardTypeLookup {

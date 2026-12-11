@@ -8,7 +8,7 @@ import {
 } from './documentCacheRegistry';
 
 /**
- * Collect ended sessions' document caches once per signed-in session, when the browser is idle —
+ * Collect ended sessions' document caches once per signed-in session, when the browser is idle,
  * never in the way of opening a document. The caller keys this lifetime by owner.
  */
 export function StaleDocumentCacheCollection({

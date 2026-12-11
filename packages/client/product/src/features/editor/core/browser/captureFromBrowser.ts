@@ -26,8 +26,8 @@ const UNAVAILABLE = 'Capturing is not available in this browser.';
 const FALLBACK_NAME = 'Web page';
 
 /**
- * Capture a fresh, hidden load of a page at `INSERT_PAGE_VIEWPORT` — the whole
- * page, or the first element `selector` matches — then normalize it into the
+ * Capture a fresh, hidden load of a page at `INSERT_PAGE_VIEWPORT` (the whole
+ * page, or the first element `selector` matches), then normalize it into the
  * shared source-import IR in the background, its text bodies rebuilt here in
  * frame-sized slices. `signal` ends it early, rejecting with its reason.
  */

@@ -31,7 +31,7 @@ import { eligibleAutoLayoutNodeIds } from './autoLayoutSelectionAction';
 import { groupSelectionByParent } from '@repo/engine/selection';
 
 /**
- * Internal logic for applyAutoLayout — pure work, no atomic boundary.
+ * Internal logic for applyAutoLayout: pure work, no atomic boundary.
  * Use `applyAutoLayout` (without underscore) from external callers.
  */
 export async function _applyAutoLayout(

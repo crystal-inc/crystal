@@ -10,7 +10,7 @@ export type TokenEditorTarget =
       readonly anchor: DOMRect | null;
       readonly type: TokenType | null;
       readonly prefix: string | null;
-      /** What the new Token opens holding — a field's value for "Create token from value". */
+      /** What the new Token opens holding: a field's value for "Create token from value". */
       readonly value: TokenValue | null;
       /** Told the new Token's path once it exists (e.g. to bind it to the field). */
       readonly onCreated:
@@ -76,8 +76,8 @@ export interface TokenEditorController {
  * Which Token the editor is open on. A different target mints a new `key`, so the
  * caller remounts the editor (reset-with-key) instead of re-seeding a draft.
  *
- * An edit previews live and commits on close, so REPLACING the open editor —
- * another pill, "+ Token", close — first awaits its
+ * An edit previews live and commits on close, so REPLACING the open editor
+ * (another pill, "+ Token", close) first awaits its
  * flush: a valid pending edit is committed (an invalid one is discarded)
  * before the next editor mounts and seeds from the store.
  */

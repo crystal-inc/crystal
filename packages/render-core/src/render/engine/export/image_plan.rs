@@ -1,5 +1,5 @@
 //! What a raster export needs of each image: the largest device size it paints
-//! the image's whole source at, which node first draws it, and — for a region —
+//! the image's whole source at, which node first draws it, and, for a region,
 //! whether any of its occurrences can reach the exported rect at all.
 //!
 //! The resource walk visits every effective occurrence in depth-first order and

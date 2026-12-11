@@ -1,8 +1,8 @@
 /**
  * Keyed value store over y-indexeddb's `custom` object store.
  *
- * The catalog keeps records that must NOT live in the CRDT — preview manifests
- * and image bytes that every tab rewrites, and the device bootstrap — so it
+ * The catalog keeps records that must NOT live in the CRDT (preview manifests
+ * and image bytes that every tab rewrites, and the device bootstrap) so it
  * needs plain keyed storage next to the document. IndexedDB gives that for free
  * in the database y-indexeddb already opened; this type is the only place that
  * knows it.

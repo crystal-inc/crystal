@@ -34,7 +34,7 @@ export function aiNoticeDomId(scope: string, noticeId: string): string {
 }
 
 /**
- * Lays out the AI surface's notices — structure only. Which notices exist, how
+ * Lays out the AI surface's notices: structure only. Which notices exist, how
  * severe they are and what they say comes from `aiNotices`; this binds each
  * notice's declared action to a handler, and omits the action when the caller
  * has none to offer.

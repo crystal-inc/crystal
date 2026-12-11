@@ -8,15 +8,15 @@ export type SameCriterion = 'fill' | 'stroke' | 'type';
 /**
  * Returns the ids of every node whose `criterion` matches the focused node's.
  *
- * - `type` — every node sharing `focus.type`.
- * - `fill` — every node whose primary fill (first entry) structurally equals
+ * - `type`: every node sharing `focus.type`.
+ * - `fill`: every node whose primary fill (first entry) structurally equals
  *   the focused node's primary fill. When the focused node has no fills, the
  *   match falls back to "just itself" (selecting nodes with no fill is rarely
  *   what the user means by Select all with same fill).
- * - `stroke` — same shape as `fill`, on the strokes collection.
+ * - `stroke`: same shape as `fill`, on the strokes collection.
  *
  * Returns `[]` when `focusedId` doesn't exist in the graph. Pure read-only
- * helper — no graph mutation.
+ * helper: no graph mutation.
  */
 export function findNodesWithSame(
   graph: SceneGraphLike,

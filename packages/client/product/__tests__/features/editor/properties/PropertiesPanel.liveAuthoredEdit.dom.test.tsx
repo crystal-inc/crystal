@@ -237,7 +237,7 @@ function CreationSurfacesWithUndo() {
   return <CreationSurfaces />;
 }
 
-describe('PropertiesPanel — live authored edits', () => {
+describe('PropertiesPanel: live authored edits', () => {
   it('shows effective move coordinates before canonical commit', async () => {
     const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
       setup: (doc) => {

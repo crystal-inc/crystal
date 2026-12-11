@@ -26,7 +26,7 @@ afterEach(() => {
   useToolStore.setState({ activeTool: 'move' });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
   // The presets store is a module-level singleton and the DOM project shares one
-  // in-memory `localStorage` across the whole file, so both have to be cleared —
+  // in-memory `localStorage` across the whole file, so both have to be cleared;
   // otherwise a size saved by one case is still listed in the next one.
   useCustomFramePresetsStore.setState({ presets: [] });
   window.localStorage.clear();
@@ -119,7 +119,7 @@ describe('Custom frame presets', () => {
     await user.type(screen.getByLabelText('Height'), '480');
     await user.keyboard('{Enter}');
 
-    // Name, then dimensions — the fallback has to be the real `W × H` string.
+    // Name, then dimensions: the fallback has to be the real `W × H` string.
     // Committing a blank name instead is silently rejected by the store, so the
     // row would never appear at all.
     expect(
@@ -142,7 +142,7 @@ describe('Custom frame presets', () => {
     );
     expect(useCustomFramePresetsStore.getState().presets).toHaveLength(0);
 
-    // Editing the OTHER dimension must leave the marker alone — the width is
+    // Editing the OTHER dimension must leave the marker alone: the width is
     // still unusable, so unflagging it here would drop the only feedback the
     // user has while their next Enter goes on being rejected.
     await user.type(screen.getByLabelText('Height'), '0');
@@ -185,7 +185,7 @@ describe('Custom frame presets', () => {
     await user.type(screen.getByLabelText('Name'), 'Hero');
 
     // Collapsing the group unmounts the form, so the typed name is already gone.
-    // Coming back must not present an empty form nobody asked for — and that
+    // Coming back must not present an empty form nobody asked for, and that
     // invisible form must not be what suppresses the empty-state line either.
     await user.click(screen.getByRole('button', { name: 'Phone' }));
     await user.click(screen.getByRole('button', { name: 'Custom' }));
@@ -222,7 +222,7 @@ describe('Custom frame presets', () => {
     await user.click(screen.getByRole('button', { name: 'Custom' }));
 
     // The MIDDLE size, so a control wired to the first entry, the last entry, or
-    // the whole list is caught — removing the first would leave this case green.
+    // the whole list is caught: removing the first would leave this case green.
     await user.click(screen.getByRole('button', { name: 'Remove Wide' }));
 
     expect(

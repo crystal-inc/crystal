@@ -39,7 +39,7 @@ describe('parseSvg', () => {
   });
 
   it('scales path geometry from viewBox space into the frame size', async () => {
-    // viewBox is 32×32, frame is 800×800 — every coord should be 25× larger.
+    // viewBox is 32×32, frame is 800×800: every coord should be 25× larger.
     const svg = `<svg width="800" height="800" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><path d="M 0 0 L 32 32"/></svg>`;
     const { tree } = await parseSvg(svg);
     const path = (
@@ -100,8 +100,8 @@ describe('parseSvg', () => {
   });
 
   it('throws for non-SVG root element', async () => {
-    // svgson validates that the root is <svg> before we get a chance to —
-    // it throws "nothing to parse" for any non-svg root.
+    // svgson validates that the root is <svg> before we get a chance to.
+    // It throws "nothing to parse" for any non-svg root.
     await expect(parseSvg('<div/>')).rejects.toThrow();
   });
 
@@ -181,7 +181,7 @@ describe('parseSvg', () => {
 
   describe('preserveAspectRatio', () => {
     it('letter-boxes content with `xMidYMid meet` (default) when AR mismatches', async () => {
-      // viewBox 10×20 in frame 100×100 — uniform scale = min(10, 5) = 5,
+      // viewBox 10×20 in frame 100×100: uniform scale = min(10, 5) = 5,
       // scaled content is 50×100, centred horizontally → 25px slack on each side.
       // Path's transform AABB carries the slack; vertices are local to the AABB.
       const svg = `
@@ -229,7 +229,7 @@ describe('parseSvg', () => {
           }[];
         }
       )._children![0]!;
-      // No letter-box slack — sx=10, sy=5 → path fills frame.
+      // No letter-box slack: sx=10, sy=5 → path fills frame.
       expect(path.components.transform.x).toBeCloseTo(0, 5);
       expect(path.components.transform.y).toBeCloseTo(0, 5);
       expect(path.components.transform.width).toBeCloseTo(100, 5);

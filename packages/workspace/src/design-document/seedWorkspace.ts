@@ -28,7 +28,7 @@ import {
 
 /**
  * Writes use a dedicated bootstrap origin so history (whose tracked
- * origin is the `WorkspaceDoc` instance) skips them — the user's first undo
+ * origin is the `WorkspaceDoc` instance) skips them: the user's first undo
  * can't revert seeding.
  */
 const BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };

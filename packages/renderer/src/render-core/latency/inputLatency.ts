@@ -8,7 +8,7 @@
 // is a cost; this is the delay a hand notices. It is therefore held to a
 // stricter standard than the rest: a sample either carries a latency that a
 // CHANGED PIXEL closed, or it carries no latency at all and says why. A frame
-// boundary is not the same claim — the loop can run a frame that paints nothing
+// boundary is not the same claim: the loop can run a frame that paints nothing
 // the eye can see, and reporting that as "the input landed" is precisely the
 // lie the profiler already told about `browserGapMs`.
 
@@ -22,7 +22,7 @@ import {
  * The gestures input→paint is measured for.
  *
  * Kept apart rather than averaged: drag writes presence, camera the viewport,
- * selection chrome, and creation authors then previews a node — different
+ * selection chrome, and creation authors then previews a node; different
  * paths through the frame, so one being slow says nothing about the others.
  *
  * A handler that performs none of these is simply not measured (see
@@ -166,7 +166,7 @@ export interface PixelLatticeOptions {
 /**
  * The default lattice: a 4×3 surface grid plus two rings around the pointer.
  *
- * The two halves answer different failures. The grid catches a change anywhere —
+ * The two halves answer different failures. The grid catches a change anywhere:
  * a camera move, a node dragged across the canvas, a background repaint. The
  * pointer rings catch a change that is SMALL and LOCAL, which a grid with
  * hundreds of pixels between its points would step straight over: a marquee edge
@@ -174,7 +174,7 @@ export interface PixelLatticeOptions {
  *
  * Twenty-one points is a deliberate ceiling. Every point is one synchronous
  * `glReadPixels`, and the probe reads the whole lattice once per rendered frame
- * while it is armed — so the count is the instrument's own cost, and the cost is
+ * while it is armed, so the count is the instrument's own cost, and the cost is
  * paid inside the very frame whose latency is being measured. It is reported
  * (`probeMs`) for the same reason render-core reports `stalenessUs`.
  */
@@ -190,7 +190,7 @@ export const DEFAULT_PIXEL_LATTICE: PixelLatticeOptions = Object.freeze({
  * Pure and deterministic: the same surface and pointer always give the same
  * points in the same order, which is what lets two reads be compared entry by
  * entry. Points are rounded to integers, clamped inside the surface, and
- * de-duplicated — a pointer near a corner would otherwise stack several ring
+ * de-duplicated: a pointer near a corner would otherwise stack several ring
  * points on the same pixel and weight it.
  *
  * A degenerate surface (zero or negative in either axis) yields no points, and
@@ -258,7 +258,7 @@ export function buildPixelLattice(
  *
  * `Float64Array` rather than `Int32Array` because the packing uses all
  * thirty-two bits: opaque white packs to `0xFFFFFFFF`, which as a signed
- * integer is `-1` — the same value any sentinel outside the range would need.
+ * integer is `-1`; the same value any sentinel outside the range would need.
  * A float64 holds every 32-bit integer exactly AND has room left over for one.
  */
 export type PixelSignature = Float64Array;
@@ -348,7 +348,7 @@ interface InputLatencyMark {
   /**
    * The event's own timestamp, on the `performance.now()` clock. Taken from
    * `PointerEvent.timeStamp` where that is credible, so the queueing the
-   * browser did before any JavaScript ran is inside the measurement — which is
+   * browser did before any JavaScript ran is inside the measurement, which is
    * the half of the delay a hand feels and a `performance.now()` taken in the
    * handler has already lost.
    */
@@ -365,7 +365,7 @@ interface InputLatencyMark {
   readonly renderedFrames: number;
   /**
    * render-core's own claim for the resolving frame: tiles it re-rasterized.
-   * Carried beside the pixel verdict rather than instead of it — when the two
+   * Carried beside the pixel verdict rather than instead of it, when the two
    * disagree (tiles re-rastered, no pixel moved) that is itself the finding.
    */
   readonly tilesRerastered: number;
@@ -387,7 +387,7 @@ export interface PixelConfirmedLatency extends InputLatencyMark {
    *
    * It normally is: the probe re-reads the lattice after every rendered frame,
    * so the screen the input arrived to is on record. It is not on the first
-   * measurement after the probe arms or the surface resizes — there the
+   * measurement after the probe arms or the surface resizes. There the
    * reference is a frame that already followed the input, and a change seen
    * against it may have landed on that earlier frame. Such a sample is an
    * UPPER BOUND on the latency, not a measurement of it, and says so rather
@@ -417,7 +417,7 @@ export type InputLatencySample =
   | PixelConfirmedLatency
   | UnconfirmedLatency;
 
-/** Empty, shared — a frame that resolved nothing allocates nothing. */
+/** Empty, shared: a frame that resolved nothing allocates nothing. */
 export const NO_LATENCY_SAMPLES: readonly InputLatencySample[] = Object.freeze(
   [],
 );
@@ -455,7 +455,7 @@ export interface InputLatencyReadout {
   /** Σ of the probe's own read-back cost across the window (ms). */
   readonly probeMs: number;
   /**
-   * Confirmed samples whose reference read followed the input — upper bounds
+   * Confirmed samples whose reference read followed the input: upper bounds
    * rather than measurements. Counted so a window built entirely out of them
    * cannot be read as a clean result.
    */
@@ -475,7 +475,7 @@ export const EMPTY_INPUT_LATENCY_READOUT: InputLatencyReadout = Object.freeze({
 });
 
 /**
- * Summarize samples per gesture. Pure — the overlay and the spike harness share
+ * Summarize samples per gesture. Pure: the overlay and the spike harness share
  * it, and the percentile definition is `flipGateMetrics.latencyStats`, so the
  * profiler and the flip gate cannot disagree about what p95 means.
  *

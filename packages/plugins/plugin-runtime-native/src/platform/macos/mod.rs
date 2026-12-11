@@ -1,9 +1,9 @@
 //! macOS host embedding of the guest engine over **libxpc**.
 //!
 //! Two halves, one wire schema:
-//! - [`service`] — the `.xpc` helper's entry point ([`service::run`]); owns a
+//! - [`service`]: the `.xpc` helper's entry point ([`service::run`]); owns a
 //!   guest and answers authenticated `execute` requests.
-//! - [`client`] — the safe handle the host app uses ([`client::XpcPluginClient`]).
+//! - [`client`]: the safe handle the host app uses ([`client::XpcPluginClient`]).
 //!
 //! libxpc is dictionary-based, so the host is authored in pure Rust: `sys` binds the
 //! ~20 libxpc symbols we use and `block2` supplies the two handler blocks. The peer's
@@ -28,7 +28,7 @@ pub use client::{AuthResult, ConnectError, ExecFailure, XpcHostConfig, XpcPlugin
 #[cfg(all(target_os = "macos", feature = "macos-host", feature = "native-host"))]
 pub use sandbox::{MacOsIsolationAdapter, MacOsSandboxConfig};
 
-/// Session-secret length in bytes — must match the host's per-launch IPC secret.
+/// Session-secret length in bytes: must match the host's per-launch IPC secret.
 pub const SECRET_LEN: usize = 32;
 
 // --- Wire dictionary schema (shared verbatim by service + client) ------------

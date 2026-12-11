@@ -41,7 +41,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const paintsDomBackground = getClientHost().renderer.kind === 'wasm';
   const canvasColor = resolveWorkSurfaceColor(background.color, theme);
   // Inter is registered with both harfbuzzjs and `document.fonts` upstream in
-  // `bootstrapBundledFonts` — by the time this component mounts the
+  // `bootstrapBundledFonts`, by the time this component mounts the
   // render-core can paint Inter and the PM contenteditable can resolve the
   // CSS face. No per-mount font-loading work belongs here.
 
@@ -91,7 +91,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         onDragOver={drop.onDragOver}
       >
         <ReactProfilerBoundary id='canvas'>{children}</ReactProfilerBoundary>
-        {/* The render-core fatal state is NOT mounted here — this container sits
+        {/* The render-core fatal state is NOT mounted here. This container sits
             inside the shell's `z-0` canvas layer, whose stacking context would
             pin the message under the chrome drawn over it. It belongs to the
             shell layout; see RendererFatalOverlay. */}

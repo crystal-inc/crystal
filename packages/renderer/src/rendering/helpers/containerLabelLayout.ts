@@ -63,8 +63,8 @@ export const CONTAINER_NAME_PLACEMENT: BoxLabelPlacementRequest = {
 
 /**
  * The one ellipsis a truncated label ends in. Exported because the visibility
- * gate is stated in terms of it — a label is drawn exactly when its edge can
- * hold at least this — and two spellings of it would let the gate and the
+ * gate is stated in terms of it (a label is drawn exactly when its edge can
+ * hold at least this) and two spellings of it would let the gate and the
  * truncation disagree about what "fits" means.
  */
 export const LABEL_ELLIPSIS = '…';
@@ -112,11 +112,11 @@ export function truncateToWidth(
  * set is itself a frame.
  *
  * Box-less containers (groups) are excluded: they have no persistent box for a
- * label to anchor to, so — like Figma groups — they show none. Gated on the
+ * label to anchor to, so, like Figma groups, they show none. Gated on the
  * generic `display.showsContainerLabel` flag, which is false ONLY for the group
  * family (frame / section / componentSet keep the default true), so this stays
  * data-driven with no `node.type ===` branch. The flag is a pure DISPLAY
- * concern — decoupled from whether the node scales its children
+ * concern: decoupled from whether the node scales its children
  * (`parenting.constrainsChildren`).
  */
 export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {
@@ -128,7 +128,7 @@ export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {
 
 /**
  * The part of {@link eligibleForLabel} a node's TYPE and its parent's type
- * decide — everything but visibility. Resolving a component instance's root
+ * decide. Everything but visibility. Resolving a component instance's root
  * keeps its type and its parent, so this answers the same for a concrete node
  * and for its resolved instance root: a caller can ask it first and resolve
  * only the nodes it admits.
@@ -183,14 +183,14 @@ export interface LaidOutContainerLabel {
   /** Already-ellipsized text (the final string to draw). */
   text: string;
   /**
-   * The resolved WORLD placement — the anchor, readable tangent and outward
+   * The resolved WORLD placement: the anchor, readable tangent and outward
    * normal the chrome wire carries to the renderer.
    */
   placement: BoxLabelPlacement;
   /**
    * The same placement's screen footprint at the laid-out viewport: the oriented
    * quad the name occupies and its AABB. Collision compares the AABB and the
-   * click target is the quad, both built from `placement` — the same placement
+   * click target is the quad, both built from `placement`: the same placement
    * render-core projects and paints from, so all three sit on one edge, at one
    * anchor, at one angle. They can still differ by a pixel or two of HEIGHT,
    * because this footprint is measured with a canvas ink box and the renderer
@@ -267,7 +267,7 @@ export function prepareContainerLabels(
     );
     if (box === null) continue;
     const placement = resolveBoxLabelPlacement(box, CONTAINER_NAME_PLACEMENT);
-    // A box with no eligible edge — collapsed, or non-finite — has nowhere to
+    // A box with no eligible edge (collapsed, or non-finite) has nowhere to
     // hang a name.
     if (placement === null) continue;
     pending.push({ id, node, placement, area: box.width * box.height });
@@ -448,19 +448,19 @@ export function restyleContainerLabels(
  * the survivors in working, selected, and idle order. Within each group,
  * larger containers get the space first.
  *
- * EVERY BOX HERE IS THE COMPLETE EFFECTIVE AFFINE — `effectiveWorldBox`, the
+ * EVERY BOX HERE IS THE COMPLETE EFFECTIVE AFFINE: `effectiveWorldBox`, the
  * same projection `selectionScopeBoxes` measures a selection with. Rebuilding it
  * from `getEffectiveWorldTransform` plus the local size is right until an
  * ancestry composes an axis SCALE, which nesting shears does and which that
  * projection does not carry. MEASURED on a frame under two sheared ancestors:
  * the real box is 261 × 148 where the rebuilt one says 200 × 100, and its origin
- * is some forty units away — so the name would be anchored off the corner it is
+ * is some forty units away, so the name would be anchored off the corner it is
  * meant to sit on and truncated against an edge length the frame does not have.
  *
  * It would NOT have put the name and its size badge on non-opposite edges,
  * though it looks at first as if it must: the edge contest reads only the
  * DIRECTIONS of the four edges, and both derivations report the same rotation
- * and the same shear (34.991° / 73.693° in that measurement) — it is the size
+ * and the same shear (34.991° / 73.693° in that measurement). It is the size
  * and the position they disagree about. So this is one box for the honest reason
  * rather than the dramatic one: the smaller box is simply the wrong box to hang
  * a label off.
@@ -486,8 +486,8 @@ export function layoutPreparedContainerLabels(
   // The collision check asks "does this box overlap anything already placed",
   // which is a spatial query, and it used to answer it by scanning every placed
   // box. That is quadratic in the labels that SURVIVE, so a document whose
-  // frames are spread out — the ordinary case, since overlapping frames are what
-  // suppresses labels in the first place — paid worst-case cost. MEASURED
+  // frames are spread out (the ordinary case, since overlapping frames are what
+  // suppresses labels in the first place) paid worst-case cost. MEASURED
   // against a scan, on a scene of that shape: 1.2 ms of a 2.2 ms pass at 100
   // labels, 3.7 of 9.4 at 500, and 14.4 of 24.3 at 1000. The whole pass re-runs
   // on every frame of a drag, so that is a per-frame tax on a 16.6 ms budget.
@@ -576,7 +576,7 @@ export function layoutPreparedContainerLabels(
     // A name is drawn whenever its edge can hold at least an ellipsis, and
     // TRUNCATED to that edge otherwise. It is never hidden for being short.
     //
-    // The alternative — a fixed minimum, which this used to be — reads fine on
+    // The alternative (a fixed minimum, which this used to be) reads fine on
     // an upright frame and badly on a turned one: the budget is the edge the
     // name RUNS ALONG, so a 900 × 10 banner turned past 45° presents its
     // 10-unit side and would lose its name for half of every turn. Losing it is
@@ -601,7 +601,7 @@ export function layoutPreparedContainerLabels(
         : final,
     );
 
-    // Touching edges do not collide — `getIntersectionArea` is zero unless the
+    // Touching edges do not collide: `getIntersectionArea` is zero unless the
     // overlap has area, which is the rule the hand-written comparison it
     // replaces was stating the long way round.
     //

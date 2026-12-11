@@ -16,8 +16,8 @@ function that validates and applies a batch of them. Shared by the server
 state + pending overlay). Zero dependencies.
 
 Yjs stays only for TEXT BODIES: a node's text is a Yjs update stream carried as
-an opaque `text` op. Everything else — nodes, pages, page groups, Token Sets,
-tokens, themes, theme groups, document meta — is compact.
+an opaque `text` op. Everything else (nodes, pages, page groups, Token Sets,
+tokens, themes, theme groups, document meta) is compact.
 
 ## Model
 
@@ -26,7 +26,7 @@ entity  = (kind, id) + props: key → JSON value
 kind    = node | page | pageGroup | tokenSet | token | theme | themeGroup | meta | program
 op      = create(kind, id, props) | set(kind, id, key, value | ABSENT)
         | tombstone(kind, id) | text(nodeId, base64 Yjs update)
-batch   = { opId, baseSeq, ops[] }            — one user action
+batch   = { opId, baseSeq, ops[] }            # one user action
 ```
 
 - **Every kind is its own id space**, as in the Yjs document (a Token Set and a
@@ -42,10 +42,10 @@ batch   = { opId, baseSeq, ops[] }            — one user action
   is deleted with it. A NODE's tombstone does not cascade: deleting a node
   tombstones its subtree node by node, so a node under a tombstoned parent is
   an orphan (a child a peer added while the parent was deleted) and stays live
-  as a root of its page — the engine's projection of an orphan, on the Yjs
+  as a root of its page, the engine's projection of an orphan, on the Yjs
   graph and on the compact client alike (`inheritsDeletion`). A tombstoned
   entity's owner reference may still be rewritten (it stays deleted), so a
-  restore — a re-created id, an undo — can land under a live owner when its old
+  restore (a re-created id, an undo) can land under a live owner when its old
   one is deleted too; restoring needs a live owner.
 - **Property keys mirror the engine's storage keys.** The full mapping table
   lives with the wire schemas in `@repo/api-contracts` (`document-ops/contract.ts`).
@@ -73,7 +73,7 @@ replayBatch(state, batch, seq); // an ALREADY-accepted batch, no validation
   `cycle`, `policy`, each naming the failing op index, entity and key.
 - **Last writer wins by clock.** A cell keeps the `(seq, opIndex)` that wrote it
   and accepts only a newer clock; ABSENT writes are cells too. Replaying the same
-  sequenced batches in any order, or twice, converges on identical cells — the
+  sequenced batches in any order, or twice, converges on identical cells: the
   invariant suite proves it with fast-check.
 - **What this package validates:** reserved keys (`sys:placement`,
   `sys:tombstone`, `sys:type`, `sys:name`), required properties, owner
@@ -86,13 +86,13 @@ replayBatch(state, batch, seq); // an ALREADY-accepted batch, no validation
 
 ## Encoding
 
-- `encodeSnapshot` / `decodeSnapshot` — `"CDS2"` (`src/snapshot/v2.ts`), a binary
+- `encodeSnapshot` / `decodeSnapshot`, `"CDS2"` (`src/snapshot/v2.ts`), a binary
   snapshot: values hash-consed into a per-chunk value table (equal values decode
   to one shared, readonly object), rows written against key-sequence TEMPLATES
   whose most used values are implied, varints and front-coded UTF-8 string
   blocks throughout, text bodies raw. Same state, same bytes.
 - **Settled by default**: ABSENT cells and clocks are dropped and every cell
-  decodes at `(seq, -1)` — the live view, as before. `settle(seq)` re-bases a
+  decodes at `(seq, -1)`, the live view, as before. `settle(seq)` re-bases a
   state in place to exactly that. `encodeSnapshot(state, { clocks: true })`
   keeps every clock, ABSENT cell and uncreated record: it decodes to identical
   `canonicalCells`, so last-writer-wins resumes exactly.
@@ -110,7 +110,7 @@ replayBatch(state, batch, seq); // an ALREADY-accepted batch, no validation
   tells them apart.
 - Cells are immutable: a write replaces the cell, because decoded cells and
   values are shared.
-- `encodeBatch` / `decodeBatch` — UTF-8 JSON. Decoding yields `unknown`; the
+- `encodeBatch` / `decodeBatch`: UTF-8 JSON. Decoding yields `unknown`; the
   transport validates structure with the `@repo/api-contracts` schemas.
 
 ## Testing

@@ -26,7 +26,7 @@ describe('parseLineHeight', () => {
     expect(parseLineHeight('-1')).toBeNull();
     expect(parseLineHeight('-10%')).toBeNull();
     expect(parseLineHeight('abc')).toBeNull();
-    expect(parseLineHeight('16px')).toBeNull(); // engine stores px implicitly — no suffix accepted
+    expect(parseLineHeight('16px')).toBeNull(); // engine stores px implicitly: no suffix accepted
     expect(parseLineHeight('50%%')).toBeNull();
     expect(parseLineHeight('%')).toBeNull();
   });

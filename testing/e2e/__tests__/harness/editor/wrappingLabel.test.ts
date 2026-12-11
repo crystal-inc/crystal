@@ -27,8 +27,8 @@ import { createPropertyControl } from '../../../harness/editor/properties.ts';
  * A control named by the `<label>` that wraps it.
  *
  * `<label><span>Value</span><input/></label>` is what the product writes and
- * what `testing-conventions.md` prescribes. The name query cannot see it — its
- * wrapping-label clause reads the label's DIRECT text nodes — so asking for
+ * what `testing-conventions.md` prescribes. The name query cannot see it, its
+ * wrapping-label clause reads the label's DIRECT text nodes, so asking for
  * `Value` answers with the SPAN, and a caller that then waits for the span to
  * take keyboard focus waits forever.
  *
@@ -179,14 +179,14 @@ test('the supplement covers input, select and textarea, and every label shape', 
 
   assert.ok(selector !== null);
   for (const control of ['input', 'select', 'textarea']) {
-    // The label's WHOLE text — a name split across several elements.
+    // The label's WHOLE text: a name split across several elements.
     assert.ok(
       selector.includes(
         `.//${control}[ancestor::label[normalize-space(.) = "Theme Group"]]`,
       ),
       control,
     );
-    // Some element inside the label carries the name — a label wrapping a
+    // Some element inside the label carries the name: a label wrapping a
     // native select, whose option text would spoil the whole-text comparison.
     assert.ok(
       selector.includes(
@@ -195,8 +195,8 @@ test('the supplement covers input, select and textarea, and every label shape', 
       control,
     );
     // The ASSOCIATED form. `aria/` names `input` and `textarea` this way and
-    // stops, so a `<select>` under `<label for>` — what the Token modal's
-    // composite fields are — is reachable by no clause of its own.
+    // stops, so a `<select>` under `<label for>` (what the Token modal's
+    // composite fields are) is reachable by no clause of its own.
     assert.ok(
       selector.includes(
         `.//${control}[@id = (//label[normalize-space(.) = "Theme Group"]/@for)]`,
@@ -239,8 +239,8 @@ test('an apostrophe is ordinary, because the literal is double-quoted', () => {
 
 /**
  * `findAllFormControlsByAccessibleName` exists because the property lookup is
- * not the only caller. The Tokens kit needs the ELEMENT — an enumerated field is
- * chosen through it — and re-deriving "which selectors find a control" beside
+ * not the only caller. The Tokens kit needs the ELEMENT (an enumerated field is
+ * chosen through it) and re-deriving "which selectors find a control" beside
  * the specs is exactly the test mechanics that belong in the harness. A live run
  * caught that: the kit asked the platform's name query alone and `Value` was
  * invisible to it, one lookup over from the fix.

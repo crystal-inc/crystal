@@ -10,8 +10,8 @@
  *   stored beside it (`WorkspaceDoc.readStoredCompactCursor`): the document is
  *   opened from IndexedDB at once and the hello carries the cursor. A device
  *   that does not (or whose cursor the server refuses) opens the document
- *   from the server's snapshot — compact state, resource roots and, within
- *   the same generation, the batches still pending — never by seeding.
+ *   from the server's snapshot (compact state, resource roots and, within
+ *   the same generation, the batches still pending) never by seeding.
  * - **Replacing.** A snapshot that arrives while the document is already open
  *   (a refused cursor, a new generation) cannot be swapped in place; the
  *   session hands it to the host (`onReplace`), which reopens the document

@@ -90,7 +90,7 @@ fn detail(image: &[f32], stride: i32, n: i32) -> f32 {
 #[test]
 fn a_photo_past_its_texture_is_drawn_from_the_source_at_one_to_one() {
     let Some((ctx, screen)) = render_core::platform::metal::offscreen_pair(SURFACE, SURFACE) else {
-        eprintln!("image_detail: no system-default Metal device — skipping");
+        eprintln!("image_detail: no system-default Metal device, skipping");
         return;
     };
     let rgba = fine_pattern();
@@ -168,7 +168,7 @@ fn a_photo_past_its_texture_is_drawn_from_the_source_at_one_to_one() {
 #[test]
 fn a_photo_prepared_by_a_worker_holding_its_source_is_as_sharp() {
     let Some((ctx, screen)) = render_core::platform::metal::offscreen_pair(SURFACE, SURFACE) else {
-        eprintln!("image_detail: no system-default Metal device — skipping");
+        eprintln!("image_detail: no system-default Metal device, skipping");
         return;
     };
     let rgba = fine_pattern();

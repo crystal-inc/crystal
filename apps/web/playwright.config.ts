@@ -6,12 +6,12 @@ import { createServer } from 'node:net';
  *
  * Runs the REAL editor against the forked Skia/Rust/WASM renderer
  * and asserts that committing gestures mutate the
- * live document — a permanent automated proof the fork is editor-ready
+ * live document: a permanent automated proof the fork is editor-ready
  * before the default flip.
  *
  * Browser: render-core needs a working WebGL2 context, so tests must run the
  * FULL Chromium build (not the headless shell, whose GL support is limited).
- * `channel: 'chromium'` is Playwright's supported way to force that — unlike
+ * `channel: 'chromium'` is Playwright's supported way to force that, unlike
  * a hardcoded `executablePath` it survives Playwright version bumps (the old
  * pin to `chromium-1217` broke silently when 1.60 moved to `chromium-1223`).
  * Swiftshader flags below make GL work under headless.
@@ -55,7 +55,7 @@ const baseUrl = `http://${HOST}:${port}`;
 
 export default defineConfig({
   testDir: './e2e',
-  // render-core loads WASM + bakes Skia; gestures + screenshots add up — keep
+  // render-core loads WASM + bakes Skia; gestures + screenshots add up: keep
   // a generous per-test budget but BOUNDED so a hang fails the run, not waits.
   timeout: 90_000,
   expect: { timeout: 15_000 },
@@ -71,7 +71,7 @@ export default defineConfig({
   use: {
     baseURL: baseUrl,
     headless: true,
-    // Full Chromium (new headless), not the headless shell — see header comment.
+    // Full Chromium (new headless), not the headless shell; see header comment.
     channel: 'chromium',
     // Software GL so WebGL2 (render-core's Ganesh surface) initializes headless.
     launchOptions: {
@@ -87,10 +87,10 @@ export default defineConfig({
     screenshot: 'off',
   },
   // TWO ENVIRONMENTS (render-core audit, 2026-07-03). The EVERYDAY default is
-  // the single `chromium` project: headless + SwiftShader (software GL) —
+  // the single `chromium` project: headless + SwiftShader (software GL);
   // deterministic, no windows, laptop stays usable. `chromium-gpu` re-runs the
   // SAME specs headed on the REAL hardware GL stack (ANGLE Metal on macOS;
-  // ~4× faster on the SSIM corpus, and it catches backend-specific behavior) —
+  // ~4× faster on the SSIM corpus, and it catches backend-specific behavior);
   // opt IN after landing meaningful changes:
   //   pnpm --filter web test:e2e                                    # everyday (software only)
   //   E2E_GPU=1 pnpm --filter web test:e2e                          # BOTH (before merge / after changes)
@@ -108,7 +108,7 @@ export default defineConfig({
               ...devices['Desktop Chrome'],
               headless: false,
               // Hardware GL: DROP the swiftshader launch args from the base
-              // `use` — real ANGLE (Metal on macOS) initializes WebGL2 headed.
+              // `use`; real ANGLE (Metal on macOS) initializes WebGL2 headed.
               launchOptions: { args: [] },
             },
           },

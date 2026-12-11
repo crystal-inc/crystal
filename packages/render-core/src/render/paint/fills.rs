@@ -29,28 +29,28 @@ pub(super) struct ProgramScope<'a> {
 /// mode. Never group by blend mode, because that would reorder combinations
 /// such as `[multiply, normal]` and change the composite.
 ///
-/// GEOMETRY: one `silhouette` path per shape (geometry.rs — the single LOCAL
+/// GEOMETRY: one `silhouette` path per shape (geometry.rs, the single LOCAL
 /// outline source: the shared corner budget, squircle, ellipse, bezier), shared by
-/// all its fills. Built fresh per shape per tile — threading the mutable
+/// all its fills. Built fresh per shape per tile: threading the mutable
 /// `SilhouetteCache` through the walk is deferred perf work (C.8), noted
 /// there. Kinds without fillable data (a line without points) yield no path
 /// and skip naturally.
 ///
-/// STROKE-ONLY KINDS (B.5): fills are SUPPRESSED on line/arrow — TS parity
+/// STROKE-ONLY KINDS (B.5): fills are SUPPRESSED on line/arrow; TS parity
 /// (LineShape/ArrowShape draw strokes only); their silhouette is an OPEN
 /// polyline, and a fill paint would have Skia implicitly close + fill the
 /// contour and paint an unintended enclosed region.
 ///
 /// KNOWN SCOPE EDGE (owned by the `path` kind's parity pass): `skia_paint`
 /// resolves gradient geometry against `eff.w`/`eff.h`. For line/arrow that IS
-/// the contract (B.5 decision — the engine transform box); for the `path` kind the
-/// silhouette's bounds may not equal the box — decided when path painting
+/// the contract (B.5 decision: the engine transform box); for the `path` kind the
+/// silhouette's bounds may not equal the box: decided when path painting
 /// gets its parity pass.
 ///
 /// OPACITY CHAIN: `skia_paint` folds `color alpha × fill.opacity` into the
 /// paint (solid: into the color; gradient: as the paint's shader-multiplying
 /// alpha); the accumulated node opacity multiplies ON TOP via
-/// `alpha_f × world_opacity` — replicating the pre-B.3 chain
+/// `alpha_f × world_opacity`, replicating the pre-B.3 chain
 /// `color.a × fill.opacity × world_opacity` for solids and extending it to
 /// gradients.
 #[inline]
@@ -74,13 +74,13 @@ pub(super) fn draw_shape_fills(
     programs: ProgramScope,
 ) {
     if body_is_stroke_only(&s.kind) {
-        return; // stroke-only kinds — see the doc note above
+        return; // stroke-only kinds; see the doc note above
     }
     if !s.fills.iter().any(|f| f.visible) {
         return; // cheap skip before building the silhouette
     }
     // GEOMETRY LOD (8c.3): the FILL silhouette is the one consumer of path
-    // simplification — `silhouette_lod` drops sub-threshold path vertices (0.0 =
+    // simplification; `silhouette_lod` drops sub-threshold path vertices (0.0 =
     // full path for every non-path kind and at normal zoom). Strokes/clips/shadows
     // keep the exact contour (they call the full `silhouette`).
     let Some(path) = silhouette_lod(s, eff, path_simplify_area) else {
@@ -106,9 +106,9 @@ pub(super) fn draw_shape_fills(
         }
         if let crate::scene::paint_data::Paint::Program { wire_id, knobs } = &fill.paint {
             // PROGRAM FILL: the node-local shader the program store builds, in
-            // this fill's stack slot. Anything that keeps it from drawing — no
+            // this fill's stack slot. Anything that keeps it from drawing (no
             // definition yet, a compile failure, a knob count that does not
-            // match — draws nothing here; the fills below still show.
+            // match) draws nothing here; the fills below still show.
             let shader = programs.provider.fill_shader(
                 &ProgramFillUse {
                     node_id: s.id,
@@ -133,14 +133,14 @@ pub(super) fn draw_shape_fills(
         let mut paint = fill_paint(fill, eff, world_opacity, flatten_gradients, anti_alias);
         if let Some(sigma) = body_fused_blur_sigma {
             crate::render::effects::apply_solid_blur(canvas, &mut paint, sigma);
-            // The fused blur IS a live filter evaluation — keep the
+            // The fused blur IS a live filter evaluation: keep the
             // re-filter volume metric (`effect_rebakes`) meaningful across the
             // layered and fused routes.
             crate::metrics::bump_effect_rebakes(1);
         }
         canvas.draw_path(&path, &paint);
         // PAINT BREAKDOWN: a flattened gradient paints as a solid (its first stop),
-        // so it costs like a solid — attribute it as solid when `flatten_gradients`.
+        // so it costs like a solid; attribute it as solid when `flatten_gradients`.
         let is_gradient = !flatten_gradients
             && matches!(
                 fill.paint,
@@ -214,7 +214,7 @@ mod tests {
         (b(c[0]) << 24) | (b(c[1]) << 16) | (b(c[2]) << 8) | b(c[3])
     }
 
-    /// Read one PREMULTIPLIED RGBA pixel (see blend.rs's note — premul→premul
+    /// Read one PREMULTIPLIED RGBA pixel (see blend.rs's note: premul→premul
     /// keeps the tolerance tight at low alpha).
     fn read_premul(surface: &mut Surface, x: i32, y: i32) -> [u8; 4] {
         let image = surface.image_snapshot();

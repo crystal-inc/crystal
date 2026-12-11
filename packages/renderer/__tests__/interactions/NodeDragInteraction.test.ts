@@ -3,7 +3,7 @@ import { canvasStateFixture } from '../_canvasStateFixture';
 import * as InsertionQueries from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import * as WireAutoLayout from '../../src/render-core/delta/projectWireAutoLayout';
 /**
- * NodeDragInteraction — OVERLAY model (read-only-core compatible).
+ * NodeDragInteraction: OVERLAY model (read-only-core compatible).
  *
  * The drag drives presence (translation) + LocalScene (structure) during the
  * gesture and commits ONCE on pointerup. The graph is NEVER mutated mid-drag;
@@ -477,7 +477,7 @@ function pcancel(): PointerEvent {
   return new PointerEvent('pointercancel', { pointerId: 1 });
 }
 
-describe('NodeDragInteraction — translation via presence', () => {
+describe('NodeDragInteraction: translation via presence', () => {
   it('refuses a locked grabbed node and a different locked selection member', () => {
     const { drag, graph, presence, rec, canvasRect, selectedIds, context } =
       setup();
@@ -576,7 +576,7 @@ describe('NodeDragInteraction — translation via presence', () => {
   });
 });
 
-describe('NodeDragInteraction — drop-aware snap guides', () => {
+describe('NodeDragInteraction: drop-aware snap guides', () => {
   it('uses the shrunken Hug frame for snap on departure and later samples', () => {
     const s = setup({ autoLayout: true, select: ['c1'] });
     s.graph.removeNode('c3');
@@ -719,7 +719,7 @@ describe('NodeDragInteraction — drop-aware snap guides', () => {
   });
 });
 
-describe('NodeDragInteraction — Auto Layout structural drag', () => {
+describe('NodeDragInteraction: Auto Layout structural drag', () => {
   it('crosses 40% using physical travel even when a hidden snap would reorder early', () => {
     const s = setup({ autoLayout: true, select: ['c1'] });
     s.graph.addNode(
@@ -2521,7 +2521,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
   });
 });
 
-describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
+describe('NodeDragInteraction: reparent on dwell via LocalScene', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => {
     vi.useRealTimers();
@@ -2625,7 +2625,7 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
     // Before this guard the sample paid for four projections in total.
     expect(ops.effectiveSceneGraph ?? 0).toBe(2);
 
-    // Dwell scheduled but not yet fired — no reparent claim yet.
+    // Dwell scheduled but not yet fired: no reparent claim yet.
     expect(localScene.isReparented('r1')).toBe(false);
 
     vi.advanceTimersByTime(50);
@@ -2635,12 +2635,12 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
     expect(localScene.getEffectiveParentId('r1')).toBe('f1');
     expect(graph.getNode('r1')!.parentId).toBeNull();
 
-    // Presence x/y are WORLD (parent-agnostic — the body backends convert to their
+    // Presence x/y are WORLD (parent-agnostic: the body backends convert to their
     // own local frame; see NodeTransformOverride). The reparent into f1 is carried
     // by the LocalScene claim (asserted above), NOT by re-anchoring the override.
     const ov = presence.current!.overrides.get('r1')!;
     // grab cursor (50,50), node start world (10,10) → drag delta (450,100).
-    // r1 target WORLD = (460,110) — verbatim, no frame-origin subtraction.
+    // r1 target WORLD = (460,110): verbatim, no frame-origin subtraction.
     expect(ov.transform!.x).toBe(460);
     expect(ov.transform!.y).toBe(110);
 
@@ -2660,7 +2660,7 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
   });
 });
 
-describe('NodeDragInteraction — drag OUT of a frame to root', () => {
+describe('NodeDragInteraction: drag OUT of a frame to root', () => {
   function frameChildSetup() {
     const graph = createStandaloneSceneGraph();
     // Frame at (300,0) 300×300 with a child at frame-local (10,10) 80×80
@@ -2719,14 +2719,14 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     };
   }
 
-  it('previews a claim to root (null) — no graph write — and commits the moveNode on up', async () => {
+  it('previews a claim to root (null), no graph write, and commits the moveNode on up', async () => {
     const { graph, localScene, drag } = frameChildSetup();
 
     // Grab child at world center (350,50), drag far left to empty canvas (50,200).
     press(drag, 'child', 350, 50);
     drag.onPointerMove(pmove(50, 200), { x: 50, y: 200 }, RECT);
 
-    // Leaving the frame is IMMEDIATE — claim to root, graph untouched.
+    // Leaving the frame is IMMEDIATE: claim to root, graph untouched.
     expect(localScene.isReparented('child')).toBe(true);
     expect(localScene.getEffectiveParentId('child')).toBeNull();
     expect(graph.getNode('child')!.parentId).toBe('fA');
@@ -2814,7 +2814,7 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
   });
 });
 
-describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => {
+describe('NodeDragInteraction: reorder in auto-layout via LocalScene', () => {
   it.each(['horizontal', 'vertical'] as const)(
     'keeps %s source flow order when an Alt-dragged Auto Layout selection was built in reverse',
     async (direction) => {
@@ -2939,7 +2939,7 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
 
     // Reflowed flow of the merged order [c2, c1, c3] (gap 10, no padding):
     //   c2 → local x 0, c1 → local x 110, c3 → local x 220.
-    // The DISPLACED siblings sit at their resolved flow slots — opening a gap.
+    // The DISPLACED siblings sit at their resolved flow slots, opening a gap.
     expect(ov.get('c2')!.transform).toMatchObject({ x: 0, y: 0 });
     expect(
       drawnSceneRead(context).graph.getNode('c3')?.components.transform,
@@ -2961,7 +2961,7 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
   });
 });
 
-describe('NodeDragInteraction — single commit + cancel semantics', () => {
+describe('NodeDragInteraction: single commit + cancel semantics', () => {
   it('batches every selected-node write into one graph transaction', async () => {
     const { drag, graph, canvasRect } = setup({
       second: true,
@@ -3079,7 +3079,7 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
   });
 });
 
-describe('NodeDragInteraction — alt-duplicate', () => {
+describe('NodeDragInteraction: alt-duplicate', () => {
   it.each(['horizontal', 'vertical'] as const)(
     'preserves a duplicated %s Auto Layout frame and its child hierarchy',
     async (direction) => {
@@ -3285,7 +3285,7 @@ describe('NodeDragInteraction — alt-duplicate', () => {
   });
 });
 
-describe('NodeDragInteraction — snap feeds presence', () => {
+describe('NodeDragInteraction: snap feeds presence', () => {
   it('a snapped drag adjusts the presence override (not the graph)', () => {
     const { drag, graph, presence, canvasRect } = setup({
       second: true,
@@ -3304,7 +3304,7 @@ describe('NodeDragInteraction — snap feeds presence', () => {
 });
 
 /**
- * The gesture as a SESSION, driven by full samples rather than DOM events —
+ * The gesture as a SESSION, driven by full samples rather than DOM events:
  * the seam where threshold, lock, snap, dwell, reorder and commit are decided.
  */
 const MOVE_MODIFIERS = normalizeCanvasModifiers(EMPTY_MODIFIERS);
@@ -3366,7 +3366,7 @@ it('searches insertion targets only when at least one moving root can enter', ()
   }
 });
 
-describe('CanvasNodeDragSession — Move', () => {
+describe('CanvasNodeDragSession: Move', () => {
   it('commits the final sample in one Move and releases the projection', async () => {
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
@@ -3708,7 +3708,7 @@ describe('CanvasNodeDragSession — Move', () => {
  */
 const DUPLICATE_KEYS = { ...EMPTY_MODIFIERS, altKey: true };
 const DUPLICATE_MODIFIERS = normalizeCanvasModifiers(DUPLICATE_KEYS);
-/** PHYSICAL Control — the snap bypass, on every platform. */
+/** PHYSICAL Control: the snap bypass, on every platform. */
 const SNAP_BYPASS_MODIFIERS = normalizeCanvasModifiers({
   ...EMPTY_MODIFIERS,
   ctrlKey: true,
@@ -3740,7 +3740,7 @@ function snapshotGraph(s: Setup): Map<string, unknown> {
   );
 }
 
-describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mode', () => {
+describe('CanvasNodeDragSession: Option is a live, bidirectional Duplicate mode', () => {
   /**
    * One pointer position per step, all distinct, so a re-anchored mode switch
    * would show up as a target off the pointer.
@@ -3858,7 +3858,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
    */
   it('flips mode from the key alone, with no pointer movement and no jump', async () => {
     const s = setup({ select: ['r1'] });
-    // Grab r1 (at 10,10) at (50,50) — the carried element trails by 40 forever.
+    // Grab r1 (at 10,10) at (50,50): the carried element trails by 40 forever.
     press(s.drag, 'r1', 50, 50);
     // The last pointer event; everything below is keyboard only.
     s.drag.onPointerMove(pmove(140, 140), { x: 140, y: 140 }, s.canvasRect);
@@ -3869,7 +3869,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
       y: 100,
     });
 
-    // Option DOWN — no pointermove accompanies it.
+    // Option DOWN: no pointermove accompanies it.
     s.fireKeydown({
       key: 'Alt',
       altKey: true,
@@ -3909,7 +3909,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
 
     expect(ghostIdsOf(s)).toEqual([]);
     expect(s.cursorManager.resetTemporary).toHaveBeenCalledOnce();
-    // The ORIGINAL is back, at that same position — no jump either way.
+    // The ORIGINAL is back, at that same position: no jump either way.
     expect(s.presence.current!.overrides.get('r1')!.transform).toMatchObject({
       x: 100,
       y: 100,
@@ -3925,7 +3925,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
       ctrlKey: false,
     });
     const secondCopyId = ghostIdsOf(s)[0]!;
-    // One preparation reused across both presses — a second would mint a fresh id.
+    // One preparation reused across both presses: a second would mint a fresh id.
     expect(secondCopyId).toBe(copyId);
 
     await s.drag.finish(pup());
@@ -4163,7 +4163,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
  * WHAT a copy is and WHERE it may land, asked through the gesture: proves the
  * drag consults `prepareDuplicateForest` and `canAcceptChild`.
  */
-describe('CanvasNodeDragSession — Duplicate semantics and placement legality', () => {
+describe('CanvasNodeDragSession: Duplicate semantics and placement legality', () => {
   it.each([
     [1, false],
     [2, false],
@@ -4382,7 +4382,7 @@ describe('CanvasNodeDragSession — Duplicate semantics and placement legality',
   });
 });
 
-describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
+describe('CanvasNodeDragSession: a Duplicate that never lands', () => {
   const CAUSES = [
     'pointer-cancel',
     'lost-capture',

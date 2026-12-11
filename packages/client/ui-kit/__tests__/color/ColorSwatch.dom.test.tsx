@@ -18,7 +18,7 @@ describe('<ColorSwatch> element semantics', () => {
   });
 
   it('shows a compact mixed marker on a presentational swatch without nesting buttons', () => {
-    // Without an onClick the swatch is decorative — it must NOT be a <button>, or
+    // Without an onClick the swatch is decorative. It must NOT be a <button>, or
     // placing it inside a color-row <button> nests buttons (invalid HTML → React
     // hydration error). It still renders the swatch box.
     const { container, rerender } = render(<ColorSwatch paint={RED} mixed />);

@@ -38,7 +38,7 @@ it.prop([fc.tuple(documentArb, documentArb)], { numRuns: 60 })(
   PROPERTY_TIMEOUT_MS,
 );
 
-/** `b` DERIVED from `a` by edits, so the two share most ids — the case `diff` exists for. */
+/** `b` DERIVED from `a` by edits, so the two share most ids: the case `diff` exists for. */
 const relatedPairArb = documentArb.chain((a) =>
   fc.tuple(fc.constant(a), mutatedDocumentArb(a)),
 );

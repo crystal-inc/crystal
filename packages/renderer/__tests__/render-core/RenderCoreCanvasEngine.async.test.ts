@@ -42,8 +42,8 @@ function isBulkBuffer(buf: ArrayBuffer): boolean {
 }
 
 /**
- * A recording host whose `applyDeltas` returns a SCRIPTED sequence of responses
- * — each a `number` OR a `Promise<number>` — so a test can stage a late async
+ * A recording host whose `applyDeltas` returns a SCRIPTED sequence of responses,
+ * each a `number` OR a `Promise<number>`, so a test can stage a late async
  * rejection deterministically. Records the bulk-ness of every apply + a render
  * counter so a test can assert the frame proceeded despite a pending Promise.
  */
@@ -245,7 +245,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('applyDeltas — async host tolerance (Task F2-2)', () => {
+describe('applyDeltas: async host tolerance (Task F2-2)', () => {
   it('binds one pixel-changing production frame to the latest input and never reuses its identity', () => {
     const { core } = asyncRecordingCore([0, 0, 0, 0]);
     let red = 0;
@@ -680,7 +680,7 @@ function makeEyedropperContext(): SharedEngineContext {
   } as unknown as SharedEngineContext;
 }
 
-describe('EyedropperHandler — awaited sampler (Task F2-2)', () => {
+describe('EyedropperHandler: awaited sampler (Task F2-2)', () => {
   it('awaits an async sampler and delivers the color to onPick', async () => {
     const rgba: RGBA = { r: 0.1, g: 0.2, b: 0.3, a: 1 };
     const sampler = vi.fn((_x: number, _y: number) => Promise.resolve(rgba));

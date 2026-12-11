@@ -10,7 +10,7 @@
  * provider here, the surface read consumes it at call time.
  *
  * Returns `undefined` when no engine is mounted (e.g. headless tests with no
- * renderer) or when the node's shape reports no measured size — every non-text
+ * renderer) or when the node's shape reports no measured size: every non-text
  * shape, or a node not currently rendered on the active page. Callers fall back
  * to the node's transform size in that case. Read-only: nothing is written back
  * to the scene graph.

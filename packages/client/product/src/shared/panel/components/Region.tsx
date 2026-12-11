@@ -12,7 +12,7 @@ interface PanelRegionProps extends Omit<
   /**
    * The region's own element, for a caller that must MEASURE it.
    *
-   * A region whose height the controller supplies never needs this — it
+   * A region whose height the controller supplies never needs this. It
    * already knows the number. One rendered at an AUTOMATIC height does: the
    * size in context is then a default nobody chose, and a drag starting from
    * it would jump the region to that default before the pointer had moved.
@@ -27,7 +27,7 @@ interface PanelRegionProps extends Omit<
 
 /**
  * A region sized on the panel's own axis and filling the other, carrying no
- * surface of its own — the bare geometry a resize handle needs, and nothing
+ * surface of its own: the bare geometry a resize handle needs, and nothing
  * else. `Panel.Docked` is this plus a docked panel's chrome.
  *
  * It is `relative`, which is what lets `Panel.ResizeHandle` pin itself to the

@@ -13,7 +13,7 @@ import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewpo
  */
 export const workspaceControls: WorkspaceControls = {
   focusBounds(bounds: Bounds, options?: FocusBoundsOptions): void {
-    // The visible rect, not the surface — see `focusNodes`.
+    // The visible rect, not the surface; see `focusNodes`.
     const visible = getCanvasVisibleRect();
     if (visible.width === 0 || visible.height === 0) return;
     const target = fitBoundsToViewport(

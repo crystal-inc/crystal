@@ -17,7 +17,7 @@ export function membershipOf(theme: TokenTheme, setId: string): TokenSetStatus {
 
 /**
  * The Theme's whole Set list with one Set changed, in cascade order. Sets the
- * document no longer holds are dropped — the engine refuses a Theme naming one.
+ * document no longer holds are dropped: the engine refuses a Theme naming one.
  */
 export function withMembership(
   theme: TokenTheme,

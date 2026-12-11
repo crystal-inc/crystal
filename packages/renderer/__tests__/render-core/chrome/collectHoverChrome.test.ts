@@ -4,7 +4,7 @@
  * One rule is deliberately absent, and its absence is the point: a SELECTED
  * element keeps its outline, and this file cannot say so, because the collector
  * is no longer told the selection. That is the strongest form the rule can take
- * here — there is no argument left to re-gate on. The behaviour it produces is
+ * here. There is no argument left to re-gate on. The behaviour it produces is
  * pinned where a live selection and a live hover actually meet:
  * `ChromeProducer.test.ts`, 'hover outline over a selected element'.
  */
@@ -136,7 +136,7 @@ function maxCornerDrift(
 /**
  * Read the wire vertices back as the contour they describe. Handle endpoints
  * ride the wire ABSOLUTE, so this un-does that to the offsets the engine's own
- * contour model stores — which is what lets a probe be asked of the SHIPPED
+ * contour model stores, which is what lets a probe be asked of the SHIPPED
  * outline and of the hit test in the same units.
  */
 function contourFromWire(
@@ -218,7 +218,7 @@ describe('collectHoverChrome', () => {
   /**
    * The whole point of the change: a turned rectangle is outlined on its own
    * four corners, and the empty corners of the box it would occupy unturned are
-   * not part of the outline — which is exactly where a click already falls
+   * not part of the outline, which is exactly where a click already falls
    * through to whatever is behind it.
    */
   it('outlines a rotated rectangle on its true corners, not on its bounding box', () => {
@@ -235,7 +235,7 @@ describe('collectHoverChrome', () => {
       minX: Math.min(...expected.map((p) => p.x)),
       minY: Math.min(...expected.map((p) => p.y)),
     };
-    // The AABB's own top-left corner is not on the outline — the shape has
+    // The AABB's own top-left corner is not on the outline: the shape has
     // turned away from it.
     expect(
       Math.min(
@@ -339,7 +339,7 @@ describe('collectHoverChrome', () => {
     const graph = makeGraph({ a: node });
     const hover = collectHoverChrome(inputs({ hoveredId: 'a', graph }))!;
 
-    // The hit test has no contour for text, so the outline is the box — and
+    // The hit test has no contour for text, so the outline is the box, and
     // nothing here had to name "text" to get that.
     expect(
       nodeShapeDistance(node, nodeWorldAffine(graph, 'a'), { x: 6, y: 8 }),

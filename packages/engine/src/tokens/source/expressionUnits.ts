@@ -15,7 +15,7 @@ import type { Unit } from '../resolution/units';
  * unit, and then the engine restarts that whole walk one character along, N
  * times over. An imported `$value` is an arbitrary string and no codec caps
  * its length, so a few hundred kilobytes of digits was minutes of frozen main
- * thread — re-paid on every resolution pass, not once at import.
+ * thread: re-paid on every resolution pass, not once at import.
  *
  * Refusing to start mid-number makes every position after the first fail
  * immediately, so the run is walked once.
@@ -30,8 +30,8 @@ export interface NormalizedExpression {
   readonly expression: string;
   /**
    * The units that were consumed, in the order first met. The evaluator loses
-   * them — `1rem` and `16` are the same `16` by the time expr-eval sees either
-   * — so they are reported here, and `derivedExpressionUnit` turns them into
+   * them (`1rem` and `16` are the same `16` by the time expr-eval sees either)
+   * so they are reported here, and `derivedExpressionUnit` turns them into
    * the unit the RESULT carries.
    */
   readonly units: readonly DimensionUnit[];
@@ -42,8 +42,8 @@ export interface NormalizedExpression {
  *
  * References are already substituted as px numbers before an expression is
  * evaluated; a unit the user typed DIRECTLY into that same expression has to
- * arrive the same way, or `{gap} + 8px` and `{gap} + {eight}` — which say the
- * same thing — stop meaning the same thing.
+ * arrive the same way, or `{gap} + 8px` and `{gap} + {eight}`, which say the
+ * same thing, stop meaning the same thing.
  *
  * Doing it as a pre-pass rather than teaching the evaluator about units also
  * settles `%`, which `expr-eval` reads as modulo: a percent GLUED to a number
@@ -101,7 +101,7 @@ export function normalizeExpressionUnits(
  * Width and `50% * 1` quietly became 0.5px. A policy that can be stepped around
  * by a no-op is not a policy.
  *
- * The reading is deliberately by TERM rather than by operator structure — it
+ * The reading is deliberately by TERM rather than by operator structure. It
  * asks what went in, not how it was combined. That over-approximates in one
  * direction only (a length anywhere makes the result a length), which is the
  * safe direction: it can refuse a percentage-flavoured expression a Property

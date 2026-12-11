@@ -11,7 +11,7 @@ export interface LayersContextValue {
     /**
      * Last layer-panel row the user interacted with (click / shift-click /
      * double-click). Drives "where the F2 rename input opens" when the
-     * multi-selection spans several rows — the input lands on the row the
+     * multi-selection spans several rows: the input lands on the row the
      * user touched most recently. Lives in `LayersContext` (UX state),
      * not the selection store (domain state). Resets to `null` when the
      * selection clears.

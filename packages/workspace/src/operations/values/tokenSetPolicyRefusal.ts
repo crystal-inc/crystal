@@ -19,8 +19,8 @@ export interface TokenSetPolicyRefusal {
  * evaluate? The two look alike from the planner and are not degrees of one
  * thing.
  *
- * A source that cannot be evaluated right now — its Token was deleted, the
- * chain cycles, a percentage has no basis — is a legal declaration the world
+ * A source that cannot be evaluated right now (its Token was deleted, the
+ * chain cycles, a percentage has no basis) is a legal declaration the world
  * has stopped cooperating with. It is kept, together with the value it last
  * produced, and diagnosed, because the world may cooperate again.
  *
@@ -33,7 +33,7 @@ export interface TokenSetPolicyRefusal {
  * Only two preparation failures can be a Set saying no. `reference-only` says
  * it outright. `missing-reference` is what a disabled Set looks like from
  * inside the engine, which resolves against a context that Set was never put
- * into — from there a withheld Token and a deleted one are the same absence,
+ * into, from there a withheld Token and a deleted one are the same absence,
  * and only the document, which assembled that context, can tell them apart.
  *
  * Returns `null` for every other failure, and for a name no Set is holding
@@ -50,7 +50,7 @@ export function tokenSetPolicyRefusal(
     return null;
   }
   // Statuses are read from the same node-aware snapshot the preparation used,
-  // so a Token Theme — or a subtree's Token Theme override — that turns a Set
+  // so a Token Theme, or a subtree's Token Theme override, that turns a Set
   // off counts exactly where it applies. The snapshot is cached per store
   // version and mode key, and this runs only on a failure, so the successful
   // path pays nothing.
@@ -79,8 +79,8 @@ export function tokenSetPolicyRefusal(
 
 /**
  * What the designer is told. The engine's own wording for a disabled Set is
- * "does not exist", which is false where it matters most — the chip they just
- * clicked is right there in the panel — so the refusal names the Set and its
+ * "does not exist", which is false where it matters most (the chip they just
+ * clicked is right there in the panel) so the refusal names the Set and its
  * status instead.
  */
 export function tokenSetPolicyRefusalMessage(

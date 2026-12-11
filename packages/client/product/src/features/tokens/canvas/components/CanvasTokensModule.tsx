@@ -32,7 +32,7 @@ interface CanvasTokensModuleProps {
    * two-swatch card rather than one two thirds empty. A height somebody CHOSE
    * is a different fact: the reader asked for that much card, and drawing less
    * of it would leave the rule they dragged floating below a card that stopped
-   * short of it — the gesture visibly not taking.
+   * short of it, the gesture visibly not taking.
    */
   pinned?: boolean;
   /**
@@ -41,7 +41,7 @@ interface CanvasTokensModuleProps {
    * A callback rather than a reach for the work-space context: this module
    * lives under `features/tokens/` and that context is the editor template's,
    * so the template that PLACES the module is the thing that knows how to open
-   * its panel. It is also the shape already here — `onDismiss` is the same
+   * its panel. It is also the shape already here: `onDismiss` is the same
    * arrangement read from the other end.
    */
   onOpenPanel: () => void;
@@ -53,26 +53,26 @@ interface CanvasTokensModuleProps {
  * The Tokens module beside the canvas: what can be applied, and nothing else.
  *
  * It reads the Token store itself rather than being handed a list, so the
- * sidebar that places it does not have to — the sidebar is mounted for every
+ * sidebar that places it does not have to: the sidebar is mounted for every
  * editor session and this module for the sessions that ask for it, and a hook
  * cannot be called conditionally. Mounting can.
  *
  * What it shows is the ACTIVE Set's applicable Tokens, so the Set chosen in the
  * settings card beside it is the Set on offer here. It used to merge every
  * participating Set into one list, which made choosing a Set a click that
- * changed nothing a reader could see — the settings card marked a row and the
+ * changed nothing a reader could see: the settings card marked a row and the
  * Tokens under it stayed exactly as they were.
  *
  * Apply-only still describes what may be APPLIED here, not what may be read. A
- * Reference Set's Tokens are listed — they are what the enabled Sets are built
- * out of, and looking one up is a thing a designer does — but they are listed
+ * Reference Set's Tokens are listed (they are what the enabled Sets are built
+ * out of, and looking one up is a thing a designer does) but they are listed
  * INERT, with no path from a press to a write (see `TokenRow`'s `applicable`),
  * and the card says why above them. A disabled Set is a different matter: it is
  * ignored completely, so there is nothing to read there either and the card
  * says only that.
  *
  * Where there is genuinely nothing to show, the card names WHICH nothing rather
- * than going blank — see `ActiveSetTokens`.
+ * than going blank; see `ActiveSetTokens`.
  */
 export function CanvasTokensModule({
   maxHeight,
@@ -99,7 +99,7 @@ export function CanvasTokensModule({
     // what the reader sees. Keeping them separate is what lets the floor mean
     // "stop shrinking here" without also meaning "be at least this tall": the
     // box holds the floor, the card sizes to its own content, and where the
-    // content is shorter the leftover is empty rather than padded — invisible,
+    // content is shorter the leftover is empty rather than padded; invisible,
     // because this is the last module in the column. `min-height` alone cannot
     // say that; it is a floor on the size, so a two-swatch list would render as
     // a card two thirds empty.
@@ -127,7 +127,7 @@ export function CanvasTokensModule({
         as='section'
         aria-labelledby={HEADING_ID}
         radius={RIGHT_PANEL_MODULE_RADIUS}
-        // Sized by its content and free to shrink — NOT `flex-1`. Filling the
+        // Sized by its content and free to shrink: NOT `flex-1`. Filling the
         // box would undo the split above and pad a short list back out to the
         // floor.
         //
@@ -148,7 +148,7 @@ export function CanvasTokensModule({
           >
             Tokens
           </div>
-          {/* Beside the NAME, and apart from the two at the far edge — because
+          {/* Beside the NAME, and apart from the two at the far edge, because
            *  it is not the same kind of control. Those two act on this card
            *  where it stands: one configures what it lists, the other puts it
            *  away. This one hands the reader over to the full surface, and a
@@ -175,7 +175,7 @@ export function CanvasTokensModule({
           <div className='flex-1' />
 
           {/* What is active decides what this list even contains, so the way to
-           *  change it opens FROM here — to the side, leaving the Tokens in
+           *  change it opens FROM here: to the side, leaving the Tokens in
            *  view while the choice is made.
            *
            *  A shelf of ordered compartments rather than a gear: what this
@@ -184,7 +184,7 @@ export function CanvasTokensModule({
            *  the product's word for preferences, and it was being read as
            *  application settings by people looking for exactly this. The
            *  accessible name is unchanged and is what actually names the
-           *  control — the glyph only has to stop misdirecting. */}
+           *  control: the glyph only has to stop misdirecting. */}
           <IconButton
             icon={Bookshelf}
             size={12}
@@ -217,7 +217,7 @@ export function CanvasTokensModule({
 
       {settingsOpen && settingsTrigger ? (
         /* `surface='bare'` is the documented way to keep the overlay's
-         *  positioning and dismissal while the CHILD owns the look — so this
+         *  positioning and dismissal while the CHILD owns the look, so this
          *  reads as the same white card as its neighbours, and closing it is a
          *  click anywhere else. Neutralising the glass through `surfaceStyle`
          *  would have left a frosted layer under a solid one. */

@@ -27,7 +27,7 @@ import { LAYER_ROW_SLOT_PX } from '../layerRowMetrics';
  *
  * Generous on purpose. A WebKit fling does not report its scroll position
  * continuously, so a window sized to the viewport alone shows blank space until
- * the gesture settles — and `apps/native` ships this same tree to iOS.
+ * the gesture settles, and `apps/native` ships this same tree to iOS.
  */
 const LAYER_ROW_OVERSCAN = 16;
 
@@ -157,7 +157,7 @@ function LayersTreeContent({
         // `min-h-0 flex-1` rather than `h-full`: a percentage height only
         // resolves against a parent whose own height is definite, and engines
         // disagree about when a flex item's height counts as definite. Getting
-        // that wrong leaves the scroller shorter than the space it was given —
+        // that wrong leaves the scroller shorter than the space it was given:
         // the list looks correct and simply stops, with the panel's background
         // below it. Filling as a flex item asks no such question.
         className='min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-themed'

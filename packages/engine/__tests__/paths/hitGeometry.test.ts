@@ -42,7 +42,7 @@ it('measures stroke distance inside a fill and omits an open contour closing edg
   expect(distanceToDrawnOutline([closed], { x: NaN, y: 0 })).toBe(Infinity);
 });
 
-/** The average of a contour's anchors — inside every shape used here. */
+/** The average of a contour's anchors: inside every shape used here. */
 function centroid(subPath: SubPath): Point {
   const n = subPath.vertices.length;
   return {
@@ -65,7 +65,7 @@ const BOX = rectToSubPath({ x: 0, y: 0, width: 100, height: 100 });
  * The predicate the distance answers: is the point on the region, once
  * `tolerance` is forgiven? Spelt out here rather than exported, because the
  * production callers compare the distance against their own reach and it is
- * that comparison — not a second function — that the traversal tests pin.
+ * that comparison, not a second function, that the traversal tests pin.
  */
 function contains(
   subPaths: readonly SubPath[],
@@ -80,7 +80,7 @@ function contains(
   );
 }
 
-describe('distanceToSubPaths — a straight-edged contour', () => {
+describe('distanceToSubPaths: a straight-edged contour', () => {
   it('holds its interior and refuses everything outside it', () => {
     expect(contains([BOX], { x: 50, y: 50 }, 'nonzero')).toBe(true);
     expect(contains([BOX], { x: 150, y: 50 }, 'nonzero')).toBe(false);
@@ -105,7 +105,7 @@ describe('distanceToSubPaths — a straight-edged contour', () => {
     expect(contains([star], along(middle, arm, 0.95), 'nonzero')).toBe(true);
     expect(contains([star], along(middle, arm, 1.05), 'nonzero')).toBe(false);
     // The notch's own direction: the shape stops AT the inner vertex, and the
-    // space beyond it — between two arms, still well inside the star's box — is
+    // space beyond it (between two arms, still well inside the star's box) is
     // not the star.
     expect(contains([star], along(middle, notch, 0.9), 'nonzero')).toBe(true);
     expect(contains([star], along(middle, notch, 1.4), 'nonzero')).toBe(false);
@@ -136,7 +136,7 @@ describe('distanceToSubPaths — a straight-edged contour', () => {
   });
 });
 
-describe('distanceToSubPaths — curves', () => {
+describe('distanceToSubPaths: curves', () => {
   const ELLIPSE = ellipseToSubPath({ x: 0, y: 0, width: 100, height: 100 });
 
   it('holds the disc and refuses the box corner the disc does not reach', () => {
@@ -168,7 +168,7 @@ describe('distanceToSubPaths — curves', () => {
   });
 });
 
-describe('distanceToSubPaths — holes', () => {
+describe('distanceToSubPaths: holes', () => {
   // An outer 100×100 ring with an inner 40×40 ring at (30,30). `innerReversed`
   // is wound the other way, which is what makes it a hole under `nonzero` too.
   const outer = ring([
@@ -208,14 +208,14 @@ describe('distanceToSubPaths — holes', () => {
     );
   });
 
-  it('leaves a shape without a hole alone — a co-wound inner ring is not a hole under nonzero', () => {
+  it('leaves a shape without a hole alone: a co-wound inner ring is not a hole under nonzero', () => {
     expect(contains([outer, innerSameWay], { x: 50, y: 50 }, 'nonzero')).toBe(
       true,
     );
   });
 });
 
-describe('distanceToSubPaths — an open subpath', () => {
+describe('distanceToSubPaths: an open subpath', () => {
   // Three corners of a square, left open: the fourth edge is implied.
   const openTriangle = lineToSubPath([
     [0, 0],
@@ -241,7 +241,7 @@ describe('distanceToSubPaths — an open subpath', () => {
 
   it('is still MEASURED from that segment, because the fill stops there', () => {
     // The same point, 2.8 units above the implied closing edge. No stroke
-    // stands on that edge — but the region does end there, so an allowance
+    // stands on that edge, but the region does end there, so an allowance
     // reaches it exactly as it would reach any other boundary.
     expect(
       distanceToSubPaths([openTriangle], { x: 48, y: 52 }, 'nonzero', 0, 10),
@@ -255,7 +255,7 @@ describe('distanceToSubPaths — an open subpath', () => {
   });
 });
 
-describe('distanceToSubPaths — the measurement itself', () => {
+describe('distanceToSubPaths: the measurement itself', () => {
   it('is zero on the region and the straight line to it outside', () => {
     expect(distanceToSubPaths([BOX], { x: 50, y: 50 }, 'nonzero', 0, 100)).toBe(
       0,
@@ -263,7 +263,7 @@ describe('distanceToSubPaths — the measurement itself', () => {
     expect(
       distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 100),
     ).toBeCloseTo(3, 6);
-    // Off a corner it is the straight line, not the larger of the two axes —
+    // Off a corner it is the straight line, not the larger of the two axes:
     // 3 and 4 away on the two axes is 5 away, not 4.
     expect(
       distanceToSubPaths([BOX], { x: 104, y: 103 }, 'nonzero', 0, 100),
@@ -334,7 +334,7 @@ describe('distanceToSubPaths — the measurement itself', () => {
     expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 0)).toBe(
       Infinity,
     );
-    // But a point ON the outline is at distance zero, and zero is within zero —
+    // But a point ON the outline is at distance zero, and zero is within zero:
     // the ceiling decides the ANSWER and never whether to look.
     expect(distanceToSubPaths([BOX], { x: 100, y: 50 }, 'nonzero', 0, 0)).toBe(
       0,
@@ -347,7 +347,7 @@ describe('distanceToSubPaths — the measurement itself', () => {
   });
 });
 
-describe('distanceToSubPaths — the stroke band', () => {
+describe('distanceToSubPaths: the stroke band', () => {
   it('reaches exactly as far outside the outline as it is asked to', () => {
     expect(contains([BOX], { x: 103, y: 50 }, 'nonzero', 4)).toBe(true);
     expect(contains([BOX], { x: 105, y: 50 }, 'nonzero', 4)).toBe(false);
@@ -357,7 +357,7 @@ describe('distanceToSubPaths — the stroke band', () => {
   it('follows a curve rather than its box', () => {
     const ellipse = ellipseToSubPath({ x: 0, y: 0, width: 100, height: 100 });
     const diagonal = Math.SQRT1_2;
-    // 2 units past the circle on the diagonal — inside a 4-unit band.
+    // 2 units past the circle on the diagonal: inside a 4-unit band.
     expect(
       contains(
         [ellipse],
@@ -366,7 +366,7 @@ describe('distanceToSubPaths — the stroke band', () => {
         4,
       ),
     ).toBe(true);
-    // The box corner is ~21 units past the circle — far outside it.
+    // The box corner is ~21 units past the circle: far outside it.
     expect(contains([ellipse], { x: 100, y: 100 }, 'nonzero', 4)).toBe(false);
   });
 
@@ -390,7 +390,7 @@ describe('distanceToSubPaths — the stroke band', () => {
   });
 });
 
-describe('distanceToSubPaths — degenerate input', () => {
+describe('distanceToSubPaths: degenerate input', () => {
   it('has no region at all when there is no contour', () => {
     expect(contains([], { x: 0, y: 0 }, 'nonzero')).toBe(false);
     expect(
@@ -418,7 +418,7 @@ describe('distanceToSubPaths — degenerate input', () => {
   it('terminates on a curve too small to have a scale of its own', () => {
     // Handles around 1e-320 are subnormal: a ten-thousandth of that bend
     // underflows to zero, and a subdivision count derived by DIVIDING by it is
-    // Infinity — which a caller then counts up to, forever. An authored path can
+    // Infinity, which a caller then counts up to, forever. An authored path can
     // carry numbers like this, and a pointer move must not hang on one.
     const speck: SubPath = {
       closed: false,

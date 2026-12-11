@@ -72,7 +72,7 @@ function readDefs(
 // ── add ──────────────────────────────────────────────────────────────────
 
 /**
- * Internal logic for addComponentProperty — pure work, no atomic boundary.
+ * Internal logic for addComponentProperty: pure work, no atomic boundary.
  * Use `addComponentProperty` (without underscore) from external callers.
  */
 async function _addComponentProperty(
@@ -92,7 +92,7 @@ async function _addComponentProperty(
         },
       };
     }
-    // Stable generated id — a rename edits `name` only, refs never re-key.
+    // Stable generated id: a rename edits `name` only, refs never re-key.
     const def: ComponentPropertyDef = {
       id: generateId(),
       name: input.name,
@@ -245,7 +245,7 @@ async function _deleteComponentProperty(
       scene.removeComponent(input.setId, 'componentPropertyDefs');
     }
 
-    // 2. CASCADE — strip the ref from every child in the set's subtree that
+    // 2. CASCADE: strip the ref from every child in the set's subtree that
     //    points at this def (never leave a dangling ref). Preserve any other
     //    ref field on the same node.
     for (const desc of graph.getDescendants(input.setId)) {
@@ -269,7 +269,7 @@ async function _deleteComponentProperty(
       }
     }
 
-    // 3. CASCADE — remove this globally unique definition from both concrete
+    // 3. CASCADE: remove this globally unique definition from both concrete
     //    nested-instance defaults and canonical overrides at every logical
     //    layer. Other definitions and override groups stay untouched.
     for (const node of graph.getAllNodes().values()) {

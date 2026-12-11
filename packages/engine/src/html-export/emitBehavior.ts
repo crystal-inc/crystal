@@ -203,7 +203,7 @@ type CssToken =
  * and block or declaration punctuation outside strings, comments and url
  * tokens. Returns whether the CSS keeps its blocks inside the scope rule: no
  * `}` closes the scope, every block closes, and nothing is left that would
- * reach past the scope's own closing brace — an unterminated comment or
+ * reach past the scope's own closing brace; an unterminated comment or
  * string, a newline ending a string early, a bad `url(` or a trailing
  * backslash.
  */
@@ -304,7 +304,7 @@ const ANIMATION_PROPERTIES = new Set([
 ]);
 /**
  * Names a keyframes block may not take: CSS-wide keywords, `none`, and every
- * keyword of the `animation` shorthand — a reference to one of those is read
+ * keyword of the `animation` shorthand; a reference to one of those is read
  * as the keyword, so renaming it would change what the declaration means.
  */
 const RESERVED_KEYFRAMES_NAMES = new Set([
@@ -357,7 +357,7 @@ function shortHash(value: string): string {
 /**
  * The namespaced name a keyframes block of one entry is emitted under:
  * `crystal-<digest of owner and entry>-<name>`. Stable across exports, so an
- * unrelated edit never renames — and restarts — a running animation.
+ * unrelated edit never renames, and restarts, a running animation.
  */
 export function behaviorKeyframesName(
   ownerId: string,
@@ -369,8 +369,8 @@ export function behaviorKeyframesName(
 
 /**
  * Admit one entry's CSS: it must stay scoped, and each `@keyframes` block in
- * it is hoisted to the stylesheet's top level — where a browser keeps it; one
- * nested in a style rule is dropped — under a namespaced name, with the
+ * it is hoisted to the stylesheet's top level, where a browser keeps it; one
+ * nested in a style rule is dropped: under a namespaced name, with the
  * `animation` / `animation-name` references of the same entry renamed to
  * match. Null when the CSS escapes its scope or a keyframes block cannot be
  * hoisted safely: not at the entry's top level, no plain-ident name, a
@@ -488,8 +488,8 @@ function renameAnimationReferences(
 }
 
 /**
- * The selector of one owner's behavior scope: its own bodies, plus — when any
- * occurrence inherits its behavior — every body naming it as the owner.
+ * The selector of one owner's behavior scope: its own bodies, plus, when any
+ * occurrence inherits its behavior, every body naming it as the owner.
  */
 function behaviorScopeSelector(
   ownerId: string,
@@ -541,8 +541,8 @@ function paramsDeclarations(params: BehaviorEntry['params']): string | null {
 }
 
 /**
- * The body-scoped rules for one entry's authored CSS — its hoisted keyframes
- * first, then the scope rule — or null when it cannot stay scoped (see
+ * The body-scoped rules for one entry's authored CSS (its hoisted keyframes
+ * first, then the scope rule) or null when it cannot stay scoped (see
  * `prepareBehaviorCss`). `entryId` namespaces the keyframes; `inherited` adds
  * the owner-attribute selector.
  */
@@ -688,7 +688,7 @@ interface EmittedBehavior {
 export interface BehaviorCollector {
   /**
    * Behavior HTML for one occurrence. `owner` is the node whose behavior the
-   * occurrence runs when that is not the occurrence's own node — an instance
+   * occurrence runs when that is not the occurrence's own node: an instance
    * root inheriting its variant's entries; the occurrence must then carry
    * `BEHAVIOR_OWNER_ATTRIBUTE` naming it. The owner's entries are admitted on
    * first sight, whichever occurrence that is. `muted` keeps an inherited
@@ -708,9 +708,9 @@ export interface BehaviorCollector {
 }
 
 /**
- * Admission is per OWNER node id — every occurrence of a node, and every
+ * Admission is per OWNER node id (every occurrence of a node, and every
  * occurrence inheriting that node's behavior, shares one entry set and one
- * CSS rule each — while HTML is emitted for every occurrence. An entry id
+ * CSS rule each) while HTML is emitted for every occurrence. An entry id
  * already owned by another node is dropped (`behavior-entry-duplicate`).
  */
 export function createBehaviorCollector(

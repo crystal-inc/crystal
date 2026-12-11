@@ -23,11 +23,11 @@ import { agentAttachmentProcedures } from './attachments';
 /**
  * The unified design agent (`/rpc/agent/*`): sessions on one document, turns the server runs, and the
  * per-session event log the chat is a view of. This module is the ONE statement of the wire
- * vocabulary — the server's agent domain imports these schemas instead of restating them. Events
+ * vocabulary: the server's agent domain imports these schemas instead of restating them. Events
  * carry codes, ids, counts and names the model or the user wrote; the client owns every word.
  */
 
-/** No ':' — a turn id is the run segment of the `crystal:<turnId>:<toolCallId>` command ids its writes carry. */
+/** No ':': a turn id is the run segment of the `crystal:<turnId>:<toolCallId>` command ids its writes carry. */
 export const AGENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 export const AgentSessionIdSchema = z.string().regex(AGENT_ID_PATTERN);
 export const AgentTurnIdSchema = z.string().regex(AGENT_ID_PATTERN);

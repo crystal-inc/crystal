@@ -1,5 +1,5 @@
 //! Hidden capture sessions: an off-screen `WKWebView` on the shared guest
-//! profile (`profile.rs`), which the shared `capturePage` pipeline drives one call at a time —
+//! profile (`profile.rs`), which the shared `capturePage` pipeline drives one call at a time:
 //! the same way the server drives Playwright. A session loads one URL fresh,
 //! runs closures the trusted document sends in the isolated `crystal-capture`
 //! content world (page CSP does not govern it, and page scripts never see its
@@ -56,7 +56,7 @@ const SNAPSHOT_SLACK: f64 = 0.5;
 
 /// Injected at document start, in the capture world, into every session page
 /// (and only there: each session has its own content controller). A classic
-/// scrollbar — System Settings' "Always", or a mouse attached — would take
+/// scrollbar (System Settings' "Always", or a mouse attached) would take
 /// ~15 px of the layout, so the page would lay out narrower than the viewport
 /// the server's headless Chromium captures at. Hidden, layout width is the
 /// viewport width; the page can still be scrolled.
@@ -83,8 +83,8 @@ pub(super) struct SessionConfig {
     /// `navigation-failed:timeout` and the session closes.
     pub(super) load_timeout: Duration,
     /// A `snapshot` or `fetch` that has not answered by then answers `""`
-    /// (unavailable): no WebKit or network callback can hold a call — and so
-    /// the session's slot, which idle never reclaims mid-call — forever.
+    /// (unavailable): no WebKit or network callback can hold a call (and so
+    /// the session's slot, which idle never reclaims mid-call) forever.
     pub(super) call_timeout: Duration,
 }
 impl Default for SessionConfig {
@@ -120,7 +120,7 @@ struct SessionState {
     /// The `open` call, until the first page finishes loading or fails.
     opening: RefCell<Option<Done>>,
     /// Calls in flight, by token. Each is answered once: by its completion,
-    /// its timeout, or the session closing — whichever comes first.
+    /// its timeout, or the session closing; whichever comes first.
     pending: RefCell<HashMap<u64, Done>>,
     next_token: Cell<u64>,
     /// Bumped by every call and every answer; the idle timer of an older
@@ -327,7 +327,7 @@ impl SessionDelegate {
     /// The page's web content process ended (it crashed, or the system reclaimed
     /// it). Before the first load that fails the open; after it the session is
     /// closed, so calls in flight and every later call answer
-    /// `capture-session-closed` — a holder of a prepared page then learns it is
+    /// `capture-session-closed`: a holder of a prepared page then learns it is
     /// gone instead of capturing from a blank, reloaded view.
     fn web_process_ended(&self) {
         if self.ivars().opening.borrow().is_some() {
@@ -442,9 +442,9 @@ fn with_session<T>(
 /// An `Err` means nothing opened (`invalid-url`, `invalid-viewport`,
 /// `capture-session-limit`, or `capture-session-unsupported` when this WebKit
 /// cannot render an off-screen view). Otherwise `done` answers once: the
-/// session id when the page has loaded, or `navigation-failed:<status>` — an
+/// session id when the page has loaded, or `navigation-failed:<status>` (an
 /// HTTP status of 400 or more, `network`, `unsupported` (a download), `crashed`
-/// or `timeout` — in which case the session's slot is already free.
+/// or `timeout`) in which case the session's slot is already free.
 pub(super) fn open(
     identifier: &str,
     denied_origins: Vec<url::Origin>,
@@ -539,7 +539,7 @@ pub(super) fn open(
     Ok(())
 }
 
-/// Runs `source` — a function expression — on `arg_json`'s value in the
+/// Runs `source`, a function expression, on `arg_json`'s value in the
 /// `crystal-capture` world of the session's page, awaits it and answers its
 /// JSON. `done` answers once: the JSON (`null` for `undefined`),
 /// `evaluate-failed:<message>`, `evaluate-timeout`, `capture-too-large`, or
@@ -593,7 +593,7 @@ pub(super) fn evaluate(
 /// itself (`shiftVisualRegion`). An earlier version translated `<html>` here
 /// instead, and any `translate` on the root makes it the containing block of
 /// every `fixed` element and every `absolute` one without a positioned
-/// ancestor — MEASURED in WebKit and Chromium on an 800 × 600 viewport over a
+/// ancestor: MEASURED in WebKit and Chromium on an 800 × 600 viewport over a
 /// 3000 px page, a `bottom: 0` element of either kind moved from 590 to 2990.
 /// Scrolling here is no answer either: it runs the page's scroll listeners (a
 /// scroll-driven tour unmounts its hero) and moves its sticky elements. And
@@ -800,9 +800,9 @@ pub(super) fn offscreen_window(mtm: MainThreadMarker, size: CGSize) -> Retained<
 
 /// WebKit treats a web view whose window is not on screen as a hidden page:
 /// `requestAnimationFrame` and rendering updates stop, which the capture's
-/// stability waits and every snapshot depend on. So the window IS ordered in —
-/// behind every other window, fully transparent, at an origin no screen covers
-/// — and WebKit's window-occlusion detection is switched off for this view, so
+/// stability waits and every snapshot depend on. So the window IS ordered in
+/// (behind every other window, fully transparent, at an origin no screen covers)
+/// and WebKit's window-occlusion detection is switched off for this view, so
 /// a window that is in the window list counts as visible however covered it is.
 /// MEASURED with `examples/browser_probe.rs`: left unordered, or ordered in with
 /// occlusion detection on, a closure awaiting one `requestAnimationFrame` never

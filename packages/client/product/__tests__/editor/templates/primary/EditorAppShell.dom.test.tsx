@@ -60,7 +60,7 @@ vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
   // The canvas column reads the same store for itself now: a module with
   // nothing to scale offers no rule, and only the Token store knows whether
   // there is anything in it. An empty answer is the honest one for a shell
-  // with no document — everything else in the barrel stays real.
+  // with no document. Everything else in the barrel stays real.
   ...(await importOriginal<typeof import('@/features/tokens/shared/hooks')>()),
   useActiveSetApplicableTokens: () => ({
     setName: null,
@@ -236,7 +236,7 @@ describe('primary editor AppShell composition', () => {
     const toolbar = screen.getByText('Editor toolbar');
     const column = toolbar.parentElement;
 
-    // The editor has exactly two prompt surfaces — the toolbar's AI input and the
+    // The editor has exactly two prompt surfaces: the toolbar's AI input and the
     // left panel's AI space. A third floating composer over the canvas duplicated
     // both and was removed; this pins that decision.
     expect(screen.queryByRole('form', { name: 'Draft a design' })).toBeNull();

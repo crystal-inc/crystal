@@ -1,7 +1,7 @@
 // `pnpm web:dev` used to run the web app and the server's own (unauthenticated)
 // `dev` script in parallel. The whole product now sits behind sign-in (see the
 // unified-auth spec §8), and the server's plain `dev` mode never mounts the auth
-// routes at all — so that combination only ever produced "could not restore your
+// routes at all, so that combination only ever produced "could not restore your
 // session" and nothing past it. Delegate to the private crystal-server launcher,
 // which boots the same real infrastructure (Postgres, Redis, MinIO, Mailpit)
 // and the production-composed server `native:dev` uses, pointed at the web app's

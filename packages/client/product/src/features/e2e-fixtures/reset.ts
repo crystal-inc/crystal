@@ -268,7 +268,7 @@ function validateBaseline(
   ) {
     throw new Error('E2E reset left selection or pointer state');
   }
-  // Hover is not state the reset carries — it is what the pointer is over RIGHT
+  // Hover is not state the reset carries. It is what the pointer is over RIGHT
   // NOW. The pointer does not move when a scenario is rebuilt (it is wherever
   // the last gesture left it, which for the reset control is the corner of the
   // canvas), so the renderer legitimately re-derives a hover on the fresh scene

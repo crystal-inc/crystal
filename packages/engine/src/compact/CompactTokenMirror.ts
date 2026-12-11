@@ -1,5 +1,5 @@
 /**
- * `CompactTokenMirror` — the existing `TokenStore`, unchanged, over the
+ * `CompactTokenMirror`: the existing `TokenStore`, unchanged, over the
  * compact document.
  *
  * Tokens are a few hundred to a few thousand small records, so the S4 client
@@ -8,8 +8,8 @@
  * preview stores: the mirror is projected from the effective compact state,
  * every local write the TokenStore makes to it becomes compact ops in one
  * document transaction (same origin, so history and change classification see
- * the writer), and every compact change to a token entity — a remote batch, a
- * rejection, an undo — is applied back to the mirror, diffed, so the
+ * the writer), and every compact change to a token entity (a remote batch, a
+ * rejection, an undo) is applied back to the mirror, diffed, so the
  * TokenStore's observers fire exactly for what changed.
  *
  * Mapping (the `@repo/api-contracts` document-ops table):

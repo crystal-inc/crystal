@@ -1,6 +1,6 @@
 {
   "id": "19-empty-paragraph",
-  "description": "Empty paragraph between two non-empty ones — checks the caret-tall empty-line height.",
+  "description": "Empty paragraph between two non-empty ones: checks the caret-tall empty-line height.",
   "fragmentJson": {
     "type": "doc",
     "content": [

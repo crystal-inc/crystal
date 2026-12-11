@@ -51,7 +51,7 @@ const AVAILABLE_MENU_ITEM_SELECTOR =
 
 /**
  * Hover grace before a submenu opens. Exported so a test asserting that a
- * submenu did NOT open can wait this out by name — retuning the delay then
+ * submenu did NOT open can wait this out by name, retuning the delay then
  * retunes the wait instead of silently gutting the negative assertion.
  */
 export const SUBMENU_HOVER_OPEN_DELAY_MS = 75;
@@ -89,7 +89,7 @@ type MenuItemFocusEnd = 'first' | 'last';
 // floating part (Content / SubContent), plus every Item registered inside it.
 //
 // A nested `Sub` reads the *enclosing* level via `MenuLevelCtx` (that is its
-// parent) before creating its own level — that's how a `SubTrigger` registers
+// parent) before creating its own level. That's how a `SubTrigger` registers
 // as an item in the parent list while also being the reference that opens its
 // own submenu (mirrors Floating UI's official nested-menu example).
 // ---------------------------------------------------------------------------
@@ -99,7 +99,7 @@ interface MenuLevelValue {
   isRoot: boolean;
   open: boolean;
   // Named `floating*` (not `refs` / `context`) so the React Compiler's
-  // `react-hooks/refs` heuristic — which keys on those property names — doesn't
+  // `react-hooks/refs` heuristic, which keys on those property names, doesn't
   // mistake Floating UI's stable handles for React refs read during render.
   floatingRefs: UseFloatingReturn['refs'];
   floatingContext: FloatingContext;
@@ -115,7 +115,7 @@ interface MenuLevelValue {
   openAt?: (e: React.MouseEvent) => void;
   /**
    * Root-only: register the element of a `ButtonTrigger`, so dismiss can ignore
-   * it. A setter rather than the ref itself — the level owns the ref and is the
+   * it. A setter rather than the ref itself: the level owns the ref and is the
    * only place that writes it.
    */
   setButtonTrigger?: (node: HTMLElement | null) => void;
@@ -123,7 +123,7 @@ interface MenuLevelValue {
    * Root-only: which end of the list should take focus when the panel next
    * mounts, or `null` for "leave focus alone". A keyboard-opened `ButtonTrigger`
    * records the intent here because the items do not exist yet at key-press
-   * time — `Content` reads it back as the panel mounts.
+   * time: `Content` reads it back as the panel mounts.
    */
   openFocusEnd?: MenuItemFocusEnd | null;
   /** Root-only: record the focus intent above. */
@@ -141,7 +141,7 @@ function useMenuLevel(): MenuLevelValue {
   return ctx;
 }
 
-// Parent-level context — lets a SubTrigger reach the parent menu's item props
+// Parent-level context: lets a SubTrigger reach the parent menu's item props
 // (roving focus + list navigation) while it lives inside its own Sub's level.
 const ParentLevelCtx = createContext<MenuLevelValue | null>(null);
 function useParentLevel(): MenuLevelValue | null {
@@ -167,7 +167,7 @@ function MenuLevel({
   const parentId = useFloatingParentNodeId();
   const isRoot = root;
 
-  // The enclosing level (only meaningful for a Sub — it's the parent menu).
+  // The enclosing level (only meaningful for a Sub; it's the parent menu).
   const enclosingLevel = use(MenuLevelCtx);
   const parentLevel = isRoot ? null : enclosingLevel;
 
@@ -355,7 +355,7 @@ function useTreeCoordination(
 }
 
 // ---------------------------------------------------------------------------
-// Root — joins the enclosing overlay tree, or owns one when used standalone.
+// Root: joins the enclosing overlay tree, or owns one when used standalone.
 // ---------------------------------------------------------------------------
 
 function Root({
@@ -375,7 +375,7 @@ function Root({
 }
 
 // ---------------------------------------------------------------------------
-// Trigger — the right-click surface for the root menu.
+// Trigger: the right-click surface for the root menu.
 // ---------------------------------------------------------------------------
 
 /**
@@ -438,11 +438,11 @@ function Trigger({
 }
 
 // ---------------------------------------------------------------------------
-// ButtonTrigger — the left-click surface for the root menu.
+// ButtonTrigger: the left-click surface for the root menu.
 // ---------------------------------------------------------------------------
 
 /**
- * A menu opened by a left click on a button — the three-dots affordance.
+ * A menu opened by a left click on a button: the three-dots affordance.
  *
  * A separate component rather than a mode on `Trigger`: the two anchor
  * differently (a cursor point versus the button itself) and respond to
@@ -494,7 +494,7 @@ function ButtonTrigger({
         }
         // A click synthesized by Enter / Space (or by assistive tech) reports
         // `detail: 0`; a real pointer click reports 1. Only the keyboard should
-        // pull focus into the menu — a mouse user keeps focus on the button.
+        // pull focus into the menu: a mouse user keeps focus on the button.
         openMenu(event.currentTarget, event.detail === 0 ? 'first' : null);
       }}
       onKeyDown={(event) => {
@@ -502,7 +502,7 @@ function ButtonTrigger({
         if (!end) return;
         event.preventDefault();
         // Already open means it was opened by mouse, so focus is still on the
-        // button and the items exist — step straight into them.
+        // button and the items exist: step straight into them.
         if (level.open) focusAvailableItem(level, end);
         else openMenu(event.currentTarget, end);
       }}
@@ -515,7 +515,7 @@ function ButtonTrigger({
 /**
  * Resolve one end of the panel's available items as the panel mounts, so
  * `FloatingFocusManager` can take initial focus there. The query runs in the
- * callback ref, where the items are already in the DOM — no assumption about
+ * callback ref, where the items are already in the DOM: no assumption about
  * when the FloatingList registers them.
  */
 function useAvailableItemFocus(level: MenuLevelValue, end: MenuItemFocusEnd) {
@@ -540,7 +540,7 @@ function useAvailableItemFocus(level: MenuLevelValue, end: MenuItemFocusEnd) {
 }
 
 // ---------------------------------------------------------------------------
-// Content — the root menu panel (portalled, positioned at the cursor point).
+// Content: the root menu panel (portalled, positioned at the cursor point).
 // ---------------------------------------------------------------------------
 
 function Content({
@@ -647,7 +647,7 @@ function Content({
 }
 
 // ---------------------------------------------------------------------------
-// Menu row — the treatment every row in a menu wears, whether it selects
+// Menu row: the treatment every row in a menu wears, whether it selects
 // something (`Item`) or opens a submenu (`SubTrigger`). The two differ in what
 // they DO; a reader scanning the menu cannot tell them apart, so the look, the
 // list registration and the disabled state are stated once here.
@@ -662,7 +662,7 @@ const MENU_ROW_ENABLED =
   'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default';
 const MENU_ROW_DESTRUCTIVE =
   'text-red-400 hover:bg-foreground/8 focus:bg-foreground/8 cursor-default';
-/** Lit because list navigation is on it — or, for a trigger, because the
+/** Lit because list navigation is on it, or, for a trigger, because the
  *  submenu it owns is open. A disabled row is never lit. */
 const MENU_ROW_HIGHLIGHTED = 'bg-foreground/8';
 
@@ -735,28 +735,28 @@ function useMenuRow(
   children: ReactNode,
   disabled: boolean | undefined,
 ): { ref: (node: HTMLElement | null) => void; isActive: boolean } {
-  // A composed child leaves the row without a typeahead label — see `ItemProps`.
+  // A composed child leaves the row without a typeahead label; see `ItemProps`.
   const label = typeof children === 'string' ? children : undefined;
   // `null` keeps a disabled row out of typeahead and list navigation.
   const { ref, index } = useListItem({ label: disabled ? null : label });
   return { ref, isActive: owningLevel?.activeIndex === index };
 }
 
-/** The two attributes a disabled row carries — the DOM one that stops the
+/** The two attributes a disabled row carries: the DOM one that stops the
  *  click, and the data one styling and tests read it by. */
 function disabledRowProps(disabled: boolean | undefined) {
   return { 'data-disabled': disabled || undefined, disabled };
 }
 
 // ---------------------------------------------------------------------------
-// Item — a selectable leaf. Registers with its level's FloatingList.
+// Item: a selectable leaf. Registers with its level's FloatingList.
 // ---------------------------------------------------------------------------
 
 interface ItemProps {
   /**
    * Keep this a string. The typeahead label is derived from
    * `typeof children === 'string'`, so a composed child element would silently
-   * disable menu typeahead — which is why icons and shortcuts have their own slots.
+   * disable menu typeahead, which is why icons and shortcuts have their own slots.
    */
   children: ReactNode;
   onSelect: () => void;
@@ -846,7 +846,7 @@ function Separator(): JSX.Element {
 }
 
 // ---------------------------------------------------------------------------
-// Sub / SubTrigger / SubContent — a nested menu level.
+// Sub / SubTrigger / SubContent: a nested menu level.
 // ---------------------------------------------------------------------------
 
 function Sub({ children }: { children: ReactNode }): JSX.Element {
@@ -862,7 +862,7 @@ function SubTrigger({
   disabled,
 }: {
   children: ReactNode;
-  /** Nothing inside to offer — the row is shown, greyed and unopenable. */
+  /** Nothing inside to offer: the row is shown, greyed and unopenable. */
   disabled?: boolean;
 }): JSX.Element {
   const level = useMenuLevel(); // this Sub's own level (the submenu it opens)

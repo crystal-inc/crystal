@@ -1,7 +1,7 @@
 import type { ExportSetting } from '@repo/engine/nodes';
 
 /** `${name}${suffix}${@Nx if scale>1}.${format}`, name sanitized for a filename
- *  (matches common design-tool naming). The `@Nx` tag is RASTER-only — svg and pdf
+ *  (matches common design-tool naming). The `@Nx` tag is RASTER-only: svg and pdf
  *  are resolution-independent, so a scale never enters their filename. */
 export function exportFilename(
   name: string,

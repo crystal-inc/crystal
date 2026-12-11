@@ -103,7 +103,7 @@ export function createInstanceTextLayoutProjection(
       },
       // A refusal is re-reported from the measurement cache without being
       // charged; the wire has no diagnostic channel, so there is nothing more
-      // to record — the occurrence keeps its source box.
+      // to record: the occurrence keeps its source box.
       refuse(nodeId) {
         refusedKeys.add(nodeId);
       },

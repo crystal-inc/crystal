@@ -214,7 +214,7 @@ describe('editor workspace bindings', () => {
     const view = await renderEditorAheadOfItsCatalog();
     const subscribeRevision = vi.mocked(view.doc.subscribeRevision);
 
-    // The editor is on screen with neither acquisition — it must never wait
+    // The editor is on screen with neither acquisition. It must never wait
     // for storage that its own document does not live in.
     expect(
       await screen.findByRole('region', { name: 'Editor shell' }),

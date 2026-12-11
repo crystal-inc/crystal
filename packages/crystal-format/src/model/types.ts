@@ -41,7 +41,7 @@ export interface CrystalPage {
   readonly role?: CrystalPageRole;
 }
 
-/** `{ type, source, modifier? }` or `{ type, parts }` — the engine's TokenValue minus nothing. */
+/** `{ type, source, modifier? }` or `{ type, parts }`: the engine's TokenValue minus nothing. */
 export type CrystalTokenValue = TokenValue;
 
 export interface CrystalToken {

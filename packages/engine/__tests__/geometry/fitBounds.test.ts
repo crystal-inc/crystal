@@ -8,7 +8,7 @@ describe('fitBoundsToViewport', () => {
     const bounds = { x: 0, y: 0, width: 100, height: 100 };
     const vp = fitBoundsToViewport(bounds, SCREEN);
     // Limiting axis is height (smaller dim of screen / bounds is 800/100=8 vs 1000/100=10).
-    // scale = 800 * 0.8 / 100 = 6.4 — but capped by maxScale (default 2).
+    // scale = 800 * 0.8 / 100 = 6.4, but capped by maxScale (default 2).
     expect(vp.scale).toBe(2);
     // World center is (50, 50). Screen center is (500, 400).
     expect(vp.x).toBe(500 - 50 * 2);

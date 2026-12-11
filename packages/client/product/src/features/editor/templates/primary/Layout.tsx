@@ -185,8 +185,8 @@ export function PrimaryLayout({
     <WorkspaceSurfaceProvider value={boot.surface}>
       {/*
         Two product-wide acquisitions this open document feeds. Each gate
-        mounts its owner when its acquisition is ready — on a cold deep link
-        that is after the editor is already on screen — and neither withholds
+        mounts its owner when its acquisition is ready (on a cold deep link
+        that is after the editor is already on screen) and neither withholds
         the editor: a catalog that never opens leaves the name inert, and a
         host that cannot bake leaves the card without a picture.
       */}
@@ -214,7 +214,7 @@ export function PrimaryLayout({
   );
 }
 
-/** Inner component — only mounts after the doc is ready. */
+/** Inner component: only mounts after the doc is ready. */
 function PrimaryEditor({
   conversationId,
   back,
@@ -282,8 +282,8 @@ function PrimaryEditorBody({
   const chromeEntrance = useEditorChromeEntrance(switchingWorkspace);
   const { titlebarRef, toolsRef } = useWorkspaceChromeCapture();
 
-  // Everything floating over the canvas lays itself out in its box — the
-  // pane nested in the frame — rather than in the whole frame: the one box
+  // Everything floating over the canvas lays itself out in its box (the
+  // pane nested in the frame) rather than in the whole frame: the one box
   // both the frame's content and the right-hand overlay column below read.
   // Until the work area is measured, the pane's uniform inset stands in.
   const surfaceLayout = useWorkSurfaceLayout(WORK_SURFACE_PANE_INSET);
@@ -341,7 +341,7 @@ function PrimaryEditorBody({
   // The work space is the one panel that takes its width OUT of the canvas
   // frame, so the frame's own measurement no longer says where the shell put
   // the canvas. Handing its share over is what lets the frame publish both
-  // answers — see `usePublishCanvasViewportRect`.
+  // answers; see `usePublishCanvasViewportRect`.
   const canvasViewportRef = usePublishCanvasViewportRect(tokensReveal.width);
   const chatComposer = useChatComposerShortcut(workSpace);
   const [toolbarResetVersion, resetToolbarTransientState] = useReducer(
@@ -443,7 +443,7 @@ function PrimaryEditorBody({
                         </h2>
                         <div className='flex-1' />
                         {/* Pinning the Tokens to the canvas closes this
-                         *  panel and records the ask — the only thing
+                         *  panel and records the ask: the only thing
                          *  that puts the module on the canvas. */}
                         {workSpace.leftView === 'tokens' ? (
                           <TokensTitlebarActions
@@ -517,7 +517,7 @@ function PrimaryEditorBody({
                           className={`pointer-events-none ml-3 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
                         />
                         {/* ml-1.5 + the strip's 12px paint gutter puts the
-                          first tab 18px from the separator — the same as the
+                          first tab 18px from the separator: the same as the
                           workspace name's chevron before it (its 6px padding
                           + the separator's ml-3). */}
                         <div
@@ -584,7 +584,7 @@ function PrimaryEditorBody({
                   </AppShell.TopBar>
                   {/* The work row. The space and the canvas frame are flex
                       siblings, so opening the space narrows the canvas by
-                      taking the width — the frame republishes its own rect. */}
+                      taking the width: the frame republishes its own rect. */}
                   <div className='relative flex min-h-0 min-w-0 flex-1'>
                     <Panel.Provider
                       {...workSpacePanel}
@@ -639,7 +639,7 @@ function PrimaryEditorBody({
                             toolbar's centre is the canvas's centre and stays
                             there. It used to stop where the inspector starts,
                             which re-centred the chrome every time that panel
-                            opened — a control moving under the reader's hand
+                            opened: a control moving under the reader's hand
                             because something elsewhere appeared.
 
                             The two cannot both be had. The inspector FLOATS
@@ -755,7 +755,7 @@ function PrimaryEditorBody({
                 the only surface that says the canvas is dead and how to get it
                 back, so nothing the shell draws may cover it. Sharing the
                 frame's stacking context is what lets its foreground z-index
-                outrank the empty-canvas mark (z-10) — from inside the canvas's
+                outrank the empty-canvas mark (z-10); from inside the canvas's
                 own `z-0` layer no z-index could. */}
           <RendererFatalOverlay onBack={returnToDashboard} />
         </AppShell.Frame>

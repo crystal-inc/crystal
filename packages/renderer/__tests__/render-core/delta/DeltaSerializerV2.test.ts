@@ -309,14 +309,14 @@ describe('DeltaSerializerV2', () => {
     ).toBeTruthy();
     const fills = body + UPSERT_CORE_SIZE; // first section starts right after CORE
     expect(view.getUint16(fills, true)).toBe(2); // fill count
-    // fill[0]: solid, STRAIGHT alpha — opacity NOT premultiplied into rgba:
+    // fill[0]: solid, STRAIGHT alpha; opacity NOT premultiplied into rgba:
     const f0 = fills + 2;
     expect(
       view.getUint8(f0 + 8 /* paintType after visible,blend,pad2,opacity */),
     ).toBe(PAINT_TYPES.solid);
     expect(view.getFloat32(f0 + 4, true)).toBeCloseTo(0.5); // fill.opacity as its own field
     expect(view.getUint32(f0 + 9, true)).toBe(0xff0000ff); // alpha byte = color.a only
-    // fill[1]: linear gradient — stopCount + straight-alpha stops + angle param.
+    // fill[1]: linear gradient, stopCount + straight-alpha stops + angle param.
     const f1 = f0 + 8 + 5; // fill header (8) + solid paint (1 + 4)
     expect(view.getUint8(f1 + 8)).toBe(PAINT_TYPES.linear);
     expect(view.getUint16(f1 + 9, true)).toBe(2); // stop count
@@ -461,7 +461,7 @@ describe('DeltaSerializerV2', () => {
     );
 
     // Insert mid-list: the mirror's upsert APPENDS, so [a, b, c] is what it
-    // would predictably hold — the true order [a, c, b] needs a REORDER.
+    // would predictably hold; the true order [a, c, b] needs a REORDER.
     const c = createTestNode('rect');
     g.addNode(c, frame.id, 1);
 
@@ -718,13 +718,13 @@ describe('DeltaSerializerV2', () => {
     const view = new DataView(s.serializeIncremental());
     const records = readRecords(view);
     // Only REMOVE records; one of them is the frame's. (The engine surfaces
-    // descendants of a direct removeNode too — already-retired ids are skipped,
+    // descendants of a direct removeNode too: already-retired ids are skipped,
     // so the cascade never emits a REMOVE for an id the mirror doesn't hold.)
     expect(records.every((r) => r.op === OPS.REMOVE)).toBe(true);
     const removedIds = records.map((r) => view.getUint32(r.bodyOff, true));
     expect(removedIds).toContain(frameInterned);
     expect(new Set(removedIds).size).toBe(removedIds.length); // no duplicates
-    // Cascade via the serializer's own parent→children map — no interned leak.
+    // Cascade via the serializer's own parent→children map: no interned leak.
     expect(s.internedId(frame.id)).toBeUndefined();
     expect(s.internedId(child.id)).toBeUndefined();
     expect(s.internedId(grandchild.id)).toBeUndefined();
@@ -888,7 +888,7 @@ describe('DeltaSerializerV2', () => {
     expect(view.getFloat32(v0 + 16, true)).toBe(3); // handleOut
     expect(view.getFloat32(v0 + 20, true)).toBe(4);
     expect(view.getUint8(v0 + 24)).toBe(3); // vertexType: disconnected
-    expect(view.getUint8(v0 + 25)).toBe(0b10); // hasHandleOut only — bit0 cleared
+    expect(view.getUint8(v0 + 25)).toBe(0b10); // hasHandleOut only: bit0 cleared
 
     const v1 = v0 + 28;
     expect(view.getFloat32(v1, true)).toBe(5);
@@ -1172,14 +1172,14 @@ describe('DeltaSerializerV2', () => {
     const f0 = fills + 2;
     expect(view.getUint8(f0)).toBe(1); // fill[0] visible
     const f1 = f0 + 13; // fill header (8) + solid paint (1 + 4)
-    expect(view.getUint8(f1)).toBe(0); // fill[1] invisible — emitted, not dropped
+    expect(view.getUint8(f1)).toBe(0); // fill[1] invisible: emitted, not dropped
 
     const strokes = f1 + 13; // strokes section follows the fills section
     expect(view.getUint16(strokes, true)).toBe(1); // stroke count
     expect(view.getUint8(strokes + 2)).toBe(0); // invisible stroke byte
 
     // bodyLen accounts for both fills AND the stroke:
-    // CORE + fills(2 + 13 + 13) + strokes(2 + 20 + 5) — 20-byte solid-stroke header.
+    // CORE + fills(2 + 13 + 13) + strokes(2 + 20 + 5); 20-byte solid-stroke header.
     expect(recordAt(records, 0).bodyLen).toBe(
       UPSERT_CORE_SIZE + (2 + 13 + 13) + (2 + 25),
     );
@@ -1203,7 +1203,7 @@ describe('DeltaSerializerV2', () => {
     const s = new DeltaSerializerV2(g, new LocalScene(g));
     const view = new DataView(s.serializeBulk());
     const records = readRecords(view);
-    // The componentSet is NOT skipped — variants are visible content. DFS:
+    // The componentSet is NOT skipped: variants are visible content. DFS:
     // parents before children, so the order is set → variant → rect.
     expect(records).toHaveLength(3);
     const kinds = records.map((r) =>
@@ -1254,7 +1254,7 @@ describe('DeltaSerializerV2', () => {
   it('instance node serializes as kind=instance with bare CORE + variant ref in _reserved (C.7)', () => {
     // A componentSet with one variant, plus an instance pointing at that
     // variant. The instance is kind=instance (not frame), sectionMask=0 (it
-    // snapshots the variant — no own body), and its CORE _reserved carries the
+    // snapshots the variant: no own body), and its CORE _reserved carries the
     // interned variant id so the Rust mirror finds the subtree to snapshot.
     const g = createStandaloneSceneGraph();
     const set = createTestNode('frame');
@@ -1277,7 +1277,7 @@ describe('DeltaSerializerV2', () => {
     const s = new DeltaSerializerV2(g, new LocalScene(g));
     const view = new DataView(s.serializeBulk());
     const records = readRecords(view);
-    // set, variant, instance — DFS parents-first, instance is a root sibling.
+    // set, variant, instance: DFS parents-first, instance is a root sibling.
     const instanceRecord = records.find(
       (r) =>
         view.getUint32(r.bodyOff + CORE_OFFSETS.id, true) ===
@@ -2824,7 +2824,7 @@ describe('DeltaSerializerV2', () => {
     expect(view.getUint8(instValues + 7)).toBe(0); // false
 
     // THE KEY PROPERTY: the child's `visible` ref and the instance's value key
-    // resolve to the SAME interned def-id — the wire join the reader relies on.
+    // resolve to the SAME interned def-id; the wire join the reader relies on.
     expect(instValueDef).toBe(childVisibleDef);
   });
 
@@ -2924,7 +2924,7 @@ describe('DeltaSerializerV2', () => {
     // nested instance's mainComponent ref AND encode the outer's value as a `ref`
     // to Y's DEFAULT variant (engine-resolved), so the Rust lens repoints.
     const g = createStandaloneSceneGraph();
-    // Target set Y with a default variant (a plain serializable frame — the
+    // Target set Y with a default variant (a plain serializable frame: the
     // serializer resolves set → defaultVariant → interned id; it needn't be a
     // structurally-valid variant for this wire test).
     const targetVariant = createTestNode('frame');
@@ -2985,7 +2985,7 @@ describe('DeltaSerializerV2', () => {
     expect(nestedRec).toBeDefined();
     expect(outerRec).toBeDefined();
 
-    // NESTED instance section: refs prefix — mainComponent (slot 2, +8) bound.
+    // NESTED instance section: refs prefix; mainComponent (slot 2, +8) bound.
     const nestedSec = nestedRec.bodyOff + UPSERT_CORE_SIZE;
     expect(view.getUint32(nestedSec, true)).toBe(0); // visible unbound
     expect(view.getUint32(nestedSec + 4, true)).toBe(0); // characters unbound
@@ -3017,7 +3017,7 @@ describe('DeltaSerializerV2', () => {
     // An instance carries its variant by interned number. Interning is
     // monotonic and a REMOVE retires the entry, so a deleted-then-undone variant
     // returns under a DIFFERENT number while the untouched instances still hold
-    // the old one — which resolves to nothing. On screen the component reappears
+    // the old one, which resolves to nothing. On screen the component reappears
     // in the layers panel and every instance of it stays blank.
     const g = createStandaloneSceneGraph();
     const set = createTestNode('frame');
@@ -3038,7 +3038,7 @@ describe('DeltaSerializerV2', () => {
     s.serializeBulk();
     const firstVariantRef = s.internedId(variant.id);
 
-    // Delete the variant, then put it back — what an undo does.
+    // Delete the variant, then put it back: what an undo does.
     g.removeNode(variant.id);
     s.serializeIncremental();
     const restored = { ...variant };
@@ -3099,7 +3099,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
   it('golden §9a: a scene built as ghosts dumps identically to the same scene committed', () => {
     // The SAME BaseNode objects drive both routes (the graph copies values in;
     // LocalScene stores the reference), so ids and component data are
-    // literally shared — the comparison is id-stable by construction.
+    // literally shared: the comparison is id-stable by construction.
     const frame = createNode('frame', {
       transform: { x: 10, y: 20, width: 300, height: 200, rotation: 0 },
       children: { clipContent: true },
@@ -3137,7 +3137,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
       },
     });
 
-    // Route 1 — committed: the nodes live on the graph, overlay empty.
+    // Route 1 (committed): the nodes live on the graph, overlay empty.
     const committed = createStandaloneSceneGraph();
     committed.addNode(frame, null);
     committed.addNode(child, frame.id);
@@ -3150,7 +3150,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
       ).serializeBulk(),
     );
 
-    // Route 2 — ghosts: an EMPTY graph; the same nodes enter as LocalScene
+    // Route 2, ghosts: an EMPTY graph; the same nodes enter as LocalScene
     // ghosts in the same DFS-encounter order.
     const empty = createStandaloneSceneGraph();
     const overlay = new LocalScene(empty);
@@ -3176,7 +3176,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
         fills: { fills: [solidFill({ r: 0, g: 1, b: 0, a: 1 })] },
       });
 
-    // Route 1 — the FINAL state, committed directly: frame with the rect
+    // Route 1, the FINAL state, committed directly: frame with the rect
     // already at x=99, plus the ghost-to-be rect at root.
     const finalGraph = createStandaloneSceneGraph();
     const f1 = mkFrame();
@@ -3193,7 +3193,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
       ).serializeBulk(),
     );
 
-    // Route 2 — a BASE state plus overlay mechanics reaching the same place:
+    // Route 2, a BASE state plus overlay mechanics reaching the same place:
     // rect committed at x=0 then overridden to 99; an extra sibling hidden;
     // the root rect added as a ghost.
     const baseGraph = createStandaloneSceneGraph();
@@ -3206,7 +3206,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     const overlay = new LocalScene(baseGraph);
     overlay.forOwner('test').overrideNode(moved.id, { transform: { x: 99 } });
     overlay.forOwner('test').setHidden(extra.id, true);
-    // A ghost's default index ('') sorts BEFORE real fractional indices —
+    // A ghost's default index ('') sorts BEFORE real fractional indices:
     // place it explicitly after the frame, matching the committed root order.
     overlay.forOwner('test').addGhost(
       createNode('rect', {
@@ -3244,7 +3244,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
         s.internedId(child.id),
     );
     expect(childRecord).toBeDefined();
-    // `child.node.parentId` still points at the committed parent — the wire
+    // `child.node.parentId` still points at the committed parent: the wire
     // parent must be the EFFECTIVE (ghost) one.
     expect(
       view.getUint32(childRecord!.bodyOff + CORE_OFFSETS.parent, true),
@@ -3270,7 +3270,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     expect(count(idle)).toBe(0);
 
     // Ghost add → the next incremental is NOT a re-bulk: it carries only the
-    // ghost's contribution (UPSERT) + a root REORDER — never the 4 untouched
+    // ghost's contribution (UPSERT) + a root REORDER, never the 4 untouched
     // committed roots.
     overlay.forOwner('test').addGhost(createTestNode('rect'), null, 'zzz');
     const activate = s.serializeIncremental();
@@ -3376,7 +3376,7 @@ describe('DeltaSerializerV2 × a large persistent overlay', () => {
 describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', () => {
   // The wire invariant: every span's `fontId` on the wire MUST resolve to the
   // family registered under `register_font(fontId, faceId, bytes, weight,
-  // style)` — i.e. the Rust alias `{fontId}-{weight}-{style}`. `resolveFontId` (the public
+  // style)`, i.e. the Rust alias `{fontId}-{weight}-{style}`. `resolveFontId` (the public
   // hook the bootstrap font-push drives) MUST return the SAME id `fontIdFor`
   // writes into the spans, or every real-font run falls back.
 
@@ -3427,12 +3427,12 @@ describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', 
     const decoded = pool.get(interned as number);
     expect(decoded?.text).not.toBeNull();
     const spans = decoded!.text!.paragraphs.flatMap((p) => p.spans);
-    // regular, bold, italic — three distinct font tuples.
+    // regular, bold, italic: three distinct font tuples.
     expect(spans.length).toBe(3);
 
     // The serializer is the SOURCE OF TRUTH for the wire id. For each span,
     // resolving the tuple via the PUBLIC hook MUST return the id the span
-    // carries — so the font-push registers under the id the run will resolve.
+    // carries, so the font-push registers under the id the run will resolve.
     for (const span of spans) {
       const expected = s.resolveFontId(
         'Inter',
@@ -3442,7 +3442,7 @@ describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', 
       expect(span.fontId).toBe(expected);
     }
 
-    // The three tuples (regular / bold / italic) must get DISTINCT ids — a
+    // The three tuples (regular / bold / italic) must get DISTINCT ids: a
     // collision would alias bold onto regular's registered face.
     const ids = new Set(spans.map((sp) => sp.fontId));
     expect(ids.size).toBe(3);
@@ -3454,7 +3454,7 @@ describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', 
     const g = createStandaloneSceneGraph();
     const s = new DeltaSerializerV2(g, new LocalScene(g));
 
-    // Bundled Inter's four slots — the ids the bootstrap push registers under.
+    // Bundled Inter's four slots: the ids the bootstrap push registers under.
     const slots: ReadonlyArray<[number, boolean]> = [
       [400, false],
       [700, false],
@@ -3471,7 +3471,7 @@ describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', 
     }
 
     // A fetched font (different family) gets its own fresh id, distinct from
-    // every Inter slot — registers under its own alias on load.
+    // every Inter slot: registers under its own alias on load.
     const fetchedId = s.resolveFontId('Roboto', 500, false);
     const interIds = new Set(
       slots.map(([w, i]) => s.resolveFontId('Inter', w, i)),
@@ -3606,7 +3606,7 @@ it('owns resolved instance fonts and installed dependency faces only for its bou
   expect(serializer.fontConsumerNodeIds(cyrillic)).toEqual([]);
 });
 
-describe('DeltaSerializerV2 — one batch, mirror equals a fresh bulk', () => {
+describe('DeltaSerializerV2: one batch, mirror equals a fresh bulk', () => {
   type Graph = ReturnType<typeof createStandaloneSceneGraph>;
   const frame = () =>
     createNode('frame', {

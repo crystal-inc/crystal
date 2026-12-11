@@ -14,7 +14,7 @@ export interface DragManagerOptions {
   onDragStart?: (event: DragStartEvent) => void;
   /**
    * Available for consumers that construct DragManager directly.
-   * Not forwarded through DragProvider — consumers that need raw pointermove
+   * Not forwarded through DragProvider: consumers that need raw pointermove
    * (e.g. LayerDragController) register window listeners directly.
    */
   onDragMove?: (event: DragMoveEvent) => void;

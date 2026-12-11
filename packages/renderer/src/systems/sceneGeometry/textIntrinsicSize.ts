@@ -40,7 +40,7 @@ export function textMetricsResourceVersion(
 }
 
 /**
- * Mirror of render-core's `render::text::layout::layout_width` — the ONLY use
+ * Mirror of render-core's `render::text::layout::layout_width`: the ONLY use
  * the measurement makes of the box's width.
  *
  * It is restated here for one purpose: deciding whether a change to the box
@@ -49,7 +49,7 @@ export function textMetricsResourceVersion(
  * fixpoint must not force a re-measurement on every pass. `fixed` and
  * `auto-height` wrap inside the box, so for them it must.
  *
- * The REQUEST still carries the raw box either way — render-core takes the raw
+ * The REQUEST still carries the raw box either way: render-core takes the raw
  * box and the mode and computes this itself, and it stays the authority on it.
  */
 function layoutConstraintWidth(
@@ -65,7 +65,7 @@ function layoutConstraintWidth(
  * The box HEIGHT's counterpart, and the same kind of claim: render-core's
  * `layout_text` passes `box_h` to exactly one place, `apply_truncation`, and
  * only when the node truncates. A node that does not truncate is laid out
- * identically at any box height — which matters because the fixpoint is
+ * identically at any box height, which matters because the fixpoint is
  * usually MOVING the height toward the content, and treating each step as a
  * new question would measure every auto-height node twice a frame to get the
  * same answer back.
@@ -125,7 +125,7 @@ const MAX_CACHED_NODES = 16_384;
 /**
  * Per-provider measurement memory. Owner: the provider (weakly keyed, so a
  * torn-down engine's cache goes with it). Valid while the provider's fonts are
- * unchanged — a font push clears it — and per entry while the document key
+ * unchanged, a font push clears it, and per entry while the document key
  * and constraints match. Capacity: {@link MAX_CACHED_NODES}, LRU.
  *
  * Keying by provider rather than globally is what makes a cache hit sound: two
@@ -243,7 +243,7 @@ export function clearTextIntrinsicMetricsCache(
  * occupy exactly this many device pixels, and a box that stores less than
  * that clips its own content. Ceil rather than round or floor.
  *
- * Ceiling here — in the measurement→box mapping — has two effects:
+ * Ceiling here, in the measurement→box mapping, has two effects:
  *
  * - It preserves the lower-bound guarantee: `129.25` must become `130`, not a
  *   box narrower than its content.
@@ -253,7 +253,7 @@ export function clearTextIntrinsicMetricsCache(
  *   projection over an unchanged node converge: the freshly recomputed
  *   `ceil(129.25) = 130` compares equal to the `130` now in storage, instead
  *   of comparing a bare `129.25` against a stored `129` and finding them
- *   unequal forever — a node that never changes re-emitting a transform write
+ *   unequal forever; a node that never changes re-emitting a transform write
  *   and a delta upsert on every pass that touches it.
  *
  * This is the only quantization applied to measured extents.
@@ -275,7 +275,7 @@ function ceilContentExtent(extent: number): number {
  * `auto-width` deliberately keeps its single-line height. It is the LABEL
  * mode: one line that grows sideways. Letting it take the full measured height
  * would quietly turn it into `auto-both`, which the product already has under
- * its own name — so a user who picked one would get the other.
+ * its own name, so a user who picked one would get the other.
  *
  * `auto-height` deliberately does NOT read the measured width. In a wrapping
  * mode the provider reports the UNWRAPPED intrinsic width (render-core's
@@ -283,7 +283,7 @@ function ceilContentExtent(extent: number): number {
  * the glyphs were laid out in.
  *
  * By default, every axis a mode OWNS (every "measured" entry above) is passed through
- * {@link ceilContentExtent} before it leaves this function — see that
+ * {@link ceilContentExtent} before it leaves this function; see that
  * function's own doc for why. The axis a mode does NOT own (`auto-height`'s
  * width, `fixed`'s whole box) is `current`, untouched: it is the user's box,
  * not a measurement, so there is no content lower bound to enforce on it.
@@ -341,7 +341,7 @@ export function textBoxFromMetrics(
  * Measure one text node through `provider`, reusing the last answer when the
  * payload, the wrapping constraint and the box height are all unchanged.
  *
- * The gate is not an optimisation detail — it is a correctness requirement of
+ * The gate is not an optimisation detail. It is a correctness requirement of
  * the seam. `measure_text_layout` re-lays-out on EVERY call (`revision` is a
  * cache VERSION field on the render-core side, not a lookup key), and the
  * projection is a fixpoint that visits each affected node once per pass. An
@@ -351,7 +351,7 @@ export function textBoxFromMetrics(
  * `revision` is per node and monotonic: each genuinely new payload gets the
  * next number, and the provider must echo it back. A provider that answers
  * with a different revision is answering about some other state, so the
- * measurement is REFUSED — thrown, before any transform is written. That is
+ * measurement is REFUSED: thrown, before any transform is written. That is
  * what makes "measured in the same frame" checkable rather than merely
  * intended.
  */
@@ -414,8 +414,8 @@ export function measureTextIntrinsic(
     return metrics;
   };
 
-  // A settled node re-read unchanged — the frame after its box was written,
-  // or a sibling re-laid-out beside it — costs nothing to confirm: no
+  // A settled node re-read unchanged (the frame after its box was written,
+  // or a sibling re-laid-out beside it) costs nothing to confirm: no
   // flatten, no encode, so nothing to charge. This is what lets a pass spend
   // its budget on text that still NEEDS measuring. The body revision moves
   // with every body change from any writer, so an equal key is the same
@@ -454,7 +454,7 @@ export function measureTextIntrinsic(
   // Flatten and encode FIRST, then compare: the document is what actually
   // decides whether the answer can have changed, and it is only knowable once
   // encoded. The encode is linear in the document; the layout it guards is not.
-  // The revision is settled afterwards — it is not part of the encoded bytes.
+  // The revision is settled afterwards. It is not part of the encoded bytes.
   // The bytes the request charged, so a per-request refusal can be told
   // apart from the pass running out: only the former is worth remembering.
   let chargedBytes = 0;

@@ -8,7 +8,7 @@ import { describe } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
 import { graphemeBoundaries } from '../../../../src/shapes/text/graphemeBoundaries';
 
-describe('graphemeBoundaries — invariants', () => {
+describe('graphemeBoundaries: invariants', () => {
   it.prop([fc.string({ minLength: 0, maxLength: 100 })])(
     'empty string returns [], non-empty returns at least one boundary at 0',
     (text) => {
@@ -45,7 +45,7 @@ describe('graphemeBoundaries — invariants', () => {
   );
 
   it.prop([fc.string({ minLength: 0, maxLength: 50 })])(
-    'output array is deterministic — calling twice yields identical results',
+    'output array is deterministic: calling twice yields identical results',
     (text) => {
       const a = graphemeBoundaries(text);
       const b = graphemeBoundaries(text);
@@ -57,13 +57,13 @@ describe('graphemeBoundaries — invariants', () => {
     fc.string({ minLength: 0, maxLength: 30 }),
     fc.string({ minLength: 0, maxLength: 30 }),
   ])(
-    'concatenation invariant — graphemes(a + b).length >= graphemes(a).length',
+    'concatenation invariant: graphemes(a + b).length >= graphemes(a).length',
     (a, b) => {
       // Joining two strings can at worst CONNECT a boundary grapheme (e.g.
       // "a" + "\u0301" gives 1 grapheme instead of 2), so the count of the
       // concatenation is BETWEEN max(|graphemes(a)|, |graphemes(b)|) - 1
-      // and |graphemes(a)| + |graphemes(b)|. The lower bound is what we test
-      // — the count cannot collapse below `graphemes(a).length` because the
+      // and |graphemes(a)| + |graphemes(b)|. The lower bound is what we test:
+      // the count cannot collapse below `graphemes(a).length` because the
       // graphemes in `b` can at most attach to the last grapheme of `a`.
       const ga = graphemeBoundaries(a).length;
       const gab = graphemeBoundaries(a + b).length;

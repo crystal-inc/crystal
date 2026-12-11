@@ -67,7 +67,7 @@ function memoizedTextGeometryProvider(
  * The CSS `mix-blend-mode` keywords (the 16 separable / non-separable blend
  * modes, minus the `normal` no-op we omit). The engine's `BlendMode` union is a
  * SUPERSET: `linear-dodge` / `linear-burn` are real render-core modes (custom
- * SkSL blenders) with NO CSS keyword — emitting `mix-blend-mode:linear-burn`
+ * SkSL blenders) with NO CSS keyword: emitting `mix-blend-mode:linear-burn`
  * would be invalid CSS a browser silently ignores. Those degrade to a
  * `blend-mode-unsupported` report instead (never-silent), matching the per-fill
  * / per-stroke blend paths in `emitPaint`.
@@ -93,7 +93,7 @@ const CSS_MIX_BLEND_MODES: ReadonlySet<string> = new Set([
 /**
  * Serialize a scene subtree rooted at `rootId` to an SVG string.
  *
- * The root is placed upright at the origin (its own transform is stripped —
+ * The root is placed upright at the origin (its own transform is stripped:
  * export is in the node's local space); descendants nest with their LOCAL
  * transforms. `contentsOnly` (default `true`) sets the viewBox to the root's box
  * (overflow cropped); `false` uses the subtree's axis-aligned union bounds.
@@ -106,8 +106,8 @@ const CSS_MIX_BLEND_MODES: ReadonlySet<string> = new Set([
  * backdrop blur, an unapplied blend mode, endpoints, dropped image attributes,
  * text with no outlines) is one `omitted` outcome PER dropped feature. Still-drawn
  * approximations the pure engine can't bake but CAN draw as a representative
- * substitute — an inside/outside stroke as a centered stroke, corner smoothing as
- * a plain rounded corner — are `approximated` outcomes: the geometry is DRAWN, and
+ * substitute (an inside/outside stroke as a centered stroke, corner smoothing as
+ * a plain rounded corner) are `approximated` outcomes: the geometry is DRAWN, and
  * the fidelity loss is REPORTED (never silently claimed faithful).
  */
 export function serializeNodeToSvg(
@@ -170,7 +170,7 @@ function prepareNodeSvg(
   };
 
   // Append one node's outcome(s): a faithful node is one `vector`; a lossy node is
-  // one outcome per recorded degradation (of the recorded kind — `approximated`
+  // one outcome per recorded degradation (of the recorded kind: `approximated`
   // for a still-drawn substitute, `omitted` for a dropped feature), all at the
   // node's traversal position.
   const recordOutcome = (nodeId: string): void => {

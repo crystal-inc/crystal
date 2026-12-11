@@ -77,7 +77,7 @@ afterAll(async () => {
 
 /**
  * The scroll story, with region grabs that stand for real pixels: one PNG-shaped data URL per
- * element (its name and size, the same wherever and whenever it is grabbed — or, with
+ * element (its name and size, the same wherever and whenever it is grabbed, or, with
  * `pixelsFollowScroll`, different at every scroll, as a `background-attachment: fixed` paint
  * is), and every grab recorded with the scroll it was made at.
  */
@@ -189,7 +189,7 @@ describe('a scroll state keeps only its viewport', () => {
     const states = owner?.kind === 'frame' ? owner.children : [];
     expect(states.length).toBeGreaterThan(1);
     expect(result.layerTree.root.rect.height).toBe(result.metrics.pageHeight);
-    // The page's three canvases once, then one canvas — the scene's — per state.
+    // The page's three canvases once, then one canvas, the scene's, per state.
     const base = grabs.filter((grab) => grab.scrollY === 0);
     const unfolded = grabs.filter((grab) => grab.scrollY > 0);
     expect(base.map((grab) => grab.name)).toEqual(['top', 'scene', 'bottom']);

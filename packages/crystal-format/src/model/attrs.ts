@@ -78,8 +78,8 @@ export interface AttrSpec<
   /**
    * Attrs that share a group (e.g. `stroke`/`strokeWidth`/`strokeAlign`, or
    * `layout` and its companions) are a single printing decision: if ANY member
-   * differs from its type default, the WHOLE group prints — including members
-   * that individually happen to equal their default — because a companion is
+   * differs from its type default, the WHOLE group prints, including members
+   * that individually happen to equal their default, because a companion is
    * meaningless (and fails to parse) without its primary. Defaults to `attr`
    * (a singleton group), so ungrouped specs keep their independent decision.
    */
@@ -89,7 +89,7 @@ export interface AttrSpec<
   /**
    * How a collapsed window line prints this attribute: under `attr` (a name of its
    * own, so the summary can never be mistaken for the value) as `summarize(value)`.
-   * Parsing accepts and ignores every summary name — a collapsed line still parses.
+   * Parsing accepts and ignores every summary name: a collapsed line still parses.
    */
   readonly collapsedSummary?: {
     readonly attr: string;
@@ -202,7 +202,7 @@ function field<
 
 /**
  * A field one level deeper than `field()` can address (e.g. `layoutChild.sizing.horizontal`,
- * `layoutChild.bounds.horizontal.min`) — `get`/`set` reach into the nested shape directly.
+ * `layoutChild.bounds.horizontal.min`): `get`/`set` reach into the nested shape directly.
  */
 function nestedField<K extends keyof NodeComponents>(
   attr: string,
@@ -283,7 +283,7 @@ const seeds = {
 /**
  * The collection items as the text shows them. Every stored item carries a
  * `referenceId`, but the text prints only the ids something on THIS node binds
- * to (its `bind={…}` value sources) — exactly the items that carried an id
+ * to (its `bind={…}` value sources), exactly the items that carried an id
  * before ids were mandatory, so the printed text is unchanged and a plain
  * solid still prints as hex. An id the text leaves out is not lost:
  * `applyPatch` hands it back to the item replacing it at the same position
@@ -335,8 +335,8 @@ function hexOf(color: { r: number; g: number; b: number; a: number }): string {
 
 /**
  * `attrsFromComponents` canonicalizes every printed number to 4 decimals
- * (`canonicalNumber`) AFTER every `AttrSpec.read` runs — including whichever
- * branch `fillSpec`/`strokeSpec` took — so the shorthand decision below has
+ * (`canonicalNumber`) AFTER every `AttrSpec.read` runs, including whichever
+ * branch `fillSpec`/`strokeSpec` took, so the shorthand decision below has
  * to be judged against THAT canonicalized color: whatever `attrsFromComponents`
  * is about to print IS what the round-trip check must run on, or the decision
  * and the printed value can disagree.
@@ -358,7 +358,7 @@ function canonicalColor(color: {
 /**
  * `rgbaToHex`/`rgbaToHex8` quantize each channel to 8 bits, so the hex
  * shorthand is only sound when encoding then decoding a color reproduces it
- * exactly — otherwise printing it would silently change the node's actual
+ * exactly; otherwise printing it would silently change the node's actual
  * color on the next parse. `color` here is already the CANONICAL (4-decimal)
  * value the caller is about to print, and the decoded `back` value is
  * canonicalized the SAME way before comparing: `hexToRgba('#0b1020')` is
@@ -367,10 +367,10 @@ function canonicalColor(color: {
  * `0.043137254901960784`) would always fail and wrongly print this ordinary,
  * already-hex-exact color as an array. Canonicalizing `back` too restores the
  * question to "does encoding then decoding this canonical color reproduce the
- * SAME canonical color" — which an ordinary hex-native color (`#0b1020`) and
+ * SAME canonical color", which an ordinary hex-native color (`#0b1020`) and
  * a color a few ulps off a clean fraction (`0.2 + Number.EPSILON`, canonical
  * `0.2`) both answer yes to immediately, while a genuinely lossy value
- * (`a: 0.5` — `127.5` has no exact byte) still correctly answers no.
+ * (`a: 0.5`: `127.5` has no exact byte) still correctly answers no.
  */
 function hexRoundTrips(color: {
   r: number;
@@ -496,7 +496,7 @@ const isStrokeAlign = (
 
 /**
  * Companion of `stroke`: printed only for the shorthand form, consumed by `stroke`'s write.
- * It validates its OWN value, so a bad `strokeWidth` is reported as `strokeWidth` — and a
+ * It validates its OWN value, so a bad `strokeWidth` is reported as `strokeWidth`, and a
  * lenient parse drops exactly that attribute rather than the whole stroke.
  */
 function strokeCompanion(
@@ -577,13 +577,13 @@ const radiusSpec: AttrSpec<'cornerRadius'> = {
 
 // ── auto layout ─────────────────────────────────────────────────
 //
-// `@repo/engine`'s `ChildrenComponent.flexLayout` is a `FlexLayout` — direction
+// `@repo/engine`'s `ChildrenComponent.flexLayout` is a `FlexLayout`: direction
 // + physical (horizontal/vertical) sizing & alignment + distribution + counter
-// axis + stacking + padding + strokesIncludedInLayout — NOT the flat
+// axis + stacking + padding + strokesIncludedInLayout: NOT the flat
 // primary/cross-axis `LayoutConfig` the task brief assumed (that type does not
 // exist in this engine). `DEFAULT_FLEX_LAYOUT` / `DEFAULT_FLEX_ITEM_LAYOUT`
 // (`@repo/engine/layout`) are the engine's own canonical defaults and are what
-// "omitted when default" compares against here — see task-2-report.md for the
+// "omitted when default" compares against here; see task-2-report.md for the
 // full attr mapping and the reasoning behind it.
 
 const ALIGNMENTS = ['start', 'center', 'end', 'baseline'] as const;
@@ -699,7 +699,7 @@ const layoutSpec: AttrSpec<'children'> = {
   },
 };
 
-/** What each `layout` companion accepts — its own write reports anything else under its own name. */
+/** What each `layout` companion accepts: its own write reports anything else under its own name. */
 const LAYOUT_COMPANION_GUARDS: Readonly<
   Record<string, (v: CrystalAttrValue) => boolean>
 > = {
@@ -877,7 +877,7 @@ const minHSpec = nestedField<'layoutChild'>(
   seeds.layoutChild,
 );
 
-/** The Fill item's untransformed width for wrapped line membership — kept
+/** The Fill item's untransformed width for wrapped line membership: kept
  * apart from the width the last solve allocated, so line breaks do not depend
  * on the previous layout. */
 const wrapBasisSpec = nestedField<'layoutChild'>(
@@ -1387,10 +1387,10 @@ export function attrsFromComponents(
   }
 
   // Pass 2: a spec's own group (attrs sharing `group`, defaulting to its own
-  // `attr` name) prints as a unit — if ANY member is non-default, every
+  // `attr` name) prints as a unit. If ANY member is non-default, every
   // present member of that group prints, even one that individually equals
-  // its default. A companion (e.g. `strokeWidth`) is meaningless — and fails
-  // to parse — without its primary (`stroke`) alongside it.
+  // its default. A companion (e.g. `strokeWidth`) is meaningless, and fails
+  // to parse, without its primary (`stroke`) alongside it.
   const groupPrints = new Map<string, boolean>();
   for (const { spec, nonDefault } of entries) {
     const key = spec.group ?? spec.attr;

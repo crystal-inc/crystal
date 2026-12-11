@@ -1,7 +1,7 @@
 //! The shared reading half of the TypeScript/Rust corner-geometry corpora.
 //!
 //! `@repo/engine`'s corner kernel is the oracle for BOTH shape families that
-//! own corners here — the rectangle and the radial polygon/star — so both
+//! own corners here, the rectangle and the radial polygon/star, so both
 //! corpora carry the same expected-contour shape and are compared the same
 //! way. This module is that comparison, held in one place so the two halves
 //! cannot drift into agreeing about different things.

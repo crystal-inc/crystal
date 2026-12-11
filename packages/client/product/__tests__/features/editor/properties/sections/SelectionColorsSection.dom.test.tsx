@@ -279,7 +279,7 @@ describe('Selection colors inspector', () => {
     expect(section()).toBeTruthy();
 
     // A lone rectangle: red and blue fills plus a red border are all rows of
-    // its own Fill and Stroke — nothing here to add.
+    // its own Fill and Stroke. Nothing here to add.
     act(() =>
       useSelectionStore.getState().setSelection([nodeSceneTarget('first')]),
     );

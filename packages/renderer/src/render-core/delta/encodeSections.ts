@@ -66,13 +66,13 @@ import { setWireF32 } from './wireF32';
  * design declares.
  *
  * Every wire enum (stroke position, endpoints, vertex types, fill rules,
- * image fits, handle flags) comes from the generated `deltaLayoutV2` module —
+ * image fits, handle flags) comes from the generated `deltaLayoutV2` module:
  * one schema (`delta-v2.json`) feeds both this writer and the Rust reader, so
  * the two sides can't drift.
  */
 
 /**
- * B.1a — COMPONENT-PROPS section wire kinds for one instance VALUE. Must match
+ * B.1a: COMPONENT-PROPS section wire kinds for one instance VALUE. Must match
  * the Rust reader's `PROP_VALUE_*` in `apply_delta_v2.rs`. `Bool` is the only one
  * the paint walk resolves today; `Text` / `Ref` round-trip for CP-D / CP-E.
  */
@@ -94,8 +94,8 @@ const PATH_VERTEX_SIZE = 28;
 // non-default parameters an image actually carries, so a plain image stays 8 B:
 //   base 8 B : assetId u32 + fit u8 + flags u8 + _pad u16
 //   [ADJUST] 28 B : f32×7 in IMAGE_ADJUSTMENT_ORDER (exposure … shadows)
-//   [CROP]   24 B : f32×6 — a 2×3 affine [a, b, tx, c, d, ty]
-//   [TILE]    4 B : f32   — tileScale
+//   [CROP]   24 B : f32×6 (a 2×3 affine [a, b, tx, c, d, ty]
+//   [TILE]    4 B : f32) tileScale
 // Fully loaded = 8 + 28 + 24 + 4 = 64 B. The Rust `parse_image` reads the exact
 // same layout, cursor-bounds-checked, landing on body_end.
 const IMAGE_REF_BASE_SIZE = 8;
@@ -120,7 +120,7 @@ function clampByte(normalized: number): number {
 /**
  * Guard for every u16 count on the wire (section items, gradient stops,
  * points, sub-paths, vertices). A count above 0xffff would silently truncate
- * in `setUint16` and desync the reader — throw at the write site instead.
+ * in `setUint16` and desync the reader: throw at the write site instead.
  * Returns the count so it can wrap the write expression in place.
  */
 export function assertU16Count(count: number, what: string): number {
@@ -131,7 +131,7 @@ export function assertU16Count(count: number, what: string): number {
 }
 
 /**
- * Pack a color as **0xRRGGBBAA** with STRAIGHT alpha — the alpha byte is the
+ * Pack a color as **0xRRGGBBAA** with STRAIGHT alpha: the alpha byte is the
  * color's own `a` channel only. Fill/stroke `opacity` travels as its own f32
  * field and is NEVER premultiplied into this u32.
  */
@@ -145,7 +145,7 @@ export function packRgbaStraight(color: RGBA): number {
   );
 }
 
-/** Map a fill/stroke blend mode byte — absent → 1 (normal), NEVER 0 (pass-through). */
+/** Map a fill/stroke blend mode byte: absent → 1 (normal), NEVER 0 (pass-through). */
 function paintBlendByte(blendMode: Fill['blendMode']): number {
   return BLEND_MODES[blendMode ?? 'normal'];
 }
@@ -230,7 +230,7 @@ function paintProgramKnobs(
 
 /**
  * Whether a fill/stroke can draw at all. A program usage without a definition
- * keeps its slot — so every other item keeps its engine index — but goes out
+ * keeps its slot (so every other item keeps its engine index) but goes out
  * invisible, with the transparent solid `writePaint` stands in for it.
  */
 function paintIsDrawable(paint: Paint, registry: DeltaWireRegistry): boolean {
@@ -404,8 +404,8 @@ export function encodeFill(
 /**
  * One stroke to serialize. A UNIFORM stroke rides the wire exactly as before
  * (scalar `width` @8, per-side flag @18 = 0, no trailing block → byte-identical).
- * A PER-SIDE stroke additionally carries its `[outer, inner]` border contour —
- * the engine's `borderRegion` output — after the paint (flag @18 = 1), so
+ * A PER-SIDE stroke additionally carries its `[outer, inner]` border contour,
+ * the engine's `borderRegion` output, after the paint (flag @18 = 1), so
  * render-core FILLS that even-odd contour instead of Skia-stroking a silhouette.
  * The contour is DERIVED by the serializer (which owns the node box + radii), not
  * stored on the `Stroke`, so per-side geometry stays single-sourced in the engine.
@@ -415,7 +415,7 @@ export interface StrokeWireItem {
   borderContour?: SubPath[];
 }
 
-/** Byte offset (within the stroke header) of the per-side flag — the former _pad. */
+/** Byte offset (within the stroke header) of the per-side flag: the former _pad. */
 const STROKE_PER_SIDE_FLAG_OFFSET = 18;
 
 export function measureStroke(
@@ -448,7 +448,7 @@ export function encodeStroke(
   // cap @3 (reuses the old _pad byte). Absent → butt.
   view.setUint8(off + 3, STROKE_CAPS[stroke.dashCap ?? 'butt']);
   setWireF32(view, off + 4, stroke.opacity, true);
-  // Scalar width @8 — the effective single width for ANY scalar consumer (a
+  // Scalar width @8: the effective single width for ANY scalar consumer (a
   // per-side stroke reduces to its max reach). A per-side stroke ADDITIONALLY
   // carries its border contour after the paint (gated by the flag @18).
   setWireF32(view, off + 8, strokeScalarWidth(stroke.weight), true);
@@ -497,8 +497,8 @@ export function measureEffect(
 /**
  * A program effect is the 24-byte header (type, visibility, normal blend, the
  * rest zero) followed by its program payload. One whose program the document
- * does not define keeps its slot — so every other effect keeps its engine
- * index — as an invisible zero-radius blur, which draws and reaches nothing.
+ * does not define keeps its slot (so every other effect keeps its engine
+ * index) as an invisible zero-radius blur, which draws and reaches nothing.
  */
 export function encodeEffect(
   view: DataView,
@@ -538,7 +538,7 @@ export function encodeEffect(
 }
 
 // ---------------------------------------------------------------------------
-// POINTS (line / arrow) — whole section incl. count + endpoints
+// POINTS (line / arrow): whole section incl. count + endpoints
 // ---------------------------------------------------------------------------
 
 export function measurePoints(points: PointsComponent): number {
@@ -564,7 +564,7 @@ export function encodePoints(
 }
 
 // ---------------------------------------------------------------------------
-// PATH — whole section incl. fillRule + sub-path headers
+// PATH: whole section incl. fillRule + sub-path headers
 // ---------------------------------------------------------------------------
 
 export function measurePath(path: PathComponent): number {
@@ -617,7 +617,7 @@ export function encodePath(
 }
 
 // ---------------------------------------------------------------------------
-// RADIAL — one fixed schema-owned record
+// RADIAL: one fixed schema-owned record
 // ---------------------------------------------------------------------------
 
 export function measureRadial(_radial: RadialWireData): number {
@@ -638,13 +638,13 @@ export function encodeRadial(
 }
 
 // ---------------------------------------------------------------------------
-// IMAGE — asset reference only. By design, image bytes cross via the SEPARATE
-// asset channel (register_asset), NOT this delta wire — only the assetId is in
+// IMAGE: asset reference only. By design, image bytes cross via the SEPARATE
+// asset channel (register_asset), NOT this delta wire: only the assetId is in
 // the wire record.
 // ---------------------------------------------------------------------------
 
 /**
- * The flags byte for an image's OPTIONAL blocks — one bit each for a non-neutral
+ * The flags byte for an image's OPTIONAL blocks: one bit each for a non-neutral
  * tone adjust, a real (non-identity) crop under `crop` fit, and a non-default
  * tile scale under `tile` fit. Crop/tile bits are tied to their fit mode so a
  * stale crop matrix left on a `cover` image never rides the wire. Shared by
@@ -712,7 +712,7 @@ export function encodeImageRef(
 ): number {
   const flags = imageRefFlags(image);
   view.setUint32(off, assetId, true);
-  // The generated IMAGE_FITS enum carries all five fits (crop=3, tile=4) — no local table.
+  // The generated IMAGE_FITS enum carries all five fits (crop=3, tile=4): no local table.
   view.setUint8(off + 4, IMAGE_FITS[image.fit]);
   view.setUint8(off + 5, flags);
   // _pad u16 @6 stays zero.
@@ -744,18 +744,18 @@ export function encodeImageRef(
 }
 
 // ---------------------------------------------------------------------------
-// TEXT — flat doc → container header + per-paragraph [header + N span records]
+// TEXT: flat doc → container header + per-paragraph [header + N span records]
 // + ONE trailing UTF-8 blob the spans index into via [runningOffset, +byteLen).
 //
 // The shape carried here is FLAT (`FlatTextDoc`): the serializer flattens a
 // text node's `Y.XmlFragment` (PM-JSON) into this before measure/encode, so
 // the wire writer never touches ProseMirror/Yjs. The span text is encoded ONCE
 // in the trailing blob; each span record stores only `byteLen` (its slice
-// length) — the reader rebuilds each span's `[start, start+byteLen)` window by
+// length): the reader rebuilds each span's `[start, start+byteLen)` window by
 // accumulating byteLens in span order, exactly the order written here.
 // ---------------------------------------------------------------------------
 
-/** Decoration-style sub-enum — local to text (not in the shared enum maps). */
+/** Decoration-style sub-enum: local to text (not in the shared enum maps). */
 const DECORATION_STYLES = { solid: 0, wavy: 1, dotted: 2, dashed: 3 } as const;
 
 export interface FlatTextSpan {
@@ -1022,9 +1022,9 @@ export function encodeText(
 }
 
 // ---------------------------------------------------------------------------
-// COMPONENT PROPS (B.1a + CP-E) — dispatched on the node's role:
+// COMPONENT PROPS (B.1a + CP-E); dispatched on the node's role:
 //   * INSTANCE → a REFS PREFIX (`[visible, characters, mainComponent] u32×3`,
-//     0 = unbound — its `componentPropertyReferences`, so a NESTED instance can
+//     0 = unbound: its `componentPropertyReferences`, so a NESTED instance can
 //     bind its `mainComponent` to an outer's INSTANCE_SWAP def) FOLLOWED BY its
 //     `componentProperties` VALUES: count u16, then per value `defId u32 + kind
 //     u8 + payload` (bool → u8; text → len u32 + UTF-8 bytes; ref → target u32).

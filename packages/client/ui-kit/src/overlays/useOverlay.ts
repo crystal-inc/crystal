@@ -27,7 +27,7 @@ export type OverlayAnchor =
 type Interactions = ReturnType<typeof useInteractions>;
 
 /**
- * Explicit return shape (annotated, not inferred) so the type stays portable —
+ * Explicit return shape (annotated, not inferred) so the type stays portable:
  * Floating UI's positioning types live in `@floating-ui/react-dom`, which TS
  * can't name across the pnpm symlink layout when inferring.
  */
@@ -48,10 +48,10 @@ export interface UseOverlayOptions {
    * The element / rect / point to anchor against, or `null` for an overlay
    * that is not positioned FROM anything: one whose trigger has not mounted
    * yet, and one that places itself (a centered or free-dragged `Dialog`).
-   * Positioning — and with it `autoUpdate` — is skipped for as long as it is
+   * Positioning, and with it `autoUpdate`, is skipped for as long as it is
    * `null`, so the rest of the composition (Escape, outside-press, role) is
    * available without an anchor to hang it on.
-   * IMPORTANT: pass a STABLE value (an element from state, or a memoised rect) —
+   * IMPORTANT: pass a STABLE value (an element from state, or a memoised rect);
    * a fresh object every render (e.g. `triggerEl ?? new DOMRect()`) re-runs the
    * positioning effect each render and loops. Use `null` as the "not ready yet"
    * value, never a throwaway rect.

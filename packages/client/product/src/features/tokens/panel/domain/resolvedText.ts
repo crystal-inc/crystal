@@ -1,5 +1,5 @@
 /**
- * A resolved Token value as text — the ONE formatter the List tooltip and the
+ * A resolved Token value as text: the ONE formatter the List tooltip and the
  * Table's Resolved column read, so the two can never describe one value two
  * ways.
  */

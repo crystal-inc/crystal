@@ -22,7 +22,7 @@ import {
  * The window-pinned surface behind the Main opening, offset back by the
  * opening's origin. It also publishes where the opening sits on it
  * (`--canvas-opening-*`), so content drawn on the surface that belongs to the
- * PANE rather than the window — the loading bar, centred in the canvas — can
+ * PANE rather than the window (the loading bar, centred in the canvas) can
  * place itself without measuring anything.
  */
 function canvasSurfaceStyle(
@@ -105,7 +105,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
       </div>
       {/* The tray: the page's own container, painted opaque over the canvas
       everywhere but the pane. The frame above rounds its outer corners;
-      this rounds the pane's. Pointer-transparent — the margins are
+      this rounds the pane's. Pointer-transparent: the margins are
       nobody's canvas. */}
       <div
         aria-hidden='true'

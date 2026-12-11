@@ -1,5 +1,5 @@
 /**
- * Yjs-backed TokenStore adapter. Backing: six top-level Y.Maps —
+ * Yjs-backed TokenStore adapter. Backing: six top-level Y.Maps;
  * `tokenSets`, `tokens` (flat TokenId → record carrying its `setId`),
  * `themes`, `themeGroups`, `activeThemes` (themeGroupId → themeId), and
  * `tokenSetStatuses` (setId → status). Tokens of documents written before the
@@ -9,7 +9,7 @@
  * field per domain concept (see §3.7 of the spec).
  *
  * `activeThemes` and `tokenSetStatuses` live inside the Y.Doc (shared across
- * clients) — theme context is part of the document, not per-user UI state.
+ * clients): theme context is part of the document, not per-user UI state.
  *
  * Resolver cache: `flatContext` + `enabledPaths` are lazily rebuilt and
  * invalidated on any observer tick. Cheap for typical workspaces.
@@ -338,7 +338,7 @@ export class TokenStore {
     // A transaction that touches BOTH the Set records and the flat tokens
     // (create a Set with tokens, remove a Set, import, move a legacy nested
     // token) fires two deep observers. Each reconciles its half immediately,
-    // but subscribers get ONE notification once both have run — never an
+    // but subscribers get ONE notification once both have run, never an
     // intermediate state with a Set and its tokens out of step. Yjs emits
     // `afterTransaction` after every observer, even when one throws.
     this.beforeObserverCalls = (transaction) => {
@@ -549,7 +549,7 @@ export class TokenStore {
   }
 
   /**
-   * Minimal rename — moves the Y.Map entry to a new key. Consumer rewriting
+   * Minimal rename: moves the Y.Map entry to a new key. Consumer rewriting
    * (other tokens' `{refs}` and node bindings) lives in pure engine
    * helpers and is invoked by higher-level store actions, not by this
    * method.
@@ -704,7 +704,7 @@ export class TokenStore {
   }
 
   /**
-   * The cached flat context as a resolution context for this document — the
+   * The cached flat context as a resolution context for this document: the
    * one to resolve through when displaying a value, since it carries this
    * document's base font size and `getFlatContext()`'s bare map cannot.
    */
@@ -779,7 +779,7 @@ export class TokenStore {
    * active modes. Used by propagation when a node (or an ancestor frame) has
    * a `themeOverrides` component scoping that subtree to specific modes.
    *
-   * Not cached — call sites are expected to be per-node and infrequent; a
+   * Not cached: call sites are expected to be per-node and infrequent; a
    * worker-level cache on `overrides` signature would be premature here.
    *
    * If `overrides` is empty, returns the same shape as `getFlatContext()` /

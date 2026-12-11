@@ -238,7 +238,7 @@ it('offers Settings › Agents on Free when this device runs the design agent', 
 
 it("opens the signed-in account's own library when the address names another account's", async () => {
   // Signing in as another account on this Mac keeps the address of the last
-  // account's library. That library is fine — it just is not this account's —
+  // account's library. That library is fine (it just is not this account's)
   // so this is never the "could not be opened" recovery screen.
   const lib = localLibraryFixture('own-library');
   const host = platform.getClientHost();

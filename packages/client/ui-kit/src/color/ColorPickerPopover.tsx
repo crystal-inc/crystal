@@ -491,7 +491,7 @@ export function ColorPickerPopover({
               }
               setExtraActive(false);
               // Leaving the extra tab for the category already shown changes
-              // nothing — emitting would rewrite (and unbind) an unchanged paint.
+              // nothing: emitting would rewrite (and unbind) an unchanged paint.
               if (next !== activeCategory) handlePaintCategoryChange(next);
             }}
           />

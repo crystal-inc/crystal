@@ -4,7 +4,7 @@ import { transformAffine, type ViewportState } from '@repo/engine/geometry';
 
 /**
  * Mirror one node's box as CSS. The matrix this resolves to must EQUAL
- * `transformAffine(node.localTransform)` — the mirror is the geometry an E2E run
+ * `transformAffine(node.localTransform)`: the mirror is the geometry an E2E run
  * measures, so one that merely looks right reports a falsehood the suite then
  * certifies as true.
  *
@@ -15,7 +15,7 @@ import { transformAffine, type ViewportState } from '@repo/engine/geometry';
  *
  * This used to be a list of named operations, and the list could not be written
  * naively. CSS `skewX(a)` sends the Y axis to `(tan a, 1)`, while this model's
- * is the UNIT `(sin k, cos k)` — the same direction, `sec k` too long — so the
+ * is the UNIT `(sin k, cos k)` (the same direction, `sec k` too long) so the
  * faithful form needed a compensating `scaleY(cos k)` and its own `Math.cos`,
  * plus an argument about why `scaleX` had to come last (the reflection sits to
  * the RIGHT of the rotate-skew matrix, negating the X column alone). Every one
@@ -124,7 +124,7 @@ export class SpatialMirrorDom {
       pointerEvents: 'none',
     });
 
-    // Screen-space chrome layer — a sibling of `scene`, NOT under the scene
+    // Screen-space chrome layer: a sibling of `scene`, NOT under the scene
     // transform. Contextual controls (selection handles, connector endpoints) are
     // fixed-size CSS-px boxes already projected through the viewport, so they must
     // NOT ride the scene's pan/zoom transform.
@@ -150,7 +150,7 @@ export class SpatialMirrorDom {
 
   /**
    * Toggle `aria-busy` on the canvas AX root. The controller keeps it raised
-   * until initial materialization and queued incremental publication settle —
+   * until initial materialization and queued incremental publication settle:
    * the readiness signal a scene query observes before reading the mirror.
    */
   setBusy(busy: boolean): void {

@@ -8,7 +8,7 @@ import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/work
 
 /**
  * The catalogue's status from its last SETTLED answer. A query that never succeeded goes back
- * to `pending` (its error cleared) on every refetch — a Reload, window focus, the interval — so
+ * to `pending` (its error cleared) on every refetch (a Reload, window focus, the interval) so
  * reading `isError` alone hides a failure for as long as each retry runs and shows it again
  * after. The status changes only once an attempt has answered.
  */

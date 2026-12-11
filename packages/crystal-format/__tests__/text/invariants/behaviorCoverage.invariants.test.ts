@@ -10,8 +10,8 @@ import {
 
 /**
  * Guards the generators the round-trip, diff, merge3 and applyPatch properties run on:
- * if they stopped producing `behavior`, every one of those properties would still pass
- * — vacuously — for the attribute. A fixed seed keeps this deterministic and cheap.
+ * if they stopped producing `behavior`, every one of those properties would still pass,
+ * vacuously, for the attribute. A fixed seed keeps this deterministic and cheap.
  */
 describe('generated documents exercise behavior', () => {
   it(

@@ -1,5 +1,5 @@
 /**
- * SceneGeometrySystem — remembered container sizes cost what changed.
+ * SceneGeometrySystem: remembered container sizes cost what changed.
  *
  * Every frame compares each container's size now with the size it had at the
  * end of the last frame. Both maps are kept up to date through the frame's

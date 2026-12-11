@@ -1,7 +1,7 @@
 /**
  * Property-based invariants for the VARIANT-axis component-property model (C1).
  *
- *  - I-CP1: `resolveVariantId` is a TOTAL function — for ANY axis-value combo
+ *  - I-CP1: `resolveVariantId` is a TOTAL function, for ANY axis-value combo
  *    (including combos that don't exist and bogus values) it returns a REAL
  *    variant id. This is the load-bearing guarantee the UI relies on.
  *  - I-CP2: boundary-established coordinates round-trip through

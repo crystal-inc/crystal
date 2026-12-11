@@ -109,7 +109,7 @@ export function createNodeFontWasmLoaders(
   const read = options.readSubsetWasm ?? readHarfbuzzSubsetWasm;
   // Owned by these loaders: compiled once, immutable, and never stale (the wasm ships with the
   // install). A failed read or compile is not kept, so the next call retries instead of
-  // instancing failing for the loaders' lifetime — as the browser loaders do.
+  // instancing failing for the loaders' lifetime, as the browser loaders do.
   let subsetModule: Promise<WebAssembly.Module> | undefined;
   const loadSubsetModule = (): Promise<WebAssembly.Module> =>
     (subsetModule ??= read()

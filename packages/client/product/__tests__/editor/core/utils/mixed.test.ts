@@ -128,7 +128,7 @@ describe('reduceToMixed', () => {
     ).toBe(MIXED);
   });
 
-  it('composes — cross-list reduction of within-list MIXED inputs propagates', () => {
+  it('composes: cross-list reduction of within-list MIXED inputs propagates', () => {
     // Simulates the text panel: per-node within-doc reduction → cross-node reduction.
     const nodeA = reduceToMixed<number>([16, 16], 0); // → 16
     const nodeB = reduceToMixed<number>([18, 20], 0); // → MIXED (within-node)

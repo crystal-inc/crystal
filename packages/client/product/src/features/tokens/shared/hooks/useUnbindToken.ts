@@ -125,7 +125,7 @@ function planUnbind(
       }
     }
     // A binding the index does not carry is still removable the way the old
-    // toggle removed it: by the default (or explicit) target on the node —
+    // toggle removed it: by the default (or explicit) target on the node,
     // but only when that key really is bound to THIS Token. `removeToken`
     // clears keys without reading them, so an unguarded fallback would erase
     // another Token's binding (or write to a node that carries nothing).
@@ -141,7 +141,7 @@ function planUnbind(
 }
 
 /**
- * Remove a Token from the selection — every property bound to it by a pure
+ * Remove a Token from the selection: every property bound to it by a pure
  * reference, or only `opts.target`. One labelled undo step; a selection that
  * carries nothing writes nothing.
  */

@@ -3,22 +3,22 @@
 //! Reproduces the two symptoms the live render-core editor showed when zooming in
 //! CLOSE on the canvas, and proves both are fixed:
 //!
-//!   (1) DISAPPEARING ELEMENTS — at a high live zoom that hasn't SETTLED into the
+//!   (1) DISAPPEARING ELEMENTS: at a high live zoom that hasn't SETTLED into the
 //!       new band yet, an in-viewport node must still PAINT. The bug was a
 //!       coordinate-space mismatch: the schedule + per-tile paint ran at the LIVE
 //!       continuous scale while the grid stayed indexed at the stable BAKE scale,
 //!       so a freshly-scheduled live-factor tile looked up an EMPTY bake-space grid
 //!       bucket and painted nothing. The fix routes the schedule, the grid lookup,
 //!       and the per-tile paint all through the stable bake scale (`bake_viewport`),
-//!       and the compose blit stretches those baked tiles to the live zoom — so a
+//!       and the compose blit stretches those baked tiles to the live zoom, so a
 //!       visible node always paints, at any unsettled zoom.
 //!
-//!   (2) SCROLL STAYS O(VISIBLE) — the SAME mismatch made every scroll/zoom frame
+//!   (2) SCROLL STAYS O(VISIBLE): the SAME mismatch made every scroll/zoom frame
 //!       schedule a full screen of brand-new live-factor tiles that each allocated a
 //!       GPU surface, painted nothing (empty bucket), and were never usefully cached
 //!       (next frame's live factor differed). That per-frame GPU-surface churn was
 //!       the visible FPS drop. With the fix, an unsettled zoom frame at a steady
-//!       scale re-rasterizes ZERO tiles (blit-only) — `tiles_rerastered` is bounded,
+//!       scale re-rasterizes ZERO tiles (blit-only): `tiles_rerastered` is bounded,
 //!       NOT O(scene)/O(screen) per frame.
 //!
 //! Skipped (logged, not failed) on a headless box with no system-default Metal
@@ -112,7 +112,7 @@ fn bulk_header(count: u32) -> Vec<u8> {
     buf
 }
 
-/// An INCREMENTAL (non-bulk) header — the dirty-pull edit path. Used by the B2
+/// An INCREMENTAL (non-bulk) header: the dirty-pull edit path. Used by the B2
 /// no-blank test to land a content change on an already-cached visible node
 /// mid-gesture.
 fn incremental_header(count: u32) -> Vec<u8> {
@@ -130,8 +130,8 @@ const GREEN: u32 = 0x00FF00FF;
 
 /// Two rects: a BLUE one at world (10, 10) 40×40 near the origin (warmed into the
 /// cache at scale 1 / pan 0), and a RED one FAR away at world (2000, 100) 40×40.
-/// At warmup (scale 1, pan 0) the far rect maps to device x≈2000 — far OFF the 1024
-/// screen — so its tile is NEVER baked. The culling test then zooms in AND pans so
+/// At warmup (scale 1, pan 0) the far rect maps to device x≈2000, far OFF the 1024
+/// screen, so its tile is NEVER baked. The culling test then zooms in AND pans so
 /// the far rect scrolls into view: its tile must paint FRESH (no pre-cached tile to
 /// stale-blit), which is the exact disappearing-elements scenario.
 fn two_rect_scene() -> Vec<u8> {
@@ -205,7 +205,7 @@ fn fresh_state() -> Option<RenderState> {
     Some(state)
 }
 
-/// A LARGE (`px`×`px`) surface — to drive a `visible ∪ interest` working set big
+/// A LARGE (`px`×`px`) surface: to drive a `visible ∪ interest` working set big
 /// enough to exceed the 128-tile pool (the live retina-thrash regime the profiler
 /// caught), which the default 1024² surface (~2×2 visible) is too small to hit.
 fn make_metal_sized(px: i32) -> Option<(gpu::DirectContext, skia_safe::Surface)> {
@@ -247,7 +247,7 @@ fn fresh_state_sized(px: i32) -> Option<RenderState> {
 }
 
 /// One render at the CURRENT viewport (the caller sets it). Generous budget so a
-/// schedulable frame drains to `Full` — but a zoom that hasn't settled never
+/// schedulable frame drains to `Full`, but a zoom that hasn't settled never
 /// triggers a reindex, so this is the steady-state per-frame cost.
 fn render(state: &mut RenderState) {
     let clock = InstantClock {
@@ -256,18 +256,18 @@ fn render(state: &mut RenderState) {
     state.render(1000.0, &clock);
 }
 
-/// (1) DISAPPEARING ELEMENTS — an in-view node must paint at a high, NOT-yet-settled
+/// (1) DISAPPEARING ELEMENTS: an in-view node must paint at a high, NOT-yet-settled
 /// zoom. Before the fix the zoomed-in frame painted blank (live-factor schedule vs
 /// bake-factor grid); the screen center of the rect must now be RED.
 #[test]
 fn in_view_node_paints_at_high_unsettled_zoom() {
     let Some(mut state) = fresh_state() else {
-        eprintln!("high_zoom_culling: no system-default Metal device — skipping");
+        eprintln!("high_zoom_culling: no system-default Metal device, skipping");
         return;
     };
     state.apply_deltas(&two_rect_scene());
 
-    // Warm the cache at scale 1 / pan 0 — only the origin region is on screen, so the
+    // Warm the cache at scale 1 / pan 0: only the origin region is on screen, so the
     // FAR rect's tile is NEVER baked (no stale tile can mask it later).
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     render(&mut state);
@@ -281,7 +281,7 @@ fn in_view_node_paints_at_high_unsettled_zoom() {
     state.set_viewport(-1970.0, -70.0, 4.0, SURFACE as f32, SURFACE as f32, 1.0);
     render(&mut state);
 
-    // The far rect scrolled into view at high zoom with NO pre-cached tile — it MUST
+    // The far rect scrolled into view at high zoom with NO pre-cached tile. It MUST
     // paint fresh (the disappearing-elements case). Before the fix the live-factor
     // schedule looked up an empty bake-space bucket → blank.
     let buf = state.read_screen_rgba_for_test();
@@ -299,7 +299,7 @@ fn in_view_node_paints_at_high_unsettled_zoom() {
 /// A LARGE scene: a grid of small rects across world x,y ∈ [0, ~6000] (≈400 nodes),
 /// most of them OFF-SCREEN for any given viewport. Used by the perf test to prove a
 /// zoom sweep's per-frame re-raster stays bounded by the VISIBLE tile count, NOT the
-/// total scene size — if a sweep frame did O(scene) work it would re-raster far more.
+/// total scene size, if a sweep frame did O(scene) work it would re-raster far more.
 fn large_grid_scene() -> Vec<u8> {
     let mask = SECTION_BIT_FILLS;
     let cols: u32 = 20;
@@ -320,7 +320,7 @@ fn large_grid_scene() -> Vec<u8> {
     buf
 }
 
-/// (2) SCROLL STAYS O(VISIBLE), NOT O(SCENE) — a CONTINUOUS zoom sweep must never
+/// (2) SCROLL STAYS O(VISIBLE), NOT O(SCENE): a CONTINUOUS zoom sweep must never
 /// trigger a full settle reindex (the O(N) rebuild fires once, AFTER the gesture
 /// stops) and every sweep frame's re-raster must stay BOUNDED by the visible tile
 /// count, independent of the (large) scene size. Before the fix the schedule ran at
@@ -330,7 +330,7 @@ fn large_grid_scene() -> Vec<u8> {
 #[test]
 fn continuous_zoom_sweep_is_bounded_and_never_reindexes() {
     let Some(mut state) = fresh_state() else {
-        eprintln!("high_zoom_culling perf: no system-default Metal device — skipping");
+        eprintln!("high_zoom_culling perf: no system-default Metal device, skipping");
         return;
     };
     state.apply_deltas(&large_grid_scene());
@@ -348,7 +348,7 @@ fn continuous_zoom_sweep_is_bounded_and_never_reindexes() {
     // visible span each side → the cached region is ~2× the screen, so a zoom-out
     // reveals pre-baked content not blank). So the re-raster set is a bounded viewport
     // NEIGHBOURHOOD whose size is a SMALL CONSTANT (and hard-capped by the per-frame
-    // bake cap of 48), NOT the scene's 400 nodes — that's what proves the sweep cost
+    // bake cap of 48), NOT the scene's 400 nodes. That's what proves the sweep cost
     // is O(visible) not O(scene). (A churn regression would climb toward the node
     // count.) Generous at 56 to cover the overscan ring + the bake cap.
     const VISIBLE_TILE_BOUND: u32 = 56;
@@ -357,7 +357,7 @@ fn continuous_zoom_sweep_is_bounded_and_never_reindexes() {
     // never settles (`stable_frames` stays low) and no reindex should fire.
     let mut scale = 1.0_f32;
     for _ in 0..8 {
-        scale *= 1.3; // a real zoom step — never "stable", never settles
+        scale *= 1.3; // a real zoom step, never "stable", never settles
         state.set_viewport(PAN_X, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
         render(&mut state);
         let m = frame_metrics();
@@ -379,7 +379,7 @@ fn continuous_zoom_sweep_is_bounded_and_never_reindexes() {
 }
 
 /// CONTINUOUS ZOOM-OUT must keep `bake_scale` tracking the live scale (symmetric
-/// stretch bound). The original bound was ASYMMETRIC — it forced a mid-sweep
+/// stretch bound). The original bound was ASYMMETRIC. It forced a mid-sweep
 /// re-tile only on zoom-IN (`live/bake > 2`), so a continuous zoom-OUT left
 /// `bake_scale` FROZEN high (the settle path only fires once the user PAUSES).
 /// The baked tiles then cover a tiny slice of the shrinking viewport, the visible
@@ -390,7 +390,7 @@ fn continuous_zoom_sweep_is_bounded_and_never_reindexes() {
 #[test]
 fn continuous_zoom_out_sweep_keeps_bake_scale_tracking_live() {
     let Some(mut state) = fresh_state() else {
-        eprintln!("high_zoom_culling perf: no system-default Metal device — skipping");
+        eprintln!("high_zoom_culling perf: no system-default Metal device, skipping");
         return;
     };
     state.apply_deltas(&large_grid_scene());
@@ -418,14 +418,14 @@ fn continuous_zoom_out_sweep_keeps_bake_scale_tracking_live() {
             m.blit_stretch_milli >= STRETCH_FLOOR,
             "a continuous zoom-OUT sweep must keep bake_scale tracking live \
              (blit_stretch_milli ≥ {STRETCH_FLOOR}); got {} at scale {scale}. A small \
-             value means bake_scale froze high while live dropped — the asymmetric \
+             value means bake_scale froze high while live dropped: the asymmetric \
              stretch bound the symmetric fix closes.",
             m.blit_stretch_milli
         );
     }
 }
 
-/// DRAG TRAIL — moving a node via the MODIFIER (presence drag, no graph delta) must
+/// DRAG TRAIL: moving a node via the MODIFIER (presence drag, no graph delta) must
 /// re-bake the tiles it VACATED so its old position clears (no smear/trail). The
 /// modifier path (`set_modifier` → `update_subtree_tiles`) dirties old∪new tiles;
 /// the schedule must then re-bake the vacated tiles to the BACKGROUND, not leave the
@@ -434,7 +434,7 @@ fn continuous_zoom_out_sweep_keeps_bake_scale_tracking_live() {
 #[test]
 fn dragging_a_node_clears_its_vacated_tiles_no_trail() {
     let Some(mut state) = fresh_state() else {
-        eprintln!("drag-trail: no system-default Metal device — skipping");
+        eprintln!("drag-trail: no system-default Metal device, skipping");
         return;
     };
     let mask = SECTION_BIT_FILLS;
@@ -488,17 +488,17 @@ fn dragging_a_node_clears_its_vacated_tiles_no_trail() {
         "the rect must paint RED at its new position (740,140); got r={nr}"
     );
 
-    // (c) METRIC — NO FALSE POSITIVE: the content-staleness detector must read ZERO
+    // (c) METRIC (NO FALSE POSITIVE): the content-staleness detector must read ZERO
     // on this clean drag. The vacated tile re-baked (asserted in (a)), so no on-screen
     // tile is blitting stale pixels. A non-zero `stale_content_tiles` here would be the
-    // profiler crying "trail" when the pixels prove there is none — the guard that the
+    // profiler crying "trail" when the pixels prove there is none: the guard that the
     // detector doesn't fire on a correctly-rebaked frame. The denominator must be > 0
     // (the view HAS cached tiles), else the scan never looked at anything.
     let m = frame_metrics();
     assert_eq!(
         m.stale_content_tiles, 0,
         "a clean drag (vacated tile re-baked to GREEN) must report 0 stale-content \
-         tiles; got {} of {} visible cached — false-positive trail signal",
+         tiles; got {} of {} visible cached: false-positive trail signal",
         m.stale_content_tiles, m.visible_cached_tiles,
     );
     assert!(
@@ -509,17 +509,17 @@ fn dragging_a_node_clears_its_vacated_tiles_no_trail() {
     );
 }
 
-/// THE FIX (`bake_tile_with_bleed` Src-blend) — a drag on a TRANSPARENT-canvas
+/// THE FIX (`bake_tile_with_bleed` Src-blend): a drag on a TRANSPARENT-canvas
 /// scene must NO LONGER trail. Before the fix, the vacated tile re-baked a
 /// transparent center source-over the cached RED, so the red residue survived; the
 /// Src blend now REPLACES the whole tile each bake, so the vacated region clears.
-/// The scene is a RED rect on a transparent canvas (the live repro shape — a full
+/// The scene is a RED rect on a transparent canvas (the live repro shape: a full
 /// opaque bg would mask the bug, as the `dragging_a_node…` test above does). The
 /// phantom probe is the cross-check: 0 on the static view AND 0 after the drag.
 #[test]
 fn clean_drag_leaves_no_trail_after_fix() {
     let Some(mut state) = fresh_state() else {
-        eprintln!("phantom-probe: no system-default Metal device — skipping");
+        eprintln!("phantom-probe: no system-default Metal device, skipping");
         return;
     };
     let mut scene = bulk_header(1);
@@ -534,7 +534,7 @@ fn clean_drag_leaves_no_trail_after_fix() {
     render(&mut state);
 
     // Enable the probe; a CLEAN static view must report 0 phantom pixels (the probe
-    // RAN — `phantom_checked == 1` — and found nothing → no false positive).
+    // RAN, `phantom_checked == 1`, and found nothing → no false positive).
     state.set_phantom_check(true);
     render(&mut state);
     let clean = frame_metrics();
@@ -558,7 +558,7 @@ fn clean_drag_leaves_no_trail_after_fix() {
     let (vr, vg, vb, _) = pixel_at(&after, 180, 180);
     assert!(
         !(vr > 200 && vg < 80 && vb < 80),
-        "the fix must clear the vacated tile — (180,180) still shows RED residue \
+        "the fix must clear the vacated tile: (180,180) still shows RED residue \
          ({vr},{vg},{vb}); a trail survived"
     );
     // (b) the rect MOVED: RED at its new position (180+600=780, 180).
@@ -576,7 +576,7 @@ fn clean_drag_leaves_no_trail_after_fix() {
     );
 }
 
-/// PAINT BREAKDOWN — the per-frame attribution that explains a tile-paint spike.
+/// PAINT BREAKDOWN: the per-frame attribution that explains a tile-paint spike.
 /// A deterministic scene (3 solid rects, each inside tile (0,0) so each is painted
 /// exactly once) must populate the breakdown: rect=3, solid_fills=3, and every other
 /// kind/op counter 0 (no gradients / strokes / text / images / shadows). Drives the
@@ -584,7 +584,7 @@ fn clean_drag_leaves_no_trail_after_fix() {
 #[test]
 fn paint_breakdown_counts_kinds_and_ops() {
     let Some(mut state) = fresh_state() else {
-        eprintln!("paint-breakdown: no system-default Metal device — skipping");
+        eprintln!("paint-breakdown: no system-default Metal device, skipping");
         return;
     };
     let mask = SECTION_BIT_FILLS;
@@ -632,21 +632,21 @@ fn paint_breakdown_counts_kinds_and_ops() {
     assert_eq!(p.drop_shadows, 0, "no drop shadows; got {}", p.drop_shadows);
 }
 
-/// MOTION LEAVES NO SMUDGE — the general "moving things never leaves a trail"
+/// MOTION LEAVES NO SMUDGE: the general "moving things never leaves a trail"
 /// regression. Drives a multi-rect scene through a SEQUENCE of real motions (node
 /// drag, node resize, viewport pan, a second drag, then commit) and after each one
 /// SETTLES and asserts the phantom-pixel probe reads ZERO. The probe is the general
-/// oracle — it re-bakes every visible synchronous tile and diffs it against the
-/// resident texture — so this guards the WHOLE class of trail bugs across motion
+/// oracle (it re-bakes every visible synchronous tile and diffs it against the
+/// resident texture) so this guards the WHOLE class of trail bugs across motion
 /// types, not just the single `bake_tile_with_bleed` drag the fix targeted. A
 /// future regression that re-introduces residue on ANY re-bake-in-place path fails
 /// here. (Zoom is excluded: a mid-zoom stale-scale tile legitimately differs from a
-/// crisp re-bake during the settle window — zoom correctness is covered by the
+/// crisp re-bake during the settle window; zoom correctness is covered by the
 /// dedicated `continuous_zoom_*` tests above.)
 #[test]
 fn motion_leaves_no_phantom_smudge() {
     let Some(mut state) = fresh_state() else {
-        eprintln!("motion-smudge: no system-default Metal device — skipping");
+        eprintln!("motion-smudge: no system-default Metal device, skipping");
         return;
     };
     // Three rects spread across the viewport so a motion crosses several tiles.
@@ -707,7 +707,7 @@ fn motion_leaves_no_phantom_smudge() {
         );
         assert_eq!(
             m.phantom_pixels, 0,
-            "{label}: motion left a smudge — {} phantom px (a tile shows content a clean \
+            "{label}: motion left a smudge; {} phantom px (a tile shows content a clean \
              render wouldn't produce)",
             m.phantom_pixels
         );
@@ -732,12 +732,12 @@ fn motion_leaves_no_phantom_smudge() {
     settle_assert(&mut state, "after second drag", 8);
 
     // (5) COMMIT all gestures (overlays cleared → nodes snap to committed values,
-    // every affected subtree re-bakes) — still no residue.
+    // every affected subtree re-bakes): still no residue.
     state.clean_modifiers();
     settle_assert(&mut state, "after commit", 8);
 }
 
-/// A single big rect filling the origin region — warmed into the cache so the B2
+/// A single big rect filling the origin region: warmed into the cache so the B2
 /// no-blank test has a VISIBLE cached tile to (try to) invalidate mid-gesture.
 fn one_big_rect_scene() -> Vec<u8> {
     let mask = SECTION_BIT_FILLS;
@@ -750,7 +750,7 @@ fn one_big_rect_scene() -> Vec<u8> {
     buf
 }
 
-/// An INCREMENTAL recolor of node 1 to BLUE (same box) — the content edit the B2
+/// An INCREMENTAL recolor of node 1 to BLUE (same box): the content edit the B2
 /// test lands on the visible cached tile while a zoom is in flight.
 fn recolor_node1_blue() -> Vec<u8> {
     let mask = SECTION_BIT_FILLS;
@@ -766,7 +766,7 @@ fn recolor_node1_blue() -> Vec<u8> {
 /// ZOOM-SETTLE-WITHOUT-PAN (the live "after I zoom the tiles are blank until I
 /// pan" report). The render-driven settle must bake the freshly-visible tiles
 /// driven ONLY by the keep-awake drain frames (the TS loop's `corePartialPending`
-/// re-arm) — i.e. with NO further `set_viewport` event after the zoom ends. A pan
+/// re-arm), i.e. with NO further `set_viewport` event after the zoom ends. A pan
 /// pushes a fresh `set_viewport`, which is why panning "fixes" it; this test
 /// proves the bake does NOT depend on that event.
 ///
@@ -777,10 +777,10 @@ fn recolor_node1_blue() -> Vec<u8> {
 #[test]
 fn zoom_out_settles_and_bakes_without_a_pan() {
     let Some(mut state) = fresh_state() else {
-        eprintln!("zoom-settle: no system-default Metal device — skipping");
+        eprintln!("zoom-settle: no system-default Metal device, skipping");
         return;
     };
-    // A HUGE green rect covering world [0, 8000]² — so at ANY zoom-out the whole
+    // A HUGE green rect covering world [0, 8000]², so at ANY zoom-out the whole
     // screen is over it. After the settle every screen pixel must read GREEN; a
     // background pixel means the baked tile didn't BLIT to that spot (a projection
     // bug, distinct from a bake miss which `blank_visible_tiles` would catch).
@@ -793,7 +793,7 @@ fn zoom_out_settles_and_bakes_without_a_pan() {
     );
     state.apply_deltas(&scene);
 
-    // Warm at scale 1 / pan 0 — only the origin neighbourhood is cached.
+    // Warm at scale 1 / pan 0: only the origin neighbourhood is cached.
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     render(&mut state);
     render(&mut state);
@@ -804,11 +804,11 @@ fn zoom_out_settles_and_bakes_without_a_pan() {
     state.set_viewport(0.0, 0.0, 0.15, SURFACE as f32, SURFACE as f32, 1.0);
     render(&mut state);
 
-    // DRAIN: bare render() calls, NO further set_viewport — exactly what the TS loop
+    // DRAIN: bare render() calls, NO further set_viewport, exactly what the TS loop
     // does while `corePartialPending` (the zoom frame returns Partial → the loop
     // re-arms) keeps it awake. The render-driven settle counter climbs here, fires
     // `start_settle_reindex` (bake_scale → live 0.15), and the schedule re-bakes
-    // every visible tile at the new factor (the stale-factor re-bake fix — the
+    // every visible tile at the new factor (the stale-factor re-bake fix: the
     // warmup tiles keyed at the same (col,row) but baked at 1.0 are no longer
     // mistaken for fresh). Generous frame count so the settle + bake fully drain.
     for _ in 0..10 {
@@ -822,13 +822,13 @@ fn zoom_out_settles_and_bakes_without_a_pan() {
         stretch, 1000,
         "after the zoom-OUT settle the tiles must be baked at the LIVE scale \
          (stretch_milli 1000); got {stretch}. A stale stretch means the settle \
-         re-tile never fired from the drain frames alone — the 'blank until I pan' bug."
+         re-tile never fired from the drain frames alone: the 'blank until I pan' bug."
     );
 
     // BLIT CHECK: the baked tiles must actually DISPLAY across the whole screen.
-    // Sample a 5×5 grid of screen points — every one is over the 8000² rect at this
+    // Sample a 5×5 grid of screen points: every one is over the 8000² rect at this
     // zoom, so every one must read GREEN (high G, low R/B). A background-like pixel
-    // means the tile baked (blank_visible == 0) but blitted to the wrong place — the
+    // means the tile baked (blank_visible == 0) but blitted to the wrong place: the
     // "blank until I pan" symptom would then be a projection bug, not a bake miss.
     let buf = state.read_screen_rgba_for_test();
     assert!(!buf.is_empty(), "degenerate surface read-back");
@@ -847,7 +847,7 @@ fn zoom_out_settles_and_bakes_without_a_pan() {
     assert_eq!(
         background_pixels, 0,
         "after the zoom-OUT settle every on-screen pixel over the 8000² rect must \
-         read GREEN — {background_pixels}/25 sampled points were background-like. \
+         read GREEN: {background_pixels}/25 sampled points were background-like. \
          The tiles BAKED (blank_visible == 0) but did not BLIT to those screen \
          positions: a stale-bake-scale projection bug, the real 'blank until I pan'."
     );
@@ -857,7 +857,7 @@ fn zoom_out_settles_and_bakes_without_a_pan() {
 /// 11k evictions, 98% Partial frames). Root cause: the `visible ∪ interest` working
 /// set exceeds the 128-tile pool, so eviction sheds tiles that are needed again next
 /// frame → re-bake → re-evict. A FULLY-WARMED, STATIC view must reach a steady state
-/// where NOTHING re-rasters — a static frame that still re-bakes + evicts means the
+/// where NOTHING re-rasters: a static frame that still re-bakes + evicts means the
 /// working set doesn't fit the pool (thrash). Driven on a large (retina-class)
 /// surface so `visible ∪ interest` is big enough to hit the regime the default 1024²
 /// surface can't.
@@ -865,11 +865,11 @@ fn zoom_out_settles_and_bakes_without_a_pan() {
 fn warmed_static_view_does_not_thrash_the_tile_cache() {
     // 4096² → ~8×8 visible tiles; the OLD overscan ring (~half-span each side) blows
     // `interest` to ~16×16 ≈ 256 tiles (also overflowing the OLD 128-tile pool, and
-    // exactly at the new 256 pool — so the ring fix is what gives headroom). The fix
+    // exactly at the new 256 pool, so the ring fix is what gives headroom). The fix
     // (fixed +2 ring → ~12×12 ≈ 144 tiles, AND 256-tile pool) keeps the working set
     // inside the pool with room to spare.
     let Some(mut state) = fresh_state_sized(4096) else {
-        eprintln!("thrash: no system-default Metal device — skipping");
+        eprintln!("thrash: no system-default Metal device, skipping");
         return;
     };
     let mask = SECTION_BIT_FILLS;
@@ -891,7 +891,7 @@ fn warmed_static_view_does_not_thrash_the_tile_cache() {
     }
 
     // STEADY STATE: 4 more STATIC frames (no viewport change, no edit). A
-    // non-thrashing cache re-bakes NOTHING here — the view is fully cached. Sum the
+    // non-thrashing cache re-bakes NOTHING here: the view is fully cached. Sum the
     // re-rasters + evictions across them; both must be ~0. A churning cache keeps
     // re-baking the slice of the working set that doesn't fit (≈ cap-per-frame).
     let mut rerastered = 0u32;
@@ -914,23 +914,23 @@ fn warmed_static_view_does_not_thrash_the_tile_cache() {
     );
 }
 
-/// B2 (NO-FLICKER) — a content edit (or LOD flip) on a VISIBLE node DURING a zoom
+/// B2 (NO-FLICKER): a content edit (or LOD flip) on a VISIBLE node DURING a zoom
 /// must NEVER blank the region. `invalidate_stale_textures` used to drop the
 /// touched node's cached tile unconditionally; if the re-bake didn't land the same
 /// frame the region flashed the page background. The fix KEEPS the on-screen tile
 /// (drawn stale) and re-bakes it in place. Here: warm a red rect, start zooming
 /// (fast-mode), land a recolor-to-blue delta the very same frame, and assert the
-/// rect's screen pixel reads a SHAPE color (red OR blue) — NEVER the page
-/// background — across the edit's re-bake window.
+/// rect's screen pixel reads a SHAPE color (red OR blue), NEVER the page
+/// background, across the edit's re-bake window.
 #[test]
 fn visible_node_edit_during_zoom_never_blanks() {
     let Some(mut state) = fresh_state() else {
-        eprintln!("b2 no-blank: no system-default Metal device — skipping");
+        eprintln!("b2 no-blank: no system-default Metal device, skipping");
         return;
     };
     state.apply_deltas(&one_big_rect_scene());
 
-    // Warm at scale 1 / pan 0 — the rect fills the origin region, its tiles cached.
+    // Warm at scale 1 / pan 0: the rect fills the origin region, its tiles cached.
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     render(&mut state);
     render(&mut state);
@@ -944,7 +944,7 @@ fn visible_node_edit_during_zoom_never_blanks() {
     // recolor delta on the VISIBLE node BEFORE the render. The page background is
     // ~(246,247,248) (near-white, all channels high + equal); a SHAPE pixel is red
     // (high R, low G/B) or blue (low R, high B). Across EVERY frame the region must
-    // read a shape color — never the background.
+    // read a shape color, never the background.
     let mut scale = 1.0_f32;
     for frame in 0..6 {
         scale *= 1.15; // continuous zoom-in → fast-mode stays on, never settles
@@ -953,7 +953,7 @@ fn visible_node_edit_during_zoom_never_blanks() {
         if frame % 2 == 0 {
             state.apply_deltas(&recolor_node1_blue());
         } else {
-            // recolor back to red (same box) — another visible-tile invalidation
+            // recolor back to red (same box): another visible-tile invalidation
             let mask = SECTION_BIT_FILLS;
             let mut b = incremental_header(1);
             write_upsert(
@@ -968,7 +968,7 @@ fn visible_node_edit_during_zoom_never_blanks() {
 
         let buf = state.read_screen_rgba_for_test();
         // Probe the region near the screen origin (the rect covers it at every zoom
-        // step here — it starts 600 world units and only grows on screen as we zoom).
+        // step here; it starts 600 world units and only grows on screen as we zoom).
         let (r, g, b, _) = pixel_at(&buf, 60, 60);
         // The page background is near-white with all three channels high AND close
         // together. A shape pixel is saturated (red: R≫G,B or blue: B≫R,G). Assert
@@ -985,16 +985,16 @@ fn visible_node_edit_during_zoom_never_blanks() {
 }
 
 /// PAGE-SWITCH GHOST (#4). A BULK delta (page switch / document load) resets the
-/// grid, tracked ids, pending schedule, snapshot pool, and text-layout cache — but
+/// grid, tracked ids, pending schedule, snapshot pool, and text-layout cache, but
 /// used NOT to reset the tile TEXTURE pool or `bake_factors`. So after switching pages
 /// at the same zoom + dpr, the old page's cached tiles (same `(col,row)`, same bake
 /// factor → the factor-only ghost-prune can't drop them) still blit under/over the new
-/// page — worst case, switching to an EMPTY page shows the entire previous page. The
+/// page: worst case, switching to an EMPTY page shows the entire previous page. The
 /// fix clears the texture pool on BULK (the remove-cached-tiles discipline).
 #[test]
 fn bulk_reset_does_not_ghost_the_previous_scene() {
     let Some(mut state) = fresh_state() else {
-        eprintln!("bulk-ghost: no system-default Metal device — skipping");
+        eprintln!("bulk-ghost: no system-default Metal device, skipping");
         return;
     };
     // Page A: a RED rect filling the origin region; warm it into the tile cache.
@@ -1015,12 +1015,12 @@ fn bulk_reset_does_not_ghost_the_previous_scene() {
     );
 
     // PAGE SWITCH (BULK reset): page B is EMPTY, at the SAME zoom + dpr (so the old
-    // tiles share the current bake factor — the factor-only ghost-prune won't drop them).
+    // tiles share the current bake factor: the factor-only ghost-prune won't drop them).
     state.apply_deltas(&bulk_header(0));
     render(&mut state);
     render(&mut state);
 
-    // The region where A's RED was must NOT ghost — page B is empty there.
+    // The region where A's RED was must NOT ghost: page B is empty there.
     let (r, g, b, _) = pixel_at(&state.read_screen_rgba_for_test(), 100, 100);
     assert!(
         !(r > 200 && g < 80 && b < 80),
@@ -1030,13 +1030,13 @@ fn bulk_reset_does_not_ghost_the_previous_scene() {
     );
 }
 
-/// RETINA SETTLE FLASH (#7) — the ACCEPTANCE test for the coverage-aware retain fix.
+/// RETINA SETTLE FLASH (#7): the ACCEPTANCE test for the coverage-aware retain fix.
 ///
 /// On a surface with MORE visible tiles than the per-frame bake cap
 /// (`MAX_TILE_BAKES_PER_FRAME = 48`), a zoom-settle advances `bake_scale` and the
 /// visible tiles re-bake over several frames. The pool keys tiles by `(col,row)` ONLY
 /// (the bake factor lives in a separate map), so re-baking a tile at the new factor
-/// OVERWRITES it in place — the old-factor tile that was bridging a world region is
+/// OVERWRITES it in place: the old-factor tile that was bridging a world region is
 /// gone before the new-factor tile covering that region is baked; with >48 visible
 /// tiles the farthest ones lag, so the corners USED TO flash blank for ~1 frame.
 ///
@@ -1044,8 +1044,8 @@ fn bulk_reset_does_not_ghost_the_previous_scene() {
 /// snapshot the outgoing on-screen tiles (Skia COW, zero FBO allocs). `blit_visible`
 /// draws them UNDER the fresh tiles (stretched by the same projection), and a
 /// per-frame coverage-drain drops each once a current-factor tile covers its region.
-/// So the corners keep showing the retained (stretched) tile through the settle —
-/// never blank — then sharpen as the new-factor tiles land. One generation deep,
+/// So the corners keep showing the retained (stretched) tile through the settle,
+/// never blank, then sharpen as the new-factor tiles land. One generation deep,
 /// bounded, empty at rest (goldens unaffected). This is Chromium `cc`'s coverage
 /// model without a `(col,row,factor)` re-key.
 #[test]
@@ -1053,10 +1053,10 @@ fn retina_zoom_settle_never_flashes_edge_tiles() {
     // 4096² @ scale 1 dpr 1 → 8×8 = 64 visible tiles > the 48 bake cap, so a settle
     // re-bake spans >1 frame (the regime the flash needs; the 1024² surface can't).
     let Some(mut state) = fresh_state_sized(4096) else {
-        eprintln!("retina-settle-flash: no system-default Metal device — skipping");
+        eprintln!("retina-settle-flash: no system-default Metal device, skipping");
         return;
     };
-    // A huge GREEN rect covering the whole viewport at any zoom — EVERY visible tile
+    // A huge GREEN rect covering the whole viewport at any zoom: EVERY visible tile
     // has content, so a non-green screen pixel is unambiguously a coverage gap.
     let mask = SECTION_BIT_FILLS;
     let mut scene = bulk_header(1);
@@ -1067,7 +1067,7 @@ fn retina_zoom_settle_never_flashes_edge_tiles() {
     );
     state.apply_deltas(&scene);
 
-    // Warm fully at scale 1 — all 64 visible tiles baked at factor 1.
+    // Warm fully at scale 1: all 64 visible tiles baked at factor 1.
     state.set_viewport(0.0, 0.0, 1.0, 4096.0, 4096.0, 1.0);
     for _ in 0..20 {
         render(&mut state);
@@ -1105,7 +1105,7 @@ fn retina_zoom_settle_never_flashes_edge_tiles() {
     );
 }
 
-/// BACK-TO-BACK SETTLES — a zoom that settles again before the previous settle
+/// BACK-TO-BACK SETTLES: a zoom that settles again before the previous settle
 /// finished re-baking (a mouse wheel lands a notch every ~50 ms, and each notch
 /// settles) must keep showing what the OLDER generations covered. Keeping only the
 /// newest retained generation threw that coverage away: the second settle replaced
@@ -1114,7 +1114,7 @@ fn retina_zoom_settle_never_flashes_edge_tiles() {
 #[test]
 fn back_to_back_zoom_settles_never_blank_the_screen() {
     let Some(mut state) = fresh_state_sized(4096) else {
-        eprintln!("back-to-back-settles: no system-default Metal device — skipping");
+        eprintln!("back-to-back-settles: no system-default Metal device, skipping");
         return;
     };
     let mask = SECTION_BIT_FILLS;

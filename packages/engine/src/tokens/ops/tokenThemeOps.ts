@@ -1,5 +1,5 @@
 /**
- * Mode / collection / active-mode ops for `TokenStore` — CRUD for modes and
+ * Mode / collection / active-mode ops for `TokenStore`: CRUD for modes and
  * collections plus the active-mode setters. Effective Token Theme statuses are
  * derived at read time so manual Set statuses remain an independent fallback.
  * Free functions over `TokenStoreInternals`; the facade keeps thin public
@@ -161,7 +161,7 @@ export function updateTokenTheme(
     if (partial.groupId !== undefined && partial.groupId !== current.groupId) {
       // Membership has two sides and they must move together. Writing only
       // the Token Theme's `groupId` leaves the old Group still listing it, which
-      // fails the integrity check that gates EVERY TokenThemeStore mutation —
+      // fails the integrity check that gates EVERY TokenThemeStore mutation,
       // including the deletes that would otherwise repair it.
       moveTokenThemeBetweenGroups(
         internals,

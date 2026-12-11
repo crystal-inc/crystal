@@ -108,7 +108,7 @@ function bindVisualIdentity(
 
 /**
  * Install the probe every input path reports to. Returns a disposer that
- * uninstalls it — and only it, so a stale disposer cannot detach a newer probe.
+ * uninstalls it, and only it, so a stale disposer cannot detach a newer probe.
  */
 export function installInputLatencyProbe(
   canvas: HTMLCanvasElement,
@@ -260,9 +260,9 @@ export function markInputLatency(
  * A `PointerEvent`'s own `timeStamp` is the better answer where it is
  * trustworthy: it predates dispatch, so the delay the browser spent getting the
  * event to JavaScript is inside the measurement rather than lost before it
- * starts. It is not always trustworthy — a synthetic event constructed in a
+ * starts. It is not always trustworthy (a synthetic event constructed in a
  * test carries `0`, and a page can be handed an event stamped in the future by
- * a clock adjustment — so anything outside `(0, now]` falls back to reading the
+ * a clock adjustment) so anything outside `(0, now]` falls back to reading the
  * clock here, which under-reports rather than inventing.
  */
 export function inputTimestamp(eventTimeStamp: number): number {

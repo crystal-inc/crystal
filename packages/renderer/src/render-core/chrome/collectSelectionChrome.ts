@@ -89,7 +89,7 @@ function badgeText(width: number, height: number): string {
  *
  * WHICH bottom is the one question here. For a box that also carries a
  * persistent name, "bottom" means the edge OPPOSITE the one the name resolved
- * to, taken from the same single contest — because two independent contests
+ * to, taken from the same single contest, because two independent contests
  * tie at an exact diagonal and both keep the first edge in local order, which
  * would leave the name and the badge on adjacent edges rather than facing each
  * other. A box with no name has nothing to pair with, so it resolves its own
@@ -114,7 +114,7 @@ function sizeBadge(
   if (placement === null) return null;
 
   // Plain accent text, coloured exactly as the SELECTED container name beside
-  // it — the same two palettes and the same active entry, so the pair reads as
+  // it: the same two palettes and the same active entry, so the pair reads as
   // one annotation rather than a caption and a chip. Purple whenever the
   // selection is component-family, which is the rule the outline already
   // follows; deciding it here rather than on the wire keeps the badge from
@@ -247,7 +247,7 @@ function collectSelectionChromeCore(
 
   // Whether the selection is outlined at all belongs to the gesture. It is read
   // here rather than off a scope's affordances because the light outlines below
-  // never resolve one — they are per selected id, not per scope.
+  // never resolve one. They are per selected id, not per scope.
   //
   // That leaves two readings of one rule, and they cannot disagree WHERE BOTH
   // RUN: the per-scope reading below merges `capabilityVisibility` on top, but
@@ -321,7 +321,7 @@ function collectSelectionChromeCore(
     // interaction's hit geometry drops it for the same reason.
     if (single && !segment && (box.width === 0 || box.height === 0)) continue;
 
-    // The handle SET is a node's own only when the selection IS that node — a
+    // The handle SET is a node's own only when the selection IS that node: a
     // text node's auto-resize restricts which edges it may be dragged by, and
     // that restriction belongs to the node, not to a box drawn over several.
     const soleNode = single ? graph.getNode(scope.members[0]!.id) : null;

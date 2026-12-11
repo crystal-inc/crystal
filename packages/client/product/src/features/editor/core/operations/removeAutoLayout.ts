@@ -16,7 +16,7 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
- * Internal logic for removeAutoLayout — pure work, no atomic boundary.
+ * Internal logic for removeAutoLayout: pure work, no atomic boundary.
  * Use `removeAutoLayout` (without underscore) from external callers.
  */
 export async function _removeAutoLayout(
@@ -76,11 +76,11 @@ export async function _removeAutoLayout(
 }
 
 /**
- * Canonical removeAutoLayout — multi-target REMOVE. For each input node that
+ * Canonical removeAutoLayout: multi-target REMOVE. For each input node that
  * is a frame WITH layout: strips per-child `layoutChild` components from all
  * children, then nulls the frame's current Flex slot. Other nodes
  * (primitives and frames without layout) are skipped silently; an instance
- * rejects the whole operation before any write —
+ * rejects the whole operation before any write:
  * mirrors `applyAutoLayout`'s idempotency on the opposite axis.
  *
  * Returns frameIds that actually had layout stripped.

@@ -73,7 +73,7 @@ function expectPointClose(actual: Point, expected: Point, precision = 6): void {
 
 const HALF_PI = Math.PI / 2;
 
-describe('resolveBoxLabelPlacement — the rotation matrix', () => {
+describe('resolveBoxLabelPlacement: the rotation matrix', () => {
   it('at 45° the name and badge read upright on opposite edges', () => {
     const rotation = 45;
     const edgeIndex = 0;
@@ -106,7 +106,7 @@ describe('resolveBoxLabelPlacement — the rotation matrix', () => {
   });
 });
 
-describe('resolveBoxLabelPlacement — edge-selection and readability boundaries', () => {
+describe('resolveBoxLabelPlacement: edge-selection and readability boundaries', () => {
   const EPSILON_DEG = 0.001;
 
   /**
@@ -117,7 +117,7 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
    * collision pass compares `bounds.aabb`; the click target is `bounds.quad`,
    * which `hitTestLabel` measures against; and render-core is handed the WORLD
    * placement on the chrome wire and projects it itself at draw time. Only the
-   * first two come out of one call — the third is re-derived here the way the
+   * first two come out of one call: the third is re-derived here the way the
    * renderer derives it, from the record that actually goes over the wire, so
    * this asserts that nothing the layout pass did to the rectangle is invisible
    * to the thing painting it. A gap applied in world units, an offset added
@@ -209,7 +209,7 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
             labelMeasure(label.text, label.fontSize),
           );
 
-          // 1 — the click target IS the painted rectangle, corner for corner.
+          // 1: the click target IS the painted rectangle, corner for corner.
           for (let corner = 0; corner < 4; corner++) {
             expectPointClose(
               label.bounds.quad[corner]!,
@@ -218,7 +218,7 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
             );
           }
 
-          // 2 — the collision box is exactly that rectangle's extent, no more.
+          // 2: the collision box is exactly that rectangle's extent, no more.
           const xs = painted.quad.map((p) => p.x);
           const ys = painted.quad.map((p) => p.y);
           expect(label.bounds.aabb.x).toBeCloseTo(Math.min(...xs), 9);
@@ -232,7 +232,7 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
             9,
           );
 
-          // 3 — and the hit test agrees with it: the middle of what is painted
+          // 3, and the hit test agrees with it: the middle of what is painted
           // selects the frame.
           const hitTargets = [{ nodeId, quad: label.bounds.quad }];
           const centre = {
@@ -328,7 +328,7 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
   });
 });
 
-describe('resolveBoxLabelPlacement — sheared and degenerate boxes', () => {
+describe('resolveBoxLabelPlacement: sheared and degenerate boxes', () => {
   it('takes its normal perpendicular to the SHEARED edge, not to the unsheared axis', () => {
     const sheared: OrientedLabelBox = { ...SQUARE, skew: 20 };
     const left = resolveBoxLabelPlacement(sheared, {
@@ -377,7 +377,7 @@ describe('boxLabelBounds', () => {
   it('stays bounded when the label has no width, and does not claim the whole line it sits on', () => {
     // A name edited down to nothing measures zero wide. The quad collapses to a
     // segment, and a containment rule that drops the constraints it can no
-    // longer state would answer `true` all the way up and down the canvas —
+    // longer state would answer `true` all the way up and down the canvas:
     // an invisible strip stealing every click on that line.
     const placement = projectBoxLabelPlacement(
       resolveBoxLabelPlacement(SQUARE, TOP_START)!,

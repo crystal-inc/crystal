@@ -7,7 +7,7 @@ import { createNode } from '@repo/engine/nodes';
 import { findClickTarget, resolveClickTarget } from '@repo/engine/scene';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 
-describe('findClickTarget — step-by-step drill navigation', () => {
+describe('findClickTarget: step-by-step drill navigation', () => {
   it('does not scan a large selection to resolve a top-level hit', () => {
     const graph = createStandaloneSceneGraph();
     const selected = new Set<string>();
@@ -146,7 +146,7 @@ describe('findClickTarget — step-by-step drill navigation', () => {
   });
 });
 
-describe('findClickTarget — a group is an atomic selection unit', () => {
+describe('findClickTarget: a group is an atomic selection unit', () => {
   it('keeps a root group closed when unselected and selected', () => {
     const graph = createStandaloneSceneGraph();
     const box = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
@@ -186,7 +186,7 @@ describe('findClickTarget — a group is an atomic selection unit', () => {
 
   it('a group INSIDE a top-level frame: clicking the leaf selects the group (frame is click-into)', () => {
     // Frame F (top-level, click-into) > Group G > Rect leaf. F is auto-open, so
-    // its direct child G is reachable — but G is the selection unit, so a click
+    // its direct child G is reachable, but G is the selection unit, so a click
     // on G's descendant resolves to G.
     const graph = createStandaloneSceneGraph();
     const f = createNode('frame', {
@@ -205,7 +205,7 @@ describe('findClickTarget — a group is an atomic selection unit', () => {
   });
 });
 
-describe('findClickTarget — a container holding the selection is entered', () => {
+describe('findClickTarget: a container holding the selection is entered', () => {
   it('reaches the entered frame and its children while drilling other branches one step', () => {
     const graph = createStandaloneSceneGraph();
     const box = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };

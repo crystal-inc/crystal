@@ -10,7 +10,7 @@ import {
 } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
- * Internal logic for setTextContent — pure work, no atomic boundary.
+ * Internal logic for setTextContent: pure work, no atomic boundary.
  * Use `setTextContent` (without underscore) from external callers.
  * Exported for sibling ops to compose without re-entering an atomic.
  */
@@ -42,10 +42,10 @@ export function _setTextContent(input: SetTextContentInput): OperationResult {
 }
 
 /**
- * Canonical setTextContent — replaces a text node's content with a single
+ * Canonical setTextContent: replaces a text node's content with a single
  * paragraph of plain text through the graph's text-body capability
  * (the same headless-PM-state → write-back path the mark/paragraph ops use).
- * Marks, lists, and paragraph attrs are dropped — formatting edits go through
+ * Marks, lists, and paragraph attrs are dropped, formatting edits go through
  * their own ops. Fails when the node is missing or has no `text` component.
  */
 export async function setTextContent(

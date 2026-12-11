@@ -103,7 +103,7 @@ function beginFrameCornerResize(harness: FrameResizeHarness): Point {
   return target;
 }
 
-describe('CanvasStateProvider creation-property capture — real canvas gestures', () => {
+describe('CanvasStateProvider creation-property capture: real canvas gestures', () => {
   it('captures a selected frame after a successful resize commit', async () => {
     const harness = await openFrameResizeHarness(
       'state-provider-canvas-frame-resize',
@@ -281,7 +281,7 @@ describe('CanvasStateProvider creation-property capture — real canvas gestures
   });
 });
 
-describe('CanvasStateProvider creation-property capture — direct creation', () => {
+describe('CanvasStateProvider creation-property capture: direct creation', () => {
   it('remembers the released size of a drag-created frame for the next click', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'state-provider-drag-created-frame',

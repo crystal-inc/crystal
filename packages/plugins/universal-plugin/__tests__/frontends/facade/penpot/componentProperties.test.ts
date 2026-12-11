@@ -78,7 +78,7 @@ const variantInstance = rich({
   },
 });
 
-describe('penpot façade — VARIANT axes map, typed component properties throw Unavailable', () => {
+describe('penpot façade: VARIANT axes map, typed component properties throw Unavailable', () => {
   it('reads variantProps off the neutral snapshot (penpot variant model maps)', async () => {
     const { backend } = richBackend({
       nodes: [variantInstance],
@@ -113,7 +113,7 @@ describe('penpot façade — VARIANT axes map, typed component properties throw 
     expect(String(op.ref)).toBe('inst');
   });
 
-  it('reading TYPED componentProperties throws Unavailable (penpot#7518 — never-silent)', async () => {
+  it('reading TYPED componentProperties throws Unavailable (penpot#7518: never-silent)', async () => {
     const { backend } = richBackend({
       nodes: [variantInstance],
       selection: ['inst'],

@@ -15,8 +15,8 @@ export const PROGRAM_INTERACTION_KEY = 'q';
  * While {@link PROGRAM_INTERACTION_KEY} is held, the pointer belongs to the
  * programs on the canvas, not to the editor: a press, a drag and a hover
  * select, move and outline nothing. Programs still read the pointer and the
- * press — that tracking sits beside the interaction layer and never passes
- * through it — so holding the key is how a reader plays with a live program
+ * press (that tracking sits beside the interaction layer and never passes
+ * through it) so holding the key is how a reader plays with a live program
  * without the editor answering the same clicks.
  *
  * A press started while the key is held stays this handler's until it is

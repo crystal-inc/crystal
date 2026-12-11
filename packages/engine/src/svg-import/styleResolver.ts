@@ -10,7 +10,7 @@ type TextAnchor = 'start' | 'middle' | 'end';
 type FontStyle = 'normal' | 'italic';
 
 /**
- * Project a `ResolvedStyle` onto an `InheritedStyle` — i.e. the subset of
+ * Project a `ResolvedStyle` onto an `InheritedStyle`, i.e. the subset of
  * fields children read off the parent chain. Used wherever a container
  * (`<svg>`, `<g>`) needs to seed its descendants' inheritance scope.
  */
@@ -33,7 +33,7 @@ export function toInheritedStyle(s: ResolvedStyle): InheritedStyle {
 }
 
 export interface ResolvedStyle {
-  /** Raw fill value — keyword (`none`, `currentColor`), color string, or `url(#id)`. */
+  /** Raw fill value: keyword (`none`, `currentColor`), color string, or `url(#id)`. */
   fill: string;
   stroke: string;
   strokeWidth: number;
@@ -124,7 +124,7 @@ function n(v: string | undefined, fallback: number): number {
  * Pick a CSS keyword value with case-insensitive matching against an
  * allowed set, falling back to a default when the raw value is unknown.
  *
- * Per CSS spec all keyword values are case-insensitive — `fill-rule="EVENODD"`
+ * Per CSS spec all keyword values are case-insensitive: `fill-rule="EVENODD"`
  * is valid SVG and browsers render it correctly. This helper normalises
  * the comparison so consumers can keep their accepted-values set in
  * canonical lowercase form without worrying about input casing.
@@ -170,7 +170,7 @@ export function resolveStyle(
     inline[key] ?? attrs[key] ?? stylesheet[key] ?? fallback;
 
   // `color` follows the same inline > attr > stylesheet > inherited > default
-  // precedence as the other slots — `pick` it so `style="color: red"` and
+  // precedence as the other slots: `pick` it so `style="color: red"` and
   // a `<style>.cls { color: red }` rule both seed `currentColor` correctly.
   const currentColor = pick(
     'color',
@@ -215,7 +215,7 @@ export function resolveStyle(
       inherited.strokeOpacity ?? DEFAULTS.strokeOpacity,
     ),
     currentColor,
-    // Raw font-family may be `"Bebas Neue", Arial, sans-serif` — pick the
+    // Raw font-family may be `"Bebas Neue", Arial, sans-serif`: pick the
     // primary intended font, strip quotes, skip CSS generic fallbacks. The
     // inherited value is already cleaned by an earlier resolveStyle call,
     // so we don't double-process; we only parse the raw attribute.

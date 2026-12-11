@@ -307,7 +307,7 @@ fn component_prop_refs(visible: u32, characters: u32, main_component: u32) -> Ve
 }
 
 /// A full INSTANCE componentProps section (CP-E): the refs prefix (u32×3, a
-/// nested instance's `mainComponent` binding — `0,0,0` for an outer instance)
+/// nested instance's `mainComponent` binding: `0,0,0` for an outer instance)
 /// followed by the values portion.
 fn instance_component_props(refs: (u32, u32, u32), values: &[(u32, u8, Vec<u8>)]) -> Vec<u8> {
     let mut b = component_prop_refs(refs.0, refs.1, refs.2);

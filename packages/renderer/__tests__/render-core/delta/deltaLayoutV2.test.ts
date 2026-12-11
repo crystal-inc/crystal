@@ -78,7 +78,7 @@ import {
   RADIAL_OFFSETS,
   RADIAL_FLAG_HAS_INNER_RATIO,
 } from '../../../src/render-core/generated/deltaLayoutV2';
-// Local alias: the live renderer module still names its ladder LOD_LADDER —
+// Local alias: the live renderer module still names its ladder LOD_LADDER;
 // the drift guard compares it against the generated (Rust-symmetric) ZOOM_LADDER.
 import { LOD_LADDER } from '../../../src/core/lod';
 import {
@@ -115,7 +115,7 @@ describe('delta layout v2', () => {
     expect(KINDS_V2.text).toBe(10);
     expect(KINDS_V2.instance).toBe(11);
     // C.7: the instance's interned variantId rides in the CORE _reserved
-    // u32 slot — pinned so a CORE-layout reshuffle can't silently move it.
+    // u32 slot; pinned so a CORE-layout reshuffle can't silently move it.
     expect(CORE_OFFSETS._reserved).toBe(64);
     expect(PAINT_TYPES.diamond).toBe(5);
     expect(PAINT_TYPES.image).toBe(6);
@@ -197,7 +197,7 @@ describe('delta layout v2', () => {
       'lower-roman': 7,
       'upper-roman': 8,
     });
-    // Fixed-record sizes — the trailing UTF-8 blob is variable and hand-walked.
+    // Fixed-record sizes: the trailing UTF-8 blob is variable and hand-walked.
     expect(TEXT_CONTAINER_HEADER_SIZE).toBe(12);
     expect(TEXT_PARAGRAPH_HEADER_SIZE).toBe(16);
     expect(TEXT_SPAN_RECORD_SIZE).toBe(52);
@@ -213,7 +213,7 @@ describe('delta layout v2', () => {
   it('pins the CHROME channel enums + fixed-record layout (mirrored by Rust)', () => {
     expect(CHROME_THEMES).toEqual({ light: 0, dark: 1 });
     expect(SNAP_AXES).toEqual({ x: 0, y: 1 });
-    // Fixed-record sizes — the trailing UTF-8 blob (label texts + cursor names)
+    // Fixed-record sizes: the trailing UTF-8 blob (label texts + cursor names)
     // is variable and hand-walked, indexed by each record's *ByteLen.
     expect(CHROME_HEADER_SIZE).toBe(44);
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(28);
@@ -266,7 +266,7 @@ describe('delta layout v2', () => {
     expect(CHROME_CORNER_HANDLE_OFFSETS.r0).toBe(24);
     expect(CHROME_CORNER_HANDLE_OFFSETS.r3).toBe(36);
     expect(CHROME_SELECTION_OFFSETS.rotation).toBe(16);
-    // The shear sits between the two angles and the flag byte — a node outline
+    // The shear sits between the two angles and the flag byte: a node outline
     // is a parallelogram, so the record carries both.
     expect(CHROME_SELECTION_OFFSETS.skew).toBe(20);
     expect(CHROME_SELECTION_OFFSETS.flags).toBe(24);
@@ -307,7 +307,7 @@ describe('delta layout v2', () => {
       SHOW_HANDLES: 0x04,
       IS_DROP_TARGET: 0x08,
     });
-    // Where a label sits along its edge, and which presentation it takes —
+    // Where a label sits along its edge, and which presentation it takes:
     // both selectors the Rust reader mirrors from this one schema.
     expect(CHROME_LABEL_ALIGNS).toEqual({ start: 0, center: 1, end: 2 });
   });

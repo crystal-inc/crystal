@@ -23,7 +23,7 @@ interface SetRowProps {
   /** Optional badge text (e.g., search match count). */
   badge?: string;
   /**
-   * The question this surface asks about the Set — its trailing control. The
+   * The question this surface asks about the Set: its trailing control. The
    * row owns how it LOOKS; the caller says which value it is in and what a
    * change does (see `SetRowControl`). Omitted, the row carries no control.
    */
@@ -31,7 +31,7 @@ interface SetRowProps {
   /** When true, render a hover-revealed grip icon to hint drag handle. */
   draggable?: boolean;
   /**
-   * Wraps the row's NAME button — where a row-level context menu belongs.
+   * Wraps the row's NAME button, where a row-level context menu belongs.
    *
    * It has to go HERE rather than around the whole row: the trailing control
    * carries its own context menu, and a `ContextMenu` rendered inside another
@@ -90,7 +90,7 @@ export function SetRow({
       style={{ paddingLeft: tokenSetRowIndent(level, appearance) }}
       // Its own row, not a menu item: a Set carries a drag handle and a
       // trailing control beside its name, which is not the shape a menu entry
-      // has. It takes the LAYER row's scale rather than the menu's — a Set list
+      // has. It takes the LAYER row's scale rather than the menu's: a Set list
       // is a list of things in the document, read the way the layer tree is
       // read, and the folders above it take the same one so the tree has a
       // single voice.
@@ -119,11 +119,11 @@ export function SetRow({
       )}
     </button>
   );
-  // Nested form controls inside a <button> are invalid HTML — keep the
+  // Nested form controls inside a <button> are invalid HTML: keep the
   // trailing control as a sibling positioned over the row's right edge.
   return (
     // Both surfaces come from the chrome vocabulary the row already speaks in
-    // its scale and its ink — the same pair the Token rows below it hover and
+    // its scale and its ink: the same pair the Token rows below it hover and
     // select with, so one column answers "under the pointer" and "the one you
     // chose" the same way twice.
     //
@@ -133,7 +133,7 @@ export function SetRow({
     //
     // Hover is dropped while selected: it is the lighter of the two, so
     // pointing at the selected row would have wiped the very mark it carries.
-    // Dimming stays independent of both — a disabled Set reads as disabled
+    // Dimming stays independent of both: a disabled Set reads as disabled
     // whether or not it happens to be the one selected.
     <div
       className={cn(

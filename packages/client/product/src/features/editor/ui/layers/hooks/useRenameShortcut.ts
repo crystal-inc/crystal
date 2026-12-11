@@ -9,7 +9,7 @@ import { findScenePage } from '@/features/editor/core/engine/scenePage';
  *  - otherwise the first node from `selectedIds` in DFS order,
  *  - otherwise no-op (nothing selected → nothing to rename).
  *
- * Ignored while focus is in any text input — typing F2 inside a rename
+ * Ignored while focus is in any text input: typing F2 inside a rename
  * field should let the input handle it natively, not bounce open a new
  * one. Single-selection F2 opens the same UI on a single row; the commit
  * branches on `selectedIds.size` to decide between single-name update

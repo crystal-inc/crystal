@@ -1,6 +1,6 @@
 // The TEXT section: one linear container → paragraph → span → trailing-blob
 // pass, with a `checked_add` overflow guard so a malformed/adversarial byteLen
-// can never drive a slice past `end` into a panic. Kept whole — the read order
+// can never drive a slice past `end` into a panic. Kept whole: the read order
 // IS the wire contract.
 
 use super::error::DeltaError;
@@ -28,7 +28,7 @@ use crate::text::doc::{TextData, TextParagraph, TextSpan, TextWrapStrategy};
 
 /// The font alias the FontStore is keyed by: `{font_id}-{weight}-{style}`,
 /// style = "italic"/"normal". MUST match the render engine's `font_alias` and
-/// the TS `fontAlias` — derived here from the span's `fontId`/`fontWeight`/
+/// the TS `fontAlias`: derived here from the span's `fontId`/`fontWeight`/
 /// `fontStyle` (the wire doesn't carry the resolved alias).
 fn font_alias(font_id: u32, font_weight: i32, font_style: u8) -> String {
     let style = if font_style == 1 { "italic" } else { "normal" };
@@ -48,7 +48,7 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
     let end = c.end;
 
     // Bounds-checked unaligned LE reads relative to the section, validated
-    // against the cursor's `end`. A read past `end` is `Truncated` — and so is
+    // against the cursor's `end`. A read past `end` is `Truncated`, and so is
     // an `off + n` that would OVERFLOW `usize` (P0 #12): on wasm32 (32-bit
     // `usize`) a malformed/adversarial `byteLen` near `u32::MAX` can wrap
     // `off + n` around to a small value, defeating a plain `>` comparison and
@@ -97,7 +97,7 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
 
     // -- paragraph + span records (the blob follows them) ------------------
     let mut paragraphs: Vec<TextParagraph> = Vec::with_capacity(paragraph_count);
-    // Per-span byte lengths in span order — used to slice the trailing blob.
+    // Per-span byte lengths in span order: used to slice the trailing blob.
     let mut span_byte_lens: Vec<usize> = Vec::new();
     for _ in 0..paragraph_count {
         need(off, TEXT_PARAGRAPH_HEADER_SIZE)?;
@@ -205,7 +205,7 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
             flat_index += 1;
             need(blob_off, len)?;
             let slice = &buf[blob_off..blob_off + len];
-            // Invalid UTF-8 in the blob is a malformed section — fail fast.
+            // Invalid UTF-8 in the blob is a malformed section: fail fast.
             let text = std::str::from_utf8(slice).map_err(|_| DeltaError::Truncated)?;
             span.text = text.to_owned();
             blob_off += len;

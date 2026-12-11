@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { SettingsReturnRoute, SettingsSection } from '@/navigation/routes';
 
-/** Every screen Settings can return to — and whose library and catalog it keeps meanwhile. */
+/** Every screen Settings can return to, and whose library and catalog it keeps meanwhile. */
 const RETURNABLE_SCREENS: ReadonlySet<string> = new Set<
   SettingsReturnRoute['screen']
 >([

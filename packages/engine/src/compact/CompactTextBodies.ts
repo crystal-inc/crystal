@@ -37,13 +37,13 @@ const INTEGRATING_CLIENT = 0;
 /**
  * The compact store's text bodies: one Y.Doc per text node, whose updates ARE
  * the node's `text` ops (the same semantics as the workspace `TextBodyStore`,
- * minus the carrier — the compact document is the transport).
+ * minus the carrier: the compact document is the transport).
  *
  * - LAZY: a body document is built from the node's updates (committed, then
  *   pending) the first time anyone reads or edits it, then follows remote
  *   updates as they arrive.
- * - FORWARDING: every local change to a body document — an edit, the text
- *   editor's binding, a history revert — becomes one `text` op in the open
+ * - FORWARDING: every local change to a body document (an edit, the text
+ *   editor's binding, a history revert) becomes one `text` op in the open
  *   document transaction (or one opened with the body transaction's origin).
  * - FACTS: what each change did is kept per body until the document publishes
  *   it, so a body edit reports the same `textBody` fact the Yjs graph does.
@@ -127,7 +127,7 @@ export class CompactTextBodies {
     const known = this.bodies.get(nodeId);
     if (known) return known;
     // A named guid: without one Yjs mints a uuidv4, ~30 crypto.getRandomValues
-    // calls per document — measured at 1.2 s of a 100k-node file's open, which
+    // calls per document; measured at 1.2 s of a 100k-node file's open, which
     // builds every text body for the font scan. The guid only names a
     // subdocument; a body document is never one.
     const doc = new Y.Doc({ gc: false, guid: `compact-text-body-${nodeId}` });

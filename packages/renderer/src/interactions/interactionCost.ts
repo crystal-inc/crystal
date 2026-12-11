@@ -25,14 +25,14 @@ export const INTERACTION_OPS = Object.freeze([
 
 export type InteractionOp = (typeof INTERACTION_OPS)[number];
 
-/** Per-op counts for one event. A sparse record — an op that did not run is absent. */
+/** Per-op counts for one event. A sparse record: an op that did not run is absent. */
 export type InteractionOpCounts = Readonly<
   Partial<Record<InteractionOp, number>>
 >;
 
 /** What one routed pointer event cost. */
 export interface InteractionEventCost {
-  /** The DOM event type — `pointerdown` / `pointermove` / `pointerup` / … */
+  /** The DOM event type: `pointerdown` / `pointermove` / `pointerup` / … */
   readonly type: string;
   /** The handler that owned the event, or `null` when none claimed it. */
   readonly handler: string | null;
@@ -42,7 +42,7 @@ export interface InteractionEventCost {
   readonly ops: InteractionOpCounts;
 }
 
-/** The empty cost list — shared so an unmeasured frame allocates nothing. */
+/** The empty cost list: shared so an unmeasured frame allocates nothing. */
 export const NO_INTERACTION_COSTS: readonly InteractionEventCost[] =
   Object.freeze([]);
 
@@ -116,7 +116,7 @@ export function drainInteractionOps(): InteractionOpCounts {
  */
 let events: InteractionEventCost[] = [];
 
-/** Cap on retained events between drains — a stalled reader cannot grow the heap. */
+/** Cap on retained events between drains: a stalled reader cannot grow the heap. */
 const MAX_RETAINED_EVENTS = 256;
 
 /** Record one routed event. No-op unless recording. */

@@ -6,7 +6,7 @@ const EMPTY_PARAGRAPH_MARKER_WIDTH = 4;
 
 /**
  * One node-local rectangle covering part of a selection. Coordinates use the
- * logical-axis vocabulary — the caller composes the writing-mode → physical
+ * logical-axis vocabulary: the caller composes the writing-mode → physical
  * rotation when emitting to the DOM/canvas.
  */
 export interface SelectionRect {
@@ -16,7 +16,7 @@ export interface SelectionRect {
   blockStart: number;
   /** Inline-axis size of the rect. */
   inlineSize: number;
-  /** Block-axis size of the rect — usually the line's block size. */
+  /** Block-axis size of the rect: usually the line's block size. */
   blockSize: number;
   /**
    * True when the rect is the thin stub rendered on an otherwise-empty
@@ -38,9 +38,9 @@ export interface BuildSelectionRectsOptions {
 /**
  * Build node-local selection rectangles for the ProseMirror range `[from, to]`.
  * Returns one rectangle per line the range touches. Non-last lines optionally
- * extend to the container's inline-end (flow extension) — the default matches
+ * extend to the container's inline-end (flow extension): the default matches
  * the editor's selection-band aesthetic where wrapped lines highlight to the
- * edge. Collapsed selections return `[]` — caret rendering handles that case.
+ * edge. Collapsed selections return `[]`: caret rendering handles that case.
  *
  * Empty paragraphs that the selection crosses receive a thin marker rect
  * (`isEmptyMarker: true`) so the highlight remains visible.
@@ -55,12 +55,12 @@ export function buildSelectionRects(
   const hi = Math.max(from, to);
   const rects: SelectionRect[] = [];
 
-  // Identify first/last lines in the selection range — determines flow-extension.
+  // Identify first/last lines in the selection range: determines flow-extension.
   //
   // Half-open intersection: a line is touched iff `line.pmStart < hi` AND
   // `line.pmEnd > lo`. At a soft-wrap boundary where positions are contiguous
   // (`prevLine.pmEnd === nextLine.pmStart`), a selection ending at that exact
-  // boundary belongs to the PREVIOUS line only — without this, the next line
+  // boundary belongs to the PREVIOUS line only, without this, the next line
   // would also be marked as touched and `mapPMPosToLayout(segmentHi=hi)` on
   // the previous line would resolve via the leading-position rule to the
   // next line's start, yielding a zero-width rect.
@@ -78,7 +78,7 @@ export function buildSelectionRects(
   for (let i = firstSelectedLine; i <= lastSelectedLine; i++) {
     const line = layout.lines[i]!;
 
-    // Empty paragraph marker — line has no runs (or only zero-width runs).
+    // Empty paragraph marker: line has no runs (or only zero-width runs).
     if (line.runs.length === 0 || line.runs.every((r) => r.inlineSize === 0)) {
       rects.push({
         inlineStart: lineStartX(line, containerInlineSize),
@@ -93,7 +93,7 @@ export function buildSelectionRects(
     const segmentLo = Math.max(lo, line.pmStart);
     const segmentHi = Math.min(hi, line.pmEnd);
 
-    // Degenerate single-point segment on this line — nothing to highlight.
+    // Degenerate single-point segment on this line. Nothing to highlight.
     // Can happen via flow-extension expansion or when the half-open
     // intersection still permits a same-position pair (e.g. selection lo
     // landing exactly at line.pmEnd via `Math.max(lo, line.pmStart)`).
@@ -107,7 +107,7 @@ export function buildSelectionRects(
     });
 
     // Use the line's own natural end when the selection lands exactly on the
-    // trailing boundary — `mapPMPosToLayout` would otherwise resolve via the
+    // trailing boundary: `mapPMPosToLayout` would otherwise resolve via the
     // leading-position rule to the next line's start (inlineStart=0),
     // yielding a zero-width rect here.
     const naturalEnd =

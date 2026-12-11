@@ -71,7 +71,7 @@ export function MainLane({ summary }: { summary: CurrentFrameSummary | null }) {
       />
       <Metric
         name='wasm'
-        // `n/a` where the host does not measure the renderer — a lane reading
+        // `n/a` where the host does not measure the renderer: a lane reading
         // 0.00ms says the renderer did nothing, which is a different claim.
         value={
           summary?.renderCostMs != null
@@ -87,7 +87,7 @@ export function MainLane({ summary }: { summary: CurrentFrameSummary | null }) {
 }
 
 /**
- * The GPU lane. `submitMs` is `flush_submit` — the CPU cost of handing work to
+ * The GPU lane. `submitMs` is `flush_submit`: the CPU cost of handing work to
  * the driver, which is NOT how long the GPU took. `gpu` is the real thing where
  * a timer query could answer, and a labelled upper BOUND where the extension is
  * missing; a bound contains compositor and idle time as well, so it is never
@@ -145,7 +145,7 @@ export function GpuLane({
 }) {
   return (
     // Labelled `submit`, not `gpu`. `flush_submit` is the CPU cost of handing
-    // work to the driver and says nothing about how long the GPU took —
+    // work to the driver and says nothing about how long the GPU took:
     // calling it "gpu" is the same class of mislabel as reporting a renderer
     // cost of zero on a host that never measured it. The real number is in the
     // `gpu` lane below, where it exists.

@@ -141,7 +141,7 @@ function boxCorners(t: TransformComponent): Point[] {
   );
 }
 
-/** Where `matrix` sends a member's own four corners — computed independently of
+/** Where `matrix` sends a member's own four corners: computed independently of
  *  how `applyScopeTransform` decomposes anything. */
 function mappedCorners(matrix: Affine2D, t: TransformComponent): Point[] {
   const composed = concatAffine(matrix, transformAffine(t));
@@ -154,7 +154,7 @@ function mappedCorners(matrix: Affine2D, t: TransformComponent): Point[] {
   return local.map((point) => mapAffinePoint(composed, point));
 }
 
-/** Two point SETS match — order-independent, so a permuted corner list passes
+/** Two point SETS match: order-independent, so a permuted corner list passes
  *  and a moved corner does not. */
 function expectSamePoints(
   actual: readonly Point[],
@@ -181,7 +181,7 @@ function expectSamePoints(
  *
  * This is the assertion that makes the general-affine claim testable. It is
  * stated in corners, which the model's fields do not name directly, so it holds
- * the whole result at once — position, both side lengths, rotation and skew —
+ * the whole result at once (position, both side lengths, rotation and skew)
  * without re-deriving any of them the way the implementation does.
  */
 const AFFINE_CASES: ReadonlyArray<{
@@ -276,8 +276,8 @@ describe('applyScopeTransform composition order', () => {
    * member sits 100 to the right of it, with its centre at (105, 5). A quarter
    * turn sends that centre to (-5, 105), so the box origin lands at (-10, 100).
    *
-   * Multiplying the other way round — the member's matrix applied to the scope's
-   * — would rotate the member's LOCAL centre (5, 5) to (-5, 5) and then offset
+   * Multiplying the other way round, the member's matrix applied to the scope's,
+   * would rotate the member's LOCAL centre (5, 5) to (-5, 5) and then offset
    * it by the member's own position, giving (95, 5) and an origin at (90, 0).
    * The two are far apart, which is the point of this case.
    */
@@ -324,8 +324,8 @@ describe('applyScopeTransform mirroring', () => {
  * Where a box's four corners sit in the scope's space, given the chain of boxes
  * it is nested inside, outermost first.
  *
- * This is the scene graph's own nesting rule — a node's coordinates are read in
- * its parent's BOX space — written out here so the expectation does not restate
+ * This is the scene graph's own nesting rule (a node's coordinates are read in
+ * its parent's BOX space) written out here so the expectation does not restate
  * how `applyScopeTransform` composes its frames.
  */
 function cornersInScope(
@@ -346,12 +346,12 @@ function cornersInScope(
 
 /**
  * A carried member's whole reason to exist, as one law: wherever the matrix
- * sends the container, the subtree goes with it — every carried box lands
+ * sends the container, the subtree goes with it; every carried box lands
  * exactly on the image of the box it started as.
  *
  * THIS IS WHAT A FROZEN FRAME CANNOT DO. Conjugating by the member's own
  * START frame on BOTH sides (`A⁻¹ · M · A`) places a descendant as though its
- * container had not moved, and then the container moves too — so the container's
+ * container had not moved, and then the container moves too, so the container's
  * own displacement is counted twice. The two answers agree only when the
  * matrix's fixed point happens to be the container's own origin, which is
  * exactly the corner-anchored drag anybody would test by hand. The Alt cases
@@ -432,7 +432,7 @@ const CARRY_CASES: ReadonlyArray<{
   },
 ];
 
-/** A scale about a fixed point — the matrix every resize gesture produces. */
+/** A scale about a fixed point: the matrix every resize gesture produces. */
 function scaleAbout(fixed: Point, sx: number, sy: number): Affine2D {
   return {
     a: sx,

@@ -136,7 +136,7 @@ it('seeds a recreated frame without applying the previous size under the same id
   }
 });
 
-describe('SceneGeometrySystem — auto-layout ownership', () => {
+describe('SceneGeometrySystem: auto-layout ownership', () => {
   it('keeps flow solver-owned while resolving absolute constraints after parent resize', () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame', {
@@ -230,10 +230,10 @@ describe('SceneGeometrySystem — auto-layout ownership', () => {
   });
 });
 
-describe('SceneGeometrySystem — skips a constraint-less container (group)', () => {
+describe('SceneGeometrySystem: skips a constraint-less container (group)', () => {
   it('does NOT reflow a group child with a max constraint on group resize', () => {
     const g = createStandaloneSceneGraph();
-    // A group is `constrainsChildren: false` — it scales its children rigidly
+    // A group is `constrainsChildren: false`. It scales its children rigidly
     // with its box, so constraint resolution must never touch them.
     const group = createNode('group', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },

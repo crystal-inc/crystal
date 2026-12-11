@@ -23,7 +23,7 @@ import {
  *
  * It exists because a name is only unique in a place. The Token modal asks for
  * a `Width`, a `Font family` and a `Line height` while the inspector is showing
- * the selected node's `Width`, `Font family` and `Line height` — so a
+ * the selected node's `Width`, `Font family` and `Line height`, so a
  * document-scoped lookup cannot resolve either one, and the only way a spec
  * could dodge that was to keep the canvas selection empty while authoring. That
  * precondition is test mechanics living in a spec, and it rules out the whole
@@ -31,14 +31,14 @@ import {
  * it stays selected.
  *
  * `property` returns the same {@link PropertyControl} `harness.editor.property`
- * returns, so a spec reads the same either way — only the place it looked
+ * returns, so a spec reads the same either way: only the place it looked
  * differs.
  */
 export interface DialogHarness {
   /** The single control with this accessible name INSIDE this dialog. */
   property(name: string): Promise<PropertyControl>;
   /**
-   * The controls of one named group inside this dialog — a `<fieldset>` named
+   * The controls of one named group inside this dialog: a `<fieldset>` named
    * by its `<legend>`, or a `role="group"` named by `aria-label`.
    *
    * For a form that shows one name twice at once: the Token editor offers a
@@ -75,7 +75,7 @@ interface OpenDialog {
 
 /**
  * Every lookup here is a CSS role query against the DOM, so this reads WAI-ARIA
- * directly rather than through a native accessibility bridge — which is what
+ * directly rather than through a native accessibility bridge, which is what
  * `web-chromium` and `macos-embedded` observe. A profile reading the native tree
  * finds no `[role="dialog"]` at all, so it is told what is missing rather than
  * shown an empty document.
@@ -99,13 +99,13 @@ function escapeAttributeValue(value: string): string {
 
 /**
  * What the dialog is CALLED, by the first two steps of the accessible-name
- * algorithm — the only two a dialog in this app uses. `aria-labelledby` wins
+ * algorithm: the only two a dialog in this app uses. `aria-labelledby` wins
  * (the Token modal points at its own `Edit Token` / `New Token` header), and
  * `aria-label` covers the ui-kit `Dialog`, which states its name inline. An id
  * list is joined in order, as the algorithm says.
  *
  * A dialog that names itself neither way reports an empty title, and so simply
- * never answers to one — which is the right outcome for the unnamed popovers
+ * never answers to one, which is the right outcome for the unnamed popovers
  * (the colour picker, `Popover`) that also carry `role="dialog"`.
  */
 async function readDialogTitle(element: WebdriverIO.Element): Promise<string> {
@@ -158,7 +158,7 @@ const DISMISS_ATTEMPTS = 4;
  * then covers the layer rows the NEXT case clicks and offers a second control
  * for every field name it shares with the inspector. Measured on the macOS run:
  * one leaked `New Token` modal accounted for 36 unreachable controls and 35
- * ambiguous lookups — 71 failures with one cause.
+ * ambiguous lookups; 71 failures with one cause.
  *
  * Escape is the user's own dismissal, so this closes surfaces the way the
  * product says they close rather than reaching past it. A surface that will not

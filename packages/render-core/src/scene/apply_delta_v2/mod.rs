@@ -7,15 +7,15 @@
 // body bytes. An UPSERT body is the fixed 68 B CORE block plus variable
 // sections in the FIXED order fills → strokes → effects → points → path →
 // image → text → component-props → radial, gated by the CORE `sectionMask`.
-// After parsing a record the cursor must land exactly on `body_off + body_len`
-// — drift is `BodyLenMismatch`.
+// After parsing a record the cursor must land exactly on `body_off + body_len`:
+// drift is `BodyLenMismatch`.
 //
 // FORWARD-PARENT-REFERENCE CONTRACT: incremental UPSERTs may reference a
 // parent id BEFORE that parent's own UPSERT in the same buffer (only bulk is
-// guaranteed parents-first) — `ShapesPool::upsert` already tolerates this.
+// guaranteed parents-first); `ShapesPool::upsert` already tolerates this.
 //
 // This is a folder module: the driver + `AppliedDelta` live here; the decoders
-// are split into siblings — `error` (the FFI status table), `reader` (the
+// are split into siblings: `error` (the FFI status table), `reader` (the
 // bounds-checked `Cursor` + `*_at` helpers + `blend_mode`), `sections` (the
 // paint sections), `text`, `component_props`, and `upsert` (CORE → `Shape`).
 // The module path `crate::scene::apply_delta_v2::…` is unchanged, so the
@@ -53,16 +53,16 @@ const HEADER_OFFSET_FLAGS: usize = 10;
 /// What a successfully applied delta touched.
 #[derive(Debug, Default, PartialEq)]
 pub struct AppliedDelta {
-    /// The buffer carried the BULK flag — the pool was fully reset.
+    /// The buffer carried the BULK flag: the pool was fully reset.
     pub bulk: bool,
     /// Ids UPSERTed by this buffer (inserted or updated), in record order.
     pub upserted: Vec<u32>,
-    /// Ids removed by this buffer — each REMOVE record's id PLUS the cascaded
+    /// Ids removed by this buffer: each REMOVE record's id PLUS the cascaded
     /// descendants the pool dropped with it.
     pub removed: Vec<u32>,
     /// Ids whose POSITION shifted in a REORDER record's child list (old index ≠
     /// new index), across every REORDER in this buffer. A REORDER is paint-order
-    /// only — geometry/tile-membership is untouched — so only these ids' subtrees
+    /// only (geometry/tile-membership is untouched) so only these ids' subtrees
     /// need re-rasterizing for the new z-order, NOT the parent's whole child list.
     /// A full-list root REORDER that bumps one node thus re-tiles O(moved), not
     /// O(roots) (9b.2: the bounded-root-reorder fix).
@@ -95,8 +95,8 @@ impl AppliedDelta {
     }
 }
 
-/// Parse a STANDALONE TEXT section — the same bytes the `text` section of an
-/// UPSERT record carries — into a `TextData`.
+/// Parse a STANDALONE TEXT section (the same bytes the `text` section of an
+/// UPSERT record carries) into a `TextData`.
 ///
 /// This exists so canonical text-layout measurement can be handed
 /// a text payload directly, without a delta record, a node id, or a scene to
@@ -143,7 +143,7 @@ pub(crate) fn replaces_scene(buf: &[u8]) -> bool {
 /// Validate the header, then apply every record to `pool`. A BULK header
 /// clears the pool first (full reset). Header-level failures (magic/version)
 /// return `Err` before any mutation; a RECORD-level failure mid-buffer leaves
-/// the records before it applied — fail-fast callers re-bulk after an error.
+/// the records before it applied: fail-fast callers re-bulk after an error.
 pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta, DeltaError> {
     let (count, bulk) = decode_header(buf)?;
     if bulk {
@@ -173,8 +173,8 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
             OP_UPSERT => {
                 let shape = parse_upsert(buf, body_off, body_end)?;
                 // WIRE-BOUNDARY CYCLE GUARD (P0 #13, primary defense): reject a
-                // parent link that would close a cycle — self-parent, or a
-                // multi-hop loop — BEFORE it ever lands in the pool. Checked
+                // parent link that would close a cycle (self-parent, or a
+                // multi-hop loop) BEFORE it ever lands in the pool. Checked
                 // against the pool's state as it stands right now, which is why
                 // this also catches a cycle assembled across TWO buffers (buffer
                 // 1 upserts A→B as a forward reference, buffer 2 later upserts
@@ -249,7 +249,7 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 }
                 let id = u32_at(buf, body_off);
                 // #3: capture the owning variant root(s) BEFORE the subtree's parent
-                // links are torn down by `remove` — a post-removal walk-up can't reach
+                // links are torn down by `remove`; a post-removal walk-up can't reach
                 // them. The engine invalidates these snapshots + repaints instances.
                 applied.dirty_variants.extend(pool.owning_variants_of(id));
                 let mut current = pool.get(id).map(|shape| shape.parent);

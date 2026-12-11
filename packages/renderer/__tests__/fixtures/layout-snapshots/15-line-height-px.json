@@ -1,6 +1,6 @@
 {
   "id": "15-line-height-px",
-  "description": "Explicit px line-height — overrides the auto multiplier.",
+  "description": "Explicit px line-height: overrides the auto multiplier.",
   "fragmentJson": {
     "type": "doc",
     "content": [

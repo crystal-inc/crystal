@@ -7,16 +7,16 @@
 //! There are two things to hold, because a rectangle is painted two ways:
 //!
 //! * **the radius each corner gets.** `budgeted_corner_radii` must return exactly what
-//!   the kernel's budget allows, because every RRect-shaped consumer — the
+//!   the kernel's budget allows, because every RRect-shaped consumer (the
 //!   fill silhouette without smoothing, the outside-stroke ring, the
-//!   drop-shadow mask, the dashed slice marker — carries per-corner radii
+//!   drop-shadow mask, the dashed slice marker) carries per-corner radii
 //!   rather than a contour, and a radius the model does not recognise is a
 //!   shape clicked in one place and painted in another.
 //! * **the corner itself.** With smoothing the renderer paints the kernel's
 //!   contour, so it is compared control point by control point. Without
 //!   smoothing it paints the TRUE circular arc that the kernel's cubic
 //!   approximates, so what is checked is that the model's cubic sits within
-//!   `arcEps` of that arc — the corpus's stated, measured bound on the one
+//!   `arcEps` of that arc: the corpus's stated, measured bound on the one
 //!   place the model and the paint are allowed to differ.
 
 use std::fs;
@@ -72,7 +72,7 @@ struct Case {
 struct Input {
     width: f32,
     height: f32,
-    /// `[tl, tr, br, bl]` — the engine corner order, as on the wire.
+    /// `[tl, tr, br, bl]`: the engine corner order, as on the wire.
     radii: [f32; 4],
     smoothing: f32,
 }
@@ -111,7 +111,7 @@ fn corpus() -> Corpus {
 
 /// The distance from `point` to the boundary of the rounded rectangle the
 /// renderer paints: the minimum over every boundary feature the point could
-/// belong to — the four corner arcs, and the straight part of the four edges
+/// belong to; the four corner arcs, and the straight part of the four edges
 /// between their tangent points.
 fn rrect_boundary_distance(point: (f64, f64), w: f64, h: f64, radii: [f64; 4]) -> f64 {
     const SLACK: f64 = 1e-6;
@@ -199,7 +199,7 @@ fn rectangle_geometry_matches_the_complete_ts_corpus() {
         // 2. The corner the renderer paints.
         let painted = case.input.silhouette();
         if case.effective_radii.iter().all(|radius| *radius <= 0.0) {
-            // No corner survives its budget — a plain box, and nothing curved.
+            // No corner survives its budget: a plain box, and nothing curved.
             for (verb, _) in path_records(&painted) {
                 assert!(
                     matches!(verb, PathVerb::Move | PathVerb::Line | PathVerb::Close),

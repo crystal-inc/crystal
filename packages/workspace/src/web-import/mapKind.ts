@@ -6,7 +6,7 @@ import type { NodeType } from '@repo/engine/nodes';
  *
  * No 'group' node type exists in the engine, so container kinds (`frame`)
  * become frames. `svg` is normally intercepted in `convertWebLayers` and decoded
- * to a vector subtree via the engine SVG importer — it only reaches this map (as
+ * to a vector subtree via the engine SVG importer. It only reaches this map (as
  * a `path` placeholder) in the degenerate case of empty SVG markup.
  */
 const KIND_TO_NODE_TYPE: Record<WebImportLayerNode['kind'], NodeType> = {

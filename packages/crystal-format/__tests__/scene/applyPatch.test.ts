@@ -342,7 +342,7 @@ describe('applyPatch', () => {
     const result = await applyPatch(
       doc,
       [
-        { op: 'set', id: 'user', attrs: { w: -1 }, unset: [] }, // rejected — 'user' still exists afterward
+        { op: 'set', id: 'user', attrs: { w: -1 }, unset: [] }, // rejected: 'user' still exists afterward
         { op: 'add', node: node('child', page, 'user'), index: 0 }, // 'user' is a real, existing parent
       ],
       { label: 'mixed' },
@@ -577,7 +577,7 @@ describe('applyPatch', () => {
     expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([
       ['c', 'engine-error'],
     ]);
-    // the rest of the patch still applied — the throw did not abort the whole atomic
+    // the rest of the patch still applied: the throw did not abort the whole atomic
     expect(fromWorkspace(doc).nodes.get('ok')?.attrs.x).toBe(5);
   });
 

@@ -2,12 +2,12 @@
  * The three-dots menu on the Component section header, over a REAL document.
  *
  * Every assertion reads the graph the menu just wrote to, or the accessible
- * names a user would see — never a callback spy. What the menu offers is
+ * names a user would see, never a callback spy. What the menu offers is
  * derived from canonical stored overrides, so a menu that listed something the
  * document does not own would fail here rather than in front of a user.
  *
  * `@testing-library/jest-dom` is not a dependency in this repo, so there is no
- * `toBeDisabled` / `toBeInTheDocument` / `toHaveTextContent` — the assertions
+ * `toBeDisabled` / `toBeInTheDocument` / `toHaveTextContent`: the assertions
  * read DOM properties directly.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';

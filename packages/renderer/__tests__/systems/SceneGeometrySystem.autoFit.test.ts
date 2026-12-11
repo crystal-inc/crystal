@@ -1,11 +1,11 @@
 import { geometryTestScene } from './_geometryTestScene';
 /**
- * SceneGeometrySystem — the generalized "refit container bounds to children" pass.
+ * SceneGeometrySystem: the generalized "refit container bounds to children" pass.
  *
  * Formerly ComponentSetResizer (componentSet-only). Now gates on the engine
  * predicate `isAutoFittingContainer(node)`, which ORs the node-type flag
  * (groupId: `parenting.autoFitsToChildren`) with the auto-fitting component marker
- * (componentSet). Both refit here — a group hugs its content TIGHT (no padding),
+ * (componentSet). Both refit here: a group hugs its content TIGHT (no padding),
  * a componentSet uses the padding declared by its Engine component config.
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -30,7 +30,7 @@ function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
   };
 }
 
-describe('SceneGeometrySystem — group (tight, no padding)', () => {
+describe('SceneGeometrySystem: group (tight, no padding)', () => {
   it('refits a group to the exact union of its children', () => {
     const g = createStandaloneSceneGraph();
     const group = createNode('group', {
@@ -64,7 +64,7 @@ describe('SceneGeometrySystem — group (tight, no padding)', () => {
   });
 });
 
-describe('SceneGeometrySystem — componentSet', () => {
+describe('SceneGeometrySystem: componentSet', () => {
   it('adds component set padding only while it has multiple variants', () => {
     const g = createStandaloneSceneGraph();
     const set = createNode('frame', {

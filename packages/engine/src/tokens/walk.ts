@@ -7,7 +7,7 @@ import { hasParts, hasSource } from './predicates';
  *  - color modifier `value` and `color` strings,
  *  - composite `parts` (string-valued fields).
  *
- * Read-only — used by reference extraction (`usage.collectReferencedPaths`).
+ * Read-only: used by reference extraction (`usage.collectReferencedPaths`).
  */
 export function forEachSource(
   value: TokenValue,

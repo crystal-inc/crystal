@@ -12,7 +12,7 @@ import {
  *
  * DESCENDANTS ORBIT THEIR ANCESTORS. The chain is composed as matrices by
  * `nodeWorldAffine`, so a child of a rotated frame is carried AROUND that
- * frame's centre rather than merely offset by its position — the same rule
+ * frame's centre rather than merely offset by its position: the same rule
  * render-core applies when it paints, which is what makes the two agree. Adding
  * the ancestors' `x`/`y`/`rotation` up instead (what this did before) is only
  * correct while every ancestor rotation is 0; past that the child lands
@@ -20,7 +20,7 @@ import {
  *
  * `x`/`y` ARE THE BOX ORIGIN, not the image of the local origin. They are the
  * corner the node's own `width`/`height` extend from BEFORE `rotation`/`skew`
- * are applied about its centre — precisely how `transformAffine` reads a
+ * are applied about its centre: precisely how `transformAffine` reads a
  * local transform, so `{x, y, rotation, skew}` paired with the node's size
  * reconstructs the world matrix. For a rotated node the image of local `(0, 0)`
  * is instead the SPUN top-left corner; returning that would make every consumer
@@ -32,7 +32,7 @@ import {
  *
  * `scaleX`/`scaleY` are 1 for any chain of plain rotations, and `scaleX` is
  * negative when an odd number of ancestors is mirrored. They stop being 1 only
- * when skews NEST, which genuinely stretches an axis — see
+ * when skews NEST, which genuinely stretches an axis; see
  * {@link decomposeAffine}. They are reported rather than assumed so that this
  * struct never claims a placement it cannot reproduce.
  *
@@ -57,7 +57,7 @@ export function getWorldTransform(
     // representative, so equal placements built by different routes compare
     // equal without introducing a second wrapping convention here.
     //
-    // This IS a change of value, not only of range — the old summing model
+    // This IS a change of value, not only of range: the old summing model
     // returned the raw accumulated angle, so a node at -30 no longer reports 330
     // with no ancestor rotation. Nothing is lost: an accumulated angle is not
     // recoverable from a matrix at all (720° and 0° are the same matrix), so
@@ -69,7 +69,7 @@ export function getWorldTransform(
     // The exception is SUBTRACTING two of these to get a local angle: the
     // difference of two independently wrapped values can land ±360 from the
     // intended one, which would be stored and shown to the user. Callers must
-    // therefore compose LOCAL rotations rather than difference world ones —
+    // therefore compose LOCAL rotations rather than difference world ones;
     // see `duplicateNodes`, the only place that needed it.
     rotation,
     skew,
@@ -87,7 +87,7 @@ export function getWorldTransform(
  * true relation is a matrix (the child orbits) and no offset can express it.
  * Such callers are converting a value the user is dragging in screen space, and
  * the correct fix for them is to map through `nodeWorldAffine` / `invertAffine`
- * rather than to add a vector — tracked separately, since each one also has to
+ * rather than to add a vector: tracked separately, since each one also has to
  * decide what its gesture means under rotation.
  */
 export function getParentWorldOffset(
@@ -101,14 +101,14 @@ export function getParentWorldOffset(
 
 /**
  * The local `x`/`y` a node needs UNDER `parentId` for its box CENTRE to land
- * where it is now — the primitive every reparent-preserving operation needs.
+ * where it is now: the primitive every reparent-preserving operation needs.
  *
  * THE CENTRE IS ALL THAT IS PRESERVED. This returns a position and nothing else,
  * while the node's own `rotation`/`skew` are LOCAL and stay untouched, so its
  * ORIENTATION turns by however much the two parents' orientations differ: pull a
  * node out of a frame rotated 30° to the root and the centre holds, but the node
  * spins -30° on screen. A caller that needs the whole pose held must write the
- * angles itself — `duplicateNodes` is the only one that does, composing the two
+ * angles itself: `duplicateNodes` is the only one that does, composing the two
  * LOCAL rotations for its single-level hop (see {@link getWorldTransform} for why
  * it composes rather than differencing two world angles).
  *
@@ -124,7 +124,7 @@ export function getParentWorldOffset(
  * cleanly and the origin follows by subtracting half the size.
  *
  * Reads the node's CURRENT placement, so callers must call it BEFORE moving
- * anything — including before moving any OTHER node that this one descends from.
+ * anything, including before moving any OTHER node that this one descends from.
  */
 export function localPositionUnderParent(
   graph: SceneGraphLike,

@@ -21,7 +21,7 @@ import {
 /**
  * A `browser` that records the runtime capture knobs `applyVisualProfile` pins
  * (window size / CSS viewport + DPR / color scheme) so the pinning is asserted
- * at the WDIO boundary — the same mock style the other unit tests use.
+ * at the WDIO boundary: the same mock style the other unit tests use.
  */
 function installRecordingBrowser(): {
   readonly calls: string[];
@@ -119,7 +119,7 @@ test('applyVisualProfile is a documented no-op on the native macOS target', asyn
   const profile = await applyVisualProfile(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
   // The built native app owns its window + theme, so nothing is pinned at
-  // runtime — but the reviewed profile is still returned.
+  // runtime, but the reviewed profile is still returned.
   assert.equal(profile, visualProfileFor(MACOS_TARGET));
   assert.deepEqual(recording.calls, []);
 });

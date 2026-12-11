@@ -20,8 +20,8 @@ import {
 /**
  * Any skew the model is allowed to hold. Generated up to the bound BY NAME and
  * then filtered through the same predicate the persistence boundaries use, so
- * the near-singular sliver just inside `MAX_ABS_SKEW_DEG` — which the angle
- * bound admits but the determinant bound does not — is excluded here exactly as
+ * the near-singular sliver just inside `MAX_ABS_SKEW_DEG` (which the angle
+ * bound admits but the determinant bound does not) is excluded here exactly as
  * it is there, without this file restating either rule.
  */
 const persistableSkewArb = fc
@@ -81,14 +81,14 @@ describe('flipTransform invariants', () => {
         expect(rotationsEquivalent(composed.rotation, t.rotation + 180)).toBe(
           true,
         );
-        // A half turn does not shear anything, so the skew comes back untouched
-        // — each of the two flips negated it once.
+        // A half turn does not shear anything, so the skew comes back untouched:
+        // each of the two flips negated it once.
         expect(composed.skew).toBeCloseTo(t.skew, 10);
       }),
     );
   });
 
-  it('I-F4: output rotation always in [-180, 180) — even for negative or out-of-range inputs', () => {
+  it('I-F4: output rotation always in [-180, 180), even for negative or out-of-range inputs', () => {
     const anyRotation = fc.integer({ min: -720, max: 720 });
     fc.assert(
       fc.property(
@@ -114,7 +114,7 @@ describe('flipTransform invariants', () => {
           expect(out.skew).toBeCloseTo(-t.skew, 10);
           // `flipTransform` now feeds a guarded write path, so the bound has to
           // hold on the OUTPUT, not just the input. Negation preserves
-          // magnitude, so it does — pinned rather than assumed.
+          // magnitude, so it does: pinned rather than assumed.
           expect(Math.abs(out.skew)).toBe(Math.abs(t.skew));
           expect(isPersistableSkew(out.skew)).toBe(true);
         },

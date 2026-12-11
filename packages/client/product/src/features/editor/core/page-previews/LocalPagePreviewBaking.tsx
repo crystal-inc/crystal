@@ -18,7 +18,7 @@ import { createPagePreviewMainResources } from './pagePreviewMainResources';
 import { startPagePreviewWorker } from './startPagePreviewWorker';
 
 /**
- * Keeps the open document's page previews current while it is mounted — for a
+ * Keeps the open document's page previews current while it is mounted, for a
  * LOCAL document only, whose catalog stores the pictures this device renders.
  * A hosted document's previews are rendered by the server.
  */

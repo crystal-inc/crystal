@@ -1,7 +1,7 @@
 /**
  * `useTokenDraft` seeds its state from `init` at MOUNT only, so re-pointing the
  * editor at another Token is a REMOUNT: every open mints a new target `key`
- * (`useTokenEditor`), and the call site keys the editor on it — React's
+ * (`useTokenEditor`), and the call site keys the editor on it; React's
  * reset-with-key, no effect choreography. This locks that contract.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -37,7 +37,7 @@ function seed(doc: WorkspaceDoc) {
   });
 }
 
-describe('Token editor — re-targets via key remount', () => {
+describe('Token editor: re-targets via key remount', () => {
   afterEach(() => cleanup());
 
   it('alpha → beta updates the Name field (reset-with-key)', async () => {

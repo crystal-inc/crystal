@@ -934,7 +934,7 @@ function buildComponentInstancePropertyOverridesScenario(
 
     // A caption INSIDE the component. Text is the one thing an instance can
     // only show if the path that paints it carries the frame's text layout, and
-    // which path an instance takes depends on how many instances there are —
+    // which path an instance takes depends on how many instances there are,
     // so a component with a label is the shape that tells the two apart.
     const captionProperties = { ...BASELINE, fontSize: 32 };
     const captionBase = createNode(
@@ -1667,7 +1667,7 @@ function buildAutoLayoutConformanceScenario(
  * and no single node carries them all.
  *
  * The names are the E2E selectors, so they are declared once here and asserted
- * unique at module load — before any workspace can be built from them.
+ * unique at module load, before any workspace can be built from them.
  */
 const TOKENS_FIXTURE_NAMES = {
   rectangle: 'Rectangle',
@@ -1767,7 +1767,7 @@ const TOKENS_TEXT_PROPERTIES: TextCreationProperties = {
  * Measured in a real browser at 1200 x 687 with the `tokens` scenario prepared
  * and the Tokens work space open. The renderer surface is the whole window and
  * this scenario freezes the viewport at `{ x: 0, y: 0, scale: 1 }`, so a world
- * point lands at `screen = world + (6, 42)` — 42 for the top bar, 6 for the
+ * point lands at `screen = world + (6, 42)`: 42 for the top bar, 6 for the
  * work-surface gutter. Each rect below is the measured screen rect shifted back
  * by that offset.
  *
@@ -1779,7 +1779,7 @@ const TOKENS_TEXT_PROPERTIES: TextCreationProperties = {
  *   AI prompt      575..1045 x 517..687    569..1039 x 475..645
  *
  * Every one of them is OPAQUE, so a fixture underneath one is not merely hard to
- * click — it reads as that surface's white fill to a pixel probe, which is a
+ * click. It reads as that surface's white fill to a pixel probe, which is a
  * passing assertion about the wrong thing.
  *
  * They do not all relate to the canvas the same way, and the difference matters
@@ -1788,13 +1788,13 @@ const TOKENS_TEXT_PROPERTIES: TextCreationProperties = {
  * Layers card, the inspector and the AI prompt float over the surface and take
  * nothing from it. The camera a scenario installs is aimed at the surface
  * measured as if NOTHING were docked, precisely so a fixture's coordinates do
- * not depend on which panels a previous case left open — the numbers above are
+ * not depend on which panels a previous case left open: the numbers above are
  * where these surfaces sit on screen, not a description of what the canvas
  * thinks its frame is.
  *
  * Three edges are structural rather than observed, and hold on any window: the
  * work space is 420 wide, the Layers card is 264 wide one gutter in from it,
- * and the inspector is 264 wide inset 12 from the right — which is what puts
+ * and the inspector is 264 wide inset 12 from the right, which is what puts
  * its left edge on screen 924 here. The inspector is absent until something is
  * selected, and every apply case selects first, so it is present for all of
  * them.
@@ -1805,7 +1805,7 @@ const TOKENS_TEXT_PROPERTIES: TextCreationProperties = {
  *   where the whole stack sits 113px lower and this bound stops binding; 687 is
  *   the tighter dev-loop window, so its measurement is the one to place against.
  * - The Layers card is anchored to the TOP and sized by the document it lists.
- *   250 is where it ends with the tree as prepared — four roots, every parent
+ *   250 is where it ends with the tree as prepared: four roots, every parent
  *   collapsed. Revealing a selection expands ancestors, so a spec reaching an
  *   auto-layout child adds two 28px rows and pushes that edge to 306.
  *   `layersCardExpanded` is that reach. It is also why the three subjects a
@@ -1835,13 +1835,13 @@ export const TOKENS_CHROME_RECTS = {
  * column to the right of the Layers card, and the band underneath the card.
  * The three subjects a spec probes on the canvas take the column, because the
  * column is the part that stays clear when the layer tree grows. Auto Frame is
- * 250 wide and cannot fit there, so it takes the band — the right trade, since
+ * 250 wide and cannot fit there, so it takes the band: the right trade, since
  * auto-layout is read back through the properties panel and never off the
  * canvas, and its centre clears the expanded card anyway.
  *
  * Subjects keep at least 20 world units between their boxes so a probe aimed at
- * one centre cannot land on a neighbour, and every centre — the two auto-layout
- * children included — clears `layersCardExpanded`. What is left over is the
+ * one centre cannot land on a neighbour, and every centre, the two auto-layout
+ * children included, clears `layersCardExpanded`. What is left over is the
  * pocket below `Text`, which `tokens.edges` draws its fresh shape into.
  */
 function seedTokensSubjects(graph: SceneGraphLike): void {
@@ -2050,8 +2050,8 @@ function seedTokensSubjects(graph: SceneGraphLike): void {
  * modal is the behaviour those specs are about, and a seeded Set would let one
  * pass without ever exercising it.
  *
- * Every spec that is about something ELSE — applying, type scope, Set statuses,
- * selection, the edge cases — takes `tokens-library` instead, where the same
+ * Every spec that is about something ELSE (applying, type scope, Set statuses,
+ * selection, the edge cases) takes `tokens-library` instead, where the same
  * four subjects arrive with a Token library already written.
  */
 function buildTokensScenario(context: E2EScenarioBuildContext): void {
@@ -2098,7 +2098,7 @@ export const TOKENS_LIBRARY_SETS = {
 
 type TokensLibrarySetKey = keyof typeof TOKENS_LIBRARY_SETS;
 
-/** Cascade order — the order the panel lists the Sets in. */
+/** Cascade order: the order the panel lists the Sets in. */
 const TOKENS_LIBRARY_SET_ORDER: readonly TokensLibrarySetKey[] = [
   'core',
   'primitives',
@@ -2130,7 +2130,7 @@ export type TokensLibraryResolved =
   /**
    * A Token that does not resolve at all, and the reason. A disabled Set is
    * absent from the resolution context entirely, so its Tokens have no value
-   * to compare against — which is exactly what a Set-status spec asserts.
+   * to compare against, which is exactly what a Set-status spec asserts.
    */
   | { readonly kind: 'unresolvable'; readonly reason: 'disabled-set' };
 
@@ -2163,16 +2163,16 @@ interface TokensLibrarySeed {
 /**
  * The library, as one table.
  *
- * It is the SEED and the published surface at once — the Tokens written into
+ * It is the SEED and the published surface at once: the Tokens written into
  * the document are derived from these rows, and so are the constants a spec
  * addresses them by. A spec that hard-coded `'color.primary.500'` beside a
  * fixture that also hard-codes it would eventually be asserting against a
  * Token that no longer exists, and nothing would say so.
  *
  * Every value is chosen to DIFFER visibly from what the four subjects already
- * carry — the rectangle is 190 x 130 in a blue that is not `#ff00ff`, its
+ * carry (the rectangle is 190 x 130 in a blue that is not `#ff00ff`, its
  * stroke is 4 wide, the auto-layout frame's gap is 20, the text is Inter 32 at
- * weight 400 — because a Token that resolves to what the node already showed
+ * weight 400) because a Token that resolves to what the node already showed
  * proves nothing when it is applied.
  */
 const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
@@ -2301,7 +2301,7 @@ const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
   },
   {
     // Every optional field is authored too, so applying it to the text node
-    // moves every text property at once — which is the whole claim a
+    // moves every text property at once, which is the whole claim a
     // typography Token makes.
     type: 'typography',
     path: 'typography.heading',
@@ -2373,7 +2373,7 @@ const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
     },
   },
 
-  // The three derived Tokens — a reference, an expression, a modifier. Each
+  // The three derived Tokens: a reference, an expression, a modifier. Each
   // resolves through a different path in the resolver and each lands on a
   // Property the same way a literal does, which is the claim.
   {
@@ -2457,12 +2457,12 @@ function tokensLibraryEntry(seed: TokensLibrarySeed): TokensLibraryEntry {
 export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
   Object.freeze(TOKENS_LIBRARY_SEEDS.map(tokensLibraryEntry));
 
-/** The library by path — how a spec looks one Token up. */
+/** The library by path: how a spec looks one Token up. */
 export const TOKENS_LIBRARY_BY_PATH: ReadonlyMap<string, TokensLibraryEntry> =
   new Map(TOKENS_LIBRARY_ENTRIES.map((entry) => [entry.path, entry]));
 
 /**
- * One exemplar per Token type — the matrix a per-type spec walks.
+ * One exemplar per Token type: the matrix a per-type spec walks.
  *
  * Exactly one row per registered type, and the assertion lives in the
  * catalogue test rather than here: a registry that grew a type would otherwise
@@ -2476,7 +2476,7 @@ export const TOKENS_LIBRARY_BY_TYPE: ReadonlyMap<
 ).reduce<Map<TokenType, TokensLibraryEntry>>(
   // The FIRST row of each type is its exemplar. The later rows of a type are
   // the sibling and the derived cases, which exist for their placement or
-  // their resolution — a per-type matrix that walked them would be applying
+  // their resolution: a per-type matrix that walked them would be applying
   // `color` three times and calling it three types.
   (byType, entry) =>
     byType.has(entry.type) ? byType : byType.set(entry.type, entry),
@@ -2493,7 +2493,7 @@ export const TOKENS_LIBRARY_CASES = {
   reference: 'color.brand',
   /** Resolves through an expression over a Token in the reference-only Set. */
   arithmetic: 'spacing.double',
-  /** The same base as `reference`, lightened — so the two must not be equal. */
+  /** The same base as `reference`, lightened, so the two must not be equal. */
   modifier: 'color.tint',
   /** A Token sitting beside a folder, which the tree has to order above it. */
   folderSibling: 'color.400',
@@ -2553,7 +2553,7 @@ function seedTokensLibrary(tokens: TokenStore): void {
  * Tokens are nearly free, so this scenario carries every type and every
  * resolution shape a spec might want to reach for.
  *
- * Sets and Tokens are DOCUMENT DATA, exactly as the nodes are — this seeds them
+ * Sets and Tokens are DOCUMENT DATA, exactly as the nodes are. This seeds them
  * the way it seeds a rectangle, and performs no user action to do it.
  */
 function buildTokensLibraryScenario(context: E2EScenarioBuildContext): void {

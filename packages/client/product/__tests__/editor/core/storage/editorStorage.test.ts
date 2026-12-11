@@ -5,7 +5,7 @@ import {
 } from '@/features/editor/core/storage/editorStorage';
 
 /**
- * Runs in the node project (no DOM), so `window` is absent by default — stub a
+ * Runs in the node project (no DOM), so `window` is absent by default: stub a
  * minimal in-memory `window.localStorage` so the seam has a backing store.
  */
 function createLocalStorageMock() {

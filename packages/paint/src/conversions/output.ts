@@ -22,7 +22,7 @@ export function cssToRgb24(raw: string): number {
 /**
  * Parses any CSS color string into a packed `0xRRGGBBAA` straight-alpha integer.
  * The 32-bit sibling of {@link cssToRgb24}: it keeps the alpha channel instead of
- * dropping it. This is the render-core chrome-wire color format — the Rust side
+ * dropping it. This is the render-core chrome-wire color format: the Rust side
  * unpacks R from the top byte and A from the bottom (`0xRRGGBBAA`). Alpha comes
  * from the string (`rgba(…)` / `#RRGGBBAA`), defaulting to opaque; an
  * unparseable string is opaque black.

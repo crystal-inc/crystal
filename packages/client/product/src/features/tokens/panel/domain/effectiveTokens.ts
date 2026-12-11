@@ -1,6 +1,6 @@
 /**
  * The Tokens a designer sees in the panel list: what resolves under the active
- * Themes across every participating Set, or — narrowed to one Set — that Set's
+ * Themes across every participating Set, or, narrowed to one Set, that Set's
  * Tokens with the reason any of them cannot be applied.
  *
  * Pure. Applicability is the engine's `getEnabledPaths()` answer, never a second

@@ -13,7 +13,7 @@ import {
 import type { GeometryProjectionEnvironment } from '../geometry-projection/environment';
 
 /**
- * Where a text node's FIRST BASELINE sits below the top of its own box —
+ * Where a text node's FIRST BASELINE sits below the top of its own box:
  * the one number `crossAxisAlign: 'baseline'` positions a row from.
  *
  * It comes from the same current-payload metrics that size the node. The

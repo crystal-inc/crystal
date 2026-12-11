@@ -2,10 +2,10 @@
  * Tests for the empty-delete behavior in useEditingStore.exitEditing().
  *
  * Contract:
- *  - useTextEditMode.unmount() ONLY destroys the EditorView — safe to call
+ *  - useTextEditMode.unmount() ONLY destroys the EditorView: safe to call
  *    on every React effect cleanup (strict-mode double-mount).
  *  - useEditingStore.exitEditing() is the ONLY path that deletes an empty
- *    text node — only called on real user exit.
+ *    text node: only called on real user exit.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as Y from 'yjs';
@@ -108,7 +108,7 @@ describe('text creation properties handoff', () => {
 // Tests
 // ---------------------------------------------------------------------------
 
-describe('exitEditing — empty-delete contract', () => {
+describe('exitEditing: empty-delete contract', () => {
   it('exitEditing deletes an empty text node', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `test-${crypto.randomUUID()}`,
@@ -243,7 +243,7 @@ describe('exitEditing — empty-delete contract', () => {
 
     // Simulate React 19 strict-mode: effect cleanup fires (unmount) WITHOUT
     // exitEditing having been called. The node must survive.
-    // (useTextEditMode.unmount is now a no-op regarding deletes — we test the
+    // (useTextEditMode.unmount is now a no-op regarding deletes; we test the
     // store contract directly: unmount = just destroy view, no delete.)
     //
     // We don't mount PM here (requires DOM). What we test is the CONTRACT:
@@ -251,7 +251,7 @@ describe('exitEditing — empty-delete contract', () => {
     // long as exitEditing is never called, the node should persist regardless
     // of how many times unmount is invoked.
 
-    // exitEditing was never called — node must still be present.
+    // exitEditing was never called: node must still be present.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(page.sceneGraph.getNode(textNodeId)).toBeDefined();
   });
@@ -259,7 +259,7 @@ describe('exitEditing — empty-delete contract', () => {
   it('page switch mid-edit: cleanup still targets the original page graph', async () => {
     // Regression for the cleanup-microtask-vs-page-switch race:
     // `usePageChangeExitEditing` and `attachActivePageScene` both listen to
-    // `useActivePageStore`. Subscribers fire synchronously in order —
+    // `useActivePageStore`. Subscribers fire synchronously in order:
     // `exitEditing` first (queues the cleanup microtask), then
     // `attachSceneGraph(newPageGraph)` swaps the scene store. If the
     // microtask reads the scene store at execution time, it sees the NEW
@@ -310,7 +310,7 @@ describe('exitEditing — empty-delete contract', () => {
     useEditingStore.getState().exitEditing();
     useSceneStore.setState({ graph: pageB.sceneGraph } as never);
 
-    // Microtask resolves — cleanup should target page A (captured at
+    // Microtask resolves: cleanup should target page A (captured at
     // enterEditing), not the currently-active page B.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -328,7 +328,7 @@ describe('exitEditing — empty-delete contract', () => {
 // ---------------------------------------------------------------------------
 // Undo integration: editing-mode entry / exit produce stack items that the
 // user can cmd+z. The behaviour: double-clicking a text
-// node, then cmd+z, exits the editing surface — and deleting an
+// node, then cmd+z, exits the editing surface, and deleting an
 // empty text via "click away" can be undone back to "in editing on the
 // restored node".
 // ---------------------------------------------------------------------------
@@ -428,7 +428,7 @@ describe('editing-mode undo integration', () => {
     expect(page.sceneGraph.getNode(textNodeId)).toBeDefined();
     expect(useEditingStore.getState().nodeId).toBe(textNodeId);
 
-    // Exit a SECOND time — should delete the (still-empty) node again.
+    // Exit a SECOND time: should delete the (still-empty) node again.
     useEditingStore.getState().exitEditing();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(page.sceneGraph.getNode(textNodeId)).toBeUndefined();

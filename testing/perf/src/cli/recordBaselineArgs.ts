@@ -1,18 +1,18 @@
 /**
- * Pure argv parser for `cli/recordBaseline.ts` — no filesystem, no process
+ * Pure argv parser for `cli/recordBaseline.ts`: no filesystem, no process
  * exit, no console output, so every branch is a cheap in-process unit test.
  */
 import { runParseArgs } from './args';
 import { renderUsage, type CliOptionSpec } from './renderUsage';
 
-/** `sha: null` means "not given" — a pure parser reports absence; the caller decides whether
+/** `sha: null` means "not given": a pure parser reports absence; the caller decides whether
  *  that's an error (it is here, once `help` is ruled out). */
 export interface RecordBaselineArgs {
   sha: string | null;
   help: boolean;
 }
 
-/** Keys double as flag names (`--${key}`) and feed `renderUsage` below —
+/** Keys double as flag names (`--${key}`) and feed `renderUsage` below:
  *  one declaration per option, parsed AND documented from it. */
 export const OPTIONS = {
   sha: {

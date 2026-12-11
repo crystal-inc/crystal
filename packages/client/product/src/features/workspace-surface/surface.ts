@@ -17,11 +17,11 @@ import { workspaceControls } from './controls';
 
 /**
  * Build the WorkspaceSurface for plugins. The surface exposes:
- *   - events / reads / awareness — wired to product stores, document, and presence
- *   - actions — direct re-exports of canonical core/operations (SSOT)
- *   - controls — session-state mutators (viewport focus, etc.)
- *   - transact — runs plugin batches through the canonical workspace action boundary
- *   - signal — a long-lived AbortSignal that fires when the workspace exits
+ *   - events / reads / awareness: wired to product stores, document, and presence
+ *   - actions: direct re-exports of canonical core/operations (SSOT)
+ *   - controls: session-state mutators (viewport focus, etc.)
+ *   - transact: runs plugin batches through the canonical workspace action boundary
+ *   - signal: a long-lived AbortSignal that fires when the workspace exits
  */
 export function createWorkspaceSurface(
   doc: WorkspaceDoc,

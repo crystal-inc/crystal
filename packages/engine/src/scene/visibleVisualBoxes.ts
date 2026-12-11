@@ -13,7 +13,7 @@ import type { SceneGraphLike } from './SceneGraphLike';
  * every clipping ancestor.
  *
  * The walk starts at `startIds` rather than iterating the node map, so a
- * hidden node suppresses its complete subtree — what a viewer sees, not what
+ * hidden node suppresses its complete subtree: what a viewer sees, not what
  * the document contains. Inert containers (component sets) are
  * traversal-only: they never paint themselves, so only their children
  * contribute. Shared by every "where is the artwork" question in

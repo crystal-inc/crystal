@@ -29,7 +29,7 @@ export interface InsertAtWorldPointOptions {
  * Insert a pre-built `BaseNode` at a world coordinate.
  *
  * The node's `transform.x` / `transform.y` are set to place the root at the
- * given world point — adjusted by the parent's world offset when parented
+ * given world point: adjusted by the parent's world offset when parented
  * into a frame, so the on-screen position matches regardless of nesting.
  * Pass `(worldX, worldY)` representing where you want the root to land in
  * world space; any pre-existing values on `node.components.transform.x/y`
@@ -38,18 +38,18 @@ export interface InsertAtWorldPointOptions {
  * Steps:
  *  1. Find the frame containing (worldX, worldY) via `findFrameAtPoint`.
  *  2. If `parentPredicate` rejects the frame, fall back to root.
- *  3. Set `node.components.transform.x/y` — either to (worldX, worldY) at
+ *  3. Set `node.components.transform.x/y`: either to (worldX, worldY) at
  *     root, or to the parent-local equivalent when nested.
  *  4. `graph.addNode(node, parentId?)`.
  *  5. If the node carries a transient `_children` subtree (e.g. from
  *     `parseSvg`), recursively attach descendants via `attachTransientChildren`.
- *  6. `maybeAbsorbAfterPlace` — section nodes absorb overlapping siblings.
+ *  6. `maybeAbsorbAfterPlace`: section nodes absorb overlapping siblings.
  *
  * The caller wraps the call in their own atomic boundary
  * (`doc.atomic(...)` or `state.commit(...)`) when grouped undo matters.
  *
  * `node` must already have an `id` (e.g. from `createNode`). The function
- * mutates `node.components.transform` — pass a fresh node, not one already
+ * mutates `node.components.transform`: pass a fresh node, not one already
  * in the graph.
  *
  * Returns the inserted node's id.

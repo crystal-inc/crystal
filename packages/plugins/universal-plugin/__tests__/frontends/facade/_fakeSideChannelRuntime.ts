@@ -22,7 +22,7 @@ import type {
 /**
  * A {@link PluginRuntime} whose R5 side-channel slots are REAL capabilities
  * (`createNotify` / `createViewport` / `createImage` / `createClientStorage` /
- * `createFonts`) over the fake ports — the exact composition R5b's `pluginBackend`
+ * `createFonts`) over the fake ports: the exact composition R5b's `pluginBackend`
  * performs, minus the concrete apps/web ports. Used by the figma / penpot façade
  * side-channel tests: the façade reads `runtime.*`, the capability drives the fake
  * port, the test asserts against the port. `ui` / `events` / `closeSession` are

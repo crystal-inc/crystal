@@ -1,16 +1,16 @@
 /// <reference types="@figma/plugin-typings" />
 
 /**
- * An in-memory subset of Figma's `PluginAPI` — enough surface for the figma
+ * An in-memory subset of Figma's `PluginAPI`: enough surface for the figma
  * backend's op-apply / hydrate / selection paths to run end-to-end with no real
  * Figma and no network. Underscore-prefixed so vitest's test discovery ignores it.
  *
  * Fakes are allowed the single localized `as unknown as PluginAPI` on the factory
- * return (structural, not behavioural) — the object below only implements the
+ * return (structural, not behavioural): the object below only implements the
  * handful of methods the backend actually calls.
  */
 
-/** The mutable node record the fake materializes — figma-shaped, backend-writable. */
+/** The mutable node record the fake materializes: figma-shaped, backend-writable. */
 export interface FakeNode {
   id: string;
   type: string;
@@ -23,40 +23,40 @@ export interface FakeNode {
   opacity: number;
   visible: boolean;
   locked: boolean;
-  /** `MinimalBlendMixin.blendMode` — on every scene node. */
+  /** `MinimalBlendMixin.blendMode`: on every scene node. */
   blendMode: BlendMode;
   fills: Paint[];
-  /** `MinimalStrokesMixin.strokes` — the paint array (one SOLID per neutral stroke). */
+  /** `MinimalStrokesMixin.strokes`: the paint array (one SOLID per neutral stroke). */
   strokes: Paint[];
-  /** `MinimalStrokesMixin.strokeWeight` — ONE node-level weight shared across all paints. */
+  /** `MinimalStrokesMixin.strokeWeight`: ONE node-level weight shared across all paints. */
   strokeWeight: number;
-  /** `MinimalStrokesMixin.strokeAlign` — ONE node-level alignment shared across all paints. */
+  /** `MinimalStrokesMixin.strokeAlign`: ONE node-level alignment shared across all paints. */
   strokeAlign: 'CENTER' | 'INSIDE' | 'OUTSIDE';
-  /** `MinimalStrokesMixin.dashPattern` — node-level, present only when the stroke is dashed. */
+  /** `MinimalStrokesMixin.dashPattern`: node-level, present only when the stroke is dashed. */
   dashPattern?: number[];
-  /** `MinimalStrokesMixin.strokeCap` — node-level dash end cap, present only when dashed. */
+  /** `MinimalStrokesMixin.strokeCap`: node-level dash end cap, present only when dashed. */
   strokeCap?: StrokeCap;
-  /** `IndividualStrokesMixin.strokeTopWeight` — per-side weight on rect/frame-like nodes. */
+  /** `IndividualStrokesMixin.strokeTopWeight`: per-side weight on rect/frame-like nodes. */
   strokeTopWeight: number;
-  /** `IndividualStrokesMixin.strokeRightWeight` — per-side weight on rect/frame-like nodes. */
+  /** `IndividualStrokesMixin.strokeRightWeight`: per-side weight on rect/frame-like nodes. */
   strokeRightWeight: number;
-  /** `IndividualStrokesMixin.strokeBottomWeight` — per-side weight on rect/frame-like nodes. */
+  /** `IndividualStrokesMixin.strokeBottomWeight`: per-side weight on rect/frame-like nodes. */
   strokeBottomWeight: number;
-  /** `IndividualStrokesMixin.strokeLeftWeight` — per-side weight on rect/frame-like nodes. */
+  /** `IndividualStrokesMixin.strokeLeftWeight`: per-side weight on rect/frame-like nodes. */
   strokeLeftWeight: number;
   cornerRadius: number;
   topLeftRadius: number;
   topRightRadius: number;
   bottomRightRadius: number;
   bottomLeftRadius: number;
-  /** `BlendMixin.effects` — the native ambient figma `Effect[]`, on every scene node. */
+  /** `BlendMixin.effects`: the native ambient figma `Effect[]`, on every scene node. */
   effects: Effect[];
   componentProperties?: Record<
     string,
     { type: string; value: string | boolean }
   >;
   setProperties?(values: Record<string, string | boolean>): void;
-  /** `BaseFrameMixin.clipsContent` — ONLY frames carry it (present for FRAME nodes). */
+  /** `BaseFrameMixin.clipsContent`: ONLY frames carry it (present for FRAME nodes). */
   clipsContent?: boolean;
   removed: boolean;
   parent: FakeNode | FakePage | null;
@@ -236,7 +236,7 @@ export function createFakeFigma(): FakeFigma {
             },
           }
         : {}),
-      // Only a frame carries `clipsContent` (BaseFrameMixin) — a rect/ellipse must
+      // Only a frame carries `clipsContent` (BaseFrameMixin): a rect/ellipse must
       // NOT have the key, so `'clipsContent' in node` is false and the adapter's
       // container guard rejects a clipContent write on it.
       ...(type === 'FRAME'

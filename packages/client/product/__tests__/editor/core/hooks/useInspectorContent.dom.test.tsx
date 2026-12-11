@@ -56,7 +56,7 @@ afterEach(() => {
   });
   useToolStore.setState({
     activeTool: 'move',
-    // These cases mutate `activeSubTools`, so restore the store's seed —
+    // These cases mutate `activeSubTools`, so restore the store's seed;
     // otherwise a 'slice' sub-tool leaks into every later case in the file.
     activeSubTools: {
       move: 'move',

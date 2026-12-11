@@ -239,8 +239,8 @@ type DialogKeys = AssertTrue<
   >
 >;
 /**
- * A scoped lookup answers with the SAME control the document-scoped one does —
- * that identity is the point, so a spec reads the same either way.
+ * A scoped lookup answers with the SAME control the document-scoped one does.
+ * That identity is the point, so a spec reads the same either way.
  */
 type DialogPropertyReturn = AssertTrue<
   Exact<DialogHarness['property'], EditorHarness['property']>

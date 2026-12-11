@@ -1,7 +1,7 @@
 export const CANONICAL_JSON_LIMITS = Object.freeze({
   maxDepth: 256,
   /**
-   * The longest ORDINARY string a canonical value may carry — a node name, a
+   * The longest ORDINARY string a canonical value may carry: a node name, a
    * text run, an id. `@repo/engine` independently chose the same number for a
    * scene snapshot's fields, so it is the shared understanding of "a field",
    * and it stays the default for every caller that does not say otherwise.
@@ -16,11 +16,11 @@ export const CANONICAL_JSON_LIMITS = Object.freeze({
  * serialized document travels as one `string`, and asking a per-field cap
  * whether a document fits is a category error. Raising the ceiling is
  * therefore a statement about what is being hashed, made at the site that
- * knows — never a module-wide loosening for everyone else.
+ * knows, never a module-wide loosening for everyone else.
  *
  * It is a BUDGET, not an escape hatch: there is no way to say "unbounded".
  *
- * The unit is UTF-16 code units, the unit `String.length` reports — NOT bytes.
+ * The unit is UTF-16 code units, the unit `String.length` reports: NOT bytes.
  * A caller deriving this from a byte budget is safe in one direction only:
  * every UTF-16 code unit costs at least one UTF-8 byte, so a code-unit ceiling
  * set at a byte budget can never admit a string that exceeds those bytes. The
@@ -209,7 +209,7 @@ export function assertCanonicalJsonValue(
  * - `INSPECT_ONLY` returns the value itself;
  * - `CLONE` copies captured descriptors, sharing only codec-owned immutable byte leaves;
  * - `TEXT` returns the canonical JSON text, built from the same captured
- *   descriptors in the same pass — so stringifying no longer walks the value a
+ *   descriptors in the same pass, so stringifying no longer walks the value a
  *   second time, and never reads a property through ordinary Get.
  */
 const INSPECT_ONLY = 0;
@@ -220,8 +220,8 @@ type InspectionOutput = typeof INSPECT_ONLY | typeof CLONE | typeof TEXT;
 const ARRAY_INDEX_KEY = /^(0|[1-9]\d*)$/;
 
 /**
- * The UTF-8 length of `text`, exactly as `TextEncoder` would encode it — a lone
- * surrogate becomes U+FFFD (3 bytes) — without allocating the encoding.
+ * The UTF-8 length of `text`, exactly as `TextEncoder` would encode it (a lone
+ * surrogate becomes U+FFFD (3 bytes)) without allocating the encoding.
  */
 function utf8ByteLength(text: string): number {
   let bytes = 0;
@@ -244,8 +244,8 @@ function utf8ByteLength(text: string): number {
 /**
  * The key list an ordinary dense array reports: `'0'…'length - 1'` in order,
  * then `'length'`. A list in this shape passes the general per-key check below
- * by construction, so recognising it is only a shortcut; any other list —
- * a proxy's reordering included — still takes the general check.
+ * by construction, so recognising it is only a shortcut; any other list,
+ * a proxy's reordering included, still takes the general check.
  */
 function isDenseIndexKeyList(
   keys: readonly (string | symbol)[],
@@ -268,8 +268,8 @@ function inspectCanonicalJsonValue(
   output: InspectionOutput,
   /**
    * Whether the caller reads `byteLength`. A finite `maxBytes` always counts,
-   * because the bound has to be enforced; with neither, counting is skipped —
-   * it can never throw and nobody reads it.
+   * because the bound has to be enforced; with neither, counting is skipped.
+   * It can never throw and nobody reads it.
    */
   needsByteLength: boolean,
   maxStringLength: number,
@@ -306,8 +306,8 @@ function inspectCanonicalJsonValue(
       );
   };
 
-  // The path to the value being visited, kept as raw segments — an index for
-  // an array item, a key for a member — and only spelled out when an error or
+  // The path to the value being visited, kept as raw segments (an index for
+  // an array item, a key for a member) and only spelled out when an error or
   // an allocation hook needs it, so a value that passes builds no path text.
   const segments: (string | number)[] = [];
   const pathAt = (): string => {
@@ -470,8 +470,8 @@ function inspectCanonicalJsonValue(
     stack.pop();
     if (copy) return copy;
     if (!members) return current;
-    // Members print in UTF-16 code-unit key order — the order `Array#sort`
-    // gives strings — whatever order the object was built in.
+    // Members print in UTF-16 code-unit key order, the order `Array#sort`
+    // gives strings, whatever order the object was built in.
     let order = keys as string[];
     if (keys.length > 1) {
       const byKey = new Map<string, string>();
@@ -572,7 +572,7 @@ const SHA256_K = new Int32Array([
  * foreign code, so one call can never observe another's use of it. These are
  * scratch, not a cache: nothing read from them outlives the call that wrote
  * it, and the text scratch is only REUSED up to {@link SHA256_SCRATCH_RETAIN}
- * bytes — a larger input gets a buffer of its own, released with the call.
+ * bytes; a larger input gets a buffer of its own, released with the call.
  */
 const SHA256_STATE = new Int32Array(8);
 const SHA256_SCHEDULE = new Int32Array(64);
@@ -676,7 +676,7 @@ function sha256Digest(bytes: Uint8Array, length: number): string {
   sha256Blocks(bytes, 0, whole);
 
   // Padding (FIPS 180-4 §5.1.1): 0x80, zeros, then the bit length as a 64-bit
-  // big-endian integer — in one block, or two when the remainder leaves no
+  // big-endian integer, in one block, or two when the remainder leaves no
   // room for the length.
   const tail = SHA256_TAIL;
   const remainder = length - whole;
@@ -716,12 +716,12 @@ function sha256Digest(bytes: Uint8Array, length: number): string {
  * The byte overload exists so binary content identities (a CRDT state
  * snapshot, an encoded resource) share the monorepo's one hashing primitive
  * instead of reaching for a digest that carries an unrelated compatibility
- * contract. Sync by design — Web Crypto's `subtle.digest` is async and cannot
+ * contract. Sync by design: Web Crypto's `subtle.digest` is async and cannot
  * back a synchronous content address.
  *
  * Text is encoded straight into reused scratch rather than a fresh array, and
  * bytes are compressed in place; only the final one or two padded blocks are
- * copied. The digest is the standard one — pinned by vectors and a corpus
+ * copied. The digest is the standard one: pinned by vectors and a corpus
  * compared against `node:crypto`.
  */
 export function sha256(value: string | Uint8Array): string {

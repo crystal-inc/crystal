@@ -3,12 +3,12 @@ import type { ParsedLiteral } from './source/literalParsers';
 
 /**
  * The base font size to measure a `rem` against when there is NO document to
- * ask — a bare token map resolved on its own, a codec reading a file that
+ * ask: a bare token map resolved on its own, a codec reading a file that
  * carries no `metadata.baseFontSize`, an import validator.
  *
  * A document does have the setting: it is per-document, authored in
  * Preferences and read back through `TokenStore.getBaseFontSize()`. So this is
- * the value used when there is nothing to read it from — never the value used
+ * the value used when there is nothing to read it from, never the value used
  * always. Reaching for it inside a function that was handed a document (or a
  * resolution context built from one) is the bug it exists to make visible.
  */
@@ -16,7 +16,7 @@ export const DEFAULT_BASE_FONT_SIZE = 16;
 
 /**
  * Convert a parsed dimension literal to a px number. This is where "a Token
- * always resolves to px" is actually true — every other layer either produces
+ * always resolves to px" is actually true: every other layer either produces
  * one of these literals or consumes the number this returns.
  *
  * `em` is read as `rem` deliberately: the Token model has no cascade to measure
@@ -24,7 +24,7 @@ export const DEFAULT_BASE_FONT_SIZE = 16;
  * carries one. Tokens Studio makes the same substitution.
  *
  * `%` is a RATIO, so it divides by a hundred rather than dropping its unit.
- * That is what lets a percent compose — `50% * 20px` is 10 — and it is the one
+ * That is what lets a percent compose (`50% * 20px` is 10) and it is the one
  * place this model deliberately parts company with both reference tools, which
  * turn `50%` into a bare 50 and silently change what it means.
  *
@@ -78,7 +78,7 @@ export function narrowString(literal: ParsedLiteral): string {
 
 /**
  * Narrow a parsed literal to a number. Handles dimension (which needs
- * `baseFontSize` for rem/em) and fontWeight literals (which never do — the
+ * `baseFontSize` for rem/em) and fontWeight literals (which never do: the
  * argument is still required, so one narrowing call reads like the next and a
  * caller cannot decide per literal whether the document's setting matters).
  */

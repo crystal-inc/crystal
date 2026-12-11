@@ -388,7 +388,7 @@ describe('captureSourceFonts: one normalization per distinct instance', () => {
   it('charges the decoded budget once per request, as one-at-a-time normalization did', async () => {
     // Three requests decode ~1.87 MB, their two distinct instances ~1.25 MB, and the two
     // embeds ~1.67 MB of data URL. 12 px and 14 px share an instance but remain two requests,
-    // so the decoded budget trips either way — and only because each request is charged.
+    // so the decoded budget trips either way, and only because each request is charged.
     const limits = { ...DEFAULT_CAPTURE_LIMITS, maxTotalAssetBytes: 1_750_000 };
     for (const oneAtATime of [true, false])
       await expect(

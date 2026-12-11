@@ -4,7 +4,7 @@ type TextAutoResize = TextComponent['autoResize'];
 type Axis = 'horizontal' | 'vertical';
 
 /**
- * Text "Hug" on a sizing axis IS text auto-resize on that axis — Figma's W/H
+ * Text "Hug" on a sizing axis IS text auto-resize on that axis; Figma's W/H
  * sizing dropdown and the Text resize modes are two views of one value:
  *
  * | W hugs | H hugs | auto-resize     |

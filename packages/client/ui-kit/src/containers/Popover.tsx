@@ -39,7 +39,7 @@ interface PopoverProps {
   surfaceStyle?: PopoverSurfaceStyle;
   /**
    * `'glass'` (default) frosts the popover surface itself. `'bare'` positions
-   * ONLY — no glass, no padding, no rounding — for a child that brings its own
+   * ONLY (no glass, no padding, no rounding) for a child that brings its own
    * surface (e.g. a `FloatingContainer`).
    *
    * Use `'bare'` rather than neutralising the glass through `surfaceStyle`:
@@ -60,7 +60,7 @@ interface PopoverProps {
   zIndex?: number;
   /**
    * `'surface'` (default): capped to the viewport, the surface itself scrolls.
-   * `'none'`: the surface is never made a scroll container — for a short menu
+   * `'none'`: the surface is never made a scroll container, for a short menu
    * that draws its own rounded, shadowed card. WebKit does not clip a
    * transformed scroll container's layer to its corner radius, so such a card
    * shows square corners of its shadow.
@@ -77,7 +77,7 @@ const capHeightOnly: SizeOptions['apply'] = ({ availableHeight, elements }) => {
  * Floating popover anchored to an element or rect, positioned + dismissed
  * through the shared `useOverlay` (Floating UI) subsystem. Dismisses on outside
  * press + Escape. `focusTransparent` lets the popover sit on top of a focused
- * input without interrupting typing — it skips the focus trap, disables
+ * input without interrupting typing. It skips the focus trap, disables
  * outside-press dismissal, and renders pointer-transparent.
  */
 export function Popover({
@@ -110,7 +110,7 @@ export function Popover({
         : { outsidePress: true },
     });
 
-  // `surfaceStyle` goes FIRST so the overlay engine's positioning always wins —
+  // `surfaceStyle` goes FIRST so the overlay engine's positioning always wins:
   // its type already excludes layout properties, this is the belt to that brace.
   const style: CSSProperties = {
     ...surfaceStyle,

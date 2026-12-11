@@ -38,7 +38,7 @@ fn main() {
         // The window must outlive the host (dropping it tears down the surface).
         window: Option<winit::window::Window>,
         host: Option<RenderHost>,
-        /// The tiny-scene rect id — the `set_modifier` target for cursor-follow.
+        /// The tiny-scene rect id: the `set_modifier` target for cursor-follow.
         rect_id: u32,
         /// Device-pixel ratio (viewport dpr); world = device / dpr at scale 1.
         dpr: f32,
@@ -97,7 +97,7 @@ fn main() {
                     let (w, h) = (size.width as i32, size.height as i32);
                     if let Some(host) = self.host.as_ref() {
                         // The render thread's `resize` closure owns `setDrawableSize`
-                        // (kept in lockstep with the screen surface — see LayerTarget),
+                        // (kept in lockstep with the screen surface; see LayerTarget),
                         // so the main thread only forwards the new size + viewport.
                         let _ = host.resize_surface(w, h);
                         let _ = host.set_viewport(0.0, 0.0, 1.0, w as f32, h as f32, self.dpr);
@@ -109,7 +109,7 @@ fn main() {
                 WindowEvent::CursorMoved { position, .. } => {
                     // `position` is physical (device) px; world = device / dpr at
                     // scale 1. Center the 80×60 rect (base origin 10,10) on the
-                    // cursor via a translation modifier — the visual modifier proof.
+                    // cursor via a translation modifier: the visual modifier proof.
                     if let Some(host) = self.host.as_ref() {
                         let wx = position.x as f32 / self.dpr;
                         let wy = position.y as f32 / self.dpr;
@@ -162,7 +162,7 @@ mod window {
             .create_window(attrs)
             .expect("Failed to create Window");
 
-        // Device (physical) pixels + dpr — the viewport works in device px, so the
+        // Device (physical) pixels + dpr: the viewport works in device px, so the
         // drawable, the screen surface, and the viewport all use these.
         let dpr = window.scale_factor() as f32;
         let phys = window.inner_size();

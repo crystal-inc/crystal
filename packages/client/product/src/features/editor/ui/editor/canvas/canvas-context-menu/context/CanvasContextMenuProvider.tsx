@@ -55,7 +55,7 @@ export function CanvasContextMenuProvider({
   const canEditSelection =
     context !== null && isSceneSelectionEditable(selection, context);
 
-  // `wrapInContainer` supports cross-parent selections — it wraps at the
+  // `wrapInContainer` supports cross-parent selections. It wraps at the
   // selection's deepest common ancestor (the root when subtrees are disjoint)
   // and reparents every node in, world-position-preserved. So the only gate is
   // that no node is `rootOnly` (a slice can't become a wrapper's child).
@@ -63,7 +63,7 @@ export function CanvasContextMenuProvider({
     canEditSelection &&
     hasSelection &&
     nodes.every((n) => !getParentingConfig(n).rootOnly);
-  // "Wrap in group" shares wrap-in-frame's eligibility exactly — both wrap the
+  // "Wrap in group" shares wrap-in-frame's eligibility exactly: both wrap the
   // same selection into a new container; only the container type differs.
   const canGroup = canWrap;
   const canUngroup =

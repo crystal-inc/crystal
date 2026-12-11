@@ -57,7 +57,7 @@ function input(filterSetId: string | null): EffectiveTokensInput {
   ]);
   return {
     orderedSets: [core, brand, base, old],
-    // Winners only, in cascade order — the shape `useParticipatingTokenSets` returns.
+    // Winners only, in cascade order: the shape `useParticipatingTokenSets` returns.
     participating: new Map([
       ['core', set('core', 'Core', [token('core', 'color.a')])],
       ['brand', brand],

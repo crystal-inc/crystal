@@ -1,6 +1,6 @@
 /**
  * Remote farm (BrowserStack / Sauce Labs / LambdaTest / self-hosted Selenium
- * Grid / an Appium cloud) session configuration — SESSION ONLY.
+ * Grid / an Appium cloud) session configuration: SESSION ONLY.
  *
  * This module maps environment credentials + provider capabilities + tunnel
  * settings + an uploaded-artifact URL into the WDIO CONNECTION fields a target
@@ -8,12 +8,12 @@
  * purely through the standard WebDriver connection (protocol/hostname/port/path
  * /user/key) plus capability keys, so editor specs and the shared harness never
  * learn a provider exists. Local and farm runs share the exact same suites,
- * harness, and specs — only the session differs.
+ * harness, and specs: only the session differs.
  *
  * A remote run is OPT-IN. Absence of `CRYSTAL_REMOTE_PROVIDER` is the LOCAL path:
  * `resolveRemoteSession` returns `null`, every local command runs unchanged and
  * free. Only once a remote run is explicitly requested does a missing required
- * credential fail — and it fails NAMING the exact variable.
+ * credential fail, and it fails NAMING the exact variable.
  *
  * Every target config passes its target-owned local capabilities and services
  * through `composeSessionConfig`. The composition strips local transports and
@@ -59,7 +59,7 @@ export interface RemoteConnection {
 }
 
 export interface RemoteSession {
-  /** The provider name, purely for logging/build metadata — never an SDK. */
+  /** The provider name, purely for logging/build metadata, never an SDK. */
   readonly provider: string;
   readonly connection: RemoteConnection;
   /** Provider capability patch merged onto the target's own capabilities. */
@@ -115,7 +115,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 /**
  * Whether a remote run has been explicitly requested (i.e. a provider is named).
- * When `false`, every local command stays local — no credentials, no cost.
+ * When `false`, every local command stays local: no credentials, no cost.
  */
 export function remoteRunRequested(env: RemoteEnv = process.env): boolean {
   return readOptional(env, ENV.provider) !== undefined;
@@ -174,7 +174,7 @@ export function resolveRemoteSession(
     Object.assign(capabilities, parsed);
   }
 
-  // Neutral options bucket — build/tunnel folded in without embedding any
+  // Neutral options bucket: build/tunnel folded in without embedding any
   // vendor-specific capability key (operators map their provider's shape via
   // CRYSTAL_REMOTE_CAPABILITIES). Provider-specific mapping stays out of here.
   const remoteOptions: Record<string, unknown> = {};

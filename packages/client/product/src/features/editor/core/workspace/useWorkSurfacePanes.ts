@@ -10,7 +10,7 @@ export interface WorkSurfaceLayout {
   /** The measured work area, in window coordinates. */
   readonly workArea: WorkArea;
   readonly panes: WorkSurfacePanes;
-  /** The box canvas chrome floats in — Main's pane — as insets from the work area. */
+  /** The box canvas chrome floats in (Main's pane) as insets from the work area. */
   readonly chrome: PaneInsets;
 }
 

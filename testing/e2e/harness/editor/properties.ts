@@ -31,7 +31,7 @@ import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtim
 
 /**
  * A property-panel control observed purely through its accessible role/name and
- * its VISIBLE value — never internal editor state. The single named control is
+ * its VISIBLE value, never internal editor state. The single named control is
  * re-resolved on every read so it survives a property-panel re-render.
  */
 export interface PropertyControl {
@@ -71,7 +71,7 @@ type PropertyClickAim = NonNullable<
  * WHERE a property lookup searches for its named control.
  *
  * The default is the whole document, which is right until the app shows the
- * same name twice at once — the Token modal asks for a `Width` while the
+ * same name twice at once: the Token modal asks for a `Width` while the
  * inspector is still showing the selected node's `Width`, and a document-scoped
  * lookup can only report that as an ambiguity. A caller that knows which of the
  * two it means supplies a narrower root.
@@ -137,7 +137,7 @@ async function filterWebInteractiveElements(
  * The controls named `name`, as a PROPERTY lookup means it.
  *
  * A property control is a form control, and a form control in this product is
- * routinely named by the `<label>` that wraps it — markup WDIO's `aria/` cannot
+ * routinely named by the `<label>` that wraps it: markup WDIO's `aria/` cannot
  * see. `findAllByAccessibleNameOrWrappingLabel` asks both questions, and the
  * filter below finishes the job: `aria/` answers with the label's `<span>`, the
  * supplement answers with the control, and what a user can type into is what
@@ -186,7 +186,7 @@ interface NativeSelectDriver {
  * Choose an option on a NATIVE `<select>`, and make sure it took.
  *
  * WDIO's `selectByAttribute` clicks the `<option>` element. Chrome honours
- * that; the packaged macOS app's WebView does not — a native select opens an
+ * that; the packaged macOS app's WebView does not: a native select opens an
  * OS-level popup that no DOM click reaches, so the call succeeds and the value
  * never moves. Measured: four authoring cases wrote every field but their enum
  * and saved a Token still holding the default (`textCase` "none" for "upper",
@@ -195,7 +195,7 @@ interface NativeSelectDriver {
  *
  * So the result is READ BACK, and only when the click left the value alone does
  * this assign it and announce the change the way the platform would. That is
- * not a lesser gesture than `selectByAttribute` — that command is itself a
+ * not a lesser gesture than `selectByAttribute`. That command is itself a
  * DOM-level affordance for a control no automation can drive natively; this is
  * the same affordance, expressed in a way this driver honours. The native value
  * setter is used because React installs its own on the prototype, and an
@@ -268,8 +268,8 @@ export async function selectOptionByVisibleText(
  *
  * A bare count is the least useful thing this failure can report: "found 2"
  * describes every ambiguity identically, so the reader's next step is always to
- * reproduce it by hand. Naming the two — what they are, where they sit, and
- * what each is showing — usually IS the diagnosis, because the second one is
+ * reproduce it by hand. Naming the two (what they are, where they sit, and
+ * what each is showing) usually IS the diagnosis, because the second one is
  * almost always a surface nobody meant to still be open.
  *
  * Best-effort: an element that has gone stale between the match and the
@@ -639,7 +639,7 @@ export async function createPropertyControl(
       );
     },
     async click(): Promise<void> {
-      // Activation only — a button-like property control, with no typing after
+      // Activation only: a button-like property control, with no typing after
       // it. Some WebKit disclosures need a real pointer event even though the
       // native accessibility bridge reports its action as successful.
       await activateControl(async () => ({
@@ -707,7 +707,7 @@ export async function createPropertyControl(
         }
       };
       // Opening a chooser only activates it. The trigger is a button, and a
-      // click never leaves a button holding focus on either route — what
+      // click never leaves a button holding focus on either route: what
       // receives the filter text is the popup's own search field, which focuses
       // itself on mount. Claiming otherwise would also make this click aim at a
       // rect it does not need, and fail when that rect cannot be brought into
@@ -745,7 +745,7 @@ export async function createPropertyControl(
       }
       // The option list is portalled to the document body, so the Inspector is
       // not its scroll container and naming it would fire wheels into a panel
-      // under an open popup — moving the anchor the popup is positioned against.
+      // under an open popup: moving the anchor the popup is positioned against.
       const option = await waitForUniquePropertyOption(
         target,
         automationProfile,

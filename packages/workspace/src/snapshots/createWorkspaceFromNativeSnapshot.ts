@@ -128,7 +128,7 @@ async function createWorkspaceFromValidatedSnapshot(
       // The bundle validator guarantees a status per Set, so a missing one is
       // a broken invariant rather than a default to fall back on. It is the
       // bundle's own relation that failed, so it is reported in the engine's
-      // structured vocabulary for that — a caller can discriminate on
+      // structured vocabulary for that: a caller can discriminate on
       // `failure.reason` instead of matching a message.
       const requireStatus = (setId: string): TokenSetStatus => {
         const status = resources.tokenSetStatuses[setId];
@@ -146,7 +146,7 @@ async function createWorkspaceFromValidatedSnapshot(
       );
       for (const setId of resources.tokenSetOrder) {
         const set = tokenSetsById.get(setId)!;
-        // A resource bundle addresses Tokens by path — identity is
+        // A resource bundle addresses Tokens by path: identity is
         // workspace-local and deliberately absent from the portable, content-
         // hashed wire shape. Hydration therefore allocates one fresh id per
         // path and hands the store its id-keyed record.
@@ -156,7 +156,7 @@ async function createWorkspaceFromValidatedSnapshot(
         >;
         // The status is seeded as part of CREATING the Set. Asserting it
         // afterwards would go through the manual-override write, which clears
-        // every active Token Theme — correct for a designer changing a status
+        // every active Token Theme: correct for a designer changing a status
         // by hand, wrong for hydration, and correct here today only because
         // this loop happens to run before the active Token Themes are selected.
         const result = workspace.tokenStore.addSet(

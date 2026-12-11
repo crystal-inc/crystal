@@ -26,7 +26,7 @@ import {
   useWorkspaceSwitchChrome,
 } from './shell/WorkspaceSwitchChrome';
 
-/** The editor's panes inset before it measures them — and so, here, always. */
+/** The editor's panes inset before it measures them, and so, here, always. */
 const PANE_INSETS = {
   top: WORK_SURFACE_PANE_INSET,
   right: WORK_SURFACE_PANE_INSET,
@@ -128,7 +128,7 @@ export function EditorLoadingSurface({
 
 /**
  * The canvas layer under the shell: the panes' tray and, in the one pane, the
- * canvas placeholder — where the editor's canvases will be.
+ * canvas placeholder, where the editor's canvases will be.
  */
 function LoadingCanvas({
   workspaceId,

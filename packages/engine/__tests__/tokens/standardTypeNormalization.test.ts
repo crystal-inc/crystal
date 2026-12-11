@@ -14,7 +14,7 @@ import type { Token, TokenId, TokenType } from '../../src/tokens/types';
 
 /**
  * The public normalization contract: which foreign `$type` spellings the
- * importer accepts, which it converts, which it retires — and what the
+ * importer accepts, which it converts, which it retires, and what the
  * canonical projection writes back out.
  */
 
@@ -205,7 +205,7 @@ describe('the Token type catalog', () => {
 
 /**
  * A standard document whose Token entries use FOREIGN `$type` spellings and
- * carry no Crystal extension — what a file exported by another tool looks
+ * carry no Crystal extension: what a file exported by another tool looks
  * like once its Sets are named.
  */
 function foreignDocument(
@@ -253,7 +253,7 @@ describe('Tokens Studio spellings', () => {
       radius: 8,
       spread: 0,
     }),
-    // Retired — reported, never silent.
+    // Retired: reported, never silent.
     flag: entry('boolean', true),
     copy: entry('string', 'Hello'),
     logo: entry('asset', 'logo.svg'),

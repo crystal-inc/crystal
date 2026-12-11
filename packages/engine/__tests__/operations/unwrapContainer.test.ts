@@ -53,7 +53,7 @@ describe('unwrapContainer', () => {
     // Mirrors the real call path: the web `ungroup` helper (canvas context
     // menu + Cmd+Backspace) loops `unwrapContainer` inside a single
     // `doc.atomic()`, which opens an outer Yjs transaction.
-    // All inner transact() calls are coalesced — the observer (which rebuilds
+    // All inner transact() calls are coalesced: the observer (which rebuilds
     // the byParent shadow index) fires only once at the end. Without the fix,
     // removeNode's collectDescendants reads stale byParent and deletes the
     // already-moved children together with the container.
@@ -84,7 +84,7 @@ describe('unwrapContainer', () => {
   it('aborts (returns null) when a child cannot be accepted by the grandparent', () => {
     // Setup: outer frame > inner section > nested section
     // Unwrapping inner section would try to move nested section into outer frame,
-    // but sections can only be children of other sections — reject.
+    // but sections can only be children of other sections; reject.
     const graph = createStandaloneSceneGraph();
     const outerFrame = createNode('frame', {
       transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
@@ -101,7 +101,7 @@ describe('unwrapContainer', () => {
 
     const result = unwrapContainer(graph, innerSection.id);
 
-    // Unwrap must be rejected — nested section cannot live in a frame
+    // Unwrap must be rejected: nested section cannot live in a frame
     expect(result).toBeNull();
     // Graph unchanged
     expect(graph.getNode(innerSection.id)).toBeDefined();

@@ -16,7 +16,7 @@ import { TokenThemeOverrideField } from './TokenThemeOverrideField';
  * controls in that row's gutter and the four corners / smoothing beneath, then
  * the node's Token Theme override.
  *
- * A row with nothing beside it takes the WHOLE width — that falls out of
+ * A row with nothing beside it takes the WHOLE width. That falls out of
  * `Properties.Field`, which spans its row when it has no gutter.
  */
 export function AppearanceInputs({
@@ -28,13 +28,13 @@ export function AppearanceInputs({
   /**
    * The node whose Token Theme override belongs in this section, when there is
    * one. A Theme is resolved per container, so the panel offers the row for a
-   * single node that can hold children and passes nothing otherwise — the
+   * single node that can hold children and passes nothing otherwise: the
    * decision is made once, where the panel already reads the selection, rather
    * than re-derived here.
    */
   themeOverrideNodeId?: string;
   /**
-   * The selection corner radius applies to, and whether it can be edited —
+   * The selection corner radius applies to, and whether it can be edited:
    * given only when the selection can be rounded. Resolved by the panel
    * through the style-target policy, so a group rounds its children.
    */
@@ -106,7 +106,7 @@ export function AppearanceInputs({
         )}
 
         {/* TODO(blend-mode-ui): the blend-mode control is not offered here.
-            The canvas does not honour the modes it could set — a reader picking
+            The canvas does not honour the modes it could set: a reader picking
             Multiply or Saturation watched a menu close and nothing change,
             which is worse than the absence: an ineffective control and a broken
             renderer look the same from the panel.

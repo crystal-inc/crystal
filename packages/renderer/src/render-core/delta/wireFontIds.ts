@@ -5,7 +5,7 @@ import { createCacheScope } from '@repo/shared';
  * The font numbering render-core resolves text spans with.
  *
  * Render-core keeps the faces it was handed (`register_font`) for as long as its
- * context lives — a bulk resets the NODE id space, never the font table. The
+ * context lives: a bulk resets the NODE id space, never the font table. The
  * numbering those faces were registered under therefore belongs to the graph
  * binding that owns that render-core, not to the serializer of whichever page is
  * on screen: every page's serializer writes spans against these ids, the font
@@ -16,7 +16,7 @@ import { createCacheScope } from '@repo/shared';
  * Owner: `RenderCoreGraphBinding` (one per render-core binding). Valid for the
  * binding's lifetime; a restored render-core context re-registers the same faces
  * under the same ids. Capacity: one entry per `(family, weight, italic)` tuple and
- * per unicode subset of one — bounded by the font registry's own cap over the
+ * per unicode subset of one; bounded by the font registry's own cap over the
  * session. A serializer built without one (tests, standalone tools) owns a
  * private instance.
  */

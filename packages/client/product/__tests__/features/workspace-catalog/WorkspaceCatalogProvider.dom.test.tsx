@@ -137,7 +137,7 @@ function createFakeCatalog() {
   };
 }
 
-/** Subscriptions taken minus subscriptions released — the count that must be
+/** Subscriptions taken minus subscriptions released: the count that must be
  *  1 while a catalog is published and 0 once it is gone. */
 function liveSubscriptions(fake: ReturnType<typeof createFakeCatalog>): number {
   return (
@@ -171,7 +171,7 @@ function renderProvider(
   const tree = (
     <QueryClientProvider client={queryClient}>
       <WorkspaceCatalogProvider service={service}>
-        {/* The gate carries no copy of its own — a screen passes what it wants
+        {/* The gate carries no copy of its own: a screen passes what it wants
             shown while it waits and when it never resolves, exactly as
             `ProductApp` does for the dashboard. */}
         <RequireWorkspaceCatalog
@@ -359,7 +359,7 @@ describe('WorkspaceCatalogProvider', () => {
   });
 
   // The provider is mounted above the router, so withholding children would put
-  // catalog storage in front of routes that do not need it — an editor whose own
+  // catalog storage in front of routes that do not need it: an editor whose own
   // database is healthy included.
   it('renders its children while the catalog is still opening', async () => {
     const fake = createFakeCatalog();

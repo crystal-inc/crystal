@@ -1,8 +1,8 @@
 /**
  * When a node is removed from the scene graph, any id that survived in
  * per-user Zustand stores (`useSelectionStore`, `useEditingStore`) becomes a
- * dangling reference. Downstream consumers read those stores directly —
- * property panels, layer panel, canvas selection handles — and get confused
+ * dangling reference. Downstream consumers read those stores directly
+ * (property panels, layer panel, canvas selection handles) and get confused
  * when the id they see doesn't resolve to a live node.
  *
  * The scene graph itself won't prune these: per-user session state doesn't
@@ -103,7 +103,7 @@ export function attachSelectionPruning(
         selection.setEditingPathId(null);
       }
 
-      // editing.nodeId — exit editing mode if the edited node was removed.
+      // editing.nodeId: exit editing mode if the edited node was removed.
       // Silent: the external action that removed the node already owns the
       // undo entry; stacking a separate "Exit editing" entry on top would
       // create undo noise (and on cmd+z would re-enter editing on a

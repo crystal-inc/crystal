@@ -54,7 +54,7 @@ export function apply2x3(m: FigmaMatrix, x: number, y: number): Vec2 {
  * The gradient line spans the unit handles (0, 0.5) → (1, 0.5) in gradient
  * space; in box space its direction is inverse(transform) applied to those two
  * points, subtracted. A mirrored transform (negative determinant) correctly
- * reverses the direction — we compute the real inverse points rather than a
+ * reverses the direction. We compute the real inverse points rather than a
  * det-free shortcut so that sign is preserved.
  */
 export function linearAngleFromTransform(transform: FigmaMatrix): number {

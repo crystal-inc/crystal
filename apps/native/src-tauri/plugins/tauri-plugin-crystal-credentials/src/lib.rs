@@ -1,7 +1,7 @@
 //! Keeps the session refresh token of the native app in the macOS Keychain.
 //!
-//! The webview must never persist the refresh token itself — its storage is
-//! readable by any script running in the page — so it asks this plugin to load,
+//! The webview must never persist the refresh token itself (its storage is
+//! readable by any script running in the page) so it asks this plugin to load,
 //! save and clear it. The access token is not stored anywhere; it lives in
 //! webview memory only.
 

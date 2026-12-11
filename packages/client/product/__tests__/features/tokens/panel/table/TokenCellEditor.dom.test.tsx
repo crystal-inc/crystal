@@ -186,7 +186,7 @@ describe('TokenCellEditor', () => {
     expect(onDone).toHaveBeenCalledExactlyOnceWith(null);
   });
 
-  it('blur drops an invalid edit — a name another token holds', async () => {
+  it('blur drops an invalid edit: a name another token holds', async () => {
     const { user, doc, onDone } = await render('name');
     const field = screen.getByRole('textbox', {
       name: 'Name of brand.primary',

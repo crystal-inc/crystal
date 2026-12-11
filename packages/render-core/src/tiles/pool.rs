@@ -1,14 +1,14 @@
 // Tile texture pool: a byte-budgeted cache of per-tile GPU textures with
-// farthest-from-view eviction. Pure bookkeeping — the texture handle `T` is an
+// farthest-from-view eviction. Pure bookkeeping: the texture handle `T` is an
 // opaque marker here; the real GPU `Surface` per slot is wired in D.5.
 //
 // ATLAS vs PER-SLOT (architectural note):
-//   An ATLAS design caches tiles in a single texture — one big render target sliced
+//   An ATLAS design caches tiles in a single texture: one big render target sliced
 //   into tile-sized cells, so there is ONE GPU texture object to manage and bind.
 //   This spike deliberately uses PER-SLOT textures: each cached tile owns its own
 //   independent texture handle (N separate render targets). Per-slot trades the
 //   atlas's single-allocation efficiency (one bind, no per-tile texture churn) for
-//   simpler bookkeeping — no sub-rect allocator, no atlas defragmentation, eviction
+//   simpler bookkeeping: no sub-rect allocator, no atlas defragmentation, eviction
 //   is just dropping a handle from a map. Chosen for spike simplicity; an atlas is
 //   the path to fewer GPU objects / binds if this proves a bottleneck later.
 //
@@ -16,12 +16,12 @@
 //   The budget is in BYTES, not a tile count. A fixed 1024-tile cache ≈ 1 GiB of
 //   VRAM is unacceptable for this product; we cap by bytes (256 MiB default = 256
 //   slots) and DERIVE the slot capacity = budget_bytes / TILE_BYTES. The pool's
-//   `byte_usage()` MUST NEVER exceed the budget — eviction runs BEFORE an insert
+//   `byte_usage()` MUST NEVER exceed the budget: eviction runs BEFORE an insert
 //   that would overflow.
 //
 // EVICTION POLICY (farthest-from-view, NOT time-LRU):
 //   When the pool is full and a new tile must be cached, we evict the cached tile
-//   FARTHEST (by Chebyshev distance `max(|dcol|, |drow|)` — the same metric the
+//   FARTHEST (by Chebyshev distance `max(|dcol|, |drow|)`: the same metric the
 //   tiling and the spiral scheduler use) from the CURRENT viewport center. The
 //   center is recomputed each eviction, so a pan moves it and the "farthest" tile
 //   changes accordingly. This keeps the on-screen / near-screen region resident and
@@ -31,7 +31,7 @@
 //
 //   TIEBREAK among equidistant farthest tiles: the largest `(col, row)` key
 //   (col first, then row), purely for DETERMINISM. It is not semantically
-//   meaningful — tests that pin a specific eviction hand-pick coordinates so the
+//   meaningful: tests that pin a specific eviction hand-pick coordinates so the
 //   farthest is unambiguous and never lean on this tiebreak.
 
 use std::collections::HashMap;
@@ -42,9 +42,9 @@ use crate::tiles::pending::chebyshev;
 /// Bytes one cached tile texture occupies in VRAM: 512×512 RGBA8 = 1 MiB.
 pub const TILE_BYTES: usize = 512 * 512 * 4;
 
-/// VRAM budget for the tile pool: 256 MiB ⇒ 256 resident tile slots — the natural
+/// VRAM budget for the tile pool: 256 MiB ⇒ 256 resident tile slots; the natural
 /// 50% of the 512 MiB desktop global cap (`tile_pool_bytes` takes the min of this and
-/// `global × 0.5`, so this no longer CLAMPS desktop below that half — it just bounds
+/// `global × 0.5`, so this no longer CLAMPS desktop below that half; it just bounds
 /// a pathologically huge global cap). RAISED from 128 MiB: a retina canvas
 /// (`visible ∪ interest` working set) exceeded 128 tiles, so eviction shed tiles
 /// needed next frame → re-bake → re-evict (the measured 8% cache hit-rate / 98%
@@ -70,7 +70,7 @@ pub struct TexturePool<T> {
 
 impl<T> TexturePool<T> {
     /// Build a pool with an explicit BYTE budget. The slot capacity is derived as
-    /// `budget_bytes / TILE_BYTES` — the pool will never hold more than that many
+    /// `budget_bytes / TILE_BYTES`: the pool will never hold more than that many
     /// tiles, and `byte_usage()` will never exceed `budget_bytes`.
     pub fn with_budget_bytes(budget_bytes: usize) -> Self {
         Self {
@@ -142,7 +142,7 @@ impl<T> TexturePool<T> {
 
     /// Explicitly drop `tile`'s cached texture, returning the evicted handle if it
     /// was present. Unlike `evict_farthest` (the budget-driven policy), this is a
-    /// CONTENT invalidation — C.8 step 3 calls it when a delta touches a node so a
+    /// CONTENT invalidation: C.8 step 3 calls it when a delta touches a node so a
     /// stale-factor texture showing outdated content is dropped immediately, not
     /// just LRU-aged. No-op (returns `None`) for an untracked tile.
     pub fn remove(&mut self, tile: Tile) -> Option<T> {
@@ -156,7 +156,7 @@ impl<T> TexturePool<T> {
     /// Drop EVERY cached texture handle. The handles are owned (a GPU `Surface` in
     /// D.5), so dropping them releases the backing VRAM. Called on a BULK reset (a
     /// page switch / document load = a new scene), where the old scene's tiles can
-    /// never be valid for the new one — keeping them would ghost the previous page
+    /// never be valid for the new one, keeping them would ghost the previous page
     /// (same `(col,row)` + bake factor → the factor-only ghost-prune can't drop them).
     pub fn clear(&mut self) {
         self.textures.clear();
@@ -170,7 +170,7 @@ impl<T> TexturePool<T> {
 
     /// Mutably read the cached handle for `tile`, if present. Needed by D.5's
     /// paint/blit, where the handle is a GPU `Surface` whose canvas + `draw` both
-    /// take `&mut self`. Does NOT acquire/evict — the tile must already be cached
+    /// take `&mut self`. Does NOT acquire/evict: the tile must already be cached
     /// (acquire first).
     pub fn get_mut(&mut self, tile: Tile) -> Option<&mut T> {
         self.textures.get_mut(&tile).and_then(Option::as_mut)
@@ -197,7 +197,7 @@ impl<T> TexturePool<T> {
         let center = self.viewport_center;
         // Pick the farthest tile; tiebreak by the largest (col, row) key for a
         // stable, deterministic choice among equidistant candidates. The map is
-        // ≤ capacity ≤ 128, so a linear scan is cheap — no heap needed.
+        // ≤ capacity ≤ 128, so a linear scan is cheap: no heap needed.
         let victim = self
             .textures
             .keys()
@@ -205,19 +205,19 @@ impl<T> TexturePool<T> {
             .max_by_key(|&tile| (chebyshev(tile, center), tile.0, tile.1));
         victim.and_then(|victim| {
             // METRICS (8a.1): one farthest-from-view eviction this frame. Pure
-            // observability — same contract as the save-layer tally.
+            // observability: same contract as the save-layer tally.
             crate::metrics::bump_evictions();
             self.remove(victim)
         })
     }
 
     /// Make room for ONE new tile and HAND BACK the evicted tile's surface for
-    /// REUSE — the anti-FBO-churn primitive. Returns `Some(surface)` when the pool
+    /// REUSE: the anti-FBO-churn primitive. Returns `Some(surface)` when the pool
     /// was full (the farthest tile's GPU surface, for the caller to `clear` +
-    /// repaint instead of allocating a fresh render target — allocating one per new
+    /// repaint instead of allocating a fresh render target: allocating one per new
     /// tile during a pan is an implicit `glFinish` FBO-creation stall that dominated
     /// the flush, ~2 ms PER PLAIN tile). Returns `None` when the pool has a free slot
-    /// (warming up) — then the caller allocates. If the budget shrank below `len`,
+    /// (warming up), then the caller allocates. If the budget shrank below `len`,
     /// the FIRST evicted surface is returned for reuse and the rest are dropped
     /// (truly freeing VRAM). Budget-clean: `len` ends `< capacity`, so the
     /// subsequent `insert_directly` lands the new tile within budget.
@@ -228,12 +228,12 @@ impl<T> TexturePool<T> {
         }
         let reused = self.evict_farthest();
         while self.textures.len() >= cap {
-            self.evict_farthest(); // budget shrank — drop extras (free VRAM)
+            self.evict_farthest(); // budget shrank: drop extras (free VRAM)
         }
         reused
     }
 
-    /// Insert a tile's surface WITHOUT running the eviction loop — the caller already
+    /// Insert a tile's surface WITHOUT running the eviction loop: the caller already
     /// made room via [`reclaim_slot`]. Pairs with the recycle path so a reused
     /// surface re-enters the map under its new tile key.
     pub fn insert_directly(&mut self, tile: Tile, surface: T) {

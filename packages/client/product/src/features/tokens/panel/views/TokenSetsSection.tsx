@@ -12,14 +12,14 @@ interface TokenSetsSectionProps {
 /**
  * Token Sets, in the canonical cascade order.
  *
- * Cascade order is the GLOBAL Set order — Token Theme selection changes
- * statuses, never this order — so the rows read top-to-bottom as priority. `/`
+ * Cascade order is the GLOBAL Set order (Token Theme selection changes
+ * statuses, never this order) so the rows read top-to-bottom as priority. `/`
  * in a Set name is folder structure. The list, the rows, the row menu and the
  * create flow are all shared with every other surface that lists Sets
  * (`TokenSetList`, `SetRow`, `TokenSetRowMenu`, `useCreateTokenSet`); this
  * section owns only the panel's chrome and the question its rows ask.
  *
- * That question is the Set's status in the DOCUMENT — a manual override that
+ * That question is the Set's status in the DOCUMENT: a manual override that
  * clears the active Token Themes. It is not a Theme's membership of the Set,
  * which the Table's membership pane edits: this writes `setTokenSetStatus`,
  * that pane writes the Token Theme's own `TokenThemeSetConfig`.

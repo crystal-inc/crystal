@@ -21,11 +21,11 @@ export interface BootedEditor {
   doc: WorkspaceDoc;
   /** The element the engine sizes its surface from and reads pointer input on. */
   canvas: HTMLCanvasElement;
-  /** Live counters — the same object across the whole run; never replaced. */
+  /** Live counters: the same object across the whole run; never replaced. */
   counts: HostCounts;
   /** Run exactly `n` animation frames. Returns how many callbacks ran. */
   flushFrames(n?: number): number;
-  /** Callbacks queued but not yet run — 0 means the loop has gone back to sleep. */
+  /** Callbacks queued but not yet run: 0 means the loop has gone back to sleep. */
   pending(): number;
   /** The exact number of selected targets after a scripted action settles. */
   selectionCount(): number;
@@ -35,7 +35,7 @@ export interface BootedEditor {
    *  the wheel deltas needed to land on an EXACT `x`/`y`/`scale`. */
   setViewport(viewport: Partial<ViewportState>): void;
   /** Selects a tool through the same `CanvasStateProvider` seam `useToolShortcuts` writes
-   *  through — that hook is a React mount `bootEditor` never renders, so this is the seam a
+   *  through: that hook is a React mount `bootEditor` never renders, so this is the seam a
    *  headless caller uses instead. */
   setTool(tool: string, subTool?: string): void;
   /** Zero every counter in place, so a later flush measures only what follows. */
@@ -48,7 +48,7 @@ export interface BootedEditor {
 /**
  * Boots the REAL editor headlessly: the product's own `CanvasStateProvider`, `PresenceProvider`
  * and plugin registration, with a `RenderCoreHost` that counts instead of rasterizing.
- * Constructs no engine internal — `createRenderCoreEngine`/`RenderCoreCanvasEngine.init` own
+ * Constructs no engine internal: `createRenderCoreEngine`/`RenderCoreCanvasEngine.init` own
  * that assembly, so this harness never measures its own wiring instead of the product's.
  *
  * `clientId` is pinned: an unpinned client id changes the varint width baked into every
@@ -79,7 +79,7 @@ export async function bootEditor(opts: {
   });
   // Before anything READS product state (`installJsdomStubs` runs first only because
   // resetting the theme store writes through zustand's `persist`, which wants a DOM).
-  // `destroy()` unwinds only what this module published — the editor's own module-scoped
+  // `destroy()` unwinds only what this module published: the editor's own module-scoped
   // singletons survive a boot/destroy cycle in the same vitest worker, so this resets them.
   // Without it, a second run booted into the camera the first run left panned.
   resetModuleGlobals();
@@ -169,11 +169,11 @@ export async function bootEditor(opts: {
       releaseSession();
       engine.destroy();
       // Module-level product state is process-global; this unwinds only what THIS module
-      // published — see the README's "What `destroy()` does not unwind" for the rest.
+      // published; see the README's "What `destroy()` does not unwind" for the rest.
       detachScene();
       releaseDocument();
       // AFTER `engine.destroy()`: `clearLocalPresence` calls `notify()` over subscriber sets
-      // it does NOT clear itself — the engine's own teardown drains those. Reversed, this
+      // it does NOT clear itself, the engine's own teardown drains those. Reversed, this
       // would fire a wake into a live engine listener mid-teardown.
       clearLocalPresence();
       await doc.destroy();

@@ -2,7 +2,7 @@
  * Which Token file the user picked, normalised to what the engine's two
  * canonical codecs accept. Native and standard envelopes pass through; a raw
  * DTCG tree or a Tokens Studio export is WRAPPED into the standard envelope
- * with fresh ids (so it always merges). Pure — no store is read.
+ * with fresh ids (so it always merges). Pure: no store is read.
  */
 import { generateId } from '@repo/shared';
 import type { TokenSetStatus } from '@repo/engine/tokens';

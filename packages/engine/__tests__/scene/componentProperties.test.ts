@@ -141,7 +141,7 @@ describe('resolveVariantId', () => {
   it('closest-match: an unavailable combo resolves to the nearest variant', () => {
     // {Large, Hover} does not exist. Nearest: v2 (Large) or v3 (Hover) both score 1.
     // Tie-break: default variant is v1 (Small, Default); v2 agrees with v1 on State,
-    // v3 agrees on Size — both agree on exactly one axis → earliest wins → v2.
+    // v3 agrees on Size: both agree on exactly one axis → earliest wins → v2.
     const id = resolveVariantId(
       axes,
       { 'axis-size': 'Large', 'axis-state': 'Hover' },

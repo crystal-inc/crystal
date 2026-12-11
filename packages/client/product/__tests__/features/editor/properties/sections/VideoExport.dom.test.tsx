@@ -179,7 +179,7 @@ describe('video export control', () => {
     await renderRect(5000, 3000);
     expect(
       await screen.findByText(
-        'Video is limited to 4K (3840×2160) — lower the scale.',
+        'Video is limited to 4K (3840×2160). Lower the scale.',
       ),
     ).toBeTruthy();
     expect(

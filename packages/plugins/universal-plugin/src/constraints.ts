@@ -1,5 +1,5 @@
 /**
- * The neutral per-axis constraint model — the SUPERSET both Figma
+ * The neutral per-axis constraint model: the SUPERSET both Figma
  * (`MIN|CENTER|MAX|STRETCH|SCALE`) and Penpot
  * (`left/right/leftright/center/scale`) map to losslessly. Constraints are a
  * child-of-frame property: how a node moves/stretches when its parent resizes.

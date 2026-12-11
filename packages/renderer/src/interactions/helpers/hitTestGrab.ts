@@ -15,13 +15,13 @@ import { noteInteractionOp } from '../interactionCost';
 import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
 
 /**
- * The BODY grab resolver — the counterpart to a container's `hitTestLabel`.
+ * The BODY grab resolver: the counterpart to a container's `hitTestLabel`.
  *
- * Every way of grabbing a node BY POINTING AT IT — select, drag-to-move, hover —
+ * Every way of grabbing a node BY POINTING AT IT (select, drag-to-move, hover)
  * funnels through here, so the grab affordance lives in ONE place. (The drawn
  * selection box is the one grab that does not ask this question: its interior
  * moves the whole selection whatever lies under the pointer, so it is claimed
- * from its own geometry — see `hitTestSelectionScopeBoxes`.)
+ * from its own geometry; see `hitTestSelectionScopeBoxes`.)
  *
  * An element is grabbable from within `GRAB_HIT_PADDING` SCREEN px OF THE SHAPE
  * IT DRAWS (converted to world units via the viewport scale, so the reach is
@@ -37,8 +37,8 @@ import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
  * NEAREST GRABBABLE WINS. When elements sit close together their allowances
  * overlap; a plain padded hit-test would return whichever is topmost in
  * z-order, so a pointer in the gap could grab the FARTHER element. Instead we
- * ask each candidate how near it is — `nodeHitDistance`, the same measurement
- * `hitTest` compares against its tolerance, so the two can never disagree — and
+ * ask each candidate how near it is (`nodeHitDistance`, the same measurement
+ * `hitTest` compares against its tolerance, so the two can never disagree) and
  * probe `hitTest` at those distances in ASCENDING order, returning the first
  * that resolves. That is the CLOSEST element, with `hitTest`'s own z-order /
  * inert / slice rules intact, and an exact tie still goes to the topmost.
@@ -54,7 +54,7 @@ import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
  * started: the search below would not list it at the place it is drawn, and
  * nothing downstream could then recover it. It is asked the SAME rect, its
  * answers join the same candidate set and are measured by the same rules, so a
- * moved element is neither privileged nor exempt — it is simply findable.
+ * moved element is neither privileged nor exempt. It is simply findable.
  *
  * Returns the raw deepest-visible hit id (callers apply their own drill via
  * `findClickTarget`), or `null` when nothing is within reach.
@@ -88,7 +88,7 @@ export function hitTestGrab(
     for (const id of searchUnindexed(searchRect)) candidateIds.add(id);
   }
 
-  // Cache each candidate's effective box — resolving an instance's root is a
+  // Cache each candidate's effective box: resolving an instance's root is a
   // graph walk, and the measurement below and every probe after it ask the same
   // question of the same node. Memoizing also guarantees they get the same
   // ANSWER: two walks that resolved independently could disagree, and the whole
@@ -102,7 +102,7 @@ export function hitTestGrab(
           return boxById.get(id) ?? null;
         };
 
-  // Probe at each candidate's distance, closest first, and take the first hit —
+  // Probe at each candidate's distance, closest first, and take the first hit,
   // so the nearest GRABBABLE element wins and a nearer non-grabbable one is
   // skipped rather than blocking the grab. Cost is one hit-test walk per
   // DISTINCT distance (usually 1–3); only a dense cluster of tiny overlapping

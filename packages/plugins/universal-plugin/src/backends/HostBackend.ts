@@ -10,7 +10,7 @@ import type { DegradeWarning } from '../degrade';
 /**
  * The shared frontend↔backend contract: the read/write port every host backend
  * satisfies. The engine (`createBackend`) RETURNS one; the universal frontend
- * (`createUniversal`) CONSUMES one. Host-agnostic — figma/crystal/penpot each
+ * (`createUniversal`) CONSUMES one. Host-agnostic: figma/crystal/penpot each
  * provide an adapter the engine wraps into this shape.
  *
  * The RICH read members are OPTIONAL and forwarded straight off the adapter's

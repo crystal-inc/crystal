@@ -123,8 +123,8 @@ type Frame =
     }
   | { kind: 'page'; pageId: string }
   /** A node whose own id was rejected (missing/duplicate in strict mode) or whose anchor
-   * was itself rejected. It still occupies a stack frame — so its own closing tag matches
-   * and its subtree is still walked for diagnostics — but carries no pageId/nodeId: nothing
+   * was itself rejected. It still occupies a stack frame (so its own closing tag matches
+   * and its subtree is still walked for diagnostics) but carries no pageId/nodeId: nothing
    * under it may reach `doc.nodes` or `childOrder`, ever, under any placeholder id. */
   | { kind: 'node'; tag: string; rejected: true }
   | {
@@ -162,7 +162,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   >();
   let produced = 0;
   const inFragment = options.fragment !== undefined;
-  // A fragment's anchor occupies stack[0] but was never opened by any text in `text` — no
+  // A fragment's anchor occupies stack[0] but was never opened by any text in `text`: no
   // closing tag may pop it, and nothing above it may be treated as "still open" at EOF.
   const floor = inFragment ? 1 : 0;
 
@@ -201,7 +201,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
 
   /** Where a new node goes, from the innermost page/node frame, and whether that lookup
    * bottomed out on a rejected node (as opposed to no page context at all). A rejected
-   * node's subtree has no anchor — the rejection does not stop at the node itself, it
+   * node's subtree has no anchor: the rejection does not stop at the node itself, it
    * blocks the whole subtree from reaching the document. */
   const lookupAnchor = (): {
     at: { pageId: string; parentId: string | null } | null;
@@ -398,7 +398,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     };
     // Lenient repair RE-VALIDATES after each drop: removing one attribute can invalidate
     // another (a companion whose primary was dropped), and a node that still carried an
-    // invalid attribute would be rejected whole by `applyPatch` — taking its subtree with it.
+    // invalid attribute would be rejected whole by `applyPatch`, taking its subtree with it.
     // Every pass that continues deletes at least one attribute, so the attribute count bounds it.
     let dropped = dropInvalid(attrDiagnostics);
     for (
@@ -633,7 +633,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         if (!top || top.kind !== 'programs') break;
         const id = str(tag, 'id');
         const attrSubject = id === undefined || id === '' ? {} : { nodeId: id };
-        // An attribute no program tag knows is reported and dropped, as on a node — whether
+        // An attribute no program tag knows is reported and dropped, as on a node, whether
         // or not the program itself survives its id checks.
         const known: Record<string, CrystalAttrValue> = {};
         for (const [key, value] of Object.entries(tag.attrs)) {

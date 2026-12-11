@@ -12,9 +12,9 @@ import { CrystalMark } from './crystal-mark';
 import { panelHitAt, syncEditorPanels } from './editor-panel-sync';
 import { HeroMesh } from './hero-mesh';
 
-/** Selection accent — the product's own selection blue (`--selection`). */
+/** Selection accent: the product's own selection blue (`--selection`). */
 const SELECTION = '#2F5BFF';
-/** Default shape fill — the empty-canvas watermark tint. */
+/** Default shape fill: the empty-canvas watermark tint. */
 const SHAPE_FILL = '#F2F3F5';
 
 /** The saturated end of the hero gradient (cursor mesh palette). */
@@ -28,7 +28,7 @@ const PARTICLE_COLORS = [
 ] as const;
 /** Over the gradient band the palette inverts to white, or it would vanish. */
 const PARTICLE_COLORS_ON_GRADIENT = ['#FFFFFF'] as const;
-/** Leaving the tool sprays ink — the inverse gesture of the colorful entry. */
+/** Leaving the tool sprays ink: the inverse gesture of the colorful entry. */
 const PARTICLE_COLORS_ON_EXIT = ['#0B0B0B'] as const;
 const PARTICLES_PER_BURST = 13;
 const BURST_LIFETIME_MS = 1100;
@@ -38,11 +38,11 @@ const CORNER_ZONE_PX = 90;
 /** Half-spread of a burst around its outward direction (±35°). */
 const BURST_JITTER_RAD = (35 * Math.PI) / 180;
 
-/** Below this a gesture is a CLICK — it selects/deselects, never draws. */
+/** Below this a gesture is a CLICK. It selects/deselects, never draws. */
 const DRAG_THRESHOLD = 4;
 const MIN_RECT_SIZE = 2;
 
-/** The canvas substrate the embedded snapshot leaves transparent — matches
+/** The canvas substrate the embedded snapshot leaves transparent: matches
     the snapshot's own surface color (`--app-surface-bg`, the page tab). */
 const CANVAS_BG = '#FFFFFF';
 /** The empty-canvas watermark tint (the product's `EmptyCanvasIntro`). */
@@ -51,7 +51,7 @@ const WATERMARK_COLOR = '#F2F3F5';
 /**
  * Where the editor WINDOW sits inside the hero figure. The embedded snapshot
  * (public/editor-embed.html) fills the whole figure, so the window IS the
- * figure. This is the TOOL's boundary — crossing it sprays particles.
+ * figure. This is the TOOL's boundary, crossing it sprays particles.
  */
 const WINDOW_INSET = {
   left: '0%',
@@ -61,7 +61,7 @@ const WINDOW_INSET = {
 } as const;
 
 /**
- * The CANVAS region inside that window — the snapshot's work surface:
+ * The CANVAS region inside that window; the snapshot's work surface:
  * inset(42px 0 6px 0) of its 1200×800 rendered viewport (42px titlebar row,
  * 6px bottom shell gutter; the side gutters are part of the canvas). The
  * floating panels and toolbar sit OVER this region inside the snapshot, so a
@@ -86,7 +86,7 @@ const GLYPH_PATHS = {
 } as const;
 
 /**
- * One cursor glyph, filled with the gradient BENEATH the page — a mask, not
+ * One cursor glyph, filled with the gradient BENEATH the page; a mask, not
  * a paint: the glyph's shape masks a copy of the hero gradient strip that is
  * kept aligned with the band's own viewport placement. The band paints the
  * 960×99 strip with cover+bottom over the full viewport, which is
@@ -104,7 +104,7 @@ function GradientGlyph({
   shape: keyof typeof GLYPH_PATHS;
   hotspot: { x: number; y: number };
   rotation?: number;
-  /** Mount the live shader copy only once the cursor has actually appeared —
+  /** Mount the live shader copy only once the cursor has actually appeared:
       a WebGL context is unnecessary before the first interaction. */
   live: boolean;
 }): JSX.Element {
@@ -139,7 +139,7 @@ function GradientGlyph({
           WebkitMaskSize: '100% 100%',
         }}
       >
-        {/* The LIVE gradient — the same animated shader the band runs, as a
+        {/* The LIVE gradient: the same animated shader the band runs, as a
             viewport-sized layer counter-positioned by the glyph's live
             viewport coords, so it stays screen-aligned while the glyph
             moves. The mask above clips it to the glyph's shape. Runs at a
@@ -175,7 +175,7 @@ function GradientGlyph({
 }
 
 /**
- * The element base the "agent" swarm builds — what a drawn rect TURNS INTO.
+ * The element base the "agent" swarm builds: what a drawn rect TURNS INTO.
  * Not a real agent: a few black cursors fly in and each applies one real
  * property edit (fill, corner radius, typed content) until the shape has
  * become the element its proportions suggest. That is the whole pitch
@@ -235,7 +235,7 @@ function MiniIcon({
 }
 
 /**
- * One concrete take on an element — the pools below are what makes every
+ * One concrete take on an element; the pools below are what makes every
  * build DIFFERENT: another button label, another card, a search bar
  * instead of a prompt. Builds rotate through their kind's pool.
  */
@@ -331,7 +331,7 @@ const ELEMENT_NAMES: Record<ElementKind, string> = {
 
 /**
  * A build in progress: which property edits the swarm has already applied.
- * The rect renders FROM this — a half-built button is genuinely a gray
+ * The rect renders FROM this: a half-built button is genuinely a gray
  * rect that has just turned black, not a crossfade between two pictures.
  */
 interface BuildState {
@@ -340,7 +340,7 @@ interface BuildState {
   spec: VariantSpec;
   /** The fill (and border/shadow) edit landed. */
   fill: boolean;
-  /** CURRENT corner radius in px — ramped step by step, like a designer
+  /** CURRENT corner radius in px: ramped step by step, like a designer
       dragging the corner-radius handle, not toggled. */
   radius: number;
   /** How many inner PARTS have been placed (card: image/title/subtitle,
@@ -348,11 +348,11 @@ interface BuildState {
   parts: number;
   /** How many characters of the spec's text are typed so far. */
   typed: number;
-  /** The swarm has left — the element is finished (drives the layer name). */
+  /** The swarm has left: the element is finished (drives the layer name). */
   done: boolean;
 }
 
-/** Where the radius ramp ENDS — shadcn/ui radii: `rounded-md` controls, a
+/** Where the radius ramp ENDS; shadcn/ui radii: `rounded-md` controls, a
     `rounded-xl` card, a full circle only for the avatar, nothing for text. */
 function radiusTarget(kind: ElementKind, w: number, h: number): number {
   if (kind === 'avatar' || kind === 'badge')
@@ -374,7 +374,7 @@ const PART_COUNT: Record<ElementKind, number> = {
 };
 
 /**
- * The box an element WANTS, when the drawn one is off — what the sizing
+ * The box an element WANTS, when the drawn one is off: what the sizing
  * agent drags the rect toward before the others style it. `null` = the
  * drawn box is fine. Only egregious boxes are corrected (an input drawn
  * 120px tall), never taste-adjusted, so the user's intent survives.
@@ -444,7 +444,7 @@ interface ElementContext {
 }
 
 /**
- * What the proportions — and the NEIGHBORS — suggest, in surface px. The
+ * What the proportions, and the NEIGHBORS, suggest, in surface px. The
  * context rules are the "intelligence": a strip drawn above an existing
  * button becomes the heading of that little composition; a big rect above
  * it becomes its media; a strip drawn under media becomes its CTA. Without
@@ -484,7 +484,7 @@ function classifyElement(
 
 /**
  * The nearest BUILT element whose horizontal span overlaps the new rect's
- * by at least half, within a short vertical gap — the "directly above /
+ * by at least half, within a short vertical gap: the "directly above /
  * below" relation the context rules read.
  */
 function neighborKind(
@@ -510,7 +510,7 @@ function neighborKind(
   return best?.kind;
 }
 
-/** The rect's OWN box styling for a build's applied stages — the fill edit
+/** The rect's OWN box styling for a build's applied stages: the fill edit
     recolors (animated by the box's transition), the radius carries whatever
     value the ramp has reached so far. */
 function buildStyle(build: BuildState | undefined): CSSProperties {
@@ -539,7 +539,7 @@ function buildStyle(build: BuildState | undefined): CSSProperties {
     ) {
       style.backgroundColor = '#f4f4f5';
     }
-    // A heading is TEXT — its fill edit clears the placeholder gray.
+    // A heading is TEXT: its fill edit clears the placeholder gray.
     if (build.kind === 'heading') style.backgroundColor = 'transparent';
   }
   if (build.radius > 0) style.borderRadius = build.radius;
@@ -547,7 +547,7 @@ function buildStyle(build: BuildState | undefined): CSSProperties {
 }
 
 /** A build's inner content: text typed character by character (with a live
-    caret), or the card/image blocks popping in — sized by the rect's box. */
+    caret), or the card/image blocks popping in: sized by the rect's box. */
 function BuildContent({
   build,
   h,
@@ -643,7 +643,7 @@ function BuildContent({
   }
   if (build.kind === 'card') {
     if (build.parts < 1) return null;
-    // Each inner element is PLACED by its own agent click, in order — and
+    // Each inner element is PLACED by its own agent click, in order, and
     // the copy is REAL text from the variant: a media card types its title,
     // a stat card its value.
     if (spec.layout === 'stat') {
@@ -736,11 +736,11 @@ function BuildContent({
       </div>
     );
   }
-  // avatar — fill + radius say everything.
+  // avatar: fill + radius say everything.
   return null;
 }
 
-/** The AGENT's cursor: the same tool arrow, in solid ink — reads instantly
+/** The AGENT's cursor: the same tool arrow, in solid ink; reads instantly
     as "someone else is working here", like a collaborator cursor. */
 function AgentGlyph(): JSX.Element {
   return (
@@ -824,7 +824,7 @@ interface RectState {
   y: number;
   w: number;
   h: number;
-  /** Box in CSS px at last commit — what the badge and inspector show. */
+  /** Box in CSS px at last commit: what the badge and inspector show. */
   labelX: number;
   labelY: number;
   labelW: number;
@@ -844,7 +844,7 @@ interface AgentJob {
   oy: number;
   /** The box as DRAWN, in surface px. */
   drawn: { x: number; y: number; w: number; h: number };
-  /** The box the element should END at — the sizing agent's target. */
+  /** The box the element should END at: the sizing agent's target. */
   final: { x: number; y: number; w: number; h: number };
 }
 
@@ -888,7 +888,7 @@ type Gesture =
       cursor: CursorKind;
       anchorX: number;
       anchorY: number;
-      /** The box at gesture start — the fixed axis keeps these values. */
+      /** The box at gesture start: the fixed axis keeps these values. */
       startX: number;
       startY: number;
       startW: number;
@@ -901,7 +901,7 @@ function clamp(value: number, min: number, max: number): number {
 
 /**
  * The outward direction of the edge the cursor crossed, as an angle: a side
- * entry sprays sideways, a top entry upward — and an entry within the corner
+ * entry sprays sideways, a top entry upward, and an entry within the corner
  * zone of TWO edges averages their normals, i.e. a 45° spray. Averaged as
  * vectors so the left+top pair does not wrap around the ±π seam.
  */
@@ -955,7 +955,7 @@ function makeBurst(
 /**
  * The hero easter egg, scoped to the pictured editor's CANVAS: over it the
  * native cursor hands over to the tool's cursor, and the left button behaves
- * like the product's rect tool — a DRAG draws a rectangle, and MORE of them:
+ * like the product's rect tool; a DRAG draws a rectangle, and MORE of them:
  * every empty-canvas drag adds another. Drag a body to move that rect, drag
  * a handle to resize the selected one; a plain click on empty canvas only
  * deselects, never draws. Crossing the tool's edge sprays particles.
@@ -972,7 +972,7 @@ export function ToolPlayground(): JSX.Element {
   const lastBurstAtRef = useRef(0);
   const burstTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
-  /** One slot per swarm cursor, keyed `rectId:index` — several jobs run at
+  /** One slot per swarm cursor, keyed `rectId:index`: several jobs run at
       once, each with its own crew (outer = flight, inner = the click dip). */
   const agentNodesRef = useRef(new Map<string, HTMLDivElement>());
   const agentPressRef = useRef(new Map<string, HTMLDivElement>());
@@ -987,7 +987,7 @@ export function ToolPlayground(): JSX.Element {
   const [agentJobs, setAgentJobs] = useState<readonly AgentJob[]>([]);
   const [bursts, setBursts] = useState<readonly Burst[]>([]);
   const [cursorKind, setCursorKind] = useState<CursorKind>('default');
-  /** Flips on the first real pointer move over the canvas — gates the
+  /** Flips on the first real pointer move over the canvas: gates the
       cursor's live-shader copy so its WebGL init never lands at page load. */
   const [cursorLive, setCursorLive] = useState(false);
 
@@ -996,7 +996,7 @@ export function ToolPlayground(): JSX.Element {
     return () => timers.forEach((timer) => clearTimeout(timer));
   }, []);
 
-  /** The snapshot iframe next to us in the figure — the REAL editor panels
+  /** The snapshot iframe next to us in the figure: the REAL editor panels
       live inside it, and the playground drives them (same-origin, static
       document, scripts stripped). */
   const embedFrame = () =>
@@ -1012,7 +1012,7 @@ export function ToolPlayground(): JSX.Element {
     }
   };
 
-  /** Mirror the rects into the embed's own Layers panel + Inspector — on
+  /** Mirror the rects into the embed's own Layers panel + Inspector, on
       every state change, and again when the iframe (re)loads. */
   useEffect(() => {
     const apply = () => {
@@ -1072,7 +1072,7 @@ export function ToolPlayground(): JSX.Element {
 
   const moveCursor = (event: ReactPointerEvent) => {
     // Measured against the WINDOW, not the canvas: the tool's cursor takes
-    // over for the whole pictured editor, chrome included — over a panel it
+    // over for the whole pictured editor, chrome included; over a panel it
     // is the plain arrow, exactly like inside the product.
     const point = localPointIn(boundaryRef.current, event);
     const cursor = cursorRef.current;
@@ -1089,7 +1089,7 @@ export function ToolPlayground(): JSX.Element {
     cursor.style.setProperty('--cvy', `${event.clientY}px`);
 
     // What the cursor shows follows the gesture in flight, else whatever the
-    // pointer is over — a handle, the rect's body, or empty canvas.
+    // pointer is over: a handle, the rect's body, or empty canvas.
     const gesture = gestureRef.current;
     let kind: CursorKind = 'default';
     if (gesture?.kind === 'move') {
@@ -1109,8 +1109,8 @@ export function ToolPlayground(): JSX.Element {
 
   /**
    * A spray of particles shooting outward from the point where the cursor
-   * crossed the TOOL WINDOW's edge (not the canvas — the window is what the
-   * user sees themselves entering). Shared by entering and leaving — only
+   * crossed the TOOL WINDOW's edge (not the canvas: the window is what the
+   * user sees themselves entering). Shared by entering and leaving: only
    * the palette differs.
    */
   const spawnBurst = (
@@ -1161,7 +1161,7 @@ export function ToolPlayground(): JSX.Element {
     moveCursor(event);
   };
 
-  /** …and crossing OUT of the window: the same spray, in ink black — and
+  /** …and crossing OUT of the window: the same spray, in ink black, and
       the tool cursor hands back to the native one. */
   const handleToolLeave = (event: ReactPointerEvent<HTMLDivElement>) => {
     spawnBurst(event, PARTICLE_COLORS_ON_EXIT);
@@ -1233,9 +1233,9 @@ export function ToolPlayground(): JSX.Element {
   };
 
   /**
-   * The staged SWARM. Each cursor owns one property edit — the first
+   * The staged SWARM. Each cursor owns one property edit (the first
    * recolors the shape, the second rounds its corners, the third types the
-   * content — arriving staggered so the build reads as teamwork, not as one
+   * content) arriving staggered so the build reads as teamwork, not as one
    * scripted crossfade. One job at a time: a new drag replaces a running
    * one (its animations cancel via the effect's cleanup). Where motion
    * cannot run (reduced-motion, no WAAPI), every edit lands instantly: the
@@ -1314,7 +1314,7 @@ export function ToolPlayground(): JSX.Element {
     const later = (delay: number, fn: () => void) =>
       timers.push(setTimeout(() => !cancelled && fn(), delay));
 
-    // All landing spots use the FINAL box — where the element will sit
+    // All landing spots use the FINAL box, where the element will sit
     // once the sizing agent has dragged it into shape.
     const bx = job.ox + job.final.x;
     const by = job.oy + job.final.y;
@@ -1368,7 +1368,7 @@ export function ToolPlayground(): JSX.Element {
     }
 
     // The radius edit is a RAMP, not a toggle: the value climbs step by
-    // step — a designer dragging the corner handle — while the cursor
+    // step, a designer dragging the corner handle, while the cursor
     // itself pulls diagonally inward from the corner.
     const radiusEnd = radiusTarget(job.kind, job.final.w, job.final.h);
     const radiusSteps = 12;
@@ -1410,7 +1410,7 @@ export function ToolPlayground(): JSX.Element {
       }
     };
 
-    // The content cursor's TOUR — each inner element is its own click.
+    // The content cursor's TOUR: each inner element is its own click.
     const typedStop = (fx: number, fy: number): CursorStop => ({
       target: { x: bx + bw * fx, y: by + bh * fy },
       run: () => {
@@ -1623,7 +1623,7 @@ export function ToolPlayground(): JSX.Element {
   };
 
   // Start every job exactly once, AFTER its cursor nodes have rendered.
-  // Deliberately no per-render cleanup — several jobs run side by side and
+  // Deliberately no per-render cleanup: several jobs run side by side and
   // a new drag must never interrupt a running build.
   useEffect(() => {
     for (const job of agentJobs) {
@@ -1784,12 +1784,12 @@ export function ToolPlayground(): JSX.Element {
     const y = Math.min(gesture.startY, gesture.lastY);
     const w = Math.abs(gesture.lastX - gesture.startX);
     const h = Math.abs(gesture.lastY - gesture.startY);
-    // ONLY a real drag draws — a plain click has done its job at
+    // ONLY a real drag draws: a plain click has done its job at
     // pointerdown (deselect) and never places a shape.
     if (w < DRAG_THRESHOLD && h < DRAG_THRESHOLD) return;
     const id = addRect(x, y, w, h, bounds);
     // …and the SWARM takes over: the cursors fly to the fresh shape and
-    // build the element its proportions — and NEIGHBORS — suggest, one
+    // build the element its proportions, and NEIGHBORS, suggest, one
     // property at a time. A strip above an existing button becomes that
     // composition's heading; a strip under media becomes its CTA.
     const box = { x, y, w, h };
@@ -1869,7 +1869,7 @@ export function ToolPlayground(): JSX.Element {
 
   return (
     <>
-      {/* The TOOL's boundary — the pictured window. Crossing it sprays the
+      {/* The TOOL's boundary: the pictured window. Crossing it sprays the
         particles and hands the pointer to the tool's cursor for the WHOLE
         window (chrome included); the drawable canvas is a child, so
         chrome→canvas moves never re-fire enter/leave. */}
@@ -1897,12 +1897,12 @@ export function ToolPlayground(): JSX.Element {
             bottom: CANVAS_INSET_WITHIN_WINDOW.bottom,
             backgroundColor: CANVAS_BG,
             /* The snapshot's work surface rounds at 12px of its 1200px design
-           width — the figure's measured `--embed-scale` (width ÷ 1200)
+           width: the figure's measured `--embed-scale` (width ÷ 1200)
            carries that into screen px on every browser. */
             borderRadius: 'calc(var(--embed-scale, 1) * 12px)',
           }}
         >
-          {/* The empty-canvas watermark, exactly as the product draws it — only
+          {/* The empty-canvas watermark, exactly as the product draws it: only
           while the canvas IS empty; the first rect replaces it as content. */}
           {rects.length === 0 ? (
             <div
@@ -1955,7 +1955,7 @@ export function ToolPlayground(): JSX.Element {
             </div>
           ))}
 
-          {/* The live rect while a new one is being drawn — driven
+          {/* The live rect while a new one is being drawn: driven
           imperatively so a drag never re-renders the tree per pointer move. */}
           <div
             className='absolute hidden'
@@ -1973,16 +1973,16 @@ export function ToolPlayground(): JSX.Element {
         </div>
       </div>
 
-      {/* The tool cursor (iconoir cursor-pointer, solid) — its own topmost
+      {/* The tool cursor (iconoir cursor-pointer, solid): its own topmost
         layer, so it never dips under the floating panels. Coordinates come
-        from the WINDOW's box, which shares this layer's insets — the cursor
+        from the WINDOW's box, which shares this layer's insets: the cursor
         covers the whole pictured editor, not just the canvas. */}
       <div
         aria-hidden='true'
         className='pointer-events-none absolute z-[5]'
         style={windowInsetStyle}
       >
-        {/* The SWARMS' cursors — one crew per running job, under the user's
+        {/* The SWARMS' cursors: one crew per running job, under the user's
           own cursor, each animated imperatively (WAAPI) through its flight;
           the inner ref carries the click dip so the two transforms never
           fight over one element. */}

@@ -1,5 +1,5 @@
 /**
- * Integration test — drives the anchored Token editor for a color
+ * Integration test: drives the anchored Token editor for a color
  * token that already has a modifier, types into the modifier's Amount
  * field, asserts the new source string lands in the WorkspaceDoc's token
  * store once the editor is closed (closing commits). References go through verbatim so the engine resolves them at read
@@ -58,7 +58,7 @@ function openModalWithModifier(paths: readonly string[]) {
 /**
  * Reach the modifier's Amount field the way a user does: a Token's colour is
  * edited in the picker, and the modifier sits behind that picker's own
- * "Advanced" disclosure — the same place a node's fill keeps it.
+ * "Advanced" disclosure; the same place a node's fill keeps it.
  */
 async function openModifierAmount(
   user: Awaited<ReturnType<typeof openModalWithModifier>>['user'],
@@ -81,7 +81,7 @@ function modifierTarget(doc: WorkspaceDoc, path: string, key: number) {
   return editTarget({ setId: SET_ID, path, key, tokenId: located.tokenId });
 }
 
-describe('Token editor — color modifier Amount field', () => {
+describe('Token editor: color modifier Amount field', () => {
   afterEach(() => cleanup());
 
   it('persists numeric, brace reference and dollar reference amounts verbatim', async () => {

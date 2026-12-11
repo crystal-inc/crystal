@@ -4,7 +4,7 @@ import type { SharedEngineContext } from '../../../core/EnginePlugin';
 /**
  * Thin wrapper around `state.setDropTargetFrame` that filters out targets
  * which aren't regular frames (e.g. ComponentSet containers). Used by
- * NodeDragInteraction to reflect the pending drop target during a drag —
+ * NodeDragInteraction to reflect the pending drop target during a drag:
  * the gesture owns the state machine, this just renders its output.
  */
 export class DropHighlight {

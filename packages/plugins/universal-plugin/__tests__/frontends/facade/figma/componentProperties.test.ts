@@ -81,7 +81,7 @@ const instance = rich({
   },
 });
 
-describe('figma façade — component / variant properties (get + set)', () => {
+describe('figma façade: component / variant properties (get + set)', () => {
   it('reads variantProperties + componentProperties off the neutral snapshot', async () => {
     const { backend } = richBackend({ nodes: [instance], selection: ['inst'] });
 

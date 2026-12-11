@@ -1,5 +1,5 @@
 /**
- * The ONE corner kernel — the single construction behind every rounded or
+ * The ONE corner kernel: the single construction behind every rounded or
  * smoothed corner in the product.
  *
  * The oracles below are hand-derived from the corner's own geometry, never from
@@ -10,7 +10,7 @@
  *     approximates its `π − α` sweep carries handles of `r · (4/3) · tan(θ/4)`;
  *   - a smoothed corner replaces the ends of that arc with zero-curvature
  *     transitions, so the control point next to the straight edge lies ON that
- *     edge — the property the retired handle-lengthening approximation could
+ *     edge: the property the retired handle-lengthening approximation could
  *     never produce;
  *   - each corner may consume at most its proportional share of each adjacent
  *     edge, so two corners sharing an edge meet at most exactly.
@@ -117,7 +117,7 @@ const SQRT_HALF = Math.SQRT1_2; // 0.7071067811865476
 
 // ── the construction itself ────────────────────────────────────────────────
 
-describe('roundedCornerVertices — the circular corner (no smoothing)', () => {
+describe('roundedCornerVertices: the circular corner (no smoothing)', () => {
   it('is tangent to both edges at r/tan(α/2) and carries the arc cubic, at a right angle', () => {
     const vertices = roundedCornerVertices({
       previous: P(0, -100),
@@ -213,7 +213,7 @@ describe('roundedCornerVertices — the circular corner (no smoothing)', () => {
   });
 });
 
-describe('roundedCornerVertices — smoothing', () => {
+describe('roundedCornerVertices: smoothing', () => {
   it('at full smoothing puts the control next to the straight edge ON that edge', () => {
     // A zero-curvature junction: the first control point is collinear with the
     // anchor along the incoming edge. The retired approximation instead aimed
@@ -292,8 +292,8 @@ describe('roundedCornerVertices — smoothing', () => {
   it('lays the same construction into any interior angle, not just a right one', () => {
     // The defining properties of a smoothed corner, restated from its geometry
     // rather than from the implementation's arithmetic. A right-angle-only
-    // construction — an arc measure of 90°·(1 − cs) and a √2 that is really
-    // 2·sin(α/2) — satisfies all of them at 90° and none of them elsewhere.
+    // construction (an arc measure of 90°·(1 − cs) and a √2 that is really
+    // 2·sin(α/2)) satisfies all of them at 90° and none of them elsewhere.
     for (const interiorDegrees of [23, 47, 60, 90, 118, 151]) {
       for (const smoothing of [0.2, 0.5, 0.85]) {
         const label = `${interiorDegrees}° @ ${smoothing}`;
@@ -348,7 +348,7 @@ describe('roundedCornerVertices — smoothing', () => {
         ).toBeCloseTo(0, 6);
 
         // The arc's ends lie on the circle of radius r inscribed tangent to
-        // both edges — centred on the bisector at r / sin(α/2).
+        // both edges: centred on the bisector at r / sin(α/2).
         const centre = P(0, radius / Math.sin(half));
         const spoke = (v: PathVertex): Point => ({
           x: v.x - centre.x,
@@ -376,7 +376,7 @@ describe('roundedCornerVertices — smoothing', () => {
           `${label} arc end tangent`,
         ).toBeCloseTo(0, 6);
 
-        // What is left of the turn is exactly θ·(1 − smoothing) — the corner's
+        // What is left of the turn is exactly θ·(1 − smoothing): the corner's
         // OWN turn, which is the whole point of the generalization.
         const sweep = Math.acos(
           Math.max(
@@ -428,7 +428,7 @@ describe('roundedCornerVertices — smoothing', () => {
   });
 });
 
-describe('roundedCornerVertices — degenerate corners stay sharp', () => {
+describe('roundedCornerVertices: degenerate corners stay sharp', () => {
   it('refuses a zero-length incoming edge', () => {
     expect(
       roundedCornerVertices({
@@ -534,7 +534,7 @@ describe('roundedCornerVertices — degenerate corners stay sharp', () => {
 
 // ── the budget: each corner's share of the edges it sits between ───────────
 
-describe('roundContourCorners — a corner never outgrows its share of an edge', () => {
+describe('roundContourCorners: a corner never outgrows its share of an edge', () => {
   const stadium: Point[] = [P(0, 0), P(100, 0), P(100, 40), P(0, 40)];
 
   it('reduces a radius past its budget to fit, producing a capsule', () => {
@@ -568,7 +568,7 @@ describe('roundContourCorners — a corner never outgrows its share of an edge',
 
   it('gives each corner its proportional share when the two radii differ', () => {
     // A 100 x 200 ring, so the 100-long top edge is what binds. Its two corners
-    // ask for 30 and 90, so the edge is split 25 / 75 — and because both are
+    // ask for 30 and 90, so the edge is split 25 / 75, and because both are
     // over their share, the two corners meet exactly, with nothing left over.
     const tall: Point[] = [P(0, 0), P(100, 0), P(100, 200), P(0, 200)];
     const vertices = roundContourCorners(tall, [30, 90, 90, 30], 0);
@@ -608,7 +608,7 @@ describe('roundContourCorners — a corner never outgrows its share of an edge',
     expect(shareOfEdge(100, 0, 0)).toBe(50);
     expect(shareOfEdge(100, 7, 7)).toBe(50);
 
-    // A corner whose neighbour asks nothing may take the whole edge — the
+    // A corner whose neighbour asks nothing may take the whole edge: the
     // reading that a half-of-the-span clamp cannot produce.
     expect(shareOfEdge(100, 5, 0)).toBe(100);
     expect(shareOfEdge(100, 0, 5)).toBe(0);
@@ -637,9 +637,9 @@ describe('roundContourCorners — a corner never outgrows its share of an edge',
   });
 
   it('publishes the radius each corner actually gets, so a caller need not restate the rule', () => {
-    // A consumer that needs the effective RADIUS rather than the contour — the
+    // A consumer that needs the effective RADIUS rather than the contour (the
     // renderer, which paints an unsmoothed box as an RRect carrying per-corner
-    // radii — asks the kernel for it. Stadium, every corner over budget: the
+    // radii) asks the kernel for it. Stadium, every corner over budget: the
     // 40-tall edge splits evenly, so 20 per corner even though the 100-long
     // edge would allow 50.
     expect(contourCornerRadii(stadium, [1000, 1000, 1000, 1000])).toEqual([
@@ -654,7 +654,7 @@ describe('roundContourCorners — a corner never outgrows its share of an edge',
     ]);
 
     // A zero-radius corner claims nothing, so its neighbour may take the WHOLE
-    // edge they share — bounded only by the other edge each one sits on.
+    // edge they share: bounded only by the other edge each one sits on.
     expect(contourCornerRadii(stadium, [0, 1000, 1000, 0])).toEqual([
       0, 20, 20, 0,
     ]);

@@ -1,11 +1,11 @@
 /**
  * jsdom (as configured for this repo) doesn't expose a working `localStorage`,
- * and Node 22+'s experimental Web Storage global is unconfigured — so any DOM
+ * and Node 22+'s experimental Web Storage global is unconfigured, so any DOM
  * test that persists editor state (via `editorStorage` → `window.localStorage`)
  * would hit an `undefined` store. Install ONE in-memory implementation on
  * `window` + `globalThis` for every DOM test, so individual tests no longer have
  * to polyfill their own. Tests that need a spy still override it locally
- * (`Object.defineProperty` / `vi.stubGlobal`) — this is only the default backing.
+ * (`Object.defineProperty` / `vi.stubGlobal`). This is only the default backing.
  */
 
 function createMemoryStorage(): Storage {

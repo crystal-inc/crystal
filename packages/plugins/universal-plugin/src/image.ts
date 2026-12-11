@@ -59,7 +59,7 @@ export interface ImageAdjustments {
   shadows: number;
 }
 
-/** The seven tone keys in canonical order — the single source for iteration. */
+/** The seven tone keys in canonical order: the single source for iteration. */
 export const IMAGE_ADJUSTMENT_KEYS = [
   'exposure',
   'contrast',
@@ -95,7 +95,7 @@ export function isCanonicalImageAdjustments(
   );
 }
 
-/** `true` when every adjustment is (near) zero — a no-op tone that need not cross. */
+/** `true` when every adjustment is (near) zero: a no-op tone that need not cross. */
 export function adjustmentsAreNeutral(
   a: ImageAdjustments | undefined,
 ): boolean {

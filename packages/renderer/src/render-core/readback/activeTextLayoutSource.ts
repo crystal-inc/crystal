@@ -1,5 +1,5 @@
 /**
- * The text-layout POSITIONS seam — one of the two seams onto render-core's
+ * The text-layout POSITIONS seam: one of the two seams onto render-core's
  * text layout, and the one that carries glyph and line placement.
  *
  * Its consumers are editor SURFACES: the caret and the selection band ask

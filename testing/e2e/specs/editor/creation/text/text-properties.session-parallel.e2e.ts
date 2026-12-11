@@ -9,8 +9,8 @@ import {
   runTextCreationCase,
 } from './_textPropertiesTestKit.ts';
 
-describe('editor text creation properties — parallel sessions', () => {
-  it('TXT-DEF-043 — simultaneous web contexts keep independent snapshots', async () => {
+describe('editor text creation properties: parallel sessions', () => {
+  it('TXT-DEF-043: simultaneous web contexts keep independent snapshots', async () => {
     await runTextCreationCase(async (harness) => {
       const primary = await harness.app.session.contexts.current();
       let independent: string | null = null;

@@ -74,7 +74,7 @@ function emptyCompositeEntry(
       continue;
     }
     // A part nobody filled in is ABSENT where the registry allows it and blank
-    // where it does not — the same rule the composite editor writes on every
+    // where it does not: the same rule the composite editor writes on every
     // keystroke, so the seed is a state that editor can also produce.
     if (field.required) next[field.key] = '';
   }

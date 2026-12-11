@@ -2,8 +2,8 @@
 //! after its usages, or change while they stand, and those nodes must repaint
 //! without a bulk delta; this index is how registration finds them.
 //!
-//! A node uses a program through a fill, through an effect, or — for an
-//! instance — through an override record that carries either. The index follows
+//! A node uses a program through a fill, through an effect, or, for an
+//! instance, through an override record that carries either. The index follows
 //! the scene mirror: it is updated for every upserted and removed node of an
 //! incremental delta and rebuilt after a bulk.
 

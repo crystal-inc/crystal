@@ -84,7 +84,7 @@ export function TransformInputs({
   } = useTransform(selection.targets);
   // Constraints are rarely changed, so they hide behind a toggle beside X/Y.
   // `canConstrain` gates the toggle; the open-state is LOCAL because both the
-  // toggle AND the revealed section live here — nothing to lift or prop-drill.
+  // toggle AND the revealed section live here. Nothing to lift or prop-drill.
   const {
     canConstrain,
     horizontal: hRaw,
@@ -97,8 +97,8 @@ export function TransformInputs({
     ? undefined
     : (vRaw as ConstraintValue | undefined);
   const [constraintsOpen, setConstraintsOpen] = useState(false);
-  // Inside auto layout a child can leave the flow and keep its own position —
-  // Figma's "Ignore auto layout" — offered here, beside the position it frees.
+  // Inside auto layout a child can leave the flow and keep its own position,
+  // Figma's "Ignore auto layout", offered here, beside the position it frees.
   const {
     isInsideAutoLayout,
     values: layoutChild,
@@ -117,14 +117,14 @@ export function TransformInputs({
       <PanelToggleButton
         active={isAbsolute}
         label='Toggle absolute position'
-        description='Ignore auto layout — keep this position'
+        description='Ignore auto layout: keep this position'
         icon={<AbsolutePositionIcon size={12} />}
         onClick={() => setIsAbsolute(isMixed(participation) || !isAbsolute)}
       />
     </PropertyDecisionBoundary>
   ) : null;
   // One toggle per row, so neither row's field is squeezed: constraints beside
-  // Y (they pin the position), absolute beside the transform actions — or
+  // Y (they pin the position), absolute beside the transform actions, or
   // beside Y when it is the only one.
   const positionToggles: [ReactNode, ReactNode] = canConstrain
     ? [

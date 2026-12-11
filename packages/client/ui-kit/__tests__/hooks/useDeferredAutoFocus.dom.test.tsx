@@ -6,7 +6,7 @@ import { useDeferredAutoFocus } from '../../src/hooks/useDeferredAutoFocus';
 
 /**
  * Stands in for "an overlay revealed this input and then restored focus as it
- * closed" — the exact sequence `autoFocus` loses to.
+ * closed": the exact sequence `autoFocus` loses to.
  */
 function Harness({ restoreFocus }: { restoreFocus: boolean }) {
   const [editing, setEditing] = useState(false);

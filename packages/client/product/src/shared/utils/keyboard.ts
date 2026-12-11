@@ -1,5 +1,5 @@
 /**
- * Generic keyboard utilities — macOS Alt normalization, IME-safe key matching,
+ * Generic keyboard utilities: macOS Alt normalization, IME-safe key matching,
  * layout-respecting fallback, shortcut matching. No feature dependencies.
  *
  * Single key check:
@@ -29,7 +29,7 @@ export interface KeyCombo {
 /** Whether THIS session speaks Apple's shortcut vocabulary (⌘/⌥). */
 export const isApplePlatform = isApplePlatformUA(navigator.userAgent);
 
-/** Symbol for the "primary" modifier — Cmd on Apple, Ctrl elsewhere. */
+/** Symbol for the "primary" modifier: Cmd on Apple, Ctrl elsewhere. */
 export function modKeySymbol(userAgent = navigator.userAgent): string {
   return isApplePlatformUA(userAgent) ? '⌘' : 'Ctrl';
 }
@@ -47,7 +47,7 @@ const KEY_SYMBOLS: Record<string, string> = {
 };
 
 /**
- * A `SHORTCUT_KEYS` key list as a person reads it — `['ctrl','alt','B']` → `⌘⌥B`
+ * A `SHORTCUT_KEYS` key list as a person reads it: `['ctrl','alt','B']` → `⌘⌥B`
  * on Apple, `Ctrl+Alt+B` elsewhere. Lives beside the platform symbols it is made
  * of, so the toolbar badge and the instance menu print the same shortcut the
  * same way.
@@ -62,7 +62,7 @@ export function formatShortcutKeys(keys: readonly string[]): string {
     .join(isApplePlatform ? '' : '+');
 }
 
-/** The fields key matching reads — a `KeyboardEvent`, or a forwarded key. */
+/** The fields key matching reads: a `KeyboardEvent`, or a forwarded key. */
 export type KeyLike = Pick<
   KeyboardEvent,
   'key' | 'code' | 'isComposing' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'
@@ -88,7 +88,7 @@ export function normalizeKey(e: Pick<KeyboardEvent, 'key' | 'code'>): {
 /**
  * True if the event's pressed key matches any of the given key names.
  * Handles macOS Alt transformation, Shift+digit, dead keys, and IME
- * composition — without breaking non-QWERTY layouts (AZERTY, Dvorak).
+ * composition, without breaking non-QWERTY layouts (AZERTY, Dvorak).
  */
 export function isKey(e: KeyboardEvent, keys: string | string[]): boolean {
   if (e.isComposing) return false;
@@ -102,7 +102,7 @@ export function isKey(e: KeyboardEvent, keys: string | string[]): boolean {
 /**
  * True if a keyboard event matches a key+modifier combo.
  * `ctrl` means Cmd on Mac, Ctrl on Windows/Linux.
- * Accepts any object satisfying `KeyCombo` — the editor's `Shortcut`
+ * Accepts any object satisfying `KeyCombo`: the editor's `Shortcut`
  * interface extends it, so existing shortcut arrays work directly.
  */
 export function matchesShortcut(e: KeyLike, combo: KeyCombo): boolean {

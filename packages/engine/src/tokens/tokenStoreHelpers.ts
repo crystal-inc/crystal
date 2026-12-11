@@ -1,6 +1,6 @@
 /**
  * Pure result/failure helpers shared by the `TokenStore` CRUD ops. Each is a
- * small deterministic builder over the op result shapes — no store state, no
+ * small deterministic builder over the op result shapes: no store state, no
  * Y.Doc access. Kept in ONE place so every op file freezes and shapes its
  * failures identically.
  */

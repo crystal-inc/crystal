@@ -40,5 +40,5 @@ export const RENAME_FIELD_CLASS =
 
 /** Rows indent by this much per folder level. */
 export const INDENT_PX = 16;
-/** A row's own inset from the panel's edge — the heading's, too. */
+/** A row's own inset from the panel's edge: the heading's, too. */
 export const ROW_INSET_PX = 8;

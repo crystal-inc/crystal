@@ -147,7 +147,7 @@ export interface CanvasStateProvider {
     dotColor: number;
     /** Canvas background fill, 0xRRGGBB. */
     background: number;
-    /** Selection accent, 0xRRGGBBAA straight — the chrome-wire format (carries alpha). */
+    /** Selection accent, 0xRRGGBBAA straight: the chrome-wire format (carries alpha). */
     selectionColor: number;
     backgroundPattern: 'dots' | 'plain';
     canvasColor: string;
@@ -176,13 +176,13 @@ export interface CanvasStateProvider {
 
   /**
    * Patch a single item in an array-backed component (`fills`/`strokes`/
-   * `effects`), addressed by its `referenceId` — never by position, which
+   * `effects`), addressed by its `referenceId`, never by position, which
    * names a neighbour once a peer inserts or removes a sibling. Preserves
    * CRDT semantics: only the touched fields are mutated, concurrent peer
    * edits to other items or other fields merge cleanly.
    *
    * `updateComponent(nodeId, 'fills'|'strokes'|'effects', ...)` is a NO-OP
-   * in the Yjs-backed SceneGraph — callers must use these collection
+   * in the Yjs-backed SceneGraph: callers must use these collection
    * methods instead.
    */
   updateCollectionItem<K extends CollectionKey>(
@@ -338,7 +338,7 @@ export interface CanvasStateProvider {
     getVersion(): number;
     /**
      * Subscribe to any token-store mutation. Used by the render-on-demand
-     * loop to wake on token edits (mode switch, token value change) — the
+     * loop to wake on token edits (mode switch, token value change): the
      * DirtyTracker only POLLS the store version, so without a push the canvas
      * would stay asleep through a token change. Optional so test mocks can
      * omit it; the engine guards on its presence.
@@ -362,12 +362,12 @@ export interface DirtyFlags {
    * Per-node precise component changes for the dirty ids, drained from the
    * touched rows in the engine's `getRecentNodeChanges()` snapshot. Semantics:
    *   - `nodeTouches.get(id)` present + non-empty → EXACTLY these components
-   *     changed (incremental edit) — consumers can skip work for untouched
+   *     changed (incremental edit): consumers can skip work for untouched
    *     phases (e.g. a `{'transform'}`-only move skips geometry re-tessellation).
    *   - ABSENT for a dirty id → FULL update (the node was structurally added /
    *     recreated, or the change is a synthetic dirty that bypasses the graph,
    *     e.g. a viewport-scale-dependent or editing-driven id).
-   * Never populated for the `'__all__'` sentinel — `__all__` is always a full
+   * Never populated for the `'__all__'` sentinel: `__all__` is always a full
    * resync.
    */
   readonly nodeTouches: Map<string, Set<keyof NodeComponents>>;

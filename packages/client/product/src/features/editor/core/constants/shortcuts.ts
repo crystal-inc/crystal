@@ -77,7 +77,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'h', tool: 'move', subTool: 'hand' },
   // `subTool` is REQUIRED here, not redundant: without it `useToolShortcuts`
   // calls plain `setTool('frame')`, which early-returns while the tool is
-  // already 'frame' — so after `s` (Slice, same family) `f` could never get
+  // already 'frame', so after `s` (Slice, same family) `f` could never get
   // back to the Frame sub-tool.
   { key: 'f', tool: 'frame', subTool: 'frame' },
   { key: 's', tool: 'frame', subTool: 'slice' },
@@ -85,7 +85,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'o', tool: 'shapes', subTool: 'ellipse' },
   // Polygon / star reuse the free single keys: the shape family's mnemonic
   // letters (r/o/l/s) are already taken, so `g` (poly-G-on) and `a` (st-A-r)
-  // are the closest free keys. Plain `g` never collides with Cmd/Ctrl+G group —
+  // are the closest free keys. Plain `g` never collides with Cmd/Ctrl+G group:
   // `matchesShortcut` requires an exact modifier match.
   { key: 'g', tool: 'shapes', subTool: 'polygon' },
   { key: 'a', tool: 'shapes', subTool: 'star' },
@@ -105,7 +105,7 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'document',
   },
   { key: 's', modifiers: ['shift'], tool: 'frame', subTool: 'section' },
-  // Cmd/Ctrl+G WRAPS the selection in a new group (selection becomes children) —
+  // Cmd/Ctrl+G WRAPS the selection in a new group (selection becomes children):
   // NOT an in-place type flip. Cmd/Ctrl+Shift+G ungroups (group is `unwrappable`),
   // mirroring the existing Cmd/Ctrl+Backspace ungroup.
   {
@@ -117,7 +117,7 @@ export const SHORTCUTS: Shortcut[] = [
     action: true,
   },
   // Cmd/Ctrl+Alt+G is the same WRAP verb with a frame as the container, so it
-  // rides the identical path — one `wrapInContainerFromSelection` call, one
+  // rides the identical path: one `wrapInContainerFromSelection` call, one
   // labeled workspace action, one undo entry. It indexes SHORTCUT_KEYS under
   // its own id rather than 'frame': that key belongs to the Frame TOOL (`F`),
   // and `SHORTCUT_KEYS` is built with last-wins `Object.fromEntries`, so
@@ -170,7 +170,7 @@ export const SHORTCUTS: Shortcut[] = [
     onSelect: removeAutoLayoutFromSelection,
     action: true,
   },
-  // Detach is a selection action, like wrap/unwrap above — it needs no engine
+  // Detach is a selection action, like wrap/unwrap above. It needs no engine
   // context, so it belongs in this table rather than the renderer's.
   // `subTool` is the key SHORTCUT_KEYS indexes by; the instance menu reads its
   // hint from there so the shortcut and its label have one source.
@@ -184,7 +184,7 @@ export const SHORTCUTS: Shortcut[] = [
   },
 ];
 
-/** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rect'] → ['R'] */
+/** Shortcut display keys indexed by tool/subTool ID, e.g. SHORTCUT_KEYS['rect'] → ['R'] */
 export const SHORTCUT_KEYS: Record<string, string[]> = Object.fromEntries(
   SHORTCUTS.map((s) => {
     const id = s.subTool ?? s.tool;

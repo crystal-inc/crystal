@@ -6,7 +6,7 @@
  * (Claude Code, which reads no other field and loads a rule without `paths`
  * at the start of every session).
  *
- * Packages that live in a PRIVATE submodule are skipped — see `isPrivate`.
+ * Packages that live in a PRIVATE submodule are skipped; see `isPrivate`.
  */
 
 import {
@@ -29,13 +29,13 @@ const rulesDir = join(root, '.oneagent', 'rules');
  *
  * `apps/server` is a tracked SYMLINK into a private submodule under `.private/`.
  * Reading its README through the symlink and writing a rule
- * file would republish a private design into this public repo — and `sync:rules`
+ * file would republish a private design into this public repo, and `sync:rules`
  * runs automatically from `.githooks/post-checkout` and `_lib.sh`, so nobody
  * would ever decide to publish it.
  *
  * The submodule list is DERIVED from scripts/links.manifest.sh (the single
  * source of truth for which paths are private), so a third submodule is covered
- * by its data line alone — nothing here names a package.
+ * by its data line alone. Nothing here names a package.
  */
 const manifestPath = join(root, 'scripts', 'links.manifest.sh');
 const submoduleBlock = existsSync(manifestPath)
@@ -98,9 +98,7 @@ for (const dir of packageDirs) {
       rmSync(stale);
       console.log(`  removed ${ruleName}.md  (private submodule)`);
     }
-    console.log(
-      `  skipped ${relDir}  (private submodule — not published here)`,
-    );
+    console.log(`  skipped ${relDir}  (private submodule: not published here)`);
     skipped++;
     continue;
   }

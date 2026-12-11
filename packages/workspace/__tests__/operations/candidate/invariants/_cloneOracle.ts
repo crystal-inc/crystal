@@ -15,8 +15,8 @@ const RAW_WORKSPACE_STRUCT_INSPECTIONS_PER_DEFAULT_BUDGET = 250_000;
 
 /**
  * Inspection work is bounded in proportion to the bytes the caller admits. A
- * fixed count would refuse a legitimate seed that fits its byte budget — an
- * imported design is many small structs — while the per-byte rate keeps a
+ * fixed count would refuse a legitimate seed that fits its byte budget (an
+ * imported design is many small structs) while the per-byte rate keeps a
  * hostile update's work as bounded as before.
  */
 function maxStructInspections(maxUpdateBytes: number): number {

@@ -7,12 +7,12 @@ import {
 
 /**
  * Penpot's image model is a `fillImage` (`ImageData` + `keepAspectRatio`) with
- * NO tone-filter cluster and only a keep-aspect toggle — far narrower than the
+ * NO tone-filter cluster and only a keep-aspect toggle: far narrower than the
  * neutral vocabulary. Every gap here is reported (thrown `Unavailable` or an
  * `exact: false` flag), never silently dropped.
  */
 
-/** Penpot has no per-image tone filters — a non-neutral adjust can't cross. */
+/** Penpot has no per-image tone filters: a non-neutral adjust can't cross. */
 export const PENPOT_SUPPORTS_IMAGE_ADJUSTMENTS = false;
 
 /**
@@ -27,7 +27,7 @@ export function assertPenpotCanTakeAdjustments(
     throw new Unavailable(
       'node.imageAdjust',
       'penpot',
-      'penpot has no per-image tone filters — the adjustment cluster cannot be applied',
+      'penpot has no per-image tone filters: the adjustment cluster cannot be applied',
     );
   }
 }

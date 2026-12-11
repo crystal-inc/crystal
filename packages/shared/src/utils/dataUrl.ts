@@ -2,7 +2,7 @@ import { RASTER_MIME_TYPE, sniffRasterFormat } from './rasterHeader';
 import { bytesToBase64 } from './bytesToBase64';
 
 /**
- * Decode a `data:` URL body to raw bytes — base64 (`;base64,`) or a
+ * Decode a `data:` URL body to raw bytes: base64 (`;base64,`) or a
  * percent-encoded text body.
  *
  * Shared by every importer that lowers a `BaseNode`'s inline image `src`

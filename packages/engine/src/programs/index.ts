@@ -1,5 +1,5 @@
 /**
- * `@repo/engine/programs` — the file-level registry of program definitions,
+ * `@repo/engine/programs`, the file-level registry of program definitions,
  * over the Yjs store ({@link YjsProgramRegistry}) and the compact store
  * ({@link CompactProgramRegistry}), and {@link referencedProgramIds}: which
  * definitions a set of nodes names.

@@ -150,7 +150,7 @@ export function globalArtifactDriver(
       ? { readWebDpr: () => browser.execute(() => window.devicePixelRatio) }
       : {}),
   };
-  // Screen recording is an Appium (native) command — a web BiDi/Chromedriver
+  // Screen recording is an Appium (native) command: a web BiDi/Chromedriver
   // session has no `startRecordingScreen`/`stopRecordingScreen`, so the
   // capture members are provided ONLY on native targets. `collectNativeVideo`
   // additionally gates on the opt-in flag, so a plain native run records

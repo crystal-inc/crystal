@@ -18,7 +18,7 @@ import { tokenSetsFromStore } from './tokensConversion';
 /**
  * Appends one page's nodes to `into`, parents before children, siblings in
  * `getChildIds` order. Builds the page in one pass over local mutable copies
- * of `nodes` / `childOrder` (one copy each, not one per node — `withNode`'s
+ * of `nodes` / `childOrder` (one copy each, not one per node: `withNode`'s
  * per-call copy would be O(n^2) over a page's node count) and assembles the
  * result once. `into` itself is never mutated.
  */

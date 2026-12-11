@@ -3,7 +3,7 @@
  *
  * This module is the ONLY editor code that touches `window.localStorage`.
  * Routing every editor preference through here gives the backend one swap point
- * and keeps all keys in one registry — no scattered raw access, no per-call-site
+ * and keeps all keys in one registry: no scattered raw access, no per-call-site
  * try/catch. (Theme persistence is app-wide + Zustand-managed and deliberately
  * stays out of this seam.)
  *
@@ -12,7 +12,7 @@
  * error, or corrupt JSON degrades to the supplied fallback / a silent no-op.
  */
 
-/** Registry of editor storage keys — no magic strings at call sites. */
+/** Registry of editor storage keys: no magic strings at call sites. */
 export const EDITOR_STORAGE_KEYS = {
   /** Main's saved views, qualified by signed-in owner. */
   editorSpace: 'editorSpace',
@@ -48,7 +48,7 @@ export const EDITOR_STORAGE_KEYS = {
    * Per WORKSPACE rather than per browser, unlike the panel widths above. A
    * panel width is a working preference that travels with the reader; how tall
    * the Layers card wants to be is a fact about the DOCUMENT it was dragged
-   * over — a file of four frames and one of four hundred want different
+   * over: a file of four frames and one of four hundred want different
    * columns, and carrying one document's arrangement into the next is how a
    * reader arrives to a column arranged for something else.
    */
@@ -68,7 +68,7 @@ function get<T>(key: string, fallback: T): T {
     if (raw === null) return fallback;
     return JSON.parse(raw) as T;
   } catch {
-    // Storage unavailable (private mode / SSR) or corrupt JSON — use fallback.
+    // Storage unavailable (private mode / SSR) or corrupt JSON: use fallback.
     return fallback;
   }
 }
@@ -79,7 +79,7 @@ function set<T>(key: string, value: T): void {
   try {
     window.localStorage.setItem(namespaced(key), JSON.stringify(value));
   } catch {
-    // Quota exceeded / storage unavailable — drop the write.
+    // Quota exceeded / storage unavailable: drop the write.
   }
 }
 
@@ -89,7 +89,7 @@ function remove(key: string): void {
   try {
     window.localStorage.removeItem(namespaced(key));
   } catch {
-    // Storage unavailable — nothing to clean up.
+    // Storage unavailable: nothing to clean up.
   }
 }
 
@@ -106,7 +106,7 @@ function removePrefix(key: string): void {
       if (storedKey === prefix || storedKey?.startsWith(`${prefix}:`))
         window.localStorage.removeItem(storedKey);
   } catch {
-    // Storage unavailable — nothing to clean up.
+    // Storage unavailable: nothing to clean up.
   }
 }
 
@@ -136,7 +136,7 @@ export function editorPanelPersistence({
 type ModuleHeights = Record<string, number>;
 type ModuleHeightsByWorkspace = Record<string, ModuleHeights>;
 
-/** Keeps only finite numbers — a corrupt entry is dropped, not thrown on. */
+/** Keeps only finite numbers: a corrupt entry is dropped, not thrown on. */
 function sanitizeModuleHeights(value: unknown): ModuleHeights {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     return {};
@@ -167,7 +167,7 @@ function readModuleHeights(): ModuleHeightsByWorkspace {
  *
  * Its `get` returns the supplied fallback when nothing is stored, which is what
  * lets a caller ask `get(key, null)` and learn whether the reader has ever
- * dragged this module — a height stored and a height defaulted are otherwise
+ * dragged this module: a height stored and a height defaulted are otherwise
  * the same number.
  *
  * Shaped after `pageGroupCollapse`, the other per-workspace preference, down to

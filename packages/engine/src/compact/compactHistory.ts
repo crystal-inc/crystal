@@ -14,7 +14,7 @@
  * Incarnations. Delete is a tombstone, so an entity's incarnation outlives its
  * removal: removing it sets the tombstone, restoring clears it and writes back
  * the properties it had when it was removed (only a re-created id can have
- * changed them since — the server refuses writes into a deleted entity). An
+ * changed them since: the server refuses writes into a deleted entity). An
  * incarnation is the store's incarnation number, so a re-created id is a NEW
  * incarnation exactly as a re-created Y.Map is.
  */

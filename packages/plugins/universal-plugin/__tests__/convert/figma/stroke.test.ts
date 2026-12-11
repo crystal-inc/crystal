@@ -31,7 +31,7 @@ describe('figmaConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)', 
     expect(rt(s)).toEqual<Stroke>(s);
   });
 
-  it('carries a DASHED stroke (pattern + cap) 1:1 — figma dashPattern + strokeCap map', () => {
+  it('carries a DASHED stroke (pattern + cap) 1:1: figma dashPattern + strokeCap map', () => {
     const s = stroke({
       color: '#000000',
       width: 2,
@@ -42,7 +42,7 @@ describe('figmaConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)', 
     expect(rt(s)).toEqual<Stroke>(s);
   });
 
-  it('a solid (no-dash) stroke stays solid — no dash fields leak onto the host or neutral', () => {
+  it('a solid (no-dash) stroke stays solid: no dash fields leak onto the host or neutral', () => {
     const fs = figmaConverter.strokeToHost(
       stroke({ color: '#ff0000', width: 1 }),
     ).value;
@@ -132,7 +132,7 @@ describe('figmaConverter per-side stroke width (individual strokeTop/Right/Botto
   });
 });
 
-describe('figmaConverter stroke — never-silent loud degrade', () => {
+describe('figmaConverter stroke: never-silent loud degrade', () => {
   it('strokeToNeutral throws Unavailable for a gradient-paint figma stroke (no neutral shape)', () => {
     // The neutral Stroke is SOLID-color only; a figma stroke painted with a gradient
     // has no neutral representation → typed Unavailable, never a dropped/faked stroke.
@@ -168,7 +168,7 @@ describe('figmaConverter stroke — never-silent loud degrade', () => {
     expect(() => figmaConverter.strokeToHost(s)).toThrow(Unavailable);
   });
 
-  it('a zero (or absent) dashPhase is the figma default — no throw', () => {
+  it('a zero (or absent) dashPhase is the figma default: no throw', () => {
     const s = stroke({
       color: '#000000',
       width: 1,

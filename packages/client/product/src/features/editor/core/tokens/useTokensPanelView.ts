@@ -27,7 +27,7 @@ export interface TokensPanelView {
   readonly consumeThemesRequest: () => void;
 }
 
-/** The Tokens panel's view state — the one read/write path for surfaces. */
+/** The Tokens panel's view state: the one read/write path for surfaces. */
 export function useTokensPanelView(): TokensPanelView {
   const view = useTokensPanelViewStore((state) => state.view);
   const rawColumns = useTokensPanelViewStore((state) => state.columns);

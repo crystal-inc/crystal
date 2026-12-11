@@ -24,7 +24,7 @@ export function BehaviorDescriptionField({
   label: string;
   stored: string;
   running: boolean;
-  /** False when no agent can take the rewrite — the field is then read-only. */
+  /** False when no agent can take the rewrite: the field is then read-only. */
   editable: boolean;
   onApply: (description: string) => void;
 }) {

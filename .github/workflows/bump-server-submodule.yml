@@ -8,7 +8,7 @@ name: Bump crystal-server submodule
 # Before creating the new PR, any existing open submodule-bump/* PRs whose ONLY
 # changed path is .private/crystal-server are closed and their branches deleted.
 # PRs that match the label + branch prefix but touch additional files are left
-# untouched — the content check rules out a false-positive deletion even if the
+# untouched: the content check rules out a false-positive deletion even if the
 # label/prefix were ever set on something unexpected. So only the latest bump PR
 # is alive at any time. User merges manually.
 #
@@ -32,7 +32,7 @@ jobs:
   bump:
     if: github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
-    # This job is the ONLY sanctioned submodule-pointer bumper — locally the
+    # This job is the ONLY sanctioned submodule-pointer bumper: locally the
     # pre-commit guard drops the pointer from commits, so devs never bump by
     # hand. CI opts in via BUMP_SUBMODULE so its bump is allowed.
     env:
@@ -112,10 +112,10 @@ jobs:
           if subjects=$(git log --pretty=format:'%s' "$OLD..$NEW" 2>/dev/null) && [ -n "$subjects" ]; then
             log=$(echo "$subjects" | sed -nE "s|.*\(#([0-9]+)\)[[:space:]]*\$|- ${SOURCE_REPO}#\1|p")
             if [ -z "$log" ]; then
-              log="_(no PR-tagged commits in range — see compare link above)_"
+              log="_(no PR-tagged commits in range; see compare link above)_"
             fi
           else
-            log="_(commit list unavailable — pre-bump pointer not reachable from new tip)_"
+            log="_(commit list unavailable: pre-bump pointer not reachable from new tip)_"
           fi
           {
             echo 'list<<EOF'
@@ -132,7 +132,7 @@ jobs:
 
           # `gh pr list` is queried into a VARIABLE, not a process substitution.
           # GitHub's default `run` shell is `bash -e` WITHOUT pipefail, and a
-          # process substitution's exit status is unobservable anyway — so
+          # process substitution's exit status is unobservable anyway, so
           # `mapfile -t prs < <(gh pr list … | jq …)` turned any gh failure
           # (expired auth, missing label, API 5xx) into an empty list and a green
           # step, silently letting stale bump PRs accumulate forever.
@@ -161,10 +161,10 @@ jobs:
           done <<< "$stale"
 
       # PRs opened with the default GITHUB_TOKEN do NOT trigger `pull_request`
-      # workflows — GitHub's recursion guard. That would silently exempt every
+      # workflows: GitHub's recursion guard. That would silently exempt every
       # submodule-bump PR from CI, and once any check is required a
       # GITHUB_TOKEN-authored PR is worse than unchecked: it never reports at
-      # all, so the PR deadlocks on "Expected — waiting for status".
+      # all, so the PR deadlocks on "Expected, waiting for status".
       #
       # A GitHub App installation token is not subject to that guard, so the PR
       # it opens triggers workflows normally.

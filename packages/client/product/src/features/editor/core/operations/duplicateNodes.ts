@@ -69,8 +69,8 @@ function duplicateFailureMessage(error: DuplicateForestFailure): string {
 }
 
 /**
- * Each copy directly after the node it duplicates — one step above it in
- * z-order and, in an auto layout parent, the next item in the flow — as Figma's
+ * Each copy directly after the node it duplicates (one step above it in
+ * z-order and, in an auto layout parent, the next item in the flow) as Figma's
  * ⌘D does. Only the INDEX is chosen: the parent is the copy's default one
  * (the original's own, already accepted), and the position is left as cloned.
  */

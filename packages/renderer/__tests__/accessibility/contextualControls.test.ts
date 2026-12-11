@@ -132,13 +132,11 @@ describe('projectSelectionHandleControls', () => {
     // Deterministic keys/names per the contract.
     const byKey = new Map(controls.map((c) => [c.key, c] as const));
     expect(byKey.get(`${id}:resize:bottom-right`)?.name).toBe(
-      'Card — bottom right resize handle',
+      'Card: bottom right resize handle',
     );
-    expect(byKey.get(`${id}:resize:top`)?.name).toBe(
-      'Card — top resize handle',
-    );
+    expect(byKey.get(`${id}:resize:top`)?.name).toBe('Card: top resize handle');
     expect(byKey.get(`${id}:rotation:top-left`)?.name).toBe(
-      'Card — top left rotation',
+      'Card: top left rotation',
     );
 
     const hw = transform.width / 2;
@@ -242,7 +240,7 @@ describe('projectSelectionHandleControls', () => {
 
     const node = graph.getNode(text.id)!;
     const mask = handleMaskForNode(node);
-    // A text node is masked — this is the whole point: fewer than all 8 resize handles.
+    // A text node is masked. This is the whole point: fewer than all 8 resize handles.
     expect(mask).not.toBe(ALL_HANDLES_MASK);
 
     const controls = projectSelectionHandleControls(
@@ -252,7 +250,7 @@ describe('projectSelectionHandleControls', () => {
       HANDLE,
     );
 
-    // Exactly the resize handles whose bit is set — derived from the mask, not
+    // Exactly the resize handles whose bit is set: derived from the mask, not
     // hardcoded, so a retune of `handleMaskForNode` can't silently drift this test.
     const enabledResizeKeys = new Set(
       controls.filter((c) => c.kind === 'resize-handle').map((c) => c.key),
@@ -271,7 +269,7 @@ describe('projectSelectionHandleControls', () => {
     want(HANDLE_BIT.w, 'left');
     expect(enabledResizeKeys).toEqual(expected);
 
-    // Rotation handles are affordance locators — always all 4, independent of the mask.
+    // Rotation handles are affordance locators, always all 4, independent of the mask.
     expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(
       4,
     );
@@ -308,8 +306,8 @@ describe('projectConnectorEndpointControls', () => {
       'connector-endpoint',
     ]);
     expect(controls.map((c) => c.name)).toEqual([
-      'Connector — start point',
-      'Connector — end point',
+      'Connector: start point',
+      'Connector: end point',
     ]);
     expect(controls.map((c) => c.key)).toEqual([
       `${line.id}:point:0`,
@@ -378,10 +376,10 @@ describe('projectConnectorEndpointControls', () => {
     );
 
     expect(controls.map((c) => c.name)).toEqual([
-      'Path — start point',
-      'Path — point 2',
-      'Path — point 3',
-      'Path — end point',
+      'Path: start point',
+      'Path: point 2',
+      'Path: point 3',
+      'Path: end point',
     ]);
     expect(new Set(controls.map((c) => c.key)).size).toBe(4);
   });
@@ -413,7 +411,7 @@ function straightVertex(x: number, y: number): PathVertex {
   return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' };
 }
 
-/** A curved path vertex — handle offsets are LOCAL, relative to the vertex. */
+/** A curved path vertex: handle offsets are LOCAL, relative to the vertex. */
 function curvedVertex(
   x: number,
   y: number,
@@ -484,9 +482,9 @@ describe('projectPathVertexControls', () => {
       'path-vertex',
     ]);
     expect(controls.map((c) => c.name)).toEqual([
-      'Curve — vertex 1',
-      'Curve — vertex 2',
-      'Curve — vertex 3',
+      'Curve: vertex 1',
+      'Curve: vertex 2',
+      'Curve: vertex 3',
     ]);
     expect(controls.map((c) => c.key)).toEqual([
       `${path.id}:vertex:0`,
@@ -610,17 +608,17 @@ describe('projectPathVertexControls', () => {
 
     const byKey = new Map(controls.map((c) => [c.key, c] as const));
     expect(byKey.get(`${path.id}:vertex:0:handle-in`)?.name).toBe(
-      'Bezier — vertex 1 handle in',
+      'Bezier: vertex 1 handle in',
     );
     expect(byKey.get(`${path.id}:vertex:0:handle-out`)?.name).toBe(
-      'Bezier — vertex 1 handle out',
+      'Bezier: vertex 1 handle out',
     );
     // The straight middle vertex contributes NO handle controls.
     expect(byKey.has(`${path.id}:vertex:1:handle-in`)).toBe(false);
     expect(byKey.has(`${path.id}:vertex:1:handle-out`)).toBe(false);
     // The third vertex has only an in-handle.
     expect(byKey.get(`${path.id}:vertex:2:handle-in`)?.name).toBe(
-      'Bezier — vertex 3 handle in',
+      'Bezier: vertex 3 handle in',
     );
     expect(byKey.has(`${path.id}:vertex:2:handle-out`)).toBe(false);
 
@@ -765,7 +763,7 @@ function expectCenteredOnScreen(
 describe('projectCornerRadiusControls', () => {
   const viewport: ViewportState = { x: 40, y: -20, scale: 2 };
 
-  it('projects FOUR corner-radius handles — one per visual corner — with unique keys + names', () => {
+  it('projects FOUR corner-radius handles, one per visual corner, with unique keys + names', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 100, y: 200, width: 120, height: 80, rotation: 0 },
@@ -802,7 +800,7 @@ describe('projectCornerRadiusControls', () => {
       const control = byKey.get(`${rect.id}:corner-radius:${slug}`);
       expect(control).toBeDefined();
       expect(control!.name).toBe(
-        `Card — ${CORNER_LABELS[i]} corner radius handle`,
+        `Card: ${CORNER_LABELS[i]} corner radius handle`,
       );
       // Each box sits exactly on its drawn handle (shared inset formula).
       expectCenteredOnScreen(
@@ -1071,8 +1069,8 @@ describe('projectCornerRadiusControls', () => {
 describe('projectScopeSelectionHandleControls', () => {
   /**
    * MEASURED (probe R5): one box per scope. The mirror is the oracle the E2E
-   * suite reads, so it has to report the SAME number of boxes the canvas draws
-   * — a single combined set would let a test certify a box that is painted
+   * suite reads, so it has to report the SAME number of boxes the canvas draws:
+   * a single combined set would let a test certify a box that is painted
    * nowhere. Each box owns its handles under its own indexed owner, so a test
    * can name the one it means.
    */
@@ -1200,13 +1198,13 @@ describe('projectScopeSelectionHandleControls', () => {
 
     const byKey = new Map(controls.map((c) => [c.key, c] as const));
     expect(byKey.get('selection:0:resize:bottom-right')?.name).toBe(
-      'Selection — bottom right resize handle',
+      'Selection: bottom right resize handle',
     );
     expect(byKey.get('selection:0:resize:top')?.name).toBe(
-      'Selection — top resize handle',
+      'Selection: top resize handle',
     );
     expect(byKey.get('selection:0:rotation:top-left')?.name).toBe(
-      'Selection — top left rotation',
+      'Selection: top left rotation',
     );
 
     // The union AABB of A (100,100,100,100) and B (300,250,100,50) is
@@ -1278,7 +1276,7 @@ describe('projectScopeSelectionHandleControls', () => {
   it('emits nothing for a selection whose ids are all absent (collector parity)', () => {
     const graph = createStandaloneSceneGraph();
     // A scope is a group of REAL nodes sharing a parent, so a selection of ids
-    // the graph does not hold resolves to no scopes and therefore no boxes —
+    // the graph does not hold resolves to no scopes and therefore no boxes,
     // and `collectSelectionChrome` walks the same derivation, so the canvas
     // draws nothing either.
     //
@@ -1328,7 +1326,7 @@ describe('projectScopeSelectionHandleControls', () => {
 
     const ids = new Set([a.id, b.id]);
     const bounds = computeCombinedBounds(graph, ids);
-    // Finite origin, zero-area on one axis — the exact case the collector still draws.
+    // Finite origin, zero-area on one axis: the exact case the collector still draws.
     expect(Number.isFinite(bounds.x)).toBe(true);
     expect(Number.isFinite(bounds.y)).toBe(true);
     expect(bounds.width).toBe(0);

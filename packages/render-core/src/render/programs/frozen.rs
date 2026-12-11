@@ -1,9 +1,9 @@
-//! [`ExportPrograms`]: the programs of an export — one FROZEN frame.
+//! [`ExportPrograms`]: the programs of an export, one FROZEN frame.
 //!
 //! An export is a document, not a moment of the canvas: every program draws at
-//! the export's own time (0 unless the request names one — a video frame does)
+//! the export's own time (0 unless the request names one: a video frame does)
 //! with no pointer, and a stateful fill draws its FIRST frame, computed on its
-//! own buffers — never the state the live canvas has stepped to, whatever the
+//! own buffers, never the state the live canvas has stepped to, whatever the
 //! time. Two exports of one scene at one time are therefore the same pixels
 //! whenever they run.
 //!
@@ -15,7 +15,7 @@
 //! Program effects are baked through the walk's node-local path like on the
 //! canvas, always on demand: there is no frame pre-pass to borrow from, no
 //! budget to defer past (a deferred effect would be missing from the file),
-//! and no bake is kept — each occurrence is drawn once.
+//! and no bake is kept; each occurrence is drawn once.
 
 use std::cell::RefCell;
 

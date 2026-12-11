@@ -1,4 +1,4 @@
-// Visvalingam-Whyatt path simplification — geometry LOD for high-vertex bezier
+// Visvalingam-Whyatt path simplification: geometry LOD for high-vertex bezier
 // paths (8c.3). Computed ENTIRELY in render-core's own scene mirror on
 // delta-apply and stored alongside the decoded `PathData`; it never crosses back
 // into `@repo/engine`.
@@ -9,19 +9,19 @@
 // detail (smallest area) is removed first; after a removal its two neighbors'
 // areas are recomputed against their NEW neighbors and the process repeats. We
 // run this ONCE (on geometry change) and store, per vertex, the area at which it
-// disappears — a per-vertex WEIGHT. At draw time the filter is a pure O(n) pass:
+// disappears: a per-vertex WEIGHT. At draw time the filter is a pure O(n) pass:
 // DROP every vertex whose stored weight < a zoom-dependent threshold. No
 // re-running the algorithm per frame.
 //
 // MONOTONIC WEIGHTS (the load-bearing property): a naive "static area per vertex"
-// is NOT monotonic — a vertex can have a tiny static area yet sit between two
+// is NOT monotonic; a vertex can have a tiny static area yet sit between two
 // vertices that themselves get removed, so dropping it by a low threshold while
 // KEEPING a higher-area neighbor that was removed earlier produces a worse
 // approximation than VW intends. The proper variant records, for each removed
 // vertex, `max(its current effective area, the area of the previously removed
 // vertex)`. The recorded weights are therefore non-decreasing in removal order,
 // so the draw-time filter `weight >= threshold` reproduces EXACTLY the polyline
-// VW would yield if run to that threshold — a single comparison, no re-run.
+// VW would yield if run to that threshold: a single comparison, no re-run.
 //
 // SIMPLIFICATION TARGET: the sub-path's ANCHOR points (the `PathVertex` list the
 // tessellator's `bezier_path` walks). We simplify on the anchors, not a flattened
@@ -32,14 +32,14 @@
 // CLOSED sub-path keeps its first vertex pinned as a stable contour anchor and
 // stays closed.
 //
-// VISUAL-ONLY: the stored `PathData.sub_paths[*].vertices` are NEVER mutated —
+// VISUAL-ONLY: the stored `PathData.sub_paths[*].vertices` are NEVER mutated;
 // the weights live in a SIBLING `effective_areas` vec. Hit-testing / editing in
 // TS read the full path off the engine; this is a render-time draw filter only.
 
 use crate::scene::paint_data::{PathVertex, SubPath};
 
 /// The minimum total vertex count (summed across a path's sub-paths) below which
-/// simplification is SKIPPED entirely — the per-vertex weight overhead isn't
+/// simplification is SKIPPED entirely: the per-vertex weight overhead isn't
 /// worth it for small paths, and analytic kinds (rect/ellipse) never reach this
 /// code at all. Mirrors the plan's "> ~100 vertices" gate.
 pub const SIMPLIFY_MIN_VERTICES: usize = 100;
@@ -65,10 +65,10 @@ pub fn populate_effective_areas(sub_paths: &mut [SubPath]) {
     }
 }
 
-/// Twice the signed area of triangle (a, b, c) — the cross product of (b−a) and
+/// Twice the signed area of triangle (a, b, c): the cross product of (b−a) and
 /// (c−a). The effective AREA is half its absolute value; we keep the doubled
-/// form internally (the ×0.5 is folded into the threshold once, not per vertex)
-/// — every comparison stays consistent because both the weights and the
+/// form internally (the ×0.5 is folded into the threshold once, not per vertex):
+/// every comparison stays consistent because both the weights and the
 /// threshold are in the same doubled-area unit.
 fn doubled_triangle_area(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
     ((b.0 - a.0) * (c.1 - a.1) - (c.0 - a.0) * (b.1 - a.1)).abs()
@@ -78,11 +78,11 @@ fn doubled_triangle_area(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
 /// the monotonic Visvalingam-Whyatt variant (see the module note). Returns a vec
 /// the same length as `vertices`, indexed in lockstep:
 ///   * an interior vertex carries the doubled-area at which it disappears
-///     (non-decreasing in removal order — the monotone weight),
+///     (non-decreasing in removal order: the monotone weight),
 ///   * a PINNED vertex carries `f32::INFINITY` (never dropped): the two endpoints
 ///     of an OPEN sub-path, or the single first vertex of a CLOSED sub-path.
 ///
-/// Degenerate sub-paths (< 3 vertices) can't form a triangle — every vertex is
+/// Degenerate sub-paths (< 3 vertices) can't form a triangle: every vertex is
 /// pinned (`INFINITY`), so the filter keeps them all.
 ///
 /// CLOSED sub-paths: the ring wraps, so EVERY vertex except the pinned first is
@@ -91,7 +91,7 @@ fn doubled_triangle_area(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
 pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32> {
     let n = vertices.len();
     if n < 3 {
-        // No triangle is formable — pin everything.
+        // No triangle is formable: pin everything.
         return vec![f32::INFINITY; n];
     }
 
@@ -131,7 +131,7 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
     }
 
     // The current doubled effective area of a live interior vertex `i` against
-    // its CURRENT neighbors — or `INFINITY` if it has no two neighbors (an open
+    // its CURRENT neighbors, or `INFINITY` if it has no two neighbors (an open
     // endpoint slipped through; pinned vertices are never queried here).
     let area_of = |i: usize, prev: &[usize], next: &[usize], pt: &dyn Fn(usize) -> (f32, f32)| {
         let p = prev[i];
@@ -142,14 +142,14 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
         doubled_triangle_area(pt(p), pt(i), pt(nx))
     };
 
-    // The removable set: a LAZY-DELETION min-heap over (current area, vertex)
-    // — the standard O(n log n) Visvalingam-Whyatt (BLOK 3.2; the previous
+    // The removable set: a LAZY-DELETION min-heap over (current area, vertex);
+    // the standard O(n log n) Visvalingam-Whyatt (BLOK 3.2; the previous
     // O(n²) full re-scan per removal made a pencil stroke's per-point delta
     // re-run cost O(n²) → visible jank on long strokes). Removing a vertex
     // changes only its two neighbors' areas, so those are RE-PUSHED with fresh
     // areas; stale heap entries (an area that no longer matches the vertex's
     // CURRENT area, or a dead vertex) are skipped on pop. `f32::total_cmp`
-    // gives the heap a total order (no NaNs reach it — areas are finite,
+    // gives the heap a total order (no NaNs reach it: areas are finite,
     // pinned vertices are never pushed).
     #[derive(PartialEq)]
     struct Entry {
@@ -174,7 +174,7 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
 
     let mut heap: std::collections::BinaryHeap<Entry> =
         std::collections::BinaryHeap::with_capacity(n);
-    // `current[i]` is vertex i's area under its CURRENT neighbors — the lazy
+    // `current[i]` is vertex i's area under its CURRENT neighbors: the lazy
     // validity check for popped entries.
     let mut current = vec![f32::INFINITY; n];
     for (i, &is_alive) in alive.iter().enumerate() {
@@ -189,7 +189,7 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
     while let Some(Entry { area, i }) = heap.pop() {
         // Stale entry: the vertex was already removed, or its neighbors changed
         // since this entry was pushed (a fresh entry with the current area is
-        // in the heap too — or the vertex died).
+        // in the heap too, or the vertex died).
         if !alive[i] || area != current[i] {
             continue;
         }
@@ -211,7 +211,7 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
         }
         alive[i] = false;
 
-        // The two neighbors' triangles changed — refresh their areas.
+        // The two neighbors' triangles changed: refresh their areas.
         for &j in &[p, nx] {
             if j != usize::MAX && alive[j] {
                 let a = area_of(j, &prev, &next, &pt);
@@ -226,14 +226,14 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
 
 /// Build the SIMPLIFIED vertex list for one sub-path: keep every vertex whose
 /// stored weight is `>= threshold` (a pinned `INFINITY` vertex always survives),
-/// in original order. A pure O(n) pass over the precomputed weights — NO
+/// in original order. A pure O(n) pass over the precomputed weights: NO
 /// algorithm re-run. The dropped vertices take their handles with them; the
 /// tessellator bridges the survivors (`bezier_path`).
 ///
 /// `weights.len()` must equal `vertices.len()` (the parser keeps them in
 /// lockstep). When `threshold <= 0.0` every vertex passes (`>= 0` always holds
 /// for a finite non-negative area and for `INFINITY`), so a zero threshold is
-/// the IDENTITY filter — the path is byte-identical to the full one (the
+/// the IDENTITY filter: the path is byte-identical to the full one (the
 /// normal-zoom / golden guarantee). When `weights` is empty (the path was below
 /// the simplify gate, so no weights were computed) the caller skips this and
 /// uses the full vertex list.
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn collinear_interior_vertex_has_zero_area_and_is_dropped_first() {
-        // A collinear point on a straight run contributes nothing — its triangle
+        // A collinear point on a straight run contributes nothing: its triangle
         // with its neighbors has area ~0, so it is removed FIRST (weight 0) and is
         // the first to drop as the threshold rises above 0.
         let verts = vec![
@@ -336,7 +336,7 @@ mod tests {
         ];
         let w = compute_effective_areas(&verts, false);
         // For ANY two thresholds t1 < t2, the kept set at t2 ⊆ kept set at t1
-        // (monotone nesting — the VW guarantee the recorded weights encode).
+        // (monotone nesting: the VW guarantee the recorded weights encode).
         let mut prev_kept: Option<Vec<usize>> = None;
         let mut t = 0.0_f32;
         while t < 2000.0 {
@@ -404,7 +404,7 @@ mod tests {
 
     /// BLOK 3.2 PERF GATE: the lazy-deletion heap keeps the weight build
     /// O(n log n). The previous full-rescan-per-removal O(n²) took multiple
-    /// seconds at this size (20k² ≈ 4·10⁸ area evaluations) — a pencil stroke's
+    /// seconds at this size (20k² ≈ 4·10⁸ area evaluations): a pencil stroke's
     /// per-point delta re-runs this, so the bound is user-facing. Generous 10×
     /// headroom over the measured heap time keeps slow CI green while the
     /// quadratic regression stays hundreds of × over the gate.
@@ -423,7 +423,7 @@ mod tests {
         assert_eq!(weights.len(), n);
         assert!(
             elapsed < std::time::Duration::from_millis(500),
-            "20k-vertex weight build took {elapsed:?} — the O(n log n) heap bound regressed"
+            "20k-vertex weight build took {elapsed:?}: the O(n log n) heap bound regressed"
         );
     }
 }

@@ -6,14 +6,14 @@ import { neutralCapToFigma, figmaCapToNeutral } from './strokeDash';
 
 /**
  * Figma's stroke alignment enum (the `strokeAlign` node property). Structurally the
- * neutral `Stroke.align` UPPERCASED — a lossless 1:1 map in both directions.
+ * neutral `Stroke.align` UPPERCASED: a lossless 1:1 map in both directions.
  */
 export type FigmaStrokeAlign = 'INSIDE' | 'OUTSIDE' | 'CENTER';
 
 /**
  * ONE figma stroke, reified as a single object.
  *
- * Figma has NO single stroke type — a node carries `strokes: Paint[]` +
+ * Figma has NO single stroke type: a node carries `strokes: Paint[]` +
  * `strokeWeight` + `strokeAlign` + `dashPattern` + `strokeCap` as separate props.
  * The neutral {@link Stroke} is a single SOLID-color stroke, so we mirror it as ONE
  * figma paint plus the scalar stroke props the adapter would spread onto a node.
@@ -26,13 +26,13 @@ export interface FigmaStroke {
   weight: number;
   /** figma `strokeAlign`. */
   align: FigmaStrokeAlign;
-  /** figma `dashPattern` — present only when dashed. */
+  /** figma `dashPattern`: present only when dashed. */
   dashPattern?: number[];
-  /** figma `strokeCap` — the dash end cap; present only when dashed. */
+  /** figma `strokeCap`: the dash end cap; present only when dashed. */
   cap?: StrokeCap;
   /**
    * figma's individual per-side weights (`strokeTopWeight` / `strokeRightWeight` /
-   * `strokeBottomWeight` / `strokeLeftWeight` — `IndividualStrokesMixin` on rect /
+   * `strokeBottomWeight` / `strokeLeftWeight`: `IndividualStrokesMixin` on rect /
    * frame-like nodes). Present only when the neutral stroke is genuinely per-side;
    * `weight` remains the uniform baseline (figma's `strokeWeight`).
    */
@@ -80,7 +80,7 @@ function figmaAlignToNeutral(
 /**
  * Neutral {@link Stroke} → {@link FigmaStroke}. The neutral color + its own alpha +
  * the paint-level `opacity` all fold into the figma `SOLID` paint's single opacity
- * (figma has no separate stroke opacity — the SAME fold {@link convertPaintToFigma}'s
+ * (figma has no separate stroke opacity: the SAME fold {@link convertPaintToFigma}'s
  * solid case does). `align` defaults to `center`. Dash `pattern` + `cap` map 1:1.
  *
  * Loud degrade: figma's `dashPattern` is a bare `number[]` with NO phase/offset, so a

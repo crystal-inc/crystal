@@ -155,7 +155,7 @@ export interface PointerInput {
   ): Promise<void>;
   /**
    * Right-click a control at the control's OWN point, once the pointer can
-   * reach it — the same scroll-then-verify contract `clickControl` has.
+   * reach it: the same scroll-then-verify contract `clickControl` has.
    *
    * Distinct from {@link PointerInput.rightClick}, which presses a rectangle
    * the caller measured and asks nothing about what is there. A rect measured

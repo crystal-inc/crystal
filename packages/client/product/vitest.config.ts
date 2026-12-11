@@ -76,7 +76,7 @@ export default defineConfig({
           name: 'dom',
           environment: 'jsdom',
           // `.tsx` for component tests, `.ts` for a test that needs browser
-          // globals without rendering anything — the suffix says which
+          // globals without rendering anything: the suffix says which
           // ENVIRONMENT a file needs, and the extension says whether it has JSX.
           include: ['__tests__/**/*.dom.test.{ts,tsx}'],
           exclude: [...excludeVendor, '**/*.browser.test.ts'],

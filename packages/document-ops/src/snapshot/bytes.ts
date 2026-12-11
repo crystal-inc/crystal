@@ -188,7 +188,7 @@ function sharedPrefix(a: string, b: string): number {
  * `count | (prefix | suffixLength·2 + raw)… | utf8 blob length | utf8 blob | raw code units`.
  *
  * FRONT-CODED: each string states how many leading UTF-16 units it shares with
- * the string before it and stores only the rest — ids, keys and fractional
+ * the string before it and stores only the rest; ids, keys and fractional
  * indices of neighbouring entities share long prefixes.
  */
 export function writeStringBlock(

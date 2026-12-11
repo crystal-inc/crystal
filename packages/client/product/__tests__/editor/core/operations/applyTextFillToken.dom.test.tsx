@@ -64,7 +64,7 @@ function effective(doc: WorkspaceDoc) {
 }
 const input = { nodeId: 'text', tokenSetId: 'colors', tokenPath: 'green' };
 
-describe('Tokens Apply — displayed text Fill', () => {
+describe('Tokens Apply: displayed text Fill', () => {
   it('binds an imported marked text Fill with no node defaults, preserving other paints and undo', async () => {
     const image: Fill = {
       ...blue,

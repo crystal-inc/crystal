@@ -171,7 +171,7 @@ function mountMarquee(graph: ReturnType<typeof createStandaloneSceneGraph>) {
 }
 const partial: Bounds = { x: 80, y: 80, width: 70, height: 70 };
 
-describe('MarqueeInteraction — effective Auto Layout geometry', () => {
+describe('MarqueeInteraction: effective Auto Layout geometry', () => {
   it.each(['horizontal', 'vertical'] as const)(
     'selects the visible child after real %s layout without changing saved positions',
     async (direction) => {

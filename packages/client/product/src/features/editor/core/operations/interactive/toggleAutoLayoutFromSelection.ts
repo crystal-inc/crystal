@@ -12,7 +12,7 @@ import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/
  * per-cardinality branching). Updates the selection to the resulting frame(s).
  *
  * For programmatic use (AI bridge, tests), call `toggleAutoLayout({ nodeIds })`
- * directly — or `applyAutoLayout` / `removeAutoLayout` for pure intent without
+ * directly, or `applyAutoLayout` / `removeAutoLayout` for pure intent without
  * toggling. The canonical op wraps itself in one labeled workspace action so the resulting
  * mutation lands as a single undo entry.
  */

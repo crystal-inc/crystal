@@ -40,7 +40,7 @@ export type DocumentSyncStatus = Readonly<{
   status: 'synced' | 'unsynced' | 'retrying';
   error: string | null;
   /**
-   * Set when the server refused this document's local changes themselves —
+   * Set when the server refused this document's local changes themselves:
    * an out-of-sync document, not an access decision. Retrying the same bytes
    * cannot succeed.
    */
@@ -92,8 +92,8 @@ export interface DocumentSyncRuntime {
   /** Resolves when every image this document had pending is on the server. */
   whenImagesPublished?(workspaceId: string): Promise<void>;
   /**
-   * Retire this document's queued updates that `state` covers — a state the
-   * server is already proved to hold — then resume draining.
+   * Retire this document's queued updates that `state` covers (a state the
+   * server is already proved to hold) then resume draining.
    */
   retireCoveredUpdates?(
     document: WorkspaceDoc,

@@ -1,6 +1,6 @@
 /**
  * Hierarchy index collaborator for `SceneGraph`. Owns the `byParent` index
- * (parent id → child id set) plus the two derived read caches — the
+ * (parent id → child id set) plus the two derived read caches: the
  * `getAllNodes()` snapshot and the per-parent sorted-children cache. It READS
  * the shadow map + the nodes Y.Map (both owned by `SceneGraph`) but is the sole
  * WRITER of `byParent` and both caches, so the split keeps writer-sets disjoint.
@@ -122,7 +122,7 @@ export class NodeIndex {
     if (!set) return;
     set.delete(nodeId);
     this.markChildChanged(nodeId, parentId);
-    // Keep the root (null) set allocated — it's re-used on every new root
+    // Keep the root (null) set allocated. It's re-used on every new root
     // node; drop empty per-parent sets to avoid unbounded Map growth.
     if (set.size === 0 && parentId !== null) this.byParent.delete(parentId);
   }

@@ -28,7 +28,7 @@ import type {
  * `backend`), the R2 events hub (`createEventsHub` over `backend.events`), and the
  * per-host SESSION façade (`figmaSessionFacade` / `penpotSessionFacade` closing
  * over a {@link createSessionActionRunner}). It then runs `pluginModule.main(global)`
- * inside the FIRST action (`'plugin: run'` — one commit for everything `main`
+ * inside the FIRST action (`'plugin: run'`: one commit for everything `main`
  * writes) and stays alive on a session `AbortController` until `close()` /
  * `figma.closePlugin()` / an external `opts.signal` abort.
  *
@@ -138,7 +138,7 @@ function buildAndRunMain(
       return runner.run('plugin: run', () => pluginModule.main(global));
     }
     default:
-      // crystal is the HOST backing, never the plugin dialect — a session runs a
+      // crystal is the HOST backing, never the plugin dialect: a session runs a
       // figma OR penpot plugin. Any other host id is a never-silent error.
       throw new Unimplemented(`session:${host}`, host);
   }

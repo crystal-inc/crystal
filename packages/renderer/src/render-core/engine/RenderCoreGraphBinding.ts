@@ -578,7 +578,7 @@ export class RenderCoreGraphBinding {
 
   /**
    * Ids of nodes whose painted bounds meet the canvas, widened by half a view
-   * on every side — what a streamed page brings in first (`sceneStream.ts`).
+   * on every side: what a streamed page brings in first (`sceneStream.ts`).
    * `null` while the canvas has no size: nothing is then deferred.
    */
   private nodesNearView(): readonly string[] | null {

@@ -35,7 +35,7 @@ export function SettingsBar({ returnTo }: { returnTo?: SettingsReturnRoute }) {
 
 /**
  * Settings as ONE page in the dashboard's window: there are only a few blocks, so they stand one
- * under another. It is the window's content, not a window of its own — the dashboard keeps its
+ * under another. It is the window's content, not a window of its own: the dashboard keeps its
  * sidebar and only the tray changes. The route still names a section, and opening it scrolls
  * there.
  */

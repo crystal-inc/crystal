@@ -133,7 +133,7 @@ describe('usePublishCanvasViewportRect', () => {
 
     // A space docking at the leading edge takes its width out of this frame,
     // so the measurement narrows and moves. Re-subscribing republishes on the
-    // spot — the two halves of the answer can never be a frame apart.
+    // spot: the two halves of the answer can never be a frame apart.
     measuredRect = new DOMRect(432, 18, 220, 480);
     act(() => view.rerender(<Fixture dockedLeadingInset={420} />));
 

@@ -2,7 +2,7 @@
 export type FontWeightRange = readonly [number, number];
 
 /**
- * The faces of one family in the order a browser prefers them for `desiredWeight` — the CSS
+ * The faces of one family in the order a browser prefers them for `desiredWeight`: the CSS
  * Fonts 4 font-weight matching algorithm (https://www.w3.org/TR/css-fonts-4/#font-style-matching).
  * The first entry is the face the browser draws; the rest are what it would fall back to were
  * that face absent, which is the order a capture tries them in when a face cannot be used.
@@ -14,7 +14,7 @@ export type FontWeightRange = readonly [number, number];
  * - desired below 400: lighter descending, then heavier ascending;
  * - desired above 500: heavier ascending, then lighter descending.
  *
- * Faces that tie — the same nearest weight — resolve to the LAST declared, as later `@font-face`
+ * Faces that tie, the same nearest weight, resolve to the LAST declared, as later `@font-face`
  * rules win in the cascade. Style and stretch are the caller's to have narrowed `faces` by.
  */
 export function rankFontFacesByWeight<T>(
@@ -72,7 +72,7 @@ function searchStep(
 
 /**
  * The weights a `@font-face` `font-weight` descriptor declares (`normal`, `bold`, one value or a
- * range), or `'auto'` when it declares none — CSS Fonts 4 then takes the range from the font.
+ * range), or `'auto'` when it declares none: CSS Fonts 4 then takes the range from the font.
  */
 export function declaredFontWeights(
   descriptor: string,

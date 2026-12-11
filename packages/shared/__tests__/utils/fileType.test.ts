@@ -85,7 +85,7 @@ describe('looksLikeSvgMarkup', () => {
   });
 
   it('rejects look-alike tag names', () => {
-    // <svg must be followed by whitespace, `>`, or `/` — `<svgfoo>` isn't SVG.
+    // <svg must be followed by whitespace, `>`, or `/`: `<svgfoo>` isn't SVG.
     expect(looksLikeSvgMarkup('<svgfoo>')).toBe(false);
   });
 });

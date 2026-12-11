@@ -48,13 +48,13 @@ describe('useDragBounds', () => {
     expect(parseFloat(node.style.top)).toBe(window.innerHeight - 20);
   });
 
-  // jsdom has no ResizeObserver — stub it to capture the callback, so we can
+  // jsdom has no ResizeObserver: stub it to capture the callback, so we can
   // assert the element's-OWN-size-change reclamp (the collapse/expand fix).
   afterEach(() => {
     delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
   });
 
-  it('re-clamps when the element shrinks (ResizeObserver — collapse fix)', () => {
+  it('re-clamps when the element shrinks (ResizeObserver: collapse fix)', () => {
     let capturedCallback: (() => void) | null = null;
     let observed: Element | null = null;
     class StubResizeObserver {
@@ -77,7 +77,7 @@ describe('useDragBounds', () => {
     expect(capturedCallback).toBeTypeOf('function');
 
     // Element was dragged to the far left while it was WIDE; now it collapses to
-    // a narrow 200px bar at the same left — without the resize reclamp it would
+    // a narrow 200px bar at the same left, without the resize reclamp it would
     // be fully off-screen (left -2000 + 200 < 0).
     Object.defineProperty(node, 'getBoundingClientRect', {
       configurable: true,

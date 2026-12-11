@@ -37,7 +37,7 @@ export type Route =
   // What the form held, handed back by "Change it" on check-inbox, in memory only for the same
   // reason as check-inbox's address.
   | { screen: 'sign-up'; name?: string; email?: string }
-  // The address rides in memory only, handed over by an in-app navigation right after sign-up —
+  // The address rides in memory only, handed over by an in-app navigation right after sign-up:
   // an address in the URL would land in history, logs and `Referer`. A cold load has none. The
   // name rides along so "Change it" can hand the form back filled in.
   | { screen: 'check-inbox'; email?: string; name?: string }

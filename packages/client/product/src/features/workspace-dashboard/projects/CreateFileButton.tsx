@@ -18,7 +18,7 @@ import { useKeyDown } from '@repo/shared/react';
 import { ActionTile } from '../shared/ActionTile';
 
 /**
- * `row` is the sidebar's entry — a quiet row with its shortcut — and `tile` the home screen's quick
+ * `row` is the sidebar's entry, a quiet row with its shortcut, and `tile` the home screen's quick
  * action: the same action as the bar's button, in each place's own shape.
  */
 export type NewFileAppearance = 'button' | 'row' | 'tile';
@@ -320,7 +320,7 @@ export function PersonalFileButton({
 }
 
 /**
- * The sidebar's New file: a row like its neighbours, with ⌘N (Ctrl+N elsewhere) shown and bound —
+ * The sidebar's New file: a row like its neighbours, with ⌘N (Ctrl+N elsewhere) shown and bound;
  * the shortcut does what the row does, and is ignored while typing in a field.
  */
 function NewFileRow({

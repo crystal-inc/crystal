@@ -44,7 +44,7 @@ function fixture(layout: Partial<FlexLayout> = {}, count = 3) {
 }
 
 const short = (name: string) =>
-  name.replace(/^.* — /, '').replace(/ handle$/, '');
+  name.replace(/^.*: /, '').replace(/ handle$/, '');
 const names = (f: ReturnType<typeof fixture>) =>
   projectAutoLayoutSpacingControls(f.ctx.state).map((c) => short(c.name));
 
@@ -52,7 +52,7 @@ describe('projectAutoLayoutSpacingControls', () => {
   it('names each editable padding and main gap knob in chrome order', () => {
     const f = fixture();
     const controls = projectAutoLayoutSpacingControls(f.ctx.state);
-    expect(controls[0]!.name).toBe(`${f.frame.name} — top padding handle`);
+    expect(controls[0]!.name).toBe(`${f.frame.name}: top padding handle`);
     expect(controls.map((c) => short(c.name))).toEqual([
       'top padding',
       'right padding',

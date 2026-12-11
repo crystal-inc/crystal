@@ -136,7 +136,7 @@ function NodeTypeIcon({ type }: { type: NodeType }) {
 }
 
 /**
- * Create a component from the selection, or — once the element is one —
+ * Create a component from the selection, or (once the element is one)
  * remove it again. On (the component purple, glyph filled white) while the
  * element is a component; disabled while instances still render it.
  */
@@ -165,7 +165,7 @@ function ComponentToggle({
       tooltipSize={isComponent ? 'compact' : 'default'}
       description={
         instances > 0
-          ? `Remove component — first remove or detach its ${instances} instance${instances === 1 ? '' : 's'}`
+          ? `Remove component: first remove or detach its ${instances} instance${instances === 1 ? '' : 's'}`
           : undefined
       }
       disabled={instances > 0}

@@ -15,7 +15,7 @@ async function openDoc(): Promise<WorkspaceDoc> {
   });
 }
 
-/** The full document state, as bytes — any write into the Y.Doc moves it. */
+/** The full document state, as bytes: any write into the Y.Doc moves it. */
 function documentBytes(doc: WorkspaceDoc): Uint8Array {
   return Y.encodeStateAsUpdate(doc.ydoc);
 }

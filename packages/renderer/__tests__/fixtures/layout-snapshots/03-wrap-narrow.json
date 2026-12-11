@@ -1,6 +1,6 @@
 {
   "id": "03-wrap-narrow",
-  "description": "Long line forced to wrap by a narrow boxWidth — checks the wrap pass + per-line pm ranges.",
+  "description": "Long line forced to wrap by a narrow boxWidth: checks the wrap pass + per-line pm ranges.",
   "fragmentJson": {
     "type": "doc",
     "content": [

@@ -12,7 +12,7 @@
  * - every record count stays far inside the wire's u16 ceiling, so no case is
  *   rejected by `assertU16Count` instead of being answered;
  * - every generated string round-trips through UTF-8. `unit: 'grapheme'` never
- *   emits a lone surrogate, which `TextEncoder` would replace with U+FFFD — a
+ *   emits a lone surrogate, which `TextEncoder` would replace with U+FFFD: a
  *   loss no decoder could undo, and one that belongs to JavaScript's string
  *   model rather than to this wire.
  *
@@ -88,15 +88,15 @@ const radians = fc.double({
   noDefaultInfinity: true,
 });
 
-/** 0xRRGGBBAA straight — the whole u32, so the high byte is exercised too. */
+/** 0xRRGGBBAA straight: the whole u32, so the high byte is exercised too. */
 export const packedColor = fc.integer({ min: 0, max: 0xffffffff });
 
 /**
  * A placement the production model resolved for a real box.
  *
- * `resolveBoxLabelPlacement` is non-null for every box this generator produces —
- * that is the first property of the sibling `box-label-placement.invariants`
- * suite, stated over this same generator — so the assertion here is a
+ * `resolveBoxLabelPlacement` is non-null for every box this generator produces
+ * (that is the first property of the sibling `box-label-placement.invariants`
+ * suite, stated over this same generator) so the assertion here is a
  * restatement, not a new claim.
  */
 export const resolvedPlacement: fc.Arbitrary<BoxLabelPlacement> = fc
@@ -118,7 +118,7 @@ export const resolvedPlacement: fc.Arbitrary<BoxLabelPlacement> = fc
     return placement;
   });
 
-/** Empty, ASCII, and multi-byte text — all three ride the same trailing blob. */
+/** Empty, ASCII, and multi-byte text: all three ride the same trailing blob. */
 export const labelText: fc.Arbitrary<string> = fc.oneof(
   fc.constant(''),
   fc.string({ maxLength: 24 }),
@@ -326,7 +326,7 @@ export const chromeStateWithLabels: fc.Arbitrary<FlatChromeState> = fc.record({
  *
  * The size badge reports `Math.round`ed dimensions, and a value sitting exactly
  * on a boundary would make the expected string depend on whether the box
- * survived the scope measurement to the last bit — a different claim from the
+ * survived the scope measurement to the last bit: a different claim from the
  * one being made here.
  */
 export const roundableExtent: fc.Arbitrary<number> = fc

@@ -28,7 +28,7 @@ export default defineConfig([
         {
           selector: "CallExpression[callee.name='useEffect']",
           message:
-            'Raw useEffect is banned — use useMountEffect, derived state, an event handler, or reset-with-key (see the no-use-effect skill).',
+            'Raw useEffect is banned: use useMountEffect, derived state, an event handler, or reset-with-key (see the no-use-effect skill).',
         },
       ],
     },

@@ -1,14 +1,14 @@
 /**
- * FROZEN REFERENCE VALUES — audit of a reference design tool, 2026-08-06/07.
+ * FROZEN REFERENCE VALUES: audit of a reference design tool, 2026-08-06/07.
  *
  * DO NOT EDIT the expectations to make a test go green. A test failing on this
- * data means either our code broke OR the contract changed — and in the second
+ * data means either our code broke OR the contract changed, and in the second
  * case what is needed is a fresh measurement, not a patched digit.
  *
  * ── SIGN CONVENTION: READ BEFORE USING `deltaDeg` ────────────────────────────
  * The reference tool rotates POSITIVE COUNTER-CLOCKWISE; our engine rotates
  * positive CLOCKWISE (the Skia convention). The `deltaDeg` values below are
- * ALREADY CONVERTED to our convention — the tool displayed +30, here it is -30.
+ * ALREADY CONVERTED to our convention: the tool displayed +30, here it is -30.
  * The centres are identical either way, because it is the same visual motion.
  *
  * ── CENTRES, NOT CORNERS ─────────────────────────────────────────────────────
@@ -28,17 +28,17 @@
  * deliberately lopsided (a 100×100 square and a 20×300 bar). Selected together,
  * the tool reports the selection box as **963.62 × 650.11**:
  *
- *   - axis-aligned union of the two turned rectangles: 963.62 × 650.11 — matches
+ *   - axis-aligned union of the two turned rectangles: 963.62 × 650.11; matches
  *     to two decimals on BOTH axes;
- *   - union measured in the shared 30° frame:          986.32 × 300.00 — no.
+ *   - union measured in the shared 30° frame:          986.32 × 300.00; no.
  *
  * A second capture (45° → 135°) solves the pivot directly at (254.855, 191.355),
- * the centre of the axis-aligned union. That configuration is degenerate — two
- * identical squares put both candidate centres on the same point — so it
+ * the centre of the axis-aligned union. That configuration is degenerate (two
+ * identical squares put both candidate centres on the same point) so it
  * corroborates rather than decides; the 30° box size is what decides.
  *
  * The source geometry of those two captures was not exported, so there is no
- * reproducible fixture here — only the finding. What it settles is `scopePivot`:
+ * reproducible fixture here: only the finding. What it settles is `scopePivot`:
  * the pivot is the centre of the axis-aligned union. The probes below are all at
  * rotation 0, where both candidates coincide, so none of their numbers moves.
  */
@@ -78,14 +78,14 @@ export const ROTATE_TWO_SCOPES = {
       { id: 'd', x: 150, y: 150, width: 100, height: 100, rotation: 0 },
     ],
     pivot: { x: 200, y: 200 },
-    /** A lone element rotates around its own centre — the centre does not move. */
+    /** A lone element rotates around its own centre: the centre does not move. */
     expectedCenters: [{ id: 'd', x: 200, y: 200 }],
   },
   deltaDeg: -30,
 } as const;
 
 /**
- * The anchor rule — probes R3, R1, R3b, R3c.
+ * The anchor rule: probes R3, R1, R3b, R3c.
  * Shift snaps the orientation of the scope WHOSE HANDLE YOU ARE DRAGGING to a
  * multiple of the step; every other scope receives that same delta.
  *

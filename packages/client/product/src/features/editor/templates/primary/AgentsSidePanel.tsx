@@ -95,7 +95,7 @@ export function AgentsListToggle({
  *   the work surface frame as its trailing column), so the frame's contour, corners and shadow
  *   wrap the canvases and the chat as one surface;
  * - the chat list (`AgentsList`), outside that container on the window's own background, along
- *   its right edge as the dashboard's sidebar runs along its left — the same rows, no surface
+ *   its right edge as the dashboard's sidebar runs along its left: the same rows, no surface
  *   of its own.
  *
  * The Agents button opens the list alone; picking a chat brings the column in; either can then

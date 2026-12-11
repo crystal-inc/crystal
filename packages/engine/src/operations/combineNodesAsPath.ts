@@ -32,7 +32,7 @@ export type PathCombineOperation =
  * Placement follows the FIRST id: the result is parented under that node's
  * parent and inherits its fills and strokes, which is what a designer expects
  * when combining a stack (the top shape's paint survives). `subtract` also reads
- * order from it — everything after the first is cut OUT of the first. Geometry
+ * order from it. Everything after the first is cut OUT of the first. Geometry
  * is combined in WORLD space and mapped back into the parent's local space, so
  * operands under different parents still combine where they visually overlap.
  *
@@ -140,7 +140,7 @@ function applyOperation(
 ): SubPath[] {
   if (operation === 'subtract') {
     // Everything after the first operand is cut out of it, one cutter at a
-    // time — `booleanSubtract` works on a single base/clip pair, so a base that
+    // time: `booleanSubtract` works on a single base/clip pair, so a base that
     // splits into several pieces carries all of them into the next round.
     let current = groups[0] ?? [];
     for (const cutters of groups.slice(1)) {

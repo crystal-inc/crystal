@@ -301,7 +301,7 @@ describe('useEffects', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Scrub — an effect radius / spread / offset (or shadow color) DRAG previews on
+// Scrub: an effect radius / spread / offset (or shadow color) DRAG previews on
 // the LocalScene overlay and batches on release. See `useFill.dom.test.tsx`.
 // ---------------------------------------------------------------------------
 
@@ -344,7 +344,7 @@ const useEffectsHarness = (ids: readonly string[]) => ({
   gesture: useLiveEditSession(),
 });
 
-describe('useEffects — scrub (gesture preview batches on release)', () => {
+describe('useEffects: scrub (gesture preview batches on release)', () => {
   it('adds an effect discretely, cancels a preview, and commits a later scrub in one undo step', async () => {
     const { doc, localScene, wrapper } = await setupGesture();
     const graph = doc.getPages()[0].sceneGraph;

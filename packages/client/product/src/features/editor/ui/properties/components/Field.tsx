@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 
 interface PropertiesFieldProps {
-  /** The row's inputs — fill the content zone and stop at an existing gutter. */
+  /** The row's inputs: fill the content zone and stop at an existing gutter. */
   children: ReactNode;
   /**
-   * Auxiliary button(s) for the right gutter — a toggle, remove, add, run…
+   * Auxiliary button(s) for the right gutter: a toggle, remove, add, run…
    * Pass one, or several (`<>…</>`) and the gutter grows to fit them, right-
    * aligned. Omit it entirely for a plain input row. NEVER put a value-control
-   * here (flip, sizing toggle, select) — those are inputs, they go in `children`.
+   * here (flip, sizing toggle, select). Those are inputs, they go in `children`.
    *
    * Adding a button to any row is just: `gutter={<IconButton … />}`.
    */
@@ -22,7 +22,7 @@ interface PropertiesFieldProps {
  * the panel when they are present.
  *
  * A SECOND button grows the gutter by one more slot (+ the gap), and the flex-1
- * content shrinks by exactly that — so a two-button row's input is a touch
+ * content shrinks by exactly that, so a two-button row's input is a touch
  * narrower, and every two-button row matches every other because the gutter
  * buttons are all one footprint (`size-5`).
  * - **With button(s)** → a flex row `[content flex-1][gutter]`.

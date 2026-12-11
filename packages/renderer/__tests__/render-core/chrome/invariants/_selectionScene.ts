@@ -13,7 +13,7 @@ import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../../../src/core/PresenceProvider';
 
-/** A box in the engine's own units — degrees, and side lengths. */
+/** A box in the engine's own units: degrees, and side lengths. */
 export interface SceneBox {
   x: number;
   y: number;

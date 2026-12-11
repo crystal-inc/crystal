@@ -1,12 +1,12 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 /**
- * Integration test — structured color modifiers in the property-panel COLOR
+ * Integration test, structured color modifiers in the property-panel COLOR
  * PICKER popover (the swatch popover), available on ANY solid color: token
  * bound AND plain hex.
  *
  * The modifier UI lives behind the picker's "Advanced" disclosure (a `Settings2`
  * toggle). Tests open the color picker off the fill swatch, expand Advanced, and
- * drive the modifier controls — asserting against `doc.scene` (the resolved fill
+ * drive the modifier controls, asserting against `doc.scene` (the resolved fill
  * paint + the `valueSources` entry), never callback spies.
  *
  * Covers:
@@ -42,7 +42,7 @@ const TOKEN_PATH = 'brand';
 const VAR_ID = parseTokenId('var_brand');
 // A mid blue so darken/mix produce a clearly different RGBA.
 const BRAND_HEX = '#3366ccff';
-// A mid grey plain fill — darken visibly drops its luma.
+// A mid grey plain fill: darken visibly drops its luma.
 const PLAIN_COLOR: RGBA = { r: 0.85, g: 0.85, b: 0.85, a: 1 };
 const DOCUMENT_GREEN: RGBA = { r: 0, g: 1, b: 0, a: 1 };
 
@@ -83,7 +83,7 @@ async function setupBoundFill(): Promise<Seeded> {
   });
   page.sceneGraph.addNode(rect);
 
-  // Bind fill[0]'s paint to {brand} — mirror useTokenPicker.bind.
+  // Bind fill[0]'s paint to {brand}: mirror useTokenPicker.bind.
   const fill = page.sceneGraph.getNode(rect.id)?.components.fills?.fills[0];
   const fillKey = fill?.referenceId ?? 'fill-0';
   await doc.atomic('Bind token', () => {
@@ -335,7 +335,7 @@ describe('Fill row opacity integration', () => {
   });
 });
 
-describe('color picker — structured color modifier (bound + plain)', () => {
+describe('color picker: structured color modifier (bound + plain)', () => {
   afterEach(() => {
     setCurrentLocalScene(null);
     cleanup();
@@ -445,7 +445,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
     await s.user.type(amount, '0.3');
     await s.user.keyboard('{Enter}');
 
-    // Change the base via the picker's hex field — should update entry.source and
+    // Change the base via the picker's hex field: should update entry.source and
     // KEEP the modifier.
     const hexInput = screen.getByRole('textbox', { name: 'Hex color' });
     await s.user.clear(hexInput);
@@ -520,9 +520,9 @@ describe('color picker — structured color modifier (bound + plain)', () => {
     expect(readFillEntry(s)?.modifier).toBeDefined();
     expect(luma(readFillPaint(s))).toBeLessThan(baseLuma);
 
-    // Remove — no value-source entry survives; paint == base grey. (The base is
+    // Remove: no value-source entry survives; paint == base grey. (The base is
     // reconstructed from the hex literal `#d9d9d9ff`, a lossy round-trip of 0.85,
-    // so compare at 2 digits — far tighter than the darkened luma of ~1.45.)
+    // so compare at 2 digits: far tighter than the darkened luma of ~1.45.)
     await s.user.click(screen.getByRole('button', { name: 'Remove' }));
 
     expect(readFillEntry(s)).toBeUndefined();

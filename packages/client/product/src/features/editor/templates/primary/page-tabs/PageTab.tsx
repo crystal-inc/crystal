@@ -45,7 +45,7 @@ interface PageTabProps {
   draggable: boolean;
   editing: boolean;
   /**
-   * Closes the TAB — the page stays in the document, reachable from the pages
+   * Closes the TAB: the page stays in the document, reachable from the pages
    * list.
    */
   onClose?: () => void;
@@ -187,7 +187,7 @@ export function PageTab({
     'data-page-tab-id': id,
     // Whether this tab merges into the work surface below it, or falls
     // back to a free-standing capsule. Published as STATE because it is a
-    // decision — the surface has to be there, and adjacent — and the look
+    // decision (the surface has to be there, and adjacent) and the look
     // that follows from it is free to change without anything having to
     // rediscover the decision from a class name.
     'data-connected': connected,
@@ -202,7 +202,7 @@ export function PageTab({
       : undefined,
     onClick: onActivate,
     onDoubleClick: onStartRename,
-    // A middle click closes a tab that can be closed — a space, as its × does.
+    // A middle click closes a tab that can be closed: a space, as its × does.
     // Its press is kept from the browser so it starts no autoscroll.
     onMouseDown: onClose
       ? (event: MouseEvent<HTMLButtonElement>) => {

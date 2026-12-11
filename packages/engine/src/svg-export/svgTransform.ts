@@ -6,7 +6,7 @@ import { coef, fmt } from './format';
  * A node's LOCAL transform (relative to its parent) as an SVG `transform`
  * attribute value, or `null` when it is the identity. Groups nest, so composing
  * local transforms down the hierarchy yields each node's world-relative
- * placement — the same composition `getWorldTransform` performs, so an exported
+ * placement: the same composition `getWorldTransform` performs, so an exported
  * SVG and the engine agree on where a node sits however its ancestors are
  * turned or sheared.
  *
@@ -20,12 +20,12 @@ import { coef, fmt } from './format';
  *
  * Closing that gap with `skewX()` would have been wrong in a quieter way. SVG's
  * `skewX(k)` sends the Y axis to `(tan k, 1)`; this model's is the UNIT
- * `(sin k, cos k)`. Same direction, `sec k` too long — the shape shears by the
+ * `(sin k, cos k)`. Same direction, `sec k` too long: the shape shears by the
  * right angle and the wrong amount, drawn with no error. The faithful named form
  * needs a compensating `scale(1, cos k)`, and needing that `cos` is the tell
  * that named operations are the wrong tool: they are an AUTHORING notation, and
  * what is being written here is a resolved transform. CSS Transforms Level 1
- * agrees and makes it normative for the CSS side — a computed transform list
+ * agrees and makes it normative for the CSS side: a computed transform list
  * serializes to exactly one `matrix()`.
  *
  * `transformAffine` already folds the centre-pivot translate pair into `tx`/`ty`,

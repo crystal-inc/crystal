@@ -69,8 +69,8 @@ describe('SceneGraph text-body capability', () => {
     const afterEdit = graph.getTextBodyRevision('t')!;
     expect(afterEdit).toBeGreaterThan(first);
 
-    // A writer that bypasses the capability — the editor's ySyncPlugin, a
-    // remote update — still advances it.
+    // A writer that bypasses the capability (the editor's ySyncPlugin, a
+    // remote update) still advances it.
     setPlainTextOnYFragment(graph.textBodyFragment('t')!, 'typed');
     expect(graph.getTextBodyRevision('t')!).toBeGreaterThan(afterEdit);
   });

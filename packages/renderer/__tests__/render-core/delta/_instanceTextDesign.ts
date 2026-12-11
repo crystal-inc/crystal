@@ -146,7 +146,7 @@ export function cardDesign(
                 kind: 'value',
                 value:
                   options.overrideFor?.(index) ??
-                  `Card ${index} — ${'override '.repeat(15)}`,
+                  `Card ${index}: ${'override '.repeat(15)}`,
               },
             },
           ],

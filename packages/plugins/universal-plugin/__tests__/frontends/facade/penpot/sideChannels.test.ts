@@ -8,9 +8,9 @@ import { makeSideChannelRuntime } from '../_fakeSideChannelRuntime';
 import { stubActionRunner } from '../_fakeUi';
 
 /**
- * R5 layer D — the penpot side-channel façade. Penpot has no native notify /
+ * R5 layer D: the penpot side-channel façade. Penpot has no native notify /
  * clientStorage, a different media-upload shape, and an ill-fitting font model, so
- * these map onto `runtime.*` as DEGRADES (and clientStorage is UNAVAILABLE — never
+ * these map onto `runtime.*` as DEGRADES (and clientStorage is UNAVAILABLE, never
  * constructed). These assert the degrade behavior + the never-silent clientStorage.
  */
 function setup(): {
@@ -22,7 +22,7 @@ function setup(): {
   return { penpot, ports };
 }
 
-describe('penpot.notify → runtime.notify (DEGRADE — buttonless toast)', () => {
+describe('penpot.notify → runtime.notify (DEGRADE: buttonless toast)', () => {
   it('shows a message with the non-button opts and NO button reaches the port', () => {
     const { penpot, ports } = setup();
 
@@ -37,7 +37,7 @@ describe('penpot.notify → runtime.notify (DEGRADE — buttonless toast)', () =
   });
 });
 
-describe('penpot.uploadMediaData → runtime.image (DEGRADE — shape divergence)', () => {
+describe('penpot.uploadMediaData → runtime.image (DEGRADE: shape divergence)', () => {
   it('uploads bytes and returns { id: hash, name, mtype, data() } with the bytes round-tripping', async () => {
     const { penpot, ports } = setup();
     const bytes = new Uint8Array([7, 7, 7, 7]);
@@ -48,14 +48,14 @@ describe('penpot.uploadMediaData → runtime.image (DEGRADE — shape divergence
     expect(media.name).toBe('hero');
     expect(media.mtype).toBe('image/png');
     expect(await media.data()).toEqual(bytes);
-    // recorded divergence: penpot's ImageData carries width/height — the crystal
+    // recorded divergence: penpot's ImageData carries width/height; the crystal
     // registry doesn't decode them, so they are absent (not a silent 0).
     expect('width' in media).toBe(false);
     expect('height' in media).toBe(false);
   });
 });
 
-describe('penpot.fonts → runtime.fonts (DEGRADE — family listing only)', () => {
+describe('penpot.fonts → runtime.fonts (DEGRADE: family listing only)', () => {
   it('all() returns the available families as { family, style }', async () => {
     const { penpot } = setup();
     expect(await penpot.fonts.all()).toEqual([
@@ -66,7 +66,7 @@ describe('penpot.fonts → runtime.fonts (DEGRADE — family listing only)', () 
 });
 
 describe('penpot.clientStorage → UNAVAILABLE (never-silent)', () => {
-  it('throws Unimplemented("penpot.clientStorage") — the capability is never constructed', () => {
+  it('throws Unimplemented("penpot.clientStorage"): the capability is never constructed', () => {
     const { penpot } = setup();
     expect(
       () => (penpot as unknown as { clientStorage: unknown }).clientStorage,

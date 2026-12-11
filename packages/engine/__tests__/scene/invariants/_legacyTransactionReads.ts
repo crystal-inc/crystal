@@ -1,8 +1,8 @@
 /**
- * FROZEN REFERENCE — how `SceneGraph` answered reads inside an open Yjs
+ * FROZEN REFERENCE, how `SceneGraph` answered reads inside an open Yjs
  * transaction before it kept its own `SceneTransaction` overlay (S2a): by
  * inspecting `ydoc._transaction`, `_transactionCleanups` and
- * `transaction.changed`. Kept verbatim (modulo the export shape — it reads the
+ * `transaction.changed`. Kept verbatim (modulo the export shape; it reads the
  * graph's private state from outside) so the equivalence test can prove the
  * overlay answers every read exactly as this did. Test support only; this is
  * the one place under `__tests__` allowed to read Yjs transaction internals.

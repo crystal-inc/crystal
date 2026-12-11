@@ -8,7 +8,7 @@ pub mod emitter;
 pub mod font_embed;
 
 // Focused pieces of the emitter, mirroring `render/paint/` (a shared read-only
-// pass struct — `EmitCtx` here — held in `mod.rs`, DFS in `walk`, paint helpers in
+// pass struct, `EmitCtx` here, held in `mod.rs`, DFS in `walk`, paint helpers in
 // `paint`, tests standalone). Private modules; the public surface is re-exported
 // below so `export::pdf::…` resolves byte-for-byte as before the split.
 mod convert;
@@ -68,7 +68,7 @@ struct EmitCtx<'a> {
     report: &'a mut ExportReport,
     /// Typed framing owns guide paintability and region composition policy.
     framing: ExportFraming,
-    /// Set the moment a face proves unembeddable — the walk stops emitting body
+    /// Set the moment a face proves unembeddable: the walk stops emitting body
     /// content and `emit_pdf` returns this error instead of serializing.
     hard_error: Option<PdfExportError>,
 }

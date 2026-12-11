@@ -24,10 +24,10 @@ import {
  *
  * `internFont` maps a run's resolved `(family, weight, italic)` to the
  * compact `fontId` the wire records carry. This builder does not invent its
- * own numbering, because it has no opinion on whose numbering is correct —
+ * own numbering, because it has no opinion on whose numbering is correct,
  * per {@link TextLayoutMetricsProvider}'s contract, `fontId` is meaningful
  * ONLY to the specific provider that assigned it. **Always pass the exact
- * provider's own `internFont`** (`provider.internFont`) here — the provider
+ * provider's own `internFont`** (`provider.internFont`) here: the provider
  * that will later call `measureText` on the request this produces. Passing
  * any other function (a fresh per-call counter, a different provider's
  * `internFont`) builds a request that provider cannot resolve.
@@ -39,13 +39,13 @@ export interface CreateTextLayoutMetricsRequestInput {
     TextComponent,
     'autoResize' | 'verticalAlign' | 'textTruncation' | 'maxLines' | 'doc'
   >;
-  /** Transform box width — becomes {@link TextLayoutMetricsRequest.boxWidth}. */
+  /** Transform box width: becomes {@link TextLayoutMetricsRequest.boxWidth}. */
   readonly boxWidth: number;
-  /** Transform box height — becomes {@link TextLayoutMetricsRequest.boxHeight}. */
+  /** Transform box height: becomes {@link TextLayoutMetricsRequest.boxHeight}. */
   readonly boxHeight: number;
   /**
    * The caret's resolved typing style, for the ONE node currently being
-   * edited. It is not a request field — it travels INSIDE `document`, as the
+   * edited. It is not a request field. It travels INSIDE `document`, as the
    * style of the zero-length run `flattenTextDoc` synthesizes for a paragraph
    * with no text. There is deliberately no second channel for it: the same
    * flattening feeds paint, and a style that reached measurement by a route
@@ -62,7 +62,7 @@ export interface CreateTextLayoutMetricsRequestInput {
 }
 
 /**
- * Build a {@link TextLayoutMetricsRequest} — a pure description of what to
+ * Build a {@link TextLayoutMetricsRequest}: a pure description of what to
  * measure, carrying no measurement of its own. The document is serialized
  * through the existing TEXT delta section encoder (`encodeText` /
  * `FlatTextDoc`) rather than a second text schema, so the bytes a provider

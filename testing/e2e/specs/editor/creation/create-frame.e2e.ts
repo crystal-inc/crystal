@@ -50,7 +50,7 @@ async function prepareEmptyFrameCase(harness: Harness): Promise<void> {
 describe('editor frame creation', () => {
   const harness = createHarness();
 
-  it('CMN-CREATE-005 — a fresh click creates the baseline 100 × 100 frame', async () => {
+  it('CMN-CREATE-005: a fresh click creates the baseline 100 × 100 frame', async () => {
     await prepareEmptyFrameCase(harness);
 
     const click = canvasPoint(await harness.editor.canvas.bounds(), 0.5, 0.5);
@@ -67,7 +67,7 @@ describe('editor frame creation', () => {
     ).toBeLessThanOrEqual(2);
   });
 
-  it('FRAME-DEF-001 — a preset size survives deselection and becomes the next click-created size', async () => {
+  it('FRAME-DEF-001: a preset size survives deselection and becomes the next click-created size', async () => {
     await prepareEmptyFrameCase(harness);
 
     await harness.editor.selectTool('frame');

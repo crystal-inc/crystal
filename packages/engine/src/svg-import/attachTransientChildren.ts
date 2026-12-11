@@ -9,7 +9,7 @@ import type { BaseNode } from '../nodes/types';
  * (by the caller), this function recursively inserts each descendant with the
  * correct parentId, then deletes the field.
  *
- * The field exists only between parsing and insertion — it never persists.
+ * The field exists only between parsing and insertion. It never persists.
  */
 export function attachTransientChildren(
   graph: SceneGraphLike,
@@ -22,7 +22,7 @@ export function attachTransientChildren(
     graph.addNode(child, parentId);
     attachTransientChildren(graph, child, child.id);
   }
-  // Always clear the field — keeps the post-condition clean regardless of
+  // Always clear the field: keeps the post-condition clean regardless of
   // whether the array was empty or had entries.
   delete (parent as { _children?: unknown })._children;
 }

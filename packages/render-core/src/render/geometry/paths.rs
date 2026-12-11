@@ -27,10 +27,10 @@ pub fn polyline_path(points: &PointsData) -> Path {
 }
 
 /// Bezier-path silhouette from `PathData`: sub-paths of cubic/line segments
-/// (relative handles — see module note), `close()` per closed sub-path, and
+/// (relative handles; see module note), `close()` per closed sub-path, and
 /// the fill rule mapped onto Skia's `PathFillType`.
 ///
-/// GEOMETRY LOD (8c.3): `area_threshold` is the zoom-band doubled-area cutoff —
+/// GEOMETRY LOD (8c.3): `area_threshold` is the zoom-band doubled-area cutoff;
 /// a vertex whose precomputed Visvalingam-Whyatt weight is below it is DROPPED
 /// (sub-pixel detail at the current zoom). `0.0` is the IDENTITY (no
 /// simplification → byte-identical to the full path), so at normal/golden zoom
@@ -47,22 +47,22 @@ pub fn bezier_path(data: &PathData, area_threshold: f32) -> Path {
     pb.detach()
 }
 
-/// One sub-path: moveTo the first vertex, segment to each next vertex, and —
-/// when closed — a REAL closing segment last→first (it can carry handles,
+/// One sub-path: moveTo the first vertex, segment to each next vertex, and,
+/// when closed, a REAL closing segment last→first (it can carry handles,
 /// mirroring `PathShape.ts` `drawSubPathInto`) followed by `close()`.
 ///
 /// GEOMETRY LOD (8c.3): when `area_threshold > 0` AND the sub-path carries
 /// precomputed VW weights, the vertices are first FILTERED to those whose weight
-/// is `>= area_threshold` (`simplified_indices` — a pure O(n) pass; endpoints /
+/// is `>= area_threshold` (`simplified_indices`: a pure O(n) pass; endpoints /
 /// the closed-ring anchor are pinned `INFINITY` and always survive). The dropped
 /// vertices take their handles with them, so the surviving anchors bridge
-/// directly — exactly what a coarser polyline would do. A closed sub-path stays
+/// directly, exactly what a coarser polyline would do. A closed sub-path stays
 /// closed (its closing segment runs survivor-last → survivor-first). With
 /// `area_threshold == 0` or empty weights the full vertex list is used (identity).
 fn add_sub_path(pb: &mut PathBuilder, sub_path: &SubPath, area_threshold: f32) {
     // Decide the vertices to draw: the full list, or the LOD-filtered subset.
     // The filter only engages when there's a positive threshold AND a weight per
-    // vertex (the parser computed them — high-vertex path). Otherwise identity.
+    // vertex (the parser computed them: high-vertex path). Otherwise identity.
     let use_filter = area_threshold > 0.0
         && sub_path.effective_areas.len() == sub_path.vertices.len()
         && !sub_path.effective_areas.is_empty();
@@ -73,7 +73,7 @@ fn add_sub_path(pb: &mut PathBuilder, sub_path: &SubPath, area_threshold: f32) {
     }
 
     let kept = simplified_indices(&sub_path.effective_areas, area_threshold, sub_path.closed);
-    // A degenerate filter result (< 1 vertex) can't draw — fall back to full.
+    // A degenerate filter result (< 1 vertex) can't draw: fall back to full.
     if kept.is_empty() {
         add_vertices(pb, &sub_path.vertices, sub_path.closed);
         return;

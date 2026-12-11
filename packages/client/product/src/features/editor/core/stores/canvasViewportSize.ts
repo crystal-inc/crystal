@@ -13,22 +13,22 @@ export interface CanvasVisibleRect {
  *
  * Three rectangles, and the differences matter:
  *
- * - `width` / `height` — the surface, which spans the whole window (the renderer
+ * - `width` / `height`: the surface, which spans the whole window (the renderer
  *   is one full-window layer under the shell). Fed by `CanvasRoot`.
- * - `visible` — the gap the opaque chrome leaves, surface-relative. Measured off
+ * - `visible`: the gap the opaque chrome leaves, surface-relative. Measured off
  *   the shared work-surface frame rather than hardcoded, since panels are
  *   resizable.
- * - `reserved` — the same gap counted as if nothing were DOCKED into the work
+ * - `reserved`, the same gap counted as if nothing were DOCKED into the work
  *   row: a docked space takes its width out of the frame, so `visible` narrows
  *   AND its origin moves, while this one stays where the shell laid the canvas
  *   out.
  *
- * Anything that centres on screen — fit-to-bounds, zoom-to-point, the plugin
- * viewport port — must use `visible`, or it centres content behind a panel.
+ * Anything that centres on screen (fit-to-bounds, zoom-to-point, the plugin
+ * viewport port) must use `visible`, or it centres content behind a panel.
  *
  * `reserved` is for the opposite question: what does NOT move when a panel
- * opens. Opening a docked space never re-aims the camera — the content stays
- * put and the space covers whatever it covers — so anything that fixes a camera
+ * opens. Opening a docked space never re-aims the camera (the content stays
+ * put and the space covers whatever it covers) so anything that fixes a camera
  * has to be measured against the canvas the shell reserves, or the same request
  * lands the scene in two different places depending on which panels happened to
  * be open at the time.
@@ -78,7 +78,7 @@ export const useCanvasViewportSizeStore = createCanvasViewportSizeStore();
 /**
  * The rect anything screen-centring should work in.
  *
- * Falls back to the whole surface when nothing has reported an occluded region —
+ * Falls back to the whole surface when nothing has reported an occluded region:
  * the truthful answer for a shell with no chrome over the canvas, or one whose
  * frame has not mounted yet.
  */
@@ -95,7 +95,7 @@ export function getCanvasVisibleRect(
 }
 
 /**
- * The rect a fixed camera should be measured against — the canvas the shell
+ * The rect a fixed camera should be measured against: the canvas the shell
  * reserves, whatever is docked into it right now.
  *
  * Same fallback as {@link getCanvasVisibleRect}, and for the same reason: an

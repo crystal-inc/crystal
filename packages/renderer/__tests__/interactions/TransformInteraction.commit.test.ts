@@ -125,7 +125,7 @@ function ptr(
   } as unknown as PointerEvent;
 }
 
-describe('TransformInteraction commit — sizing-mode side effects', () => {
+describe('TransformInteraction commit: sizing-mode side effects', () => {
   it('detaches only the transform sources changed by a direct resize', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
@@ -172,7 +172,7 @@ describe('TransformInteraction commit — sizing-mode side effects', () => {
       }),
       id: 'af',
     });
-    // DEFAULT_FLEX_LAYOUT hugs on both axes — so the flip to 'fixed' is visible.
+    // DEFAULT_FLEX_LAYOUT hugs on both axes, so the flip to 'fixed' is visible.
     graph.updateComponent('af', 'children', {
       flexLayout: DEFAULT_FLEX_LAYOUT,
     });
@@ -213,7 +213,7 @@ describe('TransformInteraction commit — sizing-mode side effects', () => {
   });
 });
 
-describe('TransformInteraction commit — one entry per gesture, cancel discards', () => {
+describe('TransformInteraction commit: one entry per gesture, cancel discards', () => {
   it('does not consume a driver detail=2 drag on a non-auto-layout node', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
@@ -263,7 +263,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
     expect(getPresence()).toBeNull();
   });
 
-  it('pointercancel discards — no commit, committed graph unchanged, presence cleared', async () => {
+  it('pointercancel discards: no commit, committed graph unchanged, presence cleared', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
@@ -370,7 +370,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
   );
 });
 
-describe('TransformInteraction commit — transform write precision policy', () => {
+describe('TransformInteraction commit: transform write precision policy', () => {
   it.each(['line', 'arrow'] as const)(
     'preserves exact canonical %s geometry through an endpoint drag',
     async (type) => {
@@ -404,7 +404,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
       //
       // `canonicalLinearSegment` lays the segment's local points on its
       // horizontal centre line, at x = 0 and x = width, so the WEST-edge
-      // midpoint of the element's box is exactly `start` — and that is the point
+      // midpoint of the element's box is exactly `start`, and that is the point
       // an end-point drag holds still. A lone element's box is drawn turned
       // with it, so a drag ALONG the segment lengthens it by exactly that much
       // and leaves its angle and its 1px height alone:
@@ -525,14 +525,14 @@ describe('TransformInteraction commit — transform write precision policy', () 
         y: center.y + Math.sin(targetAngle) * radius,
       };
       /**
-       * Hand-derived, NOT taken from the routine this path replaced — an oracle
+       * Hand-derived, NOT taken from the routine this path replaced: an oracle
        * that calls the old implementation pins the new one to it and can only
        * ever agree.
        *
        * A lone element is a one-member scope, so the pivot the gesture derives
        * is the centre of that member's own box. Turning a box about its own
        * centre moves the centre nowhere, and `x`/`y` are the origin the size
-       * extends from BEFORE rotation is applied about that centre — so the
+       * extends from BEFORE rotation is applied about that centre, so the
        * stored origin is untouched and only the angle moves, by exactly the
        * swept amount (no Shift, so nothing snaps).
        */
@@ -626,7 +626,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
   });
 });
 
-describe('TransformInteraction commit — entire selection edges', () => {
+describe('TransformInteraction commit: entire selection edges', () => {
   it.each([
     {
       grab: [200, 70],
@@ -677,7 +677,7 @@ describe('TransformInteraction commit — entire selection edges', () => {
   );
 });
 
-describe('TransformInteraction — Shift endpoint angles', () => {
+describe('TransformInteraction: Shift endpoint angles', () => {
   function setup(
     type: 'line' | 'arrow',
     index: 0 | 1,

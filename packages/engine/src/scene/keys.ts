@@ -17,7 +17,7 @@ export const SYS_NAME = 'sys:name';
 export const SYS_PARENT_ID = 'sys:parentId';
 export const SYS_INDEX = 'sys:index';
 /**
- * A node's hierarchy placement — `{ parentId, index }` — as ONE value, so a
+ * A node's hierarchy placement (`{ parentId, index }`) as ONE value, so a
  * concurrent move resolves as a whole (last writer wins) and can never pair
  * one writer's parent with another's index. Written together with the legacy
  * `SYS_PARENT_ID` / `SYS_INDEX` pair during the transition; read only through
@@ -62,7 +62,7 @@ export const CORNER_RADIUS = 'cornerRadius';
 export const CORNER_SMOOTHING = 'cornerSmoothing:cornerSmoothing';
 
 // --- Children (frames only; the child set is derived from each child's
-//     `sys:parentId` + `sys:index` — read via `graph.getChildIds(parentId)`). ---
+//     `sys:parentId` + `sys:index`: read via `graph.getChildIds(parentId)`). ---
 
 export const CHILDREN_CLIP = 'children:clip';
 /** Current Flex container config JSON blob. */
@@ -133,13 +133,13 @@ export const COMPONENT_PROPERTY_DEF_ORDER_PREFIX =
   'componentPropertyDefs:order:';
 export const componentPropertyDefKey = (id: string): string =>
   `${COMPONENT_PROPERTY_DEF_PREFIX}${encodeURIComponent(id)}`;
-/** Per-child references (each a def id) — 3 prefixed scalars, like `endpoints:*`. */
+/** Per-child references (each a def id): 3 prefixed scalars, like `endpoints:*`. */
 export const COMPONENT_PROPERTY_REF_VISIBLE = 'componentPropertyRefs:visible';
 export const COMPONENT_PROPERTY_REF_CHARACTERS =
   'componentPropertyRefs:characters';
 export const COMPONENT_PROPERTY_REF_MAIN_COMPONENT =
   'componentPropertyRefs:mainComponent';
-/** Resolved per-property values on the instance — nested `Y.Map<defId, value>`
+/** Resolved per-property values on the instance: nested `Y.Map<defId, value>`
  *  (per-property merge, like `themeOverrides`). */
 export const COMPONENT_PROPERTIES = 'componentProperties';
 

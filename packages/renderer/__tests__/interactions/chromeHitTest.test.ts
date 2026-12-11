@@ -196,7 +196,7 @@ describe('corner radius handles', () => {
    *
    * Hand-derived, not recorded. 200×80 box at world (100, 200), turned a quarter
    * clockwise about its centre (200, 240). Distinct radii per corner so no
-   * implementation that merely PERMUTES the unturned answer can pass — the four
+   * implementation that merely PERMUTES the unturned answer can pass: the four
    * insets are 10 / 20 / 30 / 40, all under the min(w,h)/2 = 40 clamp and over
    * the 16px/scale = 8 floor.
    *
@@ -323,7 +323,7 @@ describe('hitTestLabel', () => {
       { nodeId: 'turned', quad: [at(0, 0), at(40, 0), at(40, 12), at(0, 12)] },
     ];
 
-    // The bar's own middle — a hit.
+    // The bar's own middle: a hit.
     const point = at(20, 6);
     const nearby = {
       nodeId: 'nearby',
@@ -335,7 +335,7 @@ describe('hitTestLabel', () => {
     });
 
     // A corner of the upright box the bar fits into: the old axis-aligned rect
-    // would have taken this, and it is 14px clear of the bar's nearest edge —
+    // would have taken this, and it is 14px clear of the bar's nearest edge;
     // well past the grab padding.
     expect(hitTestLabel(at(40, 0).x, at(0, 12).y, turned)).toBeNull();
   });

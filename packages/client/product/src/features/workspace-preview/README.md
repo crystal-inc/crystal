@@ -1,6 +1,6 @@
 # workspace-preview
 
-The image on a workspace card. It is **not** a screenshot of the editor — it is a
+The image on a workspace card. It is **not** a screenshot of the editor. It is a
 second, offscreen bake of the document through the same Rust/Skia render-core,
 whose JPEG output is cached. The picture is the result; the renderer is what
 produces it.
@@ -30,8 +30,8 @@ editor open
 ```
 
 **A bake never runs while the editor is on screen.** It serializes, rebuilds
-and renders the whole document on the editor's own thread — measured on a
-12.5k-node file at 0.6–12.7 s per bake, repeated every 20–60 s of editing — and
+and renders the whole document on the editor's own thread (measured on a
+12.5k-node file at 0.6–12.7 s per bake, repeated every 20–60 s of editing), and
 the card it feeds is only seen outside the editor. `connectWorkspacePreviewLifecycle`
 therefore allows a scheduled capture only while the document is `hidden`; leaving
 the editor (`pagehide`, unmount) still flushes the final state. A session that
@@ -39,8 +39,8 @@ ends without either (a crash, a killed process) leaves the card at the last
 state captured, until the file is next left or hidden.
 
 **Observation is deliberately cheap.** The document moves on every keystroke and
-every auto-layout frame, so the scheduler receives `doc.getRevision()` — a hash
-of a Yjs snapshot, flat in document size — and does nothing but reset a timer.
+every auto-layout frame, so the scheduler receives `doc.getRevision()` (a hash
+of a Yjs snapshot, flat in document size) and does nothing but reset a timer.
 Serializing there is what made this cost a frame per keystroke; see the revision
 contract in the `@repo/workspace` README.
 
@@ -55,14 +55,14 @@ contract in the `@repo/workspace` README.
    mean overwriting what is on screen.
 3. Resources are registered into that instance, the page is serialized as one
    bulk delta, and `exportRegion` bakes it with a camera derived from
-   `getVisibleContentBounds` — the page's own painted extent, so the same
+   `getVisibleContentBounds`: the page's own painted extent, so the same
    document always frames identically.
 
 ## Why resources are collected
 
 Because step 3 renders the document model. A text node is a run of glyphs with
 typeface marks, not baked pixels, so render-core needs the actual **font bytes**
-to shape and rasterize them — without them it falls back to a bundled face and
+to shape and rasterize them: without them it falls back to a bundled face and
 the card shows the wrong typography. An image fill carries only an `imageHash`;
 the bytes live in the document's registry and must be registered or the fill
 draws as a placeholder.
@@ -84,7 +84,7 @@ in it.
 
 Baking needs a renderer that is not the one driving the screen, which is why the
 offscreen renderer allocates its own detached canvas. Every host that runs the
-product in a webview can use it, the Tauri application included — its build
+product in a webview can use it, the Tauri application included: its build
 prepares the same WASM artifact.
 
 `createRenderer()` may still return `null`, for a host with genuinely no WebGL.
@@ -100,7 +100,7 @@ is the local-first adapter. The remote path is already wired: a
 `ThumbnailReference` is an opaque string, `useWorkspacePreview` skips
 `readAsset` entirely for an `https:` reference, and the URL registry passes it
 through as an image source with no blob and no object URL. A server-backed
-adapter therefore needs no client change — the manifest returns a URL and the
+adapter therefore needs no client change: the manifest returns a URL and the
 card renders it, with no local bake at all.
 
 ## Correctness under concurrent tabs
@@ -109,5 +109,5 @@ Every capture goes through a compare-and-set on a durable manifest:
 `markStale` aims it at a revision, `beginGeneration` issues a lease only for the
 manifest's current target, and `commitGeneration` refuses a lease that has been
 superseded. Two tabs therefore never both bake, and a slow bake can never
-overwrite a newer one. Reads are pure — an expired lease is normalized in memory,
-never written back — so a collection screen cannot invalidate itself.
+overwrite a newer one. Reads are pure (an expired lease is normalized in memory,
+never written back), so a collection screen cannot invalidate itself.

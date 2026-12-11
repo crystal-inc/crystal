@@ -534,7 +534,7 @@ describe('bearer auth session', () => {
     expect(session.getSnapshot()).toMatchObject({
       status: 'authenticated',
       principal: { email: 'ada@example.com' },
-      // The server's numbers, read back through `GET /auth/session` — never computed here.
+      // The server's numbers, read back through `GET /auth/session`, never computed here.
       expiresAt: 3_600_000,
       refreshAfter: 3_000_000,
     });

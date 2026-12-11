@@ -46,7 +46,7 @@ async function chooseBasics(
   );
 }
 
-describe('Tokens panel — empty state', () => {
+describe('Tokens panel: empty state', () => {
   it.each([
     ['Tailwind', 'Tailwind'],
     ['Radix Colors', 'Radix Colors / Light'],

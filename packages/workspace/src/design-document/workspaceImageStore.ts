@@ -49,7 +49,7 @@ export function resolveWorkspaceImageStore(
 }
 
 /**
- * Bytes a document holds outside itself, without the document open — a copy
+ * Bytes a document holds outside itself, without the document open: a copy
  * pasted after its source closed. `null` when no store is installed or none
  * can reach them.
  */

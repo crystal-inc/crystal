@@ -178,8 +178,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   (`planAxisPins`), so requests whose `opsz` clamps to one value share one
   normalization. A source's first request runs alone to learn its axes; the
   rest run concurrently, at most `MAX_CONCURRENT_FONT_JOBS` (4) at a time,
-  while every decision — fallbacks, budgets (charged once per request, as
-  before), warnings — is still made in the original order. crystal.design: 14
+  while every decision (fallbacks, budgets (charged once per request, as
+  before), warnings) is still made in the original order. crystal.design: 14
   normalizations become 6, with byte-identical embeds. The jobs stop when
   nothing wants them: when the font step outlives its budget, the capture's
   deadline or signal ends it, or the capture finishes with a job nobody
@@ -197,8 +197,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     when unavailable. It NEVER rejects and bounds its own work; the pipeline
     still guards it with `maxEvaluateMs`, so a host that breaks the contract
     costs one missing asset, not the capture.
-  - `readStyleSheets()` answers `{ url, text }` bodies — including sheets whose
-    CSSOM is cross-origin protected — with `url` the base their relative
+  - `readStyleSheets()` answers `{ url, text }` bodies (including sheets whose
+    CSSOM is cross-origin protected) with `url` the base their relative
     references resolve against. Both hosts select protected CSSOM occurrences
     before transporting response bodies; readable live CSSOM needs no fallback.
     Nested import URLs use the shared CSS tokenizer, including escaped names,
@@ -210,7 +210,7 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     the work then or ignore it.
   - `captureVisualRegion(request)` returns pixels for one region. The host
     isolates it with the shared `isolateVisualRegion` closure, grabs pixels in
-    the `visualRegionClip` frame, and always runs `restoreVisualRegion` after —
+    the `visualRegionClip` frame, and always runs `restoreVisualRegion` after,
     so the page looks the same before and after a region. A grab leaves the
     page's scroll where it found it: a host may scroll while grabbing, but puts
     the scroll back before it answers. Unclipping may discard a native ancestor's
@@ -247,7 +247,7 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     out against an ancestor or the viewport, when a negative `z-index` would be
     pulled above the region's background (the region not already stacking it),
     or when anything in the region has a `fixed` background. A refused region is
-    scrolled to instead — instantly, whatever the page's `scroll-behavior` — and
+    scrolled to instead (instantly, whatever the page's `scroll-behavior`) and
     the scroll put back the same way before the grab answers. It reads an
     asset with the page's own fetch first and asks native only when that fails,
     and refuses an image whose header declares more pixels than the budget

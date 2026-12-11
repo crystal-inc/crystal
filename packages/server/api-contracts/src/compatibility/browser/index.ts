@@ -31,8 +31,8 @@ const UNKNOWN_VIEW =
 
 /**
  * Admits a received browser request. Older inputs normalise to the current
- * one where they mean the same thing — a new-tab `open` becomes a hidden
- * `open` and its placement is dropped — list answers with no views, and every
+ * one where they mean the same thing (a new-tab `open` becomes a hidden
+ * `open` and its placement is dropped), list answers with no views, and every
  * action on a `viewId` is refused as `unknown-view`. `null` is not a request.
  */
 export function admitBrowserInput(value: unknown): AdmittedBrowserInput | null {

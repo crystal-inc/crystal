@@ -1,6 +1,6 @@
 {
   "id": "20-letter-spacing",
-  "description": "letterSpacing mark in px — checks tracking is folded into inlineSize.",
+  "description": "letterSpacing mark in px: checks tracking is folded into inlineSize.",
   "fragmentJson": {
     "type": "doc",
     "content": [

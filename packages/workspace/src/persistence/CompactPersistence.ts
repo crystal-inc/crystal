@@ -7,21 +7,21 @@
  *
  * | store     | key         | value                                            |
  * | --------- | ----------- | ------------------------------------------------ |
- * | `state`   | `committed` | `{ headSeq, revision, snapshot }` — CDS2 bytes   |
- * | `state`   | `pending`   | `ClientBatch[]` — unanswered local batches      |
- * | `state`   | `cursor`    | `{ generation, serverSeq, stateHash? }` — the    |
+ * | `state`   | `committed` | `{ headSeq, revision, snapshot }`: CDS2 bytes   |
+ * | `state`   | `pending`   | `ClientBatch[]`: unanswered local batches      |
+ * | `state`   | `cursor`    | `{ generation, serverSeq, stateHash? }`: the    |
  * |           |             | server head the realtime client holds (resume)   |
- * | `log`     | seq         | `ClientBatch` — sequenced after the snapshot    |
+ * | `log`     | seq         | `ClientBatch`: sequenced after the snapshot    |
  *
  * Why this shape: it is a write-ahead log. Every ledger event of the
  * document becomes ONE small IndexedDB write, issued synchronously from the
  * event, so writes land in the order the document made them (IndexedDB runs
  * transactions over the same stores in creation order): a local batch
- * rewrites `pending` (a handful of batches — the server answers quickly), a
+ * rewrites `pending` (a handful of batches: the server answers quickly), a
  * sequenced batch appends to `log`. Nothing per edit is proportional to the
- * document. The snapshot is rewritten only by COMPACTION — after the log
+ * document. The snapshot is rewritten only by COMPACTION (after the log
  * reaches {@link COMPACT_LOG_ENTRIES} entries, or after the document has been
- * quiet for {@link COMPACT_IDLE_MS} — in one transaction that also drops the
+ * quiet for {@link COMPACT_IDLE_MS}) in one transaction that also drops the
  * log entries it now contains, so a crash at any point leaves either the old
  * snapshot + its log or the new snapshot + the rest.
  *
@@ -507,7 +507,7 @@ export class CompactPersistence {
   /**
    * The resume cursor stored under `name`, without opening the document:
    * `null` when the database holds none (never synced with a server, or
-   * absent — opening creates it empty, which is harmless).
+   * absent: opening creates it empty, which is harmless).
    */
   static async readCursor(name: string): Promise<CompactStoredCursor | null> {
     const release = holdWorkspaceDatabase(name);

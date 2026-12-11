@@ -65,8 +65,8 @@ export function createEditorTabs(
   let alive = true;
   const listeners = new Set<() => void>();
   /**
-   * `sync` marks a change that only follows the document — a new page's tab,
-   * a title, a file's name — rather than the reader moving somewhere, so it
+   * `sync` marks a change that only follows the document (a new page's tab,
+   * a title, a file's name) rather than the reader moving somewhere, so it
    * leaves a captured intent current.
    */
   const publish = (next: EditorTabsSnapshot, sync = false) => {

@@ -9,7 +9,7 @@ import { apiClient } from './client';
  *   useQuery(orpc.documents.list.queryOptions({ input }))
  *   queryClient.invalidateQueries({ queryKey: orpc.documents.key() })
  *
- * The single query surface every feature builds on — no per-feature client. Needs only the
+ * The single query surface every feature builds on: no per-feature client. Needs only the
  * `QueryClientProvider` from `ApiProvider`; no oRPC-specific React provider.
  */
 export const orpc = createTanstackQueryUtils(apiClient);

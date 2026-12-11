@@ -5,7 +5,7 @@ import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButt
 /**
  * The three dots on the Component section header.
  *
- * Wears the shared section-header action look — the same one `SectionAddButton`
+ * Wears the shared section-header action look: the same one `SectionAddButton`
  * wears, so the two read as siblings and stay that way when it is retuned.
  */
 export function Trigger() {

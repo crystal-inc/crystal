@@ -6,9 +6,9 @@ import { BLEND_MODES, EFFECT_TYPES, validateProgramUsage } from '@repo/paint';
  * The full, total component validation is engine-owned (`validateComponents` in
  * `@repo/engine/serialization`'s native-snapshot validator), but it is not published on any
  * subpath, and this package does not add engine exports. Until stage 3 wires the engine's
- * validator in, this rejects what would otherwise reach the scene graph as garbage — an
+ * validator in, this rejects what would otherwise reach the scene graph as garbage (an
  * unknown paint type, a paint missing the fields its type requires, an unknown blend mode or
- * effect type — and nothing more: exact-key sets, stop ordering, content-hash shape and value
+ * effect type) and nothing more: exact-key sets, stop ordering, content-hash shape and value
  * ranges beyond colour channels stay the engine's to decide.
  *
  * Each function returns an error message (without the attribute name) or `undefined`.

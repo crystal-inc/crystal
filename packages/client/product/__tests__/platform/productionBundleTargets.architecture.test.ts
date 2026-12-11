@@ -57,7 +57,7 @@ const expectedForbiddenMarkers = [
   'Attach test program to selection',
   'continuous profile',
   'continuous recording unavailable in this host',
-  'persistence degraded — retrying the last unacknowledged batch',
+  'persistence degraded: retrying the last unacknowledged batch',
   'packages/client/product/src/features/editor/devtools/tabs/performance/ContinuousProfileRecorder.ts',
   'apps/native/src/host/tauriRenderCoreHost.ts',
   'apps/native/src/host/render-core/NativeInvokeQueue.ts',

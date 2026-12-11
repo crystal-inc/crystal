@@ -12,12 +12,12 @@ export interface WorkSurfacePanes {
 }
 
 /**
- * Where the canvas sits in the work area — ALWAYS as a pane nested in it.
+ * Where the canvas sits in the work area: ALWAYS as a pane nested in it.
  *
  * The work area is the page's container; the canvas is never drawn edge to
- * edge in it but in a rounded pane `inset` from its edges. Every consumer —
- * the canvas, the tray around it, its shadow, the camera's visible rect and
- * the chrome floating over it — reads this one answer, so no state has a
+ * edge in it but in a rounded pane `inset` from its edges. Every consumer
+ * (the canvas, the tray around it, its shadow, the camera's visible rect and
+ * the chrome floating over it) reads this one answer, so no state has a
  * geometry of its own.
  *
  * `inset` is a parameter rather than a constant read from the shell so this
@@ -47,7 +47,7 @@ export interface PaneInsets {
 }
 
 /**
- * Main pane's box as insets from the work area — the form a containing block
+ * Main pane's box as insets from the work area, the form a containing block
  * wants. Canvas chrome floats in it, keeping the same margins from it.
  */
 export function mainPaneInsets(

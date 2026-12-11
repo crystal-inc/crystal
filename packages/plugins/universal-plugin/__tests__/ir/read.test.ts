@@ -6,10 +6,10 @@ import { nodeId } from '../../src/ir/operation';
 import { Unavailable } from '../../src/errors';
 
 /**
- * R1 — the RICH read model round-trip. A stub `CrystalSurface`'s host node is
+ * R1: the RICH read model round-trip. A stub `CrystalSurface`'s host node is
  * mapped by the REAL crystal adapter (host→neutral converters) into the neutral
  * `RichNodeSnapshot`, so fills / strokes / corner / effects / children / parent /
- * characters survive intact — and an unmappable host construct degrades to a
+ * characters survive intact, and an unmappable host construct degrades to a
  * typed `Unavailable`, never a silent drop.
  */
 
@@ -71,7 +71,7 @@ const richRect: CrystalRichNode = {
   renderedBounds: { x: 10, y: 20, width: 100, height: 40 },
 };
 
-describe('RichNodeSnapshot — host → neutral round-trip via the crystal adapter', () => {
+describe('RichNodeSnapshot: host → neutral round-trip via the crystal adapter', () => {
   it('maps fills / strokes / corner / effects / hierarchy through the neutral shape', async () => {
     const fake = createFakeCrystal();
     fake.seedRich(richRect);
@@ -89,7 +89,7 @@ describe('RichNodeSnapshot — host → neutral round-trip via the crystal adapt
       name: 'Card',
     });
 
-    // fills — solid carries its folded opacity; linear-gradient reads back angle + stops
+    // fills: solid carries its folded opacity; linear-gradient reads back angle + stops
     expect(rich.fills[0]).toMatchObject({
       type: 'solid',
       color: '#ff0000',
@@ -104,7 +104,7 @@ describe('RichNodeSnapshot — host → neutral round-trip via the crystal adapt
       { color: '#ffffff', position: 1 },
     ]);
 
-    // strokes — solid stroke reads color/width/align/opacity
+    // strokes: solid stroke reads color/width/align/opacity
     expect(rich.strokes).toEqual([
       { color: '#0000ff', width: 2, align: 'inside', opacity: 1 },
     ]);
@@ -112,7 +112,7 @@ describe('RichNodeSnapshot — host → neutral round-trip via the crystal adapt
     // per-corner radius → neutral [tl, tr, br, bl] tuple
     expect(rich.cornerRadius).toEqual([1, 2, 3, 4]);
 
-    // effect — drop shadow with an alpha color folds to #rrggbbaa
+    // effect: drop shadow with an alpha color folds to #rrggbbaa
     expect(rich.effects).toEqual([
       {
         type: 'dropShadow',

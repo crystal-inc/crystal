@@ -1,6 +1,6 @@
 export { resolvePropertySourceNode } from './resolvePropertySourceNode';
 /**
- * `@repo/engine/tokens` — the whole Token domain: the type registry and the
+ * `@repo/engine/tokens`, the whole Token domain: the type registry and the
  * Property contracts derived from it, plus the CRDT-backed `TokenStore` that
  * holds Tokens, Token Sets, Token Themes and Token Theme Groups, resolves
  * values, and serializes them.

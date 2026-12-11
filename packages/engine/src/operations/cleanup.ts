@@ -5,19 +5,19 @@ import { devTrace, devTraceObjectId } from '@repo/shared';
 
 /**
  * Two predicates:
- *   1. Universal correctness: `width <= 0 || height <= 0` — applies to types
+ *   1. Universal correctness: `width <= 0 || height <= 0`: applies to types
  *      WITHOUT their own `cleanup.shouldRemove`.
- *   2. Per-type `shouldRemove` from `NodeTypeConfig.cleanup` — optional, used for
+ *   2. Per-type `shouldRemove` from `NodeTypeConfig.cleanup`: optional, used for
  *      content-based cleanup (text uses this for empty PM doc). When present it
  *      DECIDES ALONE, even for a zero-size box: such a type's box is derived
- *      from its content (text auto-resize), and the measure is asynchronous —
+ *      from its content (text auto-resize), and the measure is asynchronous;
  *      a text node the user just typed into can still carry `width = 0` for a
  *      frame or two while the extents read-back catches up. Deciding by the
  *      transient box there deleted a NON-empty text node on a fast
  *      type-then-Escape (the exit-editing cleanup race); content is the ground
  *      truth, the box is an artifact of when the measure landed.
  *
- * Pure — no side effects.
+ * Pure: no side effects.
  */
 export function shouldCleanupNode(node: BaseNode): boolean {
   const shouldRemove = getCleanupConfig(node).shouldRemove;
@@ -25,7 +25,7 @@ export function shouldCleanupNode(node: BaseNode): boolean {
 
   const { width, height } = node.components.transform;
   if (width <= 0 || height <= 0) {
-    // A path with real geometry is a legitimate thin shape — a 1px rule or a
+    // A path with real geometry is a legitimate thin shape: a 1px rule or a
     // stroke bar imported with a zero-thickness transform box. Its geometry
     // still paints, so it isn't degenerate. Everything else with a zero-area
     // box is.
@@ -40,7 +40,7 @@ export function shouldCleanupNode(node: BaseNode): boolean {
  * true when a removal happened, false otherwise (no node, or kept).
  *
  * Called from explicit lifecycle trigger sites (creation finalize, exit
- * editing, paste, import) — never from a subscribe-hook on the graph. The
+ * editing, paste, import), never from a subscribe-hook on the graph. The
  * autoresize system writes `width = 0` while a text node has an empty doc
  * and is being edited; that write does not trigger cleanup because no trigger
  * site fires during typing.
@@ -72,7 +72,7 @@ export function maybeCleanupNode(
   if (!shouldCleanup) return false;
   // Never let a degeneracy sweep destroy real content. `removeNode` is recursive,
   // so a node that still has children is a (possibly zero-measured) CONTAINER, not
-  // an empty leaf — cleaning it would take its whole subtree with it. Keep it; its
+  // an empty leaf: cleaning it would take its whole subtree with it. Keep it; its
   // children stay nested. This is the guarantee an import relies on: the page's root
   // frame holds everything dropped into it, so even if it (or a wrapper) measured as
   // zero-size, the content it contains never disappears with it.
