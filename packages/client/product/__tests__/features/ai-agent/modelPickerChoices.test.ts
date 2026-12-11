@@ -245,4 +245,23 @@ describe('modelPickerChoices', () => {
       ),
     ).toEqual(['sonnet']);
   });
+
+  it("keeps each ACP agent's models apart when they share a family", () => {
+    const acp = (id: string, displayName: string): AgentModelSummary => ({
+      id,
+      displayName,
+      availability: 'available',
+      executionLocation: 'device',
+    });
+    const models = [
+      acp(
+        'device:acp:opencode:anthropic/claude-sonnet-4-5',
+        'Claude Sonnet 4.5',
+      ),
+      acp('device:acp:cline:claude-sonnet-4', 'Claude Sonnet 4'),
+    ];
+    expect(modelPickerChoices(models).map((entry) => entry.id)).toEqual(
+      models.map((entry) => entry.id),
+    );
+  });
 });

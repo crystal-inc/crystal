@@ -1,4 +1,5 @@
 import type { AgentModelSummary } from '@repo/api-contracts';
+import { parseDeviceOfferingId } from './deviceOfferingId';
 
 type ModelVersion = {
   family: string;
@@ -46,12 +47,14 @@ function runtimeIdentity(model: AgentModelSummary) {
       provider: model.deviceModel.adapterId,
     };
   }
-  const qualified = /^(?:device:([^:]+)|crystal:(google-vertex)):(.+)$/.exec(
-    model.id,
-  );
+  const device = parseDeviceOfferingId(model.id);
+  if (device) {
+    return { identity: device.runtimeModelId, provider: device.adapterId };
+  }
+  const vertex = /^crystal:(google-vertex):(.+)$/.exec(model.id);
   return {
-    identity: qualified?.[3] ?? model.id,
-    provider: qualified?.[1] ?? qualified?.[2],
+    identity: vertex?.[2] ?? model.id,
+    provider: vertex?.[1],
   };
 }
 
