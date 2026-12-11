@@ -1432,6 +1432,39 @@ mod tests {
         root
     }
 
+    fn catalog_helper(directory: &Path, script: &str) -> LocalAiProcessState {
+        LocalAiProcessState::for_test(
+            fake_runtime(directory, script),
+            directory.join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                directory.join("tools"),
+                directory.join("cache"),
+            ),
+        )
+    }
+
+    #[test]
+    fn agent_catalog_command_unwraps_the_catalog_field() {
+        let directory = tempfile::tempdir().unwrap();
+        let helper = catalog_helper(
+            directory.path(),
+            "#!/bin/sh\nread line\nid=$(printf '%s' \"$line\" | sed -e 's/.*\"requestId\":\"\\([^\"]*\\)\".*/\\1/')\nprintf '{\"version\":1,\"requestId\":\"%s\",\"sequence\":0,\"payload\":{\"kind\":\"agent-catalog-result\",\"catalog\":{\"registry\":\"disabled\",\"agents\":[]}}}\\n' \"$id\"\nexec /bin/cat >/dev/null\n",
+        );
+        let catalog = tauri::async_runtime::block_on(super::super::agent_catalog(&helper));
+        helper.shutdown();
+        assert_eq!(catalog, Ok(json!({"registry":"disabled","agents":[]})));
+    }
+
+    #[test]
+    fn agent_catalog_command_rejects_a_reply_of_the_wrong_kind() {
+        let directory = tempfile::tempdir().unwrap();
+        // `cat` echoes the request, whose kind is `agent-catalog`, not its result.
+        let helper = catalog_helper(directory.path(), "#!/bin/sh\nexec /bin/cat\n");
+        let catalog = tauri::async_runtime::block_on(super::super::agent_catalog(&helper));
+        helper.shutdown();
+        assert_eq!(catalog, Err("LOCAL_AI_INVALID_RESPONSE".to_owned()));
+    }
+
     #[test]
     fn manifest_requires_the_internal_mcp_shim() {
         let directory = tempfile::tempdir().unwrap();
