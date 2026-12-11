@@ -18,7 +18,7 @@ catalogMode: strict
 catalog:
   iconoir-react: ^7.12.2
   axios: ^1.22.0
-  nanoid: ^5.1.7
+  nanoid: ^6.0.2
   tsx: ^4.23.15
   zod: ^4.6.7
   yjs: ^13.6.30
