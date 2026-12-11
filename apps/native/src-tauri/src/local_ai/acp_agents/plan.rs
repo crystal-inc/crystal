@@ -16,7 +16,7 @@ fn invalid<T>() -> Result<T, String> {
 }
 
 /// `acp:` plus a registry id `[a-z][a-z0-9-]{0,63}`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AgentId(String);
 impl AgentId {
     pub(super) fn new(value: &str) -> Result<Self, String> {

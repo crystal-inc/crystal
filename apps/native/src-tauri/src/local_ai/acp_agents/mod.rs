@@ -1,4 +1,410 @@
 //! ACP agent installs: validated plans, digests and the agent store.
+//!
+//! The helper decides what to run (`plan`); this module installs it. Every value of a plan is
+//! untrusted and re-validated by `plan::parse`. Agents live in their own store, separate from
+//! the provider tools, with one folder per version so that a running conversation keeps its path
+//! when a newer version is installed beside it.
 pub mod archive;
 pub mod npm;
 pub mod plan;
+mod store;
+
+use crate::local_ai::downloads::{
+    admission::Admission,
+    disk::{private_directory, Staging},
+    locks,
+    retention::Running,
+    transfer::{download_unpinned, Stop, UnpinnedSource},
+    Progress,
+};
+use crate::local_ai::node_runtime::NodeRuntime;
+use crate::local_ai::provider_tools::releases::{production_source, MetadataSource};
+use crate::local_ai::LocalAiProcessState;
+use plan::{expected_digest, parse, AgentId, Expected, Plan, RelativeCmd};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+use tauri::{ipc::Channel, State};
+
+const NOT_FOUND: &str = "LOCAL_AI_AGENT_NOT_FOUND";
+const UNAVAILABLE: &str = "LOCAL_AI_AGENT_UNAVAILABLE";
+const INTEGRITY_FAILED: &str = "LOCAL_AI_AGENT_INTEGRITY_FAILED";
+const PLAN_INVALID: &str = "LOCAL_AI_AGENT_PLAN_INVALID";
+const COMMAND_MISSING: &str = "LOCAL_AI_AGENT_COMMAND_MISSING";
+const STORAGE_FAILED: &str = "LOCAL_AI_AGENT_STORAGE_FAILED";
+/// What a registry archive may weigh on the wire.
+const MAX_DOWNLOAD_BYTES: u64 = 1024 * 1024 * 1024;
+/// Admission for an install whose size is not known yet: the download, its unpacked tree and
+/// the room npm needs. `download_unpinned` narrows it once the archive states its length.
+const INSTALL_RESERVATION: u64 = 512 * 1024 * 1024;
+const NPM_TIMEOUT: Duration = Duration::from_secs(600);
+/// The version the helper is told for a user's own program whose version is unknown.
+const USER_VERSION: &str = "user";
+
+/// How the helper starts the prepared program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Runtime {
+    Native,
+    Node,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    Crystal,
+    User,
+}
+
+/// A prepared agent, as the helper's `agent-binaries` frame carries it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Binding {
+    pub path: PathBuf,
+    pub runtime: Runtime,
+    /// A user's own program without a known version is reported as `user`.
+    pub version: String,
+    pub source: Source,
+    pub verified: bool,
+}
+
+pub struct AcpAgents {
+    data: PathBuf,
+    cache: PathBuf,
+    admission: Arc<Admission>,
+    /// One install of an agent at a time in this process; the file lock extends it to other apps.
+    gates: Mutex<HashMap<AgentId, Arc<tokio::sync::Mutex<()>>>>,
+    next_staging: AtomicU64,
+}
+
+/// A download in the cache, removed whatever becomes of the install.
+struct Download(PathBuf);
+impl Drop for Download {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+enum Install<'a> {
+    Binary {
+        archive: &'a url::Url,
+        sha256: Option<&'a str>,
+        cmd: &'a RelativeCmd,
+    },
+    Npm {
+        package: &'a plan::PackageName,
+    },
+}
+
+impl AcpAgents {
+    /// `roots` are the platform's data and cache directories, as for the Node runtime.
+    pub fn new(roots: (PathBuf, PathBuf), admission: Arc<Admission>) -> Self {
+        let store = "com.crystal.design/acp-agents";
+        Self {
+            data: roots.0.join(store),
+            cache: roots.1.join(store),
+            admission,
+            gates: Mutex::new(HashMap::new()),
+            next_staging: AtomicU64::new(0),
+        }
+    }
+
+    fn agent_dir(&self, agent: &AgentId) -> PathBuf {
+        self.data.join(agent.registry_id())
+    }
+
+    fn gate(&self, agent: &AgentId) -> Arc<tokio::sync::Mutex<()>> {
+        self.gates
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .entry(agent.clone())
+            .or_default()
+            .clone()
+    }
+
+    /// The runnable for `agent`. `plan` is what the helper answered; `None` means it had none
+    /// (the registry is unreachable), and the newest installed version is bound instead.
+    pub async fn prepare(
+        &self,
+        plan: Option<Plan>,
+        agent: &AgentId,
+        node: &NodeRuntime,
+        metadata: &mut dyn MetadataSource,
+        notify: &(dyn Fn(Progress) + Sync),
+    ) -> Result<Binding, String> {
+        let planned = match &plan {
+            Some(
+                Plan::User { agent, .. } | Plan::Binary { agent, .. } | Plan::Npm { agent, .. },
+            ) => Some(agent),
+            None => None,
+        };
+        if planned.is_some_and(|planned| planned != agent) {
+            return Err(PLAN_INVALID.into());
+        }
+        let gate = self.gate(agent);
+        let _gate = gate.lock().await;
+        let agent_dir = self.agent_dir(agent);
+        let binding = match plan {
+            None => {
+                let (version, binding) = store::newest(&agent_dir).ok_or(UNAVAILABLE)?;
+                store::touch_used(&agent_dir, &version, SystemTime::now())?;
+                binding
+            }
+            Some(Plan::User { path, version, .. }) => user_binding(path, version)?,
+            Some(Plan::Binary {
+                version,
+                archive,
+                sha256,
+                cmd,
+                ..
+            }) => {
+                let install = Install::Binary {
+                    archive: &archive,
+                    sha256: sha256.as_deref(),
+                    cmd: &cmd,
+                };
+                self.ensure(agent, version.as_str(), install, node, metadata, notify)
+                    .await?
+            }
+            Some(Plan::Npm {
+                version, package, ..
+            }) => {
+                let install = Install::Npm { package: &package };
+                self.ensure(agent, version.as_str(), install, node, metadata, notify)
+                    .await?
+            }
+        };
+        notify(Progress::Ready);
+        Ok(binding)
+    }
+
+    async fn ensure(
+        &self,
+        agent: &AgentId,
+        version: &str,
+        install: Install<'_>,
+        node: &NodeRuntime,
+        metadata: &mut dyn MetadataSource,
+        notify: &(dyn Fn(Progress) + Sync),
+    ) -> Result<Binding, String> {
+        let agent_dir = self.agent_dir(agent);
+        let target = store::tree(&agent_dir, version, matches!(install, Install::Npm { .. }));
+        if let Some(binding) = self.reuse(&agent_dir, &target, version) {
+            return Ok(binding);
+        }
+        // Another app may be installing this agent: wait for it, then look again.
+        let (data, name) = (self.data.clone(), store::lock_name(agent.registry_id()));
+        let _lock =
+            tauri::async_runtime::spawn_blocking(move || locks::lock(&data, &name, libc::LOCK_EX))
+                .await
+                .map_err(|_| STORAGE_FAILED)??
+                .ok_or(STORAGE_FAILED)?;
+        if let Some(binding) = self.reuse(&agent_dir, &target, version) {
+            return Ok(binding);
+        }
+
+        private_directory(&self.data)?;
+        private_directory(&self.cache)?;
+        private_directory(&agent_dir)?;
+        let stop = Arc::new(Stop::new());
+        let reservation = self
+            .admission
+            .reserve(
+                format!("acp-agent:{}", agent.registry_id()),
+                INSTALL_RESERVATION,
+                &self.data,
+                &self.cache,
+                None,
+                stop.clone(),
+                false,
+            )
+            .await?;
+        let staging = Staging(agent_dir.join(format!(
+            ".staging-{}-{}",
+            std::process::id(),
+            self.next_staging.fetch_add(1, Ordering::Relaxed)
+        )));
+        private_directory(&staging.0)?;
+
+        let (executable, runtime, verified) = match install {
+            Install::Binary {
+                archive,
+                sha256,
+                cmd,
+            } => {
+                let expected = expected_digest(archive, sha256, metadata).await;
+                let download = Download(self.cache.join(format!(
+                    "{}-{version}-{}-{}.download",
+                    agent.registry_id(),
+                    std::process::id(),
+                    self.next_staging.fetch_add(1, Ordering::Relaxed)
+                )));
+                let digest = download_unpinned(
+                    &UnpinnedSource {
+                        url: archive.as_str(),
+                        max_bytes: MAX_DOWNLOAD_BYTES,
+                    },
+                    &download.0,
+                    None,
+                    &reservation,
+                    &stop,
+                    notify,
+                )
+                .await?;
+                if matches!(&expected, Expected::Digest(wanted) if *wanted != digest) {
+                    return Err(INTEGRITY_FAILED.into());
+                }
+                notify(Progress::Verifying);
+                let (file, root, cmd) = (download.0.clone(), staging.0.clone(), cmd.clone());
+                let executable = tauri::async_runtime::spawn_blocking(move || {
+                    let kind = archive::sniff(&file)?;
+                    archive::extract(&file, kind, &root, &cmd, archive::Limits::AGENT)
+                })
+                .await
+                .map_err(|_| STORAGE_FAILED)??;
+                (
+                    executable,
+                    Runtime::Native,
+                    matches!(expected, Expected::Digest(_)),
+                )
+            }
+            Install::Npm { package } => {
+                let node = node.ready().await?;
+                let home = std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .ok_or(STORAGE_FAILED)?;
+                let npm_cache = self.cache.join("npm-cache");
+                private_directory(&npm_cache)?;
+                let version = plan::Version::new(version)?;
+                npm::install(
+                    &npm::NpmInstall {
+                        node: &node,
+                        prefix: &staging.0,
+                        cache: &npm_cache,
+                        home: &home,
+                        package,
+                        version: &version,
+                        timeout: NPM_TIMEOUT,
+                    },
+                    &stop,
+                )
+                .await?;
+                notify(Progress::Verifying);
+                let (prefix, package) = (staging.0.clone(), package.clone());
+                let executable =
+                    tauri::async_runtime::spawn_blocking(move || npm::runnable(&prefix, &package))
+                        .await
+                        .map_err(|_| STORAGE_FAILED)??;
+                (executable, Runtime::Node, false)
+            }
+        };
+
+        // The tree is complete: describe it, then put it in place in one rename.
+        let relative = executable
+            .strip_prefix(fs::canonicalize(&staging.0).map_err(|_| STORAGE_FAILED)?)
+            .map_err(|_| COMMAND_MISSING)?
+            .to_str()
+            .ok_or(COMMAND_MISSING)?
+            .to_owned();
+        store::write_receipt(
+            &staging.0,
+            &store::Receipt {
+                executable: relative,
+                runtime,
+                verified,
+                version: version.to_owned(),
+            },
+        )?;
+        let version_dir = agent_dir.join(version);
+        private_directory(&version_dir)?;
+        if fs::symlink_metadata(&target).is_ok() {
+            // An earlier install that never completed, or one whose files were damaged.
+            fs::remove_dir_all(&target).map_err(crate::local_ai::downloads::disk::io_error)?;
+        }
+        fs::rename(&staging.0, &target).map_err(crate::local_ai::downloads::disk::io_error)?;
+        fs::File::open(&version_dir)
+            .and_then(|directory| directory.sync_all())
+            .map_err(crate::local_ai::downloads::disk::io_error)?;
+        store::touch_used(&agent_dir, version, SystemTime::now())?;
+        store::bound(&target, version).ok_or_else(|| COMMAND_MISSING.to_owned())
+    }
+
+    /// An installed version, stamped as used.
+    fn reuse(&self, agent_dir: &Path, target: &Path, version: &str) -> Option<Binding> {
+        let binding = store::bound(target, version)?;
+        store::touch_used(agent_dir, version, SystemTime::now()).ok()?;
+        Some(binding)
+    }
+
+    /// Decision 10, once at startup (see `lib.rs`).
+    pub fn sweep(&self, running: &Running, now: SystemTime) -> Result<(), String> {
+        if !self.data.is_dir() {
+            return Ok(());
+        }
+        store::sweep(&self.data, &self.cache, running, now)
+    }
+}
+
+/// A program the user already has. It is not downloaded or verified by Crystal.
+fn user_binding(path: PathBuf, version: Option<String>) -> Result<Binding, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let executable = path.is_absolute()
+        && fs::metadata(&path)
+            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0);
+    if !executable {
+        return Err(COMMAND_MISSING.into());
+    }
+    Ok(Binding {
+        path,
+        runtime: Runtime::Native,
+        version: version.unwrap_or_else(|| USER_VERSION.into()),
+        source: Source::User,
+        verified: false,
+    })
+}
+
+/// The helper's answer to `agent-install-plan`: its plan (validated here, never trusted), or
+/// `None` when the helper has none to give (`UNAVAILABLE`: the registry is unreachable or
+/// nothing is installable on this Mac), which falls back to what is already installed.
+fn plan_from_reply(reply: &Value) -> Result<Option<Plan>, String> {
+    match reply["kind"].as_str() {
+        Some("agent-install-plan-result") => parse(&reply["plan"]).map(Some),
+        // The helper has no NOT_FOUND code: an unknown or hidden agent is a protocol error.
+        Some("error") => match reply["code"].as_str() {
+            Some("UNAVAILABLE") => Ok(None),
+            Some("INVALID_PROTOCOL") => Err(NOT_FOUND.into()),
+            _ => Err("LOCAL_AI_UNAVAILABLE".into()),
+        },
+        _ => Err("LOCAL_AI_INVALID_RESPONSE".into()),
+    }
+}
+
+#[tauri::command]
+pub async fn local_ai_prepare_agent(
+    agent_id: String,
+    channel: Channel<Progress>,
+    state: State<'_, LocalAiProcessState>,
+    agents: State<'_, AcpAgents>,
+    node: State<'_, NodeRuntime>,
+) -> Result<(), String> {
+    let agent = AgentId::new(&agent_id).map_err(|_| NOT_FOUND.to_owned())?;
+    // Raw: the helper's error code decides between "no plan" and "no such agent".
+    let reply = state
+        .request_raw(json!({"kind":"agent-install-plan","agentId":agent.as_str()}))
+        .await?;
+    let plan = plan_from_reply(&reply)?;
+    let mut metadata = production_source()?;
+    let binding = agents
+        .prepare(plan, &agent, &node, &mut metadata, &|progress| {
+            let _ = channel.send(progress);
+        })
+        .await?;
+    state.bind_agent(&agent, &binding).await
+}
+
+#[cfg(test)]
+mod tests;

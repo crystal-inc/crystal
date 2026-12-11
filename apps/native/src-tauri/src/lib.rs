@@ -490,6 +490,24 @@ pub fn run() {
                     local_ai::downloads::retention::AppKind::of(&app.config().identifier),
                 );
                 app.manage(node_runtime.clone());
+                // ACP agents are installed on demand beside the provider CLIs and share their
+                // disk admission. Nothing is downloaded until an agent is chosen; only versions
+                // nothing uses are removed, once, off the main thread.
+                app.manage(local_ai::acp_agents::AcpAgents::new(
+                    (app.path().data_dir()?, app.path().cache_dir()?),
+                    provider_tools.admission(),
+                ));
+                let sweeper = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let swept = local_ai::downloads::retention::Running::now().and_then(|running| {
+                        sweeper
+                            .state::<local_ai::acp_agents::AcpAgents>()
+                            .sweep(&running, std::time::SystemTime::now())
+                    });
+                    if let Err(error) = swept {
+                        eprintln!("[crystal-native] ACP agent cleanup skipped: {error}");
+                    }
+                });
                 app.manage(local_ai::setup::SetupIssues::default());
                 let bundle = local_ai::LocalAiBundle::of(&resource_dir.join("local-ai"));
                 // Prepare Node and the provider CLIs at launch, before anyone signs in.
@@ -829,6 +847,8 @@ pub fn run() {
             local_ai::local_ai_connect_provider,
             #[cfg(target_os = "macos")]
             local_ai::provider_tools::local_ai_prepare_provider,
+            #[cfg(target_os = "macos")]
+            local_ai::acp_agents::local_ai_prepare_agent,
             #[cfg(target_os = "macos")]
             local_ai::setup::local_ai_setup_issues,
             #[cfg(target_os = "macos")]

@@ -1,0 +1,255 @@
+//! The agent store on disk: `<root>/<registry id>/<version>/<arch | npm>` holds an installed
+//! agent next to its receipt, `<root>/<registry id>/<version>/.used` records its last use, and
+//! `<root>/<registry id>/.staging-*` is an install in progress. Nothing here touches the
+//! provider-tools store.
+use super::plan::{AgentId, RelativeCmd, Version};
+use super::{Binding, Runtime, Source};
+use crate::local_ai::downloads::{
+    disk::io_error,
+    locks,
+    retention::{modified_within, Running},
+};
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
+use std::fs;
+use std::io::Read;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+pub(super) const RECEIPT: &str = ".agent.json";
+const USED: &str = ".used";
+const NPM: &str = "npm";
+const RECEIPT_LIMIT: u64 = 16 * 1024;
+/// A version used this recently is kept even when it is not the newest.
+pub(super) const KEEP_USED_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// An install that has not touched its staging directory for this long was abandoned.
+pub(super) const STALE_STAGING: Duration = Duration::from_secs(60 * 60);
+/// A download left in the cache by an install that never finished.
+const STALE_DOWNLOAD: Duration = Duration::from_secs(60 * 60);
+
+/// Written inside an installed tree once it is complete: what to run and how.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Receipt {
+    /// Relative to the tree the receipt sits in.
+    pub executable: String,
+    pub runtime: Runtime,
+    pub verified: bool,
+    pub version: String,
+}
+
+/// The folder of one installed tree for this machine: the architecture for a binary, `npm`.
+pub(super) fn tree(agent_dir: &Path, version: &str, npm: bool) -> PathBuf {
+    agent_dir.join(version).join(if npm {
+        NPM
+    } else {
+        crate::local_ai::node_runtime::architecture()
+    })
+}
+
+/// The binding of an installed tree, when its receipt is complete and names a file that is
+/// still there (and executable, for a native program).
+pub(super) fn bound(tree: &Path, version: &str) -> Option<Binding> {
+    let path = tree.join(RECEIPT);
+    let metadata = fs::symlink_metadata(&path).ok()?;
+    if !metadata.is_file() || metadata.len() > RECEIPT_LIMIT {
+        return None;
+    }
+    let mut text = String::new();
+    fs::File::open(&path)
+        .ok()?
+        .take(RECEIPT_LIMIT)
+        .read_to_string(&mut text)
+        .ok()?;
+    let receipt: Receipt = serde_json::from_str(&text).ok()?;
+    if receipt.version != version {
+        return None;
+    }
+    let relative = RelativeCmd::new(&receipt.executable).ok()?;
+    let executable = tree.join(relative.as_path());
+    let real = fs::canonicalize(&executable).ok()?;
+    let metadata = fs::metadata(&real).ok()?;
+    let runnable = receipt.runtime == Runtime::Node || metadata.permissions().mode() & 0o111 != 0;
+    if !real.starts_with(fs::canonicalize(tree).ok()?) || !metadata.is_file() || !runnable {
+        return None;
+    }
+    Some(Binding {
+        path: executable,
+        runtime: receipt.runtime,
+        version: version.to_owned(),
+        source: Source::Crystal,
+        verified: receipt.verified,
+    })
+}
+
+pub(super) fn write_receipt(tree: &Path, receipt: &Receipt) -> Result<(), String> {
+    let path = tree.join(RECEIPT);
+    // An archive may carry a file of this name; the receipt is ours, written after extraction.
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(&path).map_err(io_error)?,
+        Ok(_) => fs::remove_file(&path).map_err(io_error)?,
+        Err(_) => {}
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&path)
+        .map_err(io_error)?;
+    std::io::Write::write_all(
+        &mut file,
+        &serde_json::to_vec(receipt).map_err(|_| "LOCAL_AI_AGENT_STORAGE_FAILED")?,
+    )
+    .map_err(io_error)?;
+    file.sync_all().map_err(io_error)
+}
+
+/// Stamps `<version>/.used` with `now`.
+pub(super) fn touch_used(agent_dir: &Path, version: &str, now: SystemTime) -> Result<(), String> {
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(agent_dir.join(version).join(USED))
+        .map_err(io_error)?;
+    file.set_modified(now).map_err(io_error)
+}
+
+/// `compareVersions` of the helper: numeric `x.y.z` (a part that is not a number counts as 0,
+/// a missing part as 0), then the plain text, so that two different names never tie.
+pub(super) fn compare_versions(a: &str, b: &str) -> Ordering {
+    let parts = |text: &str| -> Vec<u64> {
+        text.split('.')
+            .map(|part| {
+                let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
+                digits.parse().unwrap_or(0)
+            })
+            .collect()
+    };
+    let (left, right) = (parts(a), parts(b));
+    for index in 0..left.len().max(right.len()) {
+        let order = left
+            .get(index)
+            .unwrap_or(&0)
+            .cmp(right.get(index).unwrap_or(&0));
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+    a.cmp(b)
+}
+
+/// The version folders of one agent, newest first.
+fn versions(agent_dir: &Path) -> Vec<String> {
+    let mut found: Vec<String> = fs::read_dir(agent_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| Version::new(name).is_ok())
+        .collect();
+    found.sort_by(|a, b| compare_versions(b, a));
+    found
+}
+
+/// The newest version with a complete install for this machine.
+pub(super) fn newest(agent_dir: &Path) -> Option<(String, Binding)> {
+    versions(agent_dir).into_iter().find_map(|version| {
+        [false, true]
+            .into_iter()
+            .find_map(|npm| bound(&tree(agent_dir, &version, npm), &version))
+            .map(|binding| (version, binding))
+    })
+}
+
+/// Decision 10. Keeps, per agent, the newest installed version, any version used within seven
+/// days, any tree a running process executes from and every version of an agent whose install
+/// lock is held; removes the rest, abandoned staging directories and stale downloads.
+/// Errors on one agent leave it as it was and do not stop the others.
+pub(super) fn sweep(
+    root: &Path,
+    cache: &Path,
+    running: &Running,
+    now: SystemTime,
+) -> Result<(), String> {
+    let mut first_error = None;
+    for entry in fs::read_dir(root).map_err(io_error)?.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let is_agent = !name.starts_with('.')
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && AgentId::new(&format!("acp:{name}")).is_ok();
+        if !is_agent {
+            continue;
+        }
+        if let Err(error) = sweep_agent(root, &name, &entry.path(), running, now) {
+            first_error.get_or_insert(error);
+        }
+    }
+    for download in fs::read_dir(cache).into_iter().flatten().flatten() {
+        let path = download.path();
+        let is_file = download.file_type().is_ok_and(|kind| kind.is_file());
+        if is_file && !modified_within(&path, now, STALE_DOWNLOAD) {
+            let _ = fs::remove_file(path);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+fn sweep_agent(
+    root: &Path,
+    id: &str,
+    agent_dir: &Path,
+    running: &Running,
+    now: SystemTime,
+) -> Result<(), String> {
+    // Held while removing: an install of this agent in another app waits, and one already
+    // running keeps everything it may be building beside.
+    let Some(_lock) = locks::lock(root, &lock_name(id), libc::LOCK_EX | libc::LOCK_NB)? else {
+        return Ok(());
+    };
+    let kept = versions(agent_dir).into_iter().next();
+    let mut first_error = None;
+    for entry in fs::read_dir(agent_dir).map_err(io_error)?.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let path = entry.path();
+        let removable = if name.starts_with(".staging-") {
+            !modified_within(&path, now, STALE_STAGING)
+        } else if Version::new(&name).is_ok() && entry.file_type().is_ok_and(|k| k.is_dir()) {
+            kept.as_deref() != Some(name.as_str())
+                && !used_recently(&path, now)
+                && !running.runs_from(&path)
+        } else {
+            false
+        };
+        if removable {
+            if let Err(error) = fs::remove_dir_all(&path) {
+                first_error.get_or_insert(io_error(error));
+            }
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+fn used_recently(version_dir: &Path, now: SystemTime) -> bool {
+    // A tree never stamped counts by its own age.
+    let stamp = version_dir.join(USED);
+    let stamp = if fs::symlink_metadata(&stamp).is_ok() {
+        stamp
+    } else {
+        version_dir.to_path_buf()
+    };
+    modified_within(&stamp, now, KEEP_USED_FOR)
+}
+
+pub(super) fn lock_name(registry_id: &str) -> String {
+    format!("install-{registry_id}")
+}

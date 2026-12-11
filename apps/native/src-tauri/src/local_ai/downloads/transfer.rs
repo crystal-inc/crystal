@@ -435,7 +435,7 @@ pub async fn download_unpinned(
     capacity: Option<u64>,
     reservation: &Reservation,
     stop: &Stop,
-    notify: &dyn Fn(Progress),
+    notify: &(dyn Fn(Progress) + Sync),
 ) -> Result<String, String> {
     let client = unpinned_client()?;
     with_retries(stop, || async {
@@ -464,7 +464,7 @@ async fn transfer_unpinned(
     capacity: Option<u64>,
     reservation: &Reservation,
     stop: &Stop,
-    notify: &dyn Fn(Progress),
+    notify: &(dyn Fn(Progress) + Sync),
 ) -> Result<String, String> {
     let response = stop
         .run(
