@@ -35,9 +35,6 @@ vi.mock(
 
 beforeAll(() => {
   if (!document.elementFromPoint) document.elementFromPoint = () => null;
-  Range.prototype.getClientRects ??= () =>
-    Object.assign([], { item: () => null });
-  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 });
 
 const releases: (() => void | Promise<void>)[] = [];
