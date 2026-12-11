@@ -142,7 +142,7 @@ describe('Select (custom dropdown)', () => {
 
     expect(trigger().textContent).toContain('Normal');
     expect(trigger().querySelector('svg')).not.toBeNull();
-    expect(trigger().style.background).toBe('transparent');
+    expect(trigger().style.backgroundColor).toBe('transparent');
     expect(trigger().style.border).toBe('');
     expect(trigger().classList.contains('rounded-md')).toBe(false);
 

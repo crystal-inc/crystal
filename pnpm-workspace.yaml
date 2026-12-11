@@ -64,7 +64,7 @@ catalogs:
 
   testing:
     vitest: 5.1.2
-    jsdom: ^29.0.1
+    jsdom: ^31.0.0
     "@types/jsdom": ^30.0.0
     fast-check: ^4.11.0
     "@fast-check/vitest": ^0.6.1
