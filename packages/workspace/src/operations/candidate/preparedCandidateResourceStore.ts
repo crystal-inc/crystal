@@ -207,12 +207,6 @@ export function createPreparedCandidateResourceBundle(input: {
   return bundle;
 }
 
-export function disposePreparedCandidateResourceBundle(
-  bundle: PreparedCandidateResourceBundleV1,
-): void {
-  bundles.delete(bundle);
-}
-
 export function disposePreparedCandidateResourceStore(
   store: PreparedCandidateResourceStoreV1,
 ): void {

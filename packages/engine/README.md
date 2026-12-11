@@ -108,7 +108,7 @@ src/
 │   ├── predicates.ts          — hasSource / hasParts / isMultiShadow type guards
 │   ├── walk.ts                — forEachSource / mapSources tree traversal over token values
 │   ├── resolution/            — resolveTokenValue, resolveFromContext, expressions, modifiers, composites, units (rem/em → px), context
-│   ├── source/                — source-as-string AST (parseSource, literalParsers, evalSource, refPatterns + references, hardenedParser, compositePartTypes)
+│   ├── source/                — source-as-string AST (parseSource, literalParsers, evalSource, refPatterns + references, hardenedParser)
 │   ├── binding/               — BindingTarget + canBindToken + writeResolvedValue + textFields (TEXT_FIELD_SCHEMA single source of truth) + collection
 │   ├── serialization/         — valueCodec (per-value DTCG ↔ internal) + dtcgProjection (read-only DTCG JSON view of one Set) + COLOR_MODIFY_EXTENSION_KEY
 │   ├── rename.ts              — rewriteRefsInTokenValue / rewriteExpression + RemapReport

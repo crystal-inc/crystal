@@ -118,8 +118,3 @@ export function readHierarchyIndex(
   if (yNode.has(SYS_PARENT_ID)) return undefined;
   return decodeComposite(yNode.get(SYS_PLACEMENT))?.index;
 }
-
-/** Wire keys that carry a node's hierarchy placement. */
-export function isHierarchyPlacementKey(key: string): boolean {
-  return key === SYS_PLACEMENT || key === SYS_PARENT_ID || key === SYS_INDEX;
-}

@@ -37,9 +37,7 @@
  */
 import {
   encodeSnapshot,
-  replayBatch,
   type ClientBatch,
-  type CompactDocumentState,
 } from '@repo/document-ops';
 import type { CompactDocument, CompactLedgerEvent } from '@repo/engine/compact';
 import {
@@ -213,15 +211,6 @@ function openDatabase(name: string): Promise<IDBDatabase> {
     req.onerror = () =>
       reject(req.error ?? new Error(`Failed to open ${name}`));
   });
-}
-
-/** Replay a stored log into a committed state (in sequence order). */
-export function replayStoredLog(
-  state: CompactDocumentState,
-  stored: CompactStoredState,
-): void {
-  for (const { seq, batch } of stored.log)
-    if (seq > state.headSeq) replayBatch(state, batch, seq);
 }
 
 export class CompactPersistence {
