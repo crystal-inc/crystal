@@ -80,6 +80,8 @@ pub struct Binding {
 pub struct AcpAgents {
     data: PathBuf,
     cache: PathBuf,
+    /// The shared Node runtime store: the majors installed there decide which npm trees stay.
+    node_store: PathBuf,
     admission: Arc<Admission>,
     /// One install of an agent at a time in this process; the file lock extends it to other apps.
     gates: Mutex<HashMap<AgentId, Arc<tokio::sync::Mutex<()>>>>,
@@ -133,6 +135,7 @@ impl AcpAgents {
         Self {
             data: roots.0.join(store),
             cache: roots.1.join(store),
+            node_store: crate::local_ai::node_runtime::roots(roots.0.clone(), roots.1.clone()).0,
             admission,
             gates: Mutex::new(HashMap::new()),
             next_staging: AtomicU64::new(0),
@@ -437,7 +440,8 @@ impl AcpAgents {
         if !self.data.is_dir() {
             return Ok(());
         }
-        store::sweep(&self.data, &self.cache, running, now)
+        let runtimes = crate::local_ai::node_runtime::installed_majors(&self.node_store);
+        store::sweep(&self.data, &self.cache, running, &runtimes, now)
     }
 }
 

@@ -65,11 +65,10 @@ fn tree_for(agent_dir: &Path, version: &str, npm_major: Option<u32>) -> PathBuf 
 /// The Node major an npm tree folder was made for; `None` for any other folder (a binary's, or
 /// an unversioned `npm` folder of an earlier build, which is never bound).
 fn folder_major(tree: &Path) -> Option<u32> {
-    tree.file_name()?
-        .to_str()?
-        .strip_prefix(NPM_PREFIX)?
-        .parse()
-        .ok()
+    let name = tree.file_name()?.to_str()?;
+    let major: u32 = name.strip_prefix(NPM_PREFIX)?.parse().ok()?;
+    // Only the name `tree_for` writes: `npm-node022` and `npm-node+22` are not trees of ours.
+    (name == format!("{NPM_PREFIX}{major}")).then_some(major)
 }
 
 /// The binding of an installed tree, when its receipt is complete and names a file that is
@@ -201,8 +200,11 @@ pub(super) fn newest_for(agent_dir: &Path, major: u32) -> Option<(String, Bindin
     })
 }
 
-/// The Node majors that have an npm tree under this agent, this app's included.
-fn node_majors(agent_dir: &Path) -> Vec<u32> {
+/// The Node majors whose newest tree is kept: this app's own, and every other major that has an
+/// npm tree under this agent while a Crystal Node runtime of that major is still installed
+/// (`runtime_majors`), since an app can still run it. Without one, no app can, and that major's
+/// trees fall under the ordinary rules.
+fn node_majors(agent_dir: &Path, runtime_majors: &[u32]) -> Vec<u32> {
     let mut majors = vec![crate::local_ai::node_runtime::major()];
     for version in versions(agent_dir) {
         for entry in fs::read_dir(agent_dir.join(&version))
@@ -211,7 +213,7 @@ fn node_majors(agent_dir: &Path) -> Vec<u32> {
             .flatten()
         {
             if let Some(major) = folder_major(&entry.path()) {
-                if !majors.contains(&major) {
+                if runtime_majors.contains(&major) && !majors.contains(&major) {
                     majors.push(major);
                 }
             }
@@ -220,7 +222,8 @@ fn node_majors(agent_dir: &Path) -> Vec<u32> {
     majors
 }
 
-/// Decision 10. Keeps, per agent, the newest installed version, any version used within seven
+/// Decision 10. Keeps, per agent, the newest installed version for each Node major that an
+/// installed runtime (`runtime_majors`) or this app can still run, any version used within seven
 /// days, any tree a running process executes from and every version of an agent whose install
 /// lock is held; removes the rest, abandoned staging directories and stale downloads.
 /// Errors on one agent leave it as it was and do not stop the others.
@@ -228,6 +231,7 @@ pub(super) fn sweep(
     root: &Path,
     cache: &Path,
     running: &Running,
+    runtime_majors: &[u32],
     now: SystemTime,
 ) -> Result<(), String> {
     let mut first_error = None;
@@ -241,7 +245,7 @@ pub(super) fn sweep(
         if !is_agent {
             continue;
         }
-        if let Err(error) = sweep_agent(root, &name, &entry.path(), running, now) {
+        if let Err(error) = sweep_agent(root, &name, &entry.path(), running, runtime_majors, now) {
             first_error.get_or_insert(error);
         }
     }
@@ -260,6 +264,7 @@ fn sweep_agent(
     id: &str,
     agent_dir: &Path,
     running: &Running,
+    runtime_majors: &[u32],
     now: SystemTime,
 ) -> Result<(), String> {
     // Held while removing: an install of this agent in another app waits, and one already
@@ -267,9 +272,10 @@ fn sweep_agent(
     let Some(_lock) = locks::lock(root, &lock_name(id), libc::LOCK_EX | libc::LOCK_NB)? else {
         return Ok(());
     };
-    // The newest *installed* version, for each Node major that has a tree: an empty or
-    // half-written folder never takes its place, and an app on another Node keeps its own.
-    let kept: Vec<String> = node_majors(agent_dir)
+    // The newest *installed* version, for each Node major that an app can still run (this
+    // app's, or one whose runtime is installed): an empty or half-written folder never takes
+    // its place, and an app on another Node keeps its own.
+    let kept: Vec<String> = node_majors(agent_dir, runtime_majors)
         .into_iter()
         .filter_map(|major| newest_for(agent_dir, major))
         .map(|(version, _)| version)

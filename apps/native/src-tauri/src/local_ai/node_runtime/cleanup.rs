@@ -55,6 +55,29 @@ fn directories(path: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
+/// The Node majors of the runtimes installed in this store, whatever app pinned them: an
+/// `<version>/<architecture>` tree holding `bin/node`. Other versions are still here only while
+/// their kind's retention keeps them, so this is the set of majors some app may yet run.
+pub fn installed_majors(data: &Path) -> Vec<u32> {
+    let mut majors = Vec::new();
+    for (version, directory) in directories(data) {
+        let Some(major) = version
+            .split('.')
+            .next()
+            .and_then(|m| m.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let installed = directories(&directory)
+            .iter()
+            .any(|(_, tree)| tree.join("bin/node").is_file());
+        if installed && !majors.contains(&major) {
+            majors.push(major);
+        }
+    }
+    majors
+}
+
 fn stamp(data: &Path, kind: AppKind, version: &str, architecture: &str) -> PathBuf {
     let directory = data.join(USED);
     let directory = match kind {

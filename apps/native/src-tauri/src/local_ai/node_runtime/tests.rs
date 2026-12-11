@@ -261,6 +261,25 @@ mod sweeping {
         root
     }
 
+    #[test]
+    fn lists_the_majors_of_installed_runtimes() {
+        let data = tempfile::tempdir().unwrap();
+        tree(data.path(), "24.1.0");
+        tree(data.path(), "26.13.1");
+        tree(data.path(), "26.14.0-dev");
+        // No `bin/node` (a half-removed tree), a staging directory and a stray name: not runtimes.
+        fs::create_dir_all(data.path().join("22.0.0").join(ARCH)).unwrap();
+        fs::create_dir_all(data.path().join(".staging-1/bin")).unwrap();
+        fs::create_dir_all(data.path().join("latest").join(ARCH).join("bin")).unwrap();
+        let mut majors = crate::local_ai::node_runtime::installed_majors(data.path());
+        majors.sort();
+        assert_eq!(majors, [24, 26]);
+        assert!(
+            crate::local_ai::node_runtime::installed_majors(&data.path().join("missing"))
+                .is_empty()
+        );
+    }
+
     fn later() -> SystemTime {
         SystemTime::now() + RETENTION + Duration::from_secs(60)
     }

@@ -439,7 +439,7 @@ fn sweep_keeps_newest_recent_running_and_locked_versions_and_removes_the_rest() 
         agents.data,
         root.path().join("com.crystal.design/acp-agents")
     );
-    store::sweep(&store, &cache, &running, now).unwrap();
+    store::sweep(&store, &cache, &running, &[], now).unwrap();
 
     assert_eq!(
         entries(&store.join("gemini")),
@@ -638,7 +638,7 @@ fn sweep_keeps_the_newest_installed_version_not_the_newest_folder() {
     fs::create_dir_all(&empty).unwrap();
     age(&empty, now, 8 * day);
 
-    store::sweep(&store, &cache, &Running::of([]), now).unwrap();
+    store::sweep(&store, &cache, &Running::of([]), &[], now).unwrap();
 
     assert_eq!(entries(&store.join("gemini")), ["1.0.0"]);
     assert!(store::newest(&store.join("gemini")).is_some());
@@ -796,10 +796,67 @@ async fn npm_trees_for_different_node_majors_coexist() {
     assert_eq!(store::newest(&agent_dir).unwrap().0, "2.0.0");
     assert_eq!(store::newest_for(&agent_dir, mine + 1).unwrap().0, "3.0.0");
     assert!(store::bound(&newer_other, "3.0.0").is_some());
-    // The sweep keeps the newest of every major's trees.
+    // A week on, only the per-major rule keeps 2.0.0 (this app's major) and 3.0.0 (the other's,
+    // whose runtime is still installed).
     let now = SystemTime::now();
-    store::sweep(&fixture.store(), &fixture.cache(), &Running::of([]), now).unwrap();
+    for version in ["2.0.0", "3.0.0"] {
+        age(&agent_dir.join(version), now, store::KEEP_USED_FOR * 2);
+    }
+    let sweep = |runtimes: &[u32]| {
+        store::sweep(
+            &fixture.store(),
+            &fixture.cache(),
+            &Running::of([]),
+            runtimes,
+            now,
+        )
+        .unwrap()
+    };
+    sweep(&[mine, mine + 1]);
     assert_eq!(entries(&agent_dir), ["2.0.0", "3.0.0"]);
+    // Once no runtime of that major is installed no app can run its tree: it is swept.
+    sweep(&[mine]);
+    assert_eq!(entries(&agent_dir), ["2.0.0"]);
+}
+
+#[test]
+fn legacy_unversioned_and_bare_npm_folders_are_not_bound_to_a_major() {
+    let root = tempfile::tempdir().unwrap();
+    let (store_dir, cache) = (root.path().join("store"), root.path().join("cache"));
+    fs::create_dir_all(&cache).unwrap();
+    let agent_dir = store_dir.join("tool");
+    let mine = crate::local_ai::node_runtime::major();
+    let now = SystemTime::now();
+    let complete = |folder: &str, version: &str| {
+        let tree = agent_dir.join(version).join(folder);
+        fs::create_dir_all(&tree).unwrap();
+        fs::write(tree.join("agent"), "x").unwrap();
+        store::write_receipt(
+            &tree,
+            &store::Receipt {
+                executable: "agent".into(),
+                runtime: Runtime::Node,
+                verified: true,
+                version: version.into(),
+                node_major: Some(mine),
+            },
+        )
+        .unwrap();
+        age(&agent_dir.join(version), now, store::KEEP_USED_FOR * 2);
+    };
+    // A complete tree under the earlier build's unversioned name, and under a bare prefix, and
+    // non-canonical spellings of this app's own major.
+    complete("npm", "1.0.0");
+    complete("npm-node", "1.1.0");
+    complete(&format!("npm-node0{mine}"), "1.2.0");
+    complete(&format!("npm-node+{mine}"), "1.3.0");
+    assert!(store::newest_for(&agent_dir, mine).is_none());
+    assert!(store::bound(&agent_dir.join("1.0.0/npm"), "1.0.0").is_none());
+    assert!(store::bound(&agent_dir.join("1.1.0/npm-node"), "1.1.0").is_none());
+
+    // The ordinary rules apply: all old and unused, none newest, so all go.
+    store::sweep(&store_dir, &cache, &Running::of([]), &[mine], now).unwrap();
+    assert!(entries(&agent_dir).is_empty());
 }
 
 #[tokio::test]
