@@ -1,1 +1,0 @@
-export { useDocumentColors } from './useDocumentColors';
