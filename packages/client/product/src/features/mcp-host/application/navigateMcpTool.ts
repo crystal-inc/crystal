@@ -8,8 +8,8 @@ import {
   NavigateInputSchema,
   type NavigateResult,
 } from '@repo/api-contracts/mcp-host/editor-tools';
-import { getUnionWorldBounds, type ViewportState } from '@repo/engine/geometry';
-import { nodeSceneTargets } from '@repo/engine/scene';
+import { type ViewportState } from '@repo/engine/geometry';
+import { getFramingBounds, nodeSceneTargets } from '@repo/engine/scene';
 import type { WorkspacePage } from '@repo/workspace';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { focusNodes } from '@/features/editor/core/operations/interactive/focusNodes';
@@ -114,7 +114,7 @@ export function createNavigateMcpTool(session: CanvasSession): EditorMcpTool {
   };
 
   function frameStored(page: WorkspacePage, ids: readonly string[]) {
-    const bounds = getUnionWorldBounds(page.sceneGraph, ids);
+    const bounds = getFramingBounds(page.sceneGraph, ids);
     return bounds ? focusBounds(bounds, ports) : null;
   }
 
