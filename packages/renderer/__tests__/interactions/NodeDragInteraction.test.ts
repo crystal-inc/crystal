@@ -2871,6 +2871,31 @@ describe('NodeDragInteraction: reorder in auto-layout via LocalScene', () => {
     },
   );
 
+  it('reports each Alt-dragged copy and its original once the copies land', async () => {
+    const { drag, graph, state, canvasRect } = setup({ select: ['r1'] });
+    const rememberDuplicate = vi.fn();
+    state.rememberDuplicate = rememberDuplicate;
+
+    press(drag, 'r1', 50, 50, { altKey: true });
+    drag.onPointerMove(
+      pmove(60, 50, { altKey: true }),
+      { x: 60, y: 50 },
+      canvasRect,
+    );
+    drag.onPointerMove(
+      pmove(250, 50, { altKey: true }),
+      { x: 250, y: 50 },
+      canvasRect,
+    );
+    expect(rememberDuplicate).not.toHaveBeenCalled();
+    await drag.onPointerUp(pup());
+
+    const copyId = graph.getRootIds().find((id) => id !== 'r1')!;
+    expect(rememberDuplicate).toHaveBeenCalledExactlyOnceWith([
+      { sourceId: 'r1', copyId },
+    ]);
+  });
+
   it('Alt-drag multi-selection commits the merged preview order', async () => {
     const { drag, localScene, graph, rec, canvasRect } = setup({
       autoLayout: true,

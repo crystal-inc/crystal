@@ -138,6 +138,14 @@ export interface CanvasStateProvider {
    * them. The host decides whether anything it captured from moved.
    */
   followCreationProperties?(): void;
+  /**
+   * A duplicate gesture (Alt-drag) landed these copies of these originals.
+   * The host may remember them, e.g. so a repeated duplicate continues the
+   * same offset. Called once per committed duplicate, after the write.
+   */
+  rememberDuplicate?(
+    pairs: readonly { readonly sourceId: string; readonly copyId: string }[],
+  ): void;
   /** Optional host capability for persisting post-transform creation defaults. */
   createCreationPropertyCapture?():
     ((targets: readonly SceneTarget[]) => void) | null;
