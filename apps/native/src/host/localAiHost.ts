@@ -28,6 +28,11 @@ import {
   LocalAiAssignmentSchema,
   LocalAiAssignmentStatusSchema,
   LocalAiIdSchema,
+  UserMcpConnectionRequestSchema,
+  UserMcpConnectionResultSchema,
+  UserMcpServerIdSchema,
+  UserMcpServerListSchema,
+  type UserMcpConnectionRequest,
 } from '@repo/api-contracts';
 import type {
   LocalAiHost,
@@ -75,6 +80,7 @@ const PROVIDER_CONNECTION_DEADLINE_MS = 5 * 60_000;
  * (`AUTHENTICATE_TIMEOUT_MS`, 10 minutes) and a minute for the check after it.
  */
 const AGENT_CONNECTION_DEADLINE_MS = 10 * 60_000 + 60_000;
+const USER_MCP_CONNECTION_DEADLINE_MS = 5 * 60_000 + 1000;
 const CONNECTION_POLL_MS = 1000;
 
 type ConnectionCommand<Result> = (
@@ -527,6 +533,49 @@ export function createNativeLocalAiHost(
         cancel();
       }
     },
+    async connectUserMcp(serverId, signal) {
+      available();
+      const id = UserMcpServerIdSchema.parse(serverId);
+      if (signal.aborted) return 'cancelled';
+      const command = async (request: UserMcpConnectionRequest) =>
+        UserMcpConnectionResultSchema.parse(
+          await invoke('local_ai_connect_user_mcp', {
+            serverId: id,
+            request: UserMcpConnectionRequestSchema.parse(request),
+          }),
+        );
+      let attemptId: string | null = null;
+      const cancel = () => {
+        if (!attemptId) return;
+        void command({ action: 'cancel', attemptId }).catch(() => undefined);
+        attemptId = null;
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        let result = await command({ action: 'start' });
+        if (result.phase === 'pending') attemptId = result.attemptId;
+        signal.throwIfAborted();
+        available();
+        if (result.phase === 'pending') {
+          await openAuthUrl(result.authorizationUrl);
+          signal.throwIfAborted();
+          available();
+          result = await pollConnection(result, command, signal, {
+            deadlineMs: USER_MCP_CONNECTION_DEADLINE_MS,
+            available,
+          });
+        }
+        signal.throwIfAborted();
+        if (result.phase === 'pending') return 'failed';
+        attemptId = null;
+        return result.phase;
+      } catch {
+        return signal.aborted ? 'cancelled' : 'failed';
+      } finally {
+        signal.removeEventListener('abort', cancel);
+        cancel();
+      }
+    },
     async prepareProvider(provider, onProgress) {
       available();
       await invoke('local_ai_prepare_provider', {
@@ -646,6 +695,13 @@ export function createNativeLocalAiHost(
       available();
       signal?.throwIfAborted();
       return AgentCatalogSchema.parse(await invoke('local_ai_agent_catalog'));
+    },
+    async userMcpServers(signal) {
+      available();
+      signal?.throwIfAborted();
+      const list = await invoke('local_ai_user_mcp_servers');
+      signal?.throwIfAborted();
+      return UserMcpServerListSchema.parse(list);
     },
     async *execute(rawAssignment, signal) {
       available();

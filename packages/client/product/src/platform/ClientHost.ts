@@ -45,6 +45,7 @@ import type {
   LocalAiAssignmentFence,
   LocalAiAssignmentStatus,
   LocalAiPublication,
+  UserMcpServerList,
 } from '@repo/api-contracts';
 
 export type { ManagedProvider } from '@repo/api-contracts';
@@ -181,6 +182,11 @@ export interface LocalAiHost {
    * server.
    */
   agentCatalog?(signal?: AbortSignal): Promise<AgentCatalog>;
+  userMcpServers?(signal?: AbortSignal): Promise<UserMcpServerList>;
+  connectUserMcp?(
+    serverId: string,
+    signal: AbortSignal,
+  ): Promise<'connected' | 'failed' | 'cancelled'>;
   execute(
     assignment: LocalAiAssignment,
     signal: AbortSignal,

@@ -607,6 +607,63 @@ it.each([
 
 const ATTEMPT = 'c9963663-4d78-40e4-b97a-b1d53d35f9b5';
 
+const mcpPending = {
+  phase: 'pending',
+  attemptId: ATTEMPT,
+  authorizationUrl: 'https://auth.example.com/authorize',
+};
+
+it('opens an MCP authorization URL once and polls to connected', async () => {
+  vi.useFakeTimers();
+  try {
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce(mcpPending)
+      .mockResolvedValueOnce(mcpPending)
+      .mockResolvedValueOnce({ phase: 'connected' });
+    const open = vi.fn(async () => {});
+    const host = createNativeLocalAiHost(
+      invoke,
+      (onmessage) => ({ onmessage }),
+      open,
+    );
+    const running = host.connectUserMcp!('ab12', new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(running).resolves.toBe('connected');
+    expect(open).toHaveBeenCalledExactlyOnceWith(mcpPending.authorizationUrl);
+    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(invoke).toHaveBeenLastCalledWith('local_ai_connect_user_mcp', {
+      serverId: 'ab12',
+      request: { action: 'status', attemptId: ATTEMPT },
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('cancels the MCP sign-in if aborted before the start response', async () => {
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce(mcpPending)
+    .mockResolvedValueOnce({ phase: 'cancelled' });
+  const open = vi.fn(async () => {});
+  const host = createNativeLocalAiHost(
+    invoke,
+    (onmessage) => ({ onmessage }),
+    open,
+  );
+  const abort = new AbortController();
+  const running = host.connectUserMcp!('ab12', abort.signal);
+  abort.abort();
+  await expect(running).resolves.toBe('cancelled');
+  expect(open).not.toHaveBeenCalled();
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenLastCalledWith('local_ai_connect_user_mcp', {
+    serverId: 'ab12',
+    request: { action: 'cancel', attemptId: ATTEMPT },
+  });
+});
+
 it('polls an agent sign-in once a second until it is connected', async () => {
   vi.useFakeTimers();
   try {
@@ -697,9 +754,12 @@ it('never echoes an agent API key into the error of a failed sign-in', async () 
     throw new Error('LOCAL_AI_UNAVAILABLE');
   });
   const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
-  const failure = await host
-    .connectAgent!('acp:gemini', 'api', new AbortController().signal, 'k-secret')
-    .catch((error: unknown) => error);
+  const failure = await host.connectAgent!(
+    'acp:gemini',
+    'api',
+    new AbortController().signal,
+    'k-secret',
+  ).catch((error: unknown) => error);
   expect(String(failure)).not.toContain('k-secret');
   expect(JSON.stringify(failure)).not.toContain('k-secret');
 });

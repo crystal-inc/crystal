@@ -843,10 +843,12 @@ pub fn run() {
             local_ai::local_ai_discover,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_agent_catalog,
+            local_ai::local_ai_user_mcp_servers,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_connect_provider,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_connect_agent,
+            local_ai::local_ai_connect_user_mcp,
             #[cfg(target_os = "macos")]
             local_ai::provider_tools::local_ai_prepare_provider,
             #[cfg(target_os = "macos")]

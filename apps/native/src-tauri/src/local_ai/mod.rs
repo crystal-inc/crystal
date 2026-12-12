@@ -133,6 +133,19 @@ async fn agent_catalog(state: &LocalAiProcessState) -> Result<Value, String> {
 }
 
 #[tauri::command]
+pub async fn local_ai_user_mcp_servers(
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    Ok(expect_kind(
+        &state,
+        json!({"kind":"user-mcp-servers"}),
+        "user-mcp-servers-result",
+    )
+    .await?["list"]
+        .clone())
+}
+
+#[tauri::command]
 pub async fn local_ai_execute(
     assignment: Value,
     request_id: String,
@@ -403,6 +416,29 @@ async fn connect_agent(
         state,
         json!({"kind":"agent-connect","agentId":agent.as_str(),"request":request}),
         "agent-connection",
+    )
+    .await?["result"]
+        .clone())
+}
+
+#[tauri::command]
+pub async fn local_ai_connect_user_mcp(
+    server_id: String,
+    request: Value,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    if server_id.is_empty()
+        || server_id.len() > 64
+        || !server_id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("LOCAL_AI_INVALID_USER_MCP_SERVER".into());
+    }
+    Ok(expect_kind(
+        &state,
+        json!({"kind":"user-mcp-connect","serverId":server_id,"request":request}),
+        "user-mcp-connection",
     )
     .await?["result"]
         .clone())
