@@ -9,7 +9,7 @@ import {
   boundsFromPoints,
   computeCombinedBounds,
   getNodeBoundsRelativeToAncestor,
-  localPositionUnderParent,
+  localPoseUnderParent,
 } from '../geometry';
 import type { Bounds, Point } from '../geometry';
 import type { NodeType } from '../nodes/types';
@@ -139,11 +139,12 @@ export function wrapInContainer(
   // node is placed relative to the wrapper's KNOWN local box: the wrapper is
   // unrotated inside the parent, so subtracting its parent-local origin from
   // the node's parent-local position is exact, whatever parent the node came
-  // from (cross-parent safe).
-  const localPositions = new Map(
+  // from (cross-parent safe). The pose carries orientation too: a node pulled
+  // out of a rotated frame keeps the angle it is drawn at.
+  const localPoses = new Map(
     nodes.map((node) => [
       node!.id,
-      localPositionUnderParent(graph, node!.id, parentId),
+      localPoseUnderParent(graph, node!.id, parentId),
     ]),
   );
 
@@ -155,14 +156,15 @@ export function wrapInContainer(
       preserveFractionalTransform: true,
     });
     for (const node of nodes) {
-      const local = localPositions.get(node!.id)!;
+      const pose = localPoses.get(node!.id)!;
       graph.moveNode(node!.id, wrapper.id);
       graph.updateComponent(
         node!.id,
         'transform',
         {
-          x: local.x - localBounds.x,
-          y: local.y - localBounds.y,
+          ...pose,
+          x: pose.x - localBounds.x,
+          y: pose.y - localBounds.y,
         },
         { preserveFractionalTransform: true },
       );

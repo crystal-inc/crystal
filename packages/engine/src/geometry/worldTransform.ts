@@ -1,11 +1,19 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import type { TransformComponent } from '../nodes/types';
 import type { Point, WorldTransform } from './types';
 import {
+  concatAffine,
   decomposeAffine,
+  IDENTITY_AFFINE,
   invertAffine,
+  isFiniteAffine,
   mapAffinePoint,
+  mapAffineVector,
   nodeWorldAffine,
+  wrapSignedDegrees,
+  type Affine2D,
 } from './affine';
+import { transformComponentFromAffine } from './affineBox';
 
 /**
  * Where a node's LOCAL BOX ends up in world space.
@@ -147,4 +155,117 @@ export function localPositionUnderParent(
     },
   );
   return { x: centre.x - width / 2, y: centre.y - height / 2 };
+}
+
+/**
+ * The local `x`/`y` that translates a node by `shift` IN WORLD SPACE, leaving
+ * its size, orientation and parent untouched.
+ *
+ * A world offset is measured along the world axes; the stored position is
+ * measured along the PARENT's axes. Only while every ancestor is unrotated and
+ * unscaled are the two the same vector, so the offset is mapped through the
+ * inverse of the parent's linear part: under a parent rotated by θ, a purely
+ * horizontal world shift becomes a local shift along both of the parent's axes.
+ * Writing the world target straight into `x`/`y` (or adding the world offset to
+ * them) is the bug this exists to prevent: a nested layer jumps by its
+ * parent's world origin, and a layer in a rotated frame drifts off axis.
+ *
+ * Translation commutes with the node's own rotation and skew (both act about
+ * its centre), so the box origin moves by exactly the mapped vector.
+ */
+export function localPositionAfterWorldShift(
+  graph: SceneGraphLike,
+  id: string,
+  shift: Point,
+): Point {
+  const node = graph.getNode(id);
+  if (!node) return { x: 0, y: 0 };
+  const { x, y } = node.components.transform;
+  const local = node.parentId
+    ? mapAffineVector(
+        invertAffine(nodeWorldAffine(graph, node.parentId)),
+        shift,
+      )
+    : shift;
+  return { x: x + local.x, y: y + local.y };
+}
+
+/** A stored-transform patch that always places the node (`x`/`y`). */
+export type LocalPose = Point & Partial<TransformComponent>;
+
+/**
+ * The transform fields a node needs UNDER `parentId` for its whole world
+ * placement to stay put: position, and also orientation (rotation, skew,
+ * mirror) when the new parent is oriented differently from the old one.
+ *
+ * {@link localPositionUnderParent} carries only the centre, so a node taken
+ * out of a frame rotated 30° spins -30° on screen. This carries the full
+ * affine: the node's world matrix is brought into the new parent's space and
+ * the stored fields are reconstructed from it (`transformComponentFromAffine`).
+ *
+ * Orientation fields are emitted only when the two parents' linear parts
+ * differ, so the common reparent between unrotated parents writes exactly the
+ * `x`/`y` it always did and never re-derives an angle (which would replace an
+ * authored `30` by `29.999999999999996`). Size is emitted only when a nested
+ * skew genuinely rescales an axis. A singular new parent has no inverse; the
+ * centre-only placement is returned then, as before.
+ *
+ * Reads the node's CURRENT placement: call it before moving anything.
+ */
+export function localPoseUnderParent(
+  graph: SceneGraphLike,
+  id: string,
+  parentId: string | null,
+): LocalPose {
+  const node = graph.getNode(id);
+  if (!node) return { x: 0, y: 0 };
+  const position = localPositionUnderParent(graph, id, parentId);
+  const oldParent = parentWorld(graph, node.parentId);
+  const newParent = parentWorld(graph, parentId);
+  if (sameLinearPart(oldParent, newParent)) return position;
+
+  let inParent: Affine2D;
+  try {
+    inParent = concatAffine(
+      invertAffine(newParent),
+      nodeWorldAffine(graph, id),
+    );
+  } catch {
+    return position;
+  }
+  if (!isFiniteAffine(inParent)) return position;
+  const current = node.components.transform;
+  const pose = transformComponentFromAffine(current, inParent);
+  if (!pose) return position;
+
+  const out: LocalPose = {
+    x: pose.x,
+    y: pose.y,
+    flipHorizontal: pose.flipHorizontal,
+  };
+  // Keep the authored angle when it already is the same orientation.
+  const turned =
+    Math.abs(wrapSignedDegrees(pose.rotation - current.rotation)) >= 1e-9 ||
+    Math.abs(wrapSignedDegrees((pose.skew ?? 0) - (current.skew ?? 0))) >= 1e-9;
+  if (turned) {
+    out.rotation = pose.rotation;
+    out.skew = pose.skew;
+  }
+  if (Math.abs(pose.width - current.width) > 1e-9) out.width = pose.width;
+  if (Math.abs(pose.height - current.height) > 1e-9) out.height = pose.height;
+  return out;
+}
+
+function parentWorld(graph: SceneGraphLike, parentId: string | null): Affine2D {
+  return parentId ? nodeWorldAffine(graph, parentId) : IDENTITY_AFFINE;
+}
+
+function sameLinearPart(p: Affine2D, q: Affine2D): boolean {
+  const eps = 1e-12;
+  return (
+    Math.abs(p.a - q.a) < eps &&
+    Math.abs(p.b - q.b) < eps &&
+    Math.abs(p.c - q.c) < eps &&
+    Math.abs(p.d - q.d) < eps
+  );
 }
