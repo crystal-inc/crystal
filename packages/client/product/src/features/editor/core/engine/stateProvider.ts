@@ -59,6 +59,7 @@ import {
   createCurrentCreationPropertyCapture,
 } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
+import { rememberDuplicate } from '@/features/editor/core/operations/duplicateRepeat';
 import { getClientHost } from '@/platform';
 import { captureSelectionSnapshot } from '../workspace/captureSelection';
 
@@ -534,6 +535,8 @@ export function createStateProvider(
     },
     followCreationProperties: () =>
       updateView(() => state.selection.getState().followCreationProperties()),
+    // An Alt-drag duplicate: Cmd/Ctrl+D on its copies repeats its offset.
+    rememberDuplicate: (pairs) => rememberDuplicate(getGraph(), pairs),
     select: (targets, presentation) =>
       updateView(() =>
         state.selection.getState().setSelection(targets, presentation),

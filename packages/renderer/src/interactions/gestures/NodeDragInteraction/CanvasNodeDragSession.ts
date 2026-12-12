@@ -855,6 +855,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         });
         if (plan.mode === 'Duplicate' && result.failure === null) {
           this.duplicateCommitted = true;
+          if (frame)
+            state.rememberDuplicate?.(
+              frame.rootIds.map((copyId) => ({
+                sourceId: frame.sourceByResult.get(copyId) ?? copyId,
+                copyId,
+              })),
+            );
         }
       } finally {
         state.tryReleaseLock(nodeId);

@@ -6,15 +6,12 @@ import {
   type WriteSlices,
 } from '@repo/workspace/operations';
 import {
-  insertionPointsAfter,
   prepareDuplicateForest,
   prepareDuplicateForestSteps,
   type DuplicateForestFailure,
-  type DuplicateForestPlacement,
-  type DuplicateRootPlacement,
-  type PreparedDuplicateForest,
 } from '@repo/engine/operations';
-import { nodeSceneTargets, type SceneGraphLike } from '@repo/engine/scene';
+import type { Point } from '@repo/engine/geometry';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { materializeSceneGeometry } from '@repo/renderer';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
@@ -26,6 +23,8 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
+import { planDuplicatePlacement } from './duplicatePlacement';
+import type { DuplicatePair } from './duplicateRepeat';
 
 export interface DuplicateNodesData {
   rootIds: string[];
@@ -68,34 +67,14 @@ function duplicateFailureMessage(error: DuplicateForestFailure): string {
   }
 }
 
-/**
- * Each copy directly after the node it duplicates (one step above it in
- * z-order and, in an auto layout parent, the next item in the flow) as Figma's
- * ⌘D does. Only the INDEX is chosen: the parent is the copy's default one
- * (the original's own, already accepted), and the position is left as cloned.
- */
-function placeCopiesAfterOriginals(
-  graph: SceneGraphLike,
-  forest: PreparedDuplicateForest,
-): DuplicateForestPlacement {
-  const roots = forest.rootsInInsertionOrder;
-  const points = insertionPointsAfter(
-    graph,
-    roots.map((root) => root.anchorId),
-  );
-  const placement = new Map<string, DuplicateRootPlacement>();
-  roots.forEach((root, i) => {
-    const point = points[i];
-    if (point) placement.set(root.resultId, point);
-  });
-  return placement;
-}
+/** In place: the copy keeps its original's position. */
+const IN_PLACE: Point = { x: 0, y: 0 };
 
 /**
  * Canonical duplicateNodes: prepare outside the action, materialize inside it as
  * one `Duplicate` undo step. Every failure, thrown or typed, resolves to
  * `{ ok: false }`. Each copy lands right after its original in the original's
- * parent (see `placeCopiesAfterOriginals`).
+ * parent, in place (see `planDuplicatePlacement`).
  *
  * A large selection is copied and written in `slices`, giving the thread back
  * between them; the write stays one action (one undo step, one outbound
@@ -127,7 +106,15 @@ export function duplicateAfterPending(
   return inDuplicateOrder(doc, async () => {
     const request = read();
     return request
-      ? runDuplicate(doc, request.input, request.context, request.selectCopies)
+      ? runDuplicate(
+          doc,
+          request.input,
+          request.context,
+          request.selectCopies,
+          MAIN_THREAD_WRITE_SLICES,
+          request.placement,
+          request.onDuplicated,
+        )
       : null;
   });
 }
@@ -138,6 +125,10 @@ export interface DuplicateRequest {
   readonly selectCopies?: (
     targets: ReturnType<typeof nodeSceneTargets>,
   ) => void;
+  /** Where the copies land (`planDuplicatePlacement`); in place by default. */
+  readonly placement?: Point | 'auto';
+  /** Told each copy and its original once the copies are written. */
+  readonly onDuplicated?: (pairs: readonly DuplicatePair[]) => void;
 }
 
 /** Duplicates on one document run in turn: none prepares mid-write of another. */
@@ -162,6 +153,8 @@ async function runDuplicate(
   selectCopies:
     ((targets: ReturnType<typeof nodeSceneTargets>) => void) | undefined,
   slices: WriteSlices = MAIN_THREAD_WRITE_SLICES,
+  placement: Point | 'auto' = IN_PLACE,
+  onDuplicated?: (pairs: readonly DuplicatePair[]) => void,
 ): Promise<OperationResult<DuplicateNodesData>> {
   try {
     // One graph for the whole duplicate: the page may change between slices.
@@ -179,7 +172,7 @@ async function runDuplicate(
         let forest = prepared.prepared;
         let started = forest.beginMaterialize(
           graph,
-          placeCopiesAfterOriginals(graph, forest),
+          planDuplicatePlacement(graph, forest, placement),
         );
         if (!started.ok && started.error.kind === 'stale-source') {
           // Edited between slices: copy the sources as they stand now.
@@ -188,7 +181,7 @@ async function runDuplicate(
           forest = fresh.prepared;
           started = forest.beginMaterialize(
             graph,
-            placeCopiesAfterOriginals(graph, forest),
+            planDuplicatePlacement(graph, forest, placement),
           );
         }
         if (!started.ok) return duplicateFailure(started.error);
@@ -197,6 +190,12 @@ async function runDuplicate(
         // A duplicate inserted into current Flex changes the owning island.
         // Persist its one validated fixpoint in the same atomic action.
         materializeSceneGeometry(graph, writer.rootIds);
+        onDuplicated?.(
+          forest.rootsInInsertionOrder.map((root) => ({
+            sourceId: root.sourceId,
+            copyId: root.resultId,
+          })),
+        );
         const targets = nodeSceneTargets(writer.rootIds);
         if (selectCopies) selectCopies(targets);
         // Not when the user went to another page meanwhile.
