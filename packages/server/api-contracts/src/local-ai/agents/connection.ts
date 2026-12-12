@@ -2,6 +2,18 @@ import { z } from 'zod';
 import { AGENT_CATALOG_LIMITS } from './catalog';
 
 /**
+ * What an API key pasted for an ACP agent may be: printable ASCII without whitespace, at most
+ * `maxLength` characters. The helper stores it under the same rule, so a key it could not store is
+ * refused here, before it is sent.
+ */
+export const AGENT_API_KEY = {
+  /** Also the shortest text the helper cuts out of an agent's words, so no stored key is too short to be. */
+  minLength: 8,
+  pattern: /^[\x21-\x7E]+$/,
+  maxLength: 8192,
+} as const;
+
+/**
  * Signing an ACP agent in again from Crystal, carried by the local `agent-connect` /
  * `agent-connection` helper frames only. `start` without a method checks the agent now (the user
  * may have signed in in a terminal) and answers its outcome directly; `start` with an `agent`-type
@@ -15,13 +27,19 @@ export const AgentConnectionRequestSchema = z.union([
       methodId: z.string().min(1).max(128).optional(),
     })
     .strict(),
-  // Signs in with an API key the user pasted for the agent's `env_var` method. The key goes to the
+  // Signs in with an API key the user pasted for an agent's API-key method (one whose descriptor
+  // carries `_meta['api-key']`). The key goes to the
   // helper only: it is stored there and never traced, logged or echoed back.
   z
     .object({
       action: z.literal('start'),
       methodId: z.string().min(1).max(128),
-      apiKey: z.string().trim().min(1).max(8192),
+      apiKey: z
+        .string()
+        .trim()
+        .min(AGENT_API_KEY.minLength)
+        .max(AGENT_API_KEY.maxLength)
+        .regex(AGENT_API_KEY.pattern),
     })
     .strict(),
   z

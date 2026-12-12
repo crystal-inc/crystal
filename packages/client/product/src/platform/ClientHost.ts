@@ -145,7 +145,7 @@ export interface LocalAiHost {
    * Signs an ACP agent in again. Without a method the agent is checked now (the user may have
    * signed in in a terminal); with one of its `agent`-type methods that sign-in runs, polled until
    * it settles. Abort cancels it. With a method and an `apiKey` the key signs the agent in through
-   * its `env_var` method and the answer comes at once. The key goes to the helper only: it is never
+   * its API-key method (a `signInMethods` entry of kind `env-var`) and the answer comes at once. The key goes to the helper only: it is never
    * traced, logged or kept. Behind the helper's developer flag; local only.
    */
   connectAgent?(

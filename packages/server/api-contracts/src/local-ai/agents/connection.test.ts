@@ -10,7 +10,9 @@ describe('AgentConnectionRequestSchema', () => {
   it.each([
     { action: 'start' },
     { action: 'start', methodId: 'oauth-personal' },
-    { action: 'start', methodId: 'api', apiKey: 'sk-test' },
+    { action: 'start', methodId: 'api', apiKey: 'sk-test-12' },
+    { action: 'start', methodId: 'api', apiKey: 'sk-proj_AbC.12:3/4+5=' },
+    { action: 'start', methodId: 'api', apiKey: '  sk-test-12  ' },
     { action: 'start', methodId: 'api', apiKey: 'k'.repeat(8192) },
     { action: 'status', attemptId },
     { action: 'cancel', attemptId },
@@ -26,9 +28,14 @@ describe('AgentConnectionRequestSchema', () => {
     { action: 'cancel', attemptId: 'not-a-uuid' },
     { action: 'status' },
     { action: 'start', methodId: 'api', apiKey: '   ' },
+    { action: 'start', methodId: 'api', apiKey: 'sk-test' },
+    { action: 'start', methodId: 'api', apiKey: '  short  ' },
     { action: 'start', methodId: 'api', apiKey: '' },
     { action: 'start', methodId: 'api', apiKey: 'k'.repeat(8193) },
-    { action: 'start', apiKey: 'sk-test' },
+    { action: 'start', methodId: 'api', apiKey: 'sk test' },
+    { action: 'start', methodId: 'api', apiKey: 'sk\ntest' },
+    { action: 'start', methodId: 'api', apiKey: 'schlüssel' },
+    { action: 'start', apiKey: 'sk-test-12' },
     { action: 'start', methodId: 'api', apiKey: 'sk-test', extra: true },
   ])('rejects %o', (request) => {
     expect(AgentConnectionRequestSchema.safeParse(request).success).toBe(false);

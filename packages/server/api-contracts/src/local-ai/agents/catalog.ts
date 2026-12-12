@@ -64,6 +64,9 @@ export const AgentCatalogEntrySchema = z
           .object({
             id: z.string().min(1).max(AGENT_CATALOG_LIMITS.signInMethodId),
             name: z.string().min(1).max(AGENT_CATALOG_LIMITS.signInMethodName),
+            // `env-var` is the wire name of "takes an API key" (the method's descriptor carries
+            // `_meta['api-key']`). It predates the protocol dropping environment-variable methods;
+            // renaming it would break shipped decoders, so it stays.
             kind: z.enum(['agent', 'terminal', 'env-var']),
           })
           .strict(),
