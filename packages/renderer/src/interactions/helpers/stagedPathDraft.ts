@@ -36,12 +36,10 @@ export class StagedPathDraft {
     transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
   });
   private readonly creation: StagedPathCreation;
+  private readonly context: SharedEngineContext;
 
-  constructor(
-    private readonly context: SharedEngineContext,
-    firstPoint: Point,
-    owner: string,
-  ) {
+  constructor(context: SharedEngineContext, firstPoint: Point, owner: string) {
+    this.context = context;
     this.parentId = resolveCreationParent(context, firstPoint, this.draft);
     const graph = effectiveSceneGraph(
       context.state.getGraph(),
