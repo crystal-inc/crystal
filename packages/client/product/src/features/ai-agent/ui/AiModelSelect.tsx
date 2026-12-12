@@ -3,6 +3,7 @@ import type {
   AgentModelSummary,
 } from '@repo/api-contracts';
 import type { SelectGroup, SelectNode } from '@repo/ui-kit/inputs/Select';
+import { useRef } from 'react';
 import { Cloud, Computer } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { useModelPicker } from '@/features/ai-agent/core/hooks/useModelPicker';
@@ -14,8 +15,9 @@ import {
 import { PickerWarningDot } from './PickerWarningDot';
 import { TerminalFix } from './TerminalFix';
 
-const SET_UP = 'action:set-up';
-const RECONNECT_PREFIX = 'action:reconnect:';
+const ACTION_PREFIX = 'action:';
+const SET_UP = `${ACTION_PREFIX}set-up`;
+const RECONNECT_PREFIX = `${ACTION_PREFIX}reconnect:`;
 
 const toOption = (model: AgentModelSummary) => ({
   value: model.id,
@@ -93,6 +95,10 @@ export function AiModelSelect({
     status,
   });
   const { view } = picker;
+  // A closed menu still selects on type, as a native <select> does; an action only runs from
+  // the open menu, so a stray key press never starts a sign-in. `Select` reports a pick before
+  // it closes.
+  const menuOpen = useRef(false);
 
   const options: SelectNode[] =
     view.layout === 'set-up'
@@ -150,12 +156,14 @@ export function AiModelSelect({
         aria-label='AI model'
         value={view.layout === 'set-up' ? '' : value}
         onChange={(next) => {
+          if (next.startsWith(ACTION_PREFIX) && !menuOpen.current) return;
           const provider = reconnecting(next);
           if (next === SET_UP) picker.setUp();
           else if (provider) void picker.reconnect(provider.agentId);
           else if (view.selectableModelIds.has(next)) onChange(next);
         }}
         onOpenChange={(open) => {
+          menuOpen.current = open;
           if (open) picker.onOpen();
         }}
         options={options}

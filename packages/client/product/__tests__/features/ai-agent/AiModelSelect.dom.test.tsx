@@ -678,6 +678,62 @@ it('explains an unavailable agentless device model on the local section', async 
   ).toBeTruthy();
 });
 
+it('never runs Reconnect from a key typed on the closed picker', async () => {
+  catalog = {
+    registry: 'current',
+    agents: [
+      {
+        id: 'claude',
+        displayName: 'Claude Code',
+        tier: 'popular',
+        everSignedIn: true,
+        lastSignInMethod: 'subscription',
+      },
+    ],
+  } as unknown as AgentCatalog;
+  const onChange = vi.fn();
+  const { user } = await renderPicker(
+    <AiModelSelect
+      status='ready'
+      value=''
+      onChange={onChange}
+      models={[claudeModel(signedOut)]}
+    />,
+  );
+  await catalogLoaded();
+  await waitFor(() => expect(dot(trigger())).not.toBeNull());
+  trigger().focus();
+  await user.keyboard('r');
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(connectProvider).not.toHaveBeenCalled();
+  expect(connectAgent).not.toHaveBeenCalled();
+  expect(onChange).not.toHaveBeenCalled();
+  // From the open menu it still runs.
+  await user.click(trigger());
+  await user.click(
+    await within(screen.getByRole('listbox')).findByRole('option', {
+      name: 'Reconnect',
+    }),
+  );
+  await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
+});
+
+it('never opens Settings from a key typed on the closed no-agent picker', async () => {
+  // The route outlives a render: start from one that is not Settings → Agents.
+  window.history.replaceState(null, '', '/');
+  const { user } = await renderPicker(
+    <AiModelSelect status='ready' models={[]} value='' onChange={vi.fn()} />,
+  );
+  await catalogLoaded();
+  const route = () => screen.getByRole('note', { name: 'Route' }).textContent;
+  const before = route();
+  trigger().focus();
+  await user.keyboard('s');
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(route()).toBe(before);
+  expect(route()).not.toBe('settings:agents');
+});
+
 it('offers no set-up and shows no dot before the agent catalog answers', async () => {
   let answer!: (value: AgentCatalog) => void;
   agentCatalog.mockImplementationOnce(
