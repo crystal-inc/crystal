@@ -23,6 +23,7 @@ export function ProviderConnector({
   onOpenChange,
   initialMethod,
   onSummaryClick,
+  summaryBusy = false,
 }: {
   prepare: NonNullable<LocalAiHost['prepareProvider']>;
   definition: ProviderConnectorDefinition;
@@ -41,6 +42,8 @@ export function ProviderConnector({
   initialMethod?: ProviderConnectorDefinition['defaultMethod'];
   /** Runs when the row's summary is activated (click, Enter, Space); `preventDefault` keeps it from toggling. */
   onSummaryClick?(event: MouseEvent<HTMLElement>): void;
+  /** The summary's action is running: it is marked `aria-disabled`. */
+  summaryBusy?: boolean;
 }) {
   const { provider, name, apiKeyLabel, methods } = definition;
   const { progress, error, start } = useProviderPreparation(
@@ -58,6 +61,7 @@ export function ProviderConnector({
     connectionError,
     pending,
     stop,
+    resetMethod,
     connectNow,
   } = useProviderConnection({
     prepare: start,
@@ -82,11 +86,16 @@ export function ProviderConnector({
         onOpenChange?.(expanded);
         if (expanded) {
           void start();
-        } else stop();
+        } else {
+          stop();
+          // A row opened with a method chosen for it starts there again; others keep the pick.
+          if (initialMethod) resetMethod();
+        }
       }}
     >
       <summary
         onClick={onSummaryClick}
+        aria-disabled={summaryBusy || undefined}
         className='cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
       >
         {summary ?? `Connect ${name}`}

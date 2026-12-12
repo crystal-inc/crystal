@@ -237,8 +237,9 @@ function setUpSignedOut(options: {
   entries?: Partial<Record<'codex' | 'claude', Partial<AgentCatalogEntry>>>;
   phases?: Partial<Record<'codex' | 'claude', Phase>>;
   catalog?: () => Promise<void>;
+  ready?: readonly ('codex' | 'claude')[];
 }) {
-  const signedIn = new Set<string>();
+  const signedIn = new Set<string>(options.ready);
   const discover = vi.fn(async (): Promise<AgentModelCatalog> => ({
     models: [
       signedIn.has('codex') ? model('codex-cli') : signedOut('codex-cli'),
@@ -429,6 +430,7 @@ it('shows a pending reconnect disabled and ignores clicks on it', async () => {
     expect(reconnectOf('Codex').getAttribute('aria-disabled')).toBe('true'),
   );
   expect(reconnectOf('Codex').className).toContain('opacity-50');
+  expect(summaryOf('Codex').getAttribute('aria-disabled')).toBe('true');
   await user.click(reconnectOf('Codex'));
   expect(connectProvider).toHaveBeenCalledTimes(1);
   expect(rowOf('Codex').open).toBe(false);
@@ -490,4 +492,51 @@ it('shows a terminal-only agent’s command below the collapsed row, outside its
   expect(
     within(line).getByRole('button', { name: 'Copy command' }),
   ).toBeTruthy();
+});
+
+it('closes an open signed-out row from its header without connecting again', async () => {
+  const { connectProvider } = setUpSignedOut({
+    entries: { codex: { lastSignInMethod: 'api' } },
+  });
+  const user = userEvent.setup();
+  await signedOutShown('Codex');
+  await user.click(summaryOf('Codex'));
+  await waitFor(() => expect(rowOf('Codex').open).toBe(true));
+  await user.click(summaryOf('Codex'));
+  await waitFor(() => expect(rowOf('Codex').open).toBe(false));
+  expect(connectProvider).not.toHaveBeenCalled();
+});
+
+it('closes a row opened by a failed reconnect with one connect only', async () => {
+  const { connectProvider } = setUpSignedOut({ phases: { codex: 'throws' } });
+  const user = userEvent.setup();
+  await signedOutShown('Codex');
+  await user.click(summaryOf('Codex'));
+  await waitFor(() => expect(rowOf('Codex').open).toBe(true));
+  await user.click(summaryOf('Codex'));
+  await waitFor(() => expect(rowOf('Codex').open).toBe(false));
+  expect(connectProvider).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a hand-picked method on a ready row after closing and reopening it', async () => {
+  setUpSignedOut({ ready: ['codex'] });
+  const user = userEvent.setup();
+  await waitFor(() =>
+    expect(within(rowOf('Codex')).getByText('Ready')).toBeTruthy(),
+  );
+  await user.click(summaryOf('Codex'));
+  await user.click(
+    within(rowOf('Codex')).getByRole('radio', { name: 'Direct API' }),
+  );
+  await user.click(summaryOf('Codex'));
+  await waitFor(() => expect(rowOf('Codex').open).toBe(false));
+  await user.click(summaryOf('Codex'));
+  await waitFor(() => expect(rowOf('Codex').open).toBe(true));
+  expect(
+    (
+      within(rowOf('Codex')).getByRole('radio', {
+        name: 'Direct API',
+      }) as HTMLInputElement
+    ).checked,
+  ).toBe(true);
 });

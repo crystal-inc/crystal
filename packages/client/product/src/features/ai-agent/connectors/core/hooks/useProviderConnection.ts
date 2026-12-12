@@ -18,7 +18,7 @@ export function useProviderConnection({
   connect?: LocalAiHost['connectProvider'];
   onConnected?(): void;
 }) {
-  // What the user picked; until then, and again once `stop` clears it, the default decides.
+  // What the user picked; until then, and again after `resetMethod`, the default decides.
   const [choice, changeChoice] = useState<
     ProviderConnectorDefinition['defaultMethod'] | null
   >(null);
@@ -38,8 +38,9 @@ export function useProviderConnection({
     setPending(false);
     setConnectionStatus(null);
     setApiKey('');
-    changeChoice(null);
   };
+  /** Forgets a hand-picked method, so the default decides again. */
+  const resetMethod = () => changeChoice(null);
   const connectNow = async () => {
     if (!connect || active.current) return;
     const controller = new AbortController();
@@ -113,6 +114,7 @@ export function useProviderConnection({
     connectionError,
     pending,
     stop,
+    resetMethod,
     connectNow,
   };
 }

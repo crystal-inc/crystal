@@ -121,13 +121,15 @@ function ManagedAgentsSettings({
                 open={expanded.has(provider)}
                 onOpenChange={(open) => setOpen(provider, open)}
                 initialMethod={
-                  reconnectable &&
-                  reconnectMethod(provider, entry).kind === 'needs-api-key'
-                    ? 'api'
+                  reconnectable
+                    ? reconnectMethod(provider, entry).kind === 'needs-api-key'
+                      ? 'api'
+                      : 'subscription'
                     : undefined
                 }
+                summaryBusy={pending}
                 onSummaryClick={
-                  reconnectable
+                  reconnectable && !expanded.has(provider)
                     ? (event) => {
                         event.preventDefault();
                         if (pending) return;
