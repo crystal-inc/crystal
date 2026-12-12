@@ -1,6 +1,6 @@
 import type { CanvasSession } from '../workspace/canvasSession';
 import { dispatchFocusedEditorKeydown } from '../workspace/currentMainCanvasSession';
-import { hasMod, isInputOwnedEvent } from '@repo/shared';
+import { hasMod, hasPrimaryModifier, isInputOwnedEvent } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { matchesShortcut } from '@/shared/utils/keyboard';
 import {
@@ -50,16 +50,17 @@ interface ZoomShortcut {
 
 const ZOOM_SHORTCUTS: readonly ZoomShortcut[] = [
   // Cmd/Ctrl + +/-/0, when the canvas owns keyboard input.
-  { matches: (e) => hasMod(e) && isPlus(e), action: 'in' },
+  { matches: (e) => hasPrimaryModifier(e) && isPlus(e), action: 'in' },
   {
-    matches: (e) => hasMod(e) && isMinus(e),
+    matches: (e) => hasPrimaryModifier(e) && isMinus(e),
     action: 'out',
   },
   {
-    matches: (e) => hasMod(e) && e.key === '0',
+    matches: (e) => hasPrimaryModifier(e) && e.key === '0',
     action: 'reset',
   },
-  // Bare +/-: only when not typing (bare 0 is just a digit, so it has no row).
+  // Bare +/-: neither Cmd nor Ctrl held, and only when not typing (bare 0 is
+  // just a digit, so it has no row).
   { matches: (e) => !hasMod(e) && isPlus(e), action: 'in' },
   {
     matches: (e) => !hasMod(e) && isMinus(e),

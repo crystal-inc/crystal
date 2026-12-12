@@ -1,7 +1,7 @@
 import type { CanvasSession } from '../workspace/canvasSession';
 import { reorderLayersFromSelection } from '../operations/interactive/reorderLayersFromSelection';
 import type { ToolId } from '@/features/editor/core/types/tools';
-import type { ModifierKey } from '@/shared/utils/keyboard';
+import type { ModifierKey } from '@repo/shared';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
 import { duplicateFromSelection } from '@/features/editor/core/operations/interactive/duplicateFromSelection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';

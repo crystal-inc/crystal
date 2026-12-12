@@ -1,4 +1,4 @@
-import { cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useUndoKeyboard } from '@/features/editor/core/workspace/useUndoKeyboard';
@@ -8,6 +8,7 @@ import {
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import { renderWithDoc } from '../../../_test-utils';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 
 function deferred(): {
   readonly promise: Promise<void>;
@@ -114,4 +115,23 @@ describe('useUndoKeyboard', () => {
       await waitFor(() => expect(engine.endReset).toHaveBeenCalledTimes(1));
     },
   );
+
+  it('redoes on primary+Shift+Z although Shift reports the key as "Z"', async () => {
+    const rendered = await renderWithDoc(<UndoKeyboardHarness />);
+    const redo = vi
+      .spyOn(rendered.doc.undo, 'redoAsync')
+      .mockImplementation(async () => undefined);
+    const event = new KeyboardEvent('keydown', {
+      key: 'Z',
+      code: 'KeyZ',
+      shiftKey: true,
+      ...(isApplePlatform ? { metaKey: true } : { ctrlKey: true }),
+      cancelable: true,
+    });
+
+    act(() => window.dispatchEvent(event));
+
+    expect(event.defaultPrevented).toBe(true);
+    await waitFor(() => expect(redo).toHaveBeenCalledTimes(1));
+  });
 });

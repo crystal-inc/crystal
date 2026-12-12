@@ -27,8 +27,11 @@ import {
   type SceneTargetKey,
 } from '@repo/engine/scene';
 import { getInlineEditMode, hasComponent } from '@repo/engine/nodes';
-import { normalizeCanvasModifiers, type CanvasModifiers } from '@repo/shared';
-import { isModifierKeyEvent } from '../../shortcuts/matching';
+import {
+  isModifierKeyEvent,
+  normalizeCanvasModifiers,
+  type CanvasModifiers,
+} from '@repo/shared';
 import type { InputGesture } from '../../render-core/latency';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import { withoutStaged } from '../../core/arrivalStaging/withoutStaged';

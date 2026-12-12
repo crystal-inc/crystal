@@ -1,4 +1,9 @@
-import { isInputOwnedEvent } from '@repo/shared';
+import {
+  isInputOwnedEvent,
+  isKey,
+  matchesShortcut,
+  type ModifierKey,
+} from '@repo/shared';
 import { getCurrentDoc } from '../engine/currentDoc';
 import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
 /**
@@ -22,11 +27,6 @@ import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import {
-  matchesShortcut,
-  isKey,
-  type ModifierKey,
-} from '@/shared/utils/keyboard';
 import {
   alignFromSelection,
   distributeFromSelection,

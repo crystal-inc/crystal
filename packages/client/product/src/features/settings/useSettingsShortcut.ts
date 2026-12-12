@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useKeyDown } from '@repo/shared/react';
-import { matchesShortcut, type KeyCombo } from '@/shared/utils/keyboard';
+import { matchesShortcut, type KeyCombo } from '@repo/shared';
 import { useOpenSettings } from './useOpenSettings';
 
 export const SETTINGS_SHORTCUT = {
