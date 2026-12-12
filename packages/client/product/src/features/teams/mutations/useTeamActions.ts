@@ -128,11 +128,6 @@ function useTeamAvatarUpload(teamId: string) {
       conflict: 'TEAM_AVATAR_CONFLICT',
       incomplete: 'UPLOAD_INCOMPLETE',
     },
-    copy: {
-      ended:
-        'This photo operation cannot continue. Cancel closes the editor; server cancellation has not been confirmed.',
-      pickerFailure: 'Could not open this photo.',
-    },
     closeOnFatalCancel: true,
   });
 }

@@ -28,9 +28,5 @@ export function useAvatarUpload() {
       incomplete: 'AVATAR_UPLOAD_INCOMPLETE',
       notFound: 'AVATAR_NOT_FOUND',
     },
-    copy: {
-      ended: 'This photo operation has ended. Choose another photo.',
-      pickerFailure: 'Could not open this photo. Please try again.',
-    },
   });
 }

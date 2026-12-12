@@ -49,12 +49,6 @@ export interface AvatarUploadTarget<T extends AvatarStatus> {
     /** A cancel answered with this code confirms there is no operation left to roll back. */
     notFound?: string;
   };
-  copy: {
-    /** A non-retryable failure that is not a rejected image. */
-    ended: string;
-    /** The picker failed for a reason it did not describe itself. */
-    pickerFailure: string;
-  };
   /** Cancel after a non-retryable failure closes the editor without asking the server. */
   closeOnFatalCancel?: boolean;
 }
@@ -127,7 +121,7 @@ export function useAvatarUploadSession<T extends AvatarStatus>(
         error:
           error.status === 400
             ? 'This photo could not be processed. Choose another JPEG, PNG or WebP.'
-            : target.copy.ended,
+            : 'This photo operation has ended. Choose another photo.',
         retryable: false,
       };
     }
@@ -188,7 +182,7 @@ export function useAvatarUploadSession<T extends AvatarStatus>(
           error:
             error instanceof AvatarImageSelectionError
               ? error.message
-              : target.copy.pickerFailure,
+              : 'Could not open this photo. Please try again.',
         });
       }
     } finally {

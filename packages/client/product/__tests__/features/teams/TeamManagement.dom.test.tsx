@@ -1009,7 +1009,9 @@ it('never shows the browser’s own text when the Team photo picker fails', asyn
   await app.user.click(
     await screen.findByRole('button', { name: 'Change team photo' }),
   );
-  expect(await screen.findByText('Could not open this photo.')).toBeTruthy();
+  expect(
+    await screen.findByText('Could not open this photo. Please try again.'),
+  ).toBeTruthy();
   expect(screen.queryByText(/raw browser text/)).toBeNull();
 });
 it('uploads the crop through the captured Team API and scoped upload credentials', async () => {
@@ -1111,7 +1113,9 @@ it('avatar refusal remains an error and never displays a successful photo change
     ),
   );
   await app.user.click(await choosePhoto(app));
-  await screen.findAllByText(/server cancellation has not been confirmed/);
+  await screen.findAllByText(
+    /This photo operation has ended\. Choose another photo\./,
+  );
   expect(
     screen.getByRole('dialog', { name: 'Change team photo' }),
   ).toBeTruthy();
