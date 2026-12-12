@@ -303,15 +303,15 @@ describe('LandingPage', () => {
       copy.rows.map((row) => [row.capability, row.detail]).toSorted(),
     );
 
-    // The agent leads, wide, beside MCP; each tile shows the editor.
+    // The agent leads, wide, beside MCP: the editor at work, and the same
+    // turn as Claude Code prints it.
     const tiles = Array.from(toolkit.querySelectorAll('.toolkit-tile'));
     expect(tiles.map((tile) => tile.getAttribute('data-tile'))).toEqual([
       'agent',
       'mcp',
     ]);
     expect(tiles[0]?.hasAttribute('data-wide')).toBe(true);
-    for (const tile of tiles)
-      expect(tile.querySelector('.toolkit-stage iframe')).toBeTruthy();
+    expect(tiles[1]?.textContent).toContain('crystal - read (MCP)');
     // The agent's tile is its own scene: the page built in the editor, with
     // its layers and properties, played whole.
     const build = within(tiles[0] as HTMLElement).getByRole('img', {

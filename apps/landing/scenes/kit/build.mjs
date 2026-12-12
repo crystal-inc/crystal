@@ -45,6 +45,18 @@ export const captures = {
   agents: join(paths.scenes, 'kit/chrome/captures/agents.png'),
 };
 
+/**
+ * The traffic lights in colour, laid over the titlebar capture's grey ones
+ * where the window is the one with focus (chrome/traffic-lights.css): its
+ * markup, `active` showing them from the start, and its stylesheet.
+ */
+export const trafficLights = {
+  html: ({ active = false } = {}) =>
+    `<span class="traffic-lights"${active ? ' data-active' : ''} aria-hidden="true"><i></i><i></i><i></i></span>`,
+  css: () =>
+    readFile(join(paths.scenes, 'kit/chrome/traffic-lights.css'), 'utf8'),
+};
+
 /** Product imports resolve exactly as they do in the editor. */
 const productResolution = {
   alias: {

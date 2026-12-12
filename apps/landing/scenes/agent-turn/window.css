@@ -253,7 +253,7 @@ html:not([data-view='window']) .window-veil {
 
 html[data-view='terminal'],
 html[data-view='terminal'] body {
-  background: #0b0b0b;
+  background: #f2f2f2;
 }
 
 /* Hidden, not taken out: the agent's canvas presence is still measured. */
@@ -275,21 +275,22 @@ html[data-view='terminal'] .terminal {
   scale: none !important;
 }
 
-/* A terminal window running Claude Code: the landing's ink (#0b0b0b) with
-   white type in JetBrains Mono, as its code blocks set it, and the page's
-   palette for its marks: the sky's light blue for tool calls, the accent
-   pink for Claude. Its lights are dimmed, as the editor's are, and
+/* A terminal window running Claude Code, drawn as the editor's window is:
+   its grey (#f2f2f2) and hairline, the page's ink in JetBrains Mono, as its
+   code blocks set it, never a terminal's black; the toolkit's blue for tool
+   calls and a deeper accent pink for Claude. Its lights are grey, as on a
+   window behind, and in colour while it is the one at work (the MCP turn);
    its type is at the editor's scale. In the window's right corner when the
    page is shown whole (?preview). Its arrival and exit there are a scene
    track (turn.ts). */
 .terminal {
-  --cc-text: #ffffff;
-  --cc-muted: rgb(255 255 255 / 62%);
-  --cc-faint: rgb(255 255 255 / 38%);
-  --cc-call: #8ca6f7;
-  --cc-prompt: #8ca6f7;
-  --cc-claude: #f29bad;
-  --cc-line: rgb(255 255 255 / 14%);
+  --cc-text: #0a0a0d;
+  --cc-muted: #737373;
+  --cc-faint: rgb(10 10 13 / 32%);
+  --cc-call: #3550e0;
+  --cc-prompt: #737373;
+  --cc-claude: #d9577a;
+  --cc-line: rgb(10 10 13 / 8%);
 
   position: absolute;
   right: 30px;
@@ -301,7 +302,7 @@ html[data-view='terminal'] .terminal {
   height: min(500px, calc(100% - 90px));
   overflow: hidden;
   border-radius: 12px;
-  background: #0b0b0b;
+  background: #f2f2f2;
   box-shadow:
     0 0 0 1px rgb(10 10 13 / 12%),
     0 24px 60px rgb(10 31 122 / 28%);
@@ -316,7 +317,7 @@ html:not([data-mode]) .terminal {
   display: none;
 }
 
-/* A titlebar of the window's own ink, the lights dimmed. */
+/* A titlebar of the window's own grey, the lights dimmed. */
 .terminal-bar {
   display: flex;
   height: 42px;
@@ -324,7 +325,7 @@ html:not([data-mode]) .terminal {
   align-items: center;
   gap: 18px;
   padding-left: 16px;
-  background: #0b0b0b;
+  background: #f2f2f2;
   box-shadow: inset 0 -1px 0 var(--cc-line);
   color: var(--cc-muted);
   font-family: var(--font-sans);
@@ -341,7 +342,28 @@ html:not([data-mode]) .terminal {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 22%);
+  background: rgb(10 10 13 / 12%);
+}
+
+/* The window at work: the editor's through the chat turn, the terminal's
+   through MCP's, in colour (kit/chrome/traffic-lights.css). */
+html[data-mode='chat'] .bar .traffic-lights {
+  visibility: visible;
+}
+
+html[data-mode='mcp'] .terminal-lights i:nth-child(1) {
+  background: var(--light-sides), var(--light-close);
+  box-shadow: inset 0 0 0 0.5px var(--light-close-rim);
+}
+
+html[data-mode='mcp'] .terminal-lights i:nth-child(2) {
+  background: var(--light-sides), var(--light-minimize);
+  box-shadow: inset 0 0 0 0.5px var(--light-minimize-rim);
+}
+
+html[data-mode='mcp'] .terminal-lights i:nth-child(3) {
+  background: var(--light-sides), var(--light-zoom);
+  box-shadow: inset 0 0 0 0.5px var(--light-zoom-rim);
 }
 
 .terminal-body {

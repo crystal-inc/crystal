@@ -64,6 +64,7 @@ export default async function build(kit) {
   const body = `<div class="window">
   <div class="bar">
     <img src="${titlebar}" width="520" height="42" alt="">
+    ${kit.trafficLights.html({ active: true })}
     <img src="${agents}" width="80" height="42" alt="">
   </div>
   <div class="tray">
@@ -93,6 +94,7 @@ export default async function build(kit) {
       productCss,
       componentCss,
       runtime.css,
+      await kit.trafficLights.css(),
       await readFile(join(here, 'hero.css'), 'utf8'),
     ].join('\n'),
     body,
