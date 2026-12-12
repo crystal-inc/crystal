@@ -398,6 +398,92 @@ describe('merge3', () => {
     expect(merged.nodes.has('b')).toBe(true);
   });
 
+  it("reports a node ours removed with its parent that theirs moved out of it before ours' removal landed", () => {
+    // Ours removes f1 and everything in it; theirs lifted a out first. The removal of f1 still
+    // lands, a survives in theirs' place, and ours hears that its removal of a did not happen.
+    const b = base();
+    const ours = withoutNode(b, 'f1');
+    const theirs = withNode(withoutNode(b, 'a'), node('a', null));
+    const { patch, conflicts } = merge3(b, ours, theirs, {
+      sameAttr: 'theirs',
+    });
+    expect(conflicts).toEqual(
+      expect.arrayContaining([
+        { kind: 'removed', id: 'a', resolvedWith: 'theirs' },
+      ]),
+    );
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.has('f1')).toBe(false);
+    expect(merged.nodes.has('b')).toBe(false);
+    expect(merged.nodes.get('a')?.parentId).toBe(null);
+  });
+
+  it('reports a node ours reordered among its siblings that theirs had moved to another parent', () => {
+    const b = base();
+    // Ours puts c first on the page; theirs nested c under f1 meanwhile.
+    const ours = withNode(withoutNode(b, 'c'), node('c', null), 0);
+    const theirs = withNode(withoutNode(b, 'c'), node('c', 'f1'));
+    const { patch, conflicts } = merge3(b, ours, theirs, {
+      sameAttr: 'theirs',
+    });
+    expect(conflicts).toEqual([
+      { kind: 'move', id: 'c', resolvedWith: 'theirs' },
+    ]);
+    expect(applyPatchToModel(theirs, patch).nodes.get('c')?.parentId).toBe(
+      'f1',
+    );
+  });
+
+  it('keeps the binding ours added beside the one theirs removed on the same node', () => {
+    const gap = { source: '{space.md}' };
+    const fill = { source: '{color.accent}' };
+    const b = setAttr(base(), 'f1', { bind: { 'layout:gap': gap } });
+    // Ours binds the fill; theirs typed a gap, which unbinds it. Neither touched the other's binding.
+    const ours = setAttr(b, 'f1', {
+      fill: '#5b6cff',
+      bind: { 'layout:gap': gap, 'fill:fill:paint': fill },
+    });
+    const { bind: _unbound, ...unbound } = b.nodes.get('f1')!.attrs;
+    const theirs = withNode(withoutNode(b, 'f1'), {
+      ...b.nodes.get('f1')!,
+      attrs: { ...unbound, gap: 0 } as CrystalNode['attrs'],
+    });
+    const { patch, conflicts } = merge3(b, ours, theirs, {
+      sameAttr: 'theirs',
+    });
+    expect(conflicts).toEqual([]);
+    const merged = applyPatchToModel(theirs, patch).nodes.get('f1')!.attrs;
+    expect(merged.bind).toEqual({ 'fill:fill:paint': fill });
+    expect(merged.gap).toBe(0);
+  });
+
+  it('resolves one binding both sides changed by policy and keeps the rest of ours', () => {
+    const b = setAttr(base(), 'f1', {
+      bind: { 'layout:gap': { source: '{space.md}' } },
+    });
+    const ours = setAttr(b, 'f1', {
+      bind: {
+        'layout:gap': { source: '{space.lg}' },
+        'fill:fill:paint': { source: '{color.accent}' },
+      },
+    });
+    const theirs = setAttr(b, 'f1', {
+      bind: { 'layout:gap': { source: '{space.sm}' } },
+    });
+    const { patch, conflicts } = merge3(b, ours, theirs, {
+      sameAttr: 'theirs',
+    });
+    expect(conflicts).toEqual([
+      { kind: 'attr', id: 'f1', attr: 'bind', resolvedWith: 'theirs' },
+    ]);
+    expect(
+      applyPatchToModel(theirs, patch).nodes.get('f1')!.attrs.bind,
+    ).toEqual({
+      'layout:gap': { source: '{space.sm}' },
+      'fill:fill:paint': { source: '{color.accent}' },
+    });
+  });
+
   it('D: a re-add group is all-or-nothing; one unplaceable member cancels the whole group, losing no node either side kept', () => {
     let d: CrystalDocument = {
       ...emptyDocument(),
