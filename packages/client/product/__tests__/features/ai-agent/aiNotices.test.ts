@@ -111,7 +111,7 @@ describe('model catalog', () => {
     unavailableReason: reason,
   });
 
-  it('offers to set up agents when no device CLI is installed or signed in yet', () => {
+  it('has no notice when no device CLI is installed or signed in yet (the picker carries it)', () => {
     expect(
       modelCatalogNotice({
         status: 'ready',
@@ -126,14 +126,22 @@ describe('model catalog', () => {
           },
         ],
       }),
-    ).toEqual(
-      expect.objectContaining({
-        id: 'catalog:set-up',
-        severity: 'info',
-        message: 'Set up your agents',
-        action: 'set-up-agents',
-      }),
+    ).toBeNull();
+  });
+
+  it('leaves an unavailable selected model to the picker, not the composer', () => {
+    const signedOut = missing(
+      'device:claude-code-cli:claude-opus-5',
+      'agent.provider-not-authenticated',
     );
+    expect(
+      composerNotices({
+        selectedModel: { models: [signedOut], id: signedOut.id },
+      }),
+    ).toEqual([]);
+    expect(
+      composerNotices({ selectedModel: { models: [], id: 'gone' } }),
+    ).toEqual([]);
   });
 
   it('still warns when something is actually wrong', () => {

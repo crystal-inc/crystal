@@ -1,4 +1,5 @@
 import {
+  ACP_AGENT_ID_PREFIX,
   agentIdOfDeviceAdapter,
   parseAgentId,
   type AcpAgentId,
@@ -75,7 +76,7 @@ export function reconnectMethod(
           provider: parsed?.provider ?? (agentId as ManagedProvider),
         };
   }
-  const acp = agentId as AcpAgentId;
+  const acp: AcpAgentId = `${ACP_AGENT_ID_PREFIX}${parsed.registryId}`;
   const methods = entry?.signInMethods ?? [];
   if (last === 'terminal')
     return { kind: 'acp', agentId: acp, methodId: undefined };
@@ -150,8 +151,6 @@ export function pickerProviders(
 export const PROVIDER_RAIL_THRESHOLD = 2;
 
 /** More than two providers use the two-pane picker. */
-export function usesProviderRail(
-  providers: readonly PickerProvider[],
-): boolean {
+export function usesProviderRail(providers: readonly unknown[]): boolean {
   return providers.length > PROVIDER_RAIL_THRESHOLD;
 }

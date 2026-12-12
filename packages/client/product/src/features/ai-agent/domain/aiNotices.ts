@@ -1,6 +1,7 @@
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { activityLabelForStatus, type ActivityLabels } from './activityLabels';
 import type { DeviceAgentSignIn } from './deviceAgents';
+import type { PickerProviderView } from './modelPicker';
 import { modelPickerChoices } from './modelPickerChoices';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
@@ -57,7 +58,11 @@ export const AI_NOTICE_ACTION_LABELS: Readonly<Record<AiNoticeAction, string>> =
     dismiss: 'Dismiss',
   };
 
-/** An agent that was signed in and no longer is. */
+/**
+ * An agent that was signed in and no longer is. One fix, never both: a
+ * terminal-only agent with a command names it and has no button; any other
+ * agent gets `Reconnect`.
+ */
 export function agentSignedOutNotice(
   agent: Readonly<{
     agentId: AgentId;
@@ -65,15 +70,14 @@ export function agentSignedOutNotice(
     terminalOnly: boolean;
   }>,
 ): AiNotice {
-  return {
+  const base = {
     id: `agent-signed-out:${agent.agentId}`,
     severity: 'warning',
     message: 'You’ve been signed out',
-    ...(agent.terminalOnly && agent.loginCommand
-      ? { detail: `Run ${agent.loginCommand} in your terminal.` }
-      : {}),
-    action: 'reconnect-agent',
-  };
+  } as const;
+  return agent.terminalOnly && agent.loginCommand
+    ? { ...base, detail: `Run ${agent.loginCommand} in your terminal.` }
+    : { ...base, action: 'reconnect-agent' };
 }
 
 type AvailabilityCode = NonNullable<AgentModelSummary['unavailableReason']>;
@@ -137,32 +141,6 @@ export function localModelsNote(
   return code === undefined ? null : availabilityMessage(code);
 }
 
-/**
- * The notice for the model a conversation is bound to — shown only when THAT
- * model cannot run, because only then does it change what the user can do.
- */
-export function selectedModelNotice(
-  models: readonly AgentModelSummary[],
-  selectedModelId: string,
-): AiNotice | null {
-  if (selectedModelId === '') return null;
-  const model = models.find((candidate) => candidate.id === selectedModelId);
-  if (!model)
-    return {
-      id: 'model:missing',
-      severity: 'warning',
-      message: 'This model is no longer available. Start a new conversation.',
-    };
-  if (model.availability === 'available') return null;
-  return {
-    id: `model:${model.unavailableReason ?? 'unavailable'}`,
-    severity: 'warning',
-    message: `${model.displayName} is unavailable. ${availabilityMessage(
-      model.unavailableReason,
-    )}`,
-  };
-}
-
 export type AgentModelCatalogStatus = 'loading' | 'ready' | 'error';
 
 /** Nothing is wrong: no device CLI is installed or signed in yet. */
@@ -175,7 +153,7 @@ const NOT_SET_UP: ReadonlySet<AvailabilityCode> = new Set([
  * The notice for the model catalog as a whole: it failed to load, or it loaded
  * and offers nothing to run. `null` while loading or while anything is usable.
  * A catalog that is empty only because no agent has been set up yet is not a
- * problem: it offers the setup instead of a warning.
+ * problem: the picker offers the setup, so there is no notice.
  */
 export function modelCatalogNotice({
   status,
@@ -203,14 +181,9 @@ export function modelCatalogNotice({
       model.unavailableReason ? [model.unavailableReason] : [],
     ),
   ];
+  // Nothing is wrong when no agent is set up yet: the picker offers the setup.
   if (reasons.length > 0 && reasons.every((code) => NOT_SET_UP.has(code)))
-    return {
-      id: 'catalog:set-up',
-      severity: 'info',
-      message: 'Set up your agents',
-      detail: 'Connect Claude or Codex to work with AI on this device.',
-      action: 'set-up-agents',
-    };
+    return null;
   const reason =
     diagnostics.find(
       (diagnostic) => diagnostic.code !== 'agent.device-required',
@@ -223,6 +196,34 @@ export function modelCatalogNotice({
       reason === undefined
         ? 'No AI models are currently available.'
         : `No AI models are currently available. ${availabilityMessage(reason)}`,
+  };
+}
+
+/**
+ * The notice of a picker provider's pane or text-list group: `You’ve been
+ * signed out` with its one fix, or the provider's own words (else the generic
+ * copy) when its model is unavailable for another reason. `null` when ready.
+ */
+export function providerPaneNotice(
+  provider: PickerProviderView,
+  selectedModel?: AgentModelSummary,
+): AiNotice | null {
+  const { state } = provider;
+  if (state.kind === 'ready') return null;
+  if (state.kind === 'signed-out')
+    return agentSignedOutNotice({
+      agentId: provider.agentId,
+      terminalOnly: state.fix.kind === 'terminal',
+      ...(state.fix.kind === 'terminal'
+        ? { loginCommand: state.fix.command }
+        : {}),
+    });
+  return {
+    id: selectedModel
+      ? `model:${selectedModel.unavailableReason ?? 'unavailable'}`
+      : 'model:missing',
+    severity: 'warning',
+    message: state.message,
   };
 }
 
@@ -334,7 +335,6 @@ export function composerNotices({
   catalog,
   selectedModel,
   submissionFailure,
-  runInProgress = false,
   imageAttachmentsInvisible = false,
   onDeviceDocument,
 }: Readonly<{
@@ -344,7 +344,6 @@ export function composerNotices({
     id: string;
   }>;
   submissionFailure?: string | null;
-  runInProgress?: boolean;
   imageAttachmentsInvisible?: boolean;
   /** Why the on-device agent cannot work on this (local) document right now. */
   onDeviceDocument?: 'unavailable' | 'too-large' | 'legacy-history-retained';
@@ -376,10 +375,6 @@ export function composerNotices({
   );
   if (catalogNotice && (catalogNotice.id !== 'catalog:empty' || !canContinue))
     notices.push(catalogNotice);
-  else if (selectedModel && !runInProgress) {
-    const notice = selectedModelNotice(selectedModel.models, selectedModel.id);
-    if (notice) notices.push(notice);
-  }
   if (submissionFailure)
     notices.push({
       id: 'submission:failed',

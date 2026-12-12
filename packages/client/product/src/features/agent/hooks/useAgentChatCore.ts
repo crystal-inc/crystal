@@ -408,7 +408,6 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       catalog: { status: catalogStatus, models, diagnostics },
       ...(session ? { selectedModel: { models, id: session.model.id } } : {}),
       submissionFailure: submissionError,
-      runInProgress: running,
       imageAttachmentsInvisible:
         attachments.some((attachment) => attachment.kind === 'image') &&
         models.find((model) => model.id === selectedModelId)?.vision === false,

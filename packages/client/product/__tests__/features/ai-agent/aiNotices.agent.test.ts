@@ -253,7 +253,7 @@ describe('agentTurnOutcomeNotice', () => {
 });
 
 describe('agentSignedOutNotice', () => {
-  it('offers Reconnect and names the terminal command for a terminal-only agent', () => {
+  it('names only the terminal command for a terminal-only agent', () => {
     expect(AI_NOTICE_ACTION_LABELS['reconnect-agent']).toBe('Reconnect');
     expect(
       agentSignedOutNotice({
@@ -266,6 +266,16 @@ describe('agentSignedOutNotice', () => {
       severity: 'warning',
       message: 'You’ve been signed out',
       detail: 'Run opencode acp --login in your terminal.',
+    });
+  });
+
+  it('offers only Reconnect for a terminal-only agent without a command', () => {
+    expect(
+      agentSignedOutNotice({ agentId: 'acp:opencode', terminalOnly: true }),
+    ).toEqual({
+      id: 'agent-signed-out:acp:opencode',
+      severity: 'warning',
+      message: 'You’ve been signed out',
       action: 'reconnect-agent',
     });
   });
