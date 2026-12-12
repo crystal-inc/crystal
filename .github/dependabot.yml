@@ -67,6 +67,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "react-dom"
         update-types: ["version-update:semver-major"]
+      # React Compiler lacks Babel 8: https://github.com/facebook/react/issues/36956
+      - dependency-name: "@babel/core"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "@types/react*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "typescript"
