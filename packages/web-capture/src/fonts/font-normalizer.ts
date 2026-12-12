@@ -4,12 +4,14 @@ import {
   instancedFamilyName,
   isWoff2,
   planAxisPins,
+  woff2DecodedSize,
+} from './sfnt';
+import {
   readVariationAxes,
   validateSfnt,
-  woff2DecodedSize,
   type SfntFormat,
   type VariationAxis,
-} from './sfnt';
+} from '@repo/shared';
 
 /**
  * The two wasm operations font normalization needs. Node and the browser load the same wasm

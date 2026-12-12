@@ -457,11 +457,10 @@ async function registerLocalFonts(
       // fetch entirely. Failures here drop through to the network path
       // below: a corrupt cached binary shouldn't black-hole the font.
       try {
-        // Preserve persisted axes when available (variable font with
-        // explicit `wght` stamp); otherwise default to `{ wght: weight }`.
-        // Static single-weight binaries don't carry axes: the hint is
-        // ignored when the binary lacks a wght axis, and used to pin the
-        // right weight when it has one.
+        // Preserve persisted axes when available; otherwise default to
+        // `{ wght: weight }`, which pins the right weight on a variable
+        // binary. The registry drops `wght` from a static binary (older
+        // cache records carry one on static faces too).
         const axes = hit.axes ?? { wght: font.weight };
         await registerFont(font.family, hit.ttf, {
           weight: font.weight,

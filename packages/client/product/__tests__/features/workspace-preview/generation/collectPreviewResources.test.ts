@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceDoc } from '@repo/workspace';
+import { syntheticFontFace } from '@repo/workspace/testing';
 import { componentLayerId } from '@repo/engine/scene';
 import {
   buildTextDocFragment,
@@ -121,8 +122,11 @@ describe('collectPreviewResources', () => {
     expect(result.images).toEqual([{ src, bytes: new Uint8Array([1, 2, 3]) }]);
   });
 
-  it('uses the document source face for a weight introduced by an edit', async () => {
-    const body = new Uint8Array([4, 5, 6]);
+  it('uses the document variable source face for a weight introduced by an edit', async () => {
+    const body = syntheticFontFace({
+      weightClass: 400,
+      wght: { min: 100, default: 400, max: 900 },
+    });
     const source = fontSource();
     const result = await collectPreviewResources(
       {
@@ -134,6 +138,29 @@ describe('collectPreviewResources', () => {
     );
     expect(result.fonts).toEqual([{ ...INTER, weight: 700, bytes: body }]);
     expect(source.ensureResident).not.toHaveBeenCalled();
+  });
+
+  it('draws a weight a static document face cannot draw from a resident face instead', async () => {
+    const source = fontSource();
+    await collectPreviewResources(
+      {
+        loadImage: async () => null,
+        getFonts: () => [
+          {
+            id: 'static-bold',
+            ...INTER,
+            weight: 700,
+            bytes: syntheticFontFace({ weightClass: 700 }),
+            axes: { wght: 700 },
+          },
+        ],
+      },
+      pageWithText({ ...INTER, weight: 300 }),
+      source,
+    );
+    expect(source.ensureResident).toHaveBeenCalledWith([
+      expect.objectContaining({ ...INTER, weight: 300 }),
+    ]);
   });
 
   it('rejects a required image that is absent from the immutable clone', async () => {

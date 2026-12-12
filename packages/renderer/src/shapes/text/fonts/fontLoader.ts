@@ -26,7 +26,7 @@
  */
 import axios from 'axios';
 import { fontTupleKey as keyOf } from '@repo/engine/nodes';
-import { createCacheScope } from '@repo/shared';
+import { createCacheScope, inspectFontFace } from '@repo/shared';
 import { registerFont } from '../harfbuzzjs/fontRegistry';
 import { parseCssUnicodeRange, rangesCover } from '../harfbuzzjs/unicodeRange';
 import type { FontManifest, FontManifestEntry } from './manifest';
@@ -326,6 +326,22 @@ export function parseUnicodeRange(rangeText: string): CodepointRanges {
 const DEFAULT_WEIGHT = 400;
 
 /**
+ * The axes a fetched binary registers and persists with: `wght` at the slot's
+ * weight only when the binary has a `wght` axis to instance (a CSS API may
+ * serve one variable file for every weight). A static binary carries none:
+ * a `wght` stamp on it would read as variable and let it be reused at
+ * weights it cannot draw.
+ */
+function weightAxes(
+  buffer: ArrayBuffer,
+  weight: number,
+): { wght: number } | undefined {
+  return inspectFontFace(new Uint8Array(buffer))?.weightAxis
+    ? { wght: weight }
+    : undefined;
+}
+
+/**
  * For variable-font entries we register the SINGLE binary under one slot
  * (weight=400, italic=false) to match the bundled-Inter convention. The
  * rasterizer instances the requested weight from the `wght` axis at glyph
@@ -509,14 +525,12 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         );
         if (destroyed) return;
         if (cached) {
-          // Static single-weight binaries don't carry axes. Falling back to
-          // `{ wght: canonicalWeight }` is harmless: when the binary lacks a
-          // wght axis the hint is ignored; when it has one we instantiate
-          // the right weight rather than the font's default.
+          // A variable binary instances the slot's weight rather than its
+          // default; a static one carries no axes.
           await registerFont(entry.family, cached, {
             weight: canonicalWeight,
             italic: canonicalItalic,
-            axes: { wght: canonicalWeight },
+            axes: weightAxes(cached, canonicalWeight),
           });
           if (destroyed) return;
           // Fire-and-forget: bump LRU position without blocking the caller.
@@ -555,7 +569,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           // the in-flight persist still completes. We keep the binary
           // cached so the next session can retry register from local
           // bytes instead of refetching the network.
-          const axes = { wght: canonicalWeight };
+          const axes = weightAxes(buffer, canonicalWeight);
           persistFont({
             family: entry.family,
             weight: canonicalWeight,
@@ -723,7 +737,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         // entries so `getRegistered` can find them by `(family, weight, italic)`
         // alone; IDB always stores the subsetLabel so the cache-hit fast path
         // in `startFetch` can re-hydrate by label.
-        const axes = { wght: canonicalWeight };
+        const axes = weightAxes(buffer, canonicalWeight);
         persistFont({
           family: entry.family,
           weight: canonicalWeight,
@@ -919,7 +933,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           italic,
           subsetTag: subset.subsetLabel,
           unicodeRange: subset.unicodeRange,
-          axes: { wght: weight },
+          axes: weightAxes(buffer, weight),
         });
         if (destroyed) return;
         cache.loadedLabels.add(subset.subsetLabel);

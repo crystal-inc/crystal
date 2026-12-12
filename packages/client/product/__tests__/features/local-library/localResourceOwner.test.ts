@@ -8,6 +8,8 @@ import {
   createLocalResourceOwner,
   type LocalFontSource,
 } from '@/features/local-library/localResourceOwner';
+import { inspectFontFace } from '@repo/shared';
+import { syntheticFontFace } from '@repo/workspace/testing';
 import { localLibraryFixture } from '../workspace-runtime/_library';
 it('persists exact subsets before acknowledgement and reopens with caches and network unavailable', async () => {
   const lib = localLibraryFixture();
@@ -319,4 +321,141 @@ it('keeps editing and saving when a catalog font cannot be fetched (offline)', a
   expect(graph.getNode(text.id)).toBeDefined();
   expect(graph.getNode(frame.id)).toBeDefined();
   await reopened.destroy();
+});
+
+// A stored face may draw another weight only when its bytes are variable.
+// Earlier builds stamped `axes.wght` on static faces too, so Inter 300 reused
+// static Bold, and that Bold was then stored as "Inter 300".
+async function openWithStoredInter(stored: readonly WorkspaceFontResource[]) {
+  const lib = localLibraryFixture();
+  const doc = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  for (const font of stored) doc.addFont(font);
+  const registered: LocalFontSource[] = [];
+  const restored: { weight: number; bytes: Uint8Array }[] = [];
+  // The catalog's static Inter: fetching a weight registers that weight's face.
+  const load = vi.fn(async (usage: { weight: number }) => {
+    registered.push({
+      family: 'Inter',
+      weight: usage.weight,
+      italic: false,
+      hash: `fetched-${usage.weight}`,
+      bytes: syntheticFontFace({ weightClass: usage.weight }),
+    });
+    return 'loaded' as const;
+  });
+  const owner = createLocalResourceOwner(doc, {
+    current: () => registered,
+    load,
+    restore: async (resource) => {
+      restored.push({ weight: resource.weight, bytes: resource.bytes });
+      registered.push({ ...resource, hash: resource.id });
+    },
+  });
+  doc.setPersistencePreparation(owner);
+  const write = async (weight: number) => {
+    const text = createNode(
+      'text',
+      {},
+      {
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontFamily: 'Inter',
+          fontWeight: weight,
+        },
+        content: { textContent: `Weight ${weight}` },
+      },
+    );
+    await doc.atomic('Text', () => doc.getPages()[0]!.sceneGraph.addNode(text));
+    await owner.prepare('direct');
+  };
+  const close = async () => {
+    doc.setPersistencePreparation(undefined);
+    owner.dispose();
+    await doc.destroy();
+  };
+  return { doc, registered, restored, load, write, close };
+}
+const weightClassOf = (bytes: Uint8Array) =>
+  inspectFontFace(bytes)?.weightClass;
+const legacyStatic = (
+  id: string,
+  weight: number,
+  weightClass = weight,
+): WorkspaceFontResource => ({
+  id,
+  family: 'Inter',
+  weight,
+  italic: false,
+  bytes: syntheticFontFace({ weightClass }),
+  axes: { wght: weight },
+});
+
+it.each([100, 200, 250, 300, 350, 400, 500, 600, 700, 800, 900])(
+  'Inter %i with static 200 and 700 stored draws and stores only its own weight',
+  async (weight) => {
+    const session = await openWithStoredInter([
+      legacyStatic('xl', 200),
+      legacyStatic('bold', 700),
+    ]);
+    await session.write(weight);
+    const drawn = session.registered.filter((font) => font.weight === weight);
+    expect(drawn.length).toBeGreaterThan(0);
+    expect(drawn.map((font) => weightClassOf(font.bytes))).toEqual(
+      drawn.map(() => weight),
+    );
+    expect(
+      session.doc
+        .getFonts()
+        .filter((font) => font.weight === weight)
+        .map((font) => weightClassOf(font.bytes)),
+    ).toEqual(drawn.map(() => weight));
+    expect(session.load).toHaveBeenCalledTimes(
+      weight === 200 || weight === 700 ? 0 : 1,
+    );
+    await session.close();
+  },
+);
+
+it('reuses a stored variable face at a weight it has no face for', async () => {
+  const variable: WorkspaceFontResource = {
+    id: 'variable',
+    family: 'Inter',
+    weight: 400,
+    italic: false,
+    bytes: syntheticFontFace({
+      weightClass: 400,
+      wght: { min: 100, default: 400, max: 900 },
+    }),
+    axes: { wght: 400 },
+  };
+  const session = await openWithStoredInter([
+    variable,
+    legacyStatic('bold', 700),
+  ]);
+  await session.write(300);
+  expect(session.restored).toContainEqual({
+    weight: 300,
+    bytes: variable.bytes,
+  });
+  await session.close();
+});
+
+it('never draws a damaged stored face at the weight it was mislabelled with, nor stores it again', async () => {
+  // Static Bold bytes an earlier build stored as "Inter 300".
+  const session = await openWithStoredInter([
+    legacyStatic('bold-as-light', 300, 700),
+  ]);
+  await session.write(300);
+  expect(session.restored).toEqual([]);
+  expect(session.load).toHaveBeenCalledTimes(1);
+  const stored = session.doc.getFonts().filter((font) => font.weight === 300);
+  // The damaged record stays (it is the user's data); the real Light joins it.
+  expect(stored.map((font) => [font.id, weightClassOf(font.bytes)])).toEqual([
+    ['bold-as-light', 700],
+    [expect.stringMatching(/^native-font:/), 300],
+  ]);
+  await session.close();
 });

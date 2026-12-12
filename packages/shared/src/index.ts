@@ -17,6 +17,15 @@ export {
 } from './utils/imageHash';
 export { readFileAsDataURL, getImageDimensions } from './utils/image';
 export {
+  inspectFontFace,
+  readVariationAxes,
+  readWeightClass,
+  validateSfnt,
+  type FontFaceFacts,
+  type SfntFormat,
+  type VariationAxis,
+} from './utils/sfnt';
+export {
   RASTER_MIME_TYPE,
   declaredPixelCount,
   rasterHeaderSize,

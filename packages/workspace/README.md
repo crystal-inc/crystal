@@ -524,6 +524,17 @@ thrown on. Older clients reject a document carrying this root
 
 `doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont({ id, family, weight, italic, bytes })` / `getFont(id)` / `getFonts()` are document resource registries. Font resources retain their exact text tuple, letting isolated renderers match cloned document bytes to serialized text runs without guessing from an opaque resource id. Both registries copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside history: immutable, content-addressed resources may outlive the node that currently references them.
 
+**Which stored face draws a weight.** `@repo/workspace/resources` owns it
+(`selectDocumentFonts`, and `findDocumentFonts` over faces with bytes), for
+every path that draws from stored faces: the native resource owner, hosted
+bootstrap and previews. A face draws the weight it is stored at; only a
+variable face (an `fvar` `wght` axis in its bytes, never its `axes` record,
+which earlier builds stamped on static faces too) is reused at another weight
+its axis covers; otherwise nothing is returned and the caller fetches the right
+face. A static face whose OS/2 weight class differs from its stored weight by a
+CSS weight step or more (static Bold earlier builds stored as "Inter 300") is
+skipped, left in place, and never stored again under that weight.
+
 **Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. An entry of the map may instead hold a marker (`encodeStoredImageRef`) naming the SHA-256 its bytes moved to; `getImage` / `loadImage` resolve it through the store, so references to the old key keep working without rewriting any node. `hasImage` answers whether a key is referenced at all, held or moved, and is what producers dedup on. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
 
 ## Page roles and the library page
