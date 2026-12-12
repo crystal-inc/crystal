@@ -1251,6 +1251,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             }
           : undefined,
         departure,
+        // The roots share one drop target: the primary's parent names it.
+        [this.context.localScene.getEffectiveParentId(carriedId) ?? null],
       );
       targetWorldX += snapDelta.dx;
       targetWorldY += snapDelta.dy;

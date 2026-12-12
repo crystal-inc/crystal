@@ -5519,4 +5519,33 @@ describe('NodeDragInteraction: a snap shows its guide', () => {
       }
     },
   );
+
+  it('snaps to the frame it was dragged into and to that frame’s children', () => {
+    vi.useFakeTimers();
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 180, y: 200, width: 60, height: 40 },
+        }),
+        id: 'inner',
+      },
+      'f1',
+    );
+    const drag = startSession(s, 'r1', { x: 50, y: 50 });
+    try {
+      drag.sample(at(500, 120));
+      vi.advanceTimersByTime(50);
+      expect(s.localScene.getEffectiveParentId('r1')).toBe('f1');
+      // r1's left edge 2 px short of inner's left edge (world 580).
+      drag.sample(at(618, 120));
+      expect(s.presence.current?.overrides.get('r1')?.transform?.x).toBe(580);
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ value: 580, sourceId: 'inner' }),
+      ]);
+    } finally {
+      drag.cancel('pointer-cancel');
+      vi.useRealTimers();
+    }
+  });
 });
