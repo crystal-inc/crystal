@@ -540,3 +540,345 @@ it('keeps a hand-picked method on a ready row after closing and reopening it', a
     ).checked,
   ).toBe(true);
 });
+
+type AcpPhase = 'connected' | 'not-signed-in' | 'hangs';
+
+function acpEntry(
+  id: string,
+  displayName: string,
+  rest: Partial<AgentCatalogEntry> = {},
+): AgentCatalogEntry {
+  return {
+    id: `acp:${id}`,
+    displayName,
+    tier: 'popular',
+    ...rest,
+  } as AgentCatalogEntry;
+}
+
+function setUpAcp(
+  entries: readonly AgentCatalogEntry[],
+  options: {
+    prepare?: NonNullable<LocalAiHost['prepareAgent']>;
+    phase?: AcpPhase;
+    withAgentHost?: boolean;
+  } = {},
+) {
+  const discover = vi.fn(async (): Promise<AgentModelCatalog> => ({
+    models: [],
+    diagnostics: [],
+  }));
+  const prepareAgent = vi.fn<NonNullable<LocalAiHost['prepareAgent']>>(
+    options.prepare ?? (async (_id, report) => report({ phase: 'ready' })),
+  );
+  const connectAgent = vi.fn<NonNullable<LocalAiHost['connectAgent']>>(
+    async (_id, _method, signal) => {
+      if (options.phase === 'hangs')
+        return new Promise((resolve) =>
+          signal.addEventListener('abort', () =>
+            resolve({ phase: 'cancelled' }),
+          ),
+        );
+      return options.phase === 'not-signed-in'
+        ? { phase: 'not-signed-in' }
+        : { phase: 'connected' };
+    },
+  );
+  getClientHost().localAi = {
+    prepareProvider: async (_provider, report) => report({ phase: 'ready' }),
+    connectProvider: async () => ({ phase: 'cancelled' }),
+    ...(options.withAgentHost === false ? {} : { prepareAgent, connectAgent }),
+    agentCatalog: async (): Promise<AgentCatalog> => ({
+      registry: 'current',
+      agents: [
+        { id: 'codex', displayName: 'codex', tier: 'popular' },
+        { id: 'claude', displayName: 'claude', tier: 'popular' },
+        ...entries,
+      ] as AgentCatalogEntry[],
+    }),
+    bindPrincipal: async () => undefined,
+    deviceId: async () => 'device',
+    publicKey: async () => 'public-key',
+    signDeviceChallenge: async () => 'signature',
+    discover,
+    execute: async function* () {},
+    acknowledge: async () => undefined,
+    status: async () => null,
+    dispose: async () => undefined,
+  };
+  renderManagedSettings(discover);
+  return { prepareAgent, connectAgent };
+}
+
+const GEMINI_METHODS = [
+  { id: 'oauth', name: 'Sign in with Google', kind: 'agent' },
+  { id: 'api', name: 'Gemini API key', kind: 'api-key' },
+] as const;
+
+it('lists an uninstalled ACP agent as Setup needed and downloads it from the expanded row', async () => {
+  let report!: Parameters<NonNullable<LocalAiHost['prepareAgent']>>[1];
+  let finish!: () => void;
+  const { prepareAgent } = setUpAcp(
+    [acpEntry('gemini', 'Gemini', { description: 'Google’s coding agent' })],
+    {
+      prepare: async (_id, onProgress) => {
+        report = onProgress;
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+    },
+  );
+  const user = userEvent.setup();
+  await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
+  const row = within(rowOf('Gemini'));
+  expect(row.getByText('Setup needed')).toBeTruthy();
+  expect(row.getByText('Google’s coding agent')).toBeTruthy();
+  await user.click(row.getByText('Connect'));
+  await waitFor(() => expect(prepareAgent).toHaveBeenCalledTimes(1));
+  expect(prepareAgent.mock.calls[0]?.[0]).toBe('acp:gemini');
+  act(() =>
+    report({ phase: 'downloading', receivedBytes: 50, totalBytes: 100 }),
+  );
+  expect(row.getByText('Downloading Gemini…')).toBeTruthy();
+  expect(
+    row
+      .getByRole('progressbar', { name: 'Downloading Gemini' })
+      .getAttribute('aria-valuenow'),
+  ).toBe('50');
+  expect(row.getByText('50%')).toBeTruthy();
+  act(() => report({ phase: 'verifying' }));
+  expect(row.getByText('Verifying Gemini…')).toBeTruthy();
+  await act(async () => {
+    report({ phase: 'ready' });
+    finish();
+  });
+  expect(row.getByText('Gemini is installed.')).toBeTruthy();
+  expect(row.getByText('Setup needed')).toBeTruthy();
+});
+
+it('offers an installed ACP agent’s own sign-in methods beside Direct API and connects with the key', async () => {
+  const { connectAgent } = setUpAcp([
+    acpEntry('gemini', 'Gemini', {
+      installed: 'crystal',
+      signIn: 'not-signed-in',
+      signInMethods: [...GEMINI_METHODS],
+    }),
+  ]);
+  const user = userEvent.setup();
+  await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
+  const row = within(rowOf('Gemini'));
+  await user.click(row.getByText('Connect'));
+  expect(row.getByRole('radio', { name: 'Sign in with Google' })).toBeTruthy();
+  expect(
+    (
+      row.getByRole('radio', {
+        name: 'Sign in with Google',
+      }) as HTMLInputElement
+    ).checked,
+  ).toBe(true);
+  expect(row.queryByLabelText('Gemini API key')).toBeNull();
+  await user.click(row.getByRole('radio', { name: 'Direct API' }));
+  await user.type(row.getByLabelText('Gemini API key'), 'AIza-test-key-123');
+  await user.click(row.getByRole('button', { name: 'Connect with API' }));
+  await waitFor(() => expect(connectAgent).toHaveBeenCalledTimes(1));
+  expect(connectAgent).toHaveBeenCalledWith(
+    'acp:gemini',
+    'api',
+    expect.any(AbortSignal),
+    'AIza-test-key-123',
+  );
+  await waitFor(() =>
+    expect(row.getByText('Gemini connected with API.')).toBeTruthy(),
+  );
+  expect(rowOf('Gemini').textContent).not.toContain('AIza-test-key-123');
+});
+
+it('keeps Connect with API off until the key is one the helper could store', async () => {
+  setUpAcp([
+    acpEntry('gemini', 'Gemini', {
+      installed: 'crystal',
+      signIn: 'not-signed-in',
+      signInMethods: [...GEMINI_METHODS],
+    }),
+  ]);
+  const user = userEvent.setup();
+  await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
+  const row = within(rowOf('Gemini'));
+  await user.click(row.getByText('Connect'));
+  await user.click(row.getByRole('radio', { name: 'Direct API' }));
+  const button = row.getByRole('button', {
+    name: 'Connect with API',
+  }) as HTMLButtonElement;
+  await user.type(row.getByLabelText('Gemini API key'), 'short');
+  expect(button.disabled).toBe(true);
+  await user.type(row.getByLabelText('Gemini API key'), '-and-long-enough');
+  expect(button.disabled).toBe(false);
+});
+
+it('signs in with the agent’s own method, named on its button', async () => {
+  const { connectAgent } = setUpAcp([
+    acpEntry('gemini', 'Gemini', {
+      installed: 'crystal',
+      signIn: 'not-signed-in',
+      signInMethods: [...GEMINI_METHODS],
+    }),
+  ]);
+  const user = userEvent.setup();
+  await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
+  const row = within(rowOf('Gemini'));
+  await user.click(row.getByText('Connect'));
+  await user.click(row.getByRole('button', { name: 'Sign in with Google' }));
+  await waitFor(() => expect(connectAgent).toHaveBeenCalledTimes(1));
+  expect(connectAgent).toHaveBeenCalledWith(
+    'acp:gemini',
+    'oauth',
+    expect.any(AbortSignal),
+  );
+});
+
+it('shows a signed-out terminal-only ACP agent with its command and no button', async () => {
+  setUpAcp([
+    acpEntry('opencode', 'OpenCode', {
+      installed: 'crystal',
+      signIn: 'not-signed-in',
+      everSignedIn: true,
+      loginCommand: 'opencode acp --login',
+      signInMethods: [{ id: 'terminal', name: 'Terminal', kind: 'terminal' }],
+    }),
+  ]);
+  await waitFor(() =>
+    expect(within(rowOf('OpenCode')).getByText('Signed out')).toBeTruthy(),
+  );
+  expect(within(rowOf('OpenCode')).queryByText('Reconnect')).toBeNull();
+  expect(within(rowOf('OpenCode')).queryByText('Connect')).toBeNull();
+  expect(screen.getByText('opencode acp --login')).toBeTruthy();
+});
+
+it('reconnects a signed-out ACP agent with its last method, reading Reconnecting… meanwhile', async () => {
+  const { connectAgent } = setUpAcp(
+    [
+      acpEntry('gemini', 'Gemini', {
+        installed: 'crystal',
+        signIn: 'not-signed-in',
+        everSignedIn: true,
+        lastSignInMethod: 'oauth',
+        signInMethods: [...GEMINI_METHODS],
+      }),
+    ],
+    { phase: 'hangs' },
+  );
+  const user = userEvent.setup();
+  await waitFor(() =>
+    expect(within(rowOf('Gemini')).getByText('Signed out')).toBeTruthy(),
+  );
+  await user.click(within(rowOf('Gemini')).getByText('Reconnect'));
+  const pending = await within(rowOf('Gemini')).findByText('Reconnecting…');
+  expect(pending.getAttribute('aria-disabled')).toBe('true');
+  expect(connectAgent).toHaveBeenCalledWith(
+    'acp:gemini',
+    'oauth',
+    expect.any(AbortSignal),
+  );
+  await user.click(pending);
+  expect(connectAgent).toHaveBeenCalledTimes(1);
+});
+
+it('expands a key-signed ACP agent’s row with Direct API chosen when Reconnect is pressed', async () => {
+  const { connectAgent } = setUpAcp([
+    acpEntry('gemini', 'Gemini', {
+      installed: 'crystal',
+      signIn: 'not-signed-in',
+      everSignedIn: true,
+      lastSignInMethod: 'api',
+      signInMethods: [...GEMINI_METHODS],
+    }),
+  ]);
+  const user = userEvent.setup();
+  await waitFor(() =>
+    expect(within(rowOf('Gemini')).getByText('Signed out')).toBeTruthy(),
+  );
+  await user.click(within(rowOf('Gemini')).getByText('Reconnect'));
+  await waitFor(() => expect(rowOf('Gemini').open).toBe(true));
+  expect(
+    (
+      within(rowOf('Gemini')).getByRole('radio', {
+        name: 'Direct API',
+      }) as HTMLInputElement
+    ).checked,
+  ).toBe(true);
+  expect(connectAgent).not.toHaveBeenCalled();
+});
+
+it('shows a ready ACP agent as Ready with Change connection', async () => {
+  setUpAcp([
+    acpEntry('gemini', 'Gemini', { installed: 'user', signIn: 'signed-in' }),
+  ]);
+  await waitFor(() =>
+    expect(within(rowOf('Gemini')).getByText('Ready')).toBeTruthy(),
+  );
+  expect(within(rowOf('Gemini')).getByText('Change connection')).toBeTruthy();
+});
+
+it('keeps an agent that is still being checked at Checking…', async () => {
+  setUpAcp([
+    acpEntry('gemini', 'Gemini', { installed: 'user', signIn: 'checking' }),
+  ]);
+  await waitFor(() =>
+    expect(within(rowOf('Gemini')).getByText('Checking…')).toBeTruthy(),
+  );
+});
+
+it('shows a failed check as Setup needed and the agent’s own message in the expanded row', async () => {
+  setUpAcp([
+    acpEntry('gemini', 'Gemini', {
+      installed: 'user',
+      signIn: 'failed',
+      unavailableMessage: 'Gemini could not start: missing runtime.',
+    }),
+  ]);
+  const user = userEvent.setup();
+  await waitFor(() =>
+    expect(within(rowOf('Gemini')).getByText('Setup needed')).toBeTruthy(),
+  );
+  expect(within(rowOf('Gemini')).queryByText(/missing runtime/)).toBeNull();
+  await user.click(within(rowOf('Gemini')).getByText('Connect'));
+  expect(
+    within(rowOf('Gemini')).getByText(
+      'Gemini could not start: missing runtime.',
+    ),
+  ).toBeTruthy();
+});
+
+it('lists Popular ACP agents after Claude Code and Codex, the others behind Show N more agents', async () => {
+  setUpAcp([
+    acpEntry('zed', 'Zed Agent', { tier: 'other' }),
+    acpEntry('gemini', 'Gemini'),
+    acpEntry('kimi', 'Kimi', { tier: 'other' }),
+    acpEntry('opencode', 'OpenCode'),
+  ]);
+  const user = userEvent.setup();
+  await waitFor(() => expect(screen.getByText('OpenCode')).toBeTruthy());
+  const names = () =>
+    screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+  expect(names()).toEqual(['Codex', 'Claude Code', 'Gemini', 'OpenCode']);
+  await user.click(screen.getByRole('button', { name: 'Show 2 more agents' }));
+  expect(names()).toEqual([
+    'Codex',
+    'Claude Code',
+    'Gemini',
+    'OpenCode',
+    'Zed Agent',
+    'Kimi',
+  ]);
+  await user.click(screen.getByRole('button', { name: 'Show fewer agents' }));
+  expect(screen.queryByText('Kimi')).toBeNull();
+});
+
+it('lists no ACP agent when the host cannot prepare or connect them', async () => {
+  setUpAcp([acpEntry('gemini', 'Gemini')], { withAgentHost: false });
+  await waitFor(() =>
+    expect(screen.getAllByText('Setup needed').length).toBeGreaterThan(0),
+  );
+  expect(screen.queryByText('Gemini')).toBeNull();
+});

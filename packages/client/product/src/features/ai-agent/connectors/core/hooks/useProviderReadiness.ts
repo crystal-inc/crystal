@@ -1,11 +1,38 @@
-import { agentIdOfDeviceAdapter, type AgentId } from '@repo/api-contracts';
+import {
+  agentIdOfDeviceAdapter,
+  type AgentCatalogEntry,
+  type AgentId,
+} from '@repo/api-contracts';
 import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
-import { deviceAgentSignIn } from '@/features/ai-agent/domain/deviceAgents';
+import {
+  deviceAgentSignIn,
+  isAcpAgentId,
+} from '@/features/ai-agent/domain/deviceAgents';
 import { deviceAdapterOf } from '@/features/ai-agent/domain/deviceOfferingId';
 
 export type ProviderReadiness =
   'ready' | 'signed-out' | 'setup-needed' | 'checking' | 'unavailable';
+
+/**
+ * What Settings shows for an ACP agent, from its catalog entry alone: not installed, never signed
+ * in and a failed check need setting up; one signed in before and not now is signed out.
+ */
+export function acpAgentReadiness(
+  entry: AgentCatalogEntry | undefined,
+): Exclude<ProviderReadiness, 'unavailable'> {
+  if (!entry?.installed) return 'setup-needed';
+  switch (entry.signIn) {
+    case 'signed-in':
+      return 'ready';
+    case 'checking':
+      return 'checking';
+    case 'not-signed-in':
+      return entry.everSignedIn === true ? 'signed-out' : 'setup-needed';
+    default:
+      return 'setup-needed';
+  }
+}
 
 /**
  * Whether each device agent can run: the one answer Settings and onboarding show, read from the
@@ -22,6 +49,12 @@ export function useProviderReadiness() {
     );
   const readinessOf = (agentId: AgentId): ProviderReadiness => {
     if (unavailable) return 'unavailable';
+    if (isAcpAgentId(agentId))
+      return catalog.data
+        ? acpAgentReadiness(
+            catalog.data.agents.find((entry) => entry.id === agentId),
+          )
+        : 'checking';
     const agentModels =
       data?.models.filter((model) => {
         if (model.executionLocation !== 'device') return false;

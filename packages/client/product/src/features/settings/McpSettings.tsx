@@ -26,6 +26,7 @@ import {
 } from '@/shared/app-shell/controls/surfaceButton';
 import { AppMark } from '@/shared/components/AppMark';
 import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
+import { ShowMoreButton } from './components/ShowMoreButton';
 
 const TITLE = 'External MCP agents';
 
@@ -168,16 +169,12 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
               />
             ))}
             {rest.length > 0 ? (
-              <button
-                type='button'
-                aria-expanded={showAll}
-                onClick={() => setShowAll((current) => !current)}
-                className='flex h-11 w-full items-center border-b border-[var(--dashboard-border-subtle)] text-left text-[12px] font-medium leading-4 text-[var(--dashboard-text-secondary)] hover:text-[var(--dashboard-text)] focus-visible:outline-none focus-visible:underline'
-              >
-                {showAll
-                  ? 'Show fewer apps'
-                  : `Show ${rest.length} more ${rest.length === 1 ? 'app' : 'apps'}`}
-              </button>
+              <ShowMoreButton
+                expanded={showAll}
+                count={rest.length}
+                noun='app'
+                onToggle={() => setShowAll((current) => !current)}
+              />
             ) : null}
           </div>
         )}

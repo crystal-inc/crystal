@@ -10,7 +10,11 @@ import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import type { LocalAiHost, ProviderPreparationProgress } from '@/platform';
 import { afterEach, expect, it } from 'vitest';
-import { PROVIDER_CONNECTORS } from '@/features/ai-agent/connectors/catalog/definitions';
+import type { AgentCatalogEntry } from '@repo/api-contracts';
+import {
+  acpConnectorDefinition,
+  PROVIDER_CONNECTORS,
+} from '@/features/ai-agent/connectors/catalog/definitions';
 import { ProviderConnector } from '@/features/ai-agent/connectors/ui/ProviderConnector';
 
 afterEach(cleanup);
@@ -265,4 +269,79 @@ it('announces browser sign-in only after the native host opens the browser', asy
     connector.getByText('Complete Claude Code sign-in in your browser…'),
   ).toBeTruthy();
   await act(async () => finish());
+});
+
+function acpDefinition(entry: Partial<AgentCatalogEntry> = {}) {
+  return acpConnectorDefinition({
+    id: 'acp:gemini',
+    displayName: 'Gemini',
+    tier: 'popular',
+    ...entry,
+  } as AgentCatalogEntry);
+}
+
+it('fills an ACP agent’s methods from its catalog entry: each agent method by name, then Direct API', () => {
+  const definition = acpDefinition({
+    signInMethods: [
+      { id: 'api', name: 'Gemini API key', kind: 'api-key' },
+      { id: 'oauth', name: 'Sign in with Google', kind: 'agent' },
+      { id: 'terminal', name: 'Terminal', kind: 'terminal' },
+    ],
+  });
+  expect(definition.methods).toEqual([
+    {
+      id: 'oauth',
+      label: 'Sign in with Google',
+      connectLabel: 'Sign in with Google',
+    },
+    {
+      id: 'api',
+      label: 'Direct API',
+      connectLabel: 'Connect with API',
+      takesApiKey: true,
+    },
+  ]);
+  expect(definition.apiKeyLabel).toBe('Gemini API key');
+  expect(definition.defaultMethod).toBe('oauth');
+});
+
+it('shows an ACP agent that signs in only in a terminal as a command line, with no method cards or button', async () => {
+  const user = userEvent.setup();
+  const prepareAgent: NonNullable<LocalAiHost['prepareAgent']> = async (
+    _id,
+    report,
+  ) => report({ phase: 'ready' });
+  render(
+    <ProviderConnector
+      definition={acpConnectorDefinition({
+        id: 'acp:opencode',
+        displayName: 'OpenCode',
+        tier: 'popular',
+        loginCommand: 'opencode acp --login',
+        signInMethods: [{ id: 'terminal', name: 'Terminal', kind: 'terminal' }],
+      })}
+      prepare={prepareAgent}
+      connectAgent={async () => ({ phase: 'connected' })}
+      terminalCommand='opencode acp --login'
+    />,
+  );
+  await user.click(screen.getByText('Connect OpenCode'));
+  expect(await screen.findByText('opencode acp --login')).toBeTruthy();
+  expect(screen.getByText(/Run/)).toBeTruthy();
+  expect(screen.queryByText('Connection method')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Connect|Sign in/ })).toBeNull();
+});
+
+it('puts the agent’s own message in an error line', async () => {
+  const user = userEvent.setup();
+  render(
+    <ProviderConnector
+      definition={acpDefinition()}
+      prepare={async (_id, report) => report({ phase: 'ready' })}
+      connectAgent={async () => ({ phase: 'connected' })}
+      unavailableMessage='Gemini could not start.'
+    />,
+  );
+  await user.click(screen.getByText('Connect Gemini'));
+  expect(screen.getByText('Gemini could not start.')).toBeTruthy();
 });

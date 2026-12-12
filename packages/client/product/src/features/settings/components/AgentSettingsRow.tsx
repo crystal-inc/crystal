@@ -20,7 +20,8 @@ export function AgentSettingsRow({
 }: {
   readonly mark: ReactNode;
   readonly name: string;
-  readonly company: string;
+  /** The company, or the registry's description of an ACP agent; left out when there is none. */
+  readonly company?: string;
   readonly status: { readonly label: string; readonly className: string };
   /** Not a button of its own: the row's summary is the one target and does the work. */
   readonly action?: {
@@ -36,9 +37,11 @@ export function AgentSettingsRow({
           <h2 className='text-[13px] font-medium leading-5 text-[var(--dashboard-text)]'>
             {name}
           </h2>
-          <p className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
-            {company}
-          </p>
+          {company ? (
+            <p className='truncate text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
+              {company}
+            </p>
+          ) : null}
         </div>
       </div>
       <div className='flex items-center gap-3'>

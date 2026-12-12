@@ -1,28 +1,38 @@
 import {
   MANAGED_PROVIDER_IDENTITIES,
+  type AcpAgentId,
+  type AgentCatalogEntry,
   type DeviceAgentAdapterId,
   type ManagedProvider,
-  type ProviderConnectionRequest,
 } from '@repo/api-contracts';
 
-type ConnectionMethod = Extract<
-  ProviderConnectionRequest,
-  { action: 'start' }
->['method'];
+/** A native provider's method is `subscription` or `api`; an ACP agent's is its catalog method's id. */
+export interface ProviderConnectorMethod<Id extends string = string> {
+  readonly id: Id;
+  readonly label: string;
+  readonly connectLabel: string;
+  /** The method signs in with an API key the user types: the key field shows. */
+  readonly takesApiKey?: true;
+}
 
-export interface ProviderConnectorDefinition {
-  readonly provider: ManagedProvider;
-  readonly adapterId: DeviceAgentAdapterId;
+export interface ProviderConnectorDefinition<
+  Provider extends ManagedProvider | AcpAgentId = ManagedProvider,
+  Method extends string = 'subscription' | 'api',
+> {
+  readonly provider: Provider;
+  /** Native providers only. */
+  readonly adapterId?: DeviceAgentAdapterId;
   readonly name: string;
   readonly company: string;
   readonly apiKeyLabel: string;
-  readonly defaultMethod: ConnectionMethod;
-  readonly methods: readonly {
-    readonly id: ConnectionMethod;
-    readonly label: string;
-    readonly connectLabel: string;
-  }[];
+  readonly defaultMethod: Method;
+  readonly methods: readonly ProviderConnectorMethod<Method>[];
 }
+
+export type AcpConnectorDefinition = ProviderConnectorDefinition<
+  AcpAgentId,
+  string
+>;
 
 const CONNECTION_METHODS = [
   {
@@ -30,7 +40,12 @@ const CONNECTION_METHODS = [
     label: 'Subscription',
     connectLabel: 'Connect with subscription',
   },
-  { id: 'api', label: 'Direct API', connectLabel: 'Connect with API' },
+  {
+    id: 'api',
+    label: 'Direct API',
+    connectLabel: 'Connect with API',
+    takesApiKey: true,
+  },
 ] as const satisfies ProviderConnectorDefinition['methods'];
 
 const PRESENTATION = {
@@ -57,3 +72,38 @@ export const PROVIDER_CONNECTORS: readonly ProviderConnectorDefinition[] =
     defaultMethod: 'subscription',
     methods: CONNECTION_METHODS,
   }));
+
+/**
+ * An ACP agent's connector, from its catalog entry: one card per `agent`-kind sign-in method, named
+ * by the agent, then `Direct API` when the agent has an API-key method. A terminal method has no
+ * card: the agent signs in there by the command its row shows. Pass an ACP entry only.
+ */
+export function acpConnectorDefinition(
+  entry: AgentCatalogEntry,
+): AcpConnectorDefinition {
+  const signInMethods = entry.signInMethods ?? [];
+  const methods: ProviderConnectorMethod[] = signInMethods
+    .filter((method) => method.kind === 'agent')
+    .map((method) => ({
+      id: method.id,
+      label: method.name,
+      connectLabel: method.name,
+    }));
+  const keyMethod = signInMethods.find((method) => method.kind === 'api-key');
+  if (keyMethod)
+    methods.push({
+      id: keyMethod.id,
+      label: 'Direct API',
+      connectLabel: 'Connect with API',
+      takesApiKey: true,
+    });
+  return {
+    // The caller lists the catalog's ACP entries only.
+    provider: entry.id as AcpAgentId,
+    name: entry.displayName,
+    company: entry.description ?? '',
+    apiKeyLabel: `${entry.displayName} API key`,
+    defaultMethod: methods[0]?.id ?? '',
+    methods,
+  };
+}
