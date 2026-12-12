@@ -1,4 +1,10 @@
-import { BLEND_MODES, EFFECT_TYPES, validateProgramUsage } from '@repo/paint';
+import {
+  BLEND_MODES,
+  EFFECT_TYPES,
+  normalizeColorStops,
+  validateProgramUsage,
+  type Paint,
+} from '@repo/paint';
 
 /**
  * A MINIMAL shape check for the JSON fills / strokes / effects a `.crystal` text can carry.
@@ -8,8 +14,9 @@ import { BLEND_MODES, EFFECT_TYPES, validateProgramUsage } from '@repo/paint';
  * subpath, and this package does not add engine exports. Until stage 3 wires the engine's
  * validator in, this rejects what would otherwise reach the scene graph as garbage (an
  * unknown paint type, a paint missing the fields its type requires, an unknown blend mode or
- * effect type) and nothing more: exact-key sets, stop ordering, content-hash shape and value
- * ranges beyond colour channels stay the engine's to decide.
+ * effect type) and nothing more: exact-key sets, content-hash shape and value ranges beyond
+ * colour channels stay the engine's to decide. Gradient stops are normalised rather than
+ * checked ({@link withNormalizedStops}), so they always meet the engine's rule.
  *
  * Each function returns an error message (without the attribute name) or `undefined`.
  */
@@ -165,4 +172,22 @@ export function listError(
     if (error) return error;
   }
   return undefined;
+}
+
+/**
+ * Fills or strokes whose gradient stops are normalised the way the engine stores them
+ * (`normalizeColorStops`: ids, 0..1 positions, ascending order), so a stop an agent wrote
+ * without an id or out of order cannot fail the scene snapshot later.
+ */
+export function withNormalizedStops<T extends { readonly paint: Paint }>(
+  items: readonly T[],
+): T[] {
+  return items.map((item) =>
+    'stops' in item.paint
+      ? {
+          ...item,
+          paint: { ...item.paint, stops: normalizeColorStops(item.paint.stops) },
+        }
+      : item,
+  );
 }

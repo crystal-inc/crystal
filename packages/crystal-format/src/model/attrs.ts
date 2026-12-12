@@ -39,6 +39,7 @@ import {
   effectError,
   fillError,
   listError,
+  withNormalizedStops,
   strokeError,
 } from './paintShape';
 import {
@@ -417,7 +418,9 @@ export function fillsFromAttrValue(
   }
   if (isArr(value)) {
     const error = listError(value, 'fill', fillError);
-    return error ? { error } : { fills: value as unknown as Fill[] };
+    return error
+      ? { error }
+      : { fills: withNormalizedStops(value as unknown as Fill[]) };
   }
   return { error: 'fill: expected a hex string or an array of fills' };
 }
@@ -489,7 +492,9 @@ const strokeSpec: AttrSpec<'strokes'> = {
     if (isArr(value)) {
       const error = listError(value, 'stroke', strokeError);
       if (error) return error;
-      draft.strokes = { strokes: value as unknown as Stroke[] };
+      draft.strokes = {
+        strokes: withNormalizedStops(value as unknown as Stroke[]),
+      };
       return undefined;
     }
     return 'stroke: expected a hex string or an array of strokes';
