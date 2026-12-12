@@ -1,7 +1,7 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { getNodeWorldBounds } from '../geometry';
 import type { Bounds } from '../geometry';
 import type { AlignAxis } from './alignNodes';
+import { nodeVisualWorldBounds, shiftAlongWorldAxis } from './shiftAlongAxis';
 
 export interface DistributeDelta {
   x?: number;
@@ -14,13 +14,13 @@ export interface DistributeDelta {
  * the interior nodes are repositioned so the gaps between consecutive
  * bounding boxes are equal.
  *
- * Returns a Map keyed by id with `{ x }` or `{ y }` updates for the interior
- * nodes only. Caller wraps the writes in `doc.atomic`. Does not
- * mutate the graph. No-op (empty map) when fewer than 3 nodes are supplied
- * or when the total span is zero / negative (degenerate / overlapping).
+ * Measured in WORLD space on each node's VISUAL box, exactly like
+ * `alignNodes`; the values returned are new LOCAL `x`/`y` (only the fields
+ * that change), so nested and rotated-parent layers land where the gaps say.
  *
- * V1 assumes axis-aligned nodes: the world-space top-left from
- * `getNodeWorldBounds` equals `transform.x` / `transform.y`.
+ * Caller wraps the writes in `doc.atomic`. Does not mutate the graph.
+ * No-op (empty map) when fewer than 3 nodes are supplied or when the total
+ * span is zero / negative (degenerate / overlapping).
  */
 export function distributeNodes(
   graph: SceneGraphLike,
@@ -36,9 +36,8 @@ export function distributeNodes(
 
   const entries: { id: string; bounds: Bounds }[] = [];
   for (const id of ids) {
-    const node = graph.getNode(id);
-    if (!node) continue;
-    entries.push({ id, bounds: getNodeWorldBounds(graph, id) });
+    const bounds = nodeVisualWorldBounds(graph, id);
+    if (bounds) entries.push({ id, bounds });
   }
   if (entries.length < 3) return out;
 
@@ -55,7 +54,14 @@ export function distributeNodes(
   let cursor = first[startKey] + first[sizeKey] + gap;
   for (let i = 1; i < entries.length - 1; i++) {
     const entry = entries[i]!;
-    out.set(entry.id, { [startKey]: cursor } as DistributeDelta);
+    const update = shiftAlongWorldAxis(
+      graph,
+      entry.id,
+      axis,
+      cursor - entry.bounds[startKey],
+    );
+    if (update.x !== undefined || update.y !== undefined)
+      out.set(entry.id, update);
     cursor += entry.bounds[sizeKey] + gap;
   }
   return out;

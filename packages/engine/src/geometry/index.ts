@@ -32,6 +32,7 @@ export {
   getWorldTransform,
   getParentWorldOffset,
   localPositionUnderParent,
+  localPositionAfterWorldShift,
 } from './worldTransform';
 export { getNodeWorldCorners, mapWorldBoxCorners } from './worldCorners';
 export {

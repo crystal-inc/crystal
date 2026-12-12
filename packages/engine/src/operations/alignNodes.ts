@@ -1,5 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { computeCombinedBounds, getNodeWorldBounds } from '../geometry';
+import { computeCombinedBounds } from '../geometry';
+import { nodeVisualWorldBounds, shiftAlongWorldAxis } from './shiftAlongAxis';
 
 export type AlignAxis = 'horizontal' | 'vertical';
 export type AlignAnchor = 'start' | 'center' | 'end';
@@ -18,12 +19,14 @@ export interface AlignDelta {
  *   axis=vertical,   anchor=center → align centre V
  *   axis=vertical,   anchor=end    → align bottom
  *
- * Returns a Map keyed by id with `{ x }` or `{ y }` updates. Caller wraps
- * the writes in `doc.atomic`. Does not mutate the graph.
+ * Everything is measured in WORLD space on each layer's VISUAL box (the
+ * bounds of its rotated corners), so a nested or rotated layer lines up with
+ * what is drawn. The values returned are each layer's new LOCAL `x`/`y`: the
+ * world offset is mapped into the layer's parent space, which under a rotated
+ * parent can change both fields (see `shiftAlongWorldAxis`). Only changed
+ * fields are present, and layers already in place are omitted.
  *
- * V1 assumes axis-aligned nodes (no rotation): the world-space top-left
- * returned by `getNodeWorldBounds` equals `transform.x` / `transform.y`
- * for axis-aligned nodes. Rotated-node alignment is out of scope.
+ * Caller wraps the writes in `doc.atomic`. Does not mutate the graph.
  */
 export function alignNodes(
   graph: SceneGraphLike,
@@ -37,16 +40,14 @@ export function alignNodes(
   const bbox = computeCombinedBounds(graph, new Set(ids));
   if (!Number.isFinite(bbox.x) || !Number.isFinite(bbox.y)) return out;
 
-  const targetAxis: 'x' | 'y' = axis === 'horizontal' ? 'x' : 'y';
   const bboxStart = axis === 'horizontal' ? bbox.x : bbox.y;
   const bboxSize = axis === 'horizontal' ? bbox.width : bbox.height;
 
   for (const id of ids) {
-    const node = graph.getNode(id);
-    if (!node) continue;
-    const worldBounds = getNodeWorldBounds(graph, id);
-    const nodeSize =
-      axis === 'horizontal' ? worldBounds.width : worldBounds.height;
+    const bounds = nodeVisualWorldBounds(graph, id);
+    if (!bounds) continue;
+    const nodeStart = axis === 'horizontal' ? bounds.x : bounds.y;
+    const nodeSize = axis === 'horizontal' ? bounds.width : bounds.height;
     let target: number;
     switch (anchor) {
       case 'start':
@@ -59,7 +60,8 @@ export function alignNodes(
         target = bboxStart + bboxSize - nodeSize;
         break;
     }
-    out.set(id, { [targetAxis]: target } as AlignDelta);
+    const update = shiftAlongWorldAxis(graph, id, axis, target - nodeStart);
+    if (update.x !== undefined || update.y !== undefined) out.set(id, update);
   }
   return out;
 }

@@ -4,6 +4,7 @@ import {
   decomposeAffine,
   invertAffine,
   mapAffinePoint,
+  mapAffineVector,
   nodeWorldAffine,
 } from './affine';
 
@@ -147,4 +148,37 @@ export function localPositionUnderParent(
     },
   );
   return { x: centre.x - width / 2, y: centre.y - height / 2 };
+}
+
+/**
+ * The local `x`/`y` that translates a node by `shift` IN WORLD SPACE, leaving
+ * its size, orientation and parent untouched.
+ *
+ * A world offset is measured along the world axes; the stored position is
+ * measured along the PARENT's axes. Only while every ancestor is unrotated and
+ * unscaled are the two the same vector, so the offset is mapped through the
+ * inverse of the parent's linear part: under a parent rotated by θ, a purely
+ * horizontal world shift becomes a local shift along both of the parent's axes.
+ * Writing the world target straight into `x`/`y` (or adding the world offset to
+ * them) is the bug this exists to prevent: a nested layer jumps by its
+ * parent's world origin, and a layer in a rotated frame drifts off axis.
+ *
+ * Translation commutes with the node's own rotation and skew (both act about
+ * its centre), so the box origin moves by exactly the mapped vector.
+ */
+export function localPositionAfterWorldShift(
+  graph: SceneGraphLike,
+  id: string,
+  shift: Point,
+): Point {
+  const node = graph.getNode(id);
+  if (!node) return { x: 0, y: 0 };
+  const { x, y } = node.components.transform;
+  const local = node.parentId
+    ? mapAffineVector(
+        invertAffine(nodeWorldAffine(graph, node.parentId)),
+        shift,
+      )
+    : shift;
+  return { x: x + local.x, y: y + local.y };
 }
