@@ -34,7 +34,6 @@ export type AiNoticeAction =
   | 'retry-turn'
   | 'retry-connection'
   | 'reload-models'
-  | 'set-up-agents'
   | 'reconnect-agent'
   | 'dismiss';
 
@@ -53,7 +52,6 @@ export const AI_NOTICE_ACTION_LABELS: Readonly<Record<AiNoticeAction, string>> =
     'retry-turn': 'Try again',
     'retry-connection': 'Retry',
     'reload-models': 'Reload',
-    'set-up-agents': 'Set up',
     'reconnect-agent': 'Reconnect',
     dismiss: 'Dismiss',
   };

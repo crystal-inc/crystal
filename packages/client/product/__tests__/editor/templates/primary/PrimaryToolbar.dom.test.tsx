@@ -39,9 +39,11 @@ function render(ui: Parameters<typeof renderDom>[0]) {
 
 function ResettablePrimaryToolbar({
   forceAiOpen,
+  availableModels,
   onSubmitAiPrompt,
 }: {
   forceAiOpen: boolean;
+  availableModels?: readonly AgentModelSummary[];
   onSubmitAiPrompt?(content: string): boolean;
 }) {
   const [resetVersion, resetToolbarTransientState] = useReducer(
@@ -57,6 +59,7 @@ function ResettablePrimaryToolbar({
     <PrimaryToolbar
       key={resetVersion}
       forceAiOpen={forceAiOpen}
+      availableModels={availableModels}
       onSubmitAiPrompt={onSubmitAiPrompt}
     />
   );
@@ -197,6 +200,57 @@ describe('PrimaryToolbar', () => {
     );
   });
 
+  it('disables send, with no notice, when the only model is signed out, and still opens the picker', async () => {
+    const user = userEvent.setup();
+    const onSubmitAiPrompt = vi.fn(() => true);
+    render(
+      <ToolbarWithCanvasSubmit
+        forceAiOpen
+        availableModels={[
+          {
+            id: 'device:claude-code-cli:sonnet',
+            displayName: 'Claude Sonnet',
+            executionLocation: 'device',
+            availability: 'unavailable',
+            unavailableReason: 'agent.provider-not-authenticated',
+          } as AgentModelSummary,
+        ]}
+        onSubmitAiPrompt={onSubmitAiPrompt}
+      />,
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Build a dashboard',
+    );
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
+    ).toBe(true);
+    const picker = screen.getByRole('combobox', { name: 'AI model' });
+    expect(picker.getAttribute('aria-disabled')).toBeNull();
+    await user.click(picker);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    expect(onSubmitAiPrompt).not.toHaveBeenCalled();
+  });
+
+  it('disables send when there is no agent, and the picker opens to the set-up option', async () => {
+    const user = userEvent.setup();
+    render(<ToolbarWithCanvasSubmit forceAiOpen availableModels={[]} />);
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Build a dashboard',
+    );
+    expect(screen.queryByText('Set up your agents')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
+    ).toBe(true);
+    await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+    expect(
+      screen.getByRole('option', { name: 'Set up your agents' }),
+    ).toBeTruthy();
+  });
+
   it('lets the user close and reopen the forced prompt on an empty canvas', async () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar forceAiOpen />);
@@ -234,6 +288,7 @@ describe('PrimaryToolbar', () => {
     render(
       <ToolbarWithCanvasSubmit
         forceAiOpen
+        availableModels={START_MODELS}
         onSubmitAiPrompt={onSubmitAiPrompt}
       />,
     );
@@ -245,7 +300,10 @@ describe('PrimaryToolbar', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     expect(onSubmitAiPrompt).toHaveBeenCalledOnce();
-    expect(onSubmitAiPrompt).toHaveBeenCalledWith('Build a pricing page');
+    expect(onSubmitAiPrompt).toHaveBeenCalledWith(
+      'Build a pricing page',
+      'gpt-5.6-luna',
+    );
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
   });
 
@@ -255,6 +313,7 @@ describe('PrimaryToolbar', () => {
     render(
       <ToolbarWithCanvasSubmit
         forceAiOpen
+        availableModels={START_MODELS}
         onSubmitAiPrompt={onSubmitAiPrompt}
       />,
     );
@@ -276,6 +335,7 @@ describe('PrimaryToolbar', () => {
     render(
       <ResettablePrimaryToolbar
         forceAiOpen
+        availableModels={START_MODELS}
         onSubmitAiPrompt={onSubmitAiPrompt}
       />,
     );

@@ -83,6 +83,7 @@ function value(): AgentChatContextValue {
       diagnostics: [],
       modelCatalogStatus: 'ready',
       selectedModelId: '',
+      modelNeedsAction: false,
       modelLocked: false,
       running: false,
       sending: false,
@@ -155,6 +156,55 @@ describe('AgentChat compounds', () => {
       expect(within(picker).queryByLabelText('AI Crystal')).toBeNull();
     },
   );
+
+  it('disables send, with no notice above the prompt, while the model needs action', async () => {
+    const chat = value();
+    render(
+      <AgentChat.Provider
+        value={{
+          ...chat,
+          state: {
+            ...chat.state,
+            selectedModelId: 'device:acp:gemini:pro',
+            modelNeedsAction: true,
+            draft: 'Build a dashboard',
+          },
+        }}
+      >
+        <AgentChat.Composer />
+      </AgentChat.Provider>,
+    );
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
+    ).toBe(true);
+    const picker = screen.getByRole('combobox', { name: 'AI model' });
+    expect(picker.getAttribute('aria-disabled')).toBeNull();
+    await userEvent.click(picker);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+
+  it('keeps send enabled when the selected model needs nothing', () => {
+    const chat = value();
+    render(
+      <AgentChat.Provider
+        value={{
+          ...chat,
+          state: {
+            ...chat.state,
+            selectedModelId: 'crystal:flash',
+            draft: 'Build a dashboard',
+          },
+        }}
+      >
+        <AgentChat.Composer />
+      </AgentChat.Provider>,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
+    ).toBe(false);
+  });
 
   it('makes URLs clickable in terminal provider errors', () => {
     const chat = value();

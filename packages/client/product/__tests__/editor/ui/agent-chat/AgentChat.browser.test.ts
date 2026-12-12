@@ -31,6 +31,7 @@ function conversationValue(
       diagnostics: [],
       modelCatalogStatus: 'ready',
       selectedModelId: '',
+      modelNeedsAction: false,
       modelLocked: false,
       running: false,
       sending: false,

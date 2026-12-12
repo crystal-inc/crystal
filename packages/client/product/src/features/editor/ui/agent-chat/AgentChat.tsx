@@ -86,7 +86,6 @@ import {
   type AgentChatActivityBlock,
 } from '@/features/agent/domain/agentChatBlocks';
 import './AgentChat.css';
-import { useOpenSettings } from '@/features/settings/useOpenSettings';
 
 /** Layout for an agent session; data and behavior come through the provider. */
 export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
@@ -1142,7 +1141,6 @@ function TurnActions({ turn }: { turn: AgentChatTurnView }) {
 }
 
 function Composer() {
-  const openAgentSettings = useOpenSettings('agents');
   const { state, actions, meta, composerRef } = useAgentChatContext();
   const [pendingModel, setPendingModel] = useState<{
     sessionId: string;
@@ -1184,7 +1182,6 @@ function Composer() {
         notices={state.notices}
         handlers={{
           'reload-models': actions.reloadModels,
-          'set-up-agents': openAgentSettings,
           'retry-connection': actions.retryConnection,
           dismiss: actions.dismissNotice,
         }}
@@ -1224,6 +1221,7 @@ function Composer() {
         submitDisabled={
           state.sending ||
           state.selectedModelId === '' ||
+          state.modelNeedsAction ||
           (state.paused && state.modelLocked)
         }
         attachments={state.attachments}

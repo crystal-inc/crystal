@@ -124,6 +124,8 @@ export interface AgentChatState {
   /** Whether the model catalogue is loading, failed or arrived: the picker waits for it. */
   readonly modelCatalogStatus: AgentModelCatalogStatus;
   readonly selectedModelId: string;
+  /** The selected model cannot run until the user acts in the picker (P7): send is disabled. */
+  readonly modelNeedsAction: boolean;
   readonly modelLocked: boolean;
   readonly allowedModelIds?: readonly string[];
   readonly running: boolean;

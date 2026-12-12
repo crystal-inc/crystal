@@ -3,6 +3,7 @@ import type {
   AgentModelSummary,
 } from '@repo/api-contracts';
 import { useState } from 'react';
+import { useModelPickerView } from '@/features/ai-agent/core/hooks/useModelPickerView';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
@@ -24,7 +25,6 @@ import {
 } from '@/features/ai-agent/domain/aiNotices';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import { EditorToolBars } from './EditorToolBars';
-import { useOpenSettings } from '@/features/settings/useOpenSettings';
 
 function ToolbarAiChatInput({
   autoFocus,
@@ -45,7 +45,12 @@ function ToolbarAiChatInput({
   onSelectModel(modelId: string): void;
   onSubmit(content: string, modelId?: string): boolean;
 }) {
-  const openAgentSettings = useOpenSettings('agents');
+  const modelNeedsAction = useModelPickerView({
+    models: availableModels,
+    diagnostics: agentAvailabilityDiagnostics,
+    value: modelId,
+    status: modelCatalogStatus,
+  }).needsAction;
   const [value, setValue] = useState('');
   const notices = composerNotices({
     catalog: {
@@ -62,7 +67,6 @@ function ToolbarAiChatInput({
         notices={notices}
         handlers={{
           'reload-models': onReloadModels,
-          'set-up-agents': openAgentSettings,
         }}
       />
       <AiChatInput
@@ -80,6 +84,7 @@ function ToolbarAiChatInput({
             status={modelCatalogStatus}
           />
         }
+        submitDisabled={modelNeedsAction || modelId === ''}
         value={value}
         onValueChange={setValue}
         onSubmit={(content) => {

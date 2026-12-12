@@ -67,6 +67,7 @@ import {
 } from '../domain/agentPromptHistory';
 import { useAgentCatalog } from '../queries/useAgentCatalog';
 import { useAgentQueryCache } from '../queries/useAgentQueryCache';
+import { useModelPickerView } from '@/features/ai-agent/core/hooks/useModelPickerView';
 import { modelCatalogStatus, useAgentModels } from '../queries/useAgentModels';
 import { useAgentSessions } from '../queries/useAgentSessions';
 import {
@@ -426,6 +427,20 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     }
   };
 
+  const allowedModelIds =
+    input.sessionId !== null && executionLocation
+      ? models
+          .filter((model) => model.executionLocation === executionLocation)
+          .map((model) => model.id)
+      : undefined;
+  const modelNeedsAction = useModelPickerView({
+    models,
+    diagnostics,
+    allowedModelIds,
+    value: selectedModelId,
+    status: catalogStatus,
+  }).needsAction;
+
   const notices: AiNotice[] = [
     ...composerNotices({
       catalog: { status: catalogStatus, models, diagnostics },
@@ -460,13 +475,8 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       modelCatalogStatus: catalogStatus,
       selectedModelId,
       modelLocked,
-      ...(input.sessionId !== null && executionLocation
-        ? {
-            allowedModelIds: models
-              .filter((model) => model.executionLocation === executionLocation)
-              .map((model) => model.id),
-          }
-        : {}),
+      modelNeedsAction,
+      ...(allowedModelIds ? { allowedModelIds } : {}),
       running,
       paused,
       connectionLost,

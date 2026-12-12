@@ -1,0 +1,35 @@
+import type {
+  AgentAvailabilityDiagnostic,
+  AgentModelSummary,
+} from '@repo/api-contracts';
+import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
+import type { AgentModelCatalogStatus } from '../../domain/aiNotices';
+import { modelPickerView } from '../../domain/modelPicker';
+
+/**
+ * What the model picker shows for these models and this selection. The picker, and every
+ * composer that disables send while the model needs action, read the same view.
+ */
+export function useModelPickerView({
+  models,
+  diagnostics,
+  allowedModelIds,
+  value,
+  status,
+}: Readonly<{
+  models: readonly AgentModelSummary[];
+  diagnostics?: readonly AgentAvailabilityDiagnostic[];
+  allowedModelIds?: readonly string[];
+  value: string;
+  status: AgentModelCatalogStatus;
+}>) {
+  const catalog = useAgentCatalog();
+  return modelPickerView({
+    models,
+    catalog: catalog.data,
+    ...(allowedModelIds ? { allowedModelIds } : {}),
+    selectedModelId: value,
+    status,
+    ...(diagnostics ? { diagnostics } : {}),
+  });
+}

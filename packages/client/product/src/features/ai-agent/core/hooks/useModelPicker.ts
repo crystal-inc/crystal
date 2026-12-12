@@ -3,12 +3,11 @@ import type {
   AgentId,
   AgentModelSummary,
 } from '@repo/api-contracts';
-import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
 import { useOpenSettings } from '@/features/settings/useOpenSettings';
 import { useReconnectAgent } from '../../connectors/core/hooks/useReconnectAgent';
 import type { AgentModelCatalogStatus } from '../../domain/aiNotices';
 import { isAcpAgentId } from '../../domain/deviceAgents';
-import { modelPickerView } from '../../domain/modelPicker';
+import { useModelPickerView } from './useModelPickerView';
 
 /**
  * What the model picker shows and does about it: the derived view, and the one fix per
@@ -27,16 +26,14 @@ export function useModelPicker({
   value: string;
   status: AgentModelCatalogStatus;
 }>) {
-  const catalog = useAgentCatalog();
   const { reconnect, recheck } = useReconnectAgent();
   const openAgentSettings = useOpenSettings('agents');
-  const view = modelPickerView({
+  const view = useModelPickerView({
     models,
-    catalog: catalog.data,
-    ...(allowedModelIds ? { allowedModelIds } : {}),
-    selectedModelId: value,
+    diagnostics,
+    allowedModelIds,
+    value,
     status,
-    ...(diagnostics ? { diagnostics } : {}),
   });
   return {
     view,
