@@ -146,7 +146,7 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     handleKeydown: (event) => {
       if (isInputOwnedEvent(event) || !isCurrent()) return;
       handleSelectionShortcut(event, binding);
-      handleZoomShortcut(event, binding);
+      handleZoomShortcut(event, session);
     },
   };
   const session: CanvasSession = {

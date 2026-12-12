@@ -6,6 +6,8 @@ import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
 import { duplicateFromSelection } from '@/features/editor/core/operations/interactive/duplicateFromSelection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
+import { flipFromSelection } from '@/features/editor/core/operations/interactive/flipFromSelection';
+import { toggleVisibilityFromSelection } from '@/features/editor/core/operations/interactive/toggleVisibilityFromSelection';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import {
   addAutoLayoutFromSelection,
@@ -34,6 +36,11 @@ export const DETACH_INSTANCE_SHORTCUT_ID = 'detach-instance';
 export const DUPLICATE_SHORTCUT_ID = 'duplicate';
 export const ADD_AUTO_LAYOUT_SHORTCUT_ID = 'add-auto-layout';
 export const REMOVE_AUTO_LAYOUT_SHORTCUT_ID = 'remove-auto-layout';
+export const TOGGLE_VISIBILITY_SHORTCUT_ID = 'toggle-visibility';
+export const FLIP_SHORTCUT_IDS = {
+  horizontal: 'flip-horizontal',
+  vertical: 'flip-vertical',
+} as const;
 
 export const LAYER_ORDER_SHORTCUT_IDS = {
   front: 'bring-to-front',
@@ -180,6 +187,32 @@ export const SHORTCUTS: Shortcut[] = [
     tool: 'move',
     subTool: DETACH_INSTANCE_SHORTCUT_ID,
     onSelect: detachInstanceFromSelection,
+    action: true,
+  },
+  // Figma's show/hide and flip keys. Exact modifier matching keeps them apart
+  // from H (Hand), V (Move), Alt+H/V (align) and Cmd+Alt+H/V (distribute).
+  {
+    key: 'h',
+    modifiers: ['ctrl', 'shift'],
+    tool: 'move',
+    subTool: TOGGLE_VISIBILITY_SHORTCUT_ID,
+    onSelect: (canvas) => void toggleVisibilityFromSelection(canvas),
+    action: true,
+  },
+  {
+    key: 'h',
+    modifiers: ['shift'],
+    tool: 'move',
+    subTool: FLIP_SHORTCUT_IDS.horizontal,
+    onSelect: (canvas) => void flipFromSelection('horizontal', canvas),
+    action: true,
+  },
+  {
+    key: 'v',
+    modifiers: ['shift'],
+    tool: 'move',
+    subTool: FLIP_SHORTCUT_IDS.vertical,
+    onSelect: (canvas) => void flipFromSelection('vertical', canvas),
     action: true,
   },
 ];

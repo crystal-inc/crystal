@@ -2,7 +2,7 @@ import { useEffectiveSize } from '@/features/editor/core/hooks/useEffectiveSize'
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import { commonOrMixed } from '@/features/editor/core/utils/mixed';
 import { useLiveSceneTargets } from '../../../core/hooks/useLiveSceneTargets';
-import { flipTransform, type FlipAxis } from '@repo/engine/geometry';
+import type { FlipAxis } from '@repo/engine/geometry';
 import type { ResolvedSceneTarget, SceneTarget } from '@repo/engine/scene';
 import { getGeometryConfig, type BaseNode } from '@repo/engine/nodes';
 import {
@@ -16,7 +16,11 @@ import {
 } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
-import { flipSelection } from '@/features/editor/core/operations/flipSelection';
+import {
+  flipEditIntents,
+  flipLabel,
+  flipSelection,
+} from '@/features/editor/core/operations/flipSelection';
 import { PROPERTY_TARGET } from '../propertyTargets';
 import { useCanvasRuntime } from '@/features/editor/core/hooks/useCanvasRuntime';
 import { getNodeAutoLayout, hasAutoLayout } from '@repo/engine/layout';
@@ -360,7 +364,7 @@ export function useTransform(
     setRotation(base + QUARTER_TURN_DEGREES);
   };
 
-  const writeFlip = (label: string, axis: FlipAxis) => {
+  const writeFlip = (axis: FlipAxis) => {
     const live = readTargets();
     const nodeIds = live.flatMap(({ target }) =>
       target.kind === 'node' ? [target.nodeId] : [],
@@ -370,27 +374,7 @@ export function useTransform(
       if (state) void flipSelection(nodeIds, axis, session ?? undefined, state);
       return;
     }
-    emit(label, () =>
-      readTargets().flatMap(({ target, node }) => {
-        const next = flipTransform(
-          {
-            flipHorizontal: node.components.transform.flipHorizontal ?? false,
-            rotation: node.components.transform.rotation,
-            skew: node.components.transform.skew,
-          },
-          axis,
-        );
-        return [
-          createSetPropertyIntent(
-            target,
-            PROPERTY_TARGET.transform.flipHorizontal,
-            next.flipHorizontal,
-          ),
-          transformIntent(target, 'rotation', next.rotation),
-          transformIntent(target, 'skew', next.skew),
-        ];
-      }),
-    );
+    emit(flipLabel(axis), () => flipEditIntents(readTargets(), axis));
   };
 
   return {
@@ -409,8 +393,7 @@ export function useTransform(
     heightEdit: sizeEditBinding('height', EDIT_LABEL.height),
     setRotation,
     rotate90,
-    toggleFlipHorizontal: () =>
-      writeFlip(EDIT_LABEL.flipHorizontal, 'horizontal'),
-    toggleFlipVertical: () => writeFlip(EDIT_LABEL.flipVertical, 'vertical'),
+    toggleFlipHorizontal: () => writeFlip('horizontal'),
+    toggleFlipVertical: () => writeFlip('vertical'),
   };
 }
