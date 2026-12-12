@@ -1157,6 +1157,33 @@ describe('CreationHandler: authored viewport-box creation', () => {
     },
   );
 
+  it('nests a Section clicked or dragged inside a frame in a section the same way', async () => {
+    for (const drag of [false, true]) {
+      const section = createNode('section', {
+        transform: { x: 0, y: 0, width: 600, height: 600, rotation: 0 },
+      });
+      h.graph.addNode(section);
+      const frame = createNode('frame', {
+        transform: { x: 20, y: 20, width: 400, height: 400, rotation: 0 },
+      });
+      h.graph.addNode(frame, section.id);
+      h.setTool('frame', 'section');
+      h.handler.onPointerDown(down(100, 100), canvas);
+      if (drag) await h.handler.onPointerMove(move(200, 200), canvas);
+      await h.handler.onPointerUp(
+        up(drag ? 200 : 100, drag ? 200 : 100),
+        canvas,
+      );
+      const created = [...h.graph.getAllNodes().values()].find(
+        (node) => node.id !== section.id && node.id !== frame.id,
+      )!;
+      expect(created.type).toBe('section');
+      expect(created.parentId).toBe(section.id);
+      clearSettledCreation(h, created.id);
+      h.graph.removeNode(section.id);
+    }
+  });
+
   it('withholds insertion chrome and children for both a locked frame and an instance', async () => {
     for (const restriction of ['lock', 'instance'] as const) {
       const parent = createNode('frame', {

@@ -6,7 +6,6 @@ import {
   mapAffinePoint,
   IDENTITY_AFFINE,
   invertAffine,
-  screenToWorld,
   type Point,
 } from '@repo/engine/geometry';
 import {
@@ -18,7 +17,6 @@ import {
   type SceneTargetKey,
 } from '@repo/engine/scene';
 import {
-  canAcceptChildInGraph,
   normalizeTransformForWrite,
   createNode as engineCreateNode,
   getCreationDefinitionByType,
@@ -54,7 +52,11 @@ import {
 } from '../InteractionLayer';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE, LINE_ANGLE_SNAP_DEGREES } from '../../config';
-import { resolveCreationStart } from '../helpers/resolveCreationStart';
+import {
+  resolveCreationParent,
+  resolveCreationStart,
+} from '../helpers/resolveCreationStart';
+import { pointerWorld } from '../helpers/pointerWorld';
 import { applyFramePlacementDefaults } from '../helpers/applyFramePlacementDefaults';
 import { CreationSnapSession } from '../helpers/CreationSnapSession';
 import { CreationInsertion } from '../helpers/CreationInsertion';
@@ -88,7 +90,6 @@ import { selectedNodeIds } from '../../selection/projectSceneSelection';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
   autoLayoutWorldAffine,
-  findCanvasInsertionTarget,
   publishAutoLayoutInsertion,
   watchAutoLayoutInsertion,
 } from '../../render-core/chrome/AutoLayoutInsertionPreview';
@@ -282,7 +283,10 @@ export class CreationHandler extends BaseInputHandler {
     if (!config) return null;
     if (
       config.interaction.kind === 'text-box' &&
-      this.resolveExistingTextEntry(this.toWorld(event, canvas), event)
+      this.resolveExistingTextEntry(
+        pointerWorld(this.context, event, canvas),
+        event,
+      )
     )
       return 'edit-element';
     return 'create-element';
@@ -302,7 +306,7 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
     const config = this.config;
-    const worldPoint = this.toWorld(event, canvas);
+    const worldPoint = pointerWorld(this.context, event, canvas);
     this.existingTextEntry =
       config.interaction.kind === 'text-box'
         ? this.resolveExistingTextEntry(worldPoint, event)
@@ -360,7 +364,7 @@ export class CreationHandler extends BaseInputHandler {
     this.snapBypass = normalizeCanvasModifiers(event).snapBypass;
     this.shiftConstrained = event.shiftKey;
     this.pointerMoveCount += 1;
-    const worldPoint = this.toWorld(event, canvas);
+    const worldPoint = pointerWorld(this.context, event, canvas);
     this.lastRawPoint = worldPoint;
     const drag = this.tracker.update(
       worldPoint,
@@ -963,29 +967,13 @@ export class CreationHandler extends BaseInputHandler {
     }
   }
 
-  /**
-   * The frame the drag started inside, when the guard rules allow this child
-   * type there (e.g. slice must live at root). `null` = document root. A lazy
-   * child is built only when a candidate parent exists.
-   */
+  /** The container a click creates `child` in (`null` = page root). */
   private resolveParent(child: BaseNode | (() => BaseNode)): string | null {
-    const graph = this.context.state.getGraph();
-    const candidateParentId = findCanvasInsertionTarget(
+    return resolveCreationParent(
       this.context,
-      effectiveSceneGraph(graph, this.context.localScene),
       { x: this.startX, y: this.startY },
+      child,
     );
-    const candidateParent = candidateParentId
-      ? graph.getNode(candidateParentId)
-      : null;
-    return candidateParent &&
-      canAcceptChildInGraph(
-        graph,
-        candidateParent,
-        typeof child === 'function' ? child() : child,
-      )
-      ? candidateParentId
-      : null;
   }
 
   private localCreationPoint(
@@ -1227,16 +1215,6 @@ export class CreationHandler extends BaseInputHandler {
     }));
     this.authoredCreation?.gesture.cancel();
     this.reset();
-  }
-
-  private toWorld(event: PointerEvent, canvas: HTMLCanvasElement): Point {
-    const rect = canvas.getBoundingClientRect();
-    const viewport = this.context.state.getViewport();
-    return screenToWorld(
-      event.clientX - rect.left,
-      event.clientY - rect.top,
-      viewport,
-    );
   }
 
   private resolveExistingTextEntry(
