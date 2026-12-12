@@ -154,7 +154,8 @@ export function modelPickerView({
   selectedModelId: string;
 }>): ModelPickerView {
   const selected = models.find((model) => model.id === selectedModelId);
-  const settled = status === 'ready' && !catalogPending;
+  const modelsReady = status === 'ready';
+  const settled = modelsReady && !catalogPending;
   const hasSelection = selectedModelId !== '';
   const cannotRun = hasSelection && selected?.availability !== 'available';
   const providers = pickerProviders(models, catalog, allowedModelIds).map(
@@ -199,8 +200,10 @@ export function modelPickerView({
   // D4 for a selection no device agent owns: an AI Crystal model's reason goes on the
   // `AI Crystal` group, an agentless device model's on the local section. A missing id without
   // a device adapter is an AI Crystal one, as the trigger's icon says.
+  // Only a device agent's state waits for the agent catalog: the reason of an AI Crystal or
+  // agentless model comes from the models alone.
   const selectedNote =
-    settled && !selectedAgentId && cannotRun
+    modelsReady && !selectedAgentId && cannotRun
       ? unavailableMessage(selected, undefined)
       : null;
   const crystalNote =
@@ -219,7 +222,7 @@ export function modelPickerView({
     visible: providers.length > 0 || localModelsExpected(models, diagnostics),
     note:
       localNote ??
-      (providers.length === 0 && agentlessModels.length === 0
+      (!catalogPending && providers.length === 0 && agentlessModels.length === 0
         ? localModelsNote(models, diagnostics)
         : null),
   };
@@ -244,12 +247,17 @@ export function modelPickerView({
         : 'text-list';
 
   const selectable = selectableModelIds.size;
+  // A selection a device agent owns waits for the agent catalog; one it does not own, and the
+  // models' own state, do not.
+  const selectionSettled = selectedAgentId ? settled : modelsReady;
   const needsAction =
-    settled &&
+    modelsReady &&
     layout !== 'set-up' &&
-    ((selected !== undefined && selected.availability !== 'available') ||
-      (hasSelection && selected === undefined) ||
-      (!hasSelection &&
+    ((selectionSettled &&
+      ((selected !== undefined && selected.availability !== 'available') ||
+        (hasSelection && selected === undefined))) ||
+      (settled &&
+        !hasSelection &&
         selectable === 0 &&
         providers.some((provider) => provider.state.kind === 'signed-out')));
 

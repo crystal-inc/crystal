@@ -715,3 +715,77 @@ describe('modelPickerView while the agent catalog has not answered', () => {
     expect(view.needsAction).toBe(true);
   });
 });
+
+describe('modelPickerView catalog wait (N1, N2)', () => {
+  it('N1: the local section’s note waits for the agent catalog too', () => {
+    const pending = modelPickerView({
+      ...base,
+      models: [opencode],
+      catalogPending: true,
+      selectedModelId: opencode.id,
+    });
+    expect(pending.localSection.note).toBeNull();
+
+    const answered = modelPickerView({
+      ...base,
+      models: [opencode],
+      catalog: catalog(entries.opencode!),
+      selectedModelId: opencode.id,
+    });
+    expect(answered.localSection.note).toBeNull();
+    expect(answered.providers[0]!.state.kind).toBe('signed-out');
+  });
+
+  it('N2: an AI Crystal selection needs action without waiting for the catalog', () => {
+    const crystalDown = model(crystal.id, crystal.displayName, {
+      executionLocation: 'crystal',
+      availability: 'unavailable',
+    });
+    const view = modelPickerView({
+      ...base,
+      models: [crystalDown],
+      catalogPending: true,
+      selectedModelId: crystal.id,
+    });
+    expect(view.needsAction).toBe(true);
+    expect(view.crystalNote).toBe('Flash 3 is unavailable.');
+  });
+
+  it('N2: a missing AI Crystal id needs action without waiting for the catalog', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [],
+      catalogPending: true,
+      selectedModelId: 'crystal:google-vertex:retired',
+    });
+    expect(view.needsAction).toBe(true);
+    expect(view.crystalNote).toBe(
+      'This model is no longer available. Start a new conversation.',
+    );
+  });
+
+  it('N2: an agentless device model needs action without waiting for the catalog', () => {
+    const down = model('local-1', 'Plain local', {
+      availability: 'unavailable',
+      unavailableReason: 'agent.process-startup-failed',
+    } as Partial<AgentModelSummary>);
+    const view = modelPickerView({
+      ...base,
+      models: [down],
+      catalogPending: true,
+      selectedModelId: down.id,
+    });
+    expect(view.needsAction).toBe(true);
+    expect(view.localSection.note).toBe('Plain local is unavailable.');
+  });
+
+  it('N2: a device agent’s model still waits for the catalog', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [opencode],
+      catalogPending: true,
+      selectedModelId: opencode.id,
+    });
+    expect(view.needsAction).toBe(false);
+  });
+});
