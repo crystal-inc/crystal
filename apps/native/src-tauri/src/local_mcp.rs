@@ -146,7 +146,9 @@ pub struct HostScope {
     user_id: String,
     session_id: String,
     library_id: String,
-    document_id: String,
+    /// The file open in the editor; absent while no file is open (the dashboard).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    document_id: Option<String>,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -856,5 +858,15 @@ mod tests {
         .unwrap();
         assert!(super::resolve_reply(raw, "request").is_err());
         assert!(serde_json::from_value::<super::ControlReply>(serde_json::json!({"id":"request", "result":{"origin":"http://127.0.0.1:23589", "clients":[], "credential":"secret"}})).is_err());
+    }
+
+    #[test]
+    fn a_host_with_no_file_open_is_scoped_to_its_library_alone() {
+        let library = serde_json::json!({"userId":"user", "sessionId":"session", "libraryId":"library"});
+        let scope: super::HostScope = serde_json::from_value(library.clone()).unwrap();
+        // Sent to the relay exactly as received: no `documentId`, not even `null`.
+        assert_eq!(serde_json::to_value(&scope).unwrap(), library);
+        let file: super::HostScope = serde_json::from_value(serde_json::json!({"userId":"user", "sessionId":"session", "libraryId":"library", "documentId":"document"})).unwrap();
+        assert_ne!(scope, file);
     }
 }

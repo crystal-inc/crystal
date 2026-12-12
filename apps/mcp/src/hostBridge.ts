@@ -26,7 +26,7 @@ const digest = (value: string) =>
 const MAX_BODY_BYTES = MCP_HOST_MAX_BODY_BYTES;
 const POLL_MS = 25_000;
 const NO_HOST =
-  'No authenticated Crystal host is connected. Open Crystal and connect the current workspace.';
+  'No signed-in Crystal is connected. Open Crystal and sign in.';
 type Pending = {
   readonly connectionId: string;
   cancel(error: Error): void;

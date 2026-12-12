@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   COMMENTS_TOOL,
+  CREATE_FILE_TOOL,
+  CreateFileInputSchema,
+  LIST_FILES_TOOL,
   CommentsInputSchema,
   EXPORT_TOOL,
   ExportInputSchema,
@@ -10,11 +13,19 @@ import {
 
 describe('editor-side MCP tool contracts', () => {
   it('publishes one JSON-safe catalog entry per tool', () => {
-    const tools = [EXPORT_TOOL, NAVIGATE_TOOL, COMMENTS_TOOL];
+    const tools = [
+      EXPORT_TOOL,
+      NAVIGATE_TOOL,
+      COMMENTS_TOOL,
+      LIST_FILES_TOOL,
+      CREATE_FILE_TOOL,
+    ];
     expect(tools.map((tool) => tool.name)).toEqual([
       'export',
       'navigate',
       'comments',
+      'list_files',
+      'create_file',
     ]);
     for (const tool of tools) {
       expect(tool.description.length).toBeGreaterThan(40);
@@ -25,6 +36,21 @@ describe('editor-side MCP tool contracts', () => {
     }
     expect(EXPORT_TOOL.readOnly).toBe(true);
     expect(COMMENTS_TOOL.readOnly).toBe(false);
+    expect(LIST_FILES_TOOL.readOnly).toBe(true);
+    expect(CREATE_FILE_TOOL.readOnly).toBe(false);
+  });
+
+  it('create_file takes only an optional, bounded name', () => {
+    expect(CreateFileInputSchema.parse({ name: '  Landing  ' })).toEqual({
+      name: 'Landing',
+    });
+    expect(CreateFileInputSchema.safeParse({}).success).toBe(true);
+    expect(
+      CreateFileInputSchema.safeParse({ name: 'x'.repeat(201) }).success,
+    ).toBe(false);
+    expect(
+      CreateFileInputSchema.safeParse({ name: 'A', location: 'trash' }).success,
+    ).toBe(false);
   });
 
   it('export takes exactly one target kind and bounds it', () => {

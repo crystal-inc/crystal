@@ -17,7 +17,12 @@ const scope = {
   libraryId: 'library',
   documentId: 'document',
 };
-async function fixture() {
+async function fixture(hostScope: {
+  userId: string;
+  sessionId: string;
+  libraryId: string;
+  documentId?: string;
+} = scope) {
   let origin = '';
   const backendVerify = vi.fn(async () => {
     throw new HostAccessError('revoked', 401);
@@ -57,7 +62,7 @@ async function fixture() {
   const authorization = signLocalHostAuthorization(
     'installation',
     binding,
-    scope,
+    hostScope,
     Date.now() + 60_000,
   );
   const post = (
@@ -360,6 +365,34 @@ it('an agent connected by address goes on with the file the user opens next; a b
     const followed = call('address');
     await answer(second);
     await expect(followed).resolves.toBeDefined();
+  } finally {
+    await f.close();
+  }
+});
+
+it('serves calls through a host with no file open (library-only scope)', async () => {
+  const { documentId: _file, ...library } = scope;
+  const f = await fixture(library);
+  try {
+    const registered = await f.register();
+    expect(registered.status).toBe(200);
+    const { hostToken } = await registered.json();
+    const call = f.bridge.execution.execute(
+      'list_files',
+      {},
+      { connectionId: 'agent', signal: new AbortController().signal },
+    );
+    const command = await (await f.poll(hostToken)).json();
+    expect(command).toMatchObject({ kind: 'call', name: 'list_files' });
+    await f.post(
+      '/host/results',
+      {
+        callId: command.callId,
+        result: { content: [], structuredContent: { files: [] } },
+      },
+      hostToken,
+    );
+    expect((await call).structuredContent).toEqual({ files: [] });
   } finally {
     await f.close();
   }

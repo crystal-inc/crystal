@@ -108,3 +108,36 @@ it('contracts reject unknown fields, public bypasses and oversized scope', () =>
       localMcpHostScopeSchema.safeParse({ ...scope, userId: value }).success,
     ).toBe(false);
 });
+
+it('admits a library-only scope (no file open) that never stands for a file', () => {
+  const now = Date.now();
+  const { documentId: _file, ...library } = scope;
+  const proof = signLocalHostAuthorization(
+    'installation',
+    binding,
+    library,
+    now + 60_000,
+  );
+  expect('documentId' in proof.claims.scope).toBe(false);
+  expect(
+    verifyLocalHostAuthorization('installation', proof, binding, now),
+  ).toEqual(proof.claims);
+  // Naming a file in a library-only proof, or dropping it from a file's, breaks the proof.
+  const widened = {
+    ...proof,
+    claims: { ...proof.claims, scope: { ...library, documentId: 'document' } },
+  };
+  expect(() =>
+    verifyLocalHostAuthorization('installation', widened, binding, now),
+  ).toThrow();
+  const file = signLocalHostAuthorization(
+    'installation',
+    binding,
+    scope,
+    now + 60_000,
+  );
+  const narrowed = { ...file, claims: { ...file.claims, scope: library } };
+  expect(() =>
+    verifyLocalHostAuthorization('installation', narrowed, binding, now),
+  ).toThrow();
+});

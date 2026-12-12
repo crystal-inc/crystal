@@ -424,7 +424,11 @@ export function createLocalAgentDocuments(
   }
 
   return {
-    /** An editor view owns its exact document until its signal aborts. */
+    /**
+     * An editor of the exact document owns it until its signal aborts: a view, or the MCP host
+     * working on the file in the background (`features/mcp-host`), which answers the agent's
+     * looks the same way with no canvas.
+     */
     retainEditor(doc: WorkspaceDoc, signal: AbortSignal): () => void {
       if (signal.aborted) return () => {};
       editors.set(doc, (editors.get(doc) ?? 0) + 1);
