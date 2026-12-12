@@ -7,6 +7,7 @@ import {
   cleanup,
   render as renderDom,
   screen,
+  waitFor,
 } from '@testing-library/react';
 import type { AgentModelSummary } from '@repo/api-contracts';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -19,19 +20,45 @@ import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifec
 import { resetE2EEditorToolbarTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { createFakeAgentSessionService } from '@test/features/agent/_fakeAgentSessionService';
 import { RouterProvider } from '@/navigation/RouterProvider';
 
+const signedInBefore = vi.hoisted(() => ({ agents: [] as unknown[] }));
+vi.mock('@/platform', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/platform')>();
+  return {
+    ...original,
+    getClientHost: () => ({
+      ...original.getClientHost(),
+      localAi: {
+        agentCatalog: async () => ({
+          registry: 'current',
+          agents: signedInBefore.agents,
+        }),
+        connectAgent: async () => ({ phase: 'not-signed-in' }),
+        connectProvider: async () => ({ phase: 'connected' }),
+      },
+    }),
+  };
+});
+
 let toolbarDoc: WorkspaceDoc;
+let agentService: ReturnType<typeof createFakeAgentSessionService>['service'];
 function render(ui: Parameters<typeof renderDom>[0]) {
   const doc = toolbarDoc;
   return renderDom(ui, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={new QueryClient()}>
-        <RouterProvider>
-          <FullProductAccess>
-            <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
-          </FullProductAccess>
-        </RouterProvider>
+        <AgentSessionProvider service={agentService}>
+          <RouterProvider>
+            <FullProductAccess>
+              <WorkspaceDocProvider value={doc}>
+                {children}
+              </WorkspaceDocProvider>
+            </FullProductAccess>
+          </RouterProvider>
+        </AgentSessionProvider>
       </QueryClientProvider>
     ),
   });
@@ -68,6 +95,7 @@ function ResettablePrimaryToolbar({
 const ToolbarWithCanvasSubmit = PrimaryToolbar as ComponentType<{
   forceAiOpen?: boolean;
   availableModels?: readonly AgentModelSummary[];
+  modelCatalogStatus?: 'loading' | 'ready' | 'error';
   onSubmitAiPrompt?(content: string, modelId?: string): boolean;
 }>;
 
@@ -97,6 +125,8 @@ function menuGroup(label: string) {
 }
 
 beforeEach(async () => {
+  signedInBefore.agents = [];
+  agentService = createFakeAgentSessionService().service;
   toolbarDoc = await WorkspaceTesting.open({
     workspaceId: `toolbar-${crypto.randomUUID()}`,
   });
@@ -236,11 +266,26 @@ describe('PrimaryToolbar', () => {
 
   it('disables send when there is no agent, and the picker opens to the set-up option', async () => {
     const user = userEvent.setup();
-    render(<ToolbarWithCanvasSubmit forceAiOpen availableModels={[]} />);
+    render(
+      <ToolbarWithCanvasSubmit
+        forceAiOpen
+        availableModels={[
+          {
+            id: 'device:codex-cli:gpt-sol-5',
+            displayName: 'GPT Sol 5',
+            executionLocation: 'device',
+            availability: 'unavailable',
+            unavailableReason: 'agent.executable-missing',
+          } as AgentModelSummary,
+        ]}
+      />,
+    );
     await user.type(
       screen.getByRole('textbox', { name: 'Ask AI' }),
       'Build a dashboard',
     );
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText('Set up your agents')).toBeNull();
     expect(
       screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
@@ -249,6 +294,64 @@ describe('PrimaryToolbar', () => {
     expect(
       screen.getByRole('option', { name: 'Set up your agents' }),
     ).toBeTruthy();
+  });
+
+  it.each(['loading', 'error'] as const)(
+    'keeps send enabled while the models are %s',
+    async (modelCatalogStatus) => {
+      const user = userEvent.setup();
+      render(
+        <ToolbarWithCanvasSubmit
+          forceAiOpen
+          availableModels={[]}
+          modelCatalogStatus={modelCatalogStatus}
+        />,
+      );
+      await user.type(
+        screen.getByRole('textbox', { name: 'Ask AI' }),
+        'Build a dashboard',
+      );
+      expect(
+        screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
+      ).toBe(false);
+    },
+  );
+
+  it('shows the picker dot and a disabled send together when the model needs action', async () => {
+    const user = userEvent.setup();
+    signedInBefore.agents = [
+      {
+        id: 'claude',
+        displayName: 'Claude Code',
+        tier: 'popular',
+        everSignedIn: true,
+      },
+    ];
+    render(
+      <ToolbarWithCanvasSubmit
+        forceAiOpen
+        availableModels={[
+          {
+            id: 'device:claude-code-cli:sonnet',
+            displayName: 'Claude Sonnet',
+            executionLocation: 'device',
+            availability: 'unavailable',
+            unavailableReason: 'agent.provider-not-authenticated',
+          } as AgentModelSummary,
+        ]}
+      />,
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Build a dashboard',
+    );
+    const picker = screen.getByRole('combobox', { name: 'AI model' });
+    await waitFor(() =>
+      expect(picker.querySelector('[data-picker-warning-dot]')).not.toBeNull(),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
+    ).toBe(true);
   });
 
   it('lets the user close and reopen the forced prompt on an empty canvas', async () => {

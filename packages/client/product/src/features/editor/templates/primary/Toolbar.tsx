@@ -45,12 +45,12 @@ function ToolbarAiChatInput({
   onSelectModel(modelId: string): void;
   onSubmit(content: string, modelId?: string): boolean;
 }) {
-  const modelNeedsAction = useModelPickerView({
+  const pickerView = useModelPickerView({
     models: availableModels,
     diagnostics: agentAvailabilityDiagnostics,
     value: modelId,
     status: modelCatalogStatus,
-  }).needsAction;
+  });
   const [value, setValue] = useState('');
   const notices = composerNotices({
     catalog: {
@@ -84,7 +84,9 @@ function ToolbarAiChatInput({
             status={modelCatalogStatus}
           />
         }
-        submitDisabled={modelNeedsAction || modelId === ''}
+        submitDisabled={
+          pickerView.needsAction || pickerView.layout === 'set-up'
+        }
         value={value}
         onValueChange={setValue}
         onSubmit={(content) => {

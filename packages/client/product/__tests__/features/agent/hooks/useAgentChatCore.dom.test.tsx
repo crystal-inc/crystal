@@ -130,6 +130,38 @@ function setup(
 }
 
 describe('useAgentChatCore', () => {
+  it('asks for action, with no composer notice, when the session’s model is signed out', async () => {
+    const signedOut = {
+      id: 'device:claude-code-cli:sonnet',
+      displayName: 'Claude Sonnet',
+      executionLocation: 'device',
+      availability: 'unavailable',
+      unavailableReason: 'agent.provider-not-authenticated',
+    } as AgentSessionModelOption;
+    const h = setup(
+      { sessionId: 's-existing' },
+      [
+        {
+          ...session('s-existing'),
+          model: { id: signedOut.id, executionLocation: 'device' },
+        },
+      ],
+      [signedOut],
+    );
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
+    await waitFor(() =>
+      expect(h.result.current.state.modelNeedsAction).toBe(true),
+    );
+    expect(h.result.current.state.selectedModelId).toBe(signedOut.id);
+    expect(h.result.current.state.notices).toEqual([]);
+  });
+
+  it('asks for no action when the session’s model is available', async () => {
+    const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
+    expect(h.result.current.state.modelNeedsAction).toBe(false);
+  });
+
   it('sends the inline canvas IDs in order even when another node is selected', async () => {
     const h = setup({ sessionId: 's-existing' });
     const text =
