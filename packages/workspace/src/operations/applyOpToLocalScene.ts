@@ -29,8 +29,8 @@ import {
   type DuplicateForestPlacement,
 } from '@repo/engine/operations';
 import {
-  DEFAULT_FLEX_LAYOUT,
   hasAutoLayout,
+  planAutoLayoutCreation,
   type FlexLayout,
 } from '@repo/engine/layout';
 import type { TransformComponent } from '@repo/engine/nodes';
@@ -385,11 +385,7 @@ export function applyOpToLocalScene(
       for (const id of op.input.nodeIds) {
         const node = getEffectiveNode(localScene, mainScene, id);
         if (!node || !getAutoLayoutConfig(node).hosts) continue;
-        overrideFlexLayout(
-          localScene,
-          id,
-          mergeFlexLayout(DEFAULT_FLEX_LAYOUT, op.input.config),
-        );
+        previewAutoLayoutCreation(localScene, mainScene, node, op.input.config);
       }
       return;
     }
@@ -410,10 +406,11 @@ export function applyOpToLocalScene(
         if (hasAutoLayout(node)) {
           overrideFlexLayout(localScene, id, null);
         } else {
-          overrideFlexLayout(
+          previewAutoLayoutCreation(
             localScene,
-            id,
-            mergeFlexLayout(DEFAULT_FLEX_LAYOUT, op.input.config),
+            mainScene,
+            node,
+            op.input.config,
           );
         }
       }
@@ -791,20 +788,32 @@ function overrideFlexLayout(
   localScene.overrideNode(nodeId, { children: { flexLayout } });
 }
 
-function mergeFlexLayout(
-  base: FlexLayout,
-  patch: Partial<FlexLayout> | undefined,
-): FlexLayout {
-  if (!patch) return base;
-  return {
-    ...base,
-    ...patch,
-    sizing: patch.sizing ?? base.sizing,
-    alignment: patch.alignment ?? base.alignment,
-    distribution: patch.distribution ?? base.distribution,
-    counterAxis: patch.counterAxis ?? base.counterAxis,
-    padding: patch.padding ?? base.padding,
-  };
+/**
+ * Draw "add auto layout" on a host exactly as the commit writes it: the same
+ * engine plan (inferred layout, on-screen flow order, Fill children made
+ * Fixed under a Hug host), applied as overrides instead of writes.
+ */
+function previewAutoLayoutCreation(
+  localScene: OwnedLocalScene,
+  mainScene: SceneGraphLike,
+  host: BaseNode,
+  config: Partial<FlexLayout> | undefined,
+): void {
+  const childIds = mainScene.getChildIds(host.id);
+  const children = childIds.flatMap((childId) => {
+    const child = getEffectiveNode(localScene, mainScene, childId);
+    return child ? [child] : [];
+  });
+  const plan = planAutoLayoutCreation(host, children, config);
+  overrideFlexLayout(localScene, host.id, plan.layout);
+  if (plan.childOrder.some((childId, index) => childId !== childIds[index])) {
+    const keys = indicesBetween(null, null, plan.childOrder.length);
+    plan.childOrder.forEach((childId, index) =>
+      localScene.reorder(childId, keys[index]!),
+    );
+  }
+  for (const [childId, layoutChild] of plan.childLayouts)
+    localScene.overrideNode(childId, { layoutChild });
 }
 
 function bboxOf(nodes: readonly BaseNode[]): TransformComponent {

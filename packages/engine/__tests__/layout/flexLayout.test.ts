@@ -383,7 +383,7 @@ describe('current Flex contract', () => {
     expect(inferred.distribution.gap).toBe(7.375);
   });
 
-  it('infers symmetric physical padding from existing outer geometry', () => {
+  it('infers padding per side from the real insets, clamping each side on its own', () => {
     expect(
       inferCurrentLayoutFromBounds(
         [
@@ -395,7 +395,10 @@ describe('current Flex contract', () => {
       ),
     ).toMatchObject({
       direction: 'horizontal',
-      padding: { top: 110, right: 0, bottom: 110, left: 0 },
+      // The right child overflows: that side clamps to 0 without zeroing
+      // the left inset.
+      padding: { top: 110, right: 0, bottom: 110, left: 10 },
+      distribution: { gap: 35 },
     });
   });
 

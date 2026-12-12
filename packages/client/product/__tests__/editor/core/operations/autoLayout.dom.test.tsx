@@ -44,7 +44,7 @@ describe('autoLayout (canonical)', () => {
     return { doc, graph, add };
   }
 
-  it('infers opposing minimum padding without converting unselected descendants', async () => {
+  it('infers per-side padding from the real insets, keeping the frame size, without converting unselected descendants', async () => {
     const { graph, add } = await creationScene();
     const host = add(
       createNode('frame', {
@@ -70,15 +70,15 @@ describe('autoLayout (canonical)', () => {
     expect(graph.getNode(host)!.components.children?.flexLayout).toMatchObject({
       direction: 'horizontal',
       sizing: { horizontal: 'hug', vertical: 'hug' },
-      padding: { left: 99, right: 99, top: 126, bottom: 126 },
+      padding: { left: 99, right: 301, top: 126, bottom: 134 },
       distribution: { mode: 'packed', gap: 10 },
       wrap: false,
     });
     expect(graph.getNode(host)!.components.transform).toMatchObject({
       x: 700,
       y: 80,
-      width: 298,
-      height: 292,
+      width: 500,
+      height: 300,
     });
     expect(graph.getNode(host)!.components.fills).toEqual(appearance);
     expect(graph.getNode(host)!.components.children?.clipContent).toBe(true);
@@ -142,17 +142,15 @@ describe('autoLayout (canonical)', () => {
       axis: 'x',
       width: 160,
       height: 20,
-      sizing: { horizontal: 'fixed', vertical: 'hug' },
     },
     {
       direction: 'vertical',
       axis: 'y',
       width: 20,
       height: 160,
-      sizing: { horizontal: 'hug', vertical: 'fixed' },
     },
   ] as const)(
-    'distributes unequal gaps through actual Auto on the $direction axis',
+    'spaces unequal gaps by their mean, keeping the outer children and the size, on the $direction axis',
     async (sample) => {
       const { graph, add } = await creationScene();
       const ids = [0, 40, 140].map((offset) =>
@@ -172,8 +170,8 @@ describe('autoLayout (canonical)', () => {
       const wrapper = graph.getNode(result.data!.frameIds[0]!)!;
       expect(wrapper.components.children?.flexLayout).toMatchObject({
         direction: sample.direction,
-        sizing: sample.sizing,
-        distribution: { mode: 'between' },
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+        distribution: { mode: 'packed', gap: 50 },
         padding: { top: 0, right: 0, bottom: 0, left: 0 },
         wrap: false,
       });
@@ -199,7 +197,7 @@ describe('autoLayout (canonical)', () => {
     const wrapper = graph.getNode(result.data!.frameIds[0]!)!;
     expect(wrapper.components.children?.flexLayout).toMatchObject({
       direction: 'horizontal',
-      distribution: { mode: 'between' },
+      distribution: { mode: 'packed', gap: 0 },
     });
     expect(wrapper.components.transform).toMatchObject({
       width: 40,
@@ -286,9 +284,10 @@ describe('autoLayout (canonical)', () => {
       direction: 'horizontal',
       alignment: { vertical: 'center' },
     });
+    // The frame keeps its size: the remaining insets become end padding.
     expect(graph.getNode(host)!.components.transform).toMatchObject({
-      width: 60,
-      height: 40,
+      width: 100,
+      height: 100,
     });
     expect(graph.getNode(a)!.components.transform.y).toBe(10);
     expect(graph.getNode(b)!.components.transform.y).toBe(0);
@@ -586,8 +585,8 @@ describe('autoLayout (canonical)', () => {
     const excluded = [hidden, absolute].map((id) => graph.getNode(id));
     expect((await applyAutoLayout({ nodeIds: [host] })).ok).toBe(true);
     expect(graph.getNode(host)!.components.transform).toMatchObject({
-      width: 298,
-      height: 292,
+      width: 500,
+      height: 300,
     });
     expect(graph.getNode(transparent)!.components.appearance.opacity).toBe(0);
     expect([hidden, absolute].map((id) => graph.getNode(id))).toEqual(excluded);
@@ -618,8 +617,8 @@ describe('autoLayout (canonical)', () => {
       else graph.removeNode(child);
       materializeSceneGeometry(graph, [host]);
       expect(graph.getNode(host)!.components.transform).toMatchObject({
-        width: 70,
-        height: 50,
+        width: 100,
+        height: 100,
       });
       if (kind === 'deleted') graph.addNode(saved, host);
       else if (kind === 'hidden')
@@ -628,9 +627,10 @@ describe('autoLayout (canonical)', () => {
         graph.updateComponent(child, 'layoutChild', { participation: 'flow' });
       graph.updateComponent(child, 'transform', { width: 80 });
       materializeSceneGeometry(graph, [host]);
+      // Padding 10 / 40 / 10 / 60 around the 80 × 30 child.
       expect(graph.getNode(host)!.components.transform).toMatchObject({
-        width: 100,
-        height: 50,
+        width: 130,
+        height: 100,
       });
       expect(
         graph.getNode(host)!.components.children?.flexLayout?.sizing,
@@ -731,13 +731,13 @@ describe('autoLayout (canonical)', () => {
     expect(
       page.sceneGraph.getNode(frame.data!.nodeId)?.components.transform,
     ).toMatchObject({
-      width: 100,
-      height: 70,
+      width: 150,
+      height: 100,
     });
     expect(
       page.sceneGraph.getNode(child.data!.nodeId)?.components.transform,
     ).toMatchObject({
-      x: 40,
+      x: 90,
       y: 30,
     });
     await doc.undo.undoAsync();
@@ -765,8 +765,8 @@ describe('autoLayout (canonical)', () => {
     expect(
       page.sceneGraph.getNode(frame.data!.nodeId)?.components.transform,
     ).toMatchObject({
-      width: 100,
-      height: 70,
+      width: 150,
+      height: 100,
     });
 
     doc.undo.stopCapturing();
@@ -887,12 +887,12 @@ describe('autoLayout (canonical)', () => {
       direction: 'horizontal',
       sizing: { horizontal: 'hug', vertical: 'hug' },
       distribution: { mode: 'packed', gap: 35 },
-      padding: { top: 110, right: 0, bottom: 110, left: 0 },
+      padding: { top: 110, right: 0, bottom: 110, left: 10 },
     });
     for (const [index, id] of childIds.entries()) {
       expect(page.sceneGraph.getNode(id)!.components.transform).toEqual({
         ...inferredTransforms[index],
-        x: [0, 135, 270][index],
+        x: [10, 145, 280][index],
       });
     }
     const afterReenable = JSON.stringify(

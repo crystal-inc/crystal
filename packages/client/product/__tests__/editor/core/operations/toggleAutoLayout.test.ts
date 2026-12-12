@@ -135,7 +135,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     ).toBe(true);
   });
 
-  it('multi-selection of horizontally-arranged rects → Auto spacing with paint order preserved', async () => {
+  it('multi-selection of horizontally-arranged rects → packed with the spacing between them, in on-screen order', async () => {
     const scene = useSceneStore.getState();
     const r1 = createNode('rect', {
       transform: { x: 240, y: 0, width: 100, height: 100, rotation: 0 },
@@ -161,11 +161,13 @@ describe('toggleAutoLayoutFromSelection', () => {
     const layout = wrapper.components.children!.flexLayout!;
 
     expect(layout.direction).toBe('horizontal');
-    expect(layout.distribution).toEqual({ mode: 'between', gap: 0 });
+    expect(layout.distribution).toEqual({ mode: 'packed', gap: 20 });
+    expect(layout.sizing).toEqual({ horizontal: 'hug', vertical: 'hug' });
     expect(layout.alignment.vertical).toBe('start');
+    // Flow order is the order on screen (x = 0, 120, 240), not layer order.
     expect([
       ...useSceneStore.getState().graph!.getChildIds(wrapper.id),
-    ]).toEqual([r1.id, r2.id, r3.id]);
+    ]).toEqual([r2.id, r3.id, r1.id]);
   });
 
   it('multi-selection of vertically-arranged rects → vertical layout', async () => {
@@ -187,7 +189,7 @@ describe('toggleAutoLayoutFromSelection', () => {
       .graph!.getNode(useSceneStore.getState().graph!.getRootIds()[0]!)!;
     const layout = wrapper.components.children!.flexLayout!;
     expect(layout.direction).toBe('vertical');
-    expect(layout.distribution).toEqual({ mode: 'between', gap: 0 });
+    expect(layout.distribution).toEqual({ mode: 'packed', gap: 20 });
   });
 
   it('multi-selection of mixed types (rect + text + ellipse) → wraps all', async () => {
@@ -502,7 +504,7 @@ describe('applyAutoLayout (pure ADD)', () => {
     expect(childIds).toHaveLength(2);
   });
 
-  it('an explicit wrapped direction reflows every child and preserves paint order', async () => {
+  it('an explicit direction reflows every child in on-screen order along it', async () => {
     const scene = useSceneStore.getState();
     const lowerLeft = createNode('rect', {
       transform: { x: 0, y: 100, width: 20, height: 20, rotation: 0 },
@@ -523,11 +525,11 @@ describe('applyAutoLayout (pure ADD)', () => {
       .graph!.getNode(result.data!.frameIds[0]!)!;
     expect(wrapper.components.children?.flexLayout).toMatchObject({
       direction: 'vertical',
-      distribution: { mode: 'between', gap: 0 },
+      distribution: { mode: 'packed', gap: 80 },
     });
     expect(useSceneStore.getState().graph!.getChildIds(wrapper.id)).toEqual([
-      lowerLeft.id,
       upperRight.id,
+      lowerLeft.id,
     ]);
     // Creation reflows the pair without silently excluding either child.
     expect(

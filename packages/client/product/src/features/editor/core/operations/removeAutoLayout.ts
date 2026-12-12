@@ -6,7 +6,10 @@ import type {
 import type { SceneGraph } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent, resolveTargetEditDecision } from '@repo/engine/nodes';
-import { autoLayoutPaintOrder } from '@repo/engine/layout';
+import {
+  autoLayoutPaintOrder,
+  itemLayoutWithoutAutoLayout,
+} from '@repo/engine/layout';
 import {
   materializeSceneGeometry,
   type SceneGeometryProjection,
@@ -62,10 +65,11 @@ export async function _removeAutoLayout(
       autoLayoutPaintOrder(node, graph.getChildIds(id)),
     );
     for (const childId of graph.getChildIds(id)) {
-      const child = graph.getNode(childId);
-      if (child?.components.layoutChild) {
-        scene.removeComponent(childId, 'layoutChild');
-      }
+      const item = graph.getNode(childId)?.components.layoutChild;
+      if (!item) continue;
+      const kept = itemLayoutWithoutAutoLayout(item);
+      if (kept) scene.updateComponent(childId, 'layoutChild', kept);
+      else scene.removeComponent(childId, 'layoutChild');
     }
     scene.updateComponent(id, 'children', {
       flexLayout: null,
@@ -77,8 +81,10 @@ export async function _removeAutoLayout(
 
 /**
  * Canonical removeAutoLayout: multi-target REMOVE. For each input node that
- * is a frame WITH layout: strips per-child `layoutChild` components from all
- * children, then nulls the frame's current Flex slot. Other nodes
+ * is a frame WITH layout: materializes the solved geometry (nothing moves),
+ * reduces each child's `layoutChild` to what outlives the flow (min/max and
+ * Absolute; Fill/Hug become Fixed, see `itemLayoutWithoutAutoLayout`), then
+ * nulls the frame's current Flex slot. Other nodes
  * (primitives and frames without layout) are skipped silently; an instance
  * rejects the whole operation before any write:
  * mirrors `applyAutoLayout`'s idempotency on the opposite axis.

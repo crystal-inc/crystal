@@ -5,7 +5,11 @@ import {
 } from '@repo/renderer';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
 import { finalizeSourceImport } from '@repo/workspace/operations';
-import { autoLayoutPaintOrder } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  autoLayoutPaintOrder,
+} from '@repo/engine/layout';
 import { removeAutoLayout } from '@/features/editor/core/operations/removeAutoLayout';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import { createNode } from '@repo/engine/nodes';
@@ -27,7 +31,7 @@ function scene() {
 }
 
 describe('auto-layout creation preserves authored semantics while reflowing', () => {
-  it('infers symmetric padding and fractional gaps in local rotated axes', async () => {
+  it('infers per-side padding and fractional gaps in local rotated axes without moving anything', async () => {
     const context = scene();
     const frame = createNode('frame', {
       transform: { x: 80, y: 50, width: 300, height: 200, rotation: 37 },
@@ -62,7 +66,7 @@ describe('auto-layout creation preserves authored semantics while reflowing', ()
     );
     [frame, a, b].forEach((node, i) =>
       expect(context.graph.getNode(node.id)!.components.transform).toEqual(
-        i === 0 ? { ...before[i], width: 134.5, height: 97.375 } : before[i],
+        before[i],
       ),
     );
     expect(
@@ -72,7 +76,7 @@ describe('auto-layout creation preserves authored semantics while reflowing', ()
       sizing: { horizontal: 'hug', vertical: 'hug' },
       alignment: { horizontal: 'center', vertical: 'start' },
       distribution: { gap: 7.375 },
-      padding: { left: 7.25, right: 7.25, top: 20, bottom: 20 },
+      padding: { left: 7.25, right: 172.75, top: 20, bottom: 122.625 },
     });
     expect(
       context.graph.getNode(a.id)!.components.layoutChild?.participation ??
@@ -119,9 +123,11 @@ describe('auto-layout creation preserves authored semantics while reflowing', ()
         .slice(0, 3)
         .map((child) => context.graph.getNode(child.id)!.components.transform),
     ).toEqual([
-      { ...before[0], x: 10, y: 0 },
-      { ...before[1], x: 67, y: 0 },
-      { ...before[2], x: 99, y: 0 },
+      // The tallest child keeps its top inset; the overlap is pushed apart
+      // by the gap measured between the others.
+      { ...before[0], x: 10, y: 10 },
+      { ...before[1], x: 67, y: 10 },
+      { ...before[2], x: 99, y: 10 },
     ]);
     expect(
       context.graph.getNode(children[0]!.id)!.components.layoutChild
@@ -136,7 +142,7 @@ describe('auto-layout creation preserves authored semantics while reflowing', ()
         ?.participation ?? 'flow',
     ).toBe('flow');
   });
-  it('reflows fractional overlaps to the zero-gap minimum and retains paint order', async () => {
+  it('reflows fractional overlaps to the zero-gap minimum in on-screen order', async () => {
     const context = scene();
     const a = createNode('rect'),
       b = createNode('rect');
@@ -160,20 +166,17 @@ describe('auto-layout creation preserves authored semantics while reflowing', ()
     const result = await applyAutoLayout({ nodeIds: [b.id, a.id] }, context);
     expect(result.ok).toBe(true);
     const id = result.data!.frameIds[0]!;
-    expect(context.graph.getChildIds(id)).toEqual([a.id, b.id]);
+    // b sits further left, so it leads the flow and stays where it is.
+    expect(context.graph.getChildIds(id)).toEqual([b.id, a.id]);
     expect(context.graph.getNode(id)!.components.transform).toMatchObject({
       width: 100.625,
-      height: 40.5,
+      height: 50.75,
     });
+    expect(getNodeWorldBounds(context.graph, b.id)).toMatchObject(before[1]!);
     expect(getNodeWorldBounds(context.graph, a.id)).toMatchObject({
       ...before[0],
-      x: 10.125,
-      y: 9.5,
-    });
-    expect(getNodeWorldBounds(context.graph, b.id)).toMatchObject({
-      ...before[1],
-      x: 60.5,
-      y: 9.5,
+      x: 60.375,
+      y: 19.75,
     });
   });
   it('does not let intrinsic text metrics shift captured neighbours on first render', async () => {
@@ -239,7 +242,7 @@ describe('auto-layout creation preserves authored semantics while reflowing', ()
       height: 100,
     });
   });
-  it('preserves structural paint order through creation, removal and undo', async () => {
+  it('orders the flow by position on creation, then keeps it through removal and undo', async () => {
     const context = scene();
     const frame = createNode('frame', {
       transform: { width: 130, height: 120 },
@@ -252,7 +255,8 @@ describe('auto-layout creation preserves authored semantics while reflowing', ()
       { x: 20, y: 20, width: 15, height: 15 },
     ].map((transform) => createNode('rect', { transform }));
     children.forEach((node) => context.graph.addNode(node, frame.id));
-    const order = children.map((node) => node.id);
+    // Left to right (ties keep layer order): x = 10, 10, 20, 60.
+    const order = [0, 2, 3, 1].map((index) => children[index]!.id);
     await applyAutoLayout({ nodeIds: [frame.id] }, context);
     expect(
       context.graph.getNode(frame.id)!.components.children!.flexLayout
@@ -288,5 +292,56 @@ describe('auto-layout creation preserves authored semantics while reflowing', ()
       context.graph.getNode(frame.id)!.components.children!.flexLayout
         ?.stacking,
     ).toBe('last-on-top');
+  });
+  it('removing auto layout keeps every child in place and keeps min/max and Absolute, turning only Fill/Hug into Fixed', async () => {
+    const context = scene();
+    const frame = createNode('frame', {
+      transform: { width: 300, height: 100 },
+    });
+    context.graph.addNode(frame);
+    const bounded = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 40 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+        bounds: { horizontal: { min: 40, max: 200 }, vertical: {} },
+      },
+    });
+    const plain = createNode('rect', {
+      transform: { x: 80, y: 10, width: 50, height: 40 },
+    });
+    const pinned = createNode('rect', {
+      transform: { x: 200, y: 60, width: 20, height: 20 },
+      layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation: 'absolute' },
+    });
+    [bounded, plain, pinned].forEach((node) =>
+      context.graph.addNode(node, frame.id),
+    );
+    context.graph.updateComponent(frame.id, 'children', {
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      },
+    });
+    materializeSceneGeometry(context.graph, [frame.id]);
+    const before = [bounded, plain, pinned].map((node) =>
+      getNodeWorldBounds(context.graph, node.id),
+    );
+
+    await removeAutoLayout({ nodeIds: [frame.id] }, context);
+
+    [bounded, plain, pinned].forEach((node, i) =>
+      expect(getNodeWorldBounds(context.graph, node.id)).toEqual(before[i]),
+    );
+    expect(context.graph.getNode(bounded.id)!.components.layoutChild).toEqual({
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      bounds: { horizontal: { min: 40, max: 200 }, vertical: {} },
+    });
+    expect(
+      context.graph.getNode(pinned.id)!.components.layoutChild?.participation,
+    ).toBe('absolute');
+    expect(
+      context.graph.getNode(plain.id)!.components.layoutChild,
+    ).toBeUndefined();
   });
 });

@@ -1533,6 +1533,27 @@ snapshot, `canonicalizeFlexState` normalizes it without source-specific runtime
 branches, and `resolveFlexLayout` returns a pure geometry resolution. The
 renderer owns the single atomic projection/write pipeline for those results.
 
+**Adding auto layout (Shift+A) moves nothing it does not have to.**
+`planAutoLayoutCreation(host, children, overrides?)` is the one plan both the
+product commit and the workspace live preview apply, so the preview is the
+commit. It infers the layout with `inferCurrentLayoutFromBounds`, whose header
+states the rule:
+
+- direction from the arrangement (the axis along which the boxes do not
+  overlap), not from an exactly shared edge;
+- flow order = on-screen order along that axis; the plan re-orders the flow
+  children (others keep their slots), since a flow places by structural order;
+- gap = mean of the non-negative neighbour spacings: equal spacing reproduces
+  exactly, uneven spacing keeps the first and last child and the frame size;
+- padding per side from the real insets, each clamped to ≥ 0 on its own; the
+  end padding keeps the frame's size and shrinks only when overlapping or
+  overflowing content needs the room;
+- cross alignment = whichever of start/center/end moves children least.
+
+A Component Set keeps the first variant of each overlapping cluster in flow and
+leaves the rest Absolute. Removing auto layout keeps each child's min/max and
+Absolute flag (`itemLayoutWithoutAutoLayout`); only Fill/Hug become Fixed.
+
 ## Paths (`@repo/engine/paths`)
 
 Bezier paths with boolean operations (union, difference, intersect, exclude), curve smoothing, and conversions between point arrays and SVG-like representations. Used by pen/pencil tools and any shape whose geometry needs direct bezier editing.
