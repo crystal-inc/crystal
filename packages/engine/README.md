@@ -85,7 +85,8 @@ src/
 │   │                              distanceToPlacedBox: the bare measurement used by
 │   │                              nodeBoxDistance
 │   ├── traversal.ts           # hitTest, nodeHitDistance, EffectiveNodeBox
-│   ├── contentBounds.ts       # getVisibleContentBounds: everything a page paints
+│   ├── contentBounds.ts       # getVisibleContentBounds: everything a page paints;
+│   │                              getFramingBounds: named layers in full (hidden, clipped)
 │   └── primaryContent.ts      # getPrimaryContent: the page's main content cluster
 ├── tokens/                # the whole Token domain: registry + store
 │   ├── TokenDomain.ts         # public create / prepare / types / forProperty facade
@@ -1409,8 +1410,11 @@ findInsertionTarget(graph, point, query?)
 resolveComponentHitTarget(graph, nodeId)      // bubble up hits to the nearest variant
 ```
 
-`getVisibleContentBounds(graph)` is the union of everything a page paints, and
-`getPrimaryContent(graph)` is the part a viewer would call the work: each
+`getVisibleContentBounds(graph)` is the union of everything a page paints
+("fit everything"); `getFramingBounds(graph, ids)` frames the layers `ids`
+name in full, as their selection boxes show them ("zoom to selection"): a
+hidden layer's own box, a layer past an ancestor that clips it, and what its
+subtree paints within the layer's own clip. `getPrimaryContent(graph)` is the part a viewer would call the work: each
 visible root is one unit (an inert component set measured by its painted
 variants), units within `1.5 × √area` of the larger one cluster transitively,
 and the cluster with the largest summed area wins (its `bounds` and its

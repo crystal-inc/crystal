@@ -2,8 +2,12 @@ import {
   mainCanvasViewState,
   type CanvasViewStatePorts,
 } from '../../engine/canvasStateBinding';
-import type { ViewportState } from '@repo/engine/geometry';
-import { getFramingBounds, type LocalScene } from '@repo/engine/scene';
+import type { Bounds, ViewportState } from '@repo/engine/geometry';
+import {
+  getFramingBounds,
+  type LocalScene,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
 import {
   effectiveSceneGraph,
@@ -29,8 +33,10 @@ export interface FocusNodesGeometrySource {
  * The caller supplies its view geometry to include drawn layout, previews and measured instances.
  * Canonical geometry is used when that view has no matching renderer projection.
  *
- * Animate the canvas viewport to fit what `ids` paint (`getFramingBounds`) at ~80%
- * of the canvas. Mirror of `createPresetFrameFromViewport`'s session-state
+ * Animate the canvas viewport to fit the layers `ids` name, each in full
+ * (`getFramingBounds`), at ~80% of the canvas. `measure` replaces that rule for
+ * a caller asking another question of the same drawn graph ("fit everything"
+ * frames what the page paints). Mirror of `createPresetFrameFromViewport`'s session-state
  * pattern: read viewport-side state, delegate to engine primitives, write
  * back via the viewport store's `animateTo`.
  *
@@ -48,6 +54,10 @@ export function focusNodes(
   ids: readonly string[],
   ports: CanvasViewStatePorts = mainCanvasViewState,
   geometry?: FocusNodesGeometrySource | null,
+  measure: (
+    graph: SceneGraphLike,
+    ids: readonly string[],
+  ) => Bounds | null = getFramingBounds,
 ): ViewportState | null {
   if (ids.length === 0) return null;
   const graph = ports.scene.getState().graph;
@@ -71,7 +81,7 @@ export function focusNodes(
         textProjection,
       })
     : null;
-  const bounds = getFramingBounds(drawn ?? effective, ids);
+  const bounds = measure(drawn ?? effective, ids);
   if (
     !bounds ||
     textProjection?.deferredInstanceIds.size ||

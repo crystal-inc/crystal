@@ -25,25 +25,29 @@ export function getVisibleContentBounds(graph: SceneGraphLike): Bounds | null {
 }
 
 /**
- * The world rectangle the camera frames to show `ids`: what their subtrees
- * PAINT, by the same rule as {@link getVisibleContentBounds}. Pass the drawn
+ * The world rectangle the camera frames to show the layers `ids` name: each
+ * one in FULL, as its selection box shows it. A layer's own visual box counts
+ * even while it is hidden, and so does what it paints outside an ancestor that
+ * clips it; what its subtree paints counts as far as the layer's own clipping
+ * lets it show (rotation, strokes and effect reach included). Pass the drawn
  * graph (instances and auto layout resolved) to frame what the canvas shows
  * rather than the stored boxes.
  *
- * When none of `ids` paints anything (every target is hidden), their own
- * visual boxes are framed instead, so revealing a hidden layer still lands on
- * where it sits. `null` when no id resolves to any geometry.
+ * "Fit everything" is a different question, what a page PAINTS: that is
+ * {@link getVisibleContentBounds}. `null` when no id resolves to a layer.
  */
 export function getFramingBounds(
   graph: SceneGraphLike,
   ids: readonly string[],
 ): Bounds | null {
-  return (
-    unionBounds(visibleVisualBoxes(graph, ids)) ??
-    unionBounds(
-      ids.flatMap((id) =>
-        graph.getNode(id) ? [getNodeRotatedVisualBounds(graph, id)] : [],
-      ),
-    )
+  return unionBounds(
+    ids.flatMap((id) => {
+      const node = graph.getNode(id);
+      if (!node) return [];
+      const own = getNodeRotatedVisualBounds(graph, id);
+      return node.components.appearance.visible
+        ? [own, ...visibleVisualBoxes(graph, graph.getChildIds(id), id)]
+        : [own];
+    }),
   );
 }

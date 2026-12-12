@@ -18,10 +18,14 @@ import type { SceneGraphLike } from './SceneGraphLike';
  * traversal-only: they never paint themselves, so only their children
  * contribute. Shared by every "where is the artwork" question in
  * `contentBounds.ts` and `primaryContent.ts`.
+ *
+ * `clipRootId` stops the clipping walk at that ancestor (inclusive): what a
+ * layer's subtree shows by the layer's own clipping, whatever clips the layer.
  */
 export function* visibleVisualBoxes(
   graph: SceneGraphLike,
   startIds: readonly string[],
+  clipRootId?: string,
 ): Generator<Bounds> {
   const stack = [...startIds];
   while (stack.length > 0) {
@@ -33,6 +37,7 @@ export function* visibleVisualBoxes(
         graph,
         id,
         getNodeRotatedVisualBounds(graph, id),
+        clipRootId,
       );
       if (visibleBounds) yield visibleBounds;
     }
@@ -44,6 +49,7 @@ function clipVisibleBounds(
   graph: SceneGraphLike,
   id: string,
   visualBounds: Bounds,
+  clipRootId: string | undefined,
 ): Bounds | null {
   let visible: Bounds | null = visualBounds;
   let parent = graph.getParent(id);
@@ -55,6 +61,7 @@ function clipVisibleBounds(
       if (!corners) return null;
       visible = intersectBounds(visible, boundsFromPoints(corners));
     }
+    if (parent.id === clipRootId) break;
     parent = graph.getParent(parent.id);
   }
   return visible;

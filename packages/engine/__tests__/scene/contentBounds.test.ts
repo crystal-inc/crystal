@@ -145,17 +145,60 @@ describe('getFramingBounds', () => {
     });
   }
 
-  it('skips a hidden far-away root when fitting the page', () => {
+  it('frames a named hidden layer beside a visible one, where fitting the page skips it', () => {
     const graph = createStandaloneSceneGraph();
     const shown = rect(0, 0);
     const hidden = rect(5000, 5000, { appearance: { visible: false } });
     graph.addNode(shown);
     graph.addNode(hidden);
-    expect(getFramingBounds(graph, graph.getRootIds())).toEqual({
+    expect(getFramingBounds(graph, [shown.id, hidden.id])).toEqual({
+      x: 0,
+      y: 0,
+      width: 5100,
+      height: 5020,
+    });
+    expect(getVisibleContentBounds(graph)).toEqual({
       x: 0,
       y: 0,
       width: 100,
       height: 20,
+    });
+  });
+
+  it('frames a layer in full past an ancestor that clips it, but keeps its own clip', () => {
+    const graph = createStandaloneSceneGraph();
+    const window = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      children: { clipContent: true },
+    });
+    graph.addNode(window);
+    const card = createNode('frame', {
+      transform: { x: 50, y: 0, width: 200, height: 100, rotation: 0 },
+      children: { clipContent: true },
+    });
+    graph.addNode(card, window.id);
+    graph.addNode(rect(150, 0), card.id); // pokes 100 past the card's right edge
+    expect(getFramingBounds(graph, [card.id])).toEqual({
+      x: 50,
+      y: 0,
+      width: 200,
+      height: 100,
+    });
+  });
+
+  it('frames what a layer paints outside its unclipped box', () => {
+    const graph = createStandaloneSceneGraph();
+    const group = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      children: { clipContent: false },
+    });
+    graph.addNode(group);
+    graph.addNode(rect(300, 0), group.id);
+    expect(getFramingBounds(graph, [group.id])).toEqual({
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 100,
     });
   });
 
