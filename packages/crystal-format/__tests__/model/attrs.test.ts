@@ -217,6 +217,22 @@ describe('attrsFromComponents', () => {
     expect(attrs).not.toHaveProperty('reverseZ'); // 'last-on-top' is the default
   });
 
+  // The engine's gap and padding default to 10, which a reader cannot guess: a layout
+  // frame states both, so the agent sees the spacing it would otherwise miscount.
+  it('states gap and padding on every layout frame, even at the layout default', () => {
+    const node = createNode('frame', {
+      children: { clipContent: true, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
+    });
+    const attrs = attrsFromComponents('frame', 'F', node.components);
+    expect(attrs).toMatchObject({
+      layout: 'row',
+      gap: DEFAULT_FLEX_LAYOUT.distribution.gap,
+      padding: DEFAULT_FLEX_LAYOUT.padding.top,
+    });
+    expect(attrs).not.toHaveProperty('justify');
+    expect(attrs).not.toHaveProperty('wSizing');
+  });
+
   it('round-trips layoutChild sizing, bounds, and absolute placement', () => {
     const source = createNode('frame', {
       layoutChild: {

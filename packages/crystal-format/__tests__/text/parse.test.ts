@@ -229,6 +229,25 @@ describe('parse (strict)', () => {
   });
 });
 
+describe('implied layout spacing', () => {
+  // The workspace read states gap and padding on every layout frame; a text that leaves them
+  // out means their defaults, so the parsed model must carry them too or a diff against the
+  // read would see an edit nobody wrote.
+  it.each(['strict', 'lenient'] as const)(
+    'gives a layout frame without gap or padding their defaults (%s)',
+    (mode) => {
+      const { doc, ok } = parse(
+        '<Frame id="a" x={0} y={0} w={10} h={10} layout="row" gap={4} />\n<Frame id="b" x={0} y={0} w={10} h={10} />',
+        { mode, fragment: { pageId: 'p1', parentId: null } },
+      );
+      expect(ok).toBe(true);
+      expect(doc.nodes.get('a')?.attrs).toMatchObject({ gap: 4, padding: 10 });
+      expect(doc.nodes.get('b')?.attrs).not.toHaveProperty('gap');
+      expect(doc.nodes.get('b')?.attrs).not.toHaveProperty('padding');
+    },
+  );
+});
+
 describe('parse (lenient)', () => {
   it('parses a fragment against an anchor', () => {
     const { doc, ok } = parse(
@@ -396,7 +415,8 @@ describe('lenient repair re-validates after dropping', () => {
       diagnostics.filter((d) => d.nodeId === 'f').map((d) => [d.code, d.attr]),
     ).toEqual([['invalid-attr', 'gap']]);
     expect(doc.nodes.get('f')?.attrs).toMatchObject({ layout: 'column' });
-    expect(doc.nodes.get('f')?.attrs).not.toHaveProperty('gap');
+    // The dropped gap falls back to the layout default, which a layout frame states.
+    expect(doc.nodes.get('f')?.attrs).toMatchObject({ gap: 10 });
     expect(childrenOf(doc, 'node:f')).toEqual(['c']);
     expect(
       diagnostics

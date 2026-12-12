@@ -4,6 +4,7 @@ import type { ProgramDefinition } from '@repo/paint';
 import { asPureReference, type TokenSetStatus } from '@repo/engine/tokens';
 import {
   ABSENT_WHEN_SPECS,
+  IMPLIED_SPECS,
   ATTR_BY_NAME,
   REPAIRABLE_SPECS,
   SUMMARY_ATTRS,
@@ -407,6 +408,13 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       pass -= 1
     ) {
       dropped = dropInvalid(validateNodeAttrs(type, attrs).diagnostics);
+    }
+    // An attribute the workspace read always states (`gap` on a layout frame) means its
+    // implied value when the text leaves it out.
+    for (const spec of IMPLIED_SPECS) {
+      const implied = spec.impliedBy!;
+      if (implied.attr in attrs && !(spec.attr in attrs))
+        attrs[spec.attr] = implied.value;
     }
     if (attrs.name === undefined) attrs.name = name;
     const node: CrystalNode = {
