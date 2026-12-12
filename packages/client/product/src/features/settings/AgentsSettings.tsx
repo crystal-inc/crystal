@@ -2,6 +2,7 @@ import { ProviderConnector } from '@/features/ai-agent/connectors/ui/ProviderCon
 import {
   acpConnectorDefinition,
   PROVIDER_CONNECTORS,
+  type AcpConnectorDefinition,
   type ProviderConnectorDefinition,
 } from '@/features/ai-agent/connectors/catalog/definitions';
 import {
@@ -31,6 +32,7 @@ import {
 } from './components/AgentSettingsRow';
 import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
 import { ShowMoreButton } from './components/ShowMoreButton';
+import { orderAgentList } from './agentListOrder';
 
 const TITLE = 'Integrated agents';
 
@@ -41,6 +43,20 @@ const READINESS_LABEL: Record<ProviderReadiness, string> = {
   checking: 'Checking…',
   unavailable: 'Unavailable',
 };
+
+/** A row in one of these states is one of the user's own agents: it leads the list. */
+const OWN_READINESS: ReadonlySet<ProviderReadiness> = new Set([
+  'ready',
+  'signed-out',
+]);
+
+type AgentListRow =
+  | {
+      acp: false;
+      definition: ProviderConnectorDefinition;
+      entry: AgentCatalogEntry | undefined;
+    }
+  | { acp: true; definition: AcpConnectorDefinition; entry: AgentCatalogEntry };
 
 const SETUP_NEEDED_TONE =
   'bg-[var(--dashboard-warning-bg)] text-[var(--dashboard-warning)]';
@@ -112,12 +128,8 @@ function ManagedAgentsSettings({
       return next;
     });
   const entries = catalog.data?.agents ?? [];
-  // Gate G3: Claude Code and Codex, then the Popular ACP agents; the rest behind one control.
   const acpEntries =
     prepareAgent && connectAgent ? entries.filter(isAcpCatalogEntry) : [];
-  const popular = acpEntries.filter((entry) => entry.tier === 'popular');
-  const others = acpEntries.filter((entry) => entry.tier !== 'popular');
-  const visibleAcp = showAll ? [...popular, ...others] : popular;
   const rowProps = {
     unavailable,
     expanded,
@@ -125,47 +137,71 @@ function ManagedAgentsSettings({
     reconnect,
     pendingAgentId,
   };
+  // Standing order: Claude Code and Codex, the Popular ACP agents, the rest (gate G3); then the
+  // user's own agents first and at most AGENT_LIST_LIMIT rows before Show more (decision D).
+  const rows: readonly AgentListRow[] = [
+    ...PROVIDER_CONNECTORS.map((definition) => ({
+      definition,
+      entry: entries.find((entry) => entry.id === definition.provider),
+      acp: false as const,
+    })),
+    ...[
+      ...acpEntries.filter((entry) => entry.tier === 'popular'),
+      ...acpEntries.filter((entry) => entry.tier !== 'popular'),
+    ].map((entry) => ({
+      definition: acpConnectorDefinition(entry),
+      entry,
+      acp: true as const,
+    })),
+  ];
+  const { shown, more } = orderAgentList(rows, {
+    isOwn: (row) =>
+      (row.acp && !!row.entry.installed) ||
+      OWN_READINESS.has(readinessOf(row.definition.provider)),
+    fillsList: (row) => !row.acp || row.entry.tier === 'popular',
+  });
+  const visible = showAll ? [...shown, ...more] : shown;
   return (
     <SettingsSubsection title={TITLE}>
       {unavailable ? (
         <ModelCatalogErrorToast onReload={() => void refetch()} />
       ) : null}
       <SettingsGroup>
-        {PROVIDER_CONNECTORS.map((definition) => (
-          <AgentRow
-            key={definition.provider}
-            {...rowProps}
-            definition={definition}
-            entry={entries.find((entry) => entry.id === definition.provider)}
-            readiness={readinessOf(definition.provider)}
-            prepare={prepare}
-            connect={connect}
-            onConnected={() => void refetch()}
-            onPrepared={() => void refetch()}
-          />
-        ))}
-        {prepareAgent && connectAgent
-          ? visibleAcp.map((entry) => {
-              const definition = acpConnectorDefinition(entry);
-              return (
-                <AgentRow
-                  key={entry.id}
-                  {...rowProps}
-                  definition={definition}
-                  entry={entry}
-                  readiness={readinessOf(definition.provider)}
-                  prepare={prepareAgent}
-                  connectAgent={connectAgent}
-                  onConnected={refresh}
-                  onPrepared={refresh}
-                />
-              );
-            })
-          : null}
-        {others.length > 0 ? (
+        {visible.map((row) => {
+          if (!row.acp)
+            return (
+              <AgentRow
+                key={row.definition.provider}
+                {...rowProps}
+                definition={row.definition}
+                entry={row.entry}
+                readiness={readinessOf(row.definition.provider)}
+                prepare={prepare}
+                connect={connect}
+                onConnected={() => void refetch()}
+                onPrepared={() => void refetch()}
+              />
+            );
+          // An ACP row is only built when the host can prepare and connect ACP agents.
+          if (!prepareAgent || !connectAgent) return null;
+          return (
+            <AgentRow
+              key={row.definition.provider}
+              {...rowProps}
+              definition={row.definition}
+              entry={row.entry}
+              readiness={readinessOf(row.definition.provider)}
+              prepare={prepareAgent}
+              connectAgent={connectAgent}
+              onConnected={refresh}
+              onPrepared={refresh}
+            />
+          );
+        })}
+        {more.length > 0 ? (
           <ShowMoreButton
             expanded={showAll}
-            count={others.length}
+            count={more.length}
             noun='agent'
             trailingRule={false}
             onToggle={() => setShowAll((current) => !current)}

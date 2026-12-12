@@ -882,6 +882,26 @@ it('lists Popular ACP agents after Claude Code and Codex, the others behind Show
   expect(screen.queryByText('Kimi')).toBeNull();
 });
 
+it('leads with the user’s own agents, a signed-out one outside Popular included, without Show more', async () => {
+  setUpAcp([
+    acpEntry('gemini', 'Gemini'),
+    acpEntry('qwen', 'Qwen', {
+      tier: 'other',
+      installed: 'user',
+      signIn: 'not-signed-in',
+      everSignedIn: true,
+    }),
+    acpEntry('kimi', 'Kimi', { tier: 'other' }),
+  ]);
+  await waitFor(() => expect(screen.getByText('Qwen')).toBeTruthy());
+  expect(
+    screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
+  ).toEqual(['Qwen', 'Codex', 'Claude Code', 'Gemini']);
+  expect(
+    screen.getByRole('button', { name: 'Show 1 more agent' }),
+  ).toBeTruthy();
+});
+
 it('lists no ACP agent when the host cannot prepare or connect them', async () => {
   setUpAcp([acpEntry('gemini', 'Gemini')], { withAgentHost: false });
   await waitFor(() =>
