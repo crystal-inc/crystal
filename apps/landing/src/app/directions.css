@@ -437,6 +437,34 @@
   color: #0a0a0d;
 }
 
+/* ——— The keyboard's arrival, once it is scrolled to (data-entrance,
+   landing-motion.tsx): not as one block but key by key. Each key holding a
+   style comes in on its own, from the middle of them outwards, rising onto
+   the page as a key let go does; the blank caps ripple in round them, only
+   fading. The delays are direction-keys.tsx's (--enter-delay). */
+@media (prefers-reduced-motion: no-preference) {
+  .direction-keys[data-entrance='playing'] {
+    animation: none;
+
+    .direction-key {
+      animation: direction-key-in 700ms var(--motion-out) var(--enter-delay)
+        backwards;
+    }
+
+    .direction-key[data-blank] {
+      animation-name: fade-in;
+      animation-duration: 900ms;
+    }
+  }
+}
+
+@keyframes direction-key-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .direction-key {
     transition: none;

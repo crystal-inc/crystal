@@ -31,6 +31,17 @@ const LOADER_DELAYS_MS = [90, 180, 270, 0, 90, 180, 90, 180, 270] as const;
 /** How much later each key farther from the kept one lets its button go. */
 const CLEAR_STAGGER_MS = 28;
 
+/**
+ * The keyboard's arrival (directions.css, once it is scrolled to): the keys
+ * holding a style come in one by one from the middle of them outwards, the
+ * first after ENTER_FIRST_MS and each ENTER_STYLE_STEP_MS after the last;
+ * the blank caps come in round them as a ripple, ENTER_BLANK_STEP_MS later
+ * for each step of distance from that middle.
+ */
+const ENTER_FIRST_MS = 120;
+const ENTER_STYLE_STEP_MS = 90;
+const ENTER_BLANK_STEP_MS = 70;
+
 type Style = { readonly id: string; readonly name: string };
 
 /** One key: its style (none for a blank cap) and its span of the row. */
@@ -78,6 +89,7 @@ export function DirectionKeys({
     });
   });
   const place = new Map(keys.map((key) => [key.id, key]));
+  const arrival = arrivalDelays(keys);
 
   /** The style a key shows now, if any. */
   function shown(id: string): Style | undefined {
@@ -167,7 +179,11 @@ export function DirectionKeys({
             key={id}
             onClick={() => press(id)}
             style={
-              { '--span': span, '--leave-delay': `${delay}ms` } as CSSProperties
+              {
+                '--span': span,
+                '--leave-delay': `${delay}ms`,
+                '--enter-delay': `${arrival.get(id) ?? 0}ms`,
+              } as CSSProperties
             }
           >
             {working ? <WorkingAgent /> : null}
@@ -188,6 +204,41 @@ export function DirectionKeys({
       })}
     </div>
   );
+}
+
+/** Each key's arrival delay, in ms (ENTER_* above). */
+function arrivalDelays(
+  keys: readonly {
+    id: string;
+    variant: string | null;
+    rowIndex: number;
+    centre: number;
+  }[],
+): ReadonlyMap<string, number> {
+  const styled = keys.filter((key) => key.variant);
+  const middle = {
+    centre: average(styled.map((key) => key.centre)),
+    row: average(styled.map((key) => key.rowIndex)),
+  };
+  // A row apart counts as far as five columns, as the keys leave.
+  const distance = (key: (typeof keys)[number]) =>
+    Math.hypot((key.centre - middle.centre) / 5, key.rowIndex - middle.row);
+  const delays = new Map<string, number>();
+  [...styled]
+    .sort((a, b) => distance(a) - distance(b))
+    .forEach((key, order) =>
+      delays.set(key.id, ENTER_FIRST_MS + order * ENTER_STYLE_STEP_MS),
+    );
+  for (const key of keys)
+    if (!key.variant)
+      delays.set(key.id, Math.round(distance(key) * ENTER_BLANK_STEP_MS));
+  return delays;
+}
+
+function average(values: readonly number[]): number {
+  return values.length === 0
+    ? 0
+    : values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
 function without(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
