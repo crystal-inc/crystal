@@ -1781,9 +1781,16 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           this.departureProjection.current === departure &&
           this.context.state.getGraph().getVersion() === departure.version
       : undefined;
+    // When what the guides were measured from changes under a still pointer
+    // (a collaborator's edit, a reflow), the store asks for the same sample
+    // again, so the snapped position and its guides stay one decision.
+    const refresh = () => {
+      const sample = this.active?.lastSample;
+      if (!this.ended && sample) this.previewSample(sample);
+    };
     const setGuides = guideStore
       ? (aligned: SnapLine[]) =>
-          guideStore.setGuides(aligned, sourcesAreCurrent)
+          guideStore.setGuides(aligned, { sourcesAreCurrent, refresh })
       : undefined;
     const graph = this.effectiveGraph();
     const sourceCurrent =

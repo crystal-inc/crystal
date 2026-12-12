@@ -5542,6 +5542,63 @@ describe('NodeDragInteraction: a snap shows its guide', () => {
     },
   );
 
+  it('keeps its guide through an unrelated edit while leaving an Auto Layout', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.removeNode('c3');
+    const layout = s.graph.getNode('al')!.components.children!.flexLayout!;
+    s.graph.updateComponent('al', 'children', {
+      flexLayout: {
+        ...layout,
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+        padding: { ...layout.padding, right: 17 },
+      },
+    });
+    materializeSceneGeometry(s.graph, ['c1', 'c2', 'al']);
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    try {
+      drag.sample(at(276, 160));
+      drag.sample(at(166, 165));
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ sourceId: 'al', value: 117 }),
+      ]);
+      // A collaborator adds a layer far away: nothing the snap read changed.
+      s.graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 3000, y: 3000, width: 10, height: 10 },
+        }),
+        id: 'elsewhere',
+      });
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ sourceId: 'al', value: 117 }),
+      ]);
+    } finally {
+      drag.cancel('pointer-cancel');
+    }
+  });
+
+  it('re-snaps, rather than dropping its guide, when a collaborator moves the target', () => {
+    const s = setup({ second: true, select: ['r1'] });
+    s.graph.updateComponent('r2', 'transform', { x: 300, y: 900, width: 60 });
+    const drag = startSession(s, 'r1', { x: 50, y: 50 });
+    const x = () => s.presence.current?.overrides.get('r1')?.transform?.x;
+    try {
+      // r1's left edge 2 px short of r2's (300).
+      drag.sample(at(338, 50));
+      expect(x()).toBe(300);
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ sourceId: 'r2', value: 300 }),
+      ]);
+      // Without a pointer move, r2's left edge goes to 301: still in reach.
+      s.graph.updateComponent('r2', 'transform', { x: 301 });
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ sourceId: 'r2', value: 301 }),
+      ]);
+      expect(x()).toBe(301);
+    } finally {
+      drag.cancel('pointer-cancel');
+    }
+  });
+
   it('snaps to the frame it was dragged into and to that frame’s children', () => {
     vi.useFakeTimers();
     const s = setup({ withFrame: true, select: ['r1'] });
