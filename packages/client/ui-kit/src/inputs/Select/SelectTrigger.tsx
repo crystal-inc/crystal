@@ -30,8 +30,8 @@ export interface SelectTriggerProps extends Omit<
 /**
  * The closed `Select` control: a combobox button with an optional leading icon,
  * a label and a disclosure chevron. `Select` renders it; any other picker that
- * must look and behave like a `Select` trigger (the rail picker) renders it
- * too, passing its own interaction props as `...referenceProps`.
+ * must look and behave like a `Select` trigger renders it too, passing its own
+ * interaction props as `...referenceProps`.
  */
 export function SelectTrigger({
   appearance,

@@ -79,8 +79,7 @@ interface SelectBaseProps extends Pick<
    * Inert: the trigger still shows its summary but will not open.
    *
    * For callers that choose to withhold the menu, e.g. "there is nothing to
-   * choose from yet" — an empty menu is a worse answer than no menu. The model
-   * picker no longer does: it keeps the menu open for its one setup option.
+   * choose from yet" — an empty menu is a worse answer than no menu.
    * Deliberately NOT dimmed: the summary is still true and worth reading, so
    * it is only the OPENING that is withheld.
    */
