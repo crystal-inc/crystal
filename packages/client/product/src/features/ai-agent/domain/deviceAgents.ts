@@ -72,10 +72,14 @@ export function signsInOnlyInTerminal(
 ): boolean {
   return (
     !!entry?.loginCommand &&
-    !entry.signInMethods?.some(
-      (method) => method.kind === 'agent' || method.kind === 'api-key',
-    )
+    !hasApiKeyMethod(entry) &&
+    !entry.signInMethods?.some((method) => method.kind === 'agent')
   );
+}
+
+/** The agent can sign in with an API key typed in Settings → Agents. */
+export function hasApiKeyMethod(entry: AgentCatalogEntry | undefined): boolean {
+  return !!entry?.signInMethods?.some((method) => method.kind === 'api-key');
 }
 
 /** A catalog entry of an ACP registry agent. */

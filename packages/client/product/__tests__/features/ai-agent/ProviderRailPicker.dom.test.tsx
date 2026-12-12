@@ -501,6 +501,38 @@ it('falls back to the first pane when the shown provider leaves the list', async
   );
 });
 
+it('opens Settings and closes the popover when the re-check finds a key-capable terminal agent still signed out', async () => {
+  setCatalog(claudeEntry, codexEntry, {
+    ...geminiEntry,
+    everSignedIn: true,
+    lastSignInMethod: 'terminal',
+    loginCommand: 'gemini',
+    signInMethods: [{ id: 'gemini-api-key', kind: 'api-key' }],
+  });
+  const { user } = await renderPicker(
+    [claude, codex, device(gemini.id, 'Gemini Pro', signedOut)],
+    claude.id,
+  );
+  await user.click(trigger());
+  await user.click(within(rail()).getByRole('button', { name: 'Gemini CLI' }));
+  await user.click(
+    within(popover()).getByRole('button', { name: 'Reconnect' }),
+  );
+  await waitFor(() =>
+    expect(connectAgent).toHaveBeenCalledWith(
+      'acp:gemini',
+      undefined,
+      expect.any(AbortSignal),
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('note', { name: 'Route' }).textContent).toBe(
+      'settings:agents',
+    ),
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 it('closes the popover when Reconnect sends the user to Settings for an API key', async () => {
   setCatalog(
     { ...claudeEntry, everSignedIn: true, lastSignInMethod: 'api' },

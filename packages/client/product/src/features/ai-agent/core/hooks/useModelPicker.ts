@@ -9,7 +9,7 @@ import {
   type ReconnectOutcome,
 } from '../../connectors/core/hooks/useReconnectAgent';
 import type { AgentModelCatalogStatus } from '../../domain/aiNotices';
-import { isAcpAgentId } from '../../domain/deviceAgents';
+import { hasApiKeyMethod, isAcpAgentId } from '../../domain/deviceAgents';
 import { useModelPickerView } from './useModelPickerView';
 
 /**
@@ -29,7 +29,7 @@ export function useModelPicker({
   value: string;
   status: AgentModelCatalogStatus;
 }>) {
-  const { reconnect, recheck, pendingAgentId } = useReconnectAgent();
+  const { reconnect, recheck, pendingAgentId, entryOf } = useReconnectAgent();
   const openAgentSettings = useOpenSettings('agents');
   const view = useModelPickerView({
     models,
@@ -46,6 +46,11 @@ export function useModelPicker({
     reconnect: async (agentId: AgentId): Promise<ReconnectOutcome> => {
       const outcome = await reconnect(agentId);
       if (outcome === 'needs-api-key') openAgentSettings();
+      // The re-check found it still signed out and a key is all a button can do: same hand-off.
+      if (outcome === 'not-signed-in' && hasApiKeyMethod(entryOf(agentId))) {
+        openAgentSettings();
+        return 'needs-api-key';
+      }
       return outcome;
     },
     /** A terminal-only agent may have been signed in since: check each again. */

@@ -132,5 +132,9 @@ export function useReconnectAgent() {
     return outcome;
   };
 
-  return { reconnect, recheck, cancel, refresh, pendingAgentId };
+  /** The catalog entry of an agent, as of the last answer. */
+  const entryOf = (agentId: AgentId) =>
+    catalog.data?.agents.find((entry) => entry.id === agentId);
+
+  return { reconnect, recheck, cancel, refresh, pendingAgentId, entryOf };
 }

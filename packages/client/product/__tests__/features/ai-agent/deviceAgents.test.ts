@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   pickerProviders,
   reconnectMethod,
+  hasApiKeyMethod,
   signsInOnlyInTerminal,
   usesProviderRail,
 } from '@/features/ai-agent/domain/deviceAgents';
@@ -147,6 +148,15 @@ describe('signsInOnlyInTerminal', () => {
     expect(signsInOnlyInTerminal(entry({ signInMethods: [terminal] }))).toBe(
       false,
     );
+  });
+  it('reads an api-key method through hasApiKeyMethod', () => {
+    expect(
+      hasApiKeyMethod(
+        entry({ signInMethods: [{ id: 'k', name: 'Key', kind: 'api-key' }] }),
+      ),
+    ).toBe(true);
+    expect(hasApiKeyMethod(entry({ signInMethods: [terminal] }))).toBe(false);
+    expect(hasApiKeyMethod(undefined)).toBe(false);
   });
 });
 

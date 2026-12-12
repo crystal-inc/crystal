@@ -463,6 +463,59 @@ it('opens Settings → Agents when Reconnect needs an API key', async () => {
   expect(connectProvider).not.toHaveBeenCalled();
 });
 
+it('opens Settings → Agents when the re-check finds a key-capable terminal agent still signed out', async () => {
+  catalog = {
+    registry: 'current',
+    agents: [
+      { id: 'claude', displayName: 'Claude Code', tier: 'popular' },
+      {
+        id: 'acp:gemini',
+        displayName: 'Gemini',
+        tier: 'popular',
+        everSignedIn: true,
+        lastSignInMethod: 'terminal',
+        loginCommand: 'gemini',
+        signInMethods: [{ id: 'gemini-api-key', kind: 'api-key' }],
+      },
+    ],
+  } as unknown as AgentCatalog;
+  const { user } = await renderPicker(
+    <AiModelSelect
+      status='ready'
+      value='device:claude-code-cli:sonnet'
+      onChange={vi.fn()}
+      models={[
+        claudeModel(),
+        {
+          id: 'device:acp:gemini:pro',
+          displayName: 'Gemini Pro',
+          executionLocation: 'device',
+          ...signedOut,
+        } as AgentModelSummary,
+      ]}
+    />,
+  );
+  await catalogLoaded();
+  await user.click(trigger());
+  await user.click(
+    await within(screen.getByRole('listbox')).findByRole('option', {
+      name: 'Reconnect',
+    }),
+  );
+  await waitFor(() =>
+    expect(connectAgent).toHaveBeenCalledWith(
+      'acp:gemini',
+      undefined,
+      expect.any(AbortSignal),
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('note', { name: 'Route' }).textContent).toBe(
+      'settings:agents',
+    ),
+  );
+});
+
 it('marks the trigger and keeps the menu usable when the conversation model cannot run', async () => {
   const { user } = await renderPicker(
     <AiModelSelect
