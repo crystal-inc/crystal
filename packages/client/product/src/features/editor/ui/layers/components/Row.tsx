@@ -4,7 +4,8 @@ import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOp
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { nodeSceneTargets } from '@repo/engine/scene';
-import { memo, useRef } from 'react';
+import { memo, use, useRef } from 'react';
+import { hasMod } from '@repo/shared';
 import {
   ChevronDown,
   Component,
@@ -31,6 +32,8 @@ import {
   useLayersContext,
   type LayersContextValue,
 } from '../context/LayersContext';
+import { LayersRowOrderContext } from '../context/LayersRowOrderContext';
+import { layerRowRange } from '../layerRowRange';
 import { useImportPlaceholder } from '@/features/editor/core/hooks/useImportPlaceholder';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
@@ -91,6 +94,7 @@ export function LayersRow(props: LayersRowProps) {
       rowKey={key}
       isCollapsed={state.collapsedKeys.has(key)}
       renamingNodeId={renamingNodeId}
+      lastInteractedRowId={state.lastInteractedRowId}
       actions={actions}
     />
   );
@@ -100,6 +104,7 @@ interface LayersRowContentProps extends LayersRowProps {
   rowKey: SceneTargetKey;
   isCollapsed: boolean;
   renamingNodeId: string | null;
+  lastInteractedRowId: string | null;
   actions: LayersContextValue['actions'];
 }
 
@@ -113,8 +118,10 @@ const LayersRowContent = memo(function LayersRowContent({
   rowKey: key,
   isCollapsed,
   renamingNodeId,
+  lastInteractedRowId,
   actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
 }: LayersRowContentProps) {
+  const getRowOrder = use(LayersRowOrderContext);
   const ports = useCanvasPorts();
   const session = useOptionalCanvasSession();
   const context = useWorkspaceSceneContext();
@@ -162,8 +169,30 @@ const LayersRowContent = memo(function LayersRowContent({
     }
   };
 
-  const selectRow = (extendSelection: boolean) => {
-    if (extendSelection) {
+  /**
+   * Click semantics of the Layers panel, as in Figma and Finder: a plain click
+   * selects the row alone, Cmd/Ctrl toggles it in or out of the selection, and
+   * Shift adds every visible row from the anchor (the last row clicked without
+   * Shift) down or up to this one. Shift keeps the anchor, so a second
+   * Shift-click extends from the same row.
+   */
+  const selectRow = (e: {
+    shiftKey: boolean;
+    metaKey: boolean;
+    ctrlKey: boolean;
+  }) => {
+    if (e.shiftKey) {
+      const range =
+        lastInteractedRowId !== null && getRowOrder
+          ? layerRowRange(getRowOrder(), lastInteractedRowId, target)
+          : null;
+      if (range) {
+        const { selection, setSelection } = ports.selection.getState();
+        setSelection([...selection.targets.values(), ...range]);
+        return;
+      }
+    }
+    if (hasMod(e) || e.shiftKey) {
       toggleSelect(target);
     } else {
       select(target);
@@ -178,7 +207,7 @@ const LayersRowContent = memo(function LayersRowContent({
     if (e.detail >= 2) {
       return;
     }
-    selectRow(e.shiftKey);
+    selectRow(e);
   };
 
   const handleDoubleClick = (e: React.MouseEvent) => {
@@ -226,7 +255,7 @@ const LayersRowContent = memo(function LayersRowContent({
           toggleCollapse(key);
         } else if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          selectRow(e.shiftKey);
+          selectRow(e);
         }
       }}
       className={`group/layer-row flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
