@@ -30,7 +30,7 @@ src/
 ├── inputs/
 │   ├── Input/                  — base text input (folder for variants)
 │   ├── HexInput.tsx
-│   ├── Select/                — custom dropdown: nested groups (with an optional non-selectable `note` line), keyboard nav + typeahead, overlay-positioned (always on-screen); a drop-in for a native <select> (flat options unchanged); `selectionLabel='option'` names a nested selection by its option alone (default `path`) when a `leadingIcon` already says which group it is in
+│   ├── Select/                — custom dropdown: nested groups (with an optional non-selectable `note` line, which may be a node such as a command chip), keyboard nav + typeahead, overlay-positioned (always on-screen); a drop-in for a native <select> (flat options unchanged); `selectionLabel='option'` names a nested selection by its option alone (default `path`) when a `leadingIcon` already says which group it is in; `onOpenChange` reports the menu opening and closing; `SelectTrigger` is the closed control, shared by `Select` and any picker that must look like one
 │   ├── InputRow.tsx
 │   ├── ColorPicker.tsx         — inline picker (non-popover)
 │   ├── Toggle.tsx

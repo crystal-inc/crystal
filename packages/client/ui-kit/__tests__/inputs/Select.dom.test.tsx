@@ -7,6 +7,7 @@ import {
   type SelectNode,
   type SelectProps,
 } from '../../src/inputs/Select';
+import { SelectTrigger } from '../../src/inputs/Select/SelectTrigger';
 
 const FLAT: SelectNode[] = [
   { value: 'normal', label: 'Normal' },
@@ -385,4 +386,97 @@ it('skips separators during keyboard navigation and retains selected option labe
   );
   await user.keyboard('{ArrowUp}{Enter}');
   expect(trigger().textContent).toContain('Round');
+});
+
+describe('Select trigger and callbacks', () => {
+  afterEach(() => cleanup());
+
+  it('keeps the plain trigger markup and classes unchanged', () => {
+    render(
+      <Select
+        aria-label='Test'
+        value='normal'
+        onChange={() => {}}
+        options={FLAT}
+      />,
+    );
+    expect(trigger().className).toBe(
+      'relative flex h-control items-center text-left text-control transition-colors rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-foreground cursor-pointer',
+    );
+    expect(trigger().querySelector('[data-select-value]')?.className).toBe(
+      'truncate',
+    );
+  });
+
+  it('reports open then close on click and on Escape', async () => {
+    const user = userEvent.setup();
+    const calls: boolean[] = [];
+    render(
+      <Select
+        aria-label='Test'
+        value='normal'
+        onChange={() => {}}
+        onOpenChange={(next) => calls.push(next)}
+        options={FLAT}
+      />,
+    );
+    await user.click(trigger());
+    await screen.findByRole('listbox');
+    await user.keyboard('{Escape}');
+    expect(calls).toEqual([true, false]);
+  });
+
+  it('renders a rich group note inside the menu', async () => {
+    const user = userEvent.setup();
+    render(
+      <Select
+        aria-label='Test'
+        value='a'
+        onChange={() => {}}
+        options={[
+          {
+            label: 'Group',
+            note: <span data-testid='chip'>x</span>,
+            options: [{ value: 'a', label: 'A' }],
+          },
+        ]}
+      />,
+    );
+    await user.click(trigger());
+    const listbox = await screen.findByRole('listbox');
+    expect(listbox.contains(screen.getByTestId('chip'))).toBe(true);
+  });
+
+  it('renders only the icon and chevron for an empty label', () => {
+    render(
+      <Select
+        aria-label='Test'
+        value=''
+        placeholder=''
+        onChange={() => {}}
+        options={FLAT}
+        leadingIcon={<svg data-testid='lead' />}
+      />,
+    );
+    expect(screen.getByTestId('lead')).toBeTruthy();
+    expect(trigger().querySelector('[data-select-value]')).toBeNull();
+    expect(trigger().querySelectorAll('svg').length).toBe(2);
+  });
+
+  it('exports SelectTrigger for other pickers to render', () => {
+    render(
+      <SelectTrigger
+        aria-label='Rail'
+        appearance='surface'
+        label='Claude'
+        chevronSize={10}
+        fadeText={false}
+        disabled={false}
+        open={false}
+      />,
+    );
+    expect(
+      screen.getByRole('combobox', { name: 'Rail' }).textContent,
+    ).toContain('Claude');
+  });
 });

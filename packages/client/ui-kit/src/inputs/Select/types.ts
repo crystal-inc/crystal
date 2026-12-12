@@ -6,6 +6,8 @@
  * pass their options unchanged.
  */
 
+import type { ReactNode } from 'react';
+
 export interface SelectOption {
   value: string;
   label: string;
@@ -16,8 +18,8 @@ export interface SelectGroup {
   label?: string;
   options: SelectNode[];
   /** A non-selectable explanatory line under the header — e.g. why the group
-   *  is empty here. Not navigable and not part of typeahead. */
-  note?: string;
+   *  is empty here, or a command chip. Not navigable and not part of typeahead. */
+  note?: ReactNode;
 }
 
 export interface SelectSeparator {
@@ -39,7 +41,7 @@ export function isSelectGroup(node: SelectNode): node is SelectGroup {
 export type SelectRenderItem =
   | { kind: 'separator'; depth: number; key: string }
   | { kind: 'group'; label: string; depth: number; key: string }
-  | { kind: 'note'; text: string; depth: number; key: string }
+  | { kind: 'note'; text: ReactNode; depth: number; key: string }
   | {
       kind: 'option';
       value: string;
