@@ -230,17 +230,22 @@ export function hoveredNodeId(
     : null;
 }
 
-/** Commands and inspector properties share lock/read-only permission. Check at execution, not keydown capture. */
+/**
+ * Commands and inspector properties share lock/read-only permission. Check at
+ * execution, not keydown capture. `allowLocked` is for a command that edits
+ * only the lock itself: a lock refuses every edit but its own removal.
+ */
 export function resolveSelectionEditDecision(
   selection: Pick<RendererSceneSelection, 'targets'>,
   input: RendererSceneRead,
   readOnly = false,
+  allowLocked = false,
 ): EditDecision {
   if (readOnly) return { enabled: false, reason: 'read-only' };
   const { contexts } = projectSelectedTargets(selection, input);
   if (contexts.length === 0) return { enabled: false, reason: 'unsupported' };
   for (const context of contexts) {
-    const decision = resolveTargetEditDecision(context);
+    const decision = resolveTargetEditDecision(context, allowLocked);
     if (!decision.enabled) return decision;
   }
   return { enabled: true };

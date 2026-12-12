@@ -1388,7 +1388,7 @@ by nearness (the renderer's `hitTestGrab`) asks the same question and cannot
 drift from the answer the traversal will give.
 
 ```ts
-hitTest(graph, worldPoint, sliceOutlineTolerance?, fullHitIds?, candidateIds?, grabTolerance?, effectiveBox?)
+hitTest(graph, worldPoint, sliceOutlineTolerance?, fullHitIds?, candidateIds?, grabTolerance?, effectiveBox?, lockedLayers?)
   // depth-first; respects isInertContainer. When candidateIds is supplied, a
   // non-candidate skips its own hit affine/contour work. A clipped ancestor
   // still resolves its affine to gate descendants against the transformed clip
@@ -1399,6 +1399,12 @@ hitTest(graph, worldPoint, sliceOutlineTolerance?, fullHitIds?, candidateIds?, g
   // its own transform does not say: an INSTANCE, whose box follows the
   // component it renders. `null` (or no callback) means the node's own size and
   // placement are the truth, which is every node but an instance.
+  //
+  // `lockedLayers` ('hit' by default) keeps a locked layer hittable for a
+  // caller sampling what is drawn (eyedropper, comment anchor). A caller that
+  // picks a layer to act on passes 'pass-through': a locked layer and its
+  // subtree are skipped like hidden ones, so the point resolves to what lies
+  // beneath or to the parent.
 nodeHitDistance(graph, id, worldPoint, sliceOutlineTolerance?, fullHitIds?, maxDistance?, effectiveBox?)
   // the smallest grabTolerance at which hitTest would take the point for this
   // node; 0 when the pointer is on it, Infinity when no tolerance ever will.

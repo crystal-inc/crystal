@@ -169,6 +169,20 @@ describe('MarqueeInteraction: spatial-index-backed selection', () => {
     },
   );
 
+  it('never takes a locked layer or anything inside it', () => {
+    const { drag, graph } = hierarchy('frame');
+    graph.updateComponent('b', 'appearance', { locked: true });
+    expect(drag({ x: -10, y: -10, width: 300, height: 300 })).toEqual(
+      new Set(['a']),
+    );
+    // A locked frame keeps its children out of a marquee too.
+    graph.updateComponent('parent', 'appearance', { locked: true });
+    expect(drag({ x: 840, y: 40, width: 20, height: 20 })).toEqual(new Set());
+    expect(drag({ x: 790, y: -10, width: 220, height: 220 })).toEqual(
+      new Set(),
+    );
+  });
+
   it('partially selects childless nodes regardless of their click policy', () => {
     const leaves = NODE_TYPES.filter((type) => type !== 'slice').map(
       (type, index) => ({ type, x: 800 + index * 400 }),

@@ -62,6 +62,7 @@ import {
   Language as IconoirLanguage,
   List as IconoirList,
   Lock as IconoirLock,
+  LockSlash as IconoirLockSlash,
   LogOut as IconoirLogOut,
   MediaImage as IconoirMediaImage,
   MediaVideo as IconoirMediaVideo,
@@ -322,6 +323,7 @@ export const Link = createIcon(IconoirLink, 'Link');
 export const List = createIcon(IconoirList, 'List');
 export const ListOrdered = createIcon(IconoirNumberedListLeft, 'ListOrdered');
 export const Lock = createIcon(IconoirLock, 'Lock');
+export const Unlock = createIcon(IconoirLockSlash, 'Unlock');
 /** A loading spinner: a faint ring with one arc, spun by `animate-spin`. */
 export function Loader2({
   size = '1.5em',
