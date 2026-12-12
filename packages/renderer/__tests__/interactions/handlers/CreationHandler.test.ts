@@ -175,6 +175,10 @@ function makeHarness(options: HarnessOptions = {}) {
       keydowns.add(fn);
       return () => keydowns.delete(fn);
     },
+    claimKeydown: (fn: (event: KeyboardEvent) => void) => {
+      keydowns.add(fn);
+      return () => keydowns.delete(fn);
+    },
     onKeyup: (fn: (event: KeyboardEvent) => void) => {
       keyups.add(fn);
       return () => keyups.delete(fn);

@@ -12,7 +12,7 @@ import {
   type PenPreviewState,
   type PenPreviewSubPath,
 } from '../../render-core/chrome/penChromeTypes';
-import { isKey } from '@repo/shared';
+import { isKey, matchesShortcut } from '@repo/shared';
 import {
   BaseInputHandler,
   type EscapeContext,
@@ -172,13 +172,13 @@ export class PenCreationHandler extends BaseInputHandler {
     // TODO(pen-resume-open-path): hit-test committed open-path endpoints and append
     // to the existing path node instead of always allocating a fresh draft node.
     this.draft = new StagedPathDraft(this.context, worldPoint, 'pen-creation');
-    this.unsubscribeKeys = this.context.keyboard.onKeydown(this.onKeyDown);
+    this.unsubscribeKeys = this.context.keyboard.claimKeydown(this.onKeyDown);
     return this.draft;
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
     if (isKey(event, 'enter')) {
-      event.stopPropagation();
+      event.preventDefault();
       void this.context.interactionTasks
         .track(this.finishPath(true))
         .catch((error: unknown) => {
@@ -186,7 +186,7 @@ export class PenCreationHandler extends BaseInputHandler {
         });
     } else if (
       isKey(event, 'backspace') ||
-      (isKey(event, 'z') && isKey(event, 'ctrl'))
+      matchesShortcut(event, { key: 'z', modifiers: ['ctrl'] })
     ) {
       event.preventDefault();
       this.removeLastVertex();
