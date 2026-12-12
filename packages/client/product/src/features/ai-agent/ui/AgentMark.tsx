@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { AppMark } from '@/shared/components/AppMark';
 import { AiProviderLogo } from '../connectors/ui/AiProviderLogo';
 
@@ -41,33 +42,22 @@ export function AgentMark({
   const status = iconUrl && logo?.url === iconUrl ? logo.status : 'pending';
   return (
     <AppMark size={size}>
-      {iconUrl ? (
+      {iconUrl && status !== 'failed' ? (
         <img
           key={iconUrl}
           src={iconUrl}
           alt=''
-          className='hidden'
+          loading='lazy'
+          className={cn(
+            glyph,
+            'object-contain brightness-0 dark:invert',
+            status !== 'loaded' && 'absolute opacity-0',
+          )}
           onLoad={() => setLogo({ url: iconUrl, status: 'loaded' })}
           onError={() => setLogo({ url: iconUrl, status: 'failed' })}
         />
       ) : null}
-      {iconUrl && status === 'loaded' ? (
-        <span
-          data-agent-logo=''
-          aria-hidden='true'
-          className={`${glyph} bg-current`}
-          style={{
-            maskImage: `url("${iconUrl}")`,
-            WebkitMaskImage: `url("${iconUrl}")`,
-            maskSize: 'contain',
-            WebkitMaskSize: 'contain',
-            maskRepeat: 'no-repeat',
-            WebkitMaskRepeat: 'no-repeat',
-            maskPosition: 'center',
-            WebkitMaskPosition: 'center',
-          }}
-        />
-      ) : (
+      {status !== 'loaded' ? (
         <span
           aria-hidden='true'
           className={
@@ -78,7 +68,7 @@ export function AgentMark({
         >
           {monogramOf(displayName)}
         </span>
-      )}
+      ) : null}
     </AppMark>
   );
 }

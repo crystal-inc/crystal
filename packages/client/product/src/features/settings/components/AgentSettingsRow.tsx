@@ -22,7 +22,7 @@ export function AgentSettingsRow({
   readonly name: string;
   /** The company, or the registry's description of an ACP agent; left out when there is none. */
   readonly company?: string;
-  readonly status: { readonly label: string; readonly className: string };
+  readonly status?: { readonly label: string; readonly className: string };
   readonly action?: {
     readonly label: string;
     readonly disabled?: boolean;
@@ -46,7 +46,7 @@ export function AgentSettingsRow({
         </div>
       </div>
       <div className='flex shrink-0 items-center gap-3'>
-        <StatusPill {...status} />
+        {status ? <StatusPill {...status} /> : null}
         {action?.onClick ? (
           <button
             type='button'

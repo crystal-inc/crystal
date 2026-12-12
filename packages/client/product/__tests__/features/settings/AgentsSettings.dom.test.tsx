@@ -707,7 +707,7 @@ const GEMINI_METHODS = [
   { id: 'api', name: 'Gemini API key', kind: 'api-key' },
 ] as const;
 
-it('lists an uninstalled ACP agent as Setup needed and downloads it from the expanded row', async () => {
+it('offers to install an uninstalled ACP agent without a Setup needed pill', async () => {
   let report!: Parameters<NonNullable<LocalAiHost['prepareAgent']>>[1];
   let finish!: () => void;
   const { prepareAgent } = setUpAcp(
@@ -724,9 +724,9 @@ it('lists an uninstalled ACP agent as Setup needed and downloads it from the exp
   const user = userEvent.setup();
   await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
   const row = within(rowOf('Gemini'));
-  expect(row.getByText('Setup needed')).toBeTruthy();
+  expect(row.queryByText('Setup needed')).toBeNull();
   expect(row.getByText('Google’s coding agent')).toBeTruthy();
-  await user.click(row.getByText('Connect'));
+  await user.click(row.getByText('Install'));
   await waitFor(() => expect(prepareAgent).toHaveBeenCalledTimes(1));
   expect(prepareAgent.mock.calls[0]?.[0]).toBe('acp:gemini');
   act(() =>
@@ -746,7 +746,6 @@ it('lists an uninstalled ACP agent as Setup needed and downloads it from the exp
     finish();
   });
   expect(row.getByText('Gemini is installed.')).toBeTruthy();
-  expect(row.getByText('Setup needed')).toBeTruthy();
 });
 
 it('offers an installed ACP agent’s own sign-in methods beside Direct API and connects with the key', async () => {
@@ -945,11 +944,11 @@ it('shows a failed check as Setup needed and the agent’s own message in the ex
   ).toBeTruthy();
 });
 
-it('lists Popular ACP agents after Claude Code and Codex, the others behind Show N more agents', async () => {
+it('opens a searchable dialog for the other agents without extending the settings list', async () => {
   setUpAcp([
     acpEntry('zed', 'Zed Agent', { tier: 'other' }),
     acpEntry('gemini', 'Gemini'),
-    acpEntry('kimi', 'Kimi', { tier: 'other' }),
+    acpEntry('kimi', 'Kimi', { tier: 'other', description: 'Moonshot agent' }),
     acpEntry('opencode', 'OpenCode'),
   ]);
   const user = userEvent.setup();
@@ -957,17 +956,60 @@ it('lists Popular ACP agents after Claude Code and Codex, the others behind Show
   const names = () =>
     screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
   expect(names()).toEqual(['Codex', 'Claude Code', 'Gemini', 'OpenCode']);
-  await user.click(screen.getByRole('button', { name: 'Show 2 more agents' }));
-  expect(names()).toEqual([
-    'Codex',
-    'Claude Code',
-    'Gemini',
-    'OpenCode',
-    'Zed Agent',
-    'Kimi',
-  ]);
-  await user.click(screen.getByRole('button', { name: 'Show fewer agents' }));
+  const trigger = screen.getByRole('button', { name: 'Show 2 more agents' });
+  await user.click(trigger);
+  const dialog = within(screen.getByRole('dialog', { name: 'Browse agents' }));
+  const search = dialog.getByRole('searchbox', { name: 'Search agents' });
+  await waitFor(() => expect(document.activeElement).toBe(search));
+  expect(dialog.getByText('Zed Agent')).toBeTruthy();
+  expect(dialog.getByText('Kimi')).toBeTruthy();
+  await user.type(search, ' MOONSHOT ');
+  expect(dialog.queryByText('Zed Agent')).toBeNull();
+  expect(dialog.getByText('Kimi')).toBeTruthy();
+  await user.clear(search);
+  await user.type(search, 'missing');
+  expect(dialog.getByText('No agents match your search.')).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByText('Kimi')).toBeNull();
+  expect(names()).toEqual(['Codex', 'Claude Code', 'Gemini', 'OpenCode']);
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+});
+
+it('keeps an agent’s connector open in the dialog after installing it', async () => {
+  const entries = [acpEntry('gemini', 'Gemini', { tier: 'other' })];
+  const { connectAgent } = setUpAcp(entries, {
+    prepare: async (_id, report) => {
+      entries[0] = acpEntry('gemini', 'Gemini', {
+        tier: 'other',
+        installed: 'crystal',
+        signIn: 'not-signed-in',
+        signInMethods: [...GEMINI_METHODS],
+      });
+      report({ phase: 'ready' });
+    },
+  });
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole('button', { name: 'Show 1 more agent' }),
+  );
+  const dialog = within(screen.getByRole('dialog', { name: 'Browse agents' }));
+  await user.click(dialog.getByText('Install'));
+  const signIn = await dialog.findByRole('button', {
+    name: 'Sign in with Google',
+  });
+  await user.click(signIn);
+  expect(connectAgent).toHaveBeenCalledWith(
+    'acp:gemini',
+    'oauth',
+    expect.any(AbortSignal),
+  );
+  await user.click(dialog.getByRole('button', { name: 'Close' }));
+  expect(
+    within(screen.getByRole('region', { name: 'Integrated agents' })).getByText(
+      'Gemini',
+    ),
+  ).toBeTruthy();
 });
 
 it('leads with the user’s own agents, a signed-out one outside Popular included, without Show more', async () => {

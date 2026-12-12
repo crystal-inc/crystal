@@ -52,7 +52,7 @@ it('skips a leading symbol and falls back to ? when nothing is a letter', () => 
   expect(none.getByText('?')).toBeTruthy();
 });
 
-it('keeps the monogram until the icon loads, then masks the icon', () => {
+it('keeps the monogram until the icon loads, then displays the same image', () => {
   const url = 'https://cdn.example/gemini.svg';
   const { container, queryByText } = render(
     <AgentMark
@@ -66,14 +66,13 @@ it('keeps the monogram until the icon loads, then masks the icon', () => {
   expect(img?.getAttribute('src')).toBe(url);
   expect(img?.getAttribute('alt')).toBe('');
   expect(queryByText('G')).not.toBeNull();
-  expect(container.querySelector('[data-agent-logo]')).toBeNull();
+  expect(img?.className).toContain('opacity-0');
 
   fireEvent.load(img!);
 
   expect(queryByText('G')).toBeNull();
-  const logo = container.querySelector<HTMLElement>('[data-agent-logo]');
-  expect(logo?.style.maskImage).toContain(url);
-  expect(logo?.className).toContain('bg-current');
+  expect(container.querySelector('img')).toBe(img);
+  expect(img?.className).not.toContain('opacity-0');
 });
 
 it('keeps the monogram when the icon fails to load', () => {
@@ -87,7 +86,7 @@ it('keeps the monogram when the icon fails to load', () => {
   );
   fireEvent.error(container.querySelector('img')!);
   expect(queryByText('G')).not.toBeNull();
-  expect(container.querySelector('[data-agent-logo]')).toBeNull();
+  expect(container.querySelector('img')).toBeNull();
 });
 
 it('starts again when the icon url changes', () => {

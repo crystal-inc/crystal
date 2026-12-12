@@ -16,7 +16,7 @@ import type {
 } from '@repo/api-contracts';
 import { getClientHost, type LocalAiHost } from '@/platform';
 import { ModelCatalogErrorToast } from '@/features/ai-agent/ui/ModelCatalogErrorToast';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
 import { useReconnectAgent } from '@/features/ai-agent/connectors/core/hooks/useReconnectAgent';
 import {
@@ -38,6 +38,7 @@ import {
 import { UserMcpServersSettings } from './UserMcpServersSettings';
 import { ShowMoreButton } from './components/ShowMoreButton';
 import { orderAgentList } from './agentListOrder';
+import { AgentCatalogDialog } from './components/AgentCatalogDialog';
 
 const TITLE = 'Integrated agents';
 
@@ -118,8 +119,9 @@ function ManagedAgentsSettings({
 }) {
   const { unavailable, readinessOf, refetch } = useProviderReadiness();
   const catalog = useAgentCatalog();
-  const { reconnect, refresh, pendingAgentId } = useReconnectAgent();
-  const [showAll, setShowAll] = useState(false);
+  const { reconnect, cancel, refresh, pendingAgentId } = useReconnectAgent();
+  const [previewIds, setPreviewIds] = useState<ReadonlySet<string> | null>(null);
+  const browseTrigger = useRef<HTMLButtonElement>(null);
   // D3 (owner-open): Reconnect repeats the last sign-in in one click; when it fails, the row
   // expands with the connection methods and the last-used one chosen. The only place. A
   // cancelled attempt (another row's Reconnect, leaving the page) leaves the row as it was.
@@ -159,60 +161,91 @@ function ManagedAgentsSettings({
       acp: true as const,
     })),
   ];
-  const { shown, more } = orderAgentList(rows, {
+  const ordered = orderAgentList(rows, {
     isOwn: (row) =>
       (row.acp && !!row.entry.installed) ||
       OWN_READINESS.has(readinessOf(row.definition.provider)),
     fillsList: (row) => !row.acp || row.entry.tier === 'popular',
   });
-  const visible = showAll ? [...shown, ...more] : shown;
+  // An installation refreshes the catalog. Keep the row in its dialog until the user finishes.
+  const orderedRows = [...ordered.shown, ...ordered.more];
+  const shown = previewIds
+    ? orderedRows.filter((row) => previewIds.has(row.definition.provider))
+    : ordered.shown;
+  const more = previewIds
+    ? orderedRows.filter((row) => !previewIds.has(row.definition.provider))
+    : ordered.more;
+  const renderRow = (row: AgentListRow) => {
+    const readiness = readinessOf(row.definition.provider);
+    if (!row.acp)
+      return (
+        <AgentRow
+          key={row.definition.provider}
+          {...rowProps}
+          definition={row.definition}
+          entry={row.entry}
+          readiness={readiness}
+          prepare={prepare}
+          connect={connect}
+          onConnected={() => void refetch()}
+          onPrepared={() => void refetch()}
+        />
+      );
+    if (!prepareAgent || !connectAgent) return null;
+    return (
+      <AgentRow
+        key={row.definition.provider}
+        {...rowProps}
+        definition={row.definition}
+        entry={row.entry}
+        readiness={readiness}
+        prepare={prepareAgent}
+        connectAgent={connectAgent}
+        onConnected={refresh}
+        onPrepared={refresh}
+      />
+    );
+  };
   return (
     <SettingsSubsection title={TITLE}>
       {unavailable ? (
         <ModelCatalogErrorToast onReload={() => void refetch()} />
       ) : null}
       <SettingsGroup>
-        {visible.map((row) => {
-          if (!row.acp)
-            return (
-              <AgentRow
-                key={row.definition.provider}
-                {...rowProps}
-                definition={row.definition}
-                entry={row.entry}
-                readiness={readinessOf(row.definition.provider)}
-                prepare={prepare}
-                connect={connect}
-                onConnected={() => void refetch()}
-                onPrepared={() => void refetch()}
-              />
-            );
-          // An ACP row is only built when the host can prepare and connect ACP agents.
-          if (!prepareAgent || !connectAgent) return null;
-          return (
-            <AgentRow
-              key={row.definition.provider}
-              {...rowProps}
-              definition={row.definition}
-              entry={row.entry}
-              readiness={readinessOf(row.definition.provider)}
-              prepare={prepareAgent}
-              connectAgent={connectAgent}
-              onConnected={refresh}
-              onPrepared={refresh}
-            />
-          );
-        })}
+        {shown.map(renderRow)}
         {more.length > 0 ? (
           <ShowMoreButton
-            expanded={showAll}
+            ref={browseTrigger}
             count={more.length}
             noun='agent'
+            opensDialog
             trailingRule={false}
-            onToggle={() => setShowAll((current) => !current)}
+            onToggle={() =>
+              setPreviewIds(
+                new Set(shown.map((row) => row.definition.provider)),
+              )
+            }
           />
         ) : null}
       </SettingsGroup>
+      {previewIds ? (
+        <AgentCatalogDialog
+          agents={more.map((row) => ({
+            name: row.definition.name,
+            description: row.definition.company,
+            row: renderRow(row),
+          }))}
+          onClose={() => {
+            if (pendingAgentId && !previewIds.has(pendingAgentId)) cancel();
+            setExpanded(
+              (current) =>
+                new Set([...current].filter((id) => previewIds.has(id))),
+            );
+            setPreviewIds(null);
+          }}
+          returnFocus={browseTrigger}
+        />
+      ) : null}
     </SettingsSubsection>
   );
 }
@@ -255,6 +288,7 @@ function AgentRow<
 }) {
   const { provider, name, company } = definition;
   const acp = isAcpAgentId(provider);
+  const needsInstall = acp && !entry?.installed;
   const open = expanded.has(provider);
   const terminalLogin = signsInOnlyInTerminal(entry);
   const terminalOnly = readiness === 'signed-out' && terminalLogin;
@@ -267,6 +301,14 @@ function AgentRow<
   const initialMethod = definition.methods.find(
     (method) => method.id === lastMethodId,
   )?.id;
+  const status =
+    needsInstall && readiness === 'setup-needed'
+      ? undefined
+      : {
+          label: READINESS_LABEL[readiness],
+          className: READINESS_TONE[readiness],
+        };
+  const connectionAction = needsInstall ? 'Install' : 'Connect';
   return (
     <div className='border-b border-[var(--dashboard-border-subtle)] last:border-b-0'>
       <ProviderConnector
@@ -319,10 +361,7 @@ function AgentRow<
             }
             name={name}
             company={company}
-            status={{
-              label: READINESS_LABEL[readiness],
-              className: READINESS_TONE[readiness],
-            }}
+            status={status}
             action={
               terminalOnly
                 ? undefined
@@ -333,7 +372,7 @@ function AgentRow<
                         : 'Reconnect'
                       : readiness === 'ready'
                         ? 'Change connection'
-                        : 'Connect',
+                        : connectionAction,
                     disabled: unavailable || pending,
                   }
             }

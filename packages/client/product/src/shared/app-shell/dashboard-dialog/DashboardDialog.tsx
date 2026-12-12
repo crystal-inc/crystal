@@ -1,6 +1,7 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { X } from '@repo/ui-kit/icons';
+import { cn } from '@repo/ui-kit/utils/cn';
 
 /**
  * The dashboard's small dialogs (New file, Import from website): the dialog renders in a portal,
@@ -40,6 +41,9 @@ export function DashboardDialog({
   description,
   busy = false,
   onClose,
+  className,
+  initialFocus,
+  returnFocus,
   children,
 }: {
   title: string;
@@ -48,6 +52,9 @@ export function DashboardDialog({
   /** While true, nothing closes the dialog. */
   busy?: boolean;
   onClose(): void;
+  className?: string;
+  initialFocus?: ComponentProps<typeof Dialog>['initialFocus'];
+  returnFocus?: ComponentProps<typeof Dialog>['returnFocus'];
   children: ReactNode;
 }) {
   const close = () => {
@@ -58,9 +65,14 @@ export function DashboardDialog({
       open
       ariaLabel={title}
       onClose={close}
+      initialFocus={initialFocus}
+      returnFocus={returnFocus}
       closeOnOutsideClick={!busy}
       surface='bare'
-      className='dashboard-surface flex w-[400px] max-w-[calc(100vw-32px)] flex-col gap-4 p-5'
+      className={cn(
+        'dashboard-surface flex w-[400px] max-w-[calc(100vw-32px)] flex-col gap-4 p-5',
+        className,
+      )}
       style={DASHBOARD_DIALOG_STYLE}
     >
       <div className='flex items-start gap-2'>
