@@ -192,8 +192,8 @@ export function useWorkspaceActions(
       notifyFailure(error, "Couldn't export workspace. Try again.");
     });
   };
-  // A cloud file has said nothing on success and its own failure wording so
-  // far; both are kept until the copy is settled.
+  // A local and a cloud file answer alike; only an account or scope that has
+  // since ended keeps the cloud answer from being shown.
   const handleTrash = () => {
     if ((!local && !caps?.canTrash) || trashing.current) return;
     trashing.current = true;
@@ -214,13 +214,12 @@ export function useWorkspaceActions(
         })
         .then(
           () => {
-            if (local) notify(`Moved ${workspace.name} to trash.`);
+            if (!hosted?.scope.signal.aborted)
+              notify(`Moved ${workspace.name} to trash.`);
           },
           (error: unknown) => {
-            if (local)
+            if (!hosted?.scope.signal.aborted)
               notifyFailure(error, "Couldn't move file to trash. Try again.");
-            else if (alive.current && !hosted?.scope.signal.aborted)
-              notifyFailure(error, 'Could not move file to trash.');
           },
         );
     });

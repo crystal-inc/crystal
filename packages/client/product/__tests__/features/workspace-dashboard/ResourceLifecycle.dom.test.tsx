@@ -9,6 +9,10 @@ import {
   type WorkspaceId,
 } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
+import {
+  clearAllToasts,
+  getToastsSnapshot,
+} from '@repo/ui-kit/feedback/notify';
 import { fakeUserId } from '../workspace-catalog/_fakeCatalog';
 import { seededBundleBytes } from '../crystal-file/_crystalFixtures';
 import { fakeDocuments } from '../import-jobs/_fakeDocuments';
@@ -2500,4 +2504,51 @@ it('moves a cloud file to trash through the shared trash mutation, pending until
     },
   ]);
   expect(f.fake.catalog.trashWorkspace).not.toHaveBeenCalled();
+});
+it('confirms a cloud file moved to trash the way a local one is', async () => {
+  const { WorkspaceActionsMenu } =
+    await import('@/features/workspace-dashboard/workspace-actions/WorkspaceActionsMenu');
+  const workspace: WorkspaceSummary = {
+    id: 'cloud-file' as WorkspaceId,
+    name: 'Pitch',
+    location: { kind: 'draft', userId: fakeUserId },
+    sortKey: 'a',
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+    lastOpenedAt: null,
+    thumbnail: null,
+  };
+  const f = fixture(
+    <RouterProvider>
+      <WorkspaceActionsMenu workspace={workspace} surface={{ kind: 'drafts' }}>
+        <div>Pitch card</div>
+      </WorkspaceActionsMenu>
+    </RouterProvider>,
+  );
+  f.handlers.set('catalog/workspaces/get', () => ({
+    ...workspace,
+    capabilities,
+  }));
+  f.handlers.set('catalog/trash/move', () => null);
+  clearAllToasts();
+  await f.user.click(
+    await screen.findByRole('button', { name: 'Actions for Pitch' }),
+  );
+  await f.user.click(
+    await screen.findByRole('menuitem', { name: 'Move to trash' }),
+  );
+  const confirmation = await screen.findByRole('dialog', {
+    name: 'Move file to trash?',
+  });
+  await f.user.click(
+    within(confirmation).getByRole('button', { name: 'Move to trash' }),
+  );
+  await waitFor(() =>
+    expect(getToastsSnapshot().map((toast) => toast.message)).toContain(
+      'Moved Pitch to trash.',
+    ),
+  );
 });
