@@ -253,14 +253,24 @@ export class CrystalProjection {
    * projection. A node whose record already belongs to a DIFFERENT page (re-homed there
    * by an earlier batch, e.g. mid cross-page move) is left untouched: its record and its
    * own children list are correct for that other page, and neither this call nor its
-   * recursion into descendants owns them any more.
+   * recursion into descendants owns them any more. The child lists walked here are the
+   * projection's, i.e. from before the batch: with `graph` (the page's graph after it), a
+   * descendant the graph still holds escaped the removed subtree in the same batch and is
+   * kept with its own subtree.
    */
-  private dropSubtree(id: string, pageId: string, changed: Set<string>): void {
+  private dropSubtree(
+    id: string,
+    pageId: string,
+    changed: Set<string>,
+    graph?: SceneGraphLike,
+  ): void {
     const stack = [id];
     while (stack.length) {
       const current = stack.pop()!;
       const record = this.nodes.get(current);
       if (record && record.pageId !== pageId) continue;
+      // Escaped in this batch: its record and child list stay (the dirty set refreshes it).
+      if (current !== id && graph?.getNode(current)) continue;
       for (const child of this.childOrder.get(`node:${current}`) ?? [])
         stack.push(child);
       this.childOrder.delete(`node:${current}`);
@@ -331,7 +341,7 @@ export class CrystalProjection {
         changed.add(id);
       } else if (previous) {
         if (previous.pageId === pageId) {
-          this.dropSubtree(id, pageId, changed);
+          this.dropSubtree(id, pageId, changed, graph);
         } else {
           // The record already belongs to another page: this id moved away earlier in
           // the same cross-page operation, and this deletion is only the source graph
