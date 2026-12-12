@@ -24,6 +24,7 @@ import {
 } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/geometry-projection';
 import { findScenePage } from '../engine/scenePage';
+import { fontRegistrationOptions } from '../fonts/findDocumentFont';
 import {
   clipboardNeedsTextLayout,
   clipboardOccurrenceLayout,
@@ -1011,17 +1012,7 @@ function captureResources(
 }
 
 function capturedFontOptions(font: RegisteredFont): RegisterFontOptions {
-  return {
-    weight: font.weight,
-    italic: font.italic,
-    subsetTag: font.subsetTag,
-    unicodeRange: font.unicodeRanges
-      ?.map(([start, end]) => `U+${start.toString(16)}-${end.toString(16)}`)
-      .join(', '),
-    axes: font.defaultAxes ? { ...font.defaultAxes } : undefined,
-    isFallback: font.isFallback,
-    bundled: font.bundled,
-  };
+  return fontRegistrationOptions({ ...font, axes: font.defaultAxes });
 }
 
 function fontRegistrationKey(options: RegisterFontOptions): string {
@@ -1038,28 +1029,7 @@ function resourceFontOptions(
   resource: WorkspaceBinaryResourceBundle['fonts'][number],
   live?: RegisterFontOptions,
 ): RegisterFontOptions {
-  return {
-    ...live,
-    weight: resource.weight,
-    italic: resource.italic,
-    ...(resource.axes === undefined ? {} : { axes: { ...resource.axes } }),
-    ...(resource.subsetTag === undefined
-      ? {}
-      : { subsetTag: resource.subsetTag }),
-    ...(resource.unicodeRanges === undefined
-      ? {}
-      : {
-          unicodeRange: resource.unicodeRanges
-            .map(
-              ([start, end]) => `U+${start.toString(16)}-${end.toString(16)}`,
-            )
-            .join(', '),
-        }),
-    ...(resource.bundled === undefined ? {} : { bundled: resource.bundled }),
-    ...(resource.isFallback === undefined
-      ? {}
-      : { isFallback: resource.isFallback }),
-  };
+  return { ...live, ...fontRegistrationOptions(resource) };
 }
 
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
