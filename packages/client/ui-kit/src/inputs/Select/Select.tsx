@@ -439,8 +439,9 @@ export function Select(props: SelectProps): JSX.Element {
       ref={refs.setReference}
       value={props.multiple ? undefined : props.value}
       aria-label={
-        ariaLabel ??
-        (iconOnly ? tooltip || selectedLabel || placeholder : undefined)
+        iconOnly
+          ? tooltip || (ariaLabel ?? (selectedLabel || placeholder))
+          : ariaLabel
       }
       appearance={appearance}
       iconOnly={iconOnly}

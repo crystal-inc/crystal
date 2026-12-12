@@ -456,6 +456,7 @@ describe('Select trigger and callbacks', () => {
     render(
       <Select
         trigger='icon'
+        aria-label='Access mode'
         appearance='plain'
         value='full'
         onChange={() => {}}
