@@ -1,5 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { computeCombinedBounds } from '../geometry';
+import { filterToTopLevel } from '../scene/hierarchy';
 import { nodeVisualWorldBounds, shiftAlongWorldAxis } from './shiftAlongAxis';
 
 export type AlignAxis = 'horizontal' | 'vertical';
@@ -24,7 +25,8 @@ export interface AlignDelta {
  * what is drawn. The values returned are each layer's new LOCAL `x`/`y`: the
  * world offset is mapped into the layer's parent space, which under a rotated
  * parent can change both fields (see `shiftAlongWorldAxis`). Only changed
- * fields are present, and layers already in place are omitted.
+ * fields are present, and layers already in place are omitted. A layer whose
+ * ancestor is also selected is skipped: the ancestor carries it.
  *
  * Caller wraps the writes in `doc.atomic`. Does not mutate the graph.
  */
@@ -35,15 +37,16 @@ export function alignNodes(
   anchor: AlignAnchor,
 ): Map<string, AlignDelta> {
   const out = new Map<string, AlignDelta>();
-  if (ids.length === 0) return out;
+  const targets = filterToTopLevel(graph, ids);
+  if (targets.length === 0) return out;
 
-  const bbox = computeCombinedBounds(graph, new Set(ids));
+  const bbox = computeCombinedBounds(graph, new Set(targets));
   if (!Number.isFinite(bbox.x) || !Number.isFinite(bbox.y)) return out;
 
   const bboxStart = axis === 'horizontal' ? bbox.x : bbox.y;
   const bboxSize = axis === 'horizontal' ? bbox.width : bbox.height;
 
-  for (const id of ids) {
+  for (const id of targets) {
     const bounds = nodeVisualWorldBounds(graph, id);
     if (!bounds) continue;
     const nodeStart = axis === 'horizontal' ? bounds.x : bounds.y;

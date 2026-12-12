@@ -1,5 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { Bounds } from '../geometry';
+import { filterToTopLevel } from '../scene/hierarchy';
 import type { AlignAxis } from './alignNodes';
 import { nodeVisualWorldBounds, shiftAlongWorldAxis } from './shiftAlongAxis';
 
@@ -17,6 +18,7 @@ export interface DistributeDelta {
  * Measured in WORLD space on each node's VISUAL box, exactly like
  * `alignNodes`; the values returned are new LOCAL `x`/`y` (only the fields
  * that change), so nested and rotated-parent layers land where the gaps say.
+ * A layer whose ancestor is also selected is skipped: the ancestor carries it.
  *
  * Caller wraps the writes in `doc.atomic`. Does not mutate the graph.
  * No-op (empty map) when fewer than 3 nodes are supplied or when the total
@@ -35,7 +37,7 @@ export function distributeNodes(
     axis === 'horizontal' ? 'width' : 'height';
 
   const entries: { id: string; bounds: Bounds }[] = [];
-  for (const id of ids) {
+  for (const id of filterToTopLevel(graph, ids)) {
     const bounds = nodeVisualWorldBounds(graph, id);
     if (bounds) entries.push({ id, bounds });
   }
