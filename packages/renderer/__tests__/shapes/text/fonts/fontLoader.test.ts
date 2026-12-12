@@ -762,6 +762,27 @@ describe('FontLoader', () => {
       expect(loader.getLoadState('Inter', 400, false)).toBe('loaded');
     });
 
+    it.each([
+      ['a static binary carries no weight axis', undefined],
+      // The sample manifest's Inter is variable: its one slot is 400.
+      ['a variable binary carries its slot weight', { wght: 400 }],
+    ] as const)('persists fetched axes: %s', async (_, expected) => {
+      const { syntheticFontFace } = await import('@repo/workspace/testing');
+      const bytes = syntheticFontFace({
+        weightClass: 300,
+        ...(expected ? { wght: { min: 100, default: 400, max: 900 } } : {}),
+      });
+      const { createFontLoader } = await importLoader();
+      const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
+      const loader = createFontLoader({
+        manifest: BUILTIN_SAMPLE_MANIFEST,
+        fetcher: vi.fn(async () => bytes.slice().buffer),
+      });
+      await loader.ensureFontLoaded('Inter', 300, false);
+      expect(persistFontMock).toHaveBeenCalledTimes(1);
+      expect(persistFontMock.mock.calls[0]![0].axes).toEqual(expected);
+    });
+
     it('cache miss → fetches binary AND persists the result for next session', async () => {
       loadCachedFontBinaryMock.mockResolvedValue(null);
       const freshBuffer = new Uint8Array([77, 77]).buffer as ArrayBuffer;

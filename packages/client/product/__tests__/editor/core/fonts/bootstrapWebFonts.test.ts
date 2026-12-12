@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { syntheticFontFace } from '@repo/workspace/testing';
 
 // Hoisted mocks: `vi.mock` calls are lifted to the top of the file, so any
 // `vi.fn()` referenced inside the factory must be declared in `vi.hoisted`.
@@ -216,6 +217,14 @@ describe('bootstrapBundledFonts registers bundled faces on the harfbuzz byte bus
   });
 });
 
+/** A face with a `wght` axis: only such a face is reused at another weight. */
+function variableFace(marker: number) {
+  return syntheticFontFace({
+    weightClass: 400,
+    wght: { min: 100, default: 400, max: 900 },
+    marker,
+  });
+}
 function embeddedSubsets() {
   return [
     {
@@ -223,7 +232,7 @@ function embeddedSubsets() {
       family: 'Saved Font',
       weight: 400,
       italic: false,
-      bytes: new Uint8Array([1]),
+      bytes: variableFace(1),
       subsetTag: 'latin',
       unicodeRanges: [[0, 127]] as const,
       axes: { wght: 450, wdth: 95 },
@@ -235,7 +244,7 @@ function embeddedSubsets() {
       family: 'Saved Font',
       weight: 400,
       italic: false,
-      bytes: new Uint8Array([2]),
+      bytes: variableFace(2),
       subsetTag: 'arabic',
       unicodeRanges: [[0x600, 0x6ff]] as const,
       axes: { wght: 450, wdth: 95 },
@@ -687,7 +696,7 @@ describe('createDocObserverHandle: font-load observer wiring', () => {
     vi.resetModules();
     const { createDocObserverHandle } =
       await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const body = new Uint8Array([1, 2, 3, 4]);
+    const body = variableFace(4);
     createDocObserverHandle(fakeScene('imported'), undefined, () => [
       {
         id: 'source-face',
@@ -708,6 +717,29 @@ describe('createDocObserverHandle: font-load observer wiring', () => {
     expect(
       createFontLoaderMock.mock.results[0]!.value.ensureFontLoaded,
     ).not.toHaveBeenCalled();
+  });
+
+  it('fetches a weight a static embedded face does not draw instead of reusing it', async () => {
+    vi.resetModules();
+    const { createDocObserverHandle } =
+      await import('@/features/editor/core/fonts/bootstrapWebFonts');
+    // Static Bold, stamped with `axes.wght` as earlier builds stored it.
+    createDocObserverHandle(fakeScene('static'), undefined, () => [
+      {
+        id: 'static-bold',
+        family: 'Inter',
+        weight: 700,
+        italic: false,
+        bytes: syntheticFontFace({ weightClass: 700 }),
+        axes: { wght: 700 },
+      },
+    ]);
+    const loader = attachFontLoadObserverMock.mock.calls[0]![0].loader!;
+    await loader.ensureFontLoaded('Inter', 300, false);
+    expect(registerFontMock).not.toHaveBeenCalled();
+    expect(
+      createFontLoaderMock.mock.results[0]!.value.ensureFontLoaded,
+    ).toHaveBeenCalledExactlyOnceWith('Inter', 300, false);
   });
 
   it('restores every embedded subset and metadata for a new weight through the existing live observer', async () => {

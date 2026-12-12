@@ -14,7 +14,8 @@ import {
   rankFontFacesByWeight,
   type FontWeightRange,
 } from './match-font-face';
-import { planAxisPins, readVariationAxes, type VariationAxis } from './sfnt';
+import { readVariationAxes, type VariationAxis } from '@repo/shared';
+import { planAxisPins } from './sfnt';
 import {
   collectSourceFontFaces,
   MAX_SOURCE_FONT_FACES,

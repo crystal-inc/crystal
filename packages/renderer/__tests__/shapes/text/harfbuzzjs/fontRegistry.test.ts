@@ -283,6 +283,35 @@ describe('harfbuzzjs Font registry', () => {
     dispose();
   });
 
+  it('publishes a weight axis only for a binary that has one', async () => {
+    // Callers stamp `wght` on every slot; on a static face it would read as
+    // variable and the face would be reused (and stored) at other weights.
+    const { registerFont, getRegistered } = await importRegistry();
+    const { syntheticFontFace } = await import('@repo/workspace/testing');
+    const staticBold = syntheticFontFace({ weightClass: 700 });
+    await registerFont('Static axes', staticBold.slice().buffer, {
+      weight: 700,
+      axes: { wght: 700 },
+    });
+    await registerFont('Static axes', staticBold.slice().buffer, {
+      weight: 300,
+      axes: { wght: 300, opsz: 14 },
+    });
+    await registerFont('Variable axes', loadInterTtf(), {
+      weight: 300,
+      axes: { wght: 300 },
+    });
+    expect(getRegistered('Static axes', 700, false)!.defaultAxes).toBe(
+      undefined,
+    );
+    expect(getRegistered('Static axes', 300, false)!.defaultAxes).toEqual({
+      opsz: 14,
+    });
+    expect(getRegistered('Variable axes', 300, false)!.defaultAxes).toEqual({
+      wght: 300,
+    });
+  });
+
   it('does not publish a conditional browser candidate from a retired registry generation', async () => {
     const { registerFont, clearFontRegistry, getRegistered, onFontRegistered } =
       await importRegistry();

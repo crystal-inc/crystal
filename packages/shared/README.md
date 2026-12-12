@@ -95,6 +95,12 @@ transaction. The server stores a document's images under exactly this digest.
 `isStoredImageKey` recognizes it; `isLegacyImageHash` recognizes the 40-hex FNV
 handle older documents still carry.
 
+**Font faces.** `validateSfnt`, `readVariationAxes` and `readWeightClass` read
+a TrueType/OpenType face's table directory, `fvar` axes and OS/2 weight class,
+throwing on malformed bytes; `inspectFontFace(bytes)` answers
+`{ weightAxis, weightClass }` or `null` for bytes it cannot read. What a face's
+own bytes say decides whether it may draw a weight it is not stored at.
+
 **Async SHA-256 and hex.** `sha256Async(bytes)` is the native Web Crypto
 digest for large binary content (document updates, blobs, fonts, evidence),
 returning the same lower-case hex as `sha256`, without a prefix: callers add

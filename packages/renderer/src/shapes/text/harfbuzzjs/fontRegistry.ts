@@ -5,6 +5,7 @@ import {
   buildCanonicalByteArray,
   createCacheScope,
   createCanonicalByteArray,
+  inspectFontFace,
   sha256Async,
 } from '@repo/shared';
 import { loadHarfBuzz } from './loader';
@@ -378,6 +379,27 @@ function resourceByteReader(input: Uint8Array | undefined) {
 }
 
 /**
+ * A `wght` value only means something to a binary with a `wght` axis. Callers
+ * pass one for every slot (older stored records carry one on static faces
+ * too); keeping it on a static entry would publish that face as variable, so
+ * it would be reused, and stored, at weights it cannot draw. Other axes are
+ * left as given; bytes that are not a readable sfnt keep the caller's axes.
+ */
+function withDrawableWeightAxis(
+  options: RegisterFontOptions,
+  bytes: Uint8Array,
+): RegisterFontOptions {
+  if (options.axes?.wght === undefined) return options;
+  const facts = inspectFontFace(bytes);
+  if (!facts || facts.weightAxis) return options;
+  const { wght: _static, ...axes } = options.axes;
+  return {
+    ...options,
+    axes: Object.keys(axes).length ? axes : undefined,
+  };
+}
+
+/**
  * Register a font binary under `(family, weight, italic)`.
  *
  * - Returns the deterministic hash for this buffer.
@@ -394,13 +416,14 @@ function resourceByteReader(input: Uint8Array | undefined) {
 export async function registerFont(
   family: string,
   buffer: ArrayBuffer,
-  options: RegisterFontOptions = {},
+  requested: RegisterFontOptions = {},
 ): Promise<string> {
   const generation = fontCacheScope.capture();
   // Capture before the first await. Neither the caller's buffer nor the public
   // compatibility buffer on RegisteredFont can change this admitted binary.
   const admitted = new Uint8Array(arrayBufferByteLength.call(buffer));
   admitted.set(new Uint8Array(buffer));
+  const options = withDrawableWeightAxis(requested, admitted);
   const weight = options.weight ?? DEFAULT_WEIGHT;
   const italic = options.italic ?? DEFAULT_ITALIC;
   const subsetTag = options.subsetTag;

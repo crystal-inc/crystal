@@ -1,4 +1,10 @@
-import { createCacheScope, devTrace, sha256 } from '@repo/shared';
+import {
+  createCacheScope,
+  devTrace,
+  inspectFontFace,
+  sha256,
+  type FontFaceFacts,
+} from '@repo/shared';
 import {
   nodeSurfaceImageUses,
   type ImageBodyUse,
@@ -13,6 +19,7 @@ import type {
   WorkspaceFontResource,
   WorkspaceStoredFontResource,
 } from '@repo/workspace';
+import { selectDocumentFonts } from '@repo/workspace/resources';
 import { getAllRegistered, registerFont } from '@repo/renderer';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
@@ -116,6 +123,22 @@ export function createLocalResourceOwner(
     Readonly<WorkspaceStoredFontResource>,
     readonly string[]
   >(256);
+  // What each stored face's bytes say (variable axis, weight class). Validity:
+  // the exact canonical metadata object, whose body is immutable; capacity 256;
+  // owner disposal clears it. Bytes are read only for the used family's faces.
+  const facts = scope.boundedMap<
+    Readonly<WorkspaceStoredFontResource>,
+    FontFaceFacts | null
+  >(256);
+  const factsOf = (metadata: Readonly<WorkspaceStoredFontResource>) => {
+    if (facts.has(metadata)) return facts.get(metadata)!;
+    // A missing body is not cached: `restore` reports it as unavailable.
+    const body = doc.getFont(metadata.id);
+    if (!body) return null;
+    const read = inspectFontFace(body.bytes);
+    facts.set(metadata, read);
+    return read;
+  };
   let disposed = false,
     initialized = false;
   let preparing: Promise<void> | null = null;
@@ -228,21 +251,23 @@ export function createLocalResourceOwner(
       initialized = true;
     }
     const metadata = doc.getFontMetadata();
-    const exact = metadata.filter((font) => match(font, usage));
+    // Only a face whose bytes draw this weight: the one stored at it (unless
+    // its bytes are another weight), else a variable face reused at it.
+    const selected = selectDocumentFonts(
+      metadata,
+      usage.family,
+      usage.weight,
+      usage.italic,
+      factsOf,
+    );
+    const exact = selected.filter((font) => font.weight === usage.weight);
     for (const stored of [
       ...exact,
       ...metadata.filter((font) => font.isFallback && !exact.includes(font)),
     ])
       await restore(stored);
-    if (!exact.length) {
-      const variable = metadata.find(
-        (font) =>
-          font.family === usage.family &&
-          font.italic === usage.italic &&
-          font.axes?.wght !== undefined,
-      );
-      if (variable) await restore(variable, usage.weight);
-    }
+    if (!exact.length)
+      for (const variable of selected) await restore(variable, usage.weight);
     const covers = (codepoint: number) =>
       exact.some(
         (font) =>

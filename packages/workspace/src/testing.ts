@@ -153,3 +153,50 @@ export function createTestWebLocks() {
     },
   };
 }
+
+/**
+ * A minimal TrueType face for font-selection tests: an sfnt table directory
+ * holding an OS/2 table with `weightClass` and, when `wght` is given, an
+ * `fvar` table with that weight axis. `marker` is the last byte, so tests can
+ * tell otherwise identical faces apart. No glyphs: not renderable.
+ */
+export function syntheticFontFace(options: {
+  weightClass: number;
+  wght?: { min: number; default: number; max: number };
+  marker?: number;
+}): Uint8Array {
+  const tables: [string, Uint8Array][] = [];
+  const os2 = new Uint8Array(8);
+  new DataView(os2.buffer).setUint16(4, options.weightClass);
+  tables.push(['OS/2', os2]);
+  if (options.wght) {
+    const fvar = new Uint8Array(16 + 20);
+    const data = new DataView(fvar.buffer);
+    data.setUint16(4, 16); // axesArrayOffset
+    data.setUint16(8, 1); // axisCount
+    data.setUint16(10, 20); // axisSize
+    fvar.set([0x77, 0x67, 0x68, 0x74], 16); // 'wght'
+    data.setInt32(20, options.wght.min * 65536);
+    data.setInt32(24, options.wght.default * 65536);
+    data.setInt32(28, options.wght.max * 65536);
+    tables.push(['fvar', fvar]);
+  }
+  const header = 12 + tables.length * 16;
+  const size =
+    header + tables.reduce((sum, [, body]) => sum + body.length, 0) + 1;
+  const bytes = new Uint8Array(size);
+  const data = new DataView(bytes.buffer);
+  data.setUint32(0, 0x00010000);
+  data.setUint16(4, tables.length);
+  let offset = header;
+  tables.forEach(([tag, body], index) => {
+    const entry = 12 + index * 16;
+    for (let i = 0; i < 4; i++) bytes[entry + i] = tag.charCodeAt(i);
+    data.setUint32(entry + 8, offset);
+    data.setUint32(entry + 12, body.length);
+    bytes.set(body, offset);
+    offset += body.length;
+  });
+  bytes[size - 1] = options.marker ?? 0;
+  return bytes;
+}
