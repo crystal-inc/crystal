@@ -34,6 +34,7 @@ export * from './local-ai/providers/identity';
 export * from './local-ai/agents/access-modes';
 export * from './local-ai/agents/catalog';
 export * from './local-ai/agents/connection';
+export * from './local-ai/user-mcp';
 export * from './local-ai/agents/identity';
 export * from './local-ai/agents/install';
 export * from './local-ai/agent-requests';

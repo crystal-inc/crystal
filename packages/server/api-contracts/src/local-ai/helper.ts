@@ -34,6 +34,12 @@ import { ManagedProviderSchema } from './providers/identity';
 import { LOCAL_AI_LIMITS, LocalAiEnvelopeSchema } from './execution';
 import { LocalAiIdSchema } from './id';
 import {
+  UserMcpConnectionRequestSchema,
+  UserMcpConnectionResultSchema,
+  UserMcpServerIdSchema,
+  UserMcpServerListSchema,
+} from './user-mcp';
+import {
   ProviderConnectionRequestSchema,
   ProviderConnectionResultSchema,
 } from './provider-connection';
@@ -877,6 +883,26 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('agent-connection'),
           result: AgentConnectionResultSchema,
+        })
+        .strict(),
+      z.object({ kind: z.literal('user-mcp-servers') }).strict(),
+      z
+        .object({
+          kind: z.literal('user-mcp-servers-result'),
+          list: UserMcpServerListSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('user-mcp-connect'),
+          serverId: UserMcpServerIdSchema,
+          request: UserMcpConnectionRequestSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('user-mcp-connection'),
+          result: UserMcpConnectionResultSchema,
         })
         .strict(),
       // The on-device design agent: its oRPC contract, served by the helper and streamed back.

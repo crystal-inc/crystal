@@ -35,7 +35,11 @@ it.each([
   { kind: 'agent-install-plan', agentId: 'acp:gemini' },
   {
     kind: 'agent-install-plan-result',
-    plan: { source: 'user', agentId: 'acp:gemini', path: '/usr/local/bin/gemini' },
+    plan: {
+      source: 'user',
+      agentId: 'acp:gemini',
+      path: '/usr/local/bin/gemini',
+    },
   },
   {
     kind: 'agent-binaries',
@@ -50,7 +54,11 @@ it.each([
     },
   },
   { kind: 'provider-connection', result: { phase: 'cancelled' } },
-  { kind: 'agent-connect', agentId: 'acp:gemini', request: { action: 'start' } },
+  {
+    kind: 'agent-connect',
+    agentId: 'acp:gemini',
+    request: { action: 'start' },
+  },
   {
     kind: 'agent-connect',
     agentId: 'acp:gemini',
@@ -59,6 +67,21 @@ it.each([
   {
     kind: 'agent-connection',
     result: { phase: 'not-signed-in', loginCommand: 'gemini login' },
+  },
+  { kind: 'user-mcp-servers' },
+  { kind: 'user-mcp-servers-result', list: { servers: [] } },
+  {
+    kind: 'user-mcp-connect',
+    serverId: '0123abcdef',
+    request: { action: 'start' },
+  },
+  {
+    kind: 'user-mcp-connection',
+    result: {
+      phase: 'pending',
+      attemptId: 'da602d7d-50bb-4a2e-983c-ec655dd674fd',
+      authorizationUrl: 'https://auth.example.com/authorize',
+    },
   },
 ])('keeps $kind confined to local helper transport', (payload) => {
   const frame = { version: 1, requestId: 'control', sequence: 0, payload };
