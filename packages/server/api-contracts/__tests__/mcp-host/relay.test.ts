@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { parseHostResult } from '../../src/mcp-host/relay';
+import {
+  buildMcpToolResult,
+  MCP_TOOL_OUTCOME_UNCERTAIN,
+  McpToolError,
+  parseHostResult,
+  toolFailure,
+} from '../../src/mcp-host/relay';
 
 const name = 'a'.repeat(64) + '.png';
 const link = {
@@ -31,4 +37,27 @@ it.each([
   expect(() => parseHostResult({ content: [item] })).toThrow(
     'Invalid host content',
   );
+});
+
+it('answers a definite tool failure with its reason and any other failure as uncertain', () => {
+  expect(toolFailure(new McpToolError('read-only'))).toEqual({
+    isError: true,
+    content: [{ type: 'text', text: 'read-only' }],
+  });
+  expect(toolFailure(new Error('socket closed'))).toEqual({
+    isError: true,
+    content: [{ type: 'text', text: MCP_TOOL_OUTCOME_UNCERTAIN }],
+  });
+});
+
+it('repeats a result as structuredContent only when it carries no image', () => {
+  const image = { type: 'image', mimeType: 'image/png', data: 'YWJj' } as const;
+  expect(buildMcpToolResult({ ok: true })).toEqual({
+    content: [{ type: 'text', text: '{"ok":true}' }],
+    structuredContent: { ok: true },
+  });
+  // A client preferring structuredContent over content would otherwise never see the image.
+  expect(buildMcpToolResult({ ok: true }, [image])).toEqual({
+    content: [{ type: 'text', text: '{"ok":true}' }, image],
+  });
 });

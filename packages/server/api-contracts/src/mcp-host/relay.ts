@@ -34,12 +34,59 @@ export interface McpExecutionPort {
   ): Promise<McpToolResult>;
   releaseConnection?(connectionId: string): void | Promise<void>;
 }
-export class McpToolError extends Error {}
+/**
+ * A successful result: its JSON as text, then `extra` content. structuredContent repeats the
+ * JSON only without images, so clients that prefer it over content still see the images.
+ */
+export function buildMcpToolResult(
+  output: JsonValue,
+  extra: readonly McpContent[] = [],
+): McpToolResult {
+  return {
+    content: [{ type: 'text', text: JSON.stringify(output) }, ...extra],
+    ...(isJsonObject(output) && !extra.some((item) => item.type === 'image')
+      ? { structuredContent: output }
+      : {}),
+  };
+}
+/** Images a tool published, as MCP content. */
+export function mcpImageContent(
+  images: readonly Readonly<{ mediaType: string; base64: string }>[],
+): McpContent[] {
+  return images.map((image) => ({
+    type: 'image',
+    mimeType: image.mediaType,
+    data: image.base64,
+  }));
+}
+/** A failure whose message the agent may read: the call definitely did not do its work. */
+export class McpToolError extends Error {
+  /** A stable reason, answered as structuredContent beside the message. */
+  readonly code: string | undefined;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
+/** What an agent reads when a call failed without saying whether its write landed. */
+export const MCP_TOOL_OUTCOME_UNCERTAIN =
+  'The tool could not complete. Inspect the document before repeating a write.';
 export function isJsonObject(value: unknown): value is JsonObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 export function toolError(message: string): McpToolResult {
   return { isError: true, content: [{ type: 'text', text: message }] };
+}
+/** The one result for a failed MCP call: a definite failure says why, anything else is uncertain. */
+export function toolFailure(error: unknown): McpToolResult {
+  if (!(error instanceof McpToolError))
+    return toolError(MCP_TOOL_OUTCOME_UNCERTAIN);
+  return {
+    ...toolError(error.message),
+    ...(error.code
+      ? { structuredContent: { code: error.code, message: error.message } }
+      : {}),
+  };
 }
 export const MCP_HOST_MAX_BODY_BYTES = 16 * 1024 * 1024;
 export const MCP_LOCAL_PORT = 23589;

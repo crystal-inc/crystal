@@ -15,7 +15,7 @@ import type { DesignToolRequest } from '@repo/api-contracts/mcp-host/design-tool
 import { useMountEffect } from '@repo/shared/react';
 import { devTrace } from '@repo/shared';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { McpToolError, toolError } from '@repo/api-contracts/mcp-host/relay';
+import { toolFailure } from '@repo/api-contracts/mcp-host/relay';
 import { env } from '@/env';
 import { useAuthServices } from '@/features/auth/core/authServices';
 import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
@@ -269,11 +269,7 @@ function ConnectedWorkspace({
                       context.signal,
                     );
                   } catch (error) {
-                    return toolError(
-                      error instanceof McpToolError
-                        ? error.message
-                        : 'The tool could not complete. Inspect the document before repeating a write.',
-                    );
+                    return toolFailure(error);
                   }
                 },
                 async releaseConnection(connectionId) {
