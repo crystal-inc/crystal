@@ -517,10 +517,15 @@ found Crystal); copy and icons live in `onboarding.definition.ts`. Where the hos
 agents, a **Connect agents** step follows, built on the same preparation and connection hooks as
 Settings → Agents → Integrated agents. Answers stay in the local draft until one completion write at the end of the
 flow. **Skip questions** leaves the questions with what was answered and goes on to the steps after
-them (Connect agents, the device's setup), or finishes when there are none; past the questions the same
-control reads **Set up later** and puts off one step at a time (Connect agents, then Connect MCP),
-finishing on the last. The devtools Onboarding tab replays it on an account that already
-finished it.
+them (Connect agents, the device's setup, Usage data); past the questions the same
+control reads **Set up later** and puts off one step at a time (Connect agents, then Connect MCP).
+The devtools Onboarding tab replays it on an account that already finished it.
+
+**Usage data** is a new account's last step, after the device's setup, and the only way out of it
+is its own two buttons, **I’m in** and **Not now**, equal in size: the tools row offers nothing to
+put it off. The answer goes through the same consent update as Settings → Privacy
+(`privacySettings.update`), then the flow finishes. Nothing is shared before an account answers:
+a device that has not decided collects nothing optional.
 
 **The device setup** comes after the questions, once per device rather than per account
 (`features/onboarding/device`): **Connect agents**, then **Connect MCP**. It needs the host's

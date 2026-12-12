@@ -48,6 +48,16 @@ const host = vi.hoisted(() => ({
     { relayOrigin: string; clientSetup: McpClientSetupHost } | undefined,
 }));
 vi.mock('@/platform/clientHostRegistry', () => ({ getClientHost: () => host }));
+const privacy = vi.hoisted(() => ({ update: vi.fn() }));
+vi.mock(
+  '@/features/analytics-privacy/analyticsPrivacy',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/analytics-privacy/analyticsPrivacy')
+    >()),
+    privacySettings: { update: privacy.update },
+  }),
+);
 
 type Pending = Extract<OnboardingState, { status: 'pending' }>;
 const pending = (
@@ -69,6 +79,16 @@ const completed: OnboardingState = {
 };
 const ROLE = 'What do you design most days?';
 const SOURCE = 'How did you find Crystal?';
+const SHARE = 'Build Crystal with us';
+
+/** The last step of a new account's flow: answer whether it shares usage data. */
+async function answerShareUsage(
+  user: ReturnType<typeof userEvent.setup>,
+  answer: 'I’m in' | 'Not now' = 'Not now',
+) {
+  await screen.findByRole('heading', { name: SHARE });
+  await user.click(screen.getByRole('button', { name: answer }));
+}
 
 beforeEach(() => {
   host.localAi = undefined;
@@ -77,6 +97,7 @@ beforeEach(() => {
   transport.complete.mockReset();
   analytics.track.mockClear();
   analytics.complete.mockClear();
+  privacy.update.mockReset();
   localStorage.clear();
 });
 afterEach(() => {
@@ -228,9 +249,18 @@ describe('in-editor onboarding', () => {
     ).toBe('true');
     await user.keyboard('{Enter}');
 
+    await screen.findByRole('heading', { name: SHARE });
+    expect(transport.complete).not.toHaveBeenCalled();
+    await answerShareUsage(user, 'I’m in');
     await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: SOURCE })).toBeNull(),
+      expect(screen.queryByRole('heading', { name: SHARE })).toBeNull(),
     );
+    expect(privacy.update).toHaveBeenCalledWith({
+      product: true,
+      replay: true,
+      diagnostics: true,
+      rawMemory: false,
+    });
     expect(transport.complete).toHaveBeenCalledWith({
       version: 1,
       answers: {
@@ -257,7 +287,7 @@ describe('in-editor onboarding', () => {
   });
 
   it.each(['succeeded', 'failed'] as const)(
-    'tracks the new Connect AI stage and final completion as %s without answers or provider details',
+    'tracks the Connect AI stage and final completion as %s without answers or provider details',
     async (status) => {
       const prepare = vi.fn();
       const connect = vi.fn();
@@ -273,10 +303,10 @@ describe('in-editor onboarding', () => {
       await user.click(screen.getByRole('button', { name: 'Continue' }));
       await screen.findByRole('heading', { name: 'Connect agents' });
       expect(transport.complete).not.toHaveBeenCalled();
-      await user.click(screen.getByRole('button', { name: 'Set up later' }));
-      await waitFor(() => expect(analytics.complete).toHaveBeenCalledTimes(2));
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+      await answerShareUsage(user);
+      await waitFor(() => expect(analytics.complete).toHaveBeenCalledTimes(1));
       expect(analytics.complete.mock.calls).toEqual([
-        [{ type: 'onboarding.step', step: 'connect_ai', status }],
         [{ type: 'onboarding.step', step: 'complete', status }],
       ]);
       expect(analytics.track.mock.calls).toEqual([
@@ -288,6 +318,7 @@ describe('in-editor onboarding', () => {
             status: 'succeeded',
           },
         ],
+        [{ type: 'onboarding.step', step: 'connect_ai', status: 'succeeded' }],
       ]);
       expect(prepare).not.toHaveBeenCalled();
       expect(connect).not.toHaveBeenCalled();
@@ -297,9 +328,7 @@ describe('in-editor onboarding', () => {
         );
       else
         await waitFor(() =>
-          expect(
-            screen.queryByRole('heading', { name: 'Connect agents' }),
-          ).toBeNull(),
+          expect(screen.queryByRole('heading', { name: SHARE })).toBeNull(),
         );
     },
   );
@@ -312,6 +341,7 @@ describe('in-editor onboarding', () => {
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
     await user.click(await screen.findByRole('radio', { name: /Reddit/ }));
     await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await answerShareUsage(user);
     await waitFor(() => expect(transport.complete).toHaveBeenCalledTimes(1));
     expect(transport.complete.mock.calls[0]![0].answers).toMatchObject({
       role: null,
@@ -359,8 +389,9 @@ describe('in-editor onboarding', () => {
     const { user } = setup();
     await screen.findByRole('heading', { name: SOURCE });
     await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await answerShareUsage(user);
     await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: SOURCE })).toBeNull(),
+      expect(screen.queryByRole('heading', { name: SHARE })).toBeNull(),
     );
     expect(transport.complete).toHaveBeenCalledTimes(1);
     expect(transport.get).toHaveBeenCalledTimes(2);
@@ -374,13 +405,15 @@ describe('in-editor onboarding', () => {
     const { user } = setup();
     await user.click(await screen.findByRole('radio', { name: /Search/ }));
     await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await answerShareUsage(user);
     expect((await screen.findByRole('alert')).textContent).toMatch(
       /Could not save/,
     );
+    await user.click(screen.getByRole('button', { name: 'How you found us' }));
     expect(
-      screen
-        .getByRole('radio', { name: /Search/ })
-        .getAttribute('aria-checked'),
+      (await screen.findByRole('radio', { name: /Search/ })).getAttribute(
+        'aria-checked',
+      ),
     ).toBe('true');
     expect(transport.complete).toHaveBeenCalledTimes(1);
     expect(analytics.complete.mock.calls).toEqual([
@@ -639,6 +672,7 @@ describe('device agent setup', () => {
       'How you found us',
       'Connect agents',
       'Connect MCP',
+      'Usage data',
     ]);
     expect(transport.complete).not.toHaveBeenCalled();
     expect(analytics.track.mock.calls.at(-1)).toEqual([
@@ -710,6 +744,19 @@ describe('device agent setup', () => {
       await user.click(
         within(tools).getByRole('button', { name: 'Set up later' }),
       );
+      // The usage-data step is answered on its own buttons; the tools row offers no way past it.
+      await screen.findByRole('heading', { name: SHARE });
+      expect(
+        within(tools).queryByRole('button', { name: 'Set up later' }),
+      ).toBeNull();
+      expect(transport.complete).not.toHaveBeenCalled();
+      await answerShareUsage(user);
+      expect(privacy.update).toHaveBeenCalledWith({
+        product: false,
+        replay: false,
+        diagnostics: false,
+        rawMemory: false,
+      });
       await waitFor(() => expect(transport.complete).toHaveBeenCalledTimes(1));
       expect(transport.complete.mock.calls[0]![0].answers.role).toBe('founder');
     } finally {
@@ -770,6 +817,7 @@ describe('device agent setup', () => {
       'How you found us',
       'Connect agents',
       'Connect MCP',
+      'Usage data',
     ]);
     await user.click(screen.getByRole('button', { name: 'Leave setup' }));
     await waitFor(() =>
@@ -786,6 +834,10 @@ describe('device agent setup', () => {
     transport.get.mockResolvedValue(pending());
     setup();
     await screen.findByRole('heading', { name: ROLE });
-    expect(taskNames()).toEqual(['Your role', 'How you found us']);
+    expect(taskNames()).toEqual([
+      'Your role',
+      'How you found us',
+      'Usage data',
+    ]);
   });
 });
