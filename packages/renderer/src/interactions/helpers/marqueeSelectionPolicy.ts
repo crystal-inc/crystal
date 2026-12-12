@@ -87,7 +87,7 @@ function isDeepMarqueeSelectable(
 }
 
 /**
- * Deep (Cmd/Ctrl) marquee, as in Figma: the deepest selectable layers the
+ * Deep (Cmd/Ctrl) marquee: the deepest selectable layers the
  * rectangle hits, at any depth. A container is taken only when none of its
  * descendants is hit, so touching just its background still selects it. A
  * root workspace with children keeps its enclosure rule (`encloses`); every

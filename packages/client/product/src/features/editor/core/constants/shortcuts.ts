@@ -189,7 +189,7 @@ export const SHORTCUTS: Shortcut[] = [
     onSelect: detachInstanceFromSelection,
     action: true,
   },
-  // Figma's show/hide and flip keys. Exact modifier matching keeps them apart
+  // Show/hide and flip keys. Exact modifier matching keeps them apart
   // from H (Hand), V (Move), Alt+H/V (align) and Cmd+Alt+H/V (distribute).
   {
     key: 'h',

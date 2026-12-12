@@ -1,5 +1,5 @@
 /**
- * Modifier clicks in the Layers panel follow Figma and Finder: Cmd/Ctrl
+ * Modifier clicks in the Layers panel: Cmd/Ctrl
  * toggles one row, Shift selects the visible range from the anchor (the row
  * last clicked without Shift), replacing the previous Shift range. Regression: Cmd did nothing and Shift toggled.
  */

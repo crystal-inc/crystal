@@ -30,7 +30,7 @@ export interface LayersContextValue {
      * The selection a Shift-click range extends: what was selected right
      * after the anchor row was last clicked without Shift. A Shift-click
      * selects this plus the new range, so a later Shift-click replaces the
-     * previous range (it can shrink it), as in Finder. Read at click time
+     * previous range (it can shrink it). Read at click time
      * only, so it is kept outside render state.
      */
     getRangeBase: () => readonly SceneTarget[] | null;
