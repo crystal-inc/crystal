@@ -142,7 +142,9 @@ src/
 │   │                            (parent, index) that puts each new node directly
 │   │                            after its anchor (z-order above, next in a flow)
 │   ├── alignNodes.ts          # alignNodes (start / center / end on either axis)
-│   └── distributeNodes.ts     # distributeNodes (equal spacing on either axis)
+│   ├── distributeNodes.ts     # distributeNodes (equal spacing on either axis)
+│   └── shiftAlongAxis.ts      # visual world bounds + world offset → local x/y,
+│                                shared by align and distribute
 ├── compact/               # the compact document model's client core (see "Compact store")
 │   ├── CompactDocument.ts      # committed CompactDocumentState + pending overlay, transactions,
 │   │                             outbox, acknowledge / reject / applyRemote, page index, publication
@@ -1442,8 +1444,9 @@ import {
   prepareDuplicateForest,
 } from '@repo/engine/operations';
 
-// Reparent a node while keeping its visual world position.
-// Recomputes local offset relative to the new parent's world transform.
+// Reparent a node while keeping its world placement: position, and also
+// rotation/skew/flip when the new parent is oriented differently
+// (`localPoseUnderParent`), so nothing turns on screen.
 moveNodePreservingWorldPosition(graph, id, newParentId, index?)
 
 // Wrap a set of nodes in a new 'frame' or 'section' container.
@@ -1452,6 +1455,8 @@ moveNodePreservingWorldPosition(graph, id, newParentId, index?)
 wrapInContainer(graph, nodeIds, type)   // type: 'frame' | 'section'
 
 // Promote a container's children to its parent, then remove the container.
+// The children take the container's slot, in order (stacking and flow order
+// are kept), and keep their world placement including orientation.
 // Uses removeNodeOnly (not removeNode) because the byParent index is stale
 // inside a coalescing doc.atomic. Returns the promoted child ids, or
 // null if the grandparent rejects any child via canAcceptChild.
