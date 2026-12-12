@@ -13,6 +13,7 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useLayersContext } from '../context/LayersContext';
+import { LayersRowOrderContext } from '../context/LayersRowOrderContext';
 import { useLayerDrag } from '../hooks/useLayerDrag';
 import { useStagedLayers } from '../hooks/useStagedLayers';
 import { useRevealSelection } from '../hooks/useRevealSelection';
@@ -100,6 +101,14 @@ function LayersTreeContent({
     [projector, revision, rootIds, collapsedKeys, staged.version],
   );
 
+  // Rows read the visible order only on a Shift-click: a ref keeps the getter
+  // stable, so no memoized row re-renders when the list changes.
+  const flatItemsRef = useRef(flatItems);
+  useLayoutEffect(() => {
+    flatItemsRef.current = flatItems;
+  }, [flatItems]);
+  const getRowOrder = useCallback(() => flatItemsRef.current, []);
+
   // The tree owns its own scrolling so the virtualizer has a viewport it can
   // measure without the panel above having to hand one down.
   // Fixed-height slots keep their measurements by index. React rows below
@@ -143,36 +152,37 @@ function LayersTreeContent({
   if (rootIds.length === 0) return <EmptyLayers contentRef={contentRef} />;
 
   return (
-    <DragProvider
-      getDragGroup={getDragGroup}
-      onDragStart={handleDragStart}
-      onDragEnd={handleDragEnd}
-    >
-      <div
-        ref={scrollRef}
-        role='tree'
-        aria-label={label}
-        {...REPLAY_PRIVATE}
-        aria-multiselectable='true'
-        // `min-h-0 flex-1` rather than `h-full`: a percentage height only
-        // resolves against a parent whose own height is definite, and engines
-        // disagree about when a flex item's height counts as definite. Getting
-        // that wrong leaves the scroller shorter than the space it was given:
-        // the list looks correct and simply stops, with the panel's background
-        // below it. Filling as a flex item asks no such question.
-        className='min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-themed'
+    <LayersRowOrderContext value={getRowOrder}>
+      <DragProvider
+        getDragGroup={getDragGroup}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
       >
-        {selectionReveal && revealIndex >= 0 && (
-          <SelectionReveal
-            key={selectionReveal.version}
-            index={revealIndex}
-            request={selectionReveal}
-            scrollToIndex={(index) =>
-              virtualizer.scrollToIndex(index, { align: 'auto' })
-            }
-          />
-        )}
-        {/*
+        <div
+          ref={scrollRef}
+          role='tree'
+          aria-label={label}
+          {...REPLAY_PRIVATE}
+          aria-multiselectable='true'
+          // `min-h-0 flex-1` rather than `h-full`: a percentage height only
+          // resolves against a parent whose own height is definite, and engines
+          // disagree about when a flex item's height counts as definite. Getting
+          // that wrong leaves the scroller shorter than the space it was given:
+          // the list looks correct and simply stops, with the panel's background
+          // below it. Filling as a flex item asks no such question.
+          className='min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-themed'
+        >
+          {selectionReveal && revealIndex >= 0 && (
+            <SelectionReveal
+              key={selectionReveal.version}
+              index={revealIndex}
+              request={selectionReveal}
+              scrollToIndex={(index) =>
+                virtualizer.scrollToIndex(index, { align: 'auto' })
+              }
+            />
+          )}
+          {/*
           The spacer carries the full scroll height; the block inside holds only
           the rows in the window and is translated to where they belong.
 
@@ -180,78 +190,82 @@ function LayersTreeContent({
           and the row's trailing controls stay in view, so the tree never
           scrolls sideways.
         */}
-        <div
-          ref={contentRef}
-          style={{ height: virtualizer.getTotalSize() }}
-          className='px-1 pb-2 w-full'
-        >
           <div
-            ref={windowRef}
-            className='flex flex-col'
-            style={{ transform: `translateY(${virtualRows[0]?.start ?? 0}px)` }}
+            ref={contentRef}
+            style={{ height: virtualizer.getTotalSize() }}
+            className='px-1 pb-2 w-full'
           >
-            {virtualRows.map((virtualRow) => {
-              const index = virtualRow.index;
-              const item = flatItems[index]!;
-              const { target, key, node, depth, hasChildren, draggable } = item;
-              const nodeId = target.kind === 'node' ? target.nodeId : null;
+            <div
+              ref={windowRef}
+              className='flex flex-col'
+              style={{
+                transform: `translateY(${virtualRows[0]?.start ?? 0}px)`,
+              }}
+            >
+              {virtualRows.map((virtualRow) => {
+                const index = virtualRow.index;
+                const item = flatItems[index]!;
+                const { target, key, node, depth, hasChildren, draggable } =
+                  item;
+                const nodeId = target.kind === 'node' ? target.nodeId : null;
 
-              const isIntoFrame =
-                nodeId !== null &&
-                intent?.type === 'into' &&
-                intent.frameId === nodeId;
-              const insertLineBefore =
-                nodeId !== null &&
-                intent?.type === 'before' &&
-                intent.targetId === nodeId;
-              const insertLineAfter =
-                nodeId !== null &&
-                intent?.type === 'after' &&
-                intent.targetId === nodeId;
+                const isIntoFrame =
+                  nodeId !== null &&
+                  intent?.type === 'into' &&
+                  intent.frameId === nodeId;
+                const insertLineBefore =
+                  nodeId !== null &&
+                  intent?.type === 'before' &&
+                  intent.targetId === nodeId;
+                const insertLineAfter =
+                  nodeId !== null &&
+                  intent?.type === 'after' &&
+                  intent.targetId === nodeId;
 
-              const previous = flatItems[index - 1];
-              const prevId =
-                previous?.target.kind === 'node'
-                  ? previous.target.nodeId
-                  : undefined;
-              const isFirstChildOfTargetFrame =
-                nodeId !== null &&
-                intent?.type === 'into' &&
-                node.parentId === intent.frameId &&
-                prevId === intent.frameId;
+                const previous = flatItems[index - 1];
+                const prevId =
+                  previous?.target.kind === 'node'
+                    ? previous.target.nodeId
+                    : undefined;
+                const isFirstChildOfTargetFrame =
+                  nodeId !== null &&
+                  intent?.type === 'into' &&
+                  node.parentId === intent.frameId &&
+                  prevId === intent.frameId;
 
-              return (
-                // The slot, not the row, is what the virtualizer measured. The
-                // row keeps its own `h-7`; the 2px the list used to spend on
-                // `gap-0.5` lives here, so the drop zone the drag controller
-                // reads off `[data-layer-id]` is still the row itself.
-                <div key={key} style={{ height: LAYER_ROW_SLOT_PX }}>
-                  {draggable && nodeId !== null ? (
-                    <LayersDragRow
-                      nodeId={nodeId}
-                      node={node}
-                      depth={depth}
-                      hasChildren={hasChildren}
-                      isDropTarget={isIntoFrame}
-                      insertLineBefore={
-                        insertLineBefore || isFirstChildOfTargetFrame
-                      }
-                      insertLineAfter={insertLineAfter}
-                    />
-                  ) : (
-                    <LayersRow
-                      target={target}
-                      node={node}
-                      depth={depth}
-                      hasChildren={hasChildren}
-                    />
-                  )}
-                </div>
-              );
-            })}
+                return (
+                  // The slot, not the row, is what the virtualizer measured. The
+                  // row keeps its own `h-7`; the 2px the list used to spend on
+                  // `gap-0.5` lives here, so the drop zone the drag controller
+                  // reads off `[data-layer-id]` is still the row itself.
+                  <div key={key} style={{ height: LAYER_ROW_SLOT_PX }}>
+                    {draggable && nodeId !== null ? (
+                      <LayersDragRow
+                        nodeId={nodeId}
+                        node={node}
+                        depth={depth}
+                        hasChildren={hasChildren}
+                        isDropTarget={isIntoFrame}
+                        insertLineBefore={
+                          insertLineBefore || isFirstChildOfTargetFrame
+                        }
+                        insertLineAfter={insertLineAfter}
+                      />
+                    ) : (
+                      <LayersRow
+                        target={target}
+                        node={node}
+                        depth={depth}
+                        hasChildren={hasChildren}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
-      </div>
-    </DragProvider>
+      </DragProvider>
+    </LayersRowOrderContext>
   );
 }
