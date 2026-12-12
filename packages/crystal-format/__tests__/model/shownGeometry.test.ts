@@ -38,6 +38,13 @@ const RESOLVED = new Map([
   ['badge', { x: 40, y: 30, width: 120, height: 40 }],
 ]);
 
+/** Every field written, as by a node restated whole. */
+const wroteAll = () => true;
+/** The fields each node's `set` states. */
+const wrote =
+  (stated: Record<string, readonly string[]>) => (id: string, field: string) =>
+    stated[id]?.includes(field) ?? false;
+
 const attrsOf = (d: CrystalDocument, id: string) => d.nodes.get(id)!.attrs;
 
 /** The agent's text for the shown document, parsed back as an edit would. */
@@ -86,6 +93,7 @@ describe('restoreShownGeometry', () => {
       d,
       echo(withShownGeometry(d, shown)),
       shown,
+      wroteAll,
     );
     expect(documentEquals(restored, d)).toBe(true);
     expect(diff(d, restored)).toEqual([]);
@@ -105,7 +113,7 @@ describe('restoreShownGeometry', () => {
       },
       0,
     );
-    const patch = diff(d, restoreShownGeometry(d, candidate, shown));
+    const patch = diff(d, restoreShownGeometry(d, candidate, shown, wroteAll));
     expect(patch).toEqual([
       { op: 'set', id: 't1', attrs: { name: 'Heading' }, unset: [] },
     ]);
@@ -121,7 +129,7 @@ describe('restoreShownGeometry', () => {
       attrs: { ...t2.attrs, w: 300 },
     });
     expect(
-      attrsOf(restoreShownGeometry(d, candidate, shown), 't2'),
+      attrsOf(restoreShownGeometry(d, candidate, shown, wroteAll), 't2'),
     ).toMatchObject({ w: 300, x: 0, y: 0, h: 100 });
   });
 
@@ -135,8 +143,11 @@ describe('restoreShownGeometry', () => {
       attrs: { ...t1.attrs, absolute: true },
     });
     expect(
-      attrsOf(restoreShownGeometry(d, candidate, shown), 't1'),
-    ).toMatchObject({ absolute: true, x: 24, y: 24, w: 81.43, h: 19 });
+      attrsOf(
+        restoreShownGeometry(d, candidate, shown, wrote({ t1: ['absolute'] })),
+        't1',
+      ),
+    ).toMatchObject({ absolute: true, x: 24, y: 24, w: 82, h: 19 });
   });
 
   it('keeps the shown size when sizing becomes fixed', () => {
@@ -148,8 +159,55 @@ describe('restoreShownGeometry', () => {
       attrs: { ...card.attrs, wSizing: 'fixed', hSizing: 'fixed' },
     });
     expect(
-      attrsOf(restoreShownGeometry(d, candidate, shown), 'card'),
+      attrsOf(
+        restoreShownGeometry(
+          d,
+          candidate,
+          shown,
+          wrote({ card: ['wSizing', 'hSizing'] }),
+        ),
+        'card',
+      ),
     ).toMatchObject({ w: 271.22, h: 98, x: 0, y: 0 });
+  });
+
+  it('keeps a value written beside the setting that decides it, even one equal to the stored value', () => {
+    const d = doc(CARD);
+    const shown = shownGeometry(d, RESOLVED);
+    const card = d.nodes.get('card')!;
+    const t1 = d.nodes.get('t1')!;
+    // `set card wSizing="fixed" w={360}`: 360 is also what the card stores.
+    const fixed = withNode(d, {
+      ...card,
+      attrs: { ...card.attrs, wSizing: 'fixed', w: 360 },
+    });
+    expect(
+      attrsOf(
+        restoreShownGeometry(
+          d,
+          fixed,
+          shown,
+          wrote({ card: ['wSizing', 'w'] }),
+        ),
+        'card',
+      ),
+    ).toMatchObject({ w: 360 });
+    // `absolute={true} x={0} y={0}`: 0, 0 is also what the title stores.
+    const pinned = withNode(d, {
+      ...t1,
+      attrs: { ...t1.attrs, absolute: true, x: 0, y: 0 },
+    });
+    expect(
+      attrsOf(
+        restoreShownGeometry(
+          d,
+          pinned,
+          shown,
+          wrote({ t1: ['absolute', 'x', 'y'] }),
+        ),
+        't1',
+      ),
+    ).toMatchObject({ x: 0, y: 0 });
   });
 
   it('keeps laid-out children out of storage when their parent only turns from column to row', () => {
@@ -161,7 +219,10 @@ describe('restoreShownGeometry', () => {
       { ...card, attrs: { ...card.attrs, layout: 'row' } },
       0,
     );
-    const patch = diff(d, restoreShownGeometry(d, candidate, shown));
+    const patch = diff(
+      d,
+      restoreShownGeometry(d, candidate, shown, wrote({ card: ['layout'] })),
+    );
     expect(patch).toEqual([
       { op: 'set', id: 'card', attrs: { layout: 'row' }, unset: [] },
     ]);
@@ -177,7 +238,7 @@ describe('restoreShownGeometry', () => {
       attrs: { ...t1.attrs, x: 24, y: 24 },
     });
     expect(
-      attrsOf(restoreShownGeometry(d, candidate, shown), 't1'),
+      attrsOf(restoreShownGeometry(d, candidate, shown, wroteAll), 't1'),
     ).toMatchObject({ x: 24, y: 24 });
   });
 
@@ -193,9 +254,60 @@ describe('restoreShownGeometry', () => {
       d,
       echo(withShownGeometry(d, shown)),
       shown,
+      wroteAll,
     );
     const merged = merge3(d, restored, live, { sameAttr: 'ours' });
     expect(merged.patch).toEqual([]);
     expect(merged.conflicts).toEqual([]);
+  });
+});
+
+describe('a Group, drawn where what it holds is', () => {
+  /** A group whose stored origin is not where its content is, as the renderer resolves it. */
+  const GROUPED = `<Frame id="hero" name="Hero" x={0} y={0} w={800} h={800}>
+  <Group id="grp" name="G" x={0} y={0} w={10} h={10}>
+    <Rect id="r1" name="R" x={100} y={100} w={50} h={50} />
+  </Group>
+</Frame>`;
+  const GROUP_RESOLVED = new Map([
+    ['hero', { x: 0, y: 0, width: 800, height: 800 }],
+    ['grp', { x: 100, y: 100, width: 50, height: 50 }],
+    ['r1', { x: 0, y: 0, width: 50, height: 50 }],
+  ]);
+  const set = (d: CrystalDocument, id: string, attrs: object) => {
+    const node = d.nodes.get(id)!;
+    return withNode(d, { ...node, attrs: { ...node.attrs, ...attrs } });
+  };
+
+  it('moves the group and its children by as much as they were moved from where they were shown', () => {
+    const d = doc(GROUPED);
+    const shown = shownGeometry(d, GROUP_RESOLVED);
+    const seen = withShownGeometry(d, shown);
+    expect(attrsOf(seen, 'grp')).toMatchObject({
+      x: 100,
+      y: 100,
+      w: 50,
+      h: 50,
+    });
+    expect(attrsOf(seen, 'r1')).toMatchObject({ x: 0, y: 0 });
+    // `set grp x={150}`: drawn at 150, it stores the origin 50.
+    const grp = restoreShownGeometry(
+      d,
+      set(d, 'grp', { x: 150 }),
+      shown,
+      wrote({ grp: ['x'] }),
+    );
+    expect(attrsOf(grp, 'grp').x).toBe(50);
+    // `set r1 x={10}`: 10 right of where the group is drawn, 110 from its stored origin.
+    const r1 = restoreShownGeometry(
+      d,
+      set(d, 'r1', { x: 10 }),
+      shown,
+      wrote({ r1: ['x'] }),
+    );
+    expect(attrsOf(r1, 'r1').x).toBe(110);
+    // Written back unchanged, nothing changes.
+    const echoed = restoreShownGeometry(d, echo(seen), shown, wroteAll);
+    expect(diff(d, echoed)).toEqual([]);
   });
 });

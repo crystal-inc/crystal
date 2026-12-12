@@ -76,6 +76,7 @@ it.prop([shownArb], { numRuns: 200 })(
       doc,
       echoOf(withShownGeometry(doc, shown)),
       shown,
+      () => true,
     );
     expect(diff(doc, restored)).toEqual([]);
   },
@@ -97,6 +98,7 @@ it.prop(
       doc,
       echoOf(withShownGeometry(doc, shown)),
       shown,
+      () => true,
     );
     const merged = merge3(doc, restored, theirs, { sameAttr: 'ours' });
     expect(merged.conflicts).toEqual([]);
