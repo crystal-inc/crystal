@@ -1,15 +1,19 @@
 import { expect, it, vi } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, type NodeType } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { plan } from '../../interactions/_translationReadoutFixtures';
 import { getPreparedTranslationTransport } from '../../../src/core/PreparedRootTranslation';
 import { createPresenceModifierBridge } from '../../../src/render-core/preview/PresenceModifierBridge';
 
-function setup(count: number) {
+/** Rect and path round their writes; line and arrow keep exact geometry. */
+function setup(
+  count: number,
+  types: readonly [NodeType, NodeType] = ['rect', 'path'],
+) {
   const graph = createStandaloneSceneGraph();
   graph.batchUpdate(() => {
     for (let i = 0; i < count; i++) {
-      const node = createNode(i % 2 ? 'path' : 'rect', {
+      const node = createNode(types[i % 2]!, {
         transform: {
           x: (i % 100) * 37,
           y: Math.floor(i / 100) * 29,
@@ -78,10 +82,8 @@ it('sends stable 6400-node membership once and reads no node boxes on later scal
     });
     expect(ids).not.toHaveBeenCalled();
     expect(boxes).not.toHaveBeenCalled();
-    expect(sink.updateModifierGroup).toHaveBeenCalledExactlyOnceWith(
-      Math.fround(21.346),
-      Math.fround(-11.422),
-    );
+    // The layers write whole pixels, so the shared delta is a whole pixel.
+    expect(sink.updateModifierGroup).toHaveBeenCalledExactlyOnceWith(21, -11);
     expect(sink.cleanModifiers).toHaveBeenCalledTimes(1);
     bridge.apply(null);
     expect(sink.cleanModifiers).toHaveBeenCalledTimes(2);
@@ -137,7 +139,8 @@ it('revokes transport capability on copied membership/maps, graph edits and disp
 });
 
 it('uses exact ordinary bridge resolution near a f32 boundary and after operation switch', () => {
-  const { graph, prepared, start } = setup(2);
+  // Exact-geometry layers move by the raw delta, which can straddle f32 values.
+  const { graph, prepared, start } = setup(2, ['line', 'arrow']);
   const sink = {
     setModifier: vi.fn(),
     setModifierGroup: vi.fn(),
@@ -258,5 +261,32 @@ it('does not certify a negative-zero delta as one exact f32 value for every memb
   } finally {
     next.dispose();
     graph.destroy();
+  }
+});
+
+it('offers one scalar transport only when every layer moves by the same delta', () => {
+  for (const [types, expected] of [
+    [['rect', 'path'], { tx: 10, ty: -10 }],
+    [['line', 'arrow'], { tx: Math.fround(10.173), ty: Math.fround(-10.211) }],
+    // A rounding layer and an exact one move by round(d) and d: no one delta.
+    [['rect', 'line'], null],
+  ] as const) {
+    const { graph, prepared, start } = setup(2, types);
+    try {
+      const frame = prepared.project({
+        x: start.x + 10.173,
+        y: start.y - 10.211,
+      });
+      const transport = getPreparedTranslationTransport(graph, {
+        gestureId: 'g',
+        kind: 'drag',
+        ...frame.presence,
+      });
+      if (expected === null) expect(transport, types.join()).toBeNull();
+      else expect(transport, types.join()).toMatchObject(expected);
+    } finally {
+      prepared.dispose();
+      graph.destroy();
+    }
   }
 });

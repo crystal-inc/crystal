@@ -151,6 +151,8 @@ export class PreparedRootTranslation {
     readonly magnitude: number;
     readonly rounded: boolean;
     readonly transportEligible: boolean;
+    /** Every member rounds from a whole-pixel start, so all share round(d). */
+    readonly transportRounds: boolean;
   } | null>(null);
   private readonly members: ReadonlyMap<string, RootTranslationMember>;
   private readonly primary: RootTranslationMember;
@@ -198,9 +200,14 @@ export class PreparedRootTranslation {
       }
       return [...groups[0]!.values(), ...groups[1]!.values()];
     };
+    // One scalar transport needs one delta for every member: either none
+    // rounds (all move by d), or all round from whole-pixel starts, where
+    // round(start + d) = start + round(d).
     let magnitude = 0,
       rounded = false,
-      transportEligible = true;
+      exact = 0,
+      wholeRounding = 0,
+      placedAtStart = true;
     for (const member of members) {
       magnitude = Math.max(
         magnitude,
@@ -208,17 +215,25 @@ export class PreparedRootTranslation {
         Math.abs(member.start.y),
       );
       rounded ||= member.round;
-      transportEligible &&=
-        !member.round &&
+      if (!member.round) exact++;
+      else if (
+        Number.isInteger(member.start.x) &&
+        Number.isInteger(member.start.y)
+      )
+        wholeRounding++;
+      placedAtStart &&=
         Object.is(member.start.x, member.transform.x) &&
         Object.is(member.start.y, member.transform.y);
     }
+    const transportRounds = wholeRounding === members.length;
     this.compiled.current = {
       x: compile('x'),
       y: compile('y'),
       magnitude,
       rounded,
-      transportEligible,
+      transportEligible:
+        placedAtStart && (exact === members.length || transportRounds),
+      transportRounds,
     };
   }
 
@@ -289,13 +304,27 @@ export class PreparedRootTranslation {
       (delta === 0 ||
         Math.fround(delta - arithmeticError) ===
           Math.fround(delta + arithmeticError));
-    if (compiled.transportEligible && sameHostValue(dx) && sameHostValue(dy)) {
+    // Rounding members all move by round(d), unless d sits so close to a
+    // half pixel that the addition could round some of them the other way.
+    const roundedDelta = (delta: number): number | null =>
+      Math.abs(delta - Math.floor(delta) - 0.5) > arithmeticError
+        ? Math.round(delta)
+        : null;
+    const tx = compiled.transportRounds ? roundedDelta(dx) : dx,
+      ty = compiled.transportRounds ? roundedDelta(dy) : dy;
+    if (
+      compiled.transportEligible &&
+      tx !== null &&
+      ty !== null &&
+      sameHostValue(tx) &&
+      sameHostValue(ty)
+    ) {
       transports.set(overrides, {
         owner: this,
         transport: {
           membership: this.nodeIds,
-          tx: Math.fround(dx),
-          ty: Math.fround(dy),
+          tx: Math.fround(tx),
+          ty: Math.fround(ty),
         },
       });
     }
