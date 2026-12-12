@@ -27,7 +27,11 @@ const insert = vi.mocked(d1NewsletterRepository.insert);
 function request(body: string, headers: HeadersInit = {}): Request {
   return new Request('http://localhost/api/newsletter', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...headers },
+    headers: {
+      origin: 'http://localhost',
+      'content-type': 'application/json',
+      ...headers,
+    },
     body,
   });
 }
@@ -70,6 +74,23 @@ describe('POST /api/newsletter', () => {
     expect((await response.json()).error.code).toBe('INVALID_EMAIL');
     expect(insert).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['another origin', { origin: 'https://other.example' }, 403, 'FORBIDDEN'],
+    ['no origin', { origin: '' }, 403, 'FORBIDDEN'],
+    ['text/plain', { 'content-type': 'text/plain' }, 415, 'INVALID_JSON'],
+  ] as const)(
+    'refuses a request from %s without persisting it',
+    async (_, headers, status, code) => {
+      const response = await POST(
+        request('{"email":"designer@example.com"}', headers),
+      );
+
+      expect(response.status).toBe(status);
+      expect((await response.json()).error.code).toBe(code);
+      expect(insert).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(['{', 'null', '[]'])(
     'rejects malformed or non-object JSON: %s',
