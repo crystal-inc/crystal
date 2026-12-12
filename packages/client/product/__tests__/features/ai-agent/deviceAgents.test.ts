@@ -144,7 +144,7 @@ describe('reconnectMethod', () => {
   const gemini = (
     last?: string,
     methods: AgentCatalogEntry['signInMethods'] = [
-      { id: 'api-key', name: 'API key', kind: 'env-var' },
+      { id: 'api-key', name: 'API key', kind: 'api-key' },
       { id: 'oauth', name: 'Google', kind: 'agent' },
     ],
   ): AgentCatalogEntry =>

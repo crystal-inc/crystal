@@ -18,7 +18,8 @@ export const AGENT_API_KEY = {
  * `agent-connection` helper frames only. `start` without a method checks the agent now (the user
  * may have signed in in a terminal) and answers its outcome directly; `start` with an `agent`-type
  * method runs that sign-in and answers `pending` with an attempt to poll by `status`; `start` with
- * a method and an `apiKey` stores the key for an `env_var` method and answers like a check.
+ * a method and an `apiKey` checks the key for an API-key method, stores it when the agent does not
+ * reject it, and answers like a check.
  */
 export const AgentConnectionRequestSchema = z.union([
   z
