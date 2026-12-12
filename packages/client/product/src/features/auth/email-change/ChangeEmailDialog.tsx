@@ -10,10 +10,6 @@ function errorMessage(error: unknown): string {
   const { kind, message } = mapAuthError(
     error instanceof Error ? error.message : undefined,
   );
-  // This dialog words a rate limit differently from the sign-in screens;
-  // kept until one wording is chosen.
-  if (kind === 'too-many-attempts')
-    return 'Too many attempts. Please try again later.';
   return kind === 'unknown'
     ? 'Could not request the email change. Please try again.'
     : message;
