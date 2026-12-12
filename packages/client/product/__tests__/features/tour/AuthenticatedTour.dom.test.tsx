@@ -19,6 +19,11 @@ import type {
 } from '@/features/tour/core/tour.types';
 import { endTourReplay, replayTour } from '@/features/tour/dev/tourReplay';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
+import { LiveModeTool } from '@/features/editor/ui/toolbar/tools/LiveModeTool';
+import {
+  DEFAULT_CANVAS_PREFERENCES,
+  useCanvasPreferencesStore,
+} from '@/features/editor/core/stores/canvasPreferences';
 
 const transport = vi.hoisted(() => ({ get: vi.fn(), markSeen: vi.fn() }));
 vi.mock('@/shared/api/client', () => ({
@@ -77,7 +82,11 @@ function anchor(id: string): HTMLElement {
   return element;
 }
 
-function show(tour: TourDefinitions, progress: TourProgress) {
+function show(
+  tour: TourDefinitions,
+  progress: TourProgress,
+  beside: ReactNode = null,
+) {
   transport.get.mockResolvedValue(progress);
   const client = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -85,7 +94,13 @@ function show(tour: TourDefinitions, progress: TourProgress) {
       <OverlayProvider>{children}</OverlayProvider>
     </QueryClientProvider>
   );
-  return render(<AuthenticatedTour definitions={tour} />, { wrapper });
+  return render(
+    <>
+      {beside}
+      <AuthenticatedTour definitions={tour} />
+    </>,
+    { wrapper },
+  );
 }
 
 beforeEach(() => {
@@ -243,6 +258,40 @@ describe('the tour', () => {
     fireEvent.pointerUp(next);
     fireEvent.click(next);
     expect(screen.queryByRole('dialog', { name: 'Title first' })).toBeNull();
+  });
+
+  it('answers the Live mode step by a click on the switch, leaving Live mode on', async () => {
+    useCanvasPreferencesStore.setState(DEFAULT_CANVAS_PREFERENCES);
+    const tour: TourDefinitions = {
+      intro: {
+        track: 'main',
+        release: 1,
+        steps: [
+          step('live', { anchor: '[aria-label="Live mode"]' }),
+          step('first'),
+        ],
+      },
+      announcements: [],
+    };
+    anchor('first');
+    show(tour, { seen: {} }, <LiveModeTool />);
+    const toggle = screen.getByRole('switch', { name: 'Live mode' });
+    toggle.getBoundingClientRect = () => new DOMRect(10, 10, 44, 40);
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    await screen.findByRole('dialog', { name: 'Title live' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('dialog', { name: 'Title live' })).toBeNull();
+    await screen.findByRole('dialog', { name: 'Title first' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(useCanvasPreferencesStore.getState().programAnimation).toBe(true);
+
+    // Past its step the switch is the user's again.
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 
   it('leaves out the steps an account cannot use', async () => {

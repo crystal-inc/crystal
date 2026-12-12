@@ -92,7 +92,10 @@ import { workspaceViewIdentity } from './workspaceViewIdentity';
 import { mainOpeningPageId } from './mainOpening';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { showsLocalPreview } from './showsLocalPreview';
-import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
+import {
+  programsAnimate,
+  useCanvasPreferencesStore,
+} from '@/features/editor/core/stores/canvasPreferences';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
@@ -332,10 +335,10 @@ export function useCanvasEngine(
       );
       // The per-user "Play animations" view setting drives program time.
       live.setProgramAnimation?.(
-        useCanvasPreferencesStore.getState().programAnimation,
+        programsAnimate(useCanvasPreferencesStore.getState()),
       );
       const offProgramAnimation = useCanvasPreferencesStore.subscribe((state) =>
-        live.setProgramAnimation?.(state.programAnimation),
+        live.setProgramAnimation?.(programsAnimate(state)),
       );
 
       return () => {

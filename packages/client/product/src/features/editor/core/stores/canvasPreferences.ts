@@ -24,6 +24,10 @@ export interface CanvasPreferences {
 }
 
 interface CanvasPreferencesStore extends CanvasPreferences {
+  /** Programs play whatever `programAnimation` says, until the user picks a mode. Never saved. */
+  readonly programAnimationHeld: boolean;
+  /** Holds programs playing on the canvas now open (the welcome canvas); answers its release. */
+  holdProgramAnimation(): () => void;
   setBackground(background: Partial<CanvasBackgroundPreferences>): void;
   setAutocomplete(setting: CanvasAutocompleteSetting): void;
   setAutocompletePropagation(enabled: boolean): void;
@@ -60,9 +64,24 @@ function preferencesOf(state: CanvasPreferences): CanvasPreferences {
   };
 }
 
+/** Whether programs animate on the canvas: the saved mode, or a hold over it. */
+export function programsAnimate(state: CanvasPreferencesStore): boolean {
+  return state.programAnimation || state.programAnimationHeld;
+}
+
+let holds = 0;
+
 export const useCanvasPreferencesStore = create<CanvasPreferencesStore>(
   (set, get) => ({
     ...readCanvasPreferences(),
+    programAnimationHeld: false,
+    holdProgramAnimation: () => {
+      const hold = ++holds;
+      set({ programAnimationHeld: true });
+      return () => {
+        if (hold === holds) set({ programAnimationHeld: false });
+      };
+    },
     setBackground: (partial) =>
       set(
         persist({
@@ -74,8 +93,12 @@ export const useCanvasPreferencesStore = create<CanvasPreferencesStore>(
       set(persist({ ...preferencesOf(get()), autocomplete })),
     setAutocompletePropagation: (autocompletePropagation) =>
       set(persist({ ...preferencesOf(get()), autocompletePropagation })),
+    // The user's pick ends a hold.
     setProgramAnimation: (programAnimation) =>
-      set(persist({ ...preferencesOf(get()), programAnimation })),
+      set({
+        ...persist({ ...preferencesOf(get()), programAnimation }),
+        programAnimationHeld: false,
+      }),
   }),
 );
 

@@ -1764,7 +1764,7 @@ it.each([
     });
     const navigate = vi.fn();
     let oldFinished!: Promise<void>;
-    let currentFinished!: Promise<void>;
+    let currentFinished!: Promise<string | null>;
     let release!: () => void;
     function Harness() {
       const importer = useCrystalImport(

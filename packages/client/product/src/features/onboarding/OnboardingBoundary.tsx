@@ -79,14 +79,13 @@ export function OnboardingBoundary({
         localAi?.connectProvider && localAi.prepareProvider,
       )}
       device={device}
-      onComplete={async (command) => {
-        const state = await (replaying ? finishReplay : onboarding.complete)(
-          command,
-        );
+      onComplete={(command) =>
         // A finished questionnaire opens the welcome canvas; a device's setup alone does not.
-        if (state.status === 'completed') requestStarterCanvas(userId);
-        return state;
-      }}
+        // Requested before the product opens, so its first frame is already on the way there.
+        (replaying ? finishReplay : onboarding.complete)(command, () =>
+          requestStarterCanvas(userId),
+        )
+      }
       draftStore={replaying ? undefined : onboarding.draftStore}
     >
       {serverPending || replaying ? <PrepareStarterCanvas /> : null}
@@ -108,7 +107,9 @@ function replayState(generation: number): PendingOnboarding {
 
 async function finishReplay(
   command: CompleteOnboarding,
+  beforeOpen: () => void,
 ): Promise<OnboardingState> {
+  beforeOpen();
   endOnboardingReplay();
   return {
     status: 'completed',

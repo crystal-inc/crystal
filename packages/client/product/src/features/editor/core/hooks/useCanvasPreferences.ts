@@ -1,4 +1,6 @@
+import { useMountEffect } from '@repo/shared/react';
 import {
+  programsAnimate,
   useCanvasPreferencesStore,
   type CanvasAutocompleteSetting,
   type CanvasBackgroundPattern,
@@ -41,9 +43,7 @@ export function useCanvasPreferences(): {
   const setAutocompletePropagation = useCanvasPreferencesStore(
     (state) => state.setAutocompletePropagation,
   );
-  const programAnimation = useCanvasPreferencesStore(
-    (state) => state.programAnimation,
-  );
+  const programAnimation = useCanvasPreferencesStore(programsAnimate);
   const setProgramAnimation = useCanvasPreferencesStore(
     (state) => state.setProgramAnimation,
   );
@@ -57,4 +57,11 @@ export function useCanvasPreferences(): {
     programAnimation,
     setProgramAnimation,
   };
+}
+
+/** Programs play on the canvas while the caller is mounted, until the user picks a mode. */
+export function useHoldProgramAnimation(): void {
+  useMountEffect(() =>
+    useCanvasPreferencesStore.getState().holdProgramAnimation(),
+  );
 }

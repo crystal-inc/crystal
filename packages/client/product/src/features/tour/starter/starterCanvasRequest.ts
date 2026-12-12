@@ -5,6 +5,8 @@ import { useSyncExternalStore } from 'react';
  * canvas once. Kept in memory only, so a reload or another device never opens a second copy.
  */
 let pending: { readonly userId: string; claimed: boolean } | null = null;
+/** The welcome canvas opened in this session: its programs play whenever it is open. */
+let opened: string | null = null;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -23,6 +25,12 @@ export function claimStarterCanvas(userId: string): boolean {
   return true;
 }
 
+/** The welcome canvas is `workspaceId`; set before its editor shows. */
+export function markWelcomeCanvas(workspaceId: string): void {
+  opened = workspaceId;
+  emit();
+}
+
 export function settleStarterCanvas(): void {
   pending = null;
   emit();
@@ -38,6 +46,15 @@ export function useStarterCanvasRequest(): string | null {
   return useSyncExternalStore(
     subscribe,
     () => pending?.userId ?? null,
+    () => null,
+  );
+}
+
+/** The welcome canvas opened in this session, if any. */
+export function useWelcomeCanvas(): string | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => opened,
     () => null,
   );
 }
