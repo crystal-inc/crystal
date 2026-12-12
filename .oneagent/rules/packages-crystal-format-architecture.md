@@ -36,6 +36,7 @@ src/
 ├── diff/        patch types, diff, applyPatchToModel (pure), merge3, reorder (sibling-order + fewest-moves)
 ├── scene/       fromWorkspace, nodeConversion, tokensConversion, applyPatch, CrystalProjection, assets
 ├── window/      readWindow(): focus + ancestors + nearest siblings expanded, the rest collapsed to one line
+├── assets/      svgAssetNodes (an SVG file as editable layers), deriveAssetSize (a missing side from the file's aspect)
 ├── fingerprint/ workspacePageFingerprint(s): a digest of what a page renders, for page previews
 └── container/   pack / unpack of the .crystal zip (design.crystal + manifest.json + assets/)
 ```
@@ -76,6 +77,10 @@ Inline data is shown as a handle, not as bytes. An Image node imported from the 
 `restoreAssets(workspace, bundle, model)` writes a bundle's images and fonts and records the images the design names but the bundle lacks as placeholders; it is `planAssetRestore(images, model)` (pure, no workspace) followed by `applyAssetRestore(workspace, bundle, plan)`, so the plan can be made where the parsed design is.
 
 `pack` / `unpack` (in `container/`) round-trip a `CrystalBundle` (`.crystal` text + images + fonts) through a zip with a `manifest.json` that hashes and sizes every entry. `unpack` never throws: a hostile or malformed container is rejected as `{ ok: false, reason, error }`, `reason` being `'too-large'` for a container or entry over its size limit and `'invalid'` otherwise. The manifest shape is validated structurally before anything in it is trusted, decompression is bounded per entry (`MAX_ENTRY_BYTES`, overridable per call via `unpack(bytes, { maxEntryBytes })`) as well as in total (`MAX_CONTAINER_BYTES`), and the manifest and the zip's actual entries must agree in both directions: an asset the zip carries but the manifest never listed is rejected, and so is one the manifest lists but the zip never carries.
+
+## Files as layers
+
+`svgAssetNodes(svg, { pageId, parentId, idFor, size?, name?, maxLayers? })` turns an SVG document into `CrystalNode`s, pre-order, root frame first: groups and paths with their fills and strokes, geometry mapped through the viewBox (a negative origin included) into a root frame of the asked size. It also answers the SVG's declared size and viewBox, the distinct colours its layers paint (`#rrggbb`, or `#rrggbbaa` when translucent, first use first), what it could not keep (`skipped`) and how many `<image>` elements it held. It writes nothing; an unparseable, empty or too-large SVG throws `SvgAssetError` with a code. `deriveAssetSize(natural, { width?, height? })` is the size an asset lands at: both sides as asked, one side with the other following the file's aspect ratio (rounded to a whole pixel), or the natural size.
 
 ## Page fingerprint
 

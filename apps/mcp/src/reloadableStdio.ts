@@ -264,10 +264,14 @@ export async function startReloadableStdio(
         client.readResource({ uri }, { signal }),
       ),
   };
-  const server = await createMcpServer(runtime, randomUUID(), lifetime.signal, {
-    instructions: current.client.getInstructions() ?? '',
-    tools: [],
-  });
+  const server = await createMcpServer(
+    runtime,
+    randomUUID(),
+    lifetime.signal,
+    { instructions: current.client.getInstructions() ?? '', tools: [] },
+    // The agent's own client is connected here, so its roots are read here.
+    { localAssets: 'client-roots' },
+  );
   server.registerCapabilities({ tools: { listChanged: true } });
   const checking = setInterval(() => {
     if (!queued && !current.active)

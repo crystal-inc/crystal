@@ -3,9 +3,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createCacheScope } from '@repo/shared';
-import type { DesignMcpRuntime } from './registerServer.js';
-import { createMcpServer } from './registerServer.js';
-import { McpToolError } from '@repo/api-contracts/mcp-host/relay';
+import {
+  createMcpServer,
+  type DesignMcpRuntime,
+  type McpServerOptions,
+} from './registerServer.js';
+import {
+  MCP_HOST_MAX_BODY_BYTES,
+  McpToolError,
+} from '@repo/api-contracts/mcp-host/relay';
 import type { ToolCatalog } from './localConfiguration.js';
 
 const MAX_SESSIONS = 64;
@@ -59,6 +65,8 @@ export function createMcpRequestHandler(
     /** Test seams for how long a detached session is kept, and how many fit. */
     readonly detachedSessionMs?: number;
     readonly maxSessions?: number;
+    /** Whether and where an asset op's `path` is read (see `createMcpServer`); nothing by default. */
+    readonly localAssets?: McpServerOptions['localAssets'];
   },
 ) {
   const detachedSessionMs = options.detachedSessionMs ?? DETACHED_SESSION_MS;
@@ -204,6 +212,8 @@ export function createMcpRequestHandler(
         anonymous && anonymousRuntime ? anonymousRuntime : runtime,
         connectionId,
         AbortSignal.any([initializing.signal, AbortSignal.timeout(60_000)]),
+        undefined,
+        options.localAssets ? { localAssets: options.localAssets } : {},
       );
       if (scope.disposed) {
         await server.close();
@@ -220,6 +230,9 @@ export function createMcpRequestHandler(
     let session: Session;
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: randomUUID,
+      // A stdio bridge forwards edit calls carrying the files it read; take
+      // what the host bridge carries on, not the SDK's 4 MiB default.
+      maxRequestBodySize: MCP_HOST_MAX_BODY_BYTES,
       onsessioninitialized(id) {
         if (scope.disposed) throw new Error('MCP is shutting down.');
         sessions.set(id, session);

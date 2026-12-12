@@ -118,3 +118,30 @@ it('gives the slot of an abandoned session to a new client at capacity', async (
     await f.close();
   }
 });
+
+it('takes an edit call as large as the host bridge carries, such as files a stdio bridge read', async () => {
+  const received: number[] = [];
+  const f = await fixture({
+    describe: async () => live,
+    async call(_name, input) {
+      received.push(JSON.stringify(input).length);
+      return { content: [{ type: 'text', text: 'ok' }] };
+    },
+  });
+  try {
+    const { client } = await f.connect();
+    // 12 MiB of base64: over the MCP SDK's default 4 MiB body, under the relay's 16 MiB.
+    const data = 'A'.repeat(12 * 1024 * 1024);
+    const result = await client.callTool(
+      {
+        name: 'edit',
+        arguments: { ops: [{ op: 'asset', files: [{ data }] }] },
+      },
+      CallToolResultSchema,
+    );
+    expect(result.isError).toBeFalsy();
+    expect(received[0]).toBeGreaterThan(data.length);
+  } finally {
+    await f.close();
+  }
+});

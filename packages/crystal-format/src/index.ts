@@ -135,3 +135,15 @@ export {
 } from './fingerprint/pageFingerprint';
 
 export { packWorkspaceDocument } from './scene/packWorkspaceDocument';
+export {
+  deriveAssetSize,
+  type AssetSize,
+  type RequestedAssetSize,
+} from './assets/assetSize';
+export {
+  SvgAssetError,
+  svgAssetNodes,
+  type SvgAsset,
+  type SvgAssetErrorCode,
+  type SvgAssetOptions,
+} from './assets/svgAsset';
