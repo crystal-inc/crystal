@@ -47,7 +47,8 @@ import { createFakeWorkspaceCatalog } from '../workspace-catalog/_fakeCatalog';
 import type { BrowserAuthSnapshot } from '@/features/auth/authSession';
 
 const io = vi.hoisted(() => ({ pick: vi.fn(), upload: vi.fn() }));
-vi.mock('@/features/profile/avatar/pickAvatarImage', () => ({
+vi.mock('@/shared/images/pickAvatarImage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/images/pickAvatarImage')>()),
   pickAvatarImage: io.pick,
 }));
 vi.mock('@/features/uploads/uploadStagedBytes', () => ({
@@ -1000,6 +1001,17 @@ async function choosePhoto(app: ReturnType<typeof fixture>) {
   );
   return screen.getByRole('button', { name: 'Save photo' });
 }
+it('never shows the browser’s own text when the Team photo picker fails', async () => {
+  const app = fixture({ section: 'general' });
+  io.pick.mockRejectedValueOnce(
+    new Error('NotReadableError: raw browser text'),
+  );
+  await app.user.click(
+    await screen.findByRole('button', { name: 'Change team photo' }),
+  );
+  expect(await screen.findByText('Could not open this photo.')).toBeTruthy();
+  expect(screen.queryByText(/raw browser text/)).toBeNull();
+});
 it('uploads the crop through the captured Team API and scoped upload credentials', async () => {
   const app = fixture({ section: 'general' });
   const save = await choosePhoto(app);
@@ -1172,6 +1184,19 @@ it('authenticated team images own and revoke scoped URLs while external avatars 
     external.calls.every((call) => !call.path.includes('photo.webp')),
   ).toBe(true);
 });
+it('refuses a Team photo response that is not a WebP avatar', async () => {
+  const app = fixture({ section: 'general' });
+  app.setAvatar('/rpc/teams/avatar/image/team/html');
+  app.handlers.set(
+    'teams/avatar/image/team/html',
+    () =>
+      new Response('<html></html>', {
+        headers: { 'Content-Type': 'text/html' },
+      }),
+  );
+  expect(await screen.findByText('Photo unavailable')).toBeTruthy();
+  expect(screen.queryByRole('img', { name: 'Team photo' })).toBeNull();
+});
 
 it('catalog access-change events refresh management capabilities and retire revoked actions', async () => {
   const app = fixture();
@@ -1336,8 +1361,12 @@ it('an aborted avatar refetch releases its late blob and cannot replace a depart
   app.setAvatar('/rpc/teams/avatar/image/team/late');
   const held = deferred<Response>();
   let loading = false;
+  const webp = (bytes: number[]) =>
+    new Response(new Uint8Array(bytes), {
+      headers: { 'Content-Type': 'image/webp' },
+    });
   app.handlers.set('teams/avatar/image/team/late', () =>
-    loading ? held.promise : new Response(new Uint8Array([1])),
+    loading ? held.promise : webp([1]),
   );
   const first = (
     await screen.findByRole('img', { name: 'Team photo' })
@@ -1355,7 +1384,7 @@ it('an aborted avatar refetch releases its late blob and cannot replace a depart
   );
   app.view.unmount();
   await act(async () => {
-    held.resolve(new Response(new Uint8Array([2])));
+    held.resolve(webp([2]));
     await refetch;
   });
   expect(screen.queryByRole('img', { name: 'Team photo' })).toBeNull();

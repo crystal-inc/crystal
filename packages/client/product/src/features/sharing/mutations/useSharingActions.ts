@@ -1,13 +1,13 @@
 import {
+  useHostedCatalogCommands,
   useWorkspaceCatalogResourceCache,
   createHostedCatalogApi,
+  parseResourceLink,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { getClientHost } from '@/platform';
 import { sharingQueryKeys } from '../queries/useResourceSharing';
-import { useMountEffect } from '@repo/shared/react';
-import { useMutation } from '@tanstack/react-query';
 import {
   type AccessLevel,
   type ApiContractClient,
@@ -19,79 +19,29 @@ import {
 
 /** Each gesture belongs to one mounted resource and authenticated runtime. */
 export function useSharingActions(resource: ContentResourceRef) {
-  const { hosted, mutationOptions } = useWorkspaceCatalog();
+  const { hosted } = useWorkspaceCatalog();
   const client = useWorkspaceCatalogResourceCache();
   const [copyState, setCopyState] = useState<{
     status: 'idle' | 'copying' | 'copied' | 'failed';
     link: string | null;
   }>({ status: 'idle', link: null });
-  const alive = useRef(false);
-  const generation = useRef(0);
-  const pending = useRef<number | null>(null);
-  const identity = `${hosted?.scope.key}:${resource.kind}:${resource.id}`;
-  const current = useRef(identity);
-  useLayoutEffect(() => {
-    current.current = identity;
+  const commands = useHostedCatalogCommands({
+    identity: `${hosted?.scope.key}:${resource.kind}:${resource.id}`,
+    refreshOnFailure: true,
   });
-  useMountEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      generation.current++;
-    };
-  });
-  const assertCurrent = (attempt: number) => {
-    if (
-      !alive.current ||
-      attempt !== generation.current ||
-      current.current !== identity
-    )
-      throw new DOMException('Sharing action ended.', 'AbortError');
-    if (hosted?.version !== 2) throw new Error('Sharing is unavailable.');
-    hosted.scope.assertActive();
-  };
-  const mutation = useMutation({
-    ...mutationOptions,
-    retry: false,
-    mutationFn: (command: () => Promise<unknown>) => command(),
-  });
-  async function run<T>(
+  const { assertCurrent } = commands;
+  const run = async <T>(
     command: (api: ApiContractClient['sharing']) => Promise<T>,
-  ): Promise<T | null> {
-    if (pending.current !== null) return null;
-    const attempt = ++generation.current;
+  ): Promise<T | null> => {
+    if (commands.busy()) return null;
     setCopyState({ status: 'idle', link: null });
-    pending.current = attempt;
-    let result: T | null = null;
-    try {
-      assertCurrent(attempt);
-      const api = createHostedCatalogApi(
-        hosted!.scope,
-        hosted!.links.capture(resource),
-      );
-      await mutation.mutateAsync(async () => {
-        assertCurrent(attempt);
-        let value: T;
-        try {
-          value = await command(api.sharing);
-        } catch (error) {
-          assertCurrent(attempt);
-          await client.invalidate();
-          assertCurrent(attempt);
-          throw error;
-        }
-        assertCurrent(attempt);
-        await client.invalidate();
-        assertCurrent(attempt);
-        result = value;
-      });
-    } catch {
-      /* The mutation owns actionable errors; obsolete results are discarded. */
-    } finally {
-      if (pending.current === attempt) pending.current = null;
-    }
-    return result;
-  }
+    return commands.run((runtime) =>
+      command(
+        createHostedCatalogApi(runtime.scope, runtime.links.capture(resource))
+          .sharing,
+      ),
+    );
+  };
   const linkUrl = (link: ResourceLink | null): string | null => {
     if (
       !link ||
@@ -119,10 +69,11 @@ export function useSharingActions(resource: ContentResourceRef) {
       )
         return null;
       const url = new URL(link.url, base.origin);
+      const target = parseResourceLink(url)?.resource;
       if (
         url.origin !== base.origin ||
-        url.pathname !==
-          `/${resource.kind}/${encodeURIComponent(resource.id)}` ||
+        target?.kind !== resource.kind ||
+        target.id !== resource.id ||
         url.hash
       )
         return null;
@@ -132,8 +83,8 @@ export function useSharingActions(resource: ContentResourceRef) {
     }
   };
   const copyLink = async (link: ResourceLink): Promise<void> => {
-    if (pending.current !== null) return;
-    const attempt = ++generation.current;
+    if (commands.busy()) return;
+    const attempt = commands.begin();
     const url = linkUrl(link);
     if (!url) {
       setCopyState({ status: 'failed', link: link.url });
@@ -181,15 +132,13 @@ export function useSharingActions(resource: ContentResourceRef) {
     copyLink,
     copyStatus: (link: ResourceLink | null) =>
       copyState.link === link?.url ? copyState.status : 'idle',
-    isPending: mutation.isPending,
-    error: mutation.isError
+    isPending: commands.isPending,
+    error: commands.isError
       ? 'Access could not be updated. Your access may have changed. Refresh and try again.'
       : null,
-    reset: mutation.reset,
+    reset: commands.reset,
     cancel: () => {
-      generation.current++;
-      pending.current = null;
-      mutation.reset();
+      commands.cancel();
       setCopyState({ status: 'idle', link: null });
     },
     invite: (email: string, level: AccessLevel) =>

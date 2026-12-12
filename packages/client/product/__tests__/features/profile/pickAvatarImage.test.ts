@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { pickAvatarImage } from '@/features/profile/avatar/pickAvatarImage';
+import { pickAvatarImage } from '@/shared/images/pickAvatarImage';
 import type { FileHost } from '@/platform/ClientHost';
 
 function files(file: File | null): FileHost {
