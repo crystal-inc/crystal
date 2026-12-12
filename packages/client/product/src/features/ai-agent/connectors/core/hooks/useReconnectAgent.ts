@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
-import type { AgentId } from '@repo/api-contracts';
+import type { AcpAgentId, AgentId } from '@repo/api-contracts';
 import { getClientHost } from '@/platform';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
@@ -19,6 +19,20 @@ export function useReconnectAgent() {
   const queryClient = useQueryClient(service?.queries.client);
   const [pendingAgentId, setPendingAgentId] = useState<AgentId | null>(null);
   const active = useRef<AbortController | null>(null);
+  // Checks run when the picker opens, one per agent and none replacing a Reconnect.
+  const rechecks = useRef(new Set<AbortController>());
+
+  /** A sign-in changed what the device can run: ask for models and catalog again. */
+  const refresh = () => {
+    void invalidateQueriesIncludingInFlight(
+      queryClient,
+      agentQueryKeys.allModels(),
+    );
+    void invalidateQueriesIncludingInFlight(
+      queryClient,
+      agentQueryKeys.catalog(),
+    );
+  };
 
   const cancel = () => {
     active.current?.abort();
@@ -26,7 +40,24 @@ export function useReconnectAgent() {
   useMountEffect(() => () => {
     active.current?.abort();
     active.current = null;
+    for (const controller of rechecks.current) controller.abort();
   });
+
+  /** Checks an ACP agent again, for a user who signed in in a terminal. Never prompts. */
+  const recheck = async (agentId: AcpAgentId): Promise<void> => {
+    const connectAgent = getClientHost().localAi?.connectAgent;
+    if (!connectAgent) return;
+    const controller = new AbortController();
+    rechecks.current.add(controller);
+    try {
+      await connectAgent(agentId, undefined, controller.signal);
+    } catch {
+      // A check that fails leaves the agent as it was.
+    } finally {
+      rechecks.current.delete(controller);
+    }
+    if (!controller.signal.aborted) refresh();
+  };
 
   const reconnect = async (agentId: AgentId): Promise<ReconnectOutcome> => {
     const method = reconnectMethod(
@@ -80,15 +111,9 @@ export function useReconnectAgent() {
       }
     }
     if (signal.aborted && outcome !== 'connected') outcome = 'cancelled';
-    if (outcome !== 'cancelled') {
-      void invalidateQueriesIncludingInFlight(queryClient, ['agent', 'models']);
-      void invalidateQueriesIncludingInFlight(
-        queryClient,
-        agentQueryKeys.catalog(),
-      );
-    }
+    if (outcome !== 'cancelled') refresh();
     return outcome;
   };
 
-  return { reconnect, cancel, pendingAgentId };
+  return { reconnect, recheck, cancel, pendingAgentId };
 }

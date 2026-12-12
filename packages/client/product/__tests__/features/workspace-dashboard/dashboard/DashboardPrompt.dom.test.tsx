@@ -146,11 +146,11 @@ describe('Dashboard prompt', () => {
       screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
     ).toBe(true);
     await waitFor(() => expect(agent.service.listModels).toHaveBeenCalled());
-    expect(
-      screen
-        .getByRole('combobox', { name: 'AI model' })
-        .getAttribute('aria-disabled'),
-    ).toBe('true');
+    // With no agent the picker is the way in: its menu offers the set-up.
+    const modelPicker = screen.getByRole('combobox', { name: 'AI model' });
+    await waitFor(() =>
+      expect(modelPicker.getAttribute('aria-disabled')).toBeNull(),
+    );
     await user.keyboard('{Enter}');
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });

@@ -226,3 +226,20 @@ it('unmount aborts the running reconnect', () => {
   unmount();
   expect(signal.aborted).toBe(true);
 });
+
+it('rechecks an agent without a method and refreshes models and catalog', async () => {
+  connectAgent.mockResolvedValue({ phase: 'not-signed-in' });
+  const { result, invalidate } = setup();
+  await act(async () => {
+    await result.current.recheck('acp:opencode');
+  });
+  expect(connectAgent).toHaveBeenCalledExactlyOnceWith(
+    'acp:opencode',
+    undefined,
+    expect.any(AbortSignal),
+  );
+  expect(invalidatedKeys(invalidate)).toEqual([
+    agentQueryKeys.allModels(),
+    agentQueryKeys.catalog(),
+  ]);
+});

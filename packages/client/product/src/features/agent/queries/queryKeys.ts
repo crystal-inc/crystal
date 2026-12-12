@@ -8,6 +8,8 @@ export const agentQueryKeys = {
     localDocumentId
       ? (['agent', 'models', 'device', localDocumentId] as const)
       : (['agent', 'models', 'hosted'] as const),
+  /** Every models query, hosted and device, for invalidating after a sign-in changes. */
+  allModels: () => ['agent', 'models'] as const,
   /** The device's agent catalog: local only, never published. */
   catalog: () => ['agent', 'catalog'] as const,
   sessions: (documentId: string) => ['agent', 'sessions', documentId] as const,
