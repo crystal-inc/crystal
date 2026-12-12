@@ -70,7 +70,10 @@ export function preferWholeMarqueeContainers(
 }
 
 /** Visible and unlocked all the way up: what a deep marquee may pick. */
-function isDeepMarqueeSelectable(graph: SceneGraphLike, node: BaseNode): boolean {
+function isDeepMarqueeSelectable(
+  graph: SceneGraphLike,
+  node: BaseNode,
+): boolean {
   if (isInertContainer(node)) return false;
   for (
     let current: BaseNode | undefined = node;

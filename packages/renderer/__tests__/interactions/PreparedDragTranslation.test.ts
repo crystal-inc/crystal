@@ -8,10 +8,10 @@ import { getWorldTransform, type Affine2D } from '@repo/engine/geometry';
 import {
   DEFAULT_FLEX_LAYOUT,
   DEFAULT_FLEX_ITEM_LAYOUT,
-  isCurrentFlexFlowChild,
 } from '@repo/engine/layout';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { parentPlacement } from '../../src/interactions/helpers/parentPlacement';
+import { flexFlowParent } from '../../src/systems/sceneGeometry/flexFlow';
 import { PreparedDragTranslation } from '../../src/interactions/gestures/NodeDragInteraction/PreparedDragTranslation';
 
 it('uses the same placement rules for every draggable node type under root, plain and affine parents', () => {
@@ -117,7 +117,8 @@ it('uses the same placement rules for every draggable node type under root, plai
             id === primary
               ? { x: start.x + delta.x, y: start.y + delta.y }
               : { x: point.x + dx, y: point.y + dy };
-          if (!isCurrentFlexFlowChild(node)) {
+          // What the commit writes: whole pixels unless a flow places it.
+          if (flexFlowParent(graph, id) === null) {
             if (node.parentId === null)
               target = normalizeTransformForWrite(type, target);
             else {

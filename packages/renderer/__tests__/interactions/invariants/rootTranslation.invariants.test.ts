@@ -1,7 +1,6 @@
 import { fc, it } from '@fast-check/vitest';
 import { expect } from 'vitest';
 import { createNode, normalizeTransformForWrite } from '@repo/engine/nodes';
-import { isCurrentFlexFlowChild } from '@repo/engine/layout';
 import { getWorldTransform } from '@repo/engine/geometry';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { getPreparedTranslationTransport } from '../../../src/core/PreparedRootTranslation';
@@ -86,7 +85,9 @@ it.prop(
             node.id === nodes[0]!.id
               ? target
               : { x: beginning.x + dx, y: beginning.y + dy };
-          if (!isCurrentFlexFlowChild(node))
+          // A root has no flow to place it: the preview shows the whole-pixel
+          // write, except back at the start, where nothing is written.
+          if (dx !== 0 || dy !== 0)
             p = normalizeTransformForWrite(node.type, p);
           const t = { ...node.components.transform, ...p };
           expected.set(node.id, { transform: t });
