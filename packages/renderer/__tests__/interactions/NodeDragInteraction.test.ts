@@ -5520,6 +5520,28 @@ describe('NodeDragInteraction: a snap shows its guide', () => {
     },
   );
 
+  it.each([
+    { rotation: 0, snaps: true },
+    { rotation: 30, snaps: false },
+  ])(
+    'snaps only where it shows the guide (pending drop rotation=$rotation)',
+    ({ rotation, snaps }) => {
+      const s = setup({ withFrame: true, second: true, select: ['r1'] });
+      s.graph.updateComponent('f1', 'transform', { rotation });
+      // r2's left edge at 600, far below: r1's right edge reaches 602.
+      s.graph.updateComponent('r2', 'transform', { x: 600, y: 900 });
+      const drag = startSession(s, 'r1', { x: 50, y: 50 });
+      try {
+        drag.sample(at(542, 140));
+        const x = s.presence.current?.overrides.get('r1')?.transform?.x;
+        expect(x).toBe(snaps ? 500 : 502);
+        expect(xGuides(s).length > 0).toBe(snaps);
+      } finally {
+        drag.cancel('pointer-cancel');
+      }
+    },
+  );
+
   it('snaps to the frame it was dragged into and to that frame’s children', () => {
     vi.useFakeTimers();
     const s = setup({ withFrame: true, select: ['r1'] });

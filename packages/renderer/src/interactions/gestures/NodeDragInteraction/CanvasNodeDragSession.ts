@@ -1234,6 +1234,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // Snap in both modes, anchored on the SOURCES (ghosts are not in the graph).
     // A Duplicate excludes nothing, so a copy can snap against its original.
     let guides: SnapLine[] = [];
+    const snapped = { dx: 0, dy: 0 };
     if (!sample.modifiers.snapBypass) {
       const combinedBounds =
         this.multiSelect.computeCombinedBounds(lockedCursor);
@@ -1256,6 +1257,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       );
       targetWorldX += snapDelta.dx;
       targetWorldY += snapDelta.dy;
+      snapped.dx = snapDelta.dx;
+      snapped.dy = snapDelta.dy;
       guides = snapDelta.guides;
     }
 
@@ -1418,16 +1421,26 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     } else {
       this.dwell.cancel();
     }
-    if (guides.length === 0 || hasFlowArrival || reorderId) return [];
-    // Flow children can also retain their slot without a reorder, for example
-    // when a parenting lock keeps them in their current container.
-    const retainsFlowSlot = carried.flowChildren.some(
-      ({ id, current }) =>
-        !active.pendingParents.has(id) &&
-        this.context.localScene.getEffectiveParentId(id) === current,
-    );
-    if (retainsFlowSlot || this.dropChangesParentBasis(active, effectiveGraph))
+    if (guides.length === 0 && snapped.dx === 0 && snapped.dy === 0) return [];
+    // A snap is shown or not made: where the guide would not be honest (a
+    // flow slot places the layer, or the drop re-bases it in a turned or
+    // scaled parent), the snap's correction is taken back with it.
+    if (
+      hasFlowArrival ||
+      reorderId ||
+      // Flow children can also retain their slot without a reorder, for
+      // example when a parenting lock keeps them in their current container.
+      carried.flowChildren.some(
+        ({ id, current }) =>
+          !active.pendingParents.has(id) &&
+          this.context.localScene.getEffectiveParentId(id) === current,
+      ) ||
+      this.dropChangesParentBasis(active, effectiveGraph)
+    ) {
+      active.lastTargetX -= snapped.dx;
+      active.lastTargetY -= snapped.dy;
       return [];
+    }
     return guides;
   }
 
