@@ -45,6 +45,7 @@ function sample(): CrystalDocument {
       y: 0,
       x: 0,
       layout: 'column',
+      padding: 48,
       gap: 24,
     },
     text: null,
@@ -105,7 +106,7 @@ const EXPECTED = `<Crystal version="1" baseFontSize={16}>
     }
   </Tokens>
   <Page id="p1" name="Home">
-    <Frame id="hero" name="Hero" x={0} y={0} w={1440} h={720} fill="#0b1020" layout="column" gap={24}>
+    <Frame id="hero" name="Hero" x={0} y={0} w={1440} h={720} fill="#0b1020" layout="column" padding={48} gap={24}>
       <Text id="hero.title" name="Title" x={48} y={48} w={800} h={64}>Write <b>together</b></Text>
       <Instance id="hero.cta" name="CTA" x={48} y={160} w={160} h={48} of="Button/Primary" ofSet="Button" />
     </Frame>
@@ -130,7 +131,7 @@ describe('print', () => {
       pageIds: ['p1'],
     });
     expect(out).toContain(
-      '<Frame id="hero" name="Hero" x={0} y={0} w={1440} h={720} fill="#0b1020" layout="column" gap={24} />{/* 2 children */}',
+      '<Frame id="hero" name="Hero" x={0} y={0} w={1440} h={720} fill="#0b1020" layout="column" padding={48} gap={24} />{/* 2 children */}',
     );
     expect(out).not.toContain('hero.title');
     expect(out).not.toContain('p2');

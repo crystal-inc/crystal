@@ -102,6 +102,15 @@ export interface AttrSpec<
    */
   readonly absentWhen?: (value: CrystalAttrValue) => boolean;
   /**
+   * Always read while the node carries `attr` (e.g. `gap` on a `layout` frame), so a text
+   * that leaves it out means `value`: parsing (strict and lenient) fills it in once the node
+   * is validated, and the parsed model matches what `fromWorkspace` produces.
+   */
+  readonly impliedBy?: {
+    readonly attr: string;
+    readonly value: CrystalAttrValue;
+  };
+  /**
    * Lenient-only repair, run before validation: returns the value with its
    * invalid parts dropped or fixed (`undefined` drops the whole attribute) and
    * one problem per change. Strict parsing never calls it.
@@ -751,19 +760,20 @@ const alignCompanion = layoutCompanion('align', (l) => {
 const distributeCompanion = layoutCompanion('distribute', (l) =>
   l.distribution.mode === 'packed' ? undefined : l.distribution.mode,
 );
-const gapCompanion = layoutCompanion('gap', (l) =>
-  l.distribution.gap === DEFAULT_FLEX_LAYOUT.distribution.gap
-    ? undefined
-    : l.distribution.gap,
-);
-const paddingCompanion = layoutCompanion('padding', (l) => {
-  const { top: t, right: r, bottom: b, left: lft } = l.padding;
-  const d = DEFAULT_FLEX_LAYOUT.padding;
-  if (t === d.top && r === d.right && b === d.bottom && lft === d.left)
-    return undefined;
-  if (t === r && r === b && b === lft) return t;
-  return [t, r, b, lft];
-});
+// Gap and padding default to 10, which no reader guesses: every layout frame states both
+// (`impliedBy` fills them in on parse, so text that leaves them out still means the default).
+const gapCompanion: AttrSpec<'children'> = {
+  ...layoutCompanion('gap', (l) => l.distribution.gap),
+  impliedBy: { attr: 'layout', value: DEFAULT_FLEX_LAYOUT.distribution.gap },
+};
+const paddingCompanion: AttrSpec<'children'> = {
+  ...layoutCompanion('padding', (l) => {
+    const { top: t, right: r, bottom: b, left: lft } = l.padding;
+    if (t === r && r === b && b === lft) return t;
+    return [t, r, b, lft];
+  }),
+  impliedBy: { attr: 'layout', value: DEFAULT_FLEX_LAYOUT.padding.top },
+};
 const wSizingCompanion = layoutCompanion('wSizing', (l) =>
   l.sizing.horizontal === DEFAULT_FLEX_LAYOUT.sizing.horizontal
     ? undefined
@@ -1274,6 +1284,11 @@ export function summaryAttrs(
 /** Specs with an `absentWhen` normalization. */
 export const ABSENT_WHEN_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter(
   (spec) => (spec as AttrSpec).absentWhen !== undefined,
+) as readonly AttrSpec[];
+
+/** Specs a parsed node carries at their implied value when its text leaves them out. */
+export const IMPLIED_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter(
+  (spec) => (spec as AttrSpec).impliedBy !== undefined,
 ) as readonly AttrSpec[];
 
 /** Specs whose values lenient parsing repairs part by part instead of dropping whole. */
