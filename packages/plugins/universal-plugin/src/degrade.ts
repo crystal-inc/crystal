@@ -18,6 +18,7 @@ export interface DegradeDetail {
   /** Which nuance was lost. Extensible: a new producer adds a member. */
   field:
     | 'gradientShear'
+    | 'gradientGeometry'
     | 'strokeDash'
     | 'imageScaleMode'
     | 'textStructure'

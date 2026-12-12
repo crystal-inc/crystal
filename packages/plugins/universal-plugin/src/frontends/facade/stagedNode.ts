@@ -1,3 +1,5 @@
+import type { ConversionResult } from '../../convert/HostConverter';
+import { Unavailable } from '../../errors';
 import type { Paint as NeutralPaint } from '../../paint';
 import type { HostId } from '../../host';
 import {
@@ -25,7 +27,7 @@ export interface RichCtx<Node> {
 /** What one host façade names and converts differently; everything else is shared. */
 export interface StagedNodeHost<HostPaint, ExportConfig> {
   readonly host: Exclude<HostId, 'crystal'>;
-  readonly paintToHost: (paint: NeutralPaint) => { value: HostPaint };
+  readonly paintToHost: (paint: NeutralPaint) => ConversionResult<HostPaint>;
   readonly paintToNeutral: (paint: HostPaint) => NeutralPaint;
   /** The host's node `type` string for a crystal kind (throws when it has none). */
   readonly typeName: (kind: ReadableNodeKind) => string;
@@ -47,7 +49,8 @@ export interface StagedNodeHost<HostPaint, ExportConfig> {
  * `Unimplemented('<host>.node.<x>')` rather than reading back `undefined`.
  *
  * `fills` speak the host's paint shape both ways, so
- * `node.fills = [...node.fills, paint]` round-trips. The rich getters are
+ * `node.fills = [...node.fills, paint]` round-trips; a fill the host cannot
+ * hold exactly throws `Unavailable` on read rather than coming back changed. The rich getters are
  * present only with a rich ctx, and the export member only with an export
  * capability; otherwise they stay absent and the strict proxy throws.
  */
@@ -100,7 +103,15 @@ export function stagedNodeProxy<Node, HostPaint, ExportConfig>(
         richCtx && !staged.isStaged('fills')
           ? richCtx.rich.fills
           : staged.fills;
-      return paints.map((paint) => host.paintToHost(paint).value);
+      return paints.map((paint) => {
+        // A read the plugin may write back must not lose anything: a paint
+        // the host cannot hold exactly (a sheared gradient on penpot) is
+        // refused, as every other lossy read is.
+        const { value, degrades } = host.paintToHost(paint);
+        const [lost] = degrades;
+        if (lost) throw new Unavailable('node.fills', host.host, lost.reason);
+        return value;
+      });
     },
     set fills(paints: readonly HostPaint[]) {
       staged.fills = paints.map((paint) => host.paintToNeutral(paint));

@@ -32,7 +32,8 @@ function neutralStopToPenpot(s: NeutralStop): PenpotStop {
  *   radial gradients NATIVELY, so this is a real conversion (unlike Figma, which
  *   throws here). Endpoints default to a box-centered radial; only the stops are
  *   carried (center/radius geometry is not round-tripped in v1, matching the
- *   inbound reader).
+ *   inbound reader); a radial that is not box-centred reports the loss as a
+ *   `gradientGeometry` degrade.
  *
  * Returns the uniform {@link ConversionResult} envelope: a lossy transform (a
  * bearing carrying SHEAR penpot's axis+implied-perpendicular model can't hold)
@@ -84,6 +85,12 @@ export function convertPaintToPenpot(
       };
     }
     case 'radial-gradient': {
+      const boxCentred =
+        !paint.transform &&
+        paint.center.x === 0.5 &&
+        paint.center.y === 0.5 &&
+        paint.radius.x === 0.5 &&
+        paint.radius.y === 0.5;
       return {
         value: {
           fillColorGradient: {
@@ -96,7 +103,20 @@ export function convertPaintToPenpot(
             stops: paint.stops.map(neutralStopToPenpot),
           },
         },
-        degrades: [],
+        degrades: boxCentred
+          ? []
+          : [
+              {
+                field: 'gradientGeometry',
+                from: {
+                  center: paint.center,
+                  radius: paint.radius,
+                  ...(paint.transform ? { transform: paint.transform } : {}),
+                },
+                to: { center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 } },
+                reason: 'penpot radial gradients are written box-centred',
+              },
+            ],
       };
     }
     case 'image':
