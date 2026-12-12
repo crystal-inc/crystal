@@ -2462,3 +2462,42 @@ it('Drafts imports a file as a personal draft and other personal collections kee
     ).getByText('Into Drafts'),
   ).toBeTruthy();
 });
+it('moves a cloud file to trash through the shared trash mutation, pending until the server answers', async () => {
+  const { useTrashWorkspaceMutation } =
+    await import('@/features/workspace-catalog');
+  function Probe() {
+    const trash = useTrashWorkspaceMutation();
+    return (
+      <button
+        type='button'
+        disabled={trash.isPending}
+        onClick={() => void trash.mutateAsync('file' as WorkspaceId)}
+      >
+        Trash
+      </button>
+    );
+  }
+  const f = fixture(<Probe />);
+  let answer!: (value: unknown) => void;
+  f.handlers.set(
+    'catalog/trash/move',
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  const button = () =>
+    screen.getByRole('button', { name: 'Trash' }) as HTMLButtonElement;
+  await f.user.click(button());
+  await waitFor(() => expect(answer).toBeTypeOf('function'));
+  expect(button().disabled).toBe(true);
+  await act(async () => answer(null));
+  await waitFor(() => expect(button().disabled).toBe(false));
+  expect(f.calls).toEqual([
+    {
+      path: 'catalog/trash/move',
+      input: { resource: { kind: 'workspace', id: 'file' } },
+    },
+  ]);
+  expect(f.fake.catalog.trashWorkspace).not.toHaveBeenCalled();
+});

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { FileUp, Link, Play, ShieldOff, Trash2, X } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import { notify } from '@repo/ui-kit/feedback/notify';
+import { notifyFailure } from '@/shared/notifyFailure';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   PluginPanelProvider,
@@ -91,7 +91,7 @@ function PluginPanelRoot() {
       actions.installLocal(await files[0].toFile());
     } catch (error) {
       console.error('Local plugin selection failed', error);
-      notify('Could not read the selected plugin file.', { severity: 'error' });
+      notifyFailure(error, 'Could not read the selected plugin file.');
     }
   };
 
