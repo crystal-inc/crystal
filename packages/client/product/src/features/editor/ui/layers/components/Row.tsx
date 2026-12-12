@@ -3,7 +3,7 @@ import { isSceneSelectionEditable } from '@/features/editor/core/selection/selec
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { createSetPropertyIntent } from '@repo/engine/operations';
-import { nodeSceneTargets } from '@repo/engine/scene';
+import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
 import { memo, use, useRef } from 'react';
 import { hasMod } from '@repo/shared';
 import {
@@ -119,7 +119,13 @@ const LayersRowContent = memo(function LayersRowContent({
   isCollapsed,
   renamingNodeId,
   lastInteractedRowId,
-  actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
+  actions: {
+    toggleCollapse,
+    setRenamingNodeId,
+    setLastInteractedRowId,
+    getRangeBase,
+    setRangeBase,
+  },
 }: LayersRowContentProps) {
   const getRowOrder = use(LayersRowOrderContext);
   const ports = useCanvasPorts();
@@ -170,25 +176,31 @@ const LayersRowContent = memo(function LayersRowContent({
   };
 
   /**
-   * Click semantics of the Layers panel, as in Figma and Finder: a plain click
-   * selects the row alone, Cmd/Ctrl toggles it in or out of the selection, and
-   * Shift adds every visible row from the anchor (the last row clicked without
-   * Shift) down or up to this one. Shift keeps the anchor, so a second
-   * Shift-click extends from the same row.
+   * Click semantics of the Layers panel, as in Finder: a plain click selects
+   * the row alone, Cmd/Ctrl toggles it in or out of the selection, and Shift
+   * selects every visible row from the anchor (the last row clicked without
+   * Shift) to this one, on top of what was selected when the anchor was
+   * clicked. A later Shift-click replaces that range, so it can grow or shrink.
    */
   const selectRow = (e: {
     shiftKey: boolean;
     metaKey: boolean;
     ctrlKey: boolean;
   }) => {
+    const store = ports.selection.getState();
     if (e.shiftKey) {
       const range =
         lastInteractedRowId !== null && getRowOrder
           ? layerRowRange(getRowOrder(), lastInteractedRowId, target)
           : null;
       if (range) {
-        const { selection, setSelection } = ports.selection.getState();
-        setSelection([...selection.targets.values(), ...range]);
+        // A selection changed elsewhere since the anchor click (the canvas,
+        // undo) no longer holds the anchor: extend what is selected now.
+        const anchorKey = sceneTargetKey(nodeSceneTarget(lastInteractedRowId!));
+        const base = store.selection.targets.has(anchorKey)
+          ? (getRangeBase() ?? [...store.selection.targets.values()])
+          : [...store.selection.targets.values()];
+        store.setSelection([...base, ...range]);
         return;
       }
     }
@@ -198,6 +210,7 @@ const LayersRowContent = memo(function LayersRowContent({
       select(target);
     }
     if (nodeId !== null) setLastInteractedRowId(nodeId);
+    setRangeBase([...ports.selection.getState().selection.targets.values()]);
   };
 
   const handleClick = (e: React.MouseEvent) => {
