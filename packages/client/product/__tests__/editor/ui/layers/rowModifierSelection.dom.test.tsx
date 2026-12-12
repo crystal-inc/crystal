@@ -1,7 +1,7 @@
 /**
  * Modifier clicks in the Layers panel follow Figma and Finder: Cmd/Ctrl
  * toggles one row, Shift selects the visible range from the anchor (the row
- * last clicked without Shift). Regression: Cmd did nothing and Shift toggled.
+ * last clicked without Shift), replacing the previous Shift range. Regression: Cmd did nothing and Shift toggled.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
@@ -72,7 +72,7 @@ describe('layers modifier clicks', () => {
     }
   });
 
-  it('Shift-click selects the visible range from the anchor, in either direction', async () => {
+  it('Shift-click selects the range from the anchor, in either direction, and can shrink it', async () => {
     const { user } = await renderFiveRows();
     const order = screen
       .getAllByRole('treeitem')
@@ -84,6 +84,12 @@ describe('layers modifier clicks', () => {
     await user.click(row(fourth!));
     await user.keyboard('{/Shift}');
     expect(selectedIds()).toEqual(order.slice(1, 4).sort());
+
+    // A second Shift-click replaces the range, so it shrinks toward the anchor.
+    await user.keyboard('{Shift>}');
+    await user.click(row(order[2]!));
+    await user.keyboard('{/Shift}');
+    expect(selectedIds()).toEqual(order.slice(1, 3).sort());
 
     // The anchor stays on the row clicked without Shift.
     await user.click(row(fifth!));
