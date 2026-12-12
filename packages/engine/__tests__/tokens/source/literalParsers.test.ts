@@ -58,6 +58,11 @@ describe('parseLiteral', () => {
     });
   });
 
+  it('reads a wide-gamut oklch colour as a valid 0..1 RGBA', () => {
+    const parsed = parseLiteral('oklch(70.4% 0.191 22.216)', 'color');
+    expect(parsed).toMatchObject({ type: 'color', rgba: { r: 1 } });
+  });
+
   describe('fontWeight', () => {
     it('numeric', () => {
       expect(parseLiteral('600', 'fontWeight')).toEqual({

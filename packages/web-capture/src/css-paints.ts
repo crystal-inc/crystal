@@ -35,18 +35,6 @@ export function splitCssList(value: string): string[] {
   return result.filter(Boolean);
 }
 
-export function parseColor(value: string): RGBA | undefined {
-  const color = cssToRgba(value);
-  if (!color) return undefined;
-  const clamp = (n: number) => Math.min(1, Math.max(0, n));
-  return {
-    r: clamp(color.r),
-    g: clamp(color.g),
-    b: clamp(color.b),
-    a: clamp(color.a),
-  };
-}
-
 /** Resolve stop fixup from CSS Images: multi-position stops, missing positions and monotone stops. */
 function parseStops(parts: string[], length: number): Stop[] | null {
   const stops: { position?: number; color: RGBA }[] = [];
@@ -59,7 +47,7 @@ function parseStops(parts: string[], length: number): Stop[] | null {
       positions.unshift(Number(m[1]) / (m[2] === '%' ? 100 : length));
       colorText = colorText.slice(0, m.index).trim();
     }
-    const color = parseColor(colorText);
+    const color = cssToRgba(colorText);
     if (!color) return null; // interpolation hints / unsupported color syntax must be reported
     if (positions.length)
       positions.forEach((position) => stops.push({ color, position }));
@@ -180,7 +168,7 @@ function radialGradient(
 ): Fill | null {
   let spec = '';
   if (
-    !parseColor(
+    !cssToRgba(
       parts[0]!.replace(/\s+-?[\d.]+(?:%|px)(?:\s+-?[\d.]+(?:%|px))?$/, ''),
     )
   )
@@ -305,7 +293,7 @@ export function parseBoxShadows(
       /(?:rgba?|hsla?|color|oklch|oklab)\([^)]*\)|#[\da-f]+|\b(?:black|white|transparent)\b/i,
     )?.[0];
     if (!colorToken) return [];
-    const color = parseColor(colorToken);
+    const color = cssToRgba(colorToken);
     const lengths =
       shadow
         .replace(colorToken, '')
