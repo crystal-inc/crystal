@@ -5599,6 +5599,26 @@ describe('NodeDragInteraction: a snap shows its guide', () => {
     }
   });
 
+  it('snaps a turned layer by the box it is drawn in', () => {
+    const s = setup({ second: true, select: ['r1'] });
+    // 100 × 100 turned 45° about its centre (60, 60): drawn 141.42 wide.
+    s.graph.updateComponent('r1', 'transform', { rotation: 45 });
+    s.graph.updateComponent('r2', 'transform', { x: 300, y: 900, width: 60 });
+    const half = 50 * Math.SQRT2;
+    const drag = startSession(s, 'r1', { x: 50, y: 50 });
+    try {
+      // The drawn left edge (60 - half + dx) 2 px right of r2's left edge.
+      drag.sample(at(50 + 302 - (60 - half), 50));
+      const x = s.presence.current?.overrides.get('r1')?.transform?.x;
+      expect(x! + 50 - half).toBeCloseTo(300, 6);
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ sourceId: 'r2', value: 300 }),
+      ]);
+    } finally {
+      drag.cancel('pointer-cancel');
+    }
+  });
+
   it('snaps to the frame it was dragged into and to that frame’s children', () => {
     vi.useFakeTimers();
     const s = setup({ withFrame: true, select: ['r1'] });

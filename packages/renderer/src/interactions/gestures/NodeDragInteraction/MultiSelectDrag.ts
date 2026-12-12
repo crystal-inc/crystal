@@ -1,4 +1,5 @@
 import {
+  mapAffineBoxBounds,
   mapAffinePoint,
   nodeWorldAffine,
   type Affine2D,
@@ -56,10 +57,18 @@ export class MultiSelectDrag {
       const center = mapAffinePoint(world, { x: width / 2, y: height / 2 });
       const x = center.x - width / 2;
       const y = center.y - height / 2;
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x + width);
-      maxY = Math.max(maxY, y + height);
+      // Snapping measures the box the layer is DRAWN in, as its targets are
+      // measured: a turned layer aligns by the edges the user sees.
+      const drawn = mapAffineBoxBounds(world, width, height) ?? {
+        x,
+        y,
+        width,
+        height,
+      };
+      minX = Math.min(minX, drawn.x);
+      minY = Math.min(minY, drawn.y);
+      maxX = Math.max(maxX, drawn.x + drawn.width);
+      maxY = Math.max(maxY, drawn.y + drawn.height);
       return { x, y };
     };
     const primaryStart = captureBox(primaryId);

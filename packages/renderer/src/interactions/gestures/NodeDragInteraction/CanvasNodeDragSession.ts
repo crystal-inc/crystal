@@ -7,7 +7,11 @@ import { generateId } from '@repo/shared';
  * Move/Duplicate per sample against the same frozen press anchor; nothing
  * writes the document until the one-shot terminal.
  */
-import { IDENTITY_AFFINE, type Point } from '@repo/engine/geometry';
+import {
+  IDENTITY_AFFINE,
+  type Bounds,
+  type Point,
+} from '@repo/engine/geometry';
 import {
   indexAfter,
   indexBetween,
@@ -1863,7 +1867,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             'drag.guide-bounds',
             () =>
               setGuides(
-                reconcileSnapGuides(frame.bounds, guides, frame.writeError),
+                reconcileSnapGuides(
+                  this.drawnGuideBounds(
+                    active,
+                    frame.presence.overrides.get(active.nodeId)?.transform,
+                  ),
+                  guides,
+                  frame.writeError,
+                ),
               ),
             () => ({
               roots: active.sourceRootIds.length,
@@ -1921,10 +1932,6 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     measureDevWork(
       'drag.guide-bounds',
       () => {
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
         let hasRoots = false;
         // What the whole-pixel write moved each root off the exact snapped
         // translation; a guide short by that much is still a snap.
@@ -1959,18 +1966,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
               ),
             );
           }
-          const x2 = target.x + node.components.transform.width;
-          const y2 = target.y + node.components.transform.height;
-          minX = Math.min(minX, target.x, x2);
-          minY = Math.min(minY, target.y, y2);
-          maxX = Math.max(maxX, target.x, x2);
-          maxY = Math.max(maxY, target.y, y2);
           hasRoots = true;
         }
         if (hasRoots)
           setGuides(
             reconcileSnapGuides(
-              { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+              this.drawnGuideBounds(
+                active,
+                plan.worldTargets.get(this.carriedPrimaryId()),
+              ),
               guides,
               writeError,
             ),
@@ -1982,6 +1986,30 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         guides: guides.length,
       }),
     );
+  }
+
+  /**
+   * The box the carried layers are drawn in once written: the box the snap
+   * measured (turned layers by their drawn corners), moved with the primary
+   * root to where its write put it. Every root moves by the same delta, up to
+   * the write's own rounding, which the reconcile tolerates.
+   */
+  private drawnGuideBounds(
+    active: DragActive,
+    writtenPrimary: { x: number; y: number } | undefined,
+  ): Bounds {
+    const snapped = this.multiSelect.computeCombinedBounds({
+      x:
+        active.cursorStartWorld.x + active.lastTargetX - active.nodeStartWorldX,
+      y:
+        active.cursorStartWorld.y + active.lastTargetY - active.nodeStartWorldY,
+    });
+    if (!writtenPrimary) return snapped;
+    return {
+      ...snapped,
+      x: snapped.x + writtenPrimary.x - active.lastTargetX,
+      y: snapped.y + writtenPrimary.y - active.lastTargetY,
+    };
   }
 
   /** Select the plan's selection, only when it changes. */

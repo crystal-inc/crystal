@@ -135,4 +135,25 @@ describe('getSnapTargetsForParent', () => {
     ]);
     graph.destroy();
   });
+
+  it('measures a turned layer by the box it is drawn in', () => {
+    const graph = makeGraph();
+    const parent = createNode('frame', {
+      transform: { x: 0, y: 0, width: 1000, height: 1000, rotation: 0 },
+    });
+    graph.addNode(parent);
+    const turned = createNode('rect', {
+      transform: { x: 10, y: 10, width: 100, height: 100, rotation: 45 },
+    });
+    graph.addNode(turned, parent.id);
+    const half = 50 * Math.SQRT2;
+    const target = getSnapTargetsForParent(graph, parent.id).find(
+      ({ id }) => id === turned.id,
+    )!;
+    expect(target.bounds.x).toBeCloseTo(60 - half, 9);
+    expect(target.bounds.y).toBeCloseTo(60 - half, 9);
+    expect(target.bounds.width).toBeCloseTo(2 * half, 9);
+    expect(target.bounds.height).toBeCloseTo(2 * half, 9);
+    graph.destroy();
+  });
 });
