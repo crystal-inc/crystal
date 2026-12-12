@@ -1,4 +1,8 @@
-import { getSelectionConfig, type BaseNode } from '@repo/engine/nodes';
+import {
+  getSelectionConfig,
+  isInertContainer,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import {
   collectTopLevelSceneTargets,
   findClickTarget,
@@ -9,7 +13,10 @@ import {
 
 const DEFAULT_SELECTION: ReadonlySet<string> = new Set();
 
-/** Marquee always starts at default depth, independently of prior or preview selection. */
+/**
+ * An ordinary marquee starts at default depth, independently of prior or
+ * preview selection; a deep (Cmd/Ctrl) marquee uses `collectDeepestMarqueeHits`.
+ */
 export function getMarqueeSelectionMode(
   graph: SceneGraphLike,
   node: BaseNode,
@@ -60,4 +67,61 @@ export function preferWholeMarqueeContainers(
   return preferred.length === selected.length
     ? selected
     : collectTopLevelSceneTargets(graph, preferred, () => true);
+}
+
+/** Visible and unlocked all the way up: what a deep marquee may pick. */
+function isDeepMarqueeSelectable(
+  graph: SceneGraphLike,
+  node: BaseNode,
+): boolean {
+  if (isInertContainer(node)) return false;
+  for (
+    let current: BaseNode | undefined = node;
+    current;
+    current = current.parentId ? graph.getNode(current.parentId) : undefined
+  ) {
+    const { visible, locked } = current.components.appearance;
+    if (!visible || locked) return false;
+  }
+  return true;
+}
+
+/**
+ * Deep (Cmd/Ctrl) marquee, as in Figma: the deepest selectable layers the
+ * rectangle hits, at any depth. A container is taken only when none of its
+ * descendants is hit, so touching just its background still selects it. A
+ * root workspace with children keeps its enclosure rule (`encloses`); every
+ * other layer is hit by `overlaps`.
+ */
+export function collectDeepestMarqueeHits(
+  graph: SceneGraphLike,
+  candidateIds: readonly string[],
+  hits: (node: BaseNode, mode: 'overlap' | 'enclosure') => boolean,
+): SceneTarget[] {
+  const hit: BaseNode[] = [];
+  const seen = new Set<string>();
+  for (const id of candidateIds) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const node = graph.getNode(id);
+    if (!node || !isDeepMarqueeSelectable(graph, node)) continue;
+    const mode =
+      isRootSelectionContainer(graph, node) &&
+      graph.getChildIds(node.id).length > 0
+        ? 'enclosure'
+        : 'overlap';
+    if (hits(node, mode)) hit.push(node);
+  }
+  const covered = new Set<string>();
+  for (const node of hit) {
+    for (
+      let parentId = node.parentId;
+      parentId !== null && !covered.has(parentId);
+      parentId = graph.getNode(parentId)?.parentId ?? null
+    )
+      covered.add(parentId);
+  }
+  return hit
+    .filter((node) => !covered.has(node.id))
+    .map((node) => ({ kind: 'node', nodeId: node.id }));
 }

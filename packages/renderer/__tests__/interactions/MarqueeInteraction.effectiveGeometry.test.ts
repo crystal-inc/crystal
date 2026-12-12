@@ -20,6 +20,8 @@ import {
   down,
   shiftDown,
   move,
+  primaryDown,
+  primaryFlags,
   up,
 } from './_selectionHarness';
 
@@ -421,5 +423,61 @@ describe('MarqueeInteraction: effective Auto Layout geometry', () => {
     expect(await f.drag({ x: 80, y: 80, width: 140, height: 70 })).toEqual(
       new Set([f.second.id]),
     );
+  });
+});
+
+describe('Cmd/Ctrl marquee through the selection handler', () => {
+  afterEach(releaseHarnesses);
+
+  it('starts on a frame background and selects the nested layers it touches', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createTestNode('frame', {
+        transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+      }),
+      id: 'screen',
+    });
+    graph.addNode(
+      {
+        ...createTestNode('frame', {
+          transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+        }),
+        id: 'card',
+      },
+      'screen',
+    );
+    for (const [id, x] of [
+      ['dot', 10],
+      ['dash', 60],
+    ] as const)
+      graph.addNode(
+        {
+          ...createTestNode('rect', {
+            transform: { x, y: 10, width: 20, height: 20, rotation: 0 },
+          }),
+          id,
+        },
+        'card',
+      );
+    const { h, handler, canvas } = mountMarquee(graph);
+    // A Cmd/Ctrl click there still selects the frame it landed on.
+    handler.onPointerDown(primaryDown(20, 20), canvas);
+    await handler.onPointerUp(up(20, 20), canvas);
+    expect(new Set(h.selection.selectedIds)).toEqual(new Set(['screen']));
+    h.selection.selectedIds.clear();
+    // The press lands on the screen's empty background, outside the card.
+    handler.onPointerDown(primaryDown(20, 20), canvas);
+    expect(handler.marquee).not.toBeNull();
+    handler.onPointerMove(
+      new PointerEvent('pointermove', {
+        clientX: 140,
+        clientY: 140,
+        button: 0,
+        ...primaryFlags(),
+      }),
+      canvas,
+    );
+    expect(new Set(h.selection.selectedIds)).toEqual(new Set(['dot', 'dash']));
+    await handler.onPointerUp(up(140, 140), canvas);
   });
 });

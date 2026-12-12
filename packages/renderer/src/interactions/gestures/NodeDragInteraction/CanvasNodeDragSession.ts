@@ -1,3 +1,4 @@
+import { flexFlowParent } from '../../../systems/sceneGeometry/flexFlow';
 import { canvasLayoutChildren } from '../../../core/arrivalStaging/canvasLayoutChildren';
 import { isLiveDestination } from '../../../core/arrivalStaging/isLiveDestination';
 import { createAuthoredLocalScenePublisher } from '../../../core/AuthoredLocalScenePublisher';
@@ -1610,19 +1611,30 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const placementFor = createParentPlacementFrame(this.context, graph);
 
     // Emit a WORLD target, skipping a node that has vanished from the scene.
+    // The target is what the commit writes: whole pixels in the parent's
+    // space, unless an Auto Layout flow places the node (it writes no
+    // position), its type keeps exact geometry, or it has not moved at all.
     const setTarget = (id: string, x: number, y: number): void => {
       const node = graph.getNode(id);
       if (!node) return;
-      if (!isCurrentFlexFlowChild(node)) {
+      if (flexFlowParent(graph, id) === null) {
         const parentId = node.parentId;
+        const { transform } = node.components;
         if (parentId === null) {
           // Root placement is identity. Normalize the very same local x/y
           // without allocating a placement adapter for every root in a drag.
-          const local = normalizeTransformForWrite(node.type, { x, y });
-          x = local.x;
-          y = local.y;
+          if (x !== transform.x || y !== transform.y) {
+            const local = normalizeTransformForWrite(node.type, { x, y });
+            x = local.x;
+            y = local.y;
+          }
         } else {
           const placement = placementFor(parentId);
+          const current = placement.toWorld(transform, transform);
+          if (x === current.x && y === current.y) {
+            worldTargets.set(id, { x, y });
+            return;
+          }
           const local = normalizeTransformForWrite(
             node.type,
             placement.toLocal({ x, y }, node.components.transform),

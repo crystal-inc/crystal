@@ -26,6 +26,7 @@ import {
 import { createNode } from '@repo/engine/nodes';
 import {
   WorldTransformCache,
+  getWorldTransform,
   getNodeRotatedVisualBounds,
   SpatialIndex,
   mapAffinePoint,
@@ -4520,6 +4521,58 @@ describe('CanvasNodeDragSession: a Duplicate that never lands', () => {
   });
 });
 
+describe('drag preview precision', () => {
+  it.each([null, 'plain-frame'] as const)(
+    'previews the whole-pixel position the commit writes (parent: %s)',
+    async (parent) => {
+      const s = setup({ select: ['r1'] });
+      if (parent) {
+        s.graph.addNode({
+          ...createNode('frame', {
+            transform: { x: 500, y: 300, width: 400, height: 400 },
+          }),
+          id: parent,
+        });
+        s.graph.moveNode('r1', parent);
+        s.ctx.spatialIndex.clear();
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
+        s.ctx.worldTransformCache.clear();
+      }
+      const start = getWorldTransform(s.graph, 'r1');
+      const session = startSession(s, 'r1', { x: start.x, y: start.y });
+      try {
+        // Snapping bypassed, so nothing but the write decides the precision.
+        session.sample({
+          pointerWorld: { x: start.x + 30.37, y: start.y + 12.81 },
+          modifiers: normalizeCanvasModifiers({
+            ...EMPTY_MODIFIERS,
+            ctrlKey: true,
+          }),
+        });
+        const preview = {
+          ...s.presence.current!.overrides.get('r1')!.transform!,
+        };
+        expect(await session.finish()).toMatchObject({ kind: 'committed' });
+        const world = getWorldTransform(s.graph, 'r1');
+        expect({ x: preview.x, y: preview.y }).toEqual({
+          x: world.x,
+          y: world.y,
+        });
+        expect(
+          Number.isInteger(s.graph.getNode('r1')!.components.transform.x),
+        ).toBe(true);
+      } finally {
+        session.cancel('pointer-cancel');
+        s.graph.destroy();
+      }
+    },
+  );
+});
+
 describe('root normalized-local no-op guard', () => {
   it('does not commit an already canonical root pose when held world Y has a two-ulp residual', async () => {
     const s = setup({ select: ['r1'] });
@@ -4533,7 +4586,8 @@ describe('root normalized-local no-op guard', () => {
         }),
       });
       const override = s.presence.current!.overrides.get('r1')!.transform!;
-      expect(override.y).not.toBe(Math.round(override.y!));
+      // The preview already shows the whole-pixel pose the commit would write.
+      expect(override.y).toBe(4310);
       // Genuine canonical checkpoint through the ordinary scene writer, while
       // keeping this real Canvas live session and its frozen pointer anchor.
       s.graph.updateComponent('r1', 'transform', {
@@ -5610,7 +5664,10 @@ describe('NodeDragInteraction: a snap shows its guide', () => {
       // The drawn left edge (60 - half + dx) 2 px right of r2's left edge.
       drag.sample(at(50 + 302 - (60 - half), 50));
       const x = s.presence.current?.overrides.get('r1')?.transform?.x;
-      expect(x! + 50 - half).toBeCloseTo(300, 6);
+      // Snapped by the drawn edge, then shown at the whole pixel the commit
+      // writes: the edge sits within that rounding of the guide.
+      expect(Number.isInteger(x)).toBe(true);
+      expect(Math.abs(x! + 50 - half - 300)).toBeLessThanOrEqual(0.5);
       expect(xGuides(s)).toEqual([
         expect.objectContaining({ sourceId: 'r2', value: 300 }),
       ]);

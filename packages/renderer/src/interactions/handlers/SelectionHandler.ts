@@ -957,6 +957,22 @@ export class SelectionHandler extends BaseInputHandler {
     // into a click.
     if (modifiers.primary && rawHitId && this.clickCount === 1) {
       const deepTarget = primaryTarget(rawHitId, instanceHit);
+      // Where a plain press would rubber-band (a top-level frame's background),
+      // the modifier changes the marquee's depth, not the gesture: a drag
+      // selects nested layers and a click still selects the raw hit.
+      if (
+        hitTarget === null &&
+        !selectedIds.has(rawHitId) &&
+        this.marqueeInteraction.onPointerDown(
+          event,
+          worldPoint,
+          canvasRect,
+          deepTarget,
+        )
+      ) {
+        this.activeInteraction = this.marqueeInteraction;
+        return;
+      }
       this.context.state.select([deepTarget], 'preview');
       if (
         deepTarget.kind === 'node' &&
