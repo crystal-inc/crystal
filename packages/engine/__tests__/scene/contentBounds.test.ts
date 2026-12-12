@@ -3,7 +3,7 @@ import { uniformValue } from '@repo/shared';
 import type { BuiltinEffect, Stroke } from '@repo/paint';
 import { createNode } from '../../src/nodes';
 import { getNodeRotatedVisualBounds } from '../../src/geometry';
-import { getVisibleContentBounds } from '../../src/scene';
+import { getFramingBounds, getVisibleContentBounds } from '../../src/scene';
 import { createStandaloneSceneGraph } from '../../src/testing';
 
 const black = { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } };
@@ -134,5 +134,68 @@ describe('getVisibleContentBounds', () => {
     const bounds = getNodeRotatedVisualBounds(graph, line.id);
     expect(bounds.width).toBeGreaterThan(0);
     expect(getVisibleContentBounds(graph)).toEqual(bounds);
+  });
+});
+
+describe('getFramingBounds', () => {
+  function rect(x: number, y: number, extra: object = {}) {
+    return createNode('rect', {
+      transform: { x, y, width: 100, height: 20, rotation: 0 },
+      ...extra,
+    });
+  }
+
+  it('skips a hidden far-away root when fitting the page', () => {
+    const graph = createStandaloneSceneGraph();
+    const shown = rect(0, 0);
+    const hidden = rect(5000, 5000, { appearance: { visible: false } });
+    graph.addNode(shown);
+    graph.addNode(hidden);
+    expect(getFramingBounds(graph, graph.getRootIds())).toEqual({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 20,
+    });
+  });
+
+  it('includes the corners of a rotated node', () => {
+    const graph = createStandaloneSceneGraph();
+    const banner = createNode('rect', {
+      transform: { x: 0, y: 0, width: 200, height: 20, rotation: 45 },
+    });
+    graph.addNode(banner);
+    const bounds = getFramingBounds(graph, [banner.id])!;
+    expect(bounds).toEqual(getNodeRotatedVisualBounds(graph, banner.id));
+    expect(bounds.height).toBeGreaterThan(100);
+  });
+
+  it('includes stroke and shadow reach', () => {
+    const graph = createStandaloneSceneGraph();
+    const card = rect(0, 0, {
+      strokes: {
+        strokes: [stroke({ weight: uniformValue(4), position: 'outside' })],
+      },
+      effects: { effects: [effect({ radius: 40 })] },
+    });
+    graph.addNode(card);
+    expect(getFramingBounds(graph, [card.id])).toEqual({
+      x: -44,
+      y: -44,
+      width: 188,
+      height: 108,
+    });
+  });
+
+  it('frames a hidden target where it sits when nothing requested paints', () => {
+    const graph = createStandaloneSceneGraph();
+    const hidden = rect(300, 300, { appearance: { visible: false } });
+    graph.addNode(hidden);
+    expect(getFramingBounds(graph, [hidden.id])).toEqual({
+      x: 300,
+      y: 300,
+      width: 100,
+      height: 20,
+    });
   });
 });

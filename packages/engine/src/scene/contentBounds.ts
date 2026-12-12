@@ -1,4 +1,8 @@
-import { unionBounds, type Bounds } from '../geometry';
+import {
+  getNodeRotatedVisualBounds,
+  unionBounds,
+  type Bounds,
+} from '../geometry';
 import type { SceneGraphLike } from './SceneGraphLike';
 import { visibleVisualBoxes } from './visibleVisualBoxes';
 
@@ -18,4 +22,28 @@ import { visibleVisualBoxes } from './visibleVisualBoxes';
  */
 export function getVisibleContentBounds(graph: SceneGraphLike): Bounds | null {
   return unionBounds(visibleVisualBoxes(graph, graph.getRootIds()));
+}
+
+/**
+ * The world rectangle the camera frames to show `ids`: what their subtrees
+ * PAINT, by the same rule as {@link getVisibleContentBounds}. Pass the drawn
+ * graph (instances and auto layout resolved) to frame what the canvas shows
+ * rather than the stored boxes.
+ *
+ * When none of `ids` paints anything (every target is hidden), their own
+ * visual boxes are framed instead, so revealing a hidden layer still lands on
+ * where it sits. `null` when no id resolves to any geometry.
+ */
+export function getFramingBounds(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+): Bounds | null {
+  return (
+    unionBounds(visibleVisualBoxes(graph, ids)) ??
+    unionBounds(
+      ids.flatMap((id) =>
+        graph.getNode(id) ? [getNodeRotatedVisualBounds(graph, id)] : [],
+      ),
+    )
+  );
 }

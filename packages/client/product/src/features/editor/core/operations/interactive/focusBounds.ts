@@ -14,7 +14,7 @@ import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewpo
  *
  * The bounds are GIVEN, not resolved from the scene graph, which is the whole reason this exists
  * beside `focusNodes` rather than inside it. Live-draft slots are ghosts on the editor's
- * `LocalScene`; the committed graph has never heard of their ids, so `getUnionWorldBounds` returns
+ * `LocalScene`; the committed graph has never heard of their ids, so `getFramingBounds` returns
  * nothing for them and a focus routed through `focusNodes` is a guaranteed silent no-op.
  *
  * No-ops when the canvas is not yet measured (zero width or height), same as `focusNodes`.

@@ -2,8 +2,8 @@ import {
   mainCanvasViewState,
   type CanvasViewStatePorts,
 } from '../../engine/canvasStateBinding';
-import { getUnionWorldBounds, type ViewportState } from '@repo/engine/geometry';
-import type { LocalScene } from '@repo/engine/scene';
+import type { ViewportState } from '@repo/engine/geometry';
+import { getFramingBounds, type LocalScene } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
 import {
   effectiveSceneGraph,
@@ -29,7 +29,7 @@ export interface FocusNodesGeometrySource {
  * The caller supplies its view geometry to include drawn layout, previews and measured instances.
  * Canonical geometry is used when that view has no matching renderer projection.
  *
- * Animate the canvas viewport to fit `ids` (world-space union) at ~80%
+ * Animate the canvas viewport to fit what `ids` paint (`getFramingBounds`) at ~80%
  * of the canvas. Mirror of `createPresetFrameFromViewport`'s session-state
  * pattern: read viewport-side state, delegate to engine primitives, write
  * back via the viewport store's `animateTo`.
@@ -71,7 +71,7 @@ export function focusNodes(
         textProjection,
       })
     : null;
-  const bounds = getUnionWorldBounds(drawn ?? effective, ids);
+  const bounds = getFramingBounds(drawn ?? effective, ids);
   if (
     !bounds ||
     textProjection?.deferredInstanceIds.size ||
