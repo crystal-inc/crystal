@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { convertPaintToNeutral } from '../../../src/convert/crystal/paint';
+import {
+  convertPaintToCrystal,
+  convertPaintToNeutral,
+} from '../../../src/convert/crystal/paint';
+import { angleToPenpotPoints } from '../../../src/convert/penpot/gradient';
+import { linearGradient } from '../../../src/paint';
 import { convertEffectToNeutral } from '../../../src/convert/crystal/effect';
 import { crystalRichNodeToNeutral } from '../../../src/backends/crystal/adapter';
 import type { DegradeWarning } from '../../../src/degrade';
@@ -74,4 +79,28 @@ describe('crystal program items', () => {
     expect(warnings[1]!.reason).toContain('ripple');
     expect(warnings[1]!.reason).toContain('not exposed to plugins');
   });
+});
+
+describe('crystal linear-gradient angle', () => {
+  // Crystal draws a linear gradient along (cos θ, sin θ) in y-down space
+  // (render-core render/paints/shaders.rs); Penpot along its end - start points.
+  it.each([0, 45, 90, 180, 270])(
+    'neutral %d° points the same way on crystal as on penpot',
+    (angle) => {
+      const paint = linearGradient({
+        angle,
+        stops: [
+          { color: '#000000', position: 0 },
+          { color: '#ffffff', position: 1 },
+        ],
+      });
+      const crystal = convertPaintToCrystal(paint);
+      if (crystal.type !== 'linear-gradient') throw new Error('not linear');
+      const radians = (crystal.angle * Math.PI) / 180;
+      const p = angleToPenpotPoints(angle);
+      expect(Math.cos(radians)).toBeCloseTo(p.endX - p.startX, 9);
+      expect(Math.sin(radians)).toBeCloseTo(p.endY - p.startY, 9);
+      expect(convertPaintToNeutral(crystal)).toEqual(paint);
+    },
+  );
 });
