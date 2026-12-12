@@ -68,7 +68,7 @@
     "mediabunny": "1.66.5",
     "pako": "^3.0.3",
     "parse5": "8.1.1",
-    "posthog-js": "1.457.10",
+    "posthog-js": "1.457.11",
     "prosemirror-commands": "catalog:prosemirror",
     "prosemirror-history": "^1.5.3",
     "prosemirror-keymap": "catalog:prosemirror",
