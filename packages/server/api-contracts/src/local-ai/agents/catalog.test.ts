@@ -61,3 +61,14 @@ it('bounds the agent’s own unavailable message', () => {
   expect(parse('x'.repeat(501))).toBe(false);
   expect(parse('')).toBe(false);
 });
+
+it('carries optional access modes and refuses empty or unknown ones', () => {
+  const entry = { id: 'claude', displayName: 'Claude Code', tier: 'popular' };
+  const parse = (extra: object) =>
+    AgentCatalogSchema.safeParse({ agents: [{ ...entry, ...extra }], registry: 'current' }).success;
+  expect(parse({ accessModes: ['ask', 'full-access'], defaultAccessMode: 'full-access' })).toBe(true);
+  expect(parse({})).toBe(true);
+  expect(parse({ accessModes: [] })).toBe(false);
+  expect(parse({ accessModes: ['plan'] })).toBe(false);
+  expect(parse({ defaultAccessMode: 'plan' })).toBe(false);
+});

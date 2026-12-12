@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AgentAccessModeSchema } from './access-modes';
 import { AgentIdSchema } from './identity';
 
 export const AGENT_CATALOG_LIMITS = {
@@ -71,6 +72,9 @@ export const AgentCatalogEntrySchema = z
       )
       .max(AGENT_CATALOG_LIMITS.signInMethods)
       .optional(),
+    /** The agent's own access modes. Absent: the agent has no access button. */
+    accessModes: z.array(AgentAccessModeSchema).min(1).max(4).optional(),
+    defaultAccessMode: AgentAccessModeSchema.optional(),
   })
   .strict();
 export type AgentCatalogEntry = z.infer<typeof AgentCatalogEntrySchema>;
