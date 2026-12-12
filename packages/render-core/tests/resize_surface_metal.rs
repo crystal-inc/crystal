@@ -116,7 +116,6 @@ fn resize_screen_grows_surface_keeps_caches_and_reveals_offscreen_content() {
 fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
     use objc2_core_foundation::CGSize;
     use objc2_quartz_core::CAMetalLayer;
-    use render_core::native_api::FrameTarget;
     use render_core::platform::metal::{
         layer_screen_surface, layer_surface_resize, make_context, LayerTarget, SendLayer,
     };
@@ -171,18 +170,16 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
         unsafe { SendLayer::new_unchecked(layer.clone()) },
         metal.queue,
     );
-    assert!(target.begin_frame(&mut metal.skia, &mut state));
-    let acquired = target.acquire_presentation(&mut metal.skia, &mut state);
+    let presented = present(&mut target, &mut metal.skia, &mut state);
     assert_eq!(
         layer.drawableSize(),
         CGSize::new(64.0, 48.0),
         "frame acquisition must restore committed size after bounds drift"
     );
     assert!(
-        acquired,
+        presented,
         "old output must acquire a drawable after failed resize and bounds drift"
     );
-    target.end_frame(&mut metal.skia);
 
     fail.set(false);
     assert!(
@@ -191,12 +188,38 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
     );
     assert_eq!(state.screen_size(), (80, 60));
     assert_eq!(layer.drawableSize(), CGSize::new(80.0, 60.0));
-    assert!(target.begin_frame(&mut metal.skia, &mut state));
-    let acquired = target.acquire_presentation(&mut metal.skia, &mut state);
+    let presented = present(&mut target, &mut metal.skia, &mut state);
     assert_eq!(state.screen_size(), (80, 60));
     assert!(
-        acquired,
+        presented,
         "successful retry must acquire the new-size drawable"
     );
-    target.end_frame(&mut metal.skia);
+}
+
+/// Run frames the way the host loop does until one reaches the display.
+///
+/// On macOS a `LayerTarget` hands frames to its camera presenter, which
+/// allocates the snapshot texture for a screen size on its own worker thread.
+/// Until that slot exists a frame reports a missed drawable, and the host
+/// keeps its work armed and tries again on a later frame
+/// (`native_api::loop`), so the first attempts at a new size can miss.
+/// Gives up after two seconds.
+fn present(
+    target: &mut render_core::platform::metal::LayerTarget,
+    ctx: &mut skia_safe::gpu::DirectContext,
+    state: &mut RenderState,
+) -> bool {
+    use render_core::native_api::FrameTarget;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        assert!(target.begin_frame(ctx, state));
+        if target.acquire_presentation(ctx, state) {
+            target.end_frame(ctx);
+            return true;
+        }
+        if std::time::Instant::now() > deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }
