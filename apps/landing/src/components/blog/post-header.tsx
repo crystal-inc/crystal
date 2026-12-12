@@ -9,6 +9,7 @@ import { getCopy } from '../../content/i18n';
 import { LocaleLink } from '../../i18n/locale-link';
 import { LOCALE_INFO, type Locale } from '../../i18n/locales';
 import { SITE_URL, siteUrl } from '../../lib/seo';
+import { JsonLd } from '../json-ld';
 import { PostCover } from './post-cover';
 
 /**
@@ -45,12 +46,7 @@ export function PostHeader({
 
   return (
     <header className='post-header'>
-      <script
-        type='application/ld+json'
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify(article).replace(/</g, '\\u003c'),
-        }}
-      />
+      <JsonLd data={article} />
       <LocaleLink className='post-back' href='/blog'>
         ← {landingCopy.blog.allPosts}
       </LocaleLink>
