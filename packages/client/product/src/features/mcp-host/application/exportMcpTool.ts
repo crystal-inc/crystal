@@ -1,4 +1,5 @@
 import {
+  buildMcpToolResult,
   McpToolError,
   type McpContent,
 } from '@repo/api-contracts/mcp-host/relay';
@@ -19,7 +20,6 @@ import {
 import type { SaveResult } from '@/platform';
 import { saveFile } from '@/platform/saveFile';
 import {
-  jsonResult,
   parseToolInput,
   type EditorMcpTool,
 } from './editorMcpTools';
@@ -183,7 +183,7 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
         }
       }
       const result: ExportResult = { files };
-      return jsonResult(result, content);
+      return buildMcpToolResult(result, content);
     },
   };
 

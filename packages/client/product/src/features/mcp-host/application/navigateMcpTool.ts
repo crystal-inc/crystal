@@ -1,4 +1,7 @@
-import { McpToolError } from '@repo/api-contracts/mcp-host/relay';
+import {
+  buildMcpToolResult,
+  McpToolError,
+} from '@repo/api-contracts/mcp-host/relay';
 import {
   NAVIGATE_TOOL,
   NAVIGATE_TOOL_LIMITS,
@@ -14,7 +17,6 @@ import { focusBounds } from '@/features/editor/core/operations/interactive/focus
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
 import {
-  jsonResult,
   parseToolInput,
   type EditorMcpTool,
 } from './editorMcpTools';
@@ -107,7 +109,7 @@ export function createNavigateMcpTool(session: CanvasSession): EditorMcpTool {
               ? frameStored(page, ids)
               : null;
       }
-      return jsonResult(report(framed, request.zoomTo !== undefined));
+      return buildMcpToolResult(report(framed, request.zoomTo !== undefined));
     },
   };
 
