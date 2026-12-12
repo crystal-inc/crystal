@@ -2194,13 +2194,17 @@ B", AUTO, 0.0,
 
     #[test]
     fn ink_stays_inside_the_logical_box_for_ordinary_latin() {
-        let metrics = measure("A");
-        let ink = metrics.ink_bounds.expect("A paints ink");
-        assert!(ink.x >= 0.0 && ink.y >= 0.0, "no overhang for A: {ink:?}");
+        // `H`, not `A`: at 100 px the run is at Inter's opsz 32, whose `A` has a
+        // left side bearing of 20/2048 em (0.98 px), less than the pixel Skia's
+        // glyph bounds round out by, so its reported ink starts at -1 although
+        // the outline itself does not overhang.
+        let metrics = measure("H");
+        let ink = metrics.ink_bounds.expect("H paints ink");
+        assert!(ink.x >= 0.0 && ink.y >= 0.0, "no overhang for H: {ink:?}");
         assert!(
             ink.x + ink.width <= metrics.logical_width + 0.01
                 && ink.y + ink.height <= metrics.logical_height + 0.01,
-            "A's ink fits its own box: ink {ink:?} box {}x{}",
+            "H's ink fits its own box: ink {ink:?} box {}x{}",
             metrics.logical_width,
             metrics.logical_height,
         );
@@ -3677,4 +3681,93 @@ fn program_fill_on_text_draws_nothing() {
         }),
         0
     );
+}
+
+// ───────────────────────── OPTICAL SIZE (opsz) ─────────────────────────
+
+/// Width of `text` shaped through the store's own collection with the bundled
+/// Inter at an EXPLICIT `wght`/`opsz` instance: the reference a run of that
+/// size must match once it gets automatic optical sizing.
+fn width_at_instance(fonts: &FontStore, text: &str, size: f32, weight: f32, opsz: f32) -> f32 {
+    use skia_safe::font_arguments::{variation_position::Coordinate, VariationPosition};
+    use skia_safe::textlayout::{ParagraphBuilder, ParagraphStyle, TextStyle};
+    use skia_safe::{FontArguments, FourByteTag};
+
+    let mut style = TextStyle::new();
+    style.set_font_size(size);
+    style.set_font_families(&["inter-400-normal"]);
+    let coords = [
+        Coordinate {
+            axis: FourByteTag::from_chars('w', 'g', 'h', 't'),
+            value: weight,
+        },
+        Coordinate {
+            axis: FourByteTag::from_chars('o', 'p', 's', 'z'),
+            value: opsz,
+        },
+    ];
+    let args = FontArguments::new().set_variation_design_position(VariationPosition {
+        coordinates: &coords,
+    });
+    style.set_font_arguments(Some(&args));
+    let mut paragraph_style = ParagraphStyle::new();
+    paragraph_style.set_text_style(&style);
+    let mut builder = ParagraphBuilder::new(&paragraph_style, fonts.collection());
+    builder.push_style(&style);
+    builder.add_text(text);
+    let mut paragraph = builder.build();
+    paragraph.layout(f32::MAX);
+    paragraph.max_intrinsic_width()
+}
+
+fn laid_out_width(fonts: &FontStore, text: &str, size: f32, weight: i32) -> f32 {
+    let mut s = span(text, "inter-400-normal", size, 0x000000FF);
+    s.font_weight = weight;
+    let data = TextData {
+        paragraphs: vec![paragraph(vec![s])],
+        ..Default::default()
+    };
+    layout_text(fonts, &data, 100_000.0, f32::MAX, 1, None).content_width
+}
+
+/// Browsers set a variable font's `opsz` axis to the font size in CSS px
+/// (`font-optical-sizing: auto`). The bundled Inter has `opsz` 14–32 (default
+/// 14) and its large-size masters are tighter, so without this a 32px Inter
+/// line lays out ~8% wider than the same text in Chrome.
+#[test]
+fn optical_size_follows_the_font_size_within_the_faces_axis_range() {
+    const TEXT: &str = "The quick brown fox jumps over the lazy dog Weight 300 design";
+    let fonts = FontStore::with_bundled();
+
+    // The axis is real for this face: its two ends differ by well over 5%.
+    let opsz14 = width_at_instance(&fonts, TEXT, 32.0, 400.0, 14.0);
+    let opsz32 = width_at_instance(&fonts, TEXT, 32.0, 400.0, 32.0);
+    assert!(opsz32 < opsz14 * 0.95, "opsz32 {opsz32} vs opsz14 {opsz14}");
+
+    for weight in [300, 400, 700] {
+        let w = weight as f32;
+        // In range: opsz = font size.
+        for size in [20.0_f32, 24.0, 32.0] {
+            let got = laid_out_width(&fonts, TEXT, size, weight);
+            let want = width_at_instance(&fonts, TEXT, size, w, size);
+            assert!(
+                (got - want).abs() < 0.01,
+                "{weight} at {size}px: laid out {got}, opsz={size} instance {want}"
+            );
+        }
+        // Below the axis: the face's minimum (14).
+        let got = laid_out_width(&fonts, TEXT, 12.0, weight);
+        let want = width_at_instance(&fonts, TEXT, 12.0, w, 14.0);
+        assert!(
+            (got - want).abs() < 0.01,
+            "{weight} at 12px: {got} vs opsz14 {want}"
+        );
+        // Above the axis: the face's maximum (32).
+        let got = laid_out_width(&fonts, TEXT, 48.0, weight);
+        let want = width_at_instance(&fonts, TEXT, 48.0, w, 32.0);
+        assert!(
+            (got - want).abs() < 0.01,
+            "{weight} at 48px: {got} vs opsz32 {want}"
+        );
+    }
 }

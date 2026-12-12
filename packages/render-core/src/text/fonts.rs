@@ -81,6 +81,8 @@ struct RegisteredFace {
     bytes: Arc<[u8]>,
     typeface: Typeface,
     table_bytes: usize,
+    /// This face's `opsz` axis range, `None` when it has no such axis.
+    optical_size: Option<(f32, f32)>,
 }
 
 /// The font registry. EMSCRIPTEN-SAFE PATTERN:
@@ -125,7 +127,22 @@ pub struct FontStore {
     /// frame, and measuring or shaping them re-runs character-to-glyph mapping
     /// through the platform text stack (CoreText on Apple) each time.
     label_metrics: RefCell<HashMap<(String, u32), LabelGlyphs>>,
+    /// The union of every registered face's `opsz` axis range, `None` when no
+    /// registered face has one. Kept with `faces` (registration is its only writer).
+    optical_size_range: Option<(f32, f32)>,
 }
+
+/// Step an `opsz` coordinate is quantized to. SkParagraph's `FontCollection`
+/// keeps one instanced typeface per distinct font-arguments value, for as long
+/// as the collection, so an exact float per font size grows without bound:
+/// MEASURED (native, release), 5000 distinct sizes laid out grew RSS by
+/// ~250 MB (~50 KB each) and took 1.3 s, against ~17 MB and 0.25 s with one
+/// value, and ~20 MB and 0.32 s quantized. A quarter unit keeps whole, half
+/// and quarter px sizes exact, moves any other size's optical size by at most
+/// 1/8 unit (Inter, MEASURED over 14–32 in 1/8 steps: at most 0.063% of a
+/// line's width), and gives Inter's 14–32 axis 73 values per weight. The
+/// TypeScript HarfBuzz twin (`fontTableMeasure.ts`) quantizes identically.
+const OPTICAL_SIZE_STEP: f32 = 0.25;
 
 /// A chrome label shaped once: its metrics and the glyph run that draws it
 /// (`None` for text Skia cannot shape into a blob).
@@ -169,6 +186,7 @@ impl FontStore {
             emoji_alias: None,
             inter_typeface: None,
             label_metrics: RefCell::new(HashMap::new()),
+            optical_size_range: None,
         }
     }
 
@@ -242,11 +260,13 @@ impl FontStore {
                 .filter(|face| face.bytes.as_ref() == bytes)
                 .map(|face| Arc::clone(&face.bytes))
                 .unwrap_or_else(|| Arc::from(bytes));
+            let optical_size = optical_size_axis(&typeface);
             let face = RegisteredFace {
                 alias: face_alias.to_string(),
                 bytes,
                 typeface,
                 table_bytes,
+                optical_size,
             };
             if let Some(index) = previous {
                 self.faces[index] = face;
@@ -255,6 +275,11 @@ impl FontStore {
                     .insert(face_alias.to_string(), self.faces.len());
                 self.faces.push(face);
             }
+            self.optical_size_range = self
+                .faces
+                .iter()
+                .filter_map(|face| face.optical_size)
+                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
             self.provider_dirty.set(true);
         }
         // SkParagraph caches family-resolution misses inside FontCollection. A
@@ -326,6 +351,23 @@ impl FontStore {
                 out.push(alias);
             }
         }
+    }
+
+    /// The `opsz` coordinate a run of `font_size` (document units, a CSS px at
+    /// 100%) asks for: automatic optical sizing, `font-optical-sizing: auto` as
+    /// browsers apply it. `None` when no registered face has the axis, so a
+    /// store without one keeps its font arguments (and Skia's typeface cache
+    /// keys) exactly as before. The size is quantized (`OPTICAL_SIZE_STEP`) and
+    /// clamped to the union of the registered faces' ranges, which bounds the
+    /// distinct values; Skia then pins it to each face's own range, so every
+    /// face in a run's family list gets exactly its clamp of the size.
+    pub fn optical_size_for(&self, font_size: f32) -> Option<f32> {
+        let (min, max) = self.optical_size_range?;
+        if !font_size.is_finite() {
+            return None;
+        }
+        let quantized = (font_size / OPTICAL_SIZE_STEP).round() * OPTICAL_SIZE_STEP;
+        Some(quantized.clamp(min, max))
     }
 
     pub fn uses_family(&self, alias: &str) -> bool {
@@ -572,6 +614,17 @@ impl Default for FontStore {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// A face's `opsz` axis range, `None` when it has none (or a degenerate one).
+fn optical_size_axis(typeface: &Typeface) -> Option<(f32, f32)> {
+    let opsz = skia_safe::FourByteTag::from_chars('o', 'p', 's', 'z');
+    typeface
+        .variation_design_parameters()?
+        .into_iter()
+        .find(|axis| axis.tag == opsz)
+        .filter(|axis| axis.min.is_finite() && axis.max.is_finite() && axis.min <= axis.max)
+        .map(|axis| (axis.min, axis.max))
 }
 
 /// Map an engine `(weight, italic)` to a Skia `FontStyle` (used when a run's
@@ -1016,6 +1069,32 @@ mod tests {
             Some(expected * 2),
             "the aliases are distinct registered physical faces"
         );
+    }
+
+    #[test]
+    fn optical_size_is_quantized_within_the_registered_axis_range_and_absent_without_one() {
+        let arabic =
+            include_bytes!("../../../client/product/src/assets/fonts/NotoSansArabic-Regular.ttf");
+        let mut store = FontStore::new();
+        assert!(store.register(arabic, "arabic", FontFlags::default()));
+        // No registered face has `opsz`: no coordinate, so font arguments (and
+        // Skia's typeface cache keys) stay what they were before optical sizing.
+        assert_eq!(store.optical_size_for(24.0), None);
+
+        let store = FontStore::with_bundled();
+        for (size, want) in [
+            (12.0, 14.0),
+            (14.0, 14.0),
+            (20.0, 20.0),
+            (20.5, 20.5),
+            (20.1, 20.0),
+            (20.2, 20.25),
+            (32.0, 32.0),
+            (48.0, 32.0),
+        ] {
+            assert_eq!(store.optical_size_for(size), Some(want), "{size}px");
+        }
+        assert_eq!(store.optical_size_for(f32::NAN), None);
     }
 
     #[test]

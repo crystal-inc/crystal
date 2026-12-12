@@ -1,6 +1,6 @@
 //! Span → Skia `TextStyle` / `Paragraph`: font family + fallback chain, weight
-//! axis, letter/line spacing, decorations, and the self-painted offset-underline
-//! overlays.
+//! and optical-size axes, letter/line spacing, decorations, and the self-painted
+//! offset-underline overlays.
 
 use skia_safe::{
     font_arguments::{variation_position::Coordinate, VariationPosition},
@@ -336,12 +336,38 @@ pub(super) fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyl
     // single variable file. `set_variation_design_position` consumes + borrows
     // the coordinate slice, and `set_font_arguments` COPIES the args' contents
     // into the style, so `coords`/`args` only need to outlive this call.
-    let coords = [Coordinate {
+    //
+    // Variable `opsz` axis: automatic optical sizing, as browsers apply it
+    // (`font-optical-sizing: auto`, opsz = the font size in CSS px; a document
+    // unit is a CSS px at 100%). It is the run's font size in document units,
+    // never the zoomed device size, so layout, paint and PDF agree at every
+    // zoom. `FontStore::optical_size_for` owns the value (quantized, bounded to
+    // the registered faces' ranges, absent when no face has the axis); Skia
+    // applies a coordinate only to a face that has the axis and pins it to
+    // THAT face's range (CoreText and FreeType both), so Inter's 14–32 turns
+    // 12px into 14 and 48px into 32. A span carries no authored variation
+    // settings, so nothing overrides this.
+    let wght = Coordinate {
         axis: FourByteTag::from_chars('w', 'g', 'h', 't'),
         value: span.font_weight as f32,
-    }];
+    };
+    let optical_size = fonts.optical_size_for(span.font_size);
+    let with_opsz;
+    let coords: &[Coordinate] = match optical_size {
+        Some(value) => {
+            with_opsz = [
+                wght,
+                Coordinate {
+                    axis: FourByteTag::from_chars('o', 'p', 's', 'z'),
+                    value,
+                },
+            ];
+            &with_opsz
+        }
+        None => std::slice::from_ref(&wght),
+    };
     let args = FontArguments::new().set_variation_design_position(VariationPosition {
-        coordinates: &coords,
+        coordinates: coords,
     });
     style.set_font_arguments(Some(&args));
 
