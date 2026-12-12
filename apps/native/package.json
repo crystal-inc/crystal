@@ -61,7 +61,7 @@
     "@repo/workspace": "workspace:*",
     "@testing-library/react": "catalog:testing",
     "@testing-library/user-event": "catalog:testing",
-    "@babel/core": "^7.29.0",
+    "@babel/core": "^8.1.2",
     "@repo/eslint-config": "workspace:*",
     "@repo/platform-resolution": "workspace:*",
     "@repo/third-party-licenses": "workspace:*",

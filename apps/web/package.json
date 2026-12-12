@@ -36,7 +36,7 @@
     "react-dom": "catalog:react-19"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.0",
+    "@babel/core": "^8.1.2",
     "@eslint/js": "catalog:eslint-9",
     "@playwright/test": "1.65.2",
     "@repo/platform-resolution": "workspace:*",
