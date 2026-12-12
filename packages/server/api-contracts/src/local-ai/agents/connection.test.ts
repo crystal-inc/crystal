@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AgentApiKeySchema,
   AgentConnectionRequestSchema,
   AgentConnectionResultSchema,
 } from './connection';
 
 const attemptId = 'c9963663-4d78-40e4-b97a-b1d53d35f9b5';
+
+describe('AgentApiKeySchema', () => {
+  it('accepts and trims a key the helper can store', () => {
+    expect(AgentApiKeySchema.parse('  sk-test-12  ')).toBe('sk-test-12');
+  });
+  it.each(['', '   ', 'short', 'sk test', 'schlüssel', 'k'.repeat(8193)])(
+    'rejects %j',
+    (key) => {
+      expect(AgentApiKeySchema.safeParse(key).success).toBe(false);
+    },
+  );
+});
 
 describe('AgentConnectionRequestSchema', () => {
   it.each([

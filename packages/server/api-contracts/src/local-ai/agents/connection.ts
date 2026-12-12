@@ -13,6 +13,14 @@ export const AGENT_API_KEY = {
   maxLength: 8192,
 } as const;
 
+/** An API key pasted for an ACP agent, trimmed: the one rule the product checks and the helper enforces. */
+export const AgentApiKeySchema = z
+  .string()
+  .trim()
+  .min(AGENT_API_KEY.minLength)
+  .max(AGENT_API_KEY.maxLength)
+  .regex(AGENT_API_KEY.pattern);
+
 /**
  * Signing an ACP agent in again from Crystal, carried by the local `agent-connect` /
  * `agent-connection` helper frames only. `start` without a method checks the agent now (the user
@@ -35,12 +43,7 @@ export const AgentConnectionRequestSchema = z.union([
     .object({
       action: z.literal('start'),
       methodId: z.string().min(1).max(128),
-      apiKey: z
-        .string()
-        .trim()
-        .min(AGENT_API_KEY.minLength)
-        .max(AGENT_API_KEY.maxLength)
-        .regex(AGENT_API_KEY.pattern),
+      apiKey: AgentApiKeySchema,
     })
     .strict(),
   z
