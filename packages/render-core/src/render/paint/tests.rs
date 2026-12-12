@@ -2518,6 +2518,95 @@ fn slice_constants_are_css_px_on_high_dpr() {
     );
 }
 
+// ── Component Set wrapper: editor-only, painted in z-order ───────────
+
+fn is_component_purple(px: [u8; 4]) -> bool {
+    px[3] > 0 && px[2] > 200 && px[1] < 150 && px[0] > px[1]
+}
+
+/// A page frame holding, in z-order: a blue rect under the set's top edge,
+/// a 2-variant Component Set at (40, 40) 200×100, and a yellow note over
+/// the set's top edge at x ∈ [100, 160).
+fn component_set_scene(variants: u32) -> ShapesPool {
+    let mut pool = ShapesPool::new();
+    pool.upsert(frame(1, ROOT_PARENT, 0.0, 0.0, 300.0, 300.0, 0));
+    pool.upsert(rect(2, 1, 200.0, 30.0, 40.0, 20.0, 0x0000FFFF));
+    let mut set = frame(3, 1, 40.0, 40.0, 200.0, 100.0, 0);
+    set.component_set = true;
+    pool.upsert(set);
+    for i in 0..variants {
+        pool.upsert(rect(
+            10 + i,
+            3,
+            20.0 + 60.0 * i as f32,
+            30.0,
+            40.0,
+            40.0,
+            0x00FF00FF,
+        ));
+    }
+    pool.upsert(rect(4, 1, 100.0, 20.0, 60.0, 60.0, 0xFFFF00FF));
+    pool
+}
+
+fn purple_on_top_edge(surface: &mut Surface, xs: std::ops::Range<i32>) -> usize {
+    xs.filter(|&x| is_component_purple(read_px(surface, x, 40)))
+        .count()
+}
+
+#[test]
+fn component_set_outline_respects_sibling_z_order() {
+    let mut surface =
+        paint_to_surface(&component_set_scene(2), &Modifiers::new(), &test_viewport());
+    assert!(
+        purple_on_top_edge(&mut surface, 50..95) > 0,
+        "an uncovered top edge shows the dashed wrapper",
+    );
+    for x in 100..160 {
+        assert_eq!(
+            read_px(&mut surface, x, 40),
+            [0xFF, 0xFF, 0x00, 0xFF],
+            "the note above the set hides its wrapper at x={x}",
+        );
+    }
+    assert!(
+        purple_on_top_edge(&mut surface, 200..240) > 0,
+        "the wrapper paints over a layer below the set",
+    );
+    assert_eq!(
+        read_px(&mut surface, 220, 120),
+        [0, 0, 0, 0],
+        "the wrapper never fills the set",
+    );
+}
+
+#[test]
+fn component_set_outline_needs_two_variants() {
+    let mut surface =
+        paint_to_surface(&component_set_scene(1), &Modifiers::new(), &test_viewport());
+    assert_eq!(purple_on_top_edge(&mut surface, 40..240), 0);
+}
+
+#[test]
+fn component_set_outline_never_reaches_an_export() {
+    let pool = component_set_scene(2);
+    let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
+    paint_export_subtree(
+        surface.canvas(),
+        &pool,
+        &Modifiers::new(),
+        &crate::render::images::EmptyImageProvider,
+        &crate::render::instances::EmptyInstanceProvider,
+        &crate::render::text::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
+        1,
+        &skia_safe::Matrix::new_identity(),
+        1.0,
+        skia_safe::Color::TRANSPARENT,
+    );
+    assert_eq!(purple_on_top_edge(&mut surface, 40..240), 0);
+}
+
 #[test]
 fn invisible_shape_paints_nothing() {
     let mut pool = ShapesPool::new();

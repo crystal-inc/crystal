@@ -23,6 +23,7 @@ use crate::render::transform::{instance_source_pose_base_matrix, local_matrix};
 use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::{Kind, Shape};
 
+use super::component_set::{draw_component_set_outline, shows_outline};
 use super::cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch, shadow_perceptible};
 use super::fills::draw_shape_fills;
 use super::group::{effective_drawables, WithSubstitutedShape};
@@ -644,6 +645,8 @@ pub(super) struct NodeScope {
     pub fused_blur: Option<f32>,
     blur_bounds: Option<Rect>,
     captures_source: bool,
+    component_set_outline: bool,
+    anti_alias: bool,
 }
 
 /// Only this owner interprets group/effect/clip lifetime. Traversals own their
@@ -736,6 +739,10 @@ impl NodeScope {
                 );
             }
         }
+        // Last of the set's own paint, so later siblings cover it.
+        if intersects && self.component_set_outline {
+            draw_component_set_outline(canvas, eff, self.body_opacity, self.anti_alias);
+        }
         for _ in 0..layers.blur_layers {
             canvas.restore();
         }
@@ -827,6 +834,8 @@ pub(super) fn prepare_node_scope(
         fused_blur,
         blur_bounds,
         captures_source,
+        component_set_outline: shows_outline(pass.pool, s, pass.paint_editor_guides),
+        anti_alias: pass.edges().for_thickness(0.0),
     }
 }
 
@@ -851,7 +860,7 @@ pub(super) fn paint_body(
         // the dashed outline is an internal painting rule (the wire sends
         // no fills/strokes for slices; any that arrive are ignored). A
         // slice paints no effects either. It's a marker.
-        if pass.paint_slice_guides {
+        if pass.paint_editor_guides {
             draw_slice_marker(
                 canvas,
                 &eff,

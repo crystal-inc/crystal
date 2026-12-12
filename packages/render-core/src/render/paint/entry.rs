@@ -565,7 +565,7 @@ fn paint_region_root_slice_inner(
         },
         show_shadows: lod.show_shadows,
         screen_scale: viewport.scale,
-        paint_slice_guides: true,
+        paint_editor_guides: true,
         images,
         instances,
         relevant: plan.map(|plan| &plan.buffers.tree),
@@ -792,7 +792,7 @@ fn paint_viewport_impl(
         },
         show_shadows: lod.show_shadows,
         screen_scale: viewport.scale,
-        paint_slice_guides: true,
+        paint_editor_guides: true,
         images,
         instances,
         relevant: Some(&plan.tree),
@@ -884,7 +884,7 @@ pub fn snapshot_variant(
         // every variant element well above the near-dot threshold.
         show_shadows: true,
         screen_scale: 1.0,
-        paint_slice_guides: true,
+        paint_editor_guides: true,
         images,
         instances: &crate::render::instances::EmptyInstanceProvider,
         // A snapshot wants the WHOLE variant subtree (no tile prune).
@@ -955,7 +955,7 @@ pub fn bake_program_effect_content(
         blur_sigma_cap: f32::INFINITY,
         show_shadows: true,
         screen_scale: 1.0,
-        paint_slice_guides: true,
+        paint_editor_guides: true,
         images,
         instances,
         relevant: None,
@@ -1243,7 +1243,7 @@ fn try_paint_root_slice_scope(
         // An export is a crisp, full-fidelity result: shadows on, no LOD skips.
         show_shadows: true,
         screen_scale: factor,
-        paint_slice_guides: false,
+        paint_editor_guides: false,
         images,
         // Whatever the caller supplies. Both export callers pass an EMPTY map,
         // so every instance takes the walk's inline fallback and paints its

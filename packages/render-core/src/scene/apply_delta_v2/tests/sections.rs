@@ -5,11 +5,11 @@
 use super::*;
 use crate::delta::generated_layout_v2::{
     BLEND_LINEAR_DODGE, BLEND_MULTIPLY, BLEND_NORMAL, CORE_FLAG_CLIP_CONTENT,
-    CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE, EFFECT_PROGRAM, ENDPOINT_ARROW, ENDPOINT_NONE,
-    FILL_RULE_EVENODD, HANDLE_FLAG_OUT, IMAGE_FIT_COVER, KIND_GROUP, KIND_IMAGE, KIND_INSTANCE,
-    KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, PAINT_PROGRAM, SECTION_BIT_EFFECTS,
-    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS,
-    SECTION_BIT_STROKES, VERTEX_MIRRORED, VERTEX_STRAIGHT,
+    CORE_FLAG_COMPONENT_SET, CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE, EFFECT_PROGRAM,
+    ENDPOINT_ARROW, ENDPOINT_NONE, FILL_RULE_EVENODD, HANDLE_FLAG_OUT, IMAGE_FIT_COVER, KIND_GROUP,
+    KIND_IMAGE, KIND_INSTANCE, KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, PAINT_PROGRAM,
+    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH,
+    SECTION_BIT_POINTS, SECTION_BIT_STROKES, VERTEX_MIRRORED, VERTEX_STRAIGHT,
 };
 use crate::scene::apply_delta_v2::{apply_delta_v2, DeltaError};
 use crate::scene::paint_data::{
@@ -188,7 +188,10 @@ fn full_section_record_round_trips_all_fields() {
     let mut buf = Vec::new();
     write_header(&mut buf, 1, true);
     let mut spec = CoreSpec::new(7, 0, KIND_LINE);
-    spec.flags = CORE_FLAG_VISIBLE | CORE_FLAG_CLIP_CONTENT | CORE_FLAG_FLIP_HORIZONTAL;
+    spec.flags = CORE_FLAG_VISIBLE
+        | CORE_FLAG_CLIP_CONTENT
+        | CORE_FLAG_FLIP_HORIZONTAL
+        | CORE_FLAG_COMPONENT_SET;
     spec.blend = BLEND_MULTIPLY;
     spec.x = 1.5;
     spec.y = -2.5;
@@ -230,7 +233,7 @@ fn full_section_record_round_trips_all_fields() {
 
     // CORE.
     assert_eq!(s.kind, Kind::Line);
-    assert!(s.visible && s.clip_content && s.flip_horizontal);
+    assert!(s.visible && s.clip_content && s.flip_horizontal && s.component_set);
     assert_eq!(s.blend_mode, BlendMode::Multiply);
     assert_eq!((s.x, s.y, s.w, s.h), (1.5, -2.5, 100.0, 50.0));
     assert_eq!((s.rotation, s.opacity), (45.0, 0.75));

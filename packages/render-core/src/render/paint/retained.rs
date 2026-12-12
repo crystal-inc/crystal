@@ -42,7 +42,7 @@ impl PassKey {
             path_area: pass.path_simplify_area.to_bits(),
             shadows: pass.show_shadows,
             fast: pass.fast_mode,
-            guides: pass.paint_slice_guides,
+            guides: pass.paint_editor_guides,
         }
     }
 }
@@ -1026,7 +1026,7 @@ mod tests {
             blur_sigma_cap: f32::INFINITY,
             show_shadows: true,
             screen_scale: 1.0,
-            paint_slice_guides: false,
+            paint_editor_guides: false,
             images: &crate::render::images::EmptyImageProvider,
             instances: &crate::render::instances::EmptyInstanceProvider,
             relevant: None,

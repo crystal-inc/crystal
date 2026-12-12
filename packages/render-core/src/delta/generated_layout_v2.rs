@@ -488,6 +488,7 @@ pub const HEADER_FLAG_BULK: u16 = 0x01;
 pub const CORE_FLAG_VISIBLE: u8 = 0x01;
 pub const CORE_FLAG_CLIP_CONTENT: u8 = 0x02;
 pub const CORE_FLAG_FLIP_HORIZONTAL: u8 = 0x04;
+pub const CORE_FLAG_COMPONENT_SET: u8 = 0x08;
 
 // Offsets relative to the start of the UPSERT CORE block (after the 8 B tag).
 pub const OFFSET_ID: usize = 0;

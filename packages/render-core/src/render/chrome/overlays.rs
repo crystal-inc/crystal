@@ -1,18 +1,15 @@
-//! Chrome overlays outside transient selection: world-scaled layout-grid bands
-//! and Component Set wrappers, plus live-measurement lines whose endpoints are
+//! Chrome overlays outside transient selection: world-scaled layout-grid bands,
+//! plus live-measurement lines whose endpoints are
 //! world-projected while their stroke and markers remain screen-stable.
 
 use super::consts::{
-    AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD,
-    COMPONENT_SET_OUTLINE_DASH_WORLD, COMPONENT_SET_OUTLINE_GAP_WORLD,
-    COMPONENT_SET_OUTLINE_STROKE_WORLD, EQUAL_MARK_GAP_PX, EQUAL_MARK_HALF_PX, HAIRLINE_PX,
+    AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, EQUAL_MARK_GAP_PX, EQUAL_MARK_HALF_PX, HAIRLINE_PX,
     MEASURE_MAGENTA, MEASURE_TICK_PX, SNAP_RED,
 };
 use super::project::world_to_device;
 use crate::render::paints::rgba_color;
-use crate::render::primitives::{draw_dashed_rounded_rect, DashedRoundedRect};
 use crate::render::Viewport;
-use crate::scene::chrome_state::{ChromeBox, ChromeLayoutGrid, ChromeMeasureLine};
+use crate::scene::chrome_state::{ChromeLayoutGrid, ChromeMeasureLine};
 use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 
 /// Draw the layout-grid overlay bands (L2b): each band is an axis-aligned WORLD
@@ -31,34 +28,6 @@ pub(super) fn draw_layout_grids(canvas: &Canvas, grids: &[ChromeLayoutGrid], vp:
         let (x0, y0) = world_to_device(g.x, g.y, vp);
         let (x1, y1) = world_to_device(g.x + g.w, g.y + g.h, vp);
         canvas.draw_rect(Rect::new(x0, y0, x1, y1), &fill);
-    }
-}
-
-/// Draw persistent Component Set wrappers in device space. Both geometry and
-/// caller-owned style values follow the world-to-device viewport transform.
-pub(super) fn draw_component_set_outlines(
-    canvas: &Canvas,
-    outlines: &[ChromeBox],
-    vp: &Viewport,
-    color: Color,
-) {
-    let style_scale = vp.factor();
-    for outline in outlines {
-        let (x0, y0) = world_to_device(outline.x, outline.y, vp);
-        let (x1, y1) = world_to_device(outline.x + outline.w, outline.y + outline.h, vp);
-        draw_dashed_rounded_rect(
-            canvas,
-            &DashedRoundedRect {
-                rect: Rect::new(x0, y0, x1, y1),
-                corner_radius: COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD * style_scale,
-                dash_length: COMPONENT_SET_OUTLINE_DASH_WORLD * style_scale,
-                gap_length: COMPONENT_SET_OUTLINE_GAP_WORLD * style_scale,
-                stroke_width: COMPONENT_SET_OUTLINE_STROKE_WORLD * style_scale,
-                color,
-                opacity: 1.0,
-                anti_alias: true,
-            },
-        );
     }
 }
 

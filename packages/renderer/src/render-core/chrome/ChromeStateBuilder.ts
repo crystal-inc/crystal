@@ -4,7 +4,6 @@ import type {
   FlatChromeCursor,
   FlatChromeHover,
   FlatChromeLabel,
-  FlatChromeRect,
   FlatChromeState,
   FlatCornerHandles,
   FlatLayoutGrid,
@@ -87,8 +86,6 @@ export interface ChromeStateInputs {
    * visible layout grid.
    */
   layoutGrids?: readonly FlatLayoutGrid[];
-  /** Persistent Component Set wrappers, independent of selection state. */
-  componentSetOutlines?: readonly FlatChromeRect[];
   /**
    * Precomputed container labels from `collectContainerLabelsChrome`, which owns
    * the full layout (eligibility + anchor + ellipsis + collision + LOD gate).
@@ -172,9 +169,8 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
       : [],
     penGuides: inputs.penGuides ? [...inputs.penGuides] : [],
     layoutGrids: inputs.layoutGrids ? [...inputs.layoutGrids] : [],
-    componentSetOutlines: inputs.componentSetOutlines
-      ? [...inputs.componentSetOutlines]
-      : [],
+    // Retired record group: render-core paints set wrappers with content.
+    componentSetOutlines: [],
     selectionColor: inputs.selectionColor >>> 0,
     componentSelectionColor: inputs.componentSelectionColor >>> 0,
     theme: inputs.theme,

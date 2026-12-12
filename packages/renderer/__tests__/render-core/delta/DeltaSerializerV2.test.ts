@@ -522,6 +522,22 @@ describe('DeltaSerializerV2', () => {
     expect(flags & CORE_FLAGS.VISIBLE).toBe(CORE_FLAGS.VISIBLE);
   });
 
+  it('marks only a Component Set with the componentSet CORE flag', () => {
+    const flagsOf = (init: Parameters<typeof createTestNode>[1]) => {
+      const g = createStandaloneSceneGraph();
+      g.addNode(createTestNode('frame', init), null);
+      const view = new DataView(
+        new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk(),
+      );
+      return view.getUint8(FIRST_BODY_OFF + CORE_OFFSETS.flags);
+    };
+    const set = flagsOf({
+      componentSet: { defaultVariantId: 'v', variantAxes: [] },
+    });
+    expect(set & CORE_FLAGS.COMPONENT_SET).toBe(CORE_FLAGS.COMPONENT_SET);
+    expect(flagsOf({}) & CORE_FLAGS.COMPONENT_SET).toBe(0);
+  });
+
   it('text node serializes as kind=text with a text section (phase 5)', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(createTestNode('rect'), null);

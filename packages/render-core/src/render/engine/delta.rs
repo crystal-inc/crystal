@@ -466,6 +466,10 @@ impl RenderState {
         if !left_hosts.is_empty() {
             update_subtrees_tiles_and_invalidate(self, &left_hosts);
         }
+        let rewrapped = rewrapped_component_sets(&self.pool, &applied);
+        if !rewrapped.is_empty() {
+            update_subtrees_tiles_and_invalidate(self, &rewrapped);
+        }
         // C.7 + #2/#3: a change inside a variant subtree drops the variant's shared
         // snapshot AND re-rasterizes every on-screen instance that blits it (the
         // instances sit elsewhere on the canvas: the edited subtree's own tile-dirty
@@ -750,10 +754,22 @@ impl RenderState {
         upserts: Vec<crate::scene::shape::Shape>,
         removes: &[u32],
     ) {
+        // The old ancestor chain, captured as the decoder does before an edit
+        // tears it down.
+        fn chain(pool: &ShapesPool, mut current: Option<u32>, into: &mut Vec<u32>) {
+            while let Some(ancestor) = current.filter(|&a| a != ROOT_PARENT) {
+                into.push(ancestor);
+                current = pool.get(ancestor).map(|shape| shape.parent);
+            }
+        }
         let applied = self.apply_scene_edit(|pool| {
             let mut applied = AppliedDelta::default();
             for shape in upserts {
                 if pool.get(shape.id) != Some(&shape) {
+                    let old_parent = pool.get(shape.id).map(|old| old.parent);
+                    if old_parent.is_some_and(|parent| parent != shape.parent) {
+                        chain(pool, old_parent, &mut applied.previous_ancestors);
+                    }
                     applied.upserted.push(shape.id);
                     let id = shape.id;
                     let change = pool.replace_shape(shape);
@@ -761,6 +777,11 @@ impl RenderState {
                 }
             }
             for &id in removes {
+                chain(
+                    pool,
+                    pool.get(id).map(|shape| shape.parent),
+                    &mut applied.removed_ancestors,
+                );
                 let removed = pool.remove(id);
                 for &gone in &removed {
                     applied.note(gone, NodeChange::HIERARCHY);
@@ -786,6 +807,48 @@ fn edit_keeps_paint_traversal(pool: &ShapesPool, applied: &AppliedDelta) -> bool
             && !(effects && change.contains(NodeChange::PLACEMENT))
             && pool.get(id).is_some_and(|shape| shape.effects.is_empty())
     })
+}
+
+/// Component Sets whose wrapper this edit turned on or off: a variant joined or
+/// left, crossing the wrapped count. The set's edges lie outside the variants'
+/// own tiles, so the set needs its own repaint unless it was upserted itself.
+fn rewrapped_component_sets(pool: &ShapesPool, applied: &AppliedDelta) -> Vec<u32> {
+    use crate::render::paint::MIN_WRAPPED_VARIANTS;
+    let is_set = |id: u32| pool.get(id).is_some_and(|s| s.component_set);
+    let mut joined = std::collections::BTreeMap::<u32, usize>::new();
+    for &id in &applied.upserted {
+        let arrived = applied
+            .changes
+            .get(&id)
+            .is_some_and(|change| change.contains(NodeChange::HIERARCHY));
+        if let Some(parent) = pool
+            .get(id)
+            .map(|s| s.parent)
+            .filter(|&p| arrived && is_set(p))
+        {
+            *joined.entry(parent).or_default() += 1;
+        }
+    }
+    let mut sets: std::collections::BTreeSet<u32> = joined
+        .into_iter()
+        .filter(|&(set, arrivals)| {
+            let now = pool.children_of(set).len();
+            now >= MIN_WRAPPED_VARIANTS && now - arrivals.min(now) < MIN_WRAPPED_VARIANTS
+        })
+        .map(|(set, _)| set)
+        .collect();
+    // Ancestor chains do not say which entry was the direct parent, so any set
+    // left below the wrapped count repaints: one with fewer variants is rare.
+    sets.extend(
+        applied
+            .previous_ancestors
+            .iter()
+            .chain(&applied.removed_ancestors)
+            .copied()
+            .filter(|&id| is_set(id) && pool.children_of(id).len() < MIN_WRAPPED_VARIANTS),
+    );
+    sets.retain(|id| !applied.upserted.contains(id));
+    sets.into_iter().collect()
 }
 
 #[cfg(test)]

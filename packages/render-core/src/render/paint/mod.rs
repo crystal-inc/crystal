@@ -126,6 +126,8 @@ mod image_resources;
 mod occurrence;
 mod program_effect;
 pub(crate) use image_resources::ImageResourceCursor;
+mod component_set;
+pub(crate) use component_set::MIN_WRAPPED_VARIANTS;
 mod slice;
 mod telemetry;
 mod tree;
@@ -1084,9 +1086,9 @@ struct PaintPass<'a> {
     /// dashed outline stays screen-stable across zoom and reads the same
     /// logical size on any dpr. B.6.
     screen_scale: f32,
-    /// Whether editor-only Slice guides may paint. Canvas tiles enable this;
-    /// exported assets disable it because a Slice owns only a crop region.
-    paint_slice_guides: bool,
+    /// Whether editor-only guides (Slice markers, Component Set wrappers) may
+    /// paint. Canvas tiles enable this; exported assets disable it.
+    paint_editor_guides: bool,
     /// Decoded image assets, keyed by interned asset id (C.5). A `Kind::Image`
     /// node resolves its `ImageRef.asset_id` here; a miss (no asset registered
     /// yet, or a decode failure) paints the gray placeholder. The `wasm_api`

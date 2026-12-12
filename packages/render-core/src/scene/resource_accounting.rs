@@ -252,6 +252,7 @@ impl<'a> PayloadSubject<'a> {
                     visible: _,
                     clip_content: _,
                     flip_horizontal: _,
+                    component_set: _,
                     blend_mode: _,
                     corner_radius: _,
                     corner_smoothing: _,
