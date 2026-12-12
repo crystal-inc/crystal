@@ -38,7 +38,7 @@ export function ConnectAiProviders() {
         >
           <ProviderRow
             definition={definition}
-            ready={readinessOf(definition.adapterId) === 'ready'}
+            ready={readinessOf(definition.provider) === 'ready'}
             prepare={localAi.prepareProvider!}
             connect={localAi.connectProvider!}
             onChanged={() => void refetch()}

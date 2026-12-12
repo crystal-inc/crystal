@@ -19,6 +19,9 @@ export function ProviderConnector({
   summary,
   disabled = false,
   className,
+  open,
+  onOpenChange,
+  initialMethod,
 }: {
   prepare: NonNullable<LocalAiHost['prepareProvider']>;
   definition: ProviderConnectorDefinition;
@@ -29,6 +32,12 @@ export function ProviderConnector({
   /** Agents can't be reached: the row shows, but nothing opens. */
   disabled?: boolean;
   className?: string;
+  /** Controls whether the row is expanded; left out, the row opens and closes on its own. */
+  open?: boolean;
+  /** The row was expanded or collapsed, by the user or through `open`. */
+  onOpenChange?(open: boolean): void;
+  /** The connection method chosen each time the row expands. */
+  initialMethod?: ProviderConnectorDefinition['defaultMethod'];
 }) {
   const { provider, name, apiKeyLabel, methods } = definition;
   const { progress, error, start } = useProviderPreparation(
@@ -64,9 +73,14 @@ export function ProviderConnector({
   return (
     <details
       className={cn('text-caption text-foreground-muted', className)}
+      open={open}
       onToggle={(event) => {
-        if (event.currentTarget.open) void start();
-        else stop();
+        const expanded = event.currentTarget.open;
+        onOpenChange?.(expanded);
+        if (expanded) {
+          if (initialMethod) setMethod(initialMethod);
+          void start();
+        } else stop();
       }}
     >
       <summary className='cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'>

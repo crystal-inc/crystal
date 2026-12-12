@@ -6,19 +6,20 @@ import {
 } from '@/features/ai-agent/connectors/core/hooks/useProviderReadiness';
 import { getClientHost, type LocalAiHost } from '@/platform';
 import { ModelCatalogErrorToast } from '@/features/ai-agent/ui/ModelCatalogErrorToast';
-import { cn } from '@repo/ui-kit/utils/cn';
-import {
-  SURFACE_BUTTON_CLASS,
-  SURFACE_BUTTON_STYLE,
-} from '@/shared/app-shell/controls/surfaceButton';
-import { AiProviderLogo } from '@/features/ai-agent/connectors/ui/AiProviderLogo';
-import { AppMark } from '@/shared/components/AppMark';
+import { useState } from 'react';
+import type { AgentCatalogEntry } from '@repo/api-contracts';
+import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
+import { useReconnectAgent } from '@/features/ai-agent/connectors/core/hooks/useReconnectAgent';
+import { signsInOnlyInTerminal } from '@/features/ai-agent/domain/deviceAgents';
+import { AgentMark } from '@/features/ai-agent/ui/AgentMark';
+import { AgentSettingsRow } from './components/AgentSettingsRow';
 import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
 
 const TITLE = 'Integrated agents';
 
 const READINESS_LABEL: Record<ProviderReadiness, string> = {
   ready: 'Ready',
+  'signed-out': 'Signed out',
   'setup-needed': 'Setup needed',
   checking: 'Checking…',
   unavailable: 'Unavailable',
@@ -28,6 +29,8 @@ const READINESS_LABEL: Record<ProviderReadiness, string> = {
 const READINESS_TONE: Record<ProviderReadiness, string> = {
   ready: 'bg-[var(--dashboard-success-bg)] text-[var(--dashboard-success)]',
   'setup-needed':
+    'bg-[var(--dashboard-warning-bg)] text-[var(--dashboard-warning)]',
+  'signed-out':
     'bg-[var(--dashboard-warning-bg)] text-[var(--dashboard-warning)]',
   checking: 'bg-[var(--dashboard-well)] text-[var(--dashboard-text-tertiary)]',
   unavailable:
@@ -69,6 +72,19 @@ function ManagedAgentsSettings({
   connect: NonNullable<LocalAiHost['connectProvider']>;
 }) {
   const { unavailable, readinessOf, refetch } = useProviderReadiness();
+  const catalog = useAgentCatalog();
+  const { reconnect, pendingAgentId } = useReconnectAgent();
+  // D3 (owner-open): Reconnect repeats the last sign-in in one click; when it does not connect,
+  // the row expands with the connection methods and the last-used one chosen. The only place.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const setOpen = (agentId: string, open: boolean) =>
+    setExpanded((current) => {
+      if (current.has(agentId) === open) return current;
+      const next = new Set(current);
+      if (open) next.add(agentId);
+      else next.delete(agentId);
+      return next;
+    });
   return (
     <SettingsSubsection title={TITLE}>
       {unavailable ? (
@@ -76,9 +92,15 @@ function ManagedAgentsSettings({
       ) : null}
       <SettingsGroup>
         {PROVIDER_CONNECTORS.map((definition) => {
-          const { provider, name, company, adapterId } = definition;
-          const readiness = readinessOf(adapterId);
-          const ready = readiness === 'ready';
+          const { provider, name, company } = definition;
+          const entry = catalog.data?.agents.find(
+            (agent) => agent.id === provider,
+          );
+          const readiness = readinessOf(provider);
+          const lastMethod = lastConnectionMethod(entry);
+          const terminalOnly =
+            readiness === 'signed-out' && signsInOnlyInTerminal(entry);
+          const reconnectable = readiness === 'signed-out' && !terminalOnly;
           return (
             <ProviderConnector
               key={provider}
@@ -86,50 +108,53 @@ function ManagedAgentsSettings({
               connect={connect}
               definition={definition}
               disabled={unavailable}
+              open={expanded.has(provider)}
+              onOpenChange={(open) => setOpen(provider, open)}
+              initialMethod={reconnectable ? lastMethod : undefined}
               onConnected={() => void refetch()}
               onPrepared={() => void refetch()}
               className='border-b border-[var(--dashboard-border-subtle)] last:border-b-0 [&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mb-5 [&>div]:max-w-[380px]'
               summary={
-                <div className='flex flex-wrap items-center justify-between gap-4 py-4'>
-                  <div className='flex min-w-0 items-center gap-3'>
-                    <AppMark>
-                      <AiProviderLogo provider={provider} className='size-4' />
-                    </AppMark>
-                    <div className='flex min-w-0 flex-col gap-0.5'>
-                      <h2 className='text-[13px] font-medium leading-5 text-[var(--dashboard-text)]'>
-                        {name}
-                      </h2>
-                      <p className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
-                        {company}
-                      </p>
-                    </div>
-                  </div>
-                  <div className='flex items-center gap-3'>
-                    <span
-                      role='status'
-                      className={cn(
-                        'flex h-[22px] items-center gap-1.5 rounded-full px-2 text-[11px] font-medium leading-4',
-                        READINESS_TONE[readiness],
-                      )}
-                    >
-                      <span
-                        aria-hidden='true'
-                        className='size-1.5 rounded-full bg-current'
-                      />
-                      {READINESS_LABEL[readiness]}
-                    </span>
-                    <span
-                      aria-disabled={unavailable || undefined}
-                      className={cn(
-                        SURFACE_BUTTON_CLASS,
-                        unavailable && 'opacity-50',
-                      )}
-                      style={SURFACE_BUTTON_STYLE}
-                    >
-                      {ready ? 'Change connection' : 'Connect'}
-                    </span>
-                  </div>
-                </div>
+                <AgentSettingsRow
+                  mark={
+                    <AgentMark
+                      agentId={provider}
+                      displayName={name}
+                      iconUrl={entry?.iconUrl}
+                      size='row'
+                    />
+                  }
+                  name={name}
+                  company={company}
+                  status={{
+                    label: READINESS_LABEL[readiness],
+                    className: READINESS_TONE[readiness],
+                  }}
+                  action={
+                    terminalOnly
+                      ? undefined
+                      : reconnectable
+                        ? {
+                            label: 'Reconnect',
+                            disabled: pendingAgentId === provider,
+                            onClick: () =>
+                              void reconnect(provider).then((outcome) => {
+                                if (outcome !== 'connected')
+                                  setOpen(provider, true);
+                              }),
+                          }
+                        : {
+                            label:
+                              readiness === 'ready'
+                                ? 'Change connection'
+                                : 'Connect',
+                            disabled: unavailable,
+                          }
+                  }
+                  terminalCommand={
+                    terminalOnly ? entry?.loginCommand : undefined
+                  }
+                />
               }
             />
           );
@@ -137,4 +162,11 @@ function ManagedAgentsSettings({
       </SettingsGroup>
     </SettingsSubsection>
   );
+}
+
+/** The connection method the row opens with: Direct API for an agent last signed in with a key. */
+function lastConnectionMethod(
+  entry: AgentCatalogEntry | undefined,
+): 'api' | 'subscription' {
+  return entry?.lastSignInMethod === 'api' ? 'api' : 'subscription';
 }

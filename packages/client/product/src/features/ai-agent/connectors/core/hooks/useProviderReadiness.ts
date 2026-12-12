@@ -1,37 +1,40 @@
+import { agentIdOfDeviceAdapter, type AgentId } from '@repo/api-contracts';
+import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
+import { deviceAgentSignIn } from '@/features/ai-agent/domain/deviceAgents';
 import { deviceAdapterOf } from '@/features/ai-agent/domain/deviceOfferingId';
 
 export type ProviderReadiness =
-  'ready' | 'setup-needed' | 'checking' | 'unavailable';
+  'ready' | 'signed-out' | 'setup-needed' | 'checking' | 'unavailable';
 
 /**
  * Whether each device agent can run: the one answer Settings and onboarding show, read from the
- * device's model catalog (a provider is ready once one of its models is available).
+ * device's model catalog (a provider is ready once one of its models is available) and, for an
+ * agent that was signed in before and is not now, the device's agent catalog.
  */
 export function useProviderReadiness() {
   const { data, error, refetch, isFetching } = useAgentModels();
+  const catalog = useAgentCatalog();
   const unavailable =
     !!error ||
     !!data?.diagnostics.some(
       (diagnostic) => diagnostic.code === 'agent.device-disconnected',
     );
-  const readinessOf = (adapterId: string): ProviderReadiness => {
+  const readinessOf = (agentId: AgentId): ProviderReadiness => {
     if (unavailable) return 'unavailable';
-    if (
-      data?.models.some(
-        (model) =>
-          model.executionLocation === 'device' &&
-          deviceAdapterOf(model) === adapterId &&
-          model.availability === 'available',
-      )
-    )
-      return 'ready';
-    if (
-      !data ||
-      (isFetching &&
-        !data.models.some((model) => deviceAdapterOf(model) === adapterId))
-    )
-      return 'checking';
+    const agentModels =
+      data?.models.filter((model) => {
+        if (model.executionLocation !== 'device') return false;
+        const adapterId = deviceAdapterOf(model);
+        return !!adapterId && agentIdOfDeviceAdapter(adapterId) === agentId;
+      }) ?? [];
+    const signIn = deviceAgentSignIn(
+      agentModels,
+      catalog.data?.agents.find((entry) => entry.id === agentId),
+    );
+    if (signIn === 'signed-in') return 'ready';
+    if (signIn === 'signed-out') return 'signed-out';
+    if (!data || (isFetching && agentModels.length === 0)) return 'checking';
     return 'setup-needed';
   };
   return { unavailable, readinessOf, refetch };
