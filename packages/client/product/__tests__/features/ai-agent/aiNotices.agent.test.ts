@@ -253,13 +253,12 @@ describe('agentTurnOutcomeNotice', () => {
 });
 
 describe('agentSignedOutNotice', () => {
-  it('names only the terminal command for a terminal-only agent', () => {
+  it('names only the terminal command for a terminal fix', () => {
     expect(AI_NOTICE_ACTION_LABELS['reconnect-agent']).toBe('Reconnect');
     expect(
       agentSignedOutNotice({
         agentId: 'acp:opencode',
-        loginCommand: 'opencode acp --login',
-        terminalOnly: true,
+        fix: { kind: 'terminal', command: 'opencode acp --login' },
       }),
     ).toEqual({
       id: 'agent-signed-out:acp:opencode',
@@ -269,24 +268,17 @@ describe('agentSignedOutNotice', () => {
     });
   });
 
-  it('offers only Reconnect for a terminal-only agent without a command', () => {
+  it('offers only Reconnect for a reconnect fix', () => {
     expect(
-      agentSignedOutNotice({ agentId: 'acp:opencode', terminalOnly: true }),
+      agentSignedOutNotice({
+        agentId: 'acp:gemini',
+        fix: { kind: 'reconnect' },
+      }),
     ).toEqual({
-      id: 'agent-signed-out:acp:opencode',
+      id: 'agent-signed-out:acp:gemini',
       severity: 'warning',
       message: 'You’ve been signed out',
       action: 'reconnect-agent',
     });
-  });
-
-  it('omits the detail when the agent can sign in from Crystal', () => {
-    const notice = agentSignedOutNotice({
-      agentId: 'acp:gemini',
-      loginCommand: 'gemini login',
-      terminalOnly: false,
-    });
-    expect('detail' in notice).toBe(false);
-    expect(notice.action).toBe('reconnect-agent');
   });
 });

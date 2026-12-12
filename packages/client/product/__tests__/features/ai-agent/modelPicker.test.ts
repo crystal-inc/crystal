@@ -52,7 +52,6 @@ function catalog(...agents: AgentCatalogEntry[]): AgentCatalog {
 }
 
 const base = {
-  diagnostics: [],
   catalog: undefined,
   selectedModelId: '',
 } as const;
@@ -267,6 +266,106 @@ describe('modelPickerView selected model (D4, P7)', () => {
   });
 });
 
+describe('modelPickerView selected model of a provider that is still listed (D4)', () => {
+  const cat = catalog(entries.claude!, entries.codex!);
+  const retired = 'device:claude-code-cli:claude-opus-4';
+
+  it('shows a missing id in its ready provider, keeping the models', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [claude, codex],
+      catalog: cat,
+      selectedModelId: retired,
+    });
+    expect(view.providers[0]).toMatchObject({
+      agentId: 'claude',
+      displayName: 'Claude Code',
+      models: [claude],
+      state: {
+        kind: 'unavailable',
+        message: 'This model is no longer available. Start a new conversation.',
+      },
+    });
+    expect(view.providers[1]!.state.kind).toBe('ready');
+    expect(view.needsAction).toBe(true);
+    expect(view.initialAgentId).toBe('claude');
+  });
+
+  it('shows an unavailable model in its ready provider, with the catalog message first', () => {
+    const plan = model(
+      'device:claude-code-cli:claude-opus-55',
+      'Claude Opus 5.5',
+      {
+        availability: 'unavailable',
+        unavailableReason: 'agent.process-startup-failed',
+      } as Partial<AgentModelSummary>,
+    );
+    const view = modelPickerView({
+      ...base,
+      models: [claude, plan, codex],
+      catalog: cat,
+      selectedModelId: plan.id,
+    });
+    expect(view.providers[0]).toMatchObject({
+      models: [claude],
+      state: {
+        kind: 'unavailable',
+        message: 'Claude Opus 5.5 is unavailable.',
+      },
+    });
+    const own = modelPickerView({
+      ...base,
+      models: [claude, plan, codex],
+      catalog: catalog(
+        {
+          ...entries.claude!,
+          unavailableMessage: 'Not available on your current plan.',
+        } as AgentCatalogEntry,
+        entries.codex!,
+      ),
+      selectedModelId: plan.id,
+    });
+    expect(own.providers[0]!.state).toEqual({
+      kind: 'unavailable',
+      message: 'Not available on your current plan.',
+    });
+  });
+
+  it('keeps the signed-out fix over a model message', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [claude, opencode],
+      catalog: catalog(entries.claude!, entries.opencode!),
+      selectedModelId: 'device:acp:opencode:gone',
+    });
+    expect(view.providers[1]!.state.kind).toBe('signed-out');
+  });
+
+  it('does not make a provider unavailable for an available model it filtered out', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [claude, codex],
+      catalog: cat,
+      allowedModelIds: [codex.id],
+      selectedModelId: claude.id,
+    });
+    expect(view.providers.map((p) => p.agentId)).toEqual(['codex']);
+    expect(view.needsAction).toBe(false);
+  });
+
+  it('names a provider without a catalog entry by its native name, not its id', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [codex],
+      catalog: undefined,
+      selectedModelId: retired,
+    });
+    expect(
+      view.providers.find((p) => p.agentId === 'claude')!.displayName,
+    ).toBe('Claude Code');
+  });
+});
+
 describe('modelPickerView needsAction and trigger', () => {
   it.each([
     ['a ready selection', [claude], claude.id, false, 'Claude Opus 5'],
@@ -299,8 +398,10 @@ describe('modelPickerView needsAction and trigger', () => {
     });
   });
 
-  it('is false in set-up', () => {
-    expect(modelPickerView({ ...base, models: [] }).needsAction).toBe(false);
+  it('is false in set-up, with the device icon (3.i)', () => {
+    const view = modelPickerView({ ...base, models: [] });
+    expect(view.needsAction).toBe(false);
+    expect(view.triggerIcon).toBe('device');
   });
 
   it('uses the icon of the selected model’s location', () => {

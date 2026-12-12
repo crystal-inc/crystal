@@ -1,7 +1,7 @@
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { activityLabelForStatus, type ActivityLabels } from './activityLabels';
 import type { DeviceAgentSignIn } from './deviceAgents';
-import type { PickerProviderView } from './modelPicker';
+import type { PickerProviderView, SignedOutFix } from './modelPicker';
 import { modelPickerChoices } from './modelPickerChoices';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
@@ -60,23 +60,19 @@ export const AI_NOTICE_ACTION_LABELS: Readonly<Record<AiNoticeAction, string>> =
 
 /**
  * An agent that was signed in and no longer is. One fix, never both: a
- * terminal-only agent with a command names it and has no button; any other
- * agent gets `Reconnect`.
+ * terminal fix names the command and has no button; a reconnect fix gets
+ * `Reconnect`. `modelPickerView` decides which one applies.
  */
 export function agentSignedOutNotice(
-  agent: Readonly<{
-    agentId: AgentId;
-    loginCommand?: string;
-    terminalOnly: boolean;
-  }>,
+  agent: Readonly<{ agentId: AgentId; fix: SignedOutFix }>,
 ): AiNotice {
   const base = {
     id: `agent-signed-out:${agent.agentId}`,
     severity: 'warning',
     message: 'You’ve been signed out',
   } as const;
-  return agent.terminalOnly && agent.loginCommand
-    ? { ...base, detail: `Run ${agent.loginCommand} in your terminal.` }
+  return agent.fix.kind === 'terminal'
+    ? { ...base, detail: `Run ${agent.fix.command} in your terminal.` }
     : { ...base, action: 'reconnect-agent' };
 }
 
@@ -213,10 +209,7 @@ export function providerPaneNotice(
   if (state.kind === 'signed-out')
     return agentSignedOutNotice({
       agentId: provider.agentId,
-      terminalOnly: state.fix.kind === 'terminal',
-      ...(state.fix.kind === 'terminal'
-        ? { loginCommand: state.fix.command }
-        : {}),
+      fix: state.fix,
     });
   return {
     id: selectedModel

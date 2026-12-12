@@ -1,6 +1,5 @@
 import {
   agentIdOfDeviceAdapter,
-  type AgentAvailabilityDiagnostic,
   type AgentCatalog,
   type AgentCatalogEntry,
   type AgentId,
@@ -11,6 +10,7 @@ import {
   usesProviderRail,
   type PickerProvider,
 } from './deviceAgents';
+import { PROVIDER_CONNECTORS } from '../connectors/catalog/definitions';
 import { deviceAdapterOf, parseDeviceOfferingId } from './deviceOfferingId';
 import { modelPickerChoices } from './modelPickerChoices';
 
@@ -20,12 +20,13 @@ import { modelPickerChoices } from './modelPickerChoices';
  * Components only lay the result out.
  */
 
+/** The one way back in: repeat the sign-in, or run a command in a terminal. */
+export type SignedOutFix =
+  { kind: 'reconnect' } | { kind: 'terminal'; command: string };
+
 export type PickerProviderState =
   | Readonly<{ kind: 'ready' }>
-  | Readonly<{
-      kind: 'signed-out';
-      fix: { kind: 'reconnect' } | { kind: 'terminal'; command: string };
-    }>
+  | Readonly<{ kind: 'signed-out'; fix: SignedOutFix }>
   /** The provider's own words, else generic copy. */
   | Readonly<{ kind: 'unavailable'; message: string }>;
 
@@ -84,29 +85,30 @@ function viewOf(provider: PickerProvider): PickerProviderView {
   };
 }
 
-/** D4: the selected model's provider, shown with the reason it cannot run. */
-function unavailableProvider(
-  selectedModelId: string,
+/** The provider's own words, else generic copy for the selected model. */
+function unavailableMessage(
   selected: AgentModelSummary | undefined,
   entry: AgentCatalogEntry | undefined,
+): string {
+  return (
+    entry?.unavailableMessage ??
+    (selected
+      ? `${selected.displayName} is unavailable.`
+      : MISSING_MODEL_MESSAGE)
+  );
+}
+
+/** The catalog name, else the native provider's name, else the id. */
+function providerName(
   agentId: AgentId,
-): PickerProviderView {
-  const note = SIGN_IN_NOTES[agentId];
-  return {
-    agentId,
-    displayName: entry?.displayName ?? selected?.displayName ?? agentId,
-    ...(entry?.iconUrl ? { iconUrl: entry.iconUrl } : {}),
-    models: [],
-    state: {
-      kind: 'unavailable',
-      message:
-        entry?.unavailableMessage ??
-        (selected && selectedModelId !== ''
-          ? `${selected.displayName} is unavailable.`
-          : MISSING_MODEL_MESSAGE),
-    },
-    ...(note ? { note } : {}),
-  };
+  entry: AgentCatalogEntry | undefined,
+): string {
+  return (
+    entry?.displayName ??
+    PROVIDER_CONNECTORS.find((connector) => connector.provider === agentId)
+      ?.name ??
+    agentId
+  );
 }
 
 export function modelPickerView({
@@ -116,7 +118,6 @@ export function modelPickerView({
   selectedModelId,
 }: Readonly<{
   models: readonly AgentModelSummary[];
-  diagnostics: readonly AgentAvailabilityDiagnostic[];
   catalog: AgentCatalog | undefined;
   allowedModelIds?: readonly string[];
   selectedModelId: string;
@@ -131,14 +132,30 @@ export function modelPickerView({
     : (parseDeviceOfferingId(selectedModelId)?.adapterId ?? null);
   const selectedAgentId =
     selectedAdapter === null ? null : agentIdOfDeviceAdapter(selectedAdapter);
-  if (
-    selectedAgentId &&
-    !providers.some((provider) => provider.agentId === selectedAgentId)
-  ) {
+  // D4: a selected model that cannot run puts the reason in its provider's
+  // pane. A signed-out provider keeps its fix; an absent one is added.
+  if (selectedAgentId && selected?.availability !== 'available') {
     const entry = catalog?.agents.find((agent) => agent.id === selectedAgentId);
-    providers.push(
-      unavailableProvider(selectedModelId, selected, entry, selectedAgentId),
+    const state: PickerProviderState = {
+      kind: 'unavailable',
+      message: unavailableMessage(selected, entry),
+    };
+    const index = providers.findIndex(
+      (provider) => provider.agentId === selectedAgentId,
     );
+    if (index === -1) {
+      const note = SIGN_IN_NOTES[selectedAgentId];
+      providers.push({
+        agentId: selectedAgentId,
+        displayName: providerName(selectedAgentId, entry),
+        ...(entry?.iconUrl ? { iconUrl: entry.iconUrl } : {}),
+        models: [],
+        state,
+        ...(note ? { note } : {}),
+      });
+    } else if (providers[index]!.state.kind === 'ready') {
+      providers[index] = { ...providers[index]!, state };
+    }
   }
 
   const crystalModels = modelPickerChoices(
@@ -178,7 +195,7 @@ export function modelPickerView({
       ? selectedAdapter !== null
         ? 'device'
         : 'crystal'
-      : providers.length > 0
+      : providers.length > 0 || layout === 'set-up'
         ? 'device'
         : 'crystal';
 

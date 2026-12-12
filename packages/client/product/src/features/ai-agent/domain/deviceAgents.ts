@@ -151,6 +151,8 @@ export function pickerProviders(
 export const PROVIDER_RAIL_THRESHOLD = 2;
 
 /** More than two providers use the two-pane picker. */
-export function usesProviderRail(providers: readonly unknown[]): boolean {
+export function usesProviderRail(
+  providers: readonly { agentId: AgentId }[],
+): boolean {
   return providers.length > PROVIDER_RAIL_THRESHOLD;
 }
