@@ -7,12 +7,17 @@ import {
 import { getClientHost, type LocalAiHost } from '@/platform';
 import { ModelCatalogErrorToast } from '@/features/ai-agent/ui/ModelCatalogErrorToast';
 import { useState } from 'react';
-import type { AgentCatalogEntry } from '@repo/api-contracts';
 import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
 import { useReconnectAgent } from '@/features/ai-agent/connectors/core/hooks/useReconnectAgent';
-import { signsInOnlyInTerminal } from '@/features/ai-agent/domain/deviceAgents';
+import {
+  reconnectMethod,
+  signsInOnlyInTerminal,
+} from '@/features/ai-agent/domain/deviceAgents';
 import { AgentMark } from '@/features/ai-agent/ui/AgentMark';
-import { AgentSettingsRow } from './components/AgentSettingsRow';
+import {
+  AgentSettingsRow,
+  AgentTerminalLine,
+} from './components/AgentSettingsRow';
 import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
 
 const TITLE = 'Integrated agents';
@@ -25,13 +30,14 @@ const READINESS_LABEL: Record<ProviderReadiness, string> = {
   unavailable: 'Unavailable',
 };
 
+const SETUP_NEEDED_TONE =
+  'bg-[var(--dashboard-warning-bg)] text-[var(--dashboard-warning)]';
+
 /** The status pill's tone: `color.success.*`, `color.warning.*`, or the quiet well. */
 const READINESS_TONE: Record<ProviderReadiness, string> = {
   ready: 'bg-[var(--dashboard-success-bg)] text-[var(--dashboard-success)]',
-  'setup-needed':
-    'bg-[var(--dashboard-warning-bg)] text-[var(--dashboard-warning)]',
-  'signed-out':
-    'bg-[var(--dashboard-warning-bg)] text-[var(--dashboard-warning)]',
+  'setup-needed': SETUP_NEEDED_TONE,
+  'signed-out': SETUP_NEEDED_TONE,
   checking: 'bg-[var(--dashboard-well)] text-[var(--dashboard-text-tertiary)]',
   unavailable:
     'bg-[var(--dashboard-well)] text-[var(--dashboard-text-tertiary)]',
@@ -74,8 +80,9 @@ function ManagedAgentsSettings({
   const { unavailable, readinessOf, refetch } = useProviderReadiness();
   const catalog = useAgentCatalog();
   const { reconnect, pendingAgentId } = useReconnectAgent();
-  // D3 (owner-open): Reconnect repeats the last sign-in in one click; when it does not connect,
-  // the row expands with the connection methods and the last-used one chosen. The only place.
+  // D3 (owner-open): Reconnect repeats the last sign-in in one click; when it fails, the row
+  // expands with the connection methods and the last-used one chosen. The only place. A
+  // cancelled attempt (another row's Reconnect, leaving the page) leaves the row as it was.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const setOpen = (agentId: string, open: boolean) =>
     setExpanded((current) => {
@@ -97,76 +104,85 @@ function ManagedAgentsSettings({
             (agent) => agent.id === provider,
           );
           const readiness = readinessOf(provider);
-          const lastMethod = lastConnectionMethod(entry);
           const terminalOnly =
             readiness === 'signed-out' && signsInOnlyInTerminal(entry);
           const reconnectable = readiness === 'signed-out' && !terminalOnly;
+          const pending = pendingAgentId === provider;
           return (
-            <ProviderConnector
+            <div
               key={provider}
-              prepare={prepare}
-              connect={connect}
-              definition={definition}
-              disabled={unavailable}
-              open={expanded.has(provider)}
-              onOpenChange={(open) => setOpen(provider, open)}
-              initialMethod={reconnectable ? lastMethod : undefined}
-              onConnected={() => void refetch()}
-              onPrepared={() => void refetch()}
-              className='border-b border-[var(--dashboard-border-subtle)] last:border-b-0 [&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mb-5 [&>div]:max-w-[380px]'
-              summary={
-                <AgentSettingsRow
-                  mark={
-                    <AgentMark
-                      agentId={provider}
-                      displayName={name}
-                      iconUrl={entry?.iconUrl}
-                      size='row'
-                    />
-                  }
-                  name={name}
-                  company={company}
-                  status={{
-                    label: READINESS_LABEL[readiness],
-                    className: READINESS_TONE[readiness],
-                  }}
-                  action={
-                    terminalOnly
-                      ? undefined
-                      : reconnectable
-                        ? {
-                            label: 'Reconnect',
-                            disabled: pendingAgentId === provider,
-                            onClick: () =>
-                              void reconnect(provider).then((outcome) => {
-                                if (outcome !== 'connected')
-                                  setOpen(provider, true);
-                              }),
-                          }
+              className='border-b border-[var(--dashboard-border-subtle)] last:border-b-0'
+            >
+              <ProviderConnector
+                prepare={prepare}
+                connect={connect}
+                definition={definition}
+                disabled={unavailable}
+                open={expanded.has(provider)}
+                onOpenChange={(open) => setOpen(provider, open)}
+                initialMethod={
+                  reconnectable &&
+                  reconnectMethod(provider, entry).kind === 'needs-api-key'
+                    ? 'api'
+                    : undefined
+                }
+                onSummaryClick={
+                  reconnectable
+                    ? (event) => {
+                        event.preventDefault();
+                        if (pending) return;
+                        void reconnect(provider).then((outcome) => {
+                          if (
+                            outcome === 'failed' ||
+                            outcome === 'not-signed-in' ||
+                            outcome === 'needs-api-key'
+                          )
+                            setOpen(provider, true);
+                        });
+                      }
+                    : undefined
+                }
+                onConnected={() => void refetch()}
+                onPrepared={() => void refetch()}
+                className='[&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mb-5 [&>div]:max-w-[380px]'
+                summary={
+                  <AgentSettingsRow
+                    mark={
+                      <AgentMark
+                        agentId={provider}
+                        displayName={name}
+                        iconUrl={entry?.iconUrl}
+                        size='row'
+                      />
+                    }
+                    name={name}
+                    company={company}
+                    status={{
+                      label: READINESS_LABEL[readiness],
+                      className: READINESS_TONE[readiness],
+                    }}
+                    action={
+                      terminalOnly
+                        ? undefined
                         : {
-                            label:
-                              readiness === 'ready'
+                            label: reconnectable
+                              ? 'Reconnect'
+                              : readiness === 'ready'
                                 ? 'Change connection'
                                 : 'Connect',
-                            disabled: unavailable,
+                            disabled: unavailable || pending,
                           }
-                  }
-                  terminalCommand={
-                    terminalOnly ? entry?.loginCommand : undefined
-                  }
-                />
-              }
-            />
+                    }
+                  />
+                }
+              />
+              {terminalOnly && entry?.loginCommand ? (
+                <AgentTerminalLine command={entry.loginCommand} />
+              ) : null}
+            </div>
           );
         })}
       </SettingsGroup>
     </SettingsSubsection>
   );
-}
-
-/** The connection method the row opens with: Direct API for an agent last signed in with a key. */
-function lastConnectionMethod(
-  entry: AgentCatalogEntry | undefined,
-): 'api' | 'subscription' {
-  return entry?.lastSignInMethod === 'api' ? 'api' : 'subscription';
 }

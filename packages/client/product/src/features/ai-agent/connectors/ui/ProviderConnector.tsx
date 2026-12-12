@@ -4,7 +4,7 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useProviderConnection } from '../core/hooks/useProviderConnection';
 import { useProviderPreparation } from '../core/hooks/useProviderPreparation';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 
 const progressClassName =
@@ -22,6 +22,7 @@ export function ProviderConnector({
   open,
   onOpenChange,
   initialMethod,
+  onSummaryClick,
 }: {
   prepare: NonNullable<LocalAiHost['prepareProvider']>;
   definition: ProviderConnectorDefinition;
@@ -36,8 +37,10 @@ export function ProviderConnector({
   open?: boolean;
   /** The row was expanded or collapsed, by the user or through `open`. */
   onOpenChange?(open: boolean): void;
-  /** The connection method chosen each time the row expands. */
+  /** The connection method chosen until the user picks one; forgotten when the row closes. */
   initialMethod?: ProviderConnectorDefinition['defaultMethod'];
+  /** Runs when the row's summary is activated (click, Enter, Space); `preventDefault` keeps it from toggling. */
+  onSummaryClick?(event: MouseEvent<HTMLElement>): void;
 }) {
   const { provider, name, apiKeyLabel, methods } = definition;
   const { progress, error, start } = useProviderPreparation(
@@ -60,7 +63,7 @@ export function ProviderConnector({
     prepare: start,
     provider,
     name,
-    defaultMethod: definition.defaultMethod,
+    defaultMethod: initialMethod ?? definition.defaultMethod,
     connect,
     onConnected,
   });
@@ -78,12 +81,14 @@ export function ProviderConnector({
         const expanded = event.currentTarget.open;
         onOpenChange?.(expanded);
         if (expanded) {
-          if (initialMethod) setMethod(initialMethod);
           void start();
         } else stop();
       }}
     >
-      <summary className='cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'>
+      <summary
+        onClick={onSummaryClick}
+        className='cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+      >
         {summary ?? `Connect ${name}`}
       </summary>
       <div className='mt-2 flex flex-col gap-3'>

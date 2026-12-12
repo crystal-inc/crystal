@@ -34,6 +34,9 @@ export function useProviderReadiness() {
     );
     if (signIn === 'signed-in') return 'ready';
     if (signIn === 'signed-out') return 'signed-out';
+    // Whether the agent was signed in before is the catalog's to say: until it has, "signed out"
+    // and "never signed in" look alike, and the row must not show Setup needed and then change.
+    if (signIn === 'never-signed-in' && catalog.isLoading) return 'checking';
     if (!data || (isFetching && agentModels.length === 0)) return 'checking';
     return 'setup-needed';
   };

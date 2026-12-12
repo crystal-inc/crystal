@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
@@ -9,9 +9,7 @@ import { CommandChip } from '@/features/ai-agent/ui/CommandChip';
 
 /**
  * One agent's row in Settings → Agents: mark, name, company, a status pill and one button. It is
- * the summary of its `ProviderConnector`, so the whole row opens the connection methods; a button
- * with its own `onClick` acts instead and leaves the row as it is. A command shows a terminal
- * line below the row, for an agent that signs in only there.
+ * the summary of its `ProviderConnector`, so the whole row is one target.
  */
 export function AgentSettingsRow({
   mark,
@@ -19,19 +17,16 @@ export function AgentSettingsRow({
   company,
   status,
   action,
-  terminalCommand,
 }: {
   readonly mark: ReactNode;
   readonly name: string;
   readonly company: string;
   readonly status: { readonly label: string; readonly className: string };
-  /** `onClick` makes it a real button; without it the row's own click does the work. */
+  /** Not a button of its own: the row's summary is the one target and does the work. */
   readonly action?: {
     readonly label: string;
     readonly disabled?: boolean;
-    readonly onClick?: () => void;
   };
-  readonly terminalCommand?: string;
 }) {
   const row = (
     <div className='flex flex-wrap items-center justify-between gap-4 py-4'>
@@ -60,22 +55,7 @@ export function AgentSettingsRow({
           />
           {status.label}
         </span>
-        {action?.onClick ? (
-          <button
-            type='button'
-            disabled={action.disabled}
-            className={SURFACE_BUTTON_CLASS}
-            style={SURFACE_BUTTON_STYLE}
-            onClick={(event: MouseEvent) => {
-              // The button sits in the row's <summary>: it must not also open the row.
-              event.preventDefault();
-              event.stopPropagation();
-              action.onClick?.();
-            }}
-          >
-            {action.label}
-          </button>
-        ) : action ? (
+        {action ? (
           <span
             aria-disabled={action.disabled || undefined}
             className={cn(
@@ -90,15 +70,20 @@ export function AgentSettingsRow({
       </div>
     </div>
   );
-  if (!terminalCommand) return row;
+  return row;
+}
+
+/**
+ * The line under a row whose agent signs in only in a terminal. It sits beside the row's
+ * `<details>`, not in it, so it shows while the row is collapsed; its spacing is the connector
+ * slot's (`mt-2`, `mb-5`, `max-w-[380px]`).
+ */
+export function AgentTerminalLine({ command }: { readonly command: string }) {
   return (
-    <>
-      {row}
-      <div className='command-chip-on-dashboard -mt-2 pb-4'>
-        <InlineNotice appearance='plain' severity='info'>
-          Run <CommandChip command={terminalCommand} /> in your terminal.
-        </InlineNotice>
-      </div>
-    </>
+    <div className='command-chip-on-dashboard mt-2 mb-5 max-w-[380px] text-caption text-foreground-muted'>
+      <InlineNotice appearance='plain' severity='info'>
+        Run <CommandChip command={command} /> in your terminal.
+      </InlineNotice>
+    </div>
   );
 }

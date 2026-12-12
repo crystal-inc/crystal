@@ -18,8 +18,11 @@ export function useProviderConnection({
   connect?: LocalAiHost['connectProvider'];
   onConnected?(): void;
 }) {
-  const [method, changeMethod] =
-    useState<ProviderConnectorDefinition['defaultMethod']>(defaultMethod);
+  // What the user picked; until then, and again once `stop` clears it, the default decides.
+  const [choice, changeChoice] = useState<
+    ProviderConnectorDefinition['defaultMethod'] | null
+  >(null);
+  const method = choice ?? defaultMethod;
   const [apiKey, setApiKey] = useState('');
   const [connectionStatus, setConnectionStatus] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -35,6 +38,7 @@ export function useProviderConnection({
     setPending(false);
     setConnectionStatus(null);
     setApiKey('');
+    changeChoice(null);
   };
   const connectNow = async () => {
     if (!connect || active.current) return;
@@ -97,7 +101,7 @@ export function useProviderConnection({
     }
   };
   const setMethod = (method: ProviderConnectorDefinition['defaultMethod']) => {
-    changeMethod(method);
+    changeChoice(method);
     setConnectionStatus(null);
   };
   return {

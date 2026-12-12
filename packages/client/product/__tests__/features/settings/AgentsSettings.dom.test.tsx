@@ -24,6 +24,18 @@ import { AgentSessionProvider } from '@/features/agent/context/AgentSessionConte
 import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
 import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 
+vi.mock('@/features/ai-agent/ui/AgentMark', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/ai-agent/ui/AgentMark')>();
+  return {
+    AgentMark: (props: React.ComponentProps<typeof actual.AgentMark>) => (
+      <span data-agent-mark={`${props.agentId}:${props.size}`}>
+        <actual.AgentMark {...props} />
+      </span>
+    ),
+  };
+});
+
 const themeStyles = readFileSync(
   resolve(process.cwd(), 'src/styles/index.css'),
   'utf8',
@@ -209,48 +221,68 @@ it('shows ready Codex while Claude is still being checked', async () => {
   }
 });
 
-function signedOutCodex(): AgentSessionModelOption {
+type Phase = 'connected' | 'cancelled' | 'throws' | 'hangs';
+
+function signedOut(
+  adapterId: 'codex-cli' | 'claude-code-cli',
+): AgentSessionModelOption {
   return {
-    ...model('codex-cli'),
+    ...model(adapterId),
     availability: 'unavailable',
     unavailableReason: 'agent.provider-not-authenticated',
   };
 }
 
-function setUpSignedOutCodex(
-  entry: Partial<AgentCatalogEntry>,
-  connectPhase: 'connected' | 'cancelled' = 'connected',
-) {
-  let signedIn = false;
+function setUpSignedOut(options: {
+  entries?: Partial<Record<'codex' | 'claude', Partial<AgentCatalogEntry>>>;
+  phases?: Partial<Record<'codex' | 'claude', Phase>>;
+  catalog?: () => Promise<void>;
+}) {
+  const signedIn = new Set<string>();
   const discover = vi.fn(async (): Promise<AgentModelCatalog> => ({
-    models: [signedIn ? model('codex-cli') : signedOutCodex()],
+    models: [
+      signedIn.has('codex') ? model('codex-cli') : signedOut('codex-cli'),
+      signedIn.has('claude')
+        ? model('claude-code-cli')
+        : signedOut('claude-code-cli'),
+    ],
     diagnostics: [],
   }));
   const connectProvider = vi.fn<NonNullable<LocalAiHost['connectProvider']>>(
-    async (_provider, request) => {
-      if (connectPhase === 'cancelled') return { phase: 'cancelled' };
-      signedIn = true;
+    async (provider, request, signal) => {
+      const phase = options.phases?.[provider] ?? 'connected';
+      if (phase === 'throws') throw new Error('boom');
+      if (phase === 'hangs')
+        return new Promise((resolve) =>
+          signal.addEventListener('abort', () =>
+            resolve({ phase: 'cancelled' }),
+          ),
+        );
+      if (phase === 'cancelled') return { phase: 'cancelled' };
+      signedIn.add(provider);
       return { phase: 'connected', method: request.method, accountLabel: null };
     },
   );
-  const prepareProvider = vi.fn<NonNullable<LocalAiHost['prepareProvider']>>(
-    async (_provider, report) => report({ phase: 'ready' }),
-  );
-  const agentCatalog = async (): Promise<AgentCatalog> =>
-    ({
+  const agentCatalog = async (): Promise<AgentCatalog> => {
+    await options.catalog?.();
+    return {
       registry: 'current',
-      agents: [
-        {
-          id: 'codex',
-          displayName: 'Codex',
-          tier: 'popular',
-          everSignedIn: true,
-          ...entry,
-        } as AgentCatalogEntry,
-      ],
-    }) as AgentCatalog;
+      agents: (['codex', 'claude'] as const).map(
+        (id) =>
+          ({
+            id,
+            displayName: id,
+            tier: 'popular',
+            everSignedIn: true,
+            ...options.entries?.[id],
+          }) as AgentCatalogEntry,
+      ),
+    } as AgentCatalog;
+  };
   getClientHost().localAi = {
-    prepareProvider,
+    prepareProvider: vi.fn(async (_provider, report) =>
+      report({ phase: 'ready' }),
+    ),
     connectProvider,
     agentCatalog,
     bindPrincipal: async () => undefined,
@@ -267,48 +299,78 @@ function setUpSignedOutCodex(
   return { connectProvider };
 }
 
-const codexRow = () => {
-  const row = screen.getByText('Codex').closest('details');
-  if (!row) throw new Error('Missing Codex connector');
-  return within(row);
+const rowOf = (name: string) => {
+  const row = screen.getByText(name).closest('details');
+  if (!row) throw new Error(`Missing ${name} connector`);
+  return row;
 };
+const reconnectOf = (name: string) =>
+  within(rowOf(name)).getByText('Reconnect');
+const summaryOf = (name: string) => {
+  const summary = rowOf(name).querySelector('summary');
+  if (!summary) throw new Error('Missing summary');
+  return summary;
+};
+const signedOutShown = (name: string) =>
+  waitFor(() =>
+    expect(within(rowOf(name)).getByText('Signed out')).toBeTruthy(),
+  );
 
 it('shows a signed-out agent with one Reconnect that repeats the last sign-in', async () => {
-  const { connectProvider } = setUpSignedOutCodex({
-    lastSignInMethod: 'subscription',
+  const { connectProvider } = setUpSignedOut({
+    entries: { codex: { lastSignInMethod: 'subscription' } },
   });
   const user = userEvent.setup();
-  await waitFor(() => expect(codexRow().getByText('Signed out')).toBeTruthy());
-  expect(codexRow().getByText('Signed out').className).toContain(
+  await signedOutShown('Codex');
+  expect(within(rowOf('Codex')).getByText('Signed out').className).toContain(
     'text-[var(--dashboard-warning)]',
   );
-  const reconnect = codexRow().getByRole('button', { name: 'Reconnect' });
-  await user.click(reconnect);
+  expect(reconnectOf('Codex').tagName).toBe('SPAN');
+  expect(rowOf('Codex').querySelector('summary button')).toBeNull();
+  await user.click(reconnectOf('Codex'));
   await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
   expect(connectProvider.mock.calls[0]?.[0]).toBe('codex');
   expect(connectProvider.mock.calls[0]?.[1]).toEqual({
     action: 'start',
     method: 'subscription',
   });
-  await waitFor(() => expect(codexRow().getByText('Ready')).toBeTruthy());
-  expect(screen.getByText('Codex').closest('details')?.open).toBe(false);
+  await waitFor(() =>
+    expect(within(rowOf('Codex')).getByText('Ready')).toBeTruthy(),
+  );
+  expect(rowOf('Codex').open).toBe(false);
 });
 
-it('expands the row when a reconnect does not connect', async () => {
-  const { connectProvider } = setUpSignedOutCodex(
-    { lastSignInMethod: 'subscription' },
-    'cancelled',
-  );
+// A browser turns Enter and Space on a focused <summary> into a click; jsdom's keyboard
+// simulation does not, so the test sends that click to the focused summary.
+it('reconnects when the focused row is activated without toggling it', async () => {
+  const { connectProvider } = setUpSignedOut({});
+  await signedOutShown('Codex');
+  await signedOutShown('Claude Code');
+  summaryOf('Codex').focus();
+  expect(document.activeElement).toBe(summaryOf('Codex'));
+  act(() => summaryOf('Codex').click());
+  await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
+  expect(rowOf('Codex').open).toBe(false);
+  summaryOf('Claude Code').focus();
+  act(() => summaryOf('Claude Code').click());
+  await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(2));
+  expect(connectProvider.mock.calls[1]?.[0]).toBe('claude');
+  expect(rowOf('Claude Code').open).toBe(false);
+});
+
+it('expands the row, with the last method chosen, when a reconnect fails', async () => {
+  const { connectProvider } = setUpSignedOut({
+    entries: { codex: { lastSignInMethod: 'subscription' } },
+    phases: { codex: 'throws' },
+  });
   const user = userEvent.setup();
-  await waitFor(() => expect(codexRow().getByText('Signed out')).toBeTruthy());
-  await user.click(codexRow().getByRole('button', { name: 'Reconnect' }));
-  await waitFor(() =>
-    expect(screen.getByText('Codex').closest('details')?.open).toBe(true),
-  );
+  await signedOutShown('Codex');
+  await user.click(reconnectOf('Codex'));
+  await waitFor(() => expect(rowOf('Codex').open).toBe(true));
   expect(connectProvider).toHaveBeenCalledTimes(1);
   expect(
     (
-      codexRow().getByRole('radio', {
+      within(rowOf('Codex')).getByRole('radio', {
         name: 'Subscription',
       }) as HTMLInputElement
     ).checked,
@@ -316,38 +378,116 @@ it('expands the row when a reconnect does not connect', async () => {
 });
 
 it('expands with Direct API chosen, and connects nothing, for an agent last signed in with a key', async () => {
-  const { connectProvider } = setUpSignedOutCodex({ lastSignInMethod: 'api' });
+  const { connectProvider } = setUpSignedOut({
+    entries: { codex: { lastSignInMethod: 'api' } },
+  });
   const user = userEvent.setup();
-  await waitFor(() => expect(codexRow().getByText('Signed out')).toBeTruthy());
-  await user.click(codexRow().getByRole('button', { name: 'Reconnect' }));
-  await waitFor(() =>
-    expect(screen.getByText('Codex').closest('details')?.open).toBe(true),
-  );
+  await signedOutShown('Codex');
+  await user.click(reconnectOf('Codex'));
+  await waitFor(() => expect(rowOf('Codex').open).toBe(true));
   expect(
-    (codexRow().getByRole('radio', { name: 'Direct API' }) as HTMLInputElement)
-      .checked,
+    (
+      within(rowOf('Codex')).getByRole('radio', {
+        name: 'Direct API',
+      }) as HTMLInputElement
+    ).checked,
   ).toBe(true);
   expect(connectProvider).not.toHaveBeenCalled();
 });
 
-it('renders the row marks through AgentMark', async () => {
-  setUpSignedOutCodex({});
-  await waitFor(() => expect(codexRow().getByText('Signed out')).toBeTruthy());
-  const mark = screen
-    .getByText('Codex')
-    .closest('details')
-    ?.querySelector('svg')?.parentElement;
-  expect(mark?.className).toContain('size-7');
-  expect(mark?.className).toContain('rounded-[6px]');
+it('leaves the row as it was when the reconnect is cancelled', async () => {
+  const { connectProvider } = setUpSignedOut({
+    phases: { codex: 'cancelled' },
+  });
+  const user = userEvent.setup();
+  await signedOutShown('Codex');
+  await user.click(reconnectOf('Codex'));
+  await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
+  await act(async () => undefined);
+  expect(rowOf('Codex').open).toBe(false);
 });
 
-it('shows a terminal-only signed-out agent with its command and no button', async () => {
-  setUpSignedOutCodex({
-    loginCommand: 'codex login',
-    signInMethods: [{ id: 'terminal', name: 'Terminal', kind: 'terminal' }],
-  } as Partial<AgentCatalogEntry>);
-  await waitFor(() => expect(codexRow().getByText('Signed out')).toBeTruthy());
-  expect(codexRow().queryByRole('button', { name: 'Reconnect' })).toBeNull();
-  expect(codexRow().getByText('codex login')).toBeTruthy();
-  expect(codexRow().getByRole('button', { name: 'Copy command' })).toBeTruthy();
+it('does not open a row whose reconnect another row aborted', async () => {
+  const { connectProvider } = setUpSignedOut({ phases: { claude: 'hangs' } });
+  const user = userEvent.setup();
+  await signedOutShown('Codex');
+  await signedOutShown('Claude Code');
+  await user.click(reconnectOf('Claude Code'));
+  await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
+  await user.click(reconnectOf('Codex'));
+  await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(2));
+  await act(async () => undefined);
+  expect(rowOf('Claude Code').open).toBe(false);
+});
+
+it('shows a pending reconnect disabled and ignores clicks on it', async () => {
+  const { connectProvider } = setUpSignedOut({ phases: { codex: 'hangs' } });
+  const user = userEvent.setup();
+  await signedOutShown('Codex');
+  await user.click(reconnectOf('Codex'));
+  await waitFor(() =>
+    expect(reconnectOf('Codex').getAttribute('aria-disabled')).toBe('true'),
+  );
+  expect(reconnectOf('Codex').className).toContain('opacity-50');
+  await user.click(reconnectOf('Codex'));
+  expect(connectProvider).toHaveBeenCalledTimes(1);
+  expect(rowOf('Codex').open).toBe(false);
+});
+
+it('keeps Setup needed out of view until the catalog has said whether the agent was signed in', async () => {
+  let answer!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const { connectProvider } = setUpSignedOut({ catalog: () => gate });
+  await waitFor(() =>
+    expect(
+      (getClientHost().localAi?.discover as ReturnType<typeof vi.fn>).mock.calls
+        .length,
+    ).toBeGreaterThan(0),
+  );
+  await act(async () => undefined);
+  expect(screen.queryByText('Setup needed')).toBeNull();
+  await act(async () => answer());
+  await signedOutShown('Codex');
+  expect(connectProvider).not.toHaveBeenCalled();
+});
+
+it('renders the row marks through AgentMark', async () => {
+  setUpSignedOut({});
+  await signedOutShown('Codex');
+  const mark = rowOf('Codex').querySelector('[data-agent-mark]');
+  expect(mark?.getAttribute('data-agent-mark')).toBe('codex:row');
+  expect(
+    rowOf('Claude Code')
+      .querySelector('[data-agent-mark]')
+      ?.getAttribute('data-agent-mark'),
+  ).toBe('claude:row');
+});
+
+it('shows a terminal-only agent’s command below the collapsed row, outside its summary, with no button', async () => {
+  setUpSignedOut({
+    entries: {
+      codex: {
+        loginCommand: 'codex login',
+        signInMethods: [{ id: 'terminal', name: 'Terminal', kind: 'terminal' }],
+      } as Partial<AgentCatalogEntry>,
+    },
+  });
+  await signedOutShown('Codex');
+  const row = rowOf('Codex');
+  expect(within(row).queryByText('Reconnect')).toBeNull();
+  expect(row.open).toBe(false);
+  const command = screen.getByText('codex login');
+  expect(row.contains(command)).toBe(false);
+  expect(summaryOf('Codex').contains(command)).toBe(false);
+  const line = command.closest('.command-chip-on-dashboard') as HTMLElement;
+  expect(line).toBeTruthy();
+  expect(line.className).toContain('mt-2');
+  expect(line.className).toContain('mb-5');
+  expect(line.className).toContain('max-w-[380px]');
+  expect(row.parentElement?.contains(line)).toBe(true);
+  expect(
+    within(line).getByRole('button', { name: 'Copy command' }),
+  ).toBeTruthy();
 });
