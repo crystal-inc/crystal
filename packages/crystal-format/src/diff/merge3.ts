@@ -3,6 +3,7 @@ import { documentPrograms, parentKey } from '../model/document';
 import type { CrystalAttrs, CrystalDocument } from '../model/types';
 import { diff } from './diff';
 import type { CrystalPatch, CrystalPatchOp } from './patch';
+import { unmovedIds } from './reorder';
 
 export interface MergePolicy {
   readonly sameAttr: 'ours' | 'theirs';
@@ -111,6 +112,44 @@ function indexTheirs(
     programs,
     themes,
     baseFontSize,
+  };
+}
+
+/** The attribute holding a node's bindings, keyed by binding target. */
+const BIND = 'bind';
+
+const bindings = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+/**
+ * Three-way merge of two `bind` values: each binding target is its own value, so a binding only
+ * one side changed takes that side's change, and one both sides changed differently resolves by
+ * policy (`conflict`). `undefined` means no binding is left.
+ */
+function mergeBindings(
+  base: unknown,
+  ours: unknown,
+  theirs: unknown,
+  oursWins: boolean,
+): { value: Record<string, unknown> | undefined; conflict: boolean } {
+  const b = bindings(base);
+  const o = bindings(ours);
+  const out = { ...bindings(theirs) };
+  let conflict = false;
+  for (const key of new Set([...Object.keys(b), ...Object.keys(o)])) {
+    if (same(b[key], o[key])) continue;
+    if (!same(b[key], out[key]) && !same(o[key], out[key])) {
+      conflict = true;
+      if (!oursWins) continue;
+    }
+    if (o[key] === undefined) delete out[key];
+    else out[key] = o[key];
+  }
+  return {
+    value: Object.keys(out).length ? out : undefined,
+    conflict,
   };
 }
 
@@ -506,7 +545,41 @@ export function merge3(
       return false;
     }
     if (theirsTouchedSubtree(topId)) pushRemovedConflict(topId, 'ours');
+    reportTheirsEscapees(topId);
     return true;
+  }
+
+  /**
+   * The removal of `topId` lands, but a base descendant ours removed with it survives because
+   * theirs moved it out of the subtree first: report each such escapee (`removed`, resolved
+   * `theirs`), as when theirs removed the top itself, so ours learns its removal of that node
+   * did not happen. A descendant ours kept is ours' own escapee and is not reported.
+   */
+  function reportTheirsEscapees(topId: string): void {
+    const outside = (id: string): boolean => {
+      const seen = new Set<string>();
+      for (
+        let cursor = theirs.nodes.get(id)?.parentId ?? null;
+        cursor !== null && !seen.has(cursor);
+        cursor = theirs.nodes.get(cursor)?.parentId ?? null
+      ) {
+        if (cursor === topId) return false;
+        seen.add(cursor);
+      }
+      return true;
+    };
+    const stack = [...(base.childOrder.get(`node:${topId}`) ?? [])];
+    while (stack.length) {
+      const current = stack.pop()!;
+      for (const child of base.childOrder.get(`node:${current}`) ?? [])
+        stack.push(child);
+      if (
+        theirs.nodes.has(current) &&
+        !ours.nodes.has(current) &&
+        outside(current)
+      )
+        pushRemovedConflict(current, 'theirs');
+    }
   }
 
   /**
@@ -554,6 +627,27 @@ export function merge3(
     if (touched)
       conflicts.push({ kind: 'page', id: pageId, resolvedWith: 'ours' });
     return true;
+  }
+
+  /**
+   * A node ours moved among the siblings under `key` that theirs took out of that list (moved
+   * elsewhere or removed) stays where theirs put it: the reorder cannot place what is no longer
+   * there, so report it rather than let the move ours asked for vanish.
+   */
+  function reportReorderedAway(key: string, order: readonly string[]): void {
+    const before = (base.childOrder.get(key) ?? []).filter((id) =>
+      order.includes(id),
+    );
+    const kept = unmovedIds(
+      before,
+      order.filter((id) => before.includes(id)),
+    );
+    const now = new Set(theirs.childOrder.get(key) ?? []);
+    for (const id of before) {
+      if (kept.has(id) || now.has(id)) continue;
+      if (!theirs.nodes.has(id)) pushRemovedConflict(id, 'theirs');
+      else conflicts.push({ kind: 'move', id, resolvedWith: 'theirs' });
+    }
   }
 
   for (const op of oursOps) {
@@ -609,7 +703,31 @@ export function merge3(
         const theirsNode = theirs.nodes.get(op.id);
         const attrs: Record<string, unknown> = {};
         const unset: string[] = [];
+        // `bind` holds one binding per target: both sides changing it merge binding by binding.
+        if (
+          theirKeys.has(BIND) &&
+          (BIND in op.attrs || op.unset.includes(BIND))
+        ) {
+          const merged = mergeBindings(
+            base.nodes.get(op.id)?.attrs[BIND],
+            op.attrs[BIND],
+            theirsNode?.attrs[BIND],
+            oursWins,
+          );
+          if (merged.conflict)
+            conflicts.push({
+              kind: 'attr',
+              id: op.id,
+              attr: BIND,
+              resolvedWith: oursWins ? 'ours' : 'theirs',
+            });
+          if (merged.value === undefined) {
+            if (theirsNode && BIND in theirsNode.attrs) unset.push(BIND);
+          } else if (!same(merged.value, theirsNode?.attrs[BIND]))
+            attrs[BIND] = merged.value;
+        }
         for (const [key, value] of Object.entries(op.attrs)) {
+          if (key === BIND && theirKeys.has(BIND)) continue;
           if (theirKeys.has(key)) {
             if (theirsNode && same(theirsNode.attrs[key], value)) continue; // Minor 6: identical result
             conflicts.push({
@@ -623,6 +741,7 @@ export function merge3(
           attrs[key] = value;
         }
         for (const key of op.unset) {
+          if (key === BIND && theirKeys.has(BIND)) continue;
           if (theirKeys.has(key)) {
             const stillPresent = theirsNode ? key in theirsNode.attrs : false;
             if (!stillPresent) continue; // Minor 6: theirs already doesn't have it either
@@ -684,6 +803,7 @@ export function merge3(
           (t.removed.has(op.parentId) || droppedAdds.has(op.parentId))
         )
           break;
+        reportReorderedAway(key, op.order);
         if (t.reordered.has(key)) {
           if (same(theirs.childOrder.get(key) ?? [], op.order)) break; // Minor 6
           conflicts.push({
