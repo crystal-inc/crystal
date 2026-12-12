@@ -47,7 +47,10 @@ const host = vi.hoisted(() => ({
   mcp: undefined as
     { relayOrigin: string; clientSetup: McpClientSetupHost } | undefined,
 }));
-vi.mock('@/platform/clientHostRegistry', () => ({ getClientHost: () => host }));
+vi.mock('@/platform/clientHostRegistry', () => ({
+  getClientHost: () => host,
+  getOptionalClientHost: () => host,
+}));
 
 type Pending = Extract<OnboardingState, { status: 'pending' }>;
 const pending = (
