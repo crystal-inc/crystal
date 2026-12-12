@@ -53,6 +53,11 @@ export interface ModelPickerView {
   readonly layout: 'set-up' | 'text-list' | 'rail';
   readonly providers: readonly PickerProviderView[];
   readonly crystalModels: readonly AgentModelSummary[];
+  /**
+   * The `AI Crystal` group's note: why the selected AI Crystal model cannot run (D4). The group
+   * shows for it even with no model to list.
+   */
+  readonly crystalNote: string | null;
   /** Selectable device models no agent owns (no adapter id), listed flat in the local section. */
   readonly agentlessModels: readonly AgentModelSummary[];
   /** The text list's "on this device" section: whether it shows, and why it is empty. */
@@ -131,18 +136,27 @@ export function modelPickerView({
   allowedModelIds,
   selectedModelId,
   status,
+  catalogPending = false,
   diagnostics = [],
 }: Readonly<{
   models: readonly AgentModelSummary[];
   catalog: AgentCatalog | undefined;
   /** The models' load state: until it is `ready` nothing says an agent is missing. */
   status: AgentModelCatalogStatus;
+  /**
+   * The agent catalog has not answered yet. Until it has, a signed-out agent looks like one never
+   * signed in, so nothing says an agent is missing or needs action, as while the models load.
+   */
+  catalogPending?: boolean;
   /** Only for the local section's note. */
   diagnostics?: readonly AgentAvailabilityDiagnostic[];
   allowedModelIds?: readonly string[];
   selectedModelId: string;
 }>): ModelPickerView {
   const selected = models.find((model) => model.id === selectedModelId);
+  const settled = status === 'ready' && !catalogPending;
+  const hasSelection = selectedModelId !== '';
+  const cannotRun = hasSelection && selected?.availability !== 'available';
   const providers = pickerProviders(models, catalog, allowedModelIds).map(
     viewOf,
   );
@@ -154,11 +168,7 @@ export function modelPickerView({
     selectedAdapter === null ? null : agentIdOfDeviceAdapter(selectedAdapter);
   // D4: a selected model that cannot run puts the reason in its provider's
   // pane. A signed-out provider keeps its fix; an absent one is added.
-  if (
-    status === 'ready' &&
-    selectedAgentId &&
-    selected?.availability !== 'available'
-  ) {
+  if (settled && selectedAgentId && cannotRun) {
     const entry = catalog?.agents.find((agent) => agent.id === selectedAgentId);
     const state: PickerProviderState = {
       kind: 'unavailable',
@@ -186,6 +196,18 @@ export function modelPickerView({
     }
   }
 
+  // D4 for a selection no device agent owns: an AI Crystal model's reason goes on the
+  // `AI Crystal` group, an agentless device model's on the local section. A missing id without
+  // a device adapter is an AI Crystal one, as the trigger's icon says.
+  const selectedNote =
+    settled && !selectedAgentId && cannotRun
+      ? unavailableMessage(selected, undefined)
+      : null;
+  const crystalNote =
+    selected?.executionLocation === 'device' ? null : selectedNote;
+  const localNote =
+    selected?.executionLocation === 'device' ? selectedNote : null;
+
   const inProviders = new Set(
     providers.flatMap((provider) => provider.models.map((m) => m.id)),
   );
@@ -196,9 +218,10 @@ export function modelPickerView({
   const localSection = {
     visible: providers.length > 0 || localModelsExpected(models, diagnostics),
     note:
-      providers.length === 0 && agentlessModels.length === 0
+      localNote ??
+      (providers.length === 0 && agentlessModels.length === 0
         ? localModelsNote(models, diagnostics)
-        : null,
+        : null),
   };
   const crystalModels = modelPickerChoices(
     models.filter((model) => model.executionLocation === 'crystal'),
@@ -209,9 +232,8 @@ export function modelPickerView({
     ...inProviders,
     ...agentlessModels.map((model) => model.id),
   ]);
-  const hasSelection = selectedModelId !== '';
   const layout: ModelPickerView['layout'] =
-    status === 'ready' &&
+    settled &&
     providers.length === 0 &&
     crystalModels.length === 0 &&
     agentlessModels.length === 0 &&
@@ -223,7 +245,7 @@ export function modelPickerView({
 
   const selectable = selectableModelIds.size;
   const needsAction =
-    status === 'ready' &&
+    settled &&
     layout !== 'set-up' &&
     ((selected !== undefined && selected.availability !== 'available') ||
       (hasSelection && selected === undefined) ||
@@ -262,6 +284,7 @@ export function modelPickerView({
     layout,
     providers,
     crystalModels,
+    crystalNote,
     agentlessModels,
     localSection,
     selectableModelIds,

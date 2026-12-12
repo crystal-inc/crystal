@@ -30,6 +30,8 @@ export function useModelPickerView({
     ...(allowedModelIds ? { allowedModelIds } : {}),
     selectedModelId: value,
     status,
+    // As Settings' readiness: until the catalog answers, signed out looks like never signed in.
+    catalogPending: catalog.isLoading,
     ...(diagnostics ? { diagnostics } : {}),
   });
 }

@@ -477,6 +477,7 @@ it('marks the trigger and keeps the menu usable when the conversation model cann
       ]}
     />,
   );
+  await catalogLoaded();
   expect(dot(trigger())).not.toBeNull();
   expect(trigger().getAttribute('aria-disabled')).toBeNull();
   await user.click(trigger());
@@ -560,6 +561,7 @@ it('keeps today’s 8 px between the icon and the label, with or without the dot
       models={[claudeModel({ availability: 'unavailable' })]}
     />,
   );
+  await catalogLoaded();
   const marked = within(trigger()).getByLabelText('On this device');
   const wrapper = marked.parentElement!;
   expect(wrapper.contains(dot(trigger()))).toBe(true);
@@ -621,4 +623,93 @@ it('explains an unavailable conversation model in its provider’s group, with t
   expect(list.getByText('Claude Sonnet is unavailable.')).toBeTruthy();
   expect(list.getByRole('option', { name: 'Claude Opus' })).toBeTruthy();
   expect(list.queryByText('Reconnect')).toBeNull();
+});
+
+it.each([
+  [
+    'an AI Crystal model that is unavailable',
+    'crystal',
+    [{ ...models[1]!, availability: 'unavailable' }],
+    'Same name is unavailable.',
+  ],
+  [
+    'an AI Crystal model that is gone',
+    'crystal:google-vertex:retired',
+    [],
+    'This model is no longer available. Start a new conversation.',
+  ],
+] as const)(
+  'explains %s on the AI Crystal group',
+  async (_name, value, list, reason) => {
+    const { user } = await renderPicker(
+      <AiModelSelect
+        status='ready'
+        value={value}
+        onChange={vi.fn()}
+        models={list as unknown as AgentModelSummary[]}
+      />,
+    );
+    await catalogLoaded();
+    expect(dot(trigger())).not.toBeNull();
+    await user.click(trigger());
+    const menu = within(screen.getByRole('listbox'));
+    // The group's own note line, right under its heading, as a device agent's reason is.
+    expect(menu.getByText('AI Crystal').nextElementSibling).toBe(
+      menu.getByText(reason),
+    );
+  },
+);
+
+it('explains an unavailable agentless device model on the local section', async () => {
+  const { user } = await renderPicker(
+    <AiModelSelect
+      status='ready'
+      value='missing-cli'
+      onChange={vi.fn()}
+      models={models}
+    />,
+  );
+  await catalogLoaded();
+  await user.click(trigger());
+  expect(
+    within(screen.getByRole('listbox')).getByText(
+      'Missing CLI is unavailable.',
+    ),
+  ).toBeTruthy();
+});
+
+it('offers no set-up and shows no dot before the agent catalog answers', async () => {
+  let answer!: (value: AgentCatalog) => void;
+  agentCatalog.mockImplementationOnce(
+    () => new Promise<AgentCatalog>((resolve) => (answer = resolve)),
+  );
+  const signedOutAgent = {
+    registry: 'current',
+    agents: [
+      {
+        id: 'claude',
+        displayName: 'Claude Code',
+        tier: 'popular',
+        everSignedIn: true,
+        lastSignInMethod: 'subscription',
+      },
+    ],
+  } as unknown as AgentCatalog;
+  const { user } = await renderPicker(
+    <AiModelSelect
+      status='ready'
+      value=''
+      onChange={vi.fn()}
+      models={[claudeModel(signedOut)]}
+    />,
+  );
+  await waitFor(() => expect(agentCatalog).toHaveBeenCalled());
+  expect(dot(trigger())).toBeNull();
+  await user.click(trigger());
+  const menu = within(screen.getByRole('listbox'));
+  expect(menu.queryByText('Set up your agents')).toBeNull();
+  expect(menu.queryByText('You’ve been signed out')).toBeNull();
+  await user.keyboard('{Escape}');
+  await act(async () => answer(signedOutAgent));
+  await waitFor(() => expect(dot(trigger())).not.toBeNull());
 });

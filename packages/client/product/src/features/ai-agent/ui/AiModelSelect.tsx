@@ -111,10 +111,11 @@ export function AiModelSelect({
                 },
               ]
             : []),
-          ...(view.crystalModels.length
+          ...(view.crystalModels.length || view.crystalNote
             ? [
                 {
                   label: 'AI Crystal',
+                  ...(view.crystalNote ? { note: view.crystalNote } : {}),
                   options: view.crystalModels.map(toOption),
                 },
               ]

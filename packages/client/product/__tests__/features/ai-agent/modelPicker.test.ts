@@ -595,3 +595,123 @@ describe('modelPickerView trigger icon before the models arrive', () => {
     },
   );
 });
+
+describe('modelPickerView selected model no device agent owns (D4)', () => {
+  const crystalDown = model(crystal.id, crystal.displayName, {
+    executionLocation: 'crystal',
+    availability: 'unavailable',
+  });
+  const agentless = model('local-1', 'Plain local');
+  const agentlessDown = model('local-1', 'Plain local', {
+    availability: 'unavailable',
+    unavailableReason: 'agent.process-startup-failed',
+  } as Partial<AgentModelSummary>);
+  const other = model('crystal:google-vertex:gemini-argon-3', 'Argon 3', {
+    executionLocation: 'crystal',
+  });
+
+  it('notes an unavailable AI Crystal model on the AI Crystal group', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [crystalDown, other],
+      selectedModelId: crystal.id,
+    });
+    expect(view.crystalNote).toBe('Flash 3 is unavailable.');
+    expect(view.crystalModels).toEqual([other]);
+    expect(view.needsAction).toBe(true);
+  });
+
+  it('notes a missing AI Crystal model on the AI Crystal group, with nothing else to list', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [],
+      selectedModelId: 'crystal:google-vertex:retired',
+    });
+    expect(view.crystalNote).toBe(
+      'This model is no longer available. Start a new conversation.',
+    );
+    expect(view.crystalModels).toEqual([]);
+    expect(view.layout).toBe('text-list');
+    expect(view.needsAction).toBe(true);
+  });
+
+  it('notes an unavailable agentless device model on the local section', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [agentlessDown, crystal],
+      selectedModelId: agentless.id,
+    });
+    expect(view.localSection).toEqual({
+      visible: true,
+      note: 'Plain local is unavailable.',
+    });
+    expect(view.crystalNote).toBeNull();
+    expect(view.needsAction).toBe(true);
+  });
+
+  it('notes nothing for an available selection or a device agent’s model', () => {
+    for (const selectedModelId of [crystal.id, agentless.id, gemini.id]) {
+      const view = modelPickerView({
+        ...base,
+        models: [
+          crystal,
+          agentless,
+          model(gemini.id, 'Gemini Pro', {
+            availability: 'unavailable',
+          }),
+        ],
+        catalog: catalog(entries.gemini!),
+        selectedModelId,
+      });
+      expect(view.crystalNote).toBeNull();
+      expect(view.localSection.note).toBeNull();
+    }
+  });
+
+  it.each(['loading', 'error'] as const)(
+    'notes nothing while the models are %s',
+    (status) => {
+      const view = modelPickerView({
+        ...base,
+        models: [],
+        status,
+        selectedModelId: 'crystal:google-vertex:retired',
+      });
+      expect(view.crystalNote).toBeNull();
+    },
+  );
+});
+
+describe('modelPickerView while the agent catalog has not answered', () => {
+  it('offers no set-up, notes nothing and asks for no action for a signed-out agent', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [opencode],
+      catalog: undefined,
+      catalogPending: true,
+      selectedModelId: opencode.id,
+    });
+    expect(view.layout).toBe('text-list');
+    expect(view.providers).toEqual([]);
+    expect(view.needsAction).toBe(false);
+
+    const empty = modelPickerView({
+      ...base,
+      models: [],
+      catalogPending: true,
+    });
+    expect(empty.layout).toBe('text-list');
+    expect(empty.needsAction).toBe(false);
+  });
+
+  it('shows the signed-out agent with its fix once the catalog answers', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [opencode],
+      catalog: catalog(entries.opencode!),
+      selectedModelId: opencode.id,
+    });
+    expect(view.providers[0]!.state.kind).toBe('signed-out');
+    expect(view.needsAction).toBe(true);
+  });
+});
