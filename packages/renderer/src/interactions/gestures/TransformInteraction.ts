@@ -545,6 +545,13 @@ function gestureOwnershipWrites(
   };
 }
 
+interface TransformModifiers {
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
+}
+
 export class TransformInteraction implements CanvasInteraction {
   private state: TransformState | null = null;
   private readonly geometry: SceneGeometryProjection;
@@ -1049,12 +1056,27 @@ export class TransformInteraction implements CanvasInteraction {
     this.applyTransform(e);
   }
 
-  private applyTransform(e: {
-    shiftKey: boolean;
-    altKey: boolean;
-    metaKey: boolean;
-    ctrlKey: boolean;
-  }): void {
+  /** The modifiers of the last sample, so a refresh repeats it exactly. */
+  private lastModifiers: TransformModifiers | null = null;
+
+  /**
+   * Handed to the snap guide store with each guide: when what a guide was
+   * measured from moves under a still pointer (a collaborator's edit, a
+   * reflow), the resize samples again, so the snapped size and its guides stay
+   * one decision instead of the guide being dropped.
+   */
+  private readonly refreshSnap = (): void => {
+    if (this.isActive && this.lastModifiers)
+      this.applyTransform(this.lastModifiers);
+  };
+
+  private applyTransform(e: TransformModifiers): void {
+    this.lastModifiers = {
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+    };
     if (this.endpointInteraction.isActive) {
       this.endpointInteraction.move(this.lastWorldPoint, e.shiftKey);
       if (!this.endpointInteraction.isActive) this.removeKeyListeners();
@@ -1514,7 +1536,7 @@ export class TransformInteraction implements CanvasInteraction {
           writeError,
         )
       : [];
-    if (guides.length) store?.setGuides(guides);
+    if (guides.length) store?.setGuides(guides, { refresh: this.refreshSnap });
     else store?.clearGuides();
   }
 

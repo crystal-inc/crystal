@@ -238,6 +238,53 @@ describe('TransformInteraction resize snapping: the correction lands in the righ
     }
   });
 
+  it('re-snaps, rather than dropping its guide, when the snap source moves mid-resize', async () => {
+    const graph = offsetFrameScene();
+    const selected = new Set(['a']);
+    const { ctx } = makeCtx(graph, selected);
+    const store = new SnapGuideStore();
+    ctx.requestRender = vi.fn();
+    const otherPlugin = ctx.getPlugin.bind(ctx);
+    vi.spyOn(ctx, 'getPlugin').mockImplementation((name) =>
+      name === 'snap' ? store : otherPlugin(name),
+    );
+    store.init(ctx);
+    const grab = handlePoint(graph, ctx, selected, 'e');
+    const target = { x: grab.x + 20, y: grab.y };
+    const interaction = new TransformInteraction(ctx);
+    const guideValues = () =>
+      store
+        .getGuides()
+        .filter((g) => g.sourceId === 'target')
+        .map((g) => g.value);
+    try {
+      expect(
+        interaction.onPointerDown(
+          ptr('pointerdown', grab.x, grab.y),
+          grab,
+          RECT,
+        ),
+      ).toBe(true);
+      interaction.onPointerMove(
+        ptr('pointermove', target.x, target.y),
+        target,
+        RECT,
+      );
+      expect(guideValues()).toContain(433);
+      // A collaborator moves the target 2 px right; the pointer stays still.
+      // The edge (dragged to 430) is still within reach of 435.
+      graph.updateComponent('target', 'transform', { x: 135 });
+      store.update();
+      expect(guideValues()).toContain(435);
+      await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+      // The commit lands on the moved edge, not the stale snap.
+      expect(transformOf(graph, 'a')).toMatchObject({ x: 10, width: 125 });
+    } finally {
+      store.destroy();
+      graph.destroy();
+    }
+  });
+
   it('snaps inside an offset frame and clears the guide only while Control bypasses snapping', async () => {
     const graph = offsetFrameScene();
     const selectedIds = new Set(['a']);
@@ -422,6 +469,7 @@ it.each([
           sourceId: 'target',
         }),
       ]),
+      expect.anything(),
     );
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
   },
