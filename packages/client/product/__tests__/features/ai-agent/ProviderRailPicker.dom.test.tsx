@@ -1,0 +1,344 @@
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AgentCatalog, AgentModelSummary } from '@repo/api-contracts';
+import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
+import { renderWithProductData } from '../../_test-utils';
+
+const connectAgent = vi.fn();
+const connectProvider = vi.fn();
+const agentCatalog = vi.fn(async () => catalog);
+let catalog: AgentCatalog;
+
+vi.mock('@/platform', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/platform')>();
+  return {
+    ...original,
+    getClientHost: () => ({
+      ...original.getClientHost(),
+      localAi: { agentCatalog, connectAgent, connectProvider },
+    }),
+  };
+});
+
+const claudeEntry = { id: 'claude', displayName: 'Claude Code' };
+const codexEntry = { id: 'codex', displayName: 'Codex' };
+const geminiEntry = { id: 'acp:gemini', displayName: 'Gemini CLI' };
+
+function setCatalog(...agents: object[]) {
+  catalog = {
+    registry: 'current',
+    agents: agents.map((agent) => ({ tier: 'popular', ...agent })),
+  } as unknown as AgentCatalog;
+}
+
+beforeEach(() => {
+  setCatalog(claudeEntry, codexEntry, geminiEntry);
+  agentCatalog.mockClear();
+  connectAgent.mockReset().mockResolvedValue({ phase: 'not-signed-in' });
+  connectProvider.mockReset().mockResolvedValue({ phase: 'connected' });
+});
+afterEach(cleanup);
+
+const signedOut = {
+  availability: 'unavailable',
+  unavailableReason: 'agent.provider-not-authenticated',
+} as const;
+
+const device = (id: string, displayName: string, extra = {}) =>
+  ({
+    id,
+    displayName,
+    executionLocation: 'device',
+    availability: 'available',
+    ...extra,
+  }) as AgentModelSummary;
+
+const claude = device('device:claude-code-cli:sonnet', 'Claude Sonnet');
+const claudeOpus = device('device:claude-code-cli:opus', 'Claude Opus');
+const codex = device('device:codex-cli:gpt-sol-5', 'GPT Sol');
+const gemini = device('device:acp:gemini:pro', 'Gemini Pro');
+const crystal = {
+  id: 'crystal:flash',
+  displayName: 'Flash 3',
+  executionLocation: 'crystal',
+  availability: 'available',
+} as AgentModelSummary;
+
+async function renderPicker(
+  models: AgentModelSummary[],
+  value = claude.id,
+  { expectRail = true, onChange = vi.fn() } = {},
+) {
+  const rendered = await renderWithProductData(
+    <AiModelSelect
+      status='ready'
+      models={models}
+      value={value}
+      onChange={onChange}
+    />,
+    { routed: true },
+  );
+  await waitFor(() => expect(agentCatalog).toHaveBeenCalled());
+  await act(async () => {
+    await agentCatalog.mock.results[0]!.value;
+  });
+  // The catalog has been applied: the picker is the rail (or, below the threshold, the list).
+  await waitFor(() =>
+    expect(trigger().getAttribute('aria-haspopup')).toBe(
+      expectRail ? 'dialog' : 'listbox',
+    ),
+  );
+  return { ...rendered, onChange };
+}
+
+const trigger = () => screen.getByRole('combobox', { name: 'AI model' });
+const popover = () => screen.getByRole('dialog', { name: 'AI model' });
+const rail = () => within(popover()).getByRole('group', { name: 'Providers' });
+const dot = (root: ParentNode) =>
+  root.querySelector('[data-picker-warning-dot]');
+
+it('gives more than two providers the rail, not the listbox, in rail order', async () => {
+  const { user } = await renderPicker([claude, codex, gemini]);
+  await user.click(trigger());
+  expect(popover()).toBeTruthy();
+  const tiles = within(rail()).getAllByRole('button');
+  expect(tiles.map((tile) => tile.getAttribute('aria-label'))).toEqual([
+    'Claude Code',
+    'Codex',
+    'Gemini CLI',
+  ]);
+  // No logo: the first letter, in the same tile.
+  expect(tiles[2]!.textContent).toBe('G');
+  expect(tiles.map((tile) => tile.getAttribute('aria-pressed'))).toEqual([
+    'true',
+    'false',
+    'false',
+  ]);
+});
+
+it('shows the selected model’s provider with its note and a check on the model', async () => {
+  const { user } = await renderPicker([claude, claudeOpus, codex, gemini]);
+  await user.click(trigger());
+  const pane = within(popover());
+  expect(pane.getByText('via your Claude Code sign-in')).toBeTruthy();
+  const options = pane.getAllByRole('option');
+  expect(options.map((option) => option.textContent)).toEqual([
+    'Claude Sonnet',
+    'Claude Opus',
+  ]);
+  expect(options.map((option) => option.getAttribute('aria-selected'))).toEqual(
+    ['true', 'false'],
+  );
+});
+
+it('changes only the pane on a tile click, then picks a model and closes', async () => {
+  const { user, onChange } = await renderPicker([claude, codex, gemini]);
+  await user.click(trigger());
+  await user.click(within(rail()).getByRole('button', { name: 'Codex' }));
+  expect(popover()).toBeTruthy();
+  expect(onChange).not.toHaveBeenCalled();
+  expect(
+    within(rail())
+      .getByRole('button', { name: 'Codex' })
+      .getAttribute('aria-pressed'),
+  ).toBe('true');
+  expect(within(popover()).getByText('via your Codex sign-in')).toBeTruthy();
+  await user.click(within(popover()).getByRole('option', { name: /GPT Sol/ }));
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(codex.id);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('closes on Escape and on an outside click', async () => {
+  const { user, onChange } = await renderPicker([claude, codex, gemini]);
+  await user.click(trigger());
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await user.click(trigger());
+  await user.click(document.body);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it('marks a terminal-only signed-out tile and shows its command, with no Reconnect', async () => {
+  setCatalog(claudeEntry, codexEntry, {
+    ...geminiEntry,
+    everSignedIn: true,
+    loginCommand: 'gemini',
+    signInMethods: [],
+  });
+  const { user } = await renderPicker([
+    claude,
+    codex,
+    device(gemini.id, 'Gemini Pro', signedOut),
+  ]);
+  await user.click(trigger());
+  const tile = within(rail()).getByRole('button', { name: 'Gemini CLI' });
+  expect(dot(tile)).not.toBeNull();
+  expect(dot(within(rail()).getByRole('button', { name: 'Codex' }))).toBeNull();
+  await user.click(tile);
+  const pane = within(popover());
+  expect(pane.getByText('You’ve been signed out')).toBeTruthy();
+  expect(pane.getByText('gemini')).toBeTruthy();
+  expect(pane.getByRole('button', { name: 'Copy command' })).toBeTruthy();
+  expect(pane.queryByRole('button', { name: 'Reconnect' })).toBeNull();
+});
+
+it('gives a button-capable signed-out tile Reconnect and no command', async () => {
+  setCatalog(
+    claudeEntry,
+    {
+      ...codexEntry,
+      everSignedIn: true,
+      lastSignInMethod: 'subscription',
+    },
+    geminiEntry,
+  );
+  const { user } = await renderPicker([
+    claude,
+    device(codex.id, 'GPT Sol', signedOut),
+    gemini,
+  ]);
+  await user.click(trigger());
+  await user.click(within(rail()).getByRole('button', { name: 'Codex' }));
+  const pane = within(popover());
+  expect(pane.queryByRole('button', { name: 'Copy command' })).toBeNull();
+  await user.click(pane.getByRole('button', { name: 'Reconnect' }));
+  await waitFor(() =>
+    expect(connectProvider).toHaveBeenCalledExactlyOnceWith(
+      'codex',
+      { action: 'start', method: 'subscription' },
+      expect.any(AbortSignal),
+    ),
+  );
+});
+
+it('reads Reconnecting… on the pane’s action while its reconnect runs', async () => {
+  setCatalog(
+    claudeEntry,
+    {
+      ...codexEntry,
+      everSignedIn: true,
+      lastSignInMethod: 'subscription',
+    },
+    geminiEntry,
+  );
+  connectProvider.mockReturnValue(new Promise(() => undefined));
+  const { user } = await renderPicker([
+    claude,
+    device(codex.id, 'GPT Sol', signedOut),
+    gemini,
+  ]);
+  await user.click(trigger());
+  await user.click(within(rail()).getByRole('button', { name: 'Codex' }));
+  await user.click(
+    within(popover()).getByRole('button', { name: 'Reconnect' }),
+  );
+  const pending = await within(popover()).findByRole('button', {
+    name: 'Reconnecting…',
+  });
+  await user.click(pending);
+  expect(connectProvider).toHaveBeenCalledTimes(1);
+  // Another provider's pane keeps its own state.
+  await user.click(within(rail()).getByRole('button', { name: 'Gemini CLI' }));
+  expect(within(popover()).queryByText('Reconnecting…')).toBeNull();
+});
+
+it('explains an unavailable conversation model in its pane, with the provider’s models', async () => {
+  setCatalog(
+    { ...claudeEntry, unavailableMessage: 'Not on your plan.' },
+    codexEntry,
+    geminiEntry,
+  );
+  const { user } = await renderPicker([
+    device(claude.id, 'Claude Sonnet', { availability: 'unavailable' }),
+    claudeOpus,
+    codex,
+    gemini,
+  ]);
+  await user.click(trigger());
+  const pane = within(popover());
+  expect(pane.getByText('Not on your plan.')).toBeTruthy();
+  expect(pane.queryByRole('button', { name: 'Reconnect' })).toBeNull();
+  expect(
+    pane.getAllByRole('option').map((option) => option.textContent),
+  ).toEqual(['Claude Opus']);
+});
+
+it('ends the rail with an AI Crystal tile that lists AI Crystal models', async () => {
+  const { user, onChange } = await renderPicker([
+    claude,
+    codex,
+    gemini,
+    crystal,
+  ]);
+  await user.click(trigger());
+  const tiles = within(rail()).getAllByRole('button');
+  expect(tiles.map((tile) => tile.getAttribute('aria-label'))).toEqual([
+    'Claude Code',
+    'Codex',
+    'Gemini CLI',
+    'AI Crystal',
+  ]);
+  await user.click(tiles[3]!);
+  await user.click(within(popover()).getByRole('option', { name: 'Flash 3' }));
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(crystal.id);
+});
+
+it('opens on the AI Crystal pane for an AI Crystal selection, with its note', async () => {
+  const down = { ...crystal, availability: 'unavailable' } as AgentModelSummary;
+  const { user } = await renderPicker(
+    [claude, codex, gemini, down],
+    crystal.id,
+  );
+  await user.click(trigger());
+  expect(
+    within(rail())
+      .getByRole('button', { name: 'AI Crystal' })
+      .getAttribute('aria-pressed'),
+  ).toBe('true');
+  expect(within(popover()).getByText('Flash 3 is unavailable.')).toBeTruthy();
+});
+
+it('does not count AI Crystal toward the threshold', async () => {
+  const { user } = await renderPicker([claude, codex, crystal], claude.id, {
+    expectRail: false,
+  });
+  await user.click(trigger());
+  expect(screen.getByRole('listbox')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('moves between tiles and rows with the arrow keys, and between rail and pane with Tab', async () => {
+  const { user } = await renderPicker([claude, claudeOpus, codex, gemini]);
+  await user.click(trigger());
+  const tiles = within(rail()).getAllByRole('button');
+  tiles[0]!.focus();
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(tiles[1]);
+  await user.keyboard('{ArrowUp}{ArrowUp}');
+  expect(document.activeElement).toBe(tiles[2]);
+  await user.keyboard('{Home}');
+  expect(document.activeElement).toBe(tiles[0]);
+  await user.tab();
+  const options = within(popover()).getAllByRole('option');
+  expect(document.activeElement).toBe(options[0]);
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(options[1]);
+  await user.keyboard('{Enter}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('is inert when disabled', async () => {
+  const { user } = await renderWithProductData(
+    <AiModelSelect
+      status='ready'
+      models={[claude, codex, gemini]}
+      value={claude.id}
+      onChange={vi.fn()}
+      disabled
+    />,
+    { routed: true },
+  );
+  await user.click(trigger());
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

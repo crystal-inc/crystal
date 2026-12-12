@@ -13,6 +13,7 @@ import {
   type AgentModelCatalogStatus,
 } from '@/features/ai-agent/domain/aiNotices';
 import { PickerWarningDot } from './PickerWarningDot';
+import { ProviderRailPicker } from './ProviderRailPicker';
 import { TerminalFix } from './TerminalFix';
 
 const ACTION_PREFIX = 'action:';
@@ -66,8 +67,9 @@ function providerGroup(provider: PickerProviderView): SelectGroup {
 }
 
 /**
- * The model picker (text-list layout). It picks, and offers the one fix of a signed-out
- * provider. What the picker shows is derived in `modelPickerView`.
+ * The model picker: the text list, or the provider rail for more than two device providers. It
+ * picks, and offers the one fix of a signed-out provider. What it shows is derived in
+ * `modelPickerView`.
  */
 export function AiModelSelect({
   models,
@@ -144,9 +146,40 @@ export function AiModelSelect({
         className={view.needsAction ? undefined : 'mr-1'}
       />
     );
+  const leadingIcon = icon ? (
+    view.needsAction ? (
+      <span className='relative mr-1 flex'>
+        {icon}
+        <PickerWarningDot
+          ring='--app-surface-bg'
+          className='absolute -top-[3px] -right-[3px]'
+        />
+      </span>
+    ) : (
+      icon
+    )
+  ) : undefined;
   const reconnecting = (next: string) =>
     view.providers.find(
       (provider) => next === `${RECONNECT_PREFIX}${provider.agentId}`,
+    );
+  if (view.layout === 'rail')
+    return (
+      <div className='flex min-w-0'>
+        <ProviderRailPicker
+          view={view}
+          value={value}
+          // Reconnect only exists in the open popover, so a stray key press never starts a sign-in.
+          onSelectModel={(next) => {
+            if (view.selectableModelIds.has(next)) onChange(next);
+          }}
+          onReconnect={(agentId) => void picker.reconnect(agentId)}
+          onOpen={picker.onOpen}
+          pendingAgentId={picker.pendingAgentId}
+          disabled={disabled || view.inert}
+          leadingIcon={leadingIcon}
+        />
+      </div>
     );
   return (
     // A flex row, so the trigger is a shrinkable flex item: in a plain block it
@@ -171,21 +204,7 @@ export function AiModelSelect({
         placeholder={view.triggerLabel}
         appearance='plain'
         selectionLabel='option'
-        {...(icon
-          ? {
-              leadingIcon: view.needsAction ? (
-                <span className='relative mr-1 flex'>
-                  {icon}
-                  <PickerWarningDot
-                    ring='--app-surface-bg'
-                    className='absolute -top-[3px] -right-[3px]'
-                  />
-                </span>
-              ) : (
-                icon
-              ),
-            }
-          : {})}
+        {...(leadingIcon ? { leadingIcon } : {})}
         menuSurface='floating'
         menuMinWidth={280}
         className='min-w-0 max-w-56 focus-visible:outline-foreground'

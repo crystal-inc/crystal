@@ -26,7 +26,7 @@ export function useModelPicker({
   value: string;
   status: AgentModelCatalogStatus;
 }>) {
-  const { reconnect, recheck } = useReconnectAgent();
+  const { reconnect, recheck, pendingAgentId } = useReconnectAgent();
   const openAgentSettings = useOpenSettings('agents');
   const view = useModelPickerView({
     models,
@@ -37,6 +37,8 @@ export function useModelPicker({
   });
   return {
     view,
+    /** The agent whose reconnect is running. */
+    pendingAgentId,
     /** D2 (owner-open): a sign-in that needs an API key goes to Settings → Agents. */
     reconnect: async (agentId: AgentId) => {
       if ((await reconnect(agentId)) === 'needs-api-key') openAgentSettings();
