@@ -5,7 +5,12 @@ import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useRef, useState } from 'react';
 
 import { useMountEffect } from '@repo/shared/react';
-import { type ProjectAccess, type ProjectRecord } from '@repo/api-contracts';
+import {
+  type ProjectAccess,
+  type ProjectRecord,
+  RESOURCE_NAME_MAX_LENGTH,
+  RESOURCE_DESCRIPTION_MAX_LENGTH,
+} from '@repo/api-contracts';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 
@@ -102,7 +107,7 @@ function SettingsForm({
           value={name}
           disabled={!canEdit || pending}
           onChange={(e) => setName(e.target.value)}
-          maxLength={256}
+          maxLength={RESOURCE_NAME_MAX_LENGTH}
           required
         />
       </label>
@@ -112,7 +117,7 @@ function SettingsForm({
           className='rounded-lg bg-app-control p-2'
           value={description}
           disabled={!canEdit || pending}
-          maxLength={2000}
+          maxLength={RESOURCE_DESCRIPTION_MAX_LENGTH}
           onChange={(e) => setDescription(e.target.value)}
         />
       </label>

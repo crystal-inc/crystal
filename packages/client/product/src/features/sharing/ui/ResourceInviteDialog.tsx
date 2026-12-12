@@ -1,3 +1,4 @@
+import { ACCOUNT_EMAIL_MAX_LENGTH } from '@repo/api-contracts';
 import { useState, type MutableRefObject } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
@@ -53,7 +54,7 @@ export function ResourceInviteDialog({
             autoFocus
             required
             type='email'
-            maxLength={320}
+            maxLength={ACCOUNT_EMAIL_MAX_LENGTH}
             value={email}
             disabled={actions.isPending}
             onChange={(event) => {
