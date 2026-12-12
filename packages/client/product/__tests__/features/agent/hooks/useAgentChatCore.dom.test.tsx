@@ -18,9 +18,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type {
+  AgentCatalog,
   AgentSessionModelOption,
   AgentSessionSummary,
 } from '@repo/api-contracts';
+import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import {
   useAgentChatCore,
@@ -52,6 +54,24 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useSceneGraph: () => ({ getNode: editor.getNode }),
   useSelectionActions: () => ({ setSelection: editor.setSelection }),
 }));
+
+// A pass-through spy: what the hook tells the chat view about the session's agent.
+const chatView = vi.hoisted(() => ({ calls: [] as unknown[] }));
+vi.mock('@/features/agent/domain/agentChatView', async (importOriginal) => {
+  const original =
+    await importOriginal<
+      typeof import('@/features/agent/domain/agentChatView')
+    >();
+  return {
+    ...original,
+    buildAgentChatView: (
+      input: Parameters<typeof original.buildAgentChatView>[0],
+    ) => {
+      chatView.calls.push(input.sessionAgent);
+      return original.buildAgentChatView(input);
+    },
+  };
+});
 
 let localDoc: Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 beforeEach(async () => {
@@ -154,6 +174,85 @@ describe('useAgentChatCore', () => {
     );
     expect(h.result.current.state.selectedModelId).toBe(signedOut.id);
     expect(h.result.current.state.notices).toEqual([]);
+  });
+
+  describe('names the session’s agent as the picker does', () => {
+    const signedOut = {
+      id: 'device:claude-code-cli:sonnet',
+      displayName: 'Claude Sonnet',
+      executionLocation: 'device',
+      availability: 'unavailable',
+      unavailableReason: 'agent.provider-not-authenticated',
+    } as AgentSessionModelOption;
+    const signedOutSession = (
+      catalog?: AgentCatalog,
+    ): ReturnType<typeof setup> => {
+      chatView.calls = [];
+      const h = setup(
+        { sessionId: 's-existing' },
+        [
+          {
+            ...session('s-existing'),
+            model: { id: signedOut.id, executionLocation: 'device' },
+          },
+        ],
+        [signedOut],
+      );
+      if (catalog)
+        act(() =>
+          h.fake.service.queries.client.setQueryData(
+            agentQueryKeys.catalog(),
+            catalog,
+          ),
+        );
+      return h;
+    };
+
+    it('by its native name while the catalog does not list it', async () => {
+      const h = signedOutSession();
+      await waitFor(() =>
+        expect(h.result.current.state.models).toHaveLength(1),
+      );
+      expect(chatView.calls.at(-1)).toEqual({
+        signIn: 'never-signed-in',
+        displayName: 'Claude Code',
+      });
+    });
+
+    it('by its catalog name once listed, in the signed-out outcome of its last failed turn', async () => {
+      const h = signedOutSession({
+        registry: 'current',
+        agents: [
+          {
+            id: 'claude',
+            displayName: 'Claude Code (catalog)',
+            tier: 'popular',
+            everSignedIn: true,
+          },
+        ],
+      } as AgentCatalog);
+      h.fake.emit(
+        's-existing',
+        't-failed',
+        {
+          kind: 'turn.queued',
+          ordinal: 1,
+          text: 'Make a card',
+          editorContext: { pageId: 'page-1', selectedIds: [] },
+          attachmentIds: [],
+        },
+        { kind: 'turn.failed', code: 'model-failed' },
+      );
+      await waitFor(() =>
+        expect(h.result.current.state.turns.at(-1)?.outcome?.message).toBe(
+          'You’ve been signed out of Claude Code (catalog).',
+        ),
+      );
+      expect(chatView.calls.at(-1)).toEqual({
+        signIn: 'signed-out',
+        displayName: 'Claude Code (catalog)',
+      });
+    });
   });
 
   it('asks for no action when the session’s model is available', async () => {

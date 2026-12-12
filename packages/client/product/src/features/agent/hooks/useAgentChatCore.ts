@@ -29,7 +29,10 @@ import {
   type AgentModelCatalogStatus,
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
-import { deviceAgentSignIn } from '@/features/ai-agent/domain/deviceAgents';
+import {
+  deviceAgentSignIn,
+  providerName,
+} from '@/features/ai-agent/domain/deviceAgents';
 import { deviceAdapterOf } from '@/features/ai-agent/domain/deviceOfferingId';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
@@ -238,8 +241,9 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         : undefined;
   const savedModel = models.find((model) => model.id === savedModelId);
   const adapterId = savedModel && deviceAdapterOf(savedModel);
+  const agentId = adapterId ? agentIdOfDeviceAdapter(adapterId) : undefined;
   const agentEntry = catalogQuery.data?.agents.find(
-    (entry) => entry.id === (adapterId && agentIdOfDeviceAdapter(adapterId)),
+    (entry) => entry.id === agentId,
   );
   const sessionAgent =
     adapterId && savedModel?.executionLocation === 'device'
@@ -248,8 +252,9 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
             models.filter((model) => deviceAdapterOf(model) === adapterId),
             agentEntry,
           ),
-          ...(agentEntry?.displayName
-            ? { displayName: agentEntry.displayName }
+          // The picker's name for the agent: a native one is named before the catalog lists it.
+          ...(agentId
+            ? { displayName: providerName(agentId, agentEntry) }
             : {}),
         }
       : undefined;
