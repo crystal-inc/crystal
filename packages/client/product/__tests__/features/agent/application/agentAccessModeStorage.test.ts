@@ -36,3 +36,30 @@ it('moves the draft mode to the new session', () => {
   expect(storage.read('draft:doc-1')).toBeNull();
   expect(storage.read('chat-1')).toBe('ask');
 });
+
+it('keeps the draft until its latest handoff completes', () => {
+  const storage = createAgentAccessModeStorage('account-a');
+  storage.save('draft:doc-1', 'ask');
+  storage.prepareDraftHandoff('draft:doc-1', 'chat-1');
+  storage.prepareDraftHandoff('draft:doc-1', 'chat-2');
+
+  storage.completeDraftHandoff('chat-1');
+  expect(storage.read('draft:doc-1')).toBe('ask');
+  expect(storage.read('chat-1')).toBe('ask');
+  expect(storage.read('chat-2')).toBe('ask');
+
+  storage.completeDraftHandoff('chat-2');
+  expect(storage.read('draft:doc-1')).toBeNull();
+  expect(storage.read('chat-2')).toBe('ask');
+});
+
+it('preserves a draft changed during a handoff', () => {
+  const storage = createAgentAccessModeStorage('account-a');
+  storage.save('draft:doc-1', 'ask');
+  storage.prepareDraftHandoff('draft:doc-1', 'chat-1');
+  storage.save('draft:doc-1', 'accept-edits');
+
+  storage.completeDraftHandoff('chat-1');
+  expect(storage.read('draft:doc-1')).toBe('accept-edits');
+  expect(storage.read('chat-1')).toBe('ask');
+});

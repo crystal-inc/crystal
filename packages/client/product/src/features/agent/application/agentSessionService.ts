@@ -8,7 +8,6 @@ import {
   getWorkspaceOriginKind,
 } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { workspaceRefKey } from '@repo/workspace';
-import { getOptionalClientHost } from '@/platform/clientHostRegistry';
 import { deviceAdapterOf } from '@/features/ai-agent/domain/deviceOfferingId';
 import {
   agentAccessModeSessionKey,
@@ -34,7 +33,6 @@ import {
   agentIdOfDeviceAdapter,
   hasAtMostCodePoints,
   type AgentAvailabilityDiagnostic,
-  type AgentCatalog,
   type AgentEditorContext,
   type AgentLookImage,
   type AgentSendMessageInput,
@@ -49,7 +47,7 @@ import {
 import type { ApiClient } from '@/shared/api/client';
 import type { LocalAgentClient } from '../local/localAgentClient';
 import { accessModeForTurn } from '../domain/agentAccessModes';
-import { agentQueryKeys } from '../queries/queryKeys';
+import { agentCatalogQueryOptions } from '../queries/agentCatalogQuery';
 import type { RequestAuthorization } from '@/features/auth/authSession';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
@@ -918,7 +916,7 @@ export function createAgentSessionService(
     sessionRequests.set(created.sessionId, request);
     sessionModels.set(created.sessionId, created.model);
     if (request.onDevice)
-      accessModes?.move(
+      accessModes?.prepareDraftHandoff(
         agentAccessModeSessionKey(documentKey, null),
         created.sessionId,
       );
@@ -932,25 +930,21 @@ export function createAgentSessionService(
   ) => {
     const adapterId = model && deviceAdapterOf(model);
     const agentId = adapterId && agentIdOfDeviceAdapter(adapterId);
-    if (!agentId) return undefined;
+    if (!agentId) return accessModes?.read(sessionId) ?? undefined;
     const client = queries.client;
-    const queryKey = agentQueryKeys.catalog();
-    const host = getOptionalClientHost()?.localAi;
-    const readCatalog = host?.agentCatalog?.bind(host);
+    const options = agentCatalogQueryOptions();
     const catalog =
-      client.getQueryData<AgentCatalog>(queryKey) ??
-      (readCatalog
+      client.getQueryData(options.queryKey) ??
+      (options.enabled
         ? await client
-            .ensureQueryData({
-              queryKey,
-              queryFn: ({ signal }) => readCatalog(signal),
-              retry: false,
-            })
+            .ensureQueryData({ ...options, retry: false })
             .catch(() => undefined)
         : undefined);
     const entry = catalog?.agents.find(({ id }) => id === agentId);
     const stored = accessModes?.read(sessionId) ?? null;
-    const mode = accessModeForTurn(stored, entry ?? null);
+    // Discovery can fail while a previously chosen mode still applies to the turn.
+    if (!entry) return stored ?? undefined;
+    const mode = accessModeForTurn(stored, entry);
     if (stored === null && mode !== undefined)
       accessModes?.save(sessionId, mode);
     return mode;
@@ -1217,6 +1211,7 @@ export function createAgentSessionService(
               context: { accessMode },
             })
           : await request.api.agent.sendMessage(message);
+      if (request.onDevice) accessModes?.completeDraftHandoff(sessionId);
       if (request.onDevice && model)
         sessionModels.set(sessionId, {
           id: model.id,

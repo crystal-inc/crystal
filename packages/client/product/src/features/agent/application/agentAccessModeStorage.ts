@@ -17,6 +17,10 @@ export function createAgentAccessModeStorage(accountId: string) {
   const listeners = new Set<() => void>();
   // Keep the user's choice for the current lifetime if browser storage refuses a write.
   const unsaved = new Map<string, AgentAccessMode | null>();
+  const draftHandoffs = new Map<
+    string,
+    { draftKey: string; mode: AgentAccessMode }
+  >();
   let disposed = false;
 
   const readStored = (key: string) => {
@@ -36,21 +40,46 @@ export function createAgentAccessModeStorage(accountId: string) {
     else unsaved.set(key, mode);
   };
   const notify = () => listeners.forEach((listener) => listener());
+  const retireDraftHandoffs = (draftKey: string) => {
+    for (const [sessionKey, handoff] of draftHandoffs)
+      if (handoff.draftKey === draftKey) draftHandoffs.delete(sessionKey);
+  };
+  const stageDraftHandoff = (draftKey: string, sessionKey: string) => {
+    if (disposed || draftKey === sessionKey) return false;
+    retireDraftHandoffs(draftKey);
+    const mode = read(draftKey);
+    if (mode === null) return false;
+    write(sessionKey, mode);
+    draftHandoffs.set(sessionKey, { draftKey, mode });
+    return true;
+  };
+  const finishDraftHandoff = (sessionKey: string) => {
+    const handoff = draftHandoffs.get(sessionKey);
+    if (!handoff) return false;
+    draftHandoffs.delete(sessionKey);
+    if (read(handoff.draftKey) !== handoff.mode) return false;
+    if (unsaved.has(sessionKey)) unsaved.set(handoff.draftKey, null);
+    else write(handoff.draftKey, null);
+    return true;
+  };
 
   return {
     read,
     save(key: string, mode: AgentAccessMode) {
       if (disposed) return;
+      retireDraftHandoffs(key);
       write(key, mode);
       notify();
     },
+    prepareDraftHandoff(draftKey: string, sessionKey: string) {
+      if (stageDraftHandoff(draftKey, sessionKey)) notify();
+    },
+    completeDraftHandoff(sessionKey: string) {
+      if (finishDraftHandoff(sessionKey)) notify();
+    },
     move(fromKey: string, toKey: string) {
-      if (disposed || fromKey === toKey) return;
-      const mode = read(fromKey);
-      if (mode === null) return;
-      write(toKey, mode);
-      if (unsaved.has(toKey)) unsaved.set(fromKey, null);
-      else write(fromKey, null);
+      if (!stageDraftHandoff(fromKey, toKey)) return;
+      finishDraftHandoff(toKey);
       notify();
     },
     subscribe(listener: () => void) {
@@ -63,6 +92,7 @@ export function createAgentAccessModeStorage(accountId: string) {
       disposed = true;
       listeners.clear();
       unsaved.clear();
+      draftHandoffs.clear();
     },
   };
 }

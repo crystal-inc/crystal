@@ -1,5 +1,7 @@
 import type { AgentAccessMode, AgentCatalogEntry } from '@repo/api-contracts';
 
+export { AGENT_ACCESS_MODE_LABELS } from '@/features/ai-agent/domain/aiNotices';
+
 type AccessModeEntry = Pick<
   AgentCatalogEntry,
   'accessModes' | 'defaultAccessMode'

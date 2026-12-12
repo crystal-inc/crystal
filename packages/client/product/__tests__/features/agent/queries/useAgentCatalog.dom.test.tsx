@@ -10,8 +10,9 @@ const agentCatalog = vi.fn<(signal?: AbortSignal) => Promise<AgentCatalog>>();
 vi.mock('@/features/agent/context/AgentSessionContext', () => ({
   useOptionalAgentSessionService: () => ({ queries: { client } }),
 }));
-vi.mock('@/platform', () => ({
-  getClientHost: () => ({ localAi: { agentCatalog } }),
+vi.mock('@/platform/clientHostRegistry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/clientHostRegistry')>()),
+  getOptionalClientHost: () => ({ localAi: { agentCatalog } }),
 }));
 
 afterEach(() => {
