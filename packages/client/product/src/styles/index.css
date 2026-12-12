@@ -996,6 +996,41 @@
   --agent-setup-panel-inset: 0;
 }
 
+/* A terminal command chip (`features/ai-agent/ui/CommandChip`) reads its own tokens; each surface
+   that shows it maps them onto its colours. The default is a panel or the composer's card. */
+:root {
+  --command-chip-bg: var(--panel-input-bg);
+  --command-chip-text: var(--foreground);
+  --command-chip-icon: var(--foreground-muted);
+}
+/* The floating inverted menu (the model picker's pane). */
+.command-chip-on-inverted {
+  --command-chip-bg: color-mix(
+    in srgb,
+    var(--floating-inverted-fg) 8%,
+    transparent
+  );
+  --command-chip-text: var(--floating-inverted-fg);
+  --command-chip-icon: color-mix(
+    in srgb,
+    var(--floating-inverted-fg) 70%,
+    transparent
+  );
+}
+/* The app-corner toast, which renders in a portal outside any surface's scope. */
+.command-chip-on-toast {
+  --command-chip-bg: color-mix(in srgb, var(--toast-text) 8%, transparent);
+  --command-chip-text: var(--toast-text);
+  --command-chip-icon: color-mix(in srgb, var(--toast-text) 70%, transparent);
+}
+/* Settings, on the dashboard's cards. */
+.agent-setup-dashboard,
+.command-chip-on-dashboard {
+  --command-chip-bg: var(--dashboard-well);
+  --command-chip-text: var(--dashboard-text);
+  --command-chip-icon: var(--dashboard-text-secondary);
+}
+
 /* Crystal in your agents: while the Mac is searched a highlight sweeps down the app rows in a
    wave; found apps then rise in one after another and their ticks pop in; adding turns each tick
    into a spinner and the answer pops back in, in the same order. `--onboarding-mcp-index` is the
