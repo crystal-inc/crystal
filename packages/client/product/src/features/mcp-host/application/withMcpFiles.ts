@@ -17,6 +17,7 @@ import {
   isJsonObject,
   toolError,
   type JsonObject,
+  type McpCallContext,
   type McpExecutionPort,
   type McpToolResult,
 } from '@repo/api-contracts/mcp-host/relay';
@@ -34,6 +35,8 @@ export interface McpFileLibrary {
   >;
   /** A new empty file, never opened for the user. */
   create(name: string | undefined): Promise<{ id: string; name: string }>;
+  /** An agent changed the file's content in the background: its modified time moves. */
+  markEdited?(fileId: string): Promise<void>;
 }
 
 /** The document tools' catalog as their executor last described it. */
@@ -53,6 +56,8 @@ export interface McpFilesDeps {
    * signed-in account it was described for; the caller drops it with that account.
    */
   readonly described: CacheSlot<DescribedTools | null>;
+  /** The document tools' catalog from their executor, without opening any of the user's files. */
+  describeWithoutFile(context: McpCallContext): Promise<McpToolResult>;
 }
 
 /**
@@ -146,6 +151,15 @@ export function withMcpFiles(
   deps: McpFilesDeps,
 ): McpExecutionPort {
   const { openFileId, library, background } = deps;
+  // A tool whose description says it only reads leaves the file's modified time alone; one
+  // not described yet counts as a write.
+  const writes = (name: string) =>
+    name !== EXPORT_TOOL.name &&
+    deps.described.current?.tools.find((tool) => tool.name === name)
+      ?.readOnly !== true;
+  const markEdited = (fileId: string) => {
+    void library.markEdited?.(fileId).catch(() => undefined);
+  };
   const listFiles = async (): Promise<McpToolResult> => {
     const files = [...(await library.list())].sort(
       (a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name),
@@ -167,9 +181,7 @@ export function withMcpFiles(
     const result: CreateFileResult = { fileId: created.id, name: created.name };
     return jsonResult(result);
   };
-  const describe = async (
-    context: Parameters<McpExecutionPort['execute']>[2],
-  ): Promise<McpToolResult> => {
+  const describe = async (context: McpCallContext): Promise<McpToolResult> => {
     if (base) {
       const result = await base.execute('__describe', {}, context);
       const described = describedOf(result);
@@ -179,12 +191,8 @@ export function withMcpFiles(
     }
     if (deps.described.current)
       return catalogResult(deps.described.current, false);
-    // Nothing described yet: ask the executor through the newest file, opened unseen.
-    const [newest] = [...(await library.list())].sort(
-      (a, b) => b.updatedAt - a.updatedAt,
-    );
-    if (!newest) return catalogResult({ tools: [], instructions: '' }, false);
-    const result = await background.describe(newest.id, context);
+    // Nothing described yet: ask the executor, opening none of the user's files.
+    const result = await deps.describeWithoutFile(context);
     const described = describedOf(result);
     if (!described) return result;
     deps.described.current = described;
@@ -216,7 +224,9 @@ export function withMcpFiles(
           return toolError(
             `open-file-only: ${name} works on the file open in Crystal; call it without fileId.`,
           );
-        return await background.execute(fileId, name, rest, context);
+        const result = await background.execute(fileId, name, rest, context);
+        if (!result.isError && writes(name)) markEdited(fileId);
+        return result;
       } catch (error) {
         return toolError(
           error instanceof Error && error.message

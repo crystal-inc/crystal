@@ -1181,7 +1181,6 @@ test('native control pipe mints scoped proofs only for an authenticated installa
       userId: 'user',
       sessionId: 'session',
       libraryId: 'library',
-      documentId: 'document',
     };
     const id = randomUUID();
     child.stdin.write(

@@ -20,6 +20,7 @@ import {
   type McpHostOwner,
 } from '../application/mcpHostOwner';
 import {
+  createMcpLibrary,
   startMcpAppHostSession,
   type McpLibrary,
 } from '../application/mcpLibraryHost';
@@ -140,7 +141,7 @@ function ProvidedLibrary({
       )
         throw new Error('Crystal MCP account changed.');
     };
-    const withdraw = owner.provideLibrary({
+    const library = createMcpLibrary({
       origin,
       catalog: catalog.catalog,
       identity: catalog.identity,
@@ -172,12 +173,14 @@ function ProvidedLibrary({
           })),
       },
     });
+    const withdraw = owner.provideLibrary(library);
     const stopTransitions = transitions?.subscribe(() => {
       if (transitions.getSnapshot().changing) withdraw();
     });
     return () => {
       stopTransitions?.();
       withdraw();
+      void library.dispose();
       cache.dispose();
     };
   });

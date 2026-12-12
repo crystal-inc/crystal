@@ -18,7 +18,6 @@ const scope = {
   userId: 'user',
   sessionId: 'session',
   libraryId: 'library',
-  documentId: 'document',
 };
 it('authenticates only exact bounded native claims with this installation key', () => {
   const now = Date.now();
@@ -51,12 +50,7 @@ it('authenticates only exact bounded native claims with this installation key', 
       verifyLocalHostAuthorization('installation', changed, binding, now),
     ).toThrow();
   }
-  for (const field of [
-    'userId',
-    'sessionId',
-    'libraryId',
-    'documentId',
-  ] as const) {
+  for (const field of ['userId', 'sessionId', 'libraryId'] as const) {
     const changed = {
       ...proof,
       claims: { ...proof.claims, scope: { ...scope, [field]: 'other' } },
@@ -109,35 +103,23 @@ it('contracts reject unknown fields, public bypasses and oversized scope', () =>
     ).toBe(false);
 });
 
-it('admits a library-only scope (no file open) that never stands for a file', () => {
+it('admits a host for its library alone: a scope naming a file is refused', () => {
   const now = Date.now();
-  const { documentId: _file, ...library } = scope;
   const proof = signLocalHostAuthorization(
-    'installation',
-    binding,
-    library,
-    now + 60_000,
-  );
-  expect('documentId' in proof.claims.scope).toBe(false);
-  expect(
-    verifyLocalHostAuthorization('installation', proof, binding, now),
-  ).toEqual(proof.claims);
-  // Naming a file in a library-only proof, or dropping it from a file's, breaks the proof.
-  const widened = {
-    ...proof,
-    claims: { ...proof.claims, scope: { ...library, documentId: 'document' } },
-  };
-  expect(() =>
-    verifyLocalHostAuthorization('installation', widened, binding, now),
-  ).toThrow();
-  const file = signLocalHostAuthorization(
     'installation',
     binding,
     scope,
     now + 60_000,
   );
-  const narrowed = { ...file, claims: { ...file.claims, scope: library } };
+  expect(
+    verifyLocalHostAuthorization('installation', proof, binding, now),
+  ).toEqual(proof.claims);
+  const named = {
+    ...proof,
+    claims: { ...proof.claims, scope: { ...scope, documentId: 'document' } },
+  };
+  expect(localMcpHostAuthorizationSchema.safeParse(named).success).toBe(false);
   expect(() =>
-    verifyLocalHostAuthorization('installation', narrowed, binding, now),
+    verifyLocalHostAuthorization('installation', named as never, binding, now),
   ).toThrow();
 });

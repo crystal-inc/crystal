@@ -27,14 +27,19 @@ type HostOptions = Parameters<
 >[0];
 
 const mocks = vi.hoisted(() => ({
-  sessions: [] as { options: HostOptions; close: ReturnType<typeof vi.fn> }[],
+  sessions: [] as {
+    options: HostOptions;
+    close: ReturnType<typeof vi.fn>;
+    toolsChanged: ReturnType<typeof vi.fn>;
+  }[],
 }));
 // The relay is the I/O boundary: each started host session is recorded, never connected.
 vi.mock('@/features/mcp-host/application/startHostSession', () => ({
   startHostSession: (options: HostOptions) => {
     const close = vi.fn();
-    mocks.sessions.push({ options, close });
-    return close;
+    const toolsChanged = vi.fn();
+    mocks.sessions.push({ options, close, toolsChanged });
+    return Object.assign(close, { toolsChanged });
   },
 }));
 vi.mock('@/features/agent/context/AgentSessionContext', () => ({
@@ -158,7 +163,7 @@ async function app() {
   };
 }
 
-it('connects one host on the dashboard for the library, and hands it to the open editor and back', async () => {
+it('connects one host for the library while signed in, the same with or without a file open', async () => {
   const shown = await app();
   try {
     // Signed in, no file open: one host, admitted for the library alone.
@@ -176,28 +181,29 @@ it('connects one host on the dashboard for the library, and hands it to the open
     const unaddressed = await call(dashboard.options, 'read');
     expect(JSON.stringify(unaddressed.content)).toContain('no-open-file');
 
-    // Opening a file replaces that host: never two hosts on the relay.
+    // Opening a file keeps that host: the agent's session goes on, its tools changed.
     shown.showEditor();
-    expect(dashboard.close).toHaveBeenCalledOnce();
-    expect(mocks.sessions).toHaveLength(2);
-    const editor = mocks.sessions[1]!;
-    expect(scopeOf(editor.options)).toMatchObject({ documentId: 'open-file' });
-    const withEditor = await call(editor.options, 'list_files');
+    expect(mocks.sessions).toHaveLength(1);
+    expect(dashboard.close).not.toHaveBeenCalled();
+    expect(dashboard.toolsChanged).toHaveBeenCalledOnce();
+    const withEditor = await call(dashboard.options, 'list_files');
     expect(withEditor.structuredContent).toMatchObject({
       files: [{ id: 'open-file', open: true }],
     });
 
-    // Closing the file gives the host back to the library.
+    // Closing the file gives the same host back to the library alone.
     shown.showDashboard();
-    expect(editor.close).toHaveBeenCalledOnce();
-    expect(mocks.sessions).toHaveLength(3);
-    expect(scopeOf(mocks.sessions[2]!.options)).not.toHaveProperty(
-      'documentId',
-    );
+    expect(mocks.sessions).toHaveLength(1);
+    expect(dashboard.close).not.toHaveBeenCalled();
+    expect(dashboard.toolsChanged).toHaveBeenCalledTimes(2);
+    const closed = await call(dashboard.options, 'list_files');
+    expect(closed.structuredContent).toMatchObject({
+      files: [{ id: 'open-file', open: false }],
+    });
     // Nothing above opened a file.
     expect(shown.documents.open).not.toHaveBeenCalled();
   } finally {
     shown.close();
   }
-  expect(mocks.sessions.at(-1)!.close).toHaveBeenCalledOnce();
+  expect(mocks.sessions[0]!.close).toHaveBeenCalledOnce();
 });

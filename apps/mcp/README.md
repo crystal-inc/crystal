@@ -40,10 +40,11 @@ for reads/writes; no file needs to be open (see the `@repo/product` README, "MCP
 tools the editor runs itself").
 
 A signed-in app is one Crystal host on its relay. The host's local admission
-(`authorize-local-host`) names the account's library and, while a file is open,
-that file (`documentId`); with no file open the scope carries no `documentId`
-at all, and the proof is signed over exactly the fields present, so a
-library-only proof never stands for a file nor a file's for the library.
+(`authorize-local-host`) names the account, its session and its library, never
+a file: which file is open is the host's runtime state, so a file opening or
+closing changes neither the host nor any agent's session. The host then posts
+`/host/tools-changed` and the relay tells agents to list the tools again, as
+it does when a host registers.
 
 Crystal adds itself to an agent app only when the user chooses to, once per
 device, in the device setup (the last step of onboarding, or on its own after
@@ -151,9 +152,9 @@ removed; an unreadable path counts as present, and every other entry is kept.
 An agent connected by address follows the editor: when the user opens another
 file or signs in again it goes on with that one, and when an editor connects
 after the agent listed tools the relay tells it the tool list changed. A
-session through the stdio bridge stays bound to the account and file of its
-first call (or to the library alone, when no file was open), and asks for a new
-session when they change.
+session through the stdio bridge stays bound to the account and library of its
+first call, and asks for a new session when they change; opening or closing a
+file changes neither.
 
 While the editor is connected, the helper fetches current tools/instructions
 from the shared implementation. A private `catalog.json` snapshot permits

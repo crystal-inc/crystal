@@ -15,19 +15,38 @@ import type {
 import { createLocalAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 import { createHelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
+import { backgroundConnectionId } from '@/features/mcp-host/application/backgroundMcpFiles';
 import {
-  backgroundConnectionId,
-  createBackgroundMcpFiles,
-} from '@/features/mcp-host/application/backgroundMcpFiles';
-import {
-  catalogFileLibrary,
-  openLibraryFile,
+  createMcpLibrary,
+  startMcpAppHostSession,
   type McpLibrary,
 } from '@/features/mcp-host/application/mcpLibraryHost';
+import { createMcpHostOwner } from '@/features/mcp-host/application/mcpHostOwner';
 import {
   withMcpFiles,
   type DescribedTools,
 } from '@/features/mcp-host/application/withMcpFiles';
+import { signedInProductAuth } from '../auth/_testProductRuntime';
+
+type HostOptions = Parameters<
+  typeof import('@/features/mcp-host/application/startHostSession').startHostSession
+>[0];
+const relay = vi.hoisted(() => ({
+  sessions: [] as {
+    options: HostOptions;
+    close: ReturnType<typeof vi.fn>;
+    toolsChanged: ReturnType<typeof vi.fn>;
+  }[],
+}));
+// The relay is the I/O boundary: a started host session is recorded, never connected.
+vi.mock('@/features/mcp-host/application/startHostSession', () => ({
+  startHostSession: (options: HostOptions) => {
+    const close = vi.fn();
+    const toolsChanged = vi.fn();
+    relay.sessions.push({ options, close, toolsChanged });
+    return Object.assign(close, { toolsChanged });
+  },
+}));
 import { fakeLocalAgentHost } from '../agent/local/_fakeLocalAgentHost';
 import { bindLocalAgentTestDocument } from '../agent/local/_localAgentDocument';
 import {
@@ -60,17 +79,25 @@ const NAVIGATE = {
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  relay.sessions.length = 0;
 });
 
 /** The design tools as the on-device helper answers them, per file. */
 function helperTools() {
   const { host } = fakeLocalAgentHost('unused');
   const requests: JsonObject[] = [];
+  /** Set to hold the next call until it resolves. */
+  const gate: { next?: Promise<void> } = {};
   const rpc = host.fetch.getMockImplementation()!;
   host.fetch.mockImplementation(async (request: Request) => {
     if (!request.url.endsWith('/rpc/design-tools/execute')) return rpc(request);
     const body = (await request.clone().json()) as JsonObject;
     requests.push(body);
+    if (body.action === 'call' && gate.next) {
+      const held = gate.next;
+      delete gate.next;
+      await held;
+    }
     if (body.action === 'describe')
       return Response.json({
         content: [],
@@ -84,11 +111,12 @@ function helperTools() {
       },
     } satisfies McpToolResult);
   });
-  return { host, requests };
+  return { host, requests, gate };
 }
 
 async function library(
   files: { id: string; name: string; updatedAt: number }[],
+  options: { maxOpen?: number } = {},
 ) {
   const fake = createFakeWorkspaceCatalog();
   for (const file of files)
@@ -108,7 +136,13 @@ async function library(
         }))
       : [],
   );
-  const { host, requests } = helperTools();
+  // The local catalog's own markEdited is tested in @repo/workspace; this one records it.
+  fake.catalog.markEdited = vi.fn(async (id, actorId, at) => {
+    const row = fake.workspaces.find((workspace) => workspace.id === id)!;
+    if (at > row.updatedAt)
+      Object.assign(row, { updatedAt: at, updatedBy: actorId });
+  });
+  const { host, requests, gate } = helperTools();
   const agentDocuments = createLocalAgentDocuments();
   const docs = new Map<string, WorkspaceDoc>();
   const open = vi.fn<WorkspaceDocumentService['open']>(async (ref) => {
@@ -139,34 +173,56 @@ async function library(
     open,
   } as unknown as WorkspaceDocumentService;
   const cache = createCacheScope();
-  const value: McpLibrary = {
-    origin,
-    catalog: fake.catalog,
-    identity: fake.identity,
-    sessionId: 'session',
-    documents,
-    agent: host,
-    principals: createHelperPrincipalLease({ agent: host }),
-    agentDocuments,
-    session: undefined as never,
-    described: cache.slot<DescribedTools | null>(null),
-    assertActive() {},
-  };
-  const background = createBackgroundMcpFiles({
-    open: openLibraryFile(value),
-    exportTool: (doc) => ({
-      descriptor: undefined as never,
-      execute: async () => ({
-        content: [{ type: 'text', text: 'exported' }],
-        structuredContent: { exported: doc.id },
+  const value: McpLibrary = createMcpLibrary(
+    {
+      origin,
+      catalog: fake.catalog,
+      identity: fake.identity,
+      sessionId: 'session',
+      documents,
+      agent: host,
+      principals: createHelperPrincipalLease({ agent: host }),
+      agentDocuments,
+      session: {
+        relayOrigin: 'http://relay.test',
+        authorization: {
+          kind: 'local',
+          scope: {
+            userId: fakeUserId,
+            sessionId: 'session',
+            libraryId: 'library',
+          },
+          authorize: vi.fn(),
+        },
+        session: signedInProductAuth().session,
+      },
+      described: cache.slot<DescribedTools | null>(null),
+      assertActive() {},
+    },
+    {
+      ...options,
+      exportTool: (doc) => ({
+        descriptor: undefined as never,
+        execute: async () => ({
+          content: [{ type: 'text', text: 'exported' }],
+          structuredContent: { exported: doc.id },
+        }),
       }),
-    }),
-  });
+    },
+  );
   cleanups.push(
-    () => background.dispose(),
+    () => value.dispose(),
     () => cache.dispose(),
   );
-  return { value, background, fake, requests, open, host, docs };
+  const port = (base?: McpExecutionPort, openFileId?: string) =>
+    withMcpFiles(base, {
+      ...(openFileId ? { openFileId } : {}),
+      library: value.files,
+      background: value.background,
+      described: value.described,
+      describeWithoutFile: value.describeTools,
+    });
+  return { value, port, fake, requests, gate, open, host, docs };
 }
 
 /** The open editor's own port: what a call without `fileId` reached before. */
@@ -195,11 +251,7 @@ it('works on the library with no file open: lists, creates without opening, and 
     { id: 'older', name: 'Older', updatedAt: 1_000 },
     { id: 'newer', name: 'Newer', updatedAt: 2_000 },
   ]);
-  const port = withMcpFiles(undefined, {
-    library: catalogFileLibrary(lib.value),
-    background: lib.background,
-    described: lib.value.described,
-  });
+  const port = lib.port();
 
   const listed = await port.execute('list_files', {}, context());
   expect(listed.structuredContent).toEqual({
@@ -269,19 +321,26 @@ it('works on the library with no file open: lists, creates without opening, and 
   expect(JSON.stringify(missing.content)).toContain('no-file');
 });
 
-it('describes the tools with no file open through the newest file, with fileId and the file tools, and offers no way to delete a file', async () => {
+it('describes the tools with no file open without opening any of the user’s files, with fileId and the file tools, and offers no way to delete a file', async () => {
   const lib = await library([
     { id: 'older', name: 'Older', updatedAt: 1_000 },
     { id: 'newer', name: 'Newer', updatedAt: 2_000 },
   ]);
-  const port = withMcpFiles(undefined, {
-    library: catalogFileLibrary(lib.value),
-    background: lib.background,
-    described: lib.value.described,
-  });
+  const port = lib.port();
   const described = await port.execute('__describe', {}, context());
-  expect(lib.requests).toContainEqual(
-    expect.objectContaining({ action: 'describe', documentId: 'newer' }),
+  // Described through a blank document of its own: no user file is borrowed or mirrored.
+  expect(lib.open).not.toHaveBeenCalled();
+  const [request] = lib.requests;
+  expect(request).toMatchObject({ action: 'describe' });
+  expect(['older', 'newer']).not.toContain(request!.documentId);
+  expect(
+    lib.host.openDocument.mock.calls.map(
+      (call) => (call as unknown[])[0] as string,
+    ),
+  ).toEqual([request!.documentId]);
+  expect(lib.host.closeDocument).toHaveBeenCalledWith(
+    request!.documentId,
+    'library',
   );
   const tools = described.structuredContent!.tools as JsonObject[];
   const names = tools.map((tool) => tool.name);
@@ -308,12 +367,10 @@ it('keeps a call without fileId meaning the open file, unchanged, and works on o
     { id: 'other', name: 'Other', updatedAt: 1_000 },
   ]);
   const editor = openEditor('open');
-  const port = withMcpFiles(editor.base, {
-    openFileId: 'open',
-    library: catalogFileLibrary(lib.value),
-    background: lib.background,
-    described: lib.value.described,
-  });
+  const port = lib.port(editor.base, 'open');
+  // An agent lists the tools first; reads then leave files' modified time alone.
+  await port.execute('__describe', {}, context());
+  editor.calls.length = 0;
 
   await port.execute('read', { ids: ['a'] }, context());
   await port.execute('navigate', { pageId: 'p' }, context());
@@ -379,15 +436,15 @@ it('keeps a call without fileId meaning the open file, unchanged, and works on o
 });
 
 it('keeps at most maxOpen idle files borrowed and gives every file back on dispose', async () => {
-  const lib = await library([
-    { id: 'a', name: 'A', updatedAt: 1 },
-    { id: 'b', name: 'B', updatedAt: 2 },
-    { id: 'c', name: 'C', updatedAt: 3 },
-  ]);
-  const background = createBackgroundMcpFiles({
-    open: openLibraryFile(lib.value),
-    maxOpen: 2,
-  });
+  const lib = await library(
+    [
+      { id: 'a', name: 'A', updatedAt: 1 },
+      { id: 'b', name: 'B', updatedAt: 2 },
+      { id: 'c', name: 'C', updatedAt: 3 },
+    ],
+    { maxOpen: 2 },
+  );
+  const background = lib.value.background;
   for (const fileId of ['a', 'b', 'c'])
     await background.execute(fileId, 'read', {}, context());
   const closes = await Promise.all(
@@ -400,4 +457,99 @@ it('keeps at most maxOpen idle files borrowed and gives every file back on dispo
   for (const close of closes) expect(close).toHaveBeenCalledOnce();
   const after = await background.execute('a', 'read', {}, context());
   expect(after.isError).toBe(true);
+});
+
+it('moves a file’s modified time when the agent writes to it in the background, not when it reads it', async () => {
+  const lib = await library([
+    { id: 'recent', name: 'Recent', updatedAt: 5_000 },
+    { id: 'worked', name: 'Worked', updatedAt: 1_000 },
+  ]);
+  const port = lib.port();
+  await port.execute('__describe', {}, context());
+  const order = async () =>
+    (
+      (await port.execute('list_files', {}, context())).structuredContent!
+        .files as { id: string }[]
+    ).map((file) => file.id);
+  await port.execute('read', { fileId: 'worked' }, context());
+  expect(await order()).toEqual(['recent', 'worked']);
+  const edited = await port.execute(
+    'edit',
+    { fileId: 'worked', ops: [] },
+    context(),
+  );
+  expect(edited.isError).toBeFalsy();
+  await vi.waitFor(async () =>
+    expect(await order()).toEqual(['worked', 'recent']),
+  );
+  expect(lib.fake.catalog.markEdited).toHaveBeenCalledExactlyOnceWith(
+    'worked',
+    fakeUserId,
+    expect.any(Number),
+  );
+});
+
+it('keeps an agent working on a file while the user opens and closes another: one host, the same session, a write in flight lands once', async () => {
+  const lib = await library([
+    { id: 'x', name: 'X', updatedAt: 1_000 },
+    { id: 'y', name: 'Y', updatedAt: 2_000 },
+  ]);
+  const owner = createMcpHostOwner<McpLibrary>(startMcpAppHostSession);
+  cleanups.push(() => owner.dispose());
+  owner.provideLibrary(lib.value);
+  expect(relay.sessions).toHaveLength(1);
+  const host = relay.sessions[0]!;
+  const call = (name: string, input: JsonObject) =>
+    host.options.execution.execute(name, input, context());
+  const edits = () =>
+    lib.requests.filter(
+      (request) => request.action === 'call' && request.name === 'edit',
+    );
+  await call('__describe', {});
+  expect((await call('read', { fileId: 'x' })).isError).toBeFalsy();
+
+  // A write on X is in flight when the user opens Y.
+  let release!: () => void;
+  lib.gate.next = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const inFlight = call('edit', { fileId: 'x', ops: [] });
+  await vi.waitFor(() => expect(edits()).toHaveLength(1));
+  const editor = openEditor('y');
+  const withdraw = owner.contribute({
+    openFileId: 'y',
+    session: { ...lib.value.session, execution: editor.base },
+  });
+  // Same host: nothing reconnects, agents are told the tools changed.
+  expect(relay.sessions).toHaveLength(1);
+  expect(host.close).not.toHaveBeenCalled();
+  expect(host.toolsChanged).toHaveBeenCalledOnce();
+  await call('read', { ids: ['a'] });
+  expect(editor.calls.at(-1)).toEqual({ name: 'read', input: { ids: ['a'] } });
+
+  // The user closes Y.
+  withdraw();
+  expect(relay.sessions).toHaveLength(1);
+  expect(host.close).not.toHaveBeenCalled();
+  expect(host.toolsChanged).toHaveBeenCalledTimes(2);
+
+  release();
+  expect((await inFlight).isError).toBeFalsy();
+  expect(edits()).toHaveLength(1);
+
+  // X was never given back: the agent's next calls on it go on in the same tool session.
+  expect((await call('read', { fileId: 'x' })).isError).toBeFalsy();
+  expect(lib.open).toHaveBeenCalledOnce();
+  expect(
+    new Set(
+      lib.requests
+        .filter((request) => request.documentId === 'x')
+        .map((request) => request.connectionId),
+    ),
+  ).toEqual(new Set([backgroundConnectionId(connectionId, 'x')]));
+  expect(
+    lib.requests.some(
+      (request) => request.action === 'release' && request.documentId === 'x',
+    ),
+  ).toBe(false);
 });

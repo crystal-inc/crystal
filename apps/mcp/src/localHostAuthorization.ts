@@ -36,10 +36,6 @@ function proof(
             userId: scope.userId,
             sessionId: scope.sessionId,
             libraryId: scope.libraryId,
-            // A library-only scope (no file open) signs without the key, never with `null`.
-            ...(scope.documentId === undefined
-              ? {}
-              : { documentId: scope.documentId }),
           },
           expiresAt,
         }),

@@ -157,7 +157,6 @@ function ConnectedWorkspace({
               origin.kind === 'local'
                 ? origin.libraryId
                 : hostedAgentLibraryId(origin.endpoint),
-            documentId: document.id,
           }
         : undefined;
     if (scope && (!host.localAgent || !host.mcp?.authorizeLocalHost)) return;
@@ -166,7 +165,7 @@ function ConnectedWorkspace({
         ? createLocalMcpExecution({
             host: host.localAgent,
             principals: helperPrincipalLeaseFor(host),
-            scope,
+            scope: { ...scope, documentId: document.id },
             documents: localAgentDocuments,
             assertActive,
           })

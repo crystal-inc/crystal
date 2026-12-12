@@ -131,7 +131,7 @@ test('failed native authorization cannot overwrite relay discovery', async () =>
           hostId: '00000000-0000-0000-0000-000000000000',
           relayOrigin: empty.origin,
         },
-        scope: { userId: 'u', sessionId: 's', libraryId: 'l', documentId: 'd' },
+        scope: { userId: 'u', sessionId: 's', libraryId: 'l' },
         expiresAt: Date.now() + 120000,
       }),
     );

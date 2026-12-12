@@ -15,20 +15,16 @@ const scope = {
   userId: 'user',
   sessionId: 'session',
   libraryId: 'library',
-  documentId: 'document',
 };
-async function fixture(hostScope: {
-  userId: string;
-  sessionId: string;
-  libraryId: string;
-  documentId?: string;
-} = scope) {
+async function fixture(hostScope = scope) {
   let origin = '';
   const backendVerify = vi.fn(async () => {
     throw new HostAccessError('revoked', 401);
   });
+  const toolsChanged = vi.fn();
   const bridge = createHostBridge({
     origin: () => origin,
+    onToolsChanged: toolsChanged,
     allowedOrigins: () => ['tauri://localhost'],
     verify: backendVerify,
     localCredential: 'installation',
@@ -93,6 +89,7 @@ async function fixture(hostScope: {
     origin,
     bridge,
     backendVerify,
+    toolsChanged,
     binding,
     authorization,
     post,
@@ -215,12 +212,7 @@ it('rejects bypasses, authority switching and scope adoption; hosted still verif
     expect(
       (await f.post('/host/renew', { grant: 'hosted' }, hostToken)).status,
     ).toBe(401);
-    for (const field of [
-      'userId',
-      'sessionId',
-      'libraryId',
-      'documentId',
-    ] as const) {
+    for (const field of ['userId', 'sessionId', 'libraryId'] as const) {
       const authorization = signLocalHostAuthorization(
         'installation',
         f.binding,
@@ -325,7 +317,7 @@ it('expires local admission on every poll and rejects its pending work', async (
   }
 });
 
-it('an agent connected by address goes on with the file the user opens next; a bearer session does not', async () => {
+it('every session outlives the host reconnecting for the same library; a new sign-in session needs a new MCP session', async () => {
   const f = await fixture();
   const answer = async (token: string) => {
     const command = await (await f.poll(token)).json();
@@ -349,30 +341,45 @@ it('an agent connected by address goes on with the file the user opens next; a b
       await answer(first);
       await pending;
     }
-    // The user opens another file: its editor registers as a new host.
-    await f.post('/host/disconnect', {}, first);
-    const hostId = randomUUID();
-    const authorization = signLocalHostAuthorization(
-      'installation',
-      { ...f.binding, hostId },
-      { ...scope, documentId: 'another-document' },
-      Date.now() + 60_000,
-    );
-    const { hostToken: second } = await (
-      await f.post('/host/register', { hostId, surface: 'app', authorization })
-    ).json();
+    const reconnect = async (token: string, hostScope: typeof scope) => {
+      await f.post('/host/disconnect', {}, token);
+      const hostId = randomUUID();
+      const authorization = signLocalHostAuthorization(
+        'installation',
+        { ...f.binding, hostId },
+        hostScope,
+        Date.now() + 60_000,
+      );
+      return (
+        await (
+          await f.post('/host/register', {
+            hostId,
+            surface: 'app',
+            authorization,
+          })
+        ).json()
+      ).hostToken as string;
+    };
+    // The same library's host comes back (Crystal reconnected): both sessions go on.
+    const second = await reconnect(first, scope);
+    for (const connectionId of ['bearer', 'address']) {
+      const pending = call(connectionId);
+      await answer(second);
+      await expect(pending).resolves.toBeDefined();
+    }
+    // Signed in again: a bearer session is bound to the old one, an address follows.
+    const third = await reconnect(second, { ...scope, sessionId: 'next' });
     await expect(call('bearer')).rejects.toThrow('Start a new MCP session');
     const followed = call('address');
-    await answer(second);
+    await answer(third);
     await expect(followed).resolves.toBeDefined();
   } finally {
     await f.close();
   }
 });
 
-it('serves calls through a host with no file open (library-only scope)', async () => {
-  const { documentId: _file, ...library } = scope;
-  const f = await fixture(library);
+it('serves calls through a host admitted for its library', async () => {
+  const f = await fixture();
   try {
     const registered = await f.register();
     expect(registered.status).toBe(200);
@@ -393,6 +400,22 @@ it('serves calls through a host with no file open (library-only scope)', async (
       hostToken,
     );
     expect((await call).structuredContent).toEqual({ files: [] });
+  } finally {
+    await f.close();
+  }
+});
+
+it('tells MCP sessions the tools changed when a connected host says so, and only then', async () => {
+  const f = await fixture();
+  try {
+    const { hostToken } = await (await f.register()).json();
+    expect(f.toolsChanged).toHaveBeenCalledOnce();
+    expect((await f.post('/host/tools-changed', {})).status).toBe(401);
+    expect(f.toolsChanged).toHaveBeenCalledOnce();
+    expect((await f.post('/host/tools-changed', {}, hostToken)).status).toBe(
+      204,
+    );
+    expect(f.toolsChanged).toHaveBeenCalledTimes(2);
   } finally {
     await f.close();
   }

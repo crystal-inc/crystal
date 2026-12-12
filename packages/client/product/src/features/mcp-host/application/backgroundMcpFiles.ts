@@ -49,8 +49,6 @@ export interface BackgroundMcpFiles {
     input: JsonObject,
     context: McpCallContext,
   ): Promise<McpToolResult>;
-  /** The document tools' catalog, as the executor describes it for `fileId`. */
-  describe(fileId: string, context: McpCallContext): Promise<McpToolResult>;
   /** The MCP connection ended: end its tool sessions in every file it worked on. */
   releaseConnection(connectionId: string): Promise<void>;
   /** Give every file back. */
@@ -214,19 +212,6 @@ export function createBackgroundMcpFiles(
           context.signal,
         );
       });
-    },
-    describe(fileId, context) {
-      return run(fileId, context, (file) =>
-        request(
-          file,
-          {
-            action: 'describe',
-            connectionId: backgroundConnectionId(context.connectionId, fileId),
-            documentId: fileId,
-          },
-          context.signal,
-        ),
-      );
     },
     async releaseConnection(connectionId) {
       await Promise.allSettled(

@@ -45,15 +45,15 @@ export type McpHostGrant = z.infer<typeof mcpHostGrantSchema>;
 export type VerifiedMcpHost = z.infer<typeof verifiedMcpHostSchema>;
 
 /**
- * Native-only admission; carries no hosted capability. `documentId` names the file open in
- * the editor; a host with no file open (the dashboard) is admitted for its library alone.
+ * Native-only admission; carries no hosted capability. A host is admitted for the account's
+ * library: which file is open is the host's runtime state, never part of who it is, so an
+ * agent's session outlives a file opening or closing.
  */
 export const localMcpHostScopeSchema = z
   .object({
     userId: z.string().min(1).max(512),
     sessionId: z.string().min(1).max(512),
     libraryId: z.string().min(1).max(512),
-    documentId: z.string().min(1).max(512).optional(),
   })
   .strict();
 export const localMcpHostAuthorizationSchema = z

@@ -15,6 +15,17 @@ export interface McpHostState<Library> {
   readonly library: Library | null;
 }
 
+/** A running host session for one state. */
+export interface McpHostRun<Library> {
+  /**
+   * Go on with `next` over the same relay connection (same admission): calls in flight
+   * finish where they started and agents keep their sessions. False when `next` needs a
+   * host of its own.
+   */
+  adopt?(next: McpHostState<Library>): boolean;
+  close(): void;
+}
+
 export interface McpHostOwner<Library = unknown> {
   /** The editor's file, until the returned function withdraws it. */
   contribute(contribution: McpHostContribution): () => void;
@@ -24,53 +35,55 @@ export interface McpHostOwner<Library = unknown> {
 }
 
 /**
- * The app's one connection to the MCP relay. The relay serves one Crystal host, so every
- * change (a file opens or closes, the account's library becomes available or goes) ends the
- * running host session and starts the next from the current state: the newest contribution
- * wins, a withdrawn one gives the host back to the one before it or to the library alone.
- * `start` answers how to close what it started, or nothing when there is nothing to host.
+ * The app's one connection to the MCP relay. On every change (a file opens or closes, the
+ * account's library becomes available or goes) the running session adopts the new state when
+ * its admission still covers it; otherwise it ends and the next one starts. The newest
+ * contribution wins, and a withdrawn one gives the host back to the one before it or to the
+ * library alone. `start` answers nothing when there is nothing to host.
  */
 export function createMcpHostOwner<Library>(
-  start: (state: McpHostState<Library>) => (() => void) | undefined,
+  start: (state: McpHostState<Library>) => McpHostRun<Library> | undefined,
 ): McpHostOwner<Library> {
   const contributions: McpHostContribution[] = [];
   let library: Library | null = null;
-  let close: (() => void) | undefined;
+  let run: McpHostRun<Library> | undefined;
   let disposed = false;
-  const restart = () => {
-    const previous = close;
-    close = undefined;
-    previous?.();
+  const update = () => {
+    const state = { contribution: contributions.at(-1) ?? null, library };
+    if (!disposed && run?.adopt?.(state)) return;
+    const previous = run;
+    run = undefined;
+    previous?.close();
     if (disposed) return;
-    close = start({ contribution: contributions.at(-1) ?? null, library });
+    run = start(state);
   };
   return {
     contribute(contribution) {
       contributions.push(contribution);
-      restart();
+      update();
       let withdrawn = false;
       return () => {
         if (withdrawn) return;
         withdrawn = true;
         const index = contributions.indexOf(contribution);
         if (index >= 0) contributions.splice(index, 1);
-        restart();
+        update();
       };
     },
     provideLibrary(provided) {
       library = provided;
-      restart();
+      update();
       return () => {
         if (library !== provided) return;
         library = null;
-        restart();
+        update();
       };
     },
     dispose() {
       disposed = true;
       contributions.length = 0;
       library = null;
-      restart();
+      update();
     },
   };
 }

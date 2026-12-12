@@ -17,7 +17,7 @@ export const FileIdSchema = z
   .min(1)
   .max(512)
   .describe(
-    'The file to work on, as list_files or create_file answers it. Omit it to work on the file open in Crystal; it is required when no file is open. A file named here is worked on in the background: it is not opened for the user and their view does not change.',
+    'The file to work on, as list_files or create_file answers it. Omit it to work on the file open in Crystal; it is required when no file is open. A file named here is worked on in the background: it is not opened for the user and their view does not change. Nothing is shown or selected there, so a tool that would default to the page the user is on uses the file’s first page (read without ids reads it; an insert without a page lands on it); pass pageId to work on another.',
   );
 
 export const ListFilesInputSchema = z.strictObject({});
@@ -81,5 +81,7 @@ export const FILE_TOOLS_INSTRUCTIONS = [
   'to read, edit, look, export and the other document tools to work on that file',
   'in the background: it is never opened for the user, and their page, camera',
   'and selection stay as they are. Without `fileId` a tool works on the file',
-  'open in Crystal. Files cannot be deleted through these tools.',
+  'open in Crystal. In the background nothing is shown or selected: where a',
+  'tool would use the page the user is on, it uses the file’s first page unless',
+  'you pass `pageId`. Files cannot be deleted through these tools.',
 ].join('\n');
