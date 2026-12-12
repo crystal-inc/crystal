@@ -189,11 +189,8 @@ it('marks a terminal-only signed-out tile and shows its command, with no Reconne
     loginCommand: 'gemini',
     signInMethods: [],
   });
-  const { user } = await renderPicker([
-    claude,
-    codex,
-    device(gemini.id, 'Gemini Pro', signedOut),
-  ]);
+  const geminiDown = device(gemini.id, 'Gemini Pro', signedOut);
+  const { user } = await renderPicker([claude, codex, geminiDown], gemini.id);
   await user.click(trigger());
   const tile = within(rail()).getByRole('button', { name: 'Gemini CLI' });
   expect(dot(tile)).not.toBeNull();
@@ -390,31 +387,47 @@ it('keeps the text list’s pending Reconnect from restarting the sign-in', asyn
   expect(connectProvider).toHaveBeenCalledTimes(1);
 });
 
-it('keeps agentless device models reachable, under a neutral name, when the first provider is signed out', async () => {
-  setCatalog(
-    { ...claudeEntry, everSignedIn: true, lastSignInMethod: 'subscription' },
-    codexEntry,
-    geminiEntry,
-  );
+it('shows no tile, label or rows for device models no agent owns', async () => {
   const plain = device('local-1', 'Plain local');
-  const { user, onChange } = await renderPicker([
-    device(claude.id, 'Claude Sonnet', signedOut),
-    codex,
-    gemini,
-    plain,
-  ]);
+  const { user } = await renderPicker([claude, codex, gemini, plain]);
+  await user.click(trigger());
+  expect(within(rail()).getAllByRole('button')).toHaveLength(3);
+  expect(within(popover()).queryByText(/Plain local/)).toBeNull();
+  expect(
+    within(popover()).queryByRole('listbox', { name: 'On this device' }),
+  ).toBeNull();
+});
+
+it('marks only the tile that holds the reason for the trigger’s dot', async () => {
+  // Codex is signed out, but the conversation runs on Claude: no tile has a dot.
+  setCatalog(claudeEntry, { ...codexEntry, everSignedIn: true }, geminiEntry);
+  const models = [claude, device(codex.id, 'GPT Sol', signedOut), gemini];
+  const { user, rerender, onChange } = await renderPicker(models);
+  await user.click(trigger());
+  expect(dot(rail())).toBeNull();
+  // Selecting the signed-out Codex model puts the reason, and the dot, on its tile.
+  rerender(pickerElement(models, codex.id, onChange));
+  expect(
+    dot(within(rail()).getByRole('button', { name: 'Codex' })),
+  ).not.toBeNull();
+  expect(
+    dot(within(rail()).getByRole('button', { name: 'Claude Code' })),
+  ).toBeNull();
+});
+
+it('marks the AI Crystal tile when the selected AI Crystal model cannot run', async () => {
+  const down = { ...crystal, availability: 'unavailable' } as AgentModelSummary;
+  const { user } = await renderPicker(
+    [claude, codex, gemini, down],
+    crystal.id,
+  );
   await user.click(trigger());
   expect(
-    within(popover()).getByRole('button', { name: 'Reconnect' }),
-  ).toBeTruthy();
-  const local = within(popover()).getByRole('listbox', {
-    name: 'On this device',
-  });
+    dot(within(rail()).getByRole('button', { name: 'AI Crystal' })),
+  ).not.toBeNull();
   expect(
-    screen.queryByRole('listbox', { name: 'Claude Code models' }),
+    dot(within(rail()).getByRole('button', { name: 'Claude Code' })),
   ).toBeNull();
-  await user.click(within(local).getByRole('option', { name: /Plain local/ }));
-  expect(onChange).toHaveBeenCalledExactlyOnceWith('local-1');
 });
 
 it('is still the rail, with the letter, when a logo fails to load (offline)', async () => {

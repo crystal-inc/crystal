@@ -19,8 +19,6 @@ import { PickerWarningDot } from './PickerWarningDot';
 import { TerminalFix } from './TerminalFix';
 
 const CRYSTAL_NAME = 'AI Crystal';
-/** The device models no agent owns: the name the trigger's icon already gives the location. */
-const LOCAL_NAME = 'On this device';
 
 const NAV_ITEM = { [NAV_ITEM_ATTRIBUTE]: '' };
 
@@ -118,17 +116,12 @@ const noteClassName =
 /** The shown provider's pane: its models, or its one way back in, or why it cannot run. */
 function ProviderPane({
   provider,
-  extraModels,
-  localNote,
   value,
   pendingAgentId,
   onSelectModel,
   onReconnect,
 }: Readonly<{
   provider: PickerProviderView;
-  /** Device models no agent owns, and the note on the local section. */
-  extraModels: readonly AgentModelSummary[];
-  localNote: string | null;
   value: string;
   pendingAgentId: AgentId | null;
   onSelectModel(id: string): void;
@@ -163,21 +156,10 @@ function ProviderPane({
       ) : provider.note ? (
         <div className={noteClassName}>{provider.note}</div>
       ) : null}
-      {localNote ? (
-        <InlineNotice severity='warning'>{localNote}</InlineNotice>
-      ) : null}
       {state.kind !== 'signed-out' && provider.models.length > 0 ? (
         <ModelRows
           label={`${provider.displayName} models`}
           models={provider.models}
-          value={value}
-          onSelectModel={onSelectModel}
-        />
-      ) : null}
-      {extraModels.length > 0 ? (
-        <ModelRows
-          label={LOCAL_NAME}
-          models={extraModels}
           value={value}
           onSelectModel={onSelectModel}
         />
@@ -211,8 +193,6 @@ function RailCard({
     (candidate) => candidate.agentId === shown,
   );
   const showsCrystal = shown === CRYSTAL_PANE && hasCrystal;
-  // Models no agent owns have no tile of their own: they sit in the first provider's pane.
-  const owner = provider !== undefined && provider === view.providers[0];
 
   return (
     <div className='flex w-[340px] overflow-hidden rounded-[12px] bg-[var(--toast-bg)] text-[var(--toast-text)] shadow-[var(--toast-shadow)]'>
@@ -227,7 +207,7 @@ function RailCard({
             key={candidate.agentId}
             name={candidate.displayName}
             selected={candidate === provider}
-            warning={candidate.state.kind === 'signed-out'}
+            warning={view.warningPanes.has(candidate.agentId)}
             onSelect={() => setShown(candidate.agentId)}
           >
             <AgentMark
@@ -242,7 +222,7 @@ function RailCard({
           <RailTile
             name={CRYSTAL_NAME}
             selected={showsCrystal}
-            warning={false}
+            warning={view.warningPanes.has(CRYSTAL_PANE)}
             onSelect={() => setShown(CRYSTAL_PANE)}
           >
             <AppMark size='rail'>
@@ -255,8 +235,6 @@ function RailCard({
         {provider ? (
           <ProviderPane
             provider={provider}
-            extraModels={owner ? view.agentlessModels : []}
-            localNote={owner ? view.localSection.note : null}
             value={value}
             pendingAgentId={pendingAgentId}
             onSelectModel={onSelectModel}

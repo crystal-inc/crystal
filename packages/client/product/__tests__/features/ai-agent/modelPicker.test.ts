@@ -841,3 +841,90 @@ describe('modelPickerView initialPane', () => {
     expect(modelPickerView({ ...base, models: [] }).initialPane).toBeNull();
   });
 });
+
+describe('modelPickerView warningPanes', () => {
+  const three = [claude, codex, gemini];
+  const threeCatalog = catalog(
+    entries.claude!,
+    { ...entries.codex!, everSignedIn: true },
+    entries.gemini!,
+  );
+  const codexOut = model(codex.id, codex.displayName, signedOutReason);
+
+  it('is empty while nothing needs action, even with a signed-out provider', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [claude, codexOut, gemini],
+      catalog: threeCatalog,
+      selectedModelId: claude.id,
+    });
+    expect(view.needsAction).toBe(false);
+    expect(view.warningPanes.size).toBe(0);
+  });
+
+  it('is the selected model’s provider, signed out or unavailable', () => {
+    const signedOut = modelPickerView({
+      ...base,
+      models: [claude, codexOut, gemini],
+      catalog: threeCatalog,
+      selectedModelId: codex.id,
+    });
+    expect([...signedOut.warningPanes]).toEqual(['codex']);
+
+    const unavailable = modelPickerView({
+      ...base,
+      models: [
+        model(claude.id, claude.displayName, { availability: 'unavailable' }),
+        codex,
+        gemini,
+      ],
+      catalog: threeCatalog,
+      selectedModelId: claude.id,
+    });
+    expect([...unavailable.warningPanes]).toEqual(['claude']);
+  });
+
+  it('is the AI Crystal pane for an AI Crystal model that cannot run', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [
+        ...three,
+        model(crystal.id, crystal.displayName, {
+          executionLocation: 'crystal',
+          availability: 'unavailable',
+        }),
+      ],
+      catalog: threeCatalog,
+      selectedModelId: crystal.id,
+    });
+    expect([...view.warningPanes]).toEqual(['ai-crystal']);
+  });
+
+  it('is the signed-out providers when nothing is selectable or selected', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [model(claude.id, claude.displayName, signedOutReason), codexOut],
+      catalog: catalog(
+        { ...entries.claude!, everSignedIn: true },
+        { ...entries.codex!, everSignedIn: true },
+      ),
+    });
+    expect(view.needsAction).toBe(true);
+    expect([...view.warningPanes].sort()).toEqual(['claude', 'codex']);
+  });
+
+  it('is empty for an unavailable agentless model (no tile holds its reason)', () => {
+    const down = model('local-1', 'Plain local', {
+      availability: 'unavailable',
+      unavailableReason: 'agent.process-startup-failed',
+    } as Partial<AgentModelSummary>);
+    const view = modelPickerView({
+      ...base,
+      models: [...three, down],
+      catalog: threeCatalog,
+      selectedModelId: down.id,
+    });
+    expect(view.needsAction).toBe(true);
+    expect(view.warningPanes.size).toBe(0);
+  });
+});

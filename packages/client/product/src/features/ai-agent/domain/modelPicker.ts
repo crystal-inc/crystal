@@ -81,6 +81,11 @@ export interface ModelPickerView {
   readonly initialPane: PickerPane | null;
   /** The dot on the trigger, and send disabled. */
   readonly needsAction: boolean;
+  /**
+   * The rail tiles that carry the warning dot: only the panes that hold the reason for the
+   * trigger's dot, so a signed-out provider the user is not blocked on stays quiet.
+   */
+  readonly warningPanes: ReadonlySet<PickerPane>;
   /** The selected model's name; '' means icon and chevron only. */
   readonly triggerLabel: string;
   /** Null: nothing is selected but models exist, so the trigger shows no icon. */
@@ -272,6 +277,24 @@ export function modelPickerView({
         selectable === 0 &&
         providers.some((provider) => provider.state.kind === 'signed-out')));
 
+  // The tile whose pane holds the reason for the trigger's dot: the selected model's provider
+  // (signed out, or unavailable for its own reason) or the `AI Crystal` group; with nothing
+  // selected, the signed-out providers the user could fix.
+  const warningPanes = new Set<PickerPane>(
+    !needsAction
+      ? []
+      : hasSelection
+        ? selectedAgentId &&
+          providers.some((provider) => provider.agentId === selectedAgentId)
+          ? [selectedAgentId]
+          : !selectedAgentId && crystalNote !== null
+            ? [CRYSTAL_PANE]
+            : []
+        : providers
+            .filter((provider) => provider.state.kind === 'signed-out')
+            .map((provider) => provider.agentId),
+  );
+
   const triggerLabel = selected
     ? selected.displayName
     : hasSelection
@@ -320,6 +343,7 @@ export function modelPickerView({
         ? CRYSTAL_PANE
         : (initial?.agentId ?? null),
     needsAction,
+    warningPanes,
     triggerLabel,
     triggerIcon,
   };
