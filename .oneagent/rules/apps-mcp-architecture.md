@@ -192,6 +192,37 @@ The client adapter uses stdio, and its local relay uses Streamable HTTP. A cloud
 client cannot reach this laptop's loopback address directly. No public MCP
 endpoint is deployed by this setup.
 
+## Files an agent brings in
+
+An `edit` call's `asset` op names a file or folder on this Mac (`path`) or a
+URL (`url`). The design tools may run on a server, which cannot reach this
+disk, so the connection the agent called through reads it here
+(`src/localAssets.ts`) and sends the bytes inside the call as the op's `files`
+(`@repo/api-contracts/mcp-host/local-assets`): a copy, with the source kept only
+as provenance. Reading is opt-in per connection (`createMcpServer`'s
+`localAssets`): the relay, the stdio bridges and the Local AI helper's turn
+endpoint opt in; the server's hosted turn endpoint never does, so it never
+reads its own disk for an agent.
+
+What may be read:
+
+- `path` is absolute and, after following links, lies inside the directories
+  the agent's client declares as its MCP roots; a client that declares none is
+  bounded by the user's home. The helper's turn endpoint is bounded by the home
+  directory (its CLI runs in a helper directory, so its roots say nothing).
+- A file is read only when its extension is an image, SVG or font
+  (png, jpg, gif, webp, avif, svg, ttf, otf, woff, woff2) and its bytes are
+  that kind too, so a renamed secrets file is refused and never sent.
+- A folder brings the matching files directly in it, never hidden or
+  secret-looking names (`.env`, `*.pem`, `id_rsa`, `credentials`, …), and is
+  refused whole when one of them links outside the roots.
+- At most 8 MiB a file, 16 files and 11 MiB in all per call (what fits the
+  relay's 16 MiB body). A `url` is fetched here (http/https, 20 s, 8 MiB) and
+  typed by its bytes.
+
+An op that already carries `files`, and every other call, passes through
+unchanged.
+
 ## Private agent-turn shim
 
 The built-in AI panel uses a separate private stdio shim bundled with the Local

@@ -87,7 +87,8 @@ export async function parseSvg(
   // from `viewBox`, all descendant path geometry is scaled by this transform
   // (svgpath bakes it into vertices). Without it, content would render at its
   // raw viewBox-coord size, leaving most of a larger frame empty.
-  let viewBox = parseViewBox(ast.attributes.viewBox);
+  const declaredViewBox = parseViewBox(ast.attributes.viewBox);
+  let viewBox = declaredViewBox;
   // Scaling to an override size, but the SVG declares no viewBox: treat its
   // intrinsic size AS the viewBox so geometry scales intrinsic→override (without
   // this, a no-viewBox SVG would paint at raw coords inside the resized frame).
@@ -136,6 +137,8 @@ export async function parseSvg(
   return {
     tree: root,
     skipReport: report.build(),
+    intrinsicSize: intrinsic,
+    viewBox: declaredViewBox,
   };
 }
 

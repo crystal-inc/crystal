@@ -326,6 +326,7 @@ export async function startStdio(
     connectionId,
     lifetime.signal,
     initial,
+    { localAssets: 'client-roots' },
   );
   if (options?.worker) {
     server.setRequestHandler(PingRequestSchema, async (request, { signal }) => {

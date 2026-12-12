@@ -3,8 +3,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createCacheScope } from '@repo/shared';
-import type { DesignMcpRuntime } from './registerServer.js';
-import { createMcpServer } from './registerServer.js';
+import {
+  createMcpServer,
+  type DesignMcpRuntime,
+  type McpServerOptions,
+} from './registerServer.js';
 import { McpToolError } from '@repo/api-contracts/mcp-host/relay';
 import type { ToolCatalog } from './localConfiguration.js';
 
@@ -59,6 +62,8 @@ export function createMcpRequestHandler(
     /** Test seams for how long a detached session is kept, and how many fit. */
     readonly detachedSessionMs?: number;
     readonly maxSessions?: number;
+    /** Whether and where an asset op's `path` is read (see `createMcpServer`); nothing by default. */
+    readonly localAssets?: McpServerOptions['localAssets'];
   },
 ) {
   const detachedSessionMs = options.detachedSessionMs ?? DETACHED_SESSION_MS;
@@ -204,6 +209,8 @@ export function createMcpRequestHandler(
         anonymous && anonymousRuntime ? anonymousRuntime : runtime,
         connectionId,
         AbortSignal.any([initializing.signal, AbortSignal.timeout(60_000)]),
+        undefined,
+        options.localAssets ? { localAssets: options.localAssets } : {},
       );
       if (scope.disposed) {
         await server.close();

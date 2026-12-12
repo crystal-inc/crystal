@@ -1,6 +1,26 @@
 import { describe, it, expect } from 'vitest';
 import { parseSvg } from '../../src/svg-import';
 
+describe('parseSvg: declared size', () => {
+  it('reports the intrinsic size and the viewBox, negative origins included', async () => {
+    const result = await parseSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-90 -90 568 568"></svg>`,
+    );
+    expect(result.intrinsicSize).toEqual({ width: 568, height: 568 });
+    expect(result.viewBox).toEqual({ x: -90, y: -90, width: 568, height: 568 });
+  });
+
+  it('keeps the declared size when the caller overrides the frame size', async () => {
+    const result = await parseSvg(
+      `<svg width="40" height="20" xmlns="http://www.w3.org/2000/svg"></svg>`,
+      { size: { width: 80, height: 40 } },
+    );
+    expect(result.intrinsicSize).toEqual({ width: 40, height: 20 });
+    expect(result.viewBox).toBeNull();
+    expect(result.tree.components.transform.width).toBe(80);
+  });
+});
+
 describe('parseSvg', () => {
   it('returns an empty frame for a 100x100 empty SVG', async () => {
     const svg = `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"></svg>`;

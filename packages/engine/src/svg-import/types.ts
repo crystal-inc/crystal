@@ -45,4 +45,8 @@ export interface ParseSvgResult {
    */
   tree: BaseNode;
   skipReport: SkipReport;
+  /** The size the SVG declares for itself (`width`/`height`, else its viewBox's size, else a 100×100 default). */
+  intrinsicSize: { width: number; height: number };
+  /** The root's parsed `viewBox`, or `null` when it states none (or an unusable one). */
+  viewBox: { x: number; y: number; width: number; height: number } | null;
 }

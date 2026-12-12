@@ -1,0 +1,279 @@
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import {
+  CallToolResultSchema,
+  ListRootsRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js';
+import type { JsonObject } from '@repo/api-contracts/mcp-host/relay';
+import {
+  LOCAL_ASSET_LIMITS,
+  LocalAssetFilesSchema,
+} from '@repo/api-contracts/mcp-host/local-assets';
+import { readLocalAssets, type LocalAssetPolicy } from '../src/localAssets.js';
+import {
+  createMcpServer,
+  type DesignMcpRuntime,
+} from '../src/registerServer.js';
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9a0AAAAASUVORK5CYII=',
+  'base64',
+);
+const SVG =
+  '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4" fill="#123456"/></svg>';
+const WOFF2 = Buffer.concat([Buffer.from('wOF2'), Buffer.alloc(60)]);
+
+const signal = new AbortController().signal;
+let home: string;
+let project: string;
+let outside: string;
+const policy = (): LocalAssetPolicy => ({ roots: async () => [project] });
+const edit = (...ops: JsonObject[]): JsonObject => ({ ops });
+const filesOf = (args: JsonObject, at = 0) =>
+  LocalAssetFilesSchema.parse((args.ops as JsonObject[])[at]!.files);
+
+beforeEach(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), 'crystal-assets-')));
+  project = join(home, 'project');
+  outside = join(home, 'outside');
+  await mkdir(join(project, 'brand'), { recursive: true });
+  await mkdir(outside);
+  await writeFile(join(project, 'brand', 'logo.svg'), SVG);
+  await writeFile(join(project, 'brand', 'shot.webp.png'), PNG);
+  await writeFile(join(project, 'brand', 'Display.woff2'), WOFF2);
+  await writeFile(join(project, 'brand', 'notes.txt'), 'not an asset');
+  await writeFile(join(project, 'brand', '.hidden.png'), PNG);
+  await writeFile(join(project, 'brand', 'id_rsa.png'), PNG);
+  await writeFile(join(outside, 'secret.png'), PNG);
+});
+afterEach(async () => {
+  await rm(home, { recursive: true, force: true });
+});
+
+describe('readLocalAssets', () => {
+  it('reads a named file into the op as a copy and keeps where it came from', async () => {
+    const path = join(project, 'brand', 'shot.webp.png');
+    const args = await readLocalAssets(
+      'edit',
+      edit({ op: 'asset', path, parentId: null }),
+      policy(),
+      signal,
+    );
+    const [file] = filesOf(args);
+    expect(file).toEqual({
+      name: 'shot.webp.png',
+      mediaType: 'image/png',
+      data: PNG.toString('base64'),
+      source: { kind: 'path', value: path },
+    });
+    expect((args.ops as JsonObject[])[0]).toMatchObject({
+      path,
+      parentId: null,
+    });
+  });
+
+  it('brings every image, SVG and font of a folder, never hidden or secret-looking ones', async () => {
+    const args = await readLocalAssets(
+      'edit',
+      edit({ op: 'asset', path: join(project, 'brand'), parentId: null }),
+      policy(),
+      signal,
+    );
+    expect(filesOf(args).map((file) => [file.name, file.mediaType])).toEqual([
+      ['Display.woff2', 'font/woff2'],
+      ['logo.svg', 'image/svg+xml'],
+      ['shot.webp.png', 'image/png'],
+    ]);
+  });
+
+  it.each([
+    ['a relative path', () => 'brand/logo.svg', /must be absolute/],
+    [
+      'a file outside the roots',
+      () => join(outside, 'secret.png'),
+      /outside the folders/,
+    ],
+    [
+      'a file that is not an asset',
+      () => join(project, 'brand', 'notes.txt'),
+      /not an image, SVG or font/,
+    ],
+    ['a missing file', () => join(project, 'nope.png'), /No file/],
+  ])('refuses %s', async (_case, path, message) => {
+    await expect(
+      readLocalAssets(
+        'edit',
+        edit({ op: 'asset', path: path() }),
+        policy(),
+        signal,
+      ),
+    ).rejects.toThrow(message);
+  });
+
+  it('refuses a link inside the roots that leads outside them', async () => {
+    await symlink(
+      join(outside, 'secret.png'),
+      join(project, 'brand', 'link.png'),
+    );
+    await expect(
+      readLocalAssets(
+        'edit',
+        edit({ op: 'asset', path: join(project, 'brand', 'link.png') }),
+        policy(),
+        signal,
+      ),
+    ).rejects.toThrow(/outside the folders/);
+    // A folder holding such a link is refused as a whole, not read around it.
+    await expect(
+      readLocalAssets(
+        'edit',
+        edit({ op: 'asset', path: join(project, 'brand') }),
+        policy(),
+        signal,
+      ),
+    ).rejects.toThrow(/outside the folders/);
+  });
+
+  it('refuses bytes that are not what the name says, and files over the size limit', async () => {
+    await writeFile(join(project, 'fake.png'), 'PASSWORD=hunter2');
+    await expect(
+      readLocalAssets(
+        'edit',
+        edit({ op: 'asset', path: join(project, 'fake.png') }),
+        policy(),
+        signal,
+      ),
+    ).rejects.toThrow(/does not hold what its name says/);
+    await writeFile(join(project, 'huge.png'), PNG);
+    await truncate(
+      join(project, 'huge.png'),
+      LOCAL_ASSET_LIMITS.maxFileBytes + 1,
+    );
+    await expect(
+      readLocalAssets(
+        'edit',
+        edit({ op: 'asset', path: join(project, 'huge.png') }),
+        policy(),
+        signal,
+      ),
+    ).rejects.toThrow(/over the/);
+  });
+
+  it('refuses a folder with more assets than one edit brings', async () => {
+    const many = join(project, 'many');
+    await mkdir(many);
+    for (let index = 0; index <= LOCAL_ASSET_LIMITS.maxFiles; index += 1)
+      await writeFile(join(many, `${index}.png`), PNG);
+    await expect(
+      readLocalAssets(
+        'edit',
+        edit({ op: 'asset', path: many }),
+        policy(),
+        signal,
+      ),
+    ).rejects.toThrow(/at most 16/);
+  });
+
+  it('downloads a url into the op, typed by its bytes', async () => {
+    const args = await readLocalAssets(
+      'edit',
+      edit({
+        op: 'asset',
+        url: 'http://localhost:5173/brand/logo.svg',
+        id: 'card',
+      }),
+      {
+        roots: async () => [],
+        fetch: async () => new Response(SVG),
+      },
+      signal,
+    );
+    expect(filesOf(args)).toEqual([
+      expect.objectContaining({
+        name: 'logo.svg',
+        mediaType: 'image/svg+xml',
+        source: { kind: 'url', value: 'http://localhost:5173/brand/logo.svg' },
+      }),
+    ]);
+  });
+
+  it('passes every other call, and ops that need no reading, through untouched', async () => {
+    const read = { ops: [{ op: 'set', id: 'a', text: '<Frame id="a" />' }] };
+    for (const [name, args] of [
+      ['read', { ids: ['a'] }],
+      ['edit', read],
+      ['edit', { ops: [{ op: 'asset', path: '/x.png', files: [] }] }],
+    ] as const)
+      expect(
+        await readLocalAssets(name, args as JsonObject, policy(), signal),
+      ).toBe(args);
+  });
+});
+
+describe('createMcpServer', () => {
+  async function connect(roots: readonly string[] | null, reading = true) {
+    const calls: JsonObject[] = [];
+    const runtime: DesignMcpRuntime = {
+      describe: async () => ({ tools: [], instructions: '' }),
+      async call(_name, input) {
+        calls.push(input);
+        return { content: [{ type: 'text', text: 'ok' }] };
+      },
+    };
+    const server = await createMcpServer(
+      runtime,
+      'connection',
+      signal,
+      { tools: [], instructions: '' },
+      reading ? { localAssets: 'client-roots' } : {},
+    );
+    const client = new Client(
+      { name: 'agent', version: '1' },
+      { capabilities: roots ? { roots: {} } : {} },
+    );
+    if (roots)
+      client.setRequestHandler(ListRootsRequestSchema, async () => ({
+        roots: roots.map((root) => ({ uri: pathToFileURL(root).href })),
+      }));
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const call = (args: JsonObject) =>
+      client.callTool({ name: 'edit', arguments: args }, CallToolResultSchema);
+    return { calls, call };
+  }
+
+  it('reads only inside the roots the agent client declares', async () => {
+    const { calls, call } = await connect([project]);
+    const inside = await call(
+      edit({ op: 'asset', path: join(project, 'brand', 'logo.svg') }),
+    );
+    expect(inside.isError).toBeFalsy();
+    expect(filesOf(calls[0]!)[0]!.mediaType).toBe('image/svg+xml');
+    const refused = await call(
+      edit({ op: 'asset', path: join(outside, 'secret.png') }),
+    );
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused.content)).toContain('outside the folders');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('reads nothing unless the connection opts in (a server never reads its own disk)', async () => {
+    const { calls, call } = await connect([project], false);
+    const op = { op: 'asset', path: join(project, 'brand', 'logo.svg') };
+    expect((await call(edit(op))).isError).toBeFalsy();
+    expect(calls).toEqual([edit(op)]);
+  });
+});
