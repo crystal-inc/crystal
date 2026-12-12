@@ -146,28 +146,49 @@ export const AGENT_REQUEST_FAILURE_CODES = {
 
 const SUBJECT_MAX = 200;
 
-function collapseFirstLine(text: string): string {
+function formatSubject(
+  text: string,
+  suffix: string,
+  budget: number | undefined,
+): string {
   const firstLine = text.split(/\r?\n/, 1)[0] ?? '';
   const collapsed = firstLine.replace(/\s+/g, ' ').trim();
-  return collapsed.length > SUBJECT_MAX ? `${collapsed.slice(0, SUBJECT_MAX)}…` : collapsed;
+  const limit = budget === undefined ? SUBJECT_MAX : Math.floor(budget);
+  if (!(limit >= 1)) return '';
+  const ending = budget !== undefined && suffix.length >= limit ? '' : suffix;
+  const available = budget === undefined ? limit : limit - ending.length;
+  if (collapsed.length <= available) return collapsed + ending;
+  const prefix = collapsed.slice(
+    0,
+    budget === undefined ? available : available - 1,
+  );
+  const textBeforeEllipsis =
+    budget === undefined ? prefix : prefix.replace(/[\uD800-\uDBFF]$/, '');
+  return `${textBeforeEllipsis}…${ending}`;
 }
 
 /**
- * The row subject: first line, whitespace collapsed, at most 200 characters with a trailing `…`.
- * Edit: the first path, plus ` +N` when there are more paths.
+ * First line with whitespace collapsed. Edits use the first path and an additional path count.
+ * An explicit UTF-16 budget includes the ellipsis and count. The default allows 200 units before them.
  */
-export function agentRequestSubject(request: AgentUserRequest): string {
+export function agentRequestSubject(
+  request: AgentUserRequest,
+  budget?: number,
+): string {
   switch (request.kind) {
     case 'command':
-      return collapseFirstLine(request.command);
+      return formatSubject(request.command, '', budget);
     case 'edit': {
       const [first = '', ...more] = request.paths;
-      const subject = collapseFirstLine(first);
-      return more.length > 0 ? `${subject} +${more.length}` : subject;
+      return formatSubject(
+        first,
+        more.length > 0 ? ` +${more.length}` : '',
+        budget,
+      );
     }
     case 'tool':
-      return collapseFirstLine(request.title);
+      return formatSubject(request.title, '', budget);
     case 'question':
-      return collapseFirstLine(request.question);
+      return formatSubject(request.question, '', budget);
   }
 }
