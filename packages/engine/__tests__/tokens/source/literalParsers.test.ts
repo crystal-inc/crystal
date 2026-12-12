@@ -72,6 +72,13 @@ describe('parseLiteral', () => {
         value: 700,
       });
     });
+
+    it('reads a spaced weight name the way font tools write it', () => {
+      expect(parseLiteral('Semi Bold', 'fontWeight')).toEqual({
+        type: 'fontWeight',
+        value: 600,
+      });
+    });
   });
 });
 
