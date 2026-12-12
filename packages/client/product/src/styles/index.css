@@ -1002,8 +1002,10 @@
   --command-chip-bg: var(--panel-input-bg);
   --command-chip-text: var(--foreground);
   --command-chip-icon: var(--foreground-muted);
+  --command-chip-focus: var(--foreground);
 }
-/* The floating inverted menu (the model picker's pane). */
+/* The text-list picker's floating inverted menu (a ui-kit `Select`). The rail picker's pane shows
+   the chip inside its `InlineNotice`, which uses the default mapping above. */
 .command-chip-on-inverted {
   --command-chip-bg: color-mix(
     in srgb,
@@ -1011,23 +1013,19 @@
     transparent
   );
   --command-chip-text: var(--floating-inverted-fg);
+  --command-chip-focus: var(--floating-inverted-fg);
   --command-chip-icon: color-mix(
     in srgb,
     var(--floating-inverted-fg) 70%,
     transparent
   );
 }
-/* The app-corner toast, which renders in a portal outside any surface's scope. */
-.command-chip-on-toast {
-  --command-chip-bg: color-mix(in srgb, var(--toast-text) 8%, transparent);
-  --command-chip-text: var(--toast-text);
-  --command-chip-icon: color-mix(in srgb, var(--toast-text) 70%, transparent);
-}
 /* Settings, on the dashboard's cards. */
 .agent-setup-dashboard,
 .command-chip-on-dashboard {
   --command-chip-bg: var(--dashboard-well);
   --command-chip-text: var(--dashboard-text);
+  --command-chip-focus: var(--dashboard-text);
   --command-chip-icon: var(--dashboard-text-secondary);
 }
 

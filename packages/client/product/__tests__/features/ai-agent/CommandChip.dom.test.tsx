@@ -38,3 +38,40 @@ it('copies the command and turns the copy icon into a check', async () => {
     screen.getByRole('button', { name: 'Copy command' }).className,
   ).toContain('text-[var(--success)]');
 });
+
+it('shows a visible keyboard focus ring on the copy button', () => {
+  render(<CommandChip command='opencode acp --login' />);
+  const { className } = screen.getByRole('button', { name: 'Copy command' });
+  expect(className).toContain('focus-visible:ring-2');
+  expect(className).toContain(
+    'focus-visible:ring-[var(--command-chip-focus)]/30',
+  );
+  expect(className).toContain('rounded-[4px]');
+});
+
+it('leaves the icon unchanged when the clipboard refuses', async () => {
+  writeText.mockRejectedValueOnce(new Error('denied'));
+  render(<CommandChip command='opencode acp --login' />);
+  fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
+  await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
+  await Promise.resolve();
+  expect(
+    screen
+      .getByRole('button', { name: 'Copy command' })
+      .getAttribute('data-copied'),
+  ).toBe('false');
+});
+
+it('does nothing when there is no clipboard', () => {
+  Object.defineProperty(navigator, 'clipboard', {
+    value: undefined,
+    configurable: true,
+  });
+  render(<CommandChip command='opencode acp --login' />);
+  fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
+  expect(
+    screen
+      .getByRole('button', { name: 'Copy command' })
+      .getAttribute('data-copied'),
+  ).toBe('false');
+});

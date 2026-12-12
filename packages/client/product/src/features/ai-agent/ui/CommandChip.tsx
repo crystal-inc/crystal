@@ -8,7 +8,7 @@ import { Check, Copy } from '@repo/ui-kit/icons';
 export function CommandChip({ command }: { readonly command: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <span className='inline-flex items-center gap-2 rounded-[6px] bg-[var(--command-chip-bg)] px-2 py-0.5 align-baseline font-mono text-[12px] leading-4 font-[375] whitespace-nowrap text-[var(--command-chip-text)]'>
+    <span className='inline-flex items-center gap-2 rounded-[6px] bg-[var(--command-chip-bg)] px-2 py-0.5 align-baseline font-mono text-label leading-4 font-[375] whitespace-nowrap text-[var(--command-chip-text)]'>
       <span>{command}</span>
       <button
         type='button'
@@ -16,10 +16,11 @@ export function CommandChip({ command }: { readonly command: string }) {
         data-copied={copied}
         onClick={() =>
           void navigator.clipboard
-            .writeText(command)
+            ?.writeText(command)
             .then(() => setCopied(true))
+            .catch(() => undefined)
         }
-        className={`inline-flex items-center outline-none focus-visible:text-[var(--command-chip-text)] ${
+        className={`inline-flex items-center rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--command-chip-focus)]/30 ${
           copied
             ? 'text-[var(--success)]'
             : 'text-[var(--command-chip-icon)] hover:text-[var(--command-chip-text)]'

@@ -24,7 +24,7 @@ import {
   SURFACE_BUTTON_CLASS,
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
-import { AppMark } from './components/AppMark';
+import { AppMark } from '@/shared/components/AppMark';
 import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
 
 const TITLE = 'External MCP agents';

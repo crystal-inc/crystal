@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AppMark } from '@/features/settings/components/AppMark';
+import { AppMark } from '@/shared/components/AppMark';
 import { AiProviderLogo } from '../connectors/ui/AiProviderLogo';
 
 type LogoState = { readonly url: string; readonly status: 'loaded' | 'failed' };
@@ -43,6 +43,7 @@ export function AgentMark({
     <AppMark size={size}>
       {iconUrl ? (
         <img
+          key={iconUrl}
           src={iconUrl}
           alt=''
           className='hidden'
@@ -71,8 +72,8 @@ export function AgentMark({
           aria-hidden='true'
           className={
             size === 'row'
-              ? 'text-[12px] leading-4 font-semibold text-[var(--dashboard-text-secondary)]'
-              : 'text-[12px] leading-4 font-semibold'
+              ? 'text-label leading-4 font-semibold tracking-[-0.01em] text-[var(--dashboard-text-secondary)]'
+              : 'text-label leading-4 font-semibold tracking-[-0.01em]'
           }
         >
           {monogramOf(displayName)}
