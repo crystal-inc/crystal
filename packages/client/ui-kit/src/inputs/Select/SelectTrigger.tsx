@@ -11,6 +11,8 @@ export interface SelectTriggerProps extends Omit<
   appearance: 'surface' | 'plain';
   /** Optional icon before the label. */
   leadingIcon?: ReactNode;
+  /** Show only the icon in a square trigger. */
+  iconOnly?: boolean;
   /**
    * The closed trigger's text. Undefined or `''` renders no text node at all:
    * only the icon and the chevron.
@@ -36,15 +38,17 @@ export interface SelectTriggerProps extends Omit<
 export function SelectTrigger({
   appearance,
   leadingIcon,
+  iconOnly = false,
   label,
   chevronSize,
   fadeText,
   disabled,
   open,
   className,
+  style,
   ...referenceProps
 }: SelectTriggerProps): JSX.Element {
-  const hasLabel = label !== undefined && label !== '';
+  const hasLabel = !iconOnly && label !== undefined && label !== '';
   return (
     <button
       type='button'
@@ -60,15 +64,26 @@ export function SelectTrigger({
           ? 'pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground'
           : 'rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-foreground',
         disabled ? 'cursor-default' : 'cursor-pointer',
+        iconOnly && 'size-7 shrink-0 justify-center p-0',
         className,
       )}
       style={{
         background:
           appearance === 'plain' ? 'transparent' : 'var(--panel-input-bg)',
+        ...(iconOnly ? style : undefined),
       }}
     >
       {leadingIcon ? (
-        <span className='mr-1 flex shrink-0 items-center'>{leadingIcon}</span>
+        <span
+          className={
+            iconOnly
+              ? 'flex size-3.5 shrink-0 items-center justify-center'
+              : 'mr-1 flex shrink-0 items-center'
+          }
+          aria-hidden={iconOnly || undefined}
+        >
+          {leadingIcon}
+        </span>
       ) : null}
       {hasLabel ? (
         fadeText ? (
@@ -79,15 +94,17 @@ export function SelectTrigger({
           </span>
         )
       ) : null}
-      <ChevronDown
-        size={chevronSize}
-        className={cn(
-          'pointer-events-none absolute top-1/2 -translate-y-1/2',
-          appearance === 'plain'
-            ? 'right-0 text-app-label-muted'
-            : 'right-2 text-foreground-muted',
-        )}
-      />
+      {!iconOnly && (
+        <ChevronDown
+          size={chevronSize}
+          className={cn(
+            'pointer-events-none absolute top-1/2 -translate-y-1/2',
+            appearance === 'plain'
+              ? 'right-0 text-app-label-muted'
+              : 'right-2 text-foreground-muted',
+          )}
+        />
+      )}
     </button>
   );
 }

@@ -1,6 +1,12 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { useState } from 'react';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import {
+  render,
+  screen,
+  cleanup,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   Select,
@@ -391,7 +397,7 @@ it('skips separators during keyboard navigation and retains selected option labe
 describe('Select trigger and callbacks', () => {
   afterEach(() => cleanup());
 
-  it('keeps the plain trigger markup and classes unchanged', () => {
+  it('keeps the default label trigger markup and classes unchanged', () => {
     render(
       <Select
         aria-label='Test'
@@ -405,6 +411,128 @@ describe('Select trigger and callbacks', () => {
     );
     expect(trigger().querySelector('[data-select-value]')?.className).toBe(
       'truncate',
+    );
+    expect(trigger()).toMatchInlineSnapshot(`
+      <button
+        aria-expanded="false"
+        aria-haspopup="listbox"
+        aria-label="Test"
+        class="relative flex h-control items-center text-left text-control transition-colors rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-foreground cursor-pointer"
+        role="combobox"
+        style="background: var(--panel-input-bg);"
+        type="button"
+        value="normal"
+      >
+        <span
+          class="truncate"
+          data-select-value=""
+        >
+          Normal
+        </span>
+        <svg
+          class="pointer-events-none absolute top-1/2 -translate-y-1/2 right-2 text-foreground-muted"
+          color="currentColor"
+          fill="none"
+          height="10"
+          stroke-width="1.5"
+          viewBox="0 0 24 24"
+          width="10"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M6 9L12 15L18 9"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </button>
+    `);
+  });
+
+  it('uses the selected icon alone and names the icon trigger with its tooltip', async () => {
+    const user = userEvent.setup();
+    const tooltip = 'Agent access: Full access';
+    render(
+      <Select
+        trigger='icon'
+        appearance='plain'
+        value='full'
+        onChange={() => {}}
+        options={[
+          {
+            value: 'full',
+            label: 'Full access',
+            icon: <svg data-testid='shield' />,
+            accent: 'var(--agent-full-access)',
+          },
+        ]}
+        tooltip={tooltip}
+      />,
+    );
+
+    const button = screen.getByRole('combobox');
+    expect(button.textContent).toBe('');
+    expect(button.classList.contains('size-7')).toBe(true);
+    expect(button.classList.contains('h-control')).toBe(false);
+    expect([...button.querySelectorAll('svg')]).toEqual([
+      screen.getByTestId('shield'),
+    ]);
+    expect(button.getAttribute('aria-label')).toBe(tooltip);
+    expect(button.style.color).toBe('var(--agent-full-access)');
+    await user.hover(button);
+    expect(await screen.findByText(tooltip)).toBeTruthy();
+    await user.click(button);
+    await screen.findByRole('listbox');
+    expect(button.style.color).toBe('var(--agent-full-access)');
+  });
+
+  it('places each option icon before its label and applies the option accent', async () => {
+    const user = userEvent.setup();
+    render(
+      <Select
+        aria-label='Test'
+        trigger='icon'
+        value='ask'
+        onChange={() => {}}
+        menuSurface='floating'
+        options={[
+          {
+            value: 'ask',
+            label: 'Ask for approval',
+            icon: <svg data-testid='hand' />,
+          },
+          {
+            value: 'full',
+            label: 'Full access',
+            icon: <svg data-testid='shield' />,
+            accent: 'var(--agent-full-access)',
+          },
+        ]}
+      />,
+    );
+
+    const button = trigger();
+    expect(button.style.color).toBe('var(--app-label-muted)');
+    await user.click(button);
+    await screen.findByRole('listbox');
+    expect(button.style.color).toBe('var(--foreground)');
+
+    const ask = within(
+      screen.getByRole('option', { name: 'Ask for approval' }),
+    );
+    const full = within(screen.getByRole('option', { name: 'Full access' }));
+    const askLabel = ask.getByText('Ask for approval');
+    const fullLabel = full.getByText('Full access');
+    expect(
+      askLabel.previousElementSibling?.contains(ask.getByTestId('hand')),
+    ).toBe(true);
+    expect(
+      fullLabel.previousElementSibling?.contains(full.getByTestId('shield')),
+    ).toBe(true);
+    expect(fullLabel.style.color).toBe('var(--agent-full-access)');
+    expect(full.getByTestId('shield').parentElement?.style.color).toBe(
+      'var(--agent-full-access)',
     );
   });
 

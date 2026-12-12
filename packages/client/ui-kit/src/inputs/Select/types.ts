@@ -11,6 +11,9 @@ import type { ReactNode } from 'react';
 export interface SelectOption {
   value: string;
   label: string;
+  icon?: ReactNode;
+  /** CSS color for the option's icon and label. */
+  accent?: string;
 }
 
 export interface SelectGroup {
@@ -42,14 +45,12 @@ export type SelectRenderItem =
   | { kind: 'separator'; depth: number; key: string }
   | { kind: 'group'; label: string; depth: number; key: string }
   | { kind: 'note'; text: ReactNode; depth: number; key: string }
-  | {
+  | (SelectOption & {
       kind: 'option';
-      value: string;
-      label: string;
       depth: number;
       navIndex: number;
       key: string;
-    };
+    });
 
 /**
  * Flatten the (possibly nested) option tree into a depth-first render sequence
@@ -88,6 +89,8 @@ export function flattenSelect(nodes: SelectNode[]): {
           kind: 'option',
           value: node.value,
           label: node.label,
+          icon: node.icon,
+          accent: node.accent,
           depth,
           navIndex: leafValues.length,
           key,

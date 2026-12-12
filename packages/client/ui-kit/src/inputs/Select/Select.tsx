@@ -57,6 +57,8 @@ interface SelectBaseProps extends Pick<
   menuMinWidth?: number;
   /** Optional icon before the current selection. */
   leadingIcon?: ReactNode;
+  /** Show the selected option's icon as a compact trigger. Defaults to 'label'. */
+  trigger?: 'label' | 'icon';
   /** Compact hover and keyboard hint for the closed trigger. */
   tooltip?: string;
   /** Fade clipped labels in the trigger and the single-line menu rows. */
@@ -151,6 +153,7 @@ export function Select(props: SelectProps): JSX.Element {
     menuSurface = 'panel',
     menuMinWidth = 0,
     leadingIcon,
+    trigger: triggerVariant = 'label',
     tooltip,
     fadeText = false,
     chevronSize = 10,
@@ -192,6 +195,14 @@ export function Select(props: SelectProps): JSX.Element {
   const firstSelected = selectedValues[0];
   const selectedIndex =
     firstSelected === undefined ? -1 : leafValues.indexOf(firstSelected);
+  const iconOnly = triggerVariant === 'icon';
+  const selectedItem = iconOnly
+    ? items.find(
+        (item) => item.kind === 'option' && item.navIndex === selectedIndex,
+      )
+    : undefined;
+  const selectedOption =
+    selectedItem?.kind === 'option' ? selectedItem : undefined;
 
   const nodeId = useFloatingNodeId();
   const { refs, floatingStyles, context } = useFloating({
@@ -331,6 +342,8 @@ export function Select(props: SelectProps): JSX.Element {
           }
           const isSelected = selected.has(item.value);
           const active = activeIndex === item.navIndex;
+          const accentStyle =
+            item.accent === undefined ? undefined : { color: item.accent };
           return (
             <button
               key={item.key}
@@ -391,10 +404,22 @@ export function Select(props: SelectProps): JSX.Element {
                   {isSelected && <Check size={12} />}
                 </span>
               )}
+              {item.icon ? (
+                <span
+                  aria-hidden='true'
+                  className='flex size-3.5 shrink-0 items-center justify-center'
+                  style={accentStyle}
+                >
+                  {item.icon}
+                </span>
+              ) : null}
               {fadeText && menuSurface !== 'floating' ? (
-                <OverflowFadeText>{item.label}</OverflowFadeText>
+                <OverflowFadeText style={accentStyle}>
+                  {item.label}
+                </OverflowFadeText>
               ) : (
                 <span
+                  style={accentStyle}
                   className={
                     menuSurface === 'floating'
                       ? 'min-w-0 flex-1 break-words'
@@ -413,9 +438,22 @@ export function Select(props: SelectProps): JSX.Element {
     <SelectTrigger
       ref={refs.setReference}
       value={props.multiple ? undefined : props.value}
-      aria-label={ariaLabel}
+      aria-label={
+        ariaLabel ??
+        (iconOnly ? tooltip || selectedLabel || placeholder : undefined)
+      }
       appearance={appearance}
-      leadingIcon={leadingIcon}
+      iconOnly={iconOnly}
+      leadingIcon={iconOnly ? selectedOption?.icon : leadingIcon}
+      style={
+        iconOnly
+          ? {
+              color:
+                selectedOption?.accent ??
+                (open ? 'var(--foreground)' : 'var(--app-label-muted)'),
+            }
+          : undefined
+      }
       label={selectedLabel ?? placeholder}
       chevronSize={chevronSize}
       fadeText={fadeText}
