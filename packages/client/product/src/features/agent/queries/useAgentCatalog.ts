@@ -20,6 +20,8 @@ export function useAgentCatalog(): UseQueryResult<AgentCatalog> {
         return host.agentCatalog(signal);
       },
       enabled: service !== null && !!host?.agentCatalog,
+      // Every reader runs this interval, yet the catalog is fetched once per interval: each
+      // answer restarts all readers' timers together and they share the fetch in flight.
       refetchInterval: (query) =>
         query.state.data?.agents.some((entry) => entry.signIn === 'checking')
           ? CHECKING_INTERVAL_MS

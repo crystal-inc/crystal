@@ -49,3 +49,35 @@ it('refetches every 2 seconds while an agent is checking', async () => {
   expect(agentCatalog).toHaveBeenCalledTimes(2);
   expect(screen.getByText('signed-in')).toBeTruthy();
 });
+
+function Readers({ count }: { count: number }) {
+  return Array.from({ length: count }, (_, index) => <Probe key={index} />);
+}
+
+it.each([
+  ['idle', 'signed-in', 60_000, 13_000],
+  ['checking', 'checking', 2_000, 700],
+] as const)(
+  'refetches once per interval however many readers mounted, at staggered times (%s)',
+  async (_name, signIn, interval, stagger) => {
+    vi.useFakeTimers();
+    agentCatalog.mockResolvedValue(answer(signIn));
+    const readers = (count: number) => (
+      <QueryClientProvider client={client}>
+        <Readers count={count} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(readers(1));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    for (const count of [2, 3, 4]) {
+      await act(() => vi.advanceTimersByTimeAsync(stagger));
+      rerender(readers(count));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+    }
+    const before = agentCatalog.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(interval * 10));
+    // Each answer restarts every reader's interval together, so their timers fire at once and
+    // share the one fetch in flight: 4 readers, 10 intervals, 10 fetches.
+    expect(agentCatalog.mock.calls.length - before).toBe(10);
+  },
+);
