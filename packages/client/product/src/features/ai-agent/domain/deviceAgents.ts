@@ -63,14 +63,28 @@ export function deviceAgentSignIn(
   return 'unknown';
 }
 
-/** The agent signs in only in a terminal: it has a login command and no `agent`-kind method. */
+/**
+ * The agent signs in only in a terminal: it has a login command and nothing a button can do, no
+ * `agent`-kind method and no API-key method.
+ */
 export function signsInOnlyInTerminal(
   entry: AgentCatalogEntry | undefined,
 ): boolean {
   return (
     !!entry?.loginCommand &&
-    !entry.signInMethods?.some((method) => method.kind === 'agent')
+    !entry.signInMethods?.some(
+      (method) => method.kind === 'agent' || method.kind === 'api-key',
+    )
   );
+}
+
+/** A catalog entry of an ACP registry agent. */
+export type AcpCatalogEntry = AgentCatalogEntry & { readonly id: AcpAgentId };
+
+export function isAcpCatalogEntry(
+  entry: AgentCatalogEntry,
+): entry is AcpCatalogEntry {
+  return isAcpAgentId(entry.id);
 }
 
 export type ReconnectMethod =
@@ -113,6 +127,23 @@ export function reconnectMethod(
     agentId: acp,
     methodId: methods.find((method) => method.kind === 'agent')?.id,
   };
+}
+
+/**
+ * The id of the connector method Reconnect's last sign-in used, to open an expanded row on: the
+ * key method for an agent last signed in with a key (a key is typed, never repeated), the native
+ * subscription, or the ACP method itself. Absent when the last sign-in was a check or a terminal.
+ */
+export function reconnectConnectorMethodId(
+  agentId: AgentId,
+  entry: AgentCatalogEntry | undefined,
+  methods: readonly { readonly id: string; readonly takesApiKey?: true }[],
+): string | undefined {
+  const method = reconnectMethod(agentId, entry);
+  if (method.kind === 'needs-api-key')
+    return methods.find((candidate) => candidate.takesApiKey)?.id;
+  if (method.kind === 'native') return 'subscription';
+  return method.methodId;
 }
 
 /** Rail providers: signed in, or signed out after having been signed in. */

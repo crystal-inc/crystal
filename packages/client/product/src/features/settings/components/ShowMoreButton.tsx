@@ -1,3 +1,5 @@
+import { cn } from '@repo/ui-kit/utils/cn';
+
 /**
  * The control that opens the rest of a settings list and closes it again: `Show 3 more apps`,
  * `Show fewer apps`. It ends the list, with the list's own row rule above the next section.
@@ -6,6 +8,7 @@ export function ShowMoreButton({
   expanded,
   count,
   noun,
+  trailingRule = true,
   onToggle,
 }: {
   readonly expanded: boolean;
@@ -13,6 +16,8 @@ export function ShowMoreButton({
   readonly count: number;
   /** What the rows are, in the singular: `app`, `agent`. */
   readonly noun: string;
+  /** The rule under the control, which separates it from what follows; off when it ends a card. */
+  readonly trailingRule?: boolean;
   readonly onToggle: () => void;
 }) {
   return (
@@ -20,7 +25,10 @@ export function ShowMoreButton({
       type='button'
       aria-expanded={expanded}
       onClick={onToggle}
-      className='flex h-11 w-full items-center border-b border-[var(--dashboard-border-subtle)] text-left text-[12px] font-medium leading-4 text-[var(--dashboard-text-secondary)] hover:text-[var(--dashboard-text)] focus-visible:outline-none focus-visible:underline'
+      className={cn(
+        'flex h-11 w-full items-center text-left text-[12px] font-medium leading-4 text-[var(--dashboard-text-secondary)] hover:text-[var(--dashboard-text)] focus-visible:outline-none focus-visible:underline',
+        trailingRule && 'border-b border-[var(--dashboard-border-subtle)]',
+      )}
     >
       {expanded
         ? `Show fewer ${noun}s`

@@ -1,6 +1,10 @@
 import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { AcpAgentId, ManagedProvider } from '@repo/api-contracts';
+import {
+  AgentApiKeySchema,
+  type AcpAgentId,
+  type ManagedProvider,
+} from '@repo/api-contracts';
 import type { LocalAiHost } from '@/platform';
 import { isAcpAgentId } from '../../../domain/deviceAgents';
 
@@ -39,6 +43,12 @@ export function useProviderConnection<
   const usesKey = apiKeyMethod !== null && method === apiKeyMethod;
   const send = isAcpAgentId(provider) ? connectAgent : connect;
   const [apiKey, setApiKey] = useState('');
+  // A typed key must be one the host can use: an agent's by its contract, a native one's by being there.
+  const canConnect =
+    !usesKey ||
+    (isAcpAgentId(provider)
+      ? AgentApiKeySchema.safeParse(apiKey).success
+      : apiKey.trim().length > 0);
   const [connectionStatus, setConnectionStatus] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -80,9 +90,7 @@ export function useProviderConnection<
           ? connectAgent?.(provider, method, controller.signal, key.trim())
           : connectAgent?.(provider, method, controller.signal));
         if (result?.phase === 'connected')
-          connected = usesKey
-            ? `${name} connected with API.`
-            : `${name} connected.`;
+          connected = `${name} connected with ${usesKey ? 'API' : 'subscription'}.`;
       } else {
         const request = usesKey
           ? { action: 'start' as const, method: 'api' as const, apiKey: key }
@@ -141,6 +149,7 @@ export function useProviderConnection<
     setApiKey,
     connectionStatus,
     connectionError,
+    canConnect,
     pending,
     stop,
     resetMethod,

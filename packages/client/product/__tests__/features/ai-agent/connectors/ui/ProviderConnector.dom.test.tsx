@@ -10,7 +10,7 @@ import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import type { LocalAiHost, ProviderPreparationProgress } from '@/platform';
 import { afterEach, expect, it } from 'vitest';
-import type { AgentCatalogEntry } from '@repo/api-contracts';
+import type { AcpCatalogEntry } from '@/features/ai-agent/domain/deviceAgents';
 import {
   acpConnectorDefinition,
   PROVIDER_CONNECTORS,
@@ -271,13 +271,13 @@ it('announces browser sign-in only after the native host opens the browser', asy
   await act(async () => finish());
 });
 
-function acpDefinition(entry: Partial<AgentCatalogEntry> = {}) {
+function acpDefinition(entry: Partial<AcpCatalogEntry> = {}) {
   return acpConnectorDefinition({
     id: 'acp:gemini',
     displayName: 'Gemini',
     tier: 'popular',
     ...entry,
-  } as AgentCatalogEntry);
+  } as AcpCatalogEntry);
 }
 
 it('fills an ACP agent’s methods from its catalog entry: each agent method by name, then Direct API', () => {

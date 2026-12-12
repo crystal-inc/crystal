@@ -568,6 +568,7 @@ function setUpAcp(
     models: [],
     diagnostics: [],
   }));
+  const catalogCalls = vi.fn();
   const prepareAgent = vi.fn<NonNullable<LocalAiHost['prepareAgent']>>(
     options.prepare ?? (async (_id, report) => report({ phase: 'ready' })),
   );
@@ -588,14 +589,17 @@ function setUpAcp(
     prepareProvider: async (_provider, report) => report({ phase: 'ready' }),
     connectProvider: async () => ({ phase: 'cancelled' }),
     ...(options.withAgentHost === false ? {} : { prepareAgent, connectAgent }),
-    agentCatalog: async (): Promise<AgentCatalog> => ({
-      registry: 'current',
-      agents: [
-        { id: 'codex', displayName: 'codex', tier: 'popular' },
-        { id: 'claude', displayName: 'claude', tier: 'popular' },
-        ...entries,
-      ] as AgentCatalogEntry[],
-    }),
+    agentCatalog: async (): Promise<AgentCatalog> => {
+      catalogCalls();
+      return {
+        registry: 'current',
+        agents: [
+          { id: 'codex', displayName: 'codex', tier: 'popular' },
+          { id: 'claude', displayName: 'claude', tier: 'popular' },
+          ...entries,
+        ] as AgentCatalogEntry[],
+      };
+    },
     bindPrincipal: async () => undefined,
     deviceId: async () => 'device',
     publicKey: async () => 'public-key',
@@ -607,7 +611,7 @@ function setUpAcp(
     dispose: async () => undefined,
   };
   renderManagedSettings(discover);
-  return { prepareAgent, connectAgent };
+  return { prepareAgent, connectAgent, discover, catalogCalls };
 }
 
 const GEMINI_METHODS = [
@@ -734,6 +738,9 @@ it('signs in with the agent’s own method, named on its button', async () => {
     'acp:gemini',
     'oauth',
     expect.any(AbortSignal),
+  );
+  await waitFor(() =>
+    expect(row.getByText('Gemini connected with subscription.')).toBeTruthy(),
   );
 });
 
@@ -881,4 +888,74 @@ it('lists no ACP agent when the host cannot prepare or connect them', async () =
     expect(screen.getAllByText('Setup needed').length).toBeGreaterThan(0),
   );
   expect(screen.queryByText('Gemini')).toBeNull();
+});
+
+it('refreshes the agent catalog and the models once an ACP agent connects', async () => {
+  const { discover, catalogCalls } = setUpAcp([
+    acpEntry('gemini', 'Gemini', {
+      installed: 'crystal',
+      signIn: 'not-signed-in',
+      signInMethods: [...GEMINI_METHODS],
+    }),
+  ]);
+  const user = userEvent.setup();
+  await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
+  const row = within(rowOf('Gemini'));
+  await user.click(row.getByText('Connect'));
+  const models = discover.mock.calls.length;
+  const catalogs = catalogCalls.mock.calls.length;
+  await user.click(row.getByRole('button', { name: 'Sign in with Google' }));
+  await waitFor(() =>
+    expect(discover.mock.calls.length).toBeGreaterThan(models),
+  );
+  await waitFor(() =>
+    expect(catalogCalls.mock.calls.length).toBeGreaterThan(catalogs),
+  );
+});
+
+it('shows an agent with an API-key method Direct API and the key field, with no terminal line', async () => {
+  setUpAcp([
+    acpEntry('opencode', 'OpenCode', {
+      installed: 'crystal',
+      signIn: 'not-signed-in',
+      loginCommand: 'opencode acp --login',
+      signInMethods: [
+        { id: 'terminal', name: 'Terminal', kind: 'terminal' },
+        { id: 'key', name: 'API key', kind: 'api-key' },
+      ],
+    }),
+  ]);
+  const user = userEvent.setup();
+  await waitFor(() => expect(screen.getByText('OpenCode')).toBeTruthy());
+  const row = within(rowOf('OpenCode'));
+  await user.click(row.getByText('Connect'));
+  expect(
+    (row.getByRole('radio', { name: 'Direct API' }) as HTMLInputElement)
+      .checked,
+  ).toBe(true);
+  expect(row.getByLabelText('OpenCode API key')).toBeTruthy();
+  expect(screen.queryByText('opencode acp --login')).toBeNull();
+});
+
+it('ends the agents list without a trailing rule, unlike External MCP agents', async () => {
+  setUpAcp([acpEntry('kimi', 'Kimi', { tier: 'other' })]);
+  const button = await screen.findByRole('button', {
+    name: 'Show 1 more agent',
+  });
+  expect(button.className).not.toContain('border-b');
+});
+
+it('lets the left block of a row shrink so a long description truncates on one line', async () => {
+  setUpAcp([acpEntry('gemini', 'Gemini', { description: 'x '.repeat(200) })]);
+  await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
+  const left = screen.getByText('Gemini').parentElement!.parentElement!;
+  expect(left.className).toContain('min-w-0');
+  expect(left.className).toContain('flex-1');
+  expect(left.className).not.toContain('flex-wrap');
+  expect(screen.getByText(/^x x/).className).toContain('truncate');
+  const row = left.parentElement!;
+  expect(row.className).not.toContain('flex-wrap');
+  // Native rows keep the same structure.
+  const codex = screen.getByText('Codex').parentElement!.parentElement!;
+  expect(codex.className).toContain('flex-1');
 });

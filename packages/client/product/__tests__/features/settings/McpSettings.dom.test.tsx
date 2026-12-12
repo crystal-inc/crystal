@@ -94,6 +94,9 @@ it('lists the popular apps first, the rest on a click, and adds Crystal to the t
   expect(within(apps).getByText('Codex')).toBeTruthy();
   expect(within(apps).queryByText('Zed')).toBeNull();
   expect(within(apps).getByText('Added')).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: 'Show 2 more apps' }).className,
+  ).toContain('border-b border-[var(--dashboard-border-subtle)]');
   await user.click(screen.getByRole('button', { name: 'Show 2 more apps' }));
   expect(within(apps).getByText('Zed')).toBeTruthy();
   // Untick Goose, then add to the rest.

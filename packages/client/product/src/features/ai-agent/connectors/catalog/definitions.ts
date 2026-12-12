@@ -1,10 +1,10 @@
 import {
   MANAGED_PROVIDER_IDENTITIES,
   type AcpAgentId,
-  type AgentCatalogEntry,
   type DeviceAgentAdapterId,
   type ManagedProvider,
 } from '@repo/api-contracts';
+import type { AcpCatalogEntry } from '../../domain/deviceAgents';
 
 /** A native provider's method is `subscription` or `api`; an ACP agent's is its catalog method's id. */
 export interface ProviderConnectorMethod<Id extends string = string> {
@@ -15,19 +15,26 @@ export interface ProviderConnectorMethod<Id extends string = string> {
   readonly takesApiKey?: true;
 }
 
-export interface ProviderConnectorDefinition<
-  Provider extends ManagedProvider | AcpAgentId = ManagedProvider,
-  Method extends string = 'subscription' | 'api',
+interface ProviderConnectorBase<
+  Provider extends ManagedProvider | AcpAgentId,
+  Method extends string,
 > {
   readonly provider: Provider;
-  /** Native providers only. */
-  readonly adapterId?: DeviceAgentAdapterId;
   readonly name: string;
   readonly company: string;
   readonly apiKeyLabel: string;
   readonly defaultMethod: Method;
   readonly methods: readonly ProviderConnectorMethod<Method>[];
 }
+
+/** A native provider's definition names its adapter; an ACP agent's has none. */
+export type ProviderConnectorDefinition<
+  Provider extends ManagedProvider | AcpAgentId = ManagedProvider,
+  Method extends string = 'subscription' | 'api',
+> = ProviderConnectorBase<Provider, Method> &
+  ([Provider] extends [ManagedProvider]
+    ? { readonly adapterId: DeviceAgentAdapterId }
+    : unknown);
 
 export type AcpConnectorDefinition = ProviderConnectorDefinition<
   AcpAgentId,
@@ -76,10 +83,10 @@ export const PROVIDER_CONNECTORS: readonly ProviderConnectorDefinition[] =
 /**
  * An ACP agent's connector, from its catalog entry: one card per `agent`-kind sign-in method, named
  * by the agent, then `Direct API` when the agent has an API-key method. A terminal method has no
- * card: the agent signs in there by the command its row shows. Pass an ACP entry only.
+ * card: the agent signs in there by the command its row shows.
  */
 export function acpConnectorDefinition(
-  entry: AgentCatalogEntry,
+  entry: AcpCatalogEntry,
 ): AcpConnectorDefinition {
   const signInMethods = entry.signInMethods ?? [];
   const methods: ProviderConnectorMethod[] = signInMethods
@@ -98,8 +105,7 @@ export function acpConnectorDefinition(
       takesApiKey: true,
     });
   return {
-    // The caller lists the catalog's ACP entries only.
-    provider: entry.id as AcpAgentId,
+    provider: entry.id,
     name: entry.displayName,
     company: entry.description ?? '',
     apiKeyLabel: `${entry.displayName} API key`,

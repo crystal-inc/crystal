@@ -133,6 +133,16 @@ describe('signsInOnlyInTerminal', () => {
       ),
     ).toBe(false);
   });
+  it('is false when the agent takes an API key, which a button can do', () => {
+    expect(
+      signsInOnlyInTerminal(
+        entry({
+          loginCommand: 'opencode acp --login',
+          signInMethods: [terminal, { id: 'k', name: 'Key', kind: 'api-key' }],
+        }),
+      ),
+    ).toBe(false);
+  });
   it('is false without a login command', () => {
     expect(signsInOnlyInTerminal(entry({ signInMethods: [terminal] }))).toBe(
       false,

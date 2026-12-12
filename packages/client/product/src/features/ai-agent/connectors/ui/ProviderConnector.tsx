@@ -1,12 +1,7 @@
-import {
-  AGENT_API_KEY,
-  type AcpAgentId,
-  type ManagedProvider,
-} from '@repo/api-contracts';
+import type { AcpAgentId, ManagedProvider } from '@repo/api-contracts';
 import type { LocalAiHost, ProviderPreparationProgress } from '@/platform';
 import type { ProviderConnectorDefinition } from '../catalog/definitions';
-import { TerminalFix } from '../../ui/TerminalFix';
-import { isAcpAgentId } from '../../domain/deviceAgents';
+import { TerminalLoginNotice } from '../../ui/TerminalLoginNotice';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useProviderConnection } from '../core/hooks/useProviderConnection';
@@ -16,16 +11,6 @@ import { cn } from '@repo/ui-kit/utils/cn';
 
 const progressClassName =
   'block h-1.5 w-full overflow-hidden rounded-full border-0 bg-foreground/10 text-foreground appearance-none [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-foreground/10 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-foreground [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-foreground';
-
-/** Whether a typed key is one the helper could store; native keys only need to exist. */
-function keyIsUsable(provider: ManagedProvider | AcpAgentId, apiKey: string) {
-  const key = apiKey.trim();
-  return isAcpAgentId(provider)
-    ? key.length >= AGENT_API_KEY.minLength &&
-        key.length <= AGENT_API_KEY.maxLength &&
-        AGENT_API_KEY.pattern.test(key)
-    : key.length > 0;
-}
 
 /**
  * One device agent's connection panel: its download, then the sign-in methods it offers. A native
@@ -93,6 +78,7 @@ export function ProviderConnector<
     setMethod,
     apiKey,
     setApiKey,
+    canConnect,
     connectionStatus,
     connectionError,
     pending,
@@ -145,11 +131,7 @@ export function ProviderConnector<
           </InlineNotice>
         ) : null}
         {terminalCommand ? (
-          <div className='command-chip-on-dashboard'>
-            <InlineNotice appearance='plain' severity='info'>
-              <TerminalFix command={terminalCommand} />
-            </InlineNotice>
-          </div>
+          <TerminalLoginNotice command={terminalCommand} />
         ) : connect || (connectAgent && methods.length > 0) ? (
           <>
             <fieldset className='grid grid-cols-2 gap-2' disabled={pending}>
@@ -187,10 +169,7 @@ export function ProviderConnector<
             ) : null}
             <Button
               variant='primary'
-              disabled={
-                pending ||
-                (method === keyMethod?.id && !keyIsUsable(provider, apiKey))
-              }
+              disabled={pending || !canConnect}
               onClick={() => void connectNow()}
             >
               {methods.find((option) => option.id === method)?.connectLabel}

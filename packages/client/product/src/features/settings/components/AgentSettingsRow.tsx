@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
-import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   SURFACE_BUTTON_CLASS,
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
-import { TerminalFix } from '@/features/ai-agent/ui/TerminalFix';
+import { TerminalLoginNotice } from '@/features/ai-agent/ui/TerminalLoginNotice';
 
 /**
  * One agent's row in Settings → Agents: mark, name, company, a status pill and one button. It is
@@ -30,8 +29,8 @@ export function AgentSettingsRow({
   };
 }) {
   const row = (
-    <div className='flex flex-wrap items-center justify-between gap-4 py-4'>
-      <div className='flex min-w-0 items-center gap-3'>
+    <div className='flex items-center justify-between gap-4 py-4'>
+      <div className='flex min-w-0 flex-1 items-center gap-3'>
         {mark}
         <div className='flex min-w-0 flex-col gap-0.5'>
           <h2 className='text-[13px] font-medium leading-5 text-[var(--dashboard-text)]'>
@@ -44,7 +43,7 @@ export function AgentSettingsRow({
           ) : null}
         </div>
       </div>
-      <div className='flex items-center gap-3'>
+      <div className='flex shrink-0 items-center gap-3'>
         <span
           role='status'
           className={cn(
@@ -83,10 +82,9 @@ export function AgentSettingsRow({
  */
 export function AgentTerminalLine({ command }: { readonly command: string }) {
   return (
-    <div className='command-chip-on-dashboard mt-2 mb-5 max-w-[380px] text-caption text-foreground-muted'>
-      <InlineNotice appearance='plain' severity='info'>
-        <TerminalFix command={command} />
-      </InlineNotice>
-    </div>
+    <TerminalLoginNotice
+      command={command}
+      className='mt-2 mb-5 max-w-[380px] text-caption text-foreground-muted'
+    />
   );
 }

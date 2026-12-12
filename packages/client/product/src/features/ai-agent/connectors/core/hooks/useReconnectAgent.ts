@@ -132,5 +132,5 @@ export function useReconnectAgent() {
     return outcome;
   };
 
-  return { reconnect, recheck, cancel, pendingAgentId };
+  return { reconnect, recheck, cancel, refresh, pendingAgentId };
 }

@@ -20,7 +20,8 @@ import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
 import { useReconnectAgent } from '@/features/ai-agent/connectors/core/hooks/useReconnectAgent';
 import {
   isAcpAgentId,
-  reconnectMethod,
+  isAcpCatalogEntry,
+  reconnectConnectorMethodId,
   signsInOnlyInTerminal,
 } from '@/features/ai-agent/domain/deviceAgents';
 import { AgentMark } from '@/features/ai-agent/ui/AgentMark';
@@ -96,7 +97,7 @@ function ManagedAgentsSettings({
 }) {
   const { unavailable, readinessOf, refetch } = useProviderReadiness();
   const catalog = useAgentCatalog();
-  const { reconnect, pendingAgentId } = useReconnectAgent();
+  const { reconnect, refresh, pendingAgentId } = useReconnectAgent();
   const [showAll, setShowAll] = useState(false);
   // D3 (owner-open): Reconnect repeats the last sign-in in one click; when it fails, the row
   // expands with the connection methods and the last-used one chosen. The only place. A
@@ -113,9 +114,7 @@ function ManagedAgentsSettings({
   const entries = catalog.data?.agents ?? [];
   // Gate G3: Claude Code and Codex, then the Popular ACP agents; the rest behind one control.
   const acpEntries =
-    prepareAgent && connectAgent
-      ? entries.filter((entry) => isAcpAgentId(entry.id))
-      : [];
+    prepareAgent && connectAgent ? entries.filter(isAcpCatalogEntry) : [];
   const popular = acpEntries.filter((entry) => entry.tier === 'popular');
   const others = acpEntries.filter((entry) => entry.tier !== 'popular');
   const visibleAcp = showAll ? [...popular, ...others] : popular;
@@ -157,8 +156,8 @@ function ManagedAgentsSettings({
                   readiness={readinessOf(definition.provider)}
                   prepare={prepareAgent}
                   connectAgent={connectAgent}
-                  onConnected={() => void catalog.refetch()}
-                  onPrepared={() => void catalog.refetch()}
+                  onConnected={refresh}
+                  onPrepared={refresh}
                 />
               );
             })
@@ -168,6 +167,7 @@ function ManagedAgentsSettings({
             expanded={showAll}
             count={others.length}
             noun='agent'
+            trailingRule={false}
             onToggle={() => setShowAll((current) => !current)}
           />
         ) : null}
@@ -219,16 +219,13 @@ function AgentRow<
   const terminalOnly = readiness === 'signed-out' && terminalLogin;
   const reconnectable = readiness === 'signed-out' && !terminalOnly;
   const pending = pendingAgentId === provider;
-  const last = reconnectable ? reconnectMethod(provider, entry) : undefined;
-  // The row opens with the method its last sign-in used. The key is typed, so one signed in with
-  // a key opens on the key.
-  const initialMethod = (
-    last?.kind === 'needs-api-key'
-      ? definition.methods.find((method) => method.takesApiKey)?.id
-      : last?.kind === 'native'
-        ? 'subscription'
-        : last?.methodId
-  ) as Method | undefined;
+  // The row opens on the method its last sign-in used.
+  const lastMethodId = reconnectable
+    ? reconnectConnectorMethodId(provider, entry, definition.methods)
+    : undefined;
+  const initialMethod = definition.methods.find(
+    (method) => method.id === lastMethodId,
+  )?.id;
   return (
     <div className='border-b border-[var(--dashboard-border-subtle)] last:border-b-0'>
       <ProviderConnector
