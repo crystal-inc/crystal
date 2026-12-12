@@ -10,6 +10,8 @@ describe('AgentConnectionRequestSchema', () => {
   it.each([
     { action: 'start' },
     { action: 'start', methodId: 'oauth-personal' },
+    { action: 'start', methodId: 'api', apiKey: 'sk-test' },
+    { action: 'start', methodId: 'api', apiKey: 'k'.repeat(8192) },
     { action: 'status', attemptId },
     { action: 'cancel', attemptId },
   ])('parses %o', (request) => {
@@ -23,6 +25,11 @@ describe('AgentConnectionRequestSchema', () => {
     { action: 'status', attemptId, methodId: 'oauth' },
     { action: 'cancel', attemptId: 'not-a-uuid' },
     { action: 'status' },
+    { action: 'start', methodId: 'api', apiKey: '   ' },
+    { action: 'start', methodId: 'api', apiKey: '' },
+    { action: 'start', methodId: 'api', apiKey: 'k'.repeat(8193) },
+    { action: 'start', apiKey: 'sk-test' },
+    { action: 'start', methodId: 'api', apiKey: 'sk-test', extra: true },
   ])('rejects %o', (request) => {
     expect(AgentConnectionRequestSchema.safeParse(request).success).toBe(false);
   });

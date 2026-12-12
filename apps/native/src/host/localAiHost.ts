@@ -483,7 +483,7 @@ export function createNativeLocalAiHost(
         cancel();
       }
     },
-    async connectAgent(agentId, methodId, signal) {
+    async connectAgent(agentId, methodId, signal, apiKey) {
       available();
       if (!AcpAgentIdSchema.safeParse(agentId).success)
         throw nativeError('INVALID_AGENT');
@@ -503,10 +503,13 @@ export function createNativeLocalAiHost(
       };
       signal.addEventListener('abort', cancel, { once: true });
       try {
+        // The key goes into this one request and nowhere else: it is not traced, logged or kept.
         let result = await command(
           methodId === undefined
             ? { action: 'start' }
-            : { action: 'start', methodId },
+            : apiKey === undefined
+              ? { action: 'start', methodId }
+              : { action: 'start', methodId, apiKey },
         );
         if (result.phase === 'pending') attemptId = result.attemptId;
         signal.throwIfAborted();

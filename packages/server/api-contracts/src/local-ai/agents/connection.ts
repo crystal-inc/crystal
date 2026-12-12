@@ -5,13 +5,23 @@ import { AGENT_CATALOG_LIMITS } from './catalog';
  * Signing an ACP agent in again from Crystal, carried by the local `agent-connect` /
  * `agent-connection` helper frames only. `start` without a method checks the agent now (the user
  * may have signed in in a terminal) and answers its outcome directly; `start` with an `agent`-type
- * method runs that sign-in and answers `pending` with an attempt to poll by `status`.
+ * method runs that sign-in and answers `pending` with an attempt to poll by `status`; `start` with
+ * a method and an `apiKey` stores the key for an `env_var` method and answers like a check.
  */
 export const AgentConnectionRequestSchema = z.union([
   z
     .object({
       action: z.literal('start'),
       methodId: z.string().min(1).max(128).optional(),
+    })
+    .strict(),
+  // Signs in with an API key the user pasted for the agent's `env_var` method. The key goes to the
+  // helper only: it is stored there and never traced, logged or echoed back.
+  z
+    .object({
+      action: z.literal('start'),
+      methodId: z.string().min(1).max(128),
+      apiKey: z.string().trim().min(1).max(8192),
     })
     .strict(),
   z

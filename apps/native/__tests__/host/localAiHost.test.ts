@@ -661,6 +661,49 @@ it('answers a check without a method directly, without polling', async () => {
   });
 });
 
+it('sends an agent API key only in the start request, and answers without it', async () => {
+  const traces: unknown[] = [];
+  const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
+    (method) =>
+      vi.spyOn(console, method).mockImplementation((...args) => {
+        traces.push(args);
+      }),
+  );
+  try {
+    const invoke = vi.fn(async () => ({ phase: 'connected' }));
+    const host = createNativeLocalAiHost(invoke, (onmessage) => ({
+      onmessage,
+    }));
+    const result = await host.connectAgent!(
+      'acp:gemini',
+      'api',
+      new AbortController().signal,
+      'k-secret',
+    );
+    expect(result).toEqual({ phase: 'connected' });
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('local_ai_connect_agent', {
+      agentId: 'acp:gemini',
+      request: { action: 'start', methodId: 'api', apiKey: 'k-secret' },
+    });
+    expect(JSON.stringify(result)).not.toContain('k-secret');
+    expect(JSON.stringify(traces)).not.toContain('k-secret');
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+});
+
+it('never echoes an agent API key into the error of a failed sign-in', async () => {
+  const invoke = vi.fn(async () => {
+    throw new Error('LOCAL_AI_UNAVAILABLE');
+  });
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  const failure = await host
+    .connectAgent!('acp:gemini', 'api', new AbortController().signal, 'k-secret')
+    .catch((error: unknown) => error);
+  expect(String(failure)).not.toContain('k-secret');
+  expect(JSON.stringify(failure)).not.toContain('k-secret');
+});
+
 it('sends one cancel and rejects with AUTH_CANCELLED when an agent sign-in is aborted', async () => {
   vi.useFakeTimers();
   try {
