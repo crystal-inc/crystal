@@ -1,6 +1,7 @@
 export * from './types';
 export * from './defaults';
 export * from './inference';
+export * from './planAutoLayoutCreation';
 export * from './inferSnapshotAutoLayout';
 export * from './inferResponsiveAutoLayout';
 export * from './access';

@@ -1,5 +1,10 @@
 import type { BaseNode, TextComponent } from '../nodes/types';
-import type { FlexItemSizing, FlexLayout } from './flex/types';
+import type {
+  FlexItemLayout,
+  FlexItemSizing,
+  FlexLayout,
+  FlexSizeBounds,
+} from './flex/types';
 import { isCurrentFlexFlowChild } from './flex/createAuthoredFlexState';
 import { resolveCurrentLayoutBox } from './flex/resolveCurrentLayoutBox';
 import { getNodeAutoLayout } from './access';
@@ -156,4 +161,31 @@ export function textAutoResizeHugging(
     : height
       ? 'auto-height'
       : 'fixed';
+}
+
+/**
+ * What a child keeps of its item layout when its parent stops being auto
+ * layout. Its geometry has already been materialized, so Fill and Hug have
+ * nothing left to resolve against and become Fixed (the size they resolved
+ * to). Min/max and the Absolute flag are the designer's settings and are kept,
+ * so adding auto layout again finds them. `null` when nothing is left worth
+ * storing, i.e. the item was the default.
+ */
+export function itemLayoutWithoutAutoLayout(
+  item: FlexItemLayout | undefined,
+): FlexItemLayout | null {
+  if (!item) return null;
+  const hasBounds = (bounds: FlexSizeBounds) =>
+    bounds.min !== undefined || bounds.max !== undefined;
+  if (
+    item.participation !== 'absolute' &&
+    !hasBounds(item.bounds.horizontal) &&
+    !hasBounds(item.bounds.vertical)
+  )
+    return null;
+  return {
+    sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    participation: item.participation,
+    bounds: item.bounds,
+  };
 }
