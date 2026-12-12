@@ -33,6 +33,7 @@ import {
 } from '@repo/engine/nodes';
 import {
   applyPreparedSiblingReparent,
+  fixFillOutsideAutoLayout,
   maybeAbsorbAfterPlace,
   prepareDuplicateForest,
   prepareSiblingAbsorption,
@@ -832,6 +833,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
               state,
               nodeId,
               placementFor,
+              drawnSize: (id) =>
+                this.multiSelect.getStartBox(
+                  frame?.sourceByResult.get(id) ?? id,
+                ),
               materializeDuplicates: frame
                 ? (target) => {
                     const materialized = frame.forest.materialize(
@@ -2618,6 +2623,10 @@ function applyDragPlacementPlan(
     readonly state: SharedEngineContext['state'];
     readonly nodeId: string;
     readonly placementFor: (parentId: string | null) => ParentPlacement;
+    /** The size a carried root (or a copy's source) was drawn at on press. */
+    readonly drawnSize: (
+      id: string,
+    ) => { readonly width: number; readonly height: number } | undefined;
     /** Writes the copies, or `null` for a Move. Returns whether it succeeded. */
     readonly materializeDuplicates: ((graph: SceneGraphLike) => boolean) | null;
   },
@@ -2625,6 +2634,10 @@ function applyDragPlacementPlan(
   const { plan, state, nodeId } = input;
   const duplicating = plan.mode === 'Duplicate';
   const departedParents = new Set<string>();
+  // Roots that land under a new parent (every copy does).
+  const placedRoots = new Set<string>(
+    duplicating ? plan.rootPlacements.keys() : [],
+  );
 
   // 1. Materialize the copies in their FINAL state: new nodes are invisible
   // through the shadow until the atomic closes. A refused forest stops the plan.
@@ -2637,6 +2650,7 @@ function applyDragPlacementPlan(
       const current = graph.getNode(id)?.parentId;
       if (current === undefined || current === parentId) continue;
       state.moveNode(id, parentId);
+      placedRoots.add(id);
       if (current) departedParents.add(current);
     }
   }
@@ -2651,6 +2665,9 @@ function applyDragPlacementPlan(
       .toLocal(target, placement.transform);
     state.updateComponent(id, 'transform', { x, y });
   }
+  // A Fill child that left its Auto Layout keeps its drawn size, as Fixed.
+  for (const id of placedRoots)
+    fixFillOutsideAutoLayout(graph, id, input.drawnSize(id));
   // 4. Apply the recorded auto-layout reorder (if the parent still holds exactly
   //    the recorded sibling set: guards against a stale order).
   const reorder = plan.reorder;

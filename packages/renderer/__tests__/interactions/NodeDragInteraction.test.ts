@@ -5648,3 +5648,36 @@ describe('NodeDragInteraction: a snap shows its guide', () => {
     }
   });
 });
+
+describe('NodeDragInteraction: leaving an Auto Layout', () => {
+  it.each(['Move', 'Duplicate'] as const)(
+    'a Fill child dropped outside becomes Fixed at the size it was drawn (%s)',
+    async (mode) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      s.graph.updateComponent('c1', 'layoutChild', {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+      });
+      materializeSceneGeometry(s.graph, ['c1', 'c2', 'c3', 'al']);
+      // 400 wide, two fixed 100s and two 10 gaps: Fill takes 180.
+      expect(s.graph.getNode('c1')!.components.transform.width).toBe(180);
+      const drag = startSession(s, 'c1', { x: 50, y: 50 });
+      const modifiers = normalizeCanvasModifiers({
+        ...EMPTY_MODIFIERS,
+        altKey: mode === 'Duplicate',
+      });
+      drag.sample({ pointerWorld: { x: 600, y: 500 }, modifiers });
+      const outcome = await drag.finish();
+      expect(outcome).toMatchObject({ kind: 'committed', operation: mode });
+      const id =
+        outcome.kind === 'committed' ? outcome.rootIds[0]! : 'unreachable';
+      const dropped = s.graph.getNode(id)!;
+      expect(dropped.parentId).toBeNull();
+      expect(dropped.components.layoutChild?.sizing).toEqual({
+        horizontal: 'fixed',
+        vertical: 'fixed',
+      });
+      expect(dropped.components.transform.width).toBe(180);
+    },
+  );
+});

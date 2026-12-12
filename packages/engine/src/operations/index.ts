@@ -5,6 +5,7 @@ export {
   type NodeNameAssigner,
 } from './assignNumberedNodeNames';
 export { moveNodePreservingWorldPosition } from './moveNode';
+export { fixFillOutsideAutoLayout } from './fixFillOutsideAutoLayout';
 export { wrapInContainer } from './wrapInContainer';
 export { unwrapContainer } from './unwrapContainer';
 export {
