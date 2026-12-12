@@ -4,11 +4,13 @@ import { docSections, findDocPage } from '../../content/docs/pages';
 import { getCopy } from '../../content/i18n';
 import { LocaleLink } from '../../i18n/locale-link';
 import type { Locale } from '../../i18n/locales';
+import { docStructuredData } from '../../lib/structured-data';
+import { JsonLd } from '../json-ld';
 
 /**
  * The top of a docs page's MDX: the trail back (Docs › section), the title
- * and its one-line lead, read from the page's entry in pages.ts. An unknown
- * page is a 404.
+ * and its one-line lead, read from the page's entry in pages.ts, with the
+ * same facts as structured data. An unknown page is a 404.
  */
 export function DocHeader({
   locale,
@@ -26,6 +28,7 @@ export function DocHeader({
 
   return (
     <header className='doc-header'>
+      <JsonLd data={docStructuredData(locale, entry)} />
       <nav aria-label={copy.breadcrumbLabel} className='doc-breadcrumb'>
         <LocaleLink href='/docs'>{copy.title}</LocaleLink>
         <span aria-hidden='true'>/</span>
