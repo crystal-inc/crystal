@@ -1,4 +1,3 @@
-import { orderedAccessModes } from '@repo/api-contracts';
 import { Hand, PageEdit, ShieldAlert, ShieldCheck } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import {
@@ -19,7 +18,7 @@ export function AgentChatAccessMode() {
   const { accessMode, accessModes } = state;
   if (accessMode === null) return null;
 
-  const options = orderedAccessModes(accessModes).map((mode) => {
+  const options = accessModes.map((mode) => {
     const Icon = accessModeIcons[mode];
     return {
       value: mode,

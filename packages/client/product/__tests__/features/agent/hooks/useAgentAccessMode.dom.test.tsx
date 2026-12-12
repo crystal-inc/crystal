@@ -56,7 +56,7 @@ const catalog: AgentCatalog = {
       displayName: 'Claude Code',
       tier: 'popular',
       signIn: 'signed-in',
-      accessModes: ['ask', 'accept-edits', 'approve-for-me', 'full-access'],
+      accessModes: ['full-access', 'approve-for-me', 'ask', 'accept-edits'],
     },
   ],
 };
@@ -153,8 +153,16 @@ it('persists the safe fallback when selecting a different agent in the same chat
   await waitFor(() =>
     expect(result.current.state.selectedModelId).toBe(claude.id),
   );
+  expect(result.current.state.accessModes).toEqual([
+    'ask',
+    'accept-edits',
+    'approve-for-me',
+    'full-access',
+  ]);
+  expect(result.current.state.notices).toEqual([]);
   act(() => result.current.actions.setAccessMode('approve-for-me'));
   expect(result.current.state.accessMode).toBe('approve-for-me');
+  expect(result.current.state.notices).toEqual([]);
   act(() => result.current.actions.selectModel(gemini.id));
   expect(result.current.state.selectedModelId).toBe(gemini.id);
   expect(result.current.state.accessMode).toBe('ask');

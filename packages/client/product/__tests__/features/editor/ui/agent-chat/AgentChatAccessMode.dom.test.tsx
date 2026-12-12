@@ -8,12 +8,12 @@ import { AgentChat } from '@/features/editor/ui/agent-chat';
 import { RouterProvider } from '@/navigation/RouterProvider';
 
 const claudeModes = [
-  'full-access',
-  'approve-for-me',
   'ask',
   'accept-edits',
+  'approve-for-me',
+  'full-access',
 ] as const;
-const codexModes = ['approve-for-me', 'full-access', 'ask'] as const;
+const codexModes = ['ask', 'approve-for-me', 'full-access'] as const;
 
 function renderComposer(
   accessModes: readonly AgentAccessMode[],
@@ -149,7 +149,7 @@ describe('composer access button', () => {
     expect(trigger.style.color).toBe('var(--app-label-muted)');
   });
 
-  it('changes the selected mode without showing a notice', async () => {
+  it('updates the trigger after selecting an offered mode', async () => {
     const { setAccessMode, user } = renderComposer(claudeModes, 'ask');
     await user.click(
       screen.getByRole('combobox', { name: 'Agent access: Ask for approval' }),
@@ -162,7 +162,5 @@ describe('composer access button', () => {
     expect(
       screen.getByRole('combobox', { name: 'Agent access: Accept edits' }),
     ).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
   });
 });
