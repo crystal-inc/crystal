@@ -168,7 +168,9 @@ function ManagedAgentsSettings({
                         ? undefined
                         : {
                             label: reconnectable
-                              ? 'Reconnect'
+                              ? pending
+                                ? 'Reconnecting…'
+                                : 'Reconnect'
                               : readiness === 'ready'
                                 ? 'Change connection'
                                 : 'Connect',

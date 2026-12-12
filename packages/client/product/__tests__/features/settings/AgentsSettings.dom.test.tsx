@@ -421,17 +421,17 @@ it('does not open a row whose reconnect another row aborted', async () => {
   expect(rowOf('Claude Code').open).toBe(false);
 });
 
-it('shows a pending reconnect disabled and ignores clicks on it', async () => {
+it('shows a pending reconnect as Reconnecting…, disabled, and ignores clicks on it', async () => {
   const { connectProvider } = setUpSignedOut({ phases: { codex: 'hangs' } });
   const user = userEvent.setup();
   await signedOutShown('Codex');
   await user.click(reconnectOf('Codex'));
-  await waitFor(() =>
-    expect(reconnectOf('Codex').getAttribute('aria-disabled')).toBe('true'),
-  );
-  expect(reconnectOf('Codex').className).toContain('opacity-50');
+  const pending = await within(rowOf('Codex')).findByText('Reconnecting…');
+  expect(within(rowOf('Codex')).queryByText('Reconnect')).toBeNull();
+  expect(pending.getAttribute('aria-disabled')).toBe('true');
+  expect(pending.className).toContain('opacity-50');
   expect(summaryOf('Codex').getAttribute('aria-disabled')).toBe('true');
-  await user.click(reconnectOf('Codex'));
+  await user.click(pending);
   expect(connectProvider).toHaveBeenCalledTimes(1);
   expect(rowOf('Codex').open).toBe(false);
 });
