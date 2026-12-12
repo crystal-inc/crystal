@@ -1,17 +1,10 @@
 import type { Export, Fill } from '@penpot/plugin-types';
-import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
-import {
-  type CornerRadius,
-  type NodeId,
-  type ReadableNodeKind,
-  nodeId,
-} from '../../../ir/operation';
+import type { CornerRadius, ReadableNodeKind } from '../../../ir/operation';
 import type {
   ComponentPropertyValue,
   Effect,
   RenderedBounds,
-  RichNodeSnapshot,
 } from '../../../ir/read';
 import type { ExportNodeOptions, PluginExport } from '../../session/types';
 import type { StagedAll } from '../../universal/recorder';
@@ -24,19 +17,16 @@ import {
   type PenpotConstraintHorizontal,
   type PenpotConstraintVertical,
 } from '../../../convert/penpot';
-import { makeStrictProxy } from '../unimplemented';
 import { Unavailable } from '../../../errors';
-import { assertExportTargetSupported } from '../../runtime/export';
+import {
+  stagedNodeProxy,
+  type RichCtx,
+  type StagedNodeHost,
+} from '../stagedNode';
 
-/**
- * The RICH read context an existing-shape proxy closes over: the neutral snapshot
- * plus a `resolve` for related shapes (children / parent). Supplied by
- * {@link import('./penpotFacade').penpotFacade} on a rich run.
- */
-export interface PenpotRichCtx {
-  rich: RichNodeSnapshot;
-  resolve(id: NodeId): PenpotShape | null;
-}
+/** The rich read context a penpot shape proxy closes over (see {@link RichCtx}). */
+export type PenpotRichCtx = RichCtx<PenpotShape>;
+
 /**
  * neutral node kind → the penpot `Shape['type']` string a plugin reads back.
  * Penpot has NO line primitive (its frame is a board), so this is the four
@@ -105,15 +95,15 @@ export function mapPenpotExportConfig(config: Export): ExportNodeOptions {
  *   and pass `blocked` straight through, so the neutral `visible`/`locked` mirror
  *   penpot's backend adapter (which inverts the same way outbound).
  * - **Corner**: penpot's `borderRadius` maps to the neutral `cornerRadius`.
- * - **Fills**: INBOUND paint on `fills` set (penpot `Fill[]` → neutral, via
+ * - **Fills**: penpot `Fill[]` both ways (to and from neutral, via
  *   {@link penpotConverter}).
  *
  * `type` is present only when the node's kind is known at construction (a freshly
  * created node); a `node(id)` / `selection` handle omits it, so reading `.type`
  * there throws `Unimplemented`.
  *
- * `get fills` returns the stored NEUTRAL paints (a bounded read: empty for an
- * existing node that wasn't written this run); `set fills` accepts penpot fills.
+ * `fills` reads penpot fills (the existing shape's on a rich run, else the
+ * bounded write buffer) and accepts penpot fills.
  */
 export interface PenpotShape {
   readonly id: string;
@@ -144,7 +134,7 @@ export interface PenpotShape {
   set constraintsHorizontal(v: PenpotConstraintHorizontal);
   get constraintsVertical(): PenpotConstraintVertical;
   set constraintsVertical(v: PenpotConstraintVertical);
-  get fills(): readonly NeutralPaint[];
+  get fills(): readonly Fill[];
   set fills(fills: readonly Fill[]);
   remove(): void;
   appendChild(child: PenpotShape): void;
@@ -190,13 +180,21 @@ export interface PenpotShape {
   get variantProps(): Record<string, string>;
 }
 
+const PENPOT_HOST: StagedNodeHost<Fill, Export> = {
+  host: 'penpot',
+  paintToHost: (paint) => penpotConverter.paintToHost(paint),
+  paintToNeutral: (fill) => penpotConverter.paintToNeutral(fill),
+  typeName: penpotType,
+  mapExport: mapPenpotExportConfig,
+  names: { cornerRadius: 'borderRadius', bounds: 'bounds', export: 'export' },
+};
+
 /**
- * Wrap a recorder {@link StagedAll} handle as a penpot shape. A pure name map onto
- * the staged read/write surface, no logic beyond the inbound paint conversion +
- * the boolean-polarity/corner renames, behind {@link makeStrictProxy} so any
- * unmapped penpot shape API (`shape.blur`, `shape.strokes`, `shape.constraintsH`,
- * …) throws `Unimplemented('penpot.node.<x>')` rather than reading back a silent
- * `undefined`.
+ * Wrap a recorder {@link StagedAll} handle as a penpot shape: the shared staged
+ * core ({@link stagedNodeProxy}) plus penpot's own members (the inverted
+ * `hidden` / `blocked` booleans, per-axis constraints, the variant setter, the
+ * unavailable typed component properties, rich `shadows` / `blendMode` and
+ * `variantProps`).
  */
 export function penpotShapeProxy(
   staged: StagedAll,
@@ -204,40 +202,7 @@ export function penpotShapeProxy(
   richCtx?: PenpotRichCtx,
   exportCap?: PluginExport,
 ): PenpotShape {
-  const impl = {
-    get id(): string {
-      return String(staged.ref);
-    },
-    get width(): number {
-      return staged.width;
-    },
-    get height(): number {
-      return staged.height;
-    },
-    get x(): number {
-      return staged.x;
-    },
-    set x(v: number) {
-      staged.x = v;
-    },
-    get y(): number {
-      return staged.y;
-    },
-    set y(v: number) {
-      staged.y = v;
-    },
-    get name(): string {
-      return staged.name;
-    },
-    set name(v: string) {
-      staged.name = v;
-    },
-    get opacity(): number {
-      return staged.opacity;
-    },
-    set opacity(v: number) {
-      staged.opacity = v;
-    },
+  const members = {
     get hidden(): boolean {
       return !staged.visible;
     },
@@ -249,14 +214,6 @@ export function penpotShapeProxy(
     },
     set blocked(v: boolean) {
       staged.locked = v;
-    },
-    get borderRadius(): CornerRadius {
-      return richCtx && !staged.isStaged('cornerRadius')
-        ? richCtx.rich.cornerRadius
-        : staged.cornerRadius;
-    },
-    set borderRadius(v: CornerRadius) {
-      staged.cornerRadius = v;
     },
     get constraintsHorizontal(): PenpotConstraintHorizontal {
       return neutralConstraintToPenpotHorizontal(staged.constraints.horizontal);
@@ -277,33 +234,6 @@ export function penpotShapeProxy(
         ...staged.constraints,
         vertical: penpotVerticalToNeutral(v),
       };
-    },
-    get fills(): readonly NeutralPaint[] {
-      return richCtx && !staged.isStaged('fills')
-        ? richCtx.rich.fills
-        : staged.fills;
-    },
-    set fills(fills: readonly Fill[]) {
-      staged.fills = fills.map((f) => penpotConverter.paintToNeutral(f));
-    },
-    remove(): void {
-      staged.remove();
-    },
-    appendChild(child: PenpotShape): void {
-      staged.appendChild({ ref: nodeId(child.id) });
-    },
-    insertChild(index: number, child: PenpotShape): void {
-      staged.insertChild(index, { ref: nodeId(child.id) });
-    },
-    resize(w: number, h: number): void {
-      staged.width = w;
-      staged.height = h;
-    },
-    setPluginData(key: string, value: string): void {
-      staged.setPrivatePluginData(key, value);
-    },
-    setSharedPluginData(namespace: string, key: string, value: string): void {
-      staged.setSharedPluginData(namespace, key, value);
     },
     // VARIANT axis set maps (penpot's variant model); the neutral op is per-property.
     setVariantProperty(property: string, value: string): void {
@@ -326,101 +256,40 @@ export function penpotShapeProxy(
       );
     },
   };
-
-  if (kind !== undefined) {
-    Object.defineProperty(impl, 'type', {
-      get: () => penpotType(kind),
-      enumerable: true,
-    });
-  }
-
-  if (staged.kind === 'text') {
-    Object.defineProperty(impl, 'characters', {
-      get: () => {
-        if (
-          staged.isStaged('characters') ||
-          richCtx?.rich.characters === undefined
-        )
-          return staged.characters ?? '';
-        return richCtx.rich.characters;
-      },
-      set: (value: string) => {
-        staged.characters = value;
-      },
-      enumerable: true,
-    });
-  }
-
-  // On a rich run, expose penpot's read-only rich getters. Without a rich ctx they
-  // stay ABSENT, so `makeStrictProxy` keeps throwing `Unimplemented` for the
-  // recorder path. `shadows` = the shadow-typed effects (penpot has no `effects`
-  // name; layer blur lives on a separate `blur` object, left `Unimplemented`).
-  if (richCtx !== undefined) {
-    const { rich, resolve } = richCtx;
-    Object.defineProperty(impl, 'strokes', {
-      get: () => rich.strokes,
-      enumerable: true,
-    });
-    Object.defineProperty(impl, 'shadows', {
-      get: () =>
-        rich.effects.filter(
-          (e) => e.type === 'dropShadow' || e.type === 'innerShadow',
-        ),
-      enumerable: true,
-    });
-    Object.defineProperty(impl, 'blendMode', {
-      get: () => rich.blendMode,
-      enumerable: true,
-    });
-    Object.defineProperty(impl, 'children', {
-      get: () =>
-        rich.childrenIds
-          .map(resolve)
-          .filter((n): n is PenpotShape => n !== null),
-      enumerable: true,
-    });
-    Object.defineProperty(impl, 'parent', {
-      get: () => (rich.parentId === null ? null : resolve(rich.parentId)),
-      enumerable: true,
-    });
-    Object.defineProperty(impl, 'bounds', {
-      get: () => rich.renderedBounds ?? null,
-      enumerable: true,
-    });
-    // VARIANT axes READ maps on penpot (its variant model). Present only on a
-    // variant/instance node → a plain node reaching for `variantProps` throws
-    // `Unimplemented`. (Typed `componentProperties` above is UNAVAILABLE regardless.)
-    if (rich.variantProperties !== undefined) {
-      Object.defineProperty(impl, 'variantProps', {
-        get: () => {
-          const values = { ...rich.variantProperties };
-          for (const [key, value] of staged.componentPropertyWrites()) {
-            if (typeof value === 'string') values[key] = value;
-          }
-          return values;
-        },
-        enumerable: true,
-      });
-    }
-  }
-
-  // The EXPORT capability is threaded on a SESSION run; absent on the one-shot path
-  // → `export` stays ABSENT and the strict proxy throws
-  // `Unimplemented('penpot.node.export')` (a one-shot run has no export bridge).
-  if (exportCap !== undefined) {
-    // `async` so an unmappable host-only type from the mapper
-    // surfaces as a REJECTED promise, matching penpot's async `export`.
-    Object.defineProperty(impl, 'export', {
-      value: async (config: Export): Promise<Uint8Array | string> => {
-        const options = mapPenpotExportConfig(config);
-        assertExportTargetSupported(kind, options.format, 'penpot');
-        return exportCap.exportNode(String(staged.ref), options);
-      },
-      enumerable: true,
-    });
-  }
-
-  // The rich getters are attached at runtime (or absent → the proxy throws), so
-  // the cast reconciles `impl`'s non-rich static shape with the full `PenpotShape`.
-  return makeStrictProxy(impl, 'penpot', 'penpot.node') as PenpotShape;
+  // `shadows` = the shadow-typed effects (penpot has no `effects` name; layer
+  // blur lives on a separate `blur` object, left `Unimplemented`).
+  const rich = richCtx?.rich;
+  const richMembers = rich && {
+    get shadows(): readonly Effect[] {
+      return rich.effects.filter(
+        (e) => e.type === 'dropShadow' || e.type === 'innerShadow',
+      );
+    },
+    get blendMode(): string {
+      return rich.blendMode;
+    },
+  };
+  // VARIANT axes READ maps on penpot (its variant model). Present only on a
+  // variant/instance node → a plain node reaching for `variantProps` throws
+  // `Unimplemented`. (Typed `componentProperties` above is UNAVAILABLE regardless.)
+  const variants = rich?.variantProperties;
+  const variantMembers = variants && {
+    get variantProps(): Record<string, string> {
+      const values = { ...variants };
+      for (const [key, value] of staged.componentPropertyWrites()) {
+        if (typeof value === 'string') values[key] = value;
+      }
+      return values;
+    },
+  };
+  return stagedNodeProxy<PenpotShape, Fill, Export>(
+    PENPOT_HOST,
+    staged,
+    kind,
+    richCtx,
+    exportCap,
+    members,
+    richMembers ?? {},
+    variantMembers ?? {},
+  );
 }

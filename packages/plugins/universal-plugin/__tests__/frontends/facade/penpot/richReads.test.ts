@@ -8,8 +8,13 @@ import {
 } from '../../../../src/ir/operation';
 import type { Effect, RichNodeSnapshot } from '../../../../src/ir/read';
 import { solid } from '../../../../src/paint';
+import { penpotConverter } from '../../../../src/convert/penpot';
 import { stroke } from '../../../../src/stroke';
 import { Unimplemented, Unavailable } from '../../../../src/errors';
+
+/** The penpot fill a plugin reads for a neutral solid. */
+const penpotSolid = (hex: string) =>
+  penpotConverter.paintToHost(solid(hex)).value;
 
 /** Build a neutral rich snapshot with sensible defaults for the fields a test doesn't set. */
 function rich(
@@ -141,8 +146,21 @@ describe('penpot façade: rich reads over a stubbed rich backend', () => {
     }));
 
     expect(read.rootName).toBe('Page');
-    expect(read.boxFills).toEqual([solid('#00ff00')]);
+    expect(read.boxFills).toEqual([penpotSolid('#00ff00')]);
     expect(read.miss).toBeNull();
+  });
+
+  it('appending to the fills a plugin read writes them back unchanged', async () => {
+    const box = rich({ id: 'b', fills: [solid('#ff0000')] });
+    const { backend } = richBackend({ nodes: [box], selection: ['b'] });
+
+    const read = await runPenpotPluginRich(backend, (penpot) => {
+      const node = penpot.selection[0]!;
+      node.fills = [...node.fills, { fillColor: '#0000ff', fillOpacity: 1 }];
+      return node.fills;
+    });
+
+    expect(read).toEqual([penpotSolid('#ff0000'), penpotSolid('#0000ff')]);
   });
 
   it('rich fills and borderRadius read back staged writes within the same action', async () => {
@@ -156,7 +174,7 @@ describe('penpot façade: rich reads over a stubbed rich backend', () => {
       return { fills: node.fills, borderRadius: node.borderRadius };
     });
 
-    expect(read).toEqual({ fills: [solid('#00ff00')], borderRadius: 9 });
+    expect(read).toEqual({ fills: [penpotSolid('#00ff00')], borderRadius: 9 });
   });
 
   it('variantProps reads back staged setVariantProperty writes', async () => {
