@@ -8,6 +8,7 @@ import { WorkspaceActionRunner } from '@repo/workspace';
 import { buildRasterScene } from '@repo/design-render/rasterScene';
 import {
   preflightSceneRasterizerRequest,
+  type CandidateRenderDiagnosticV1,
   type SceneRasterizerRequestV1,
 } from '@repo/renderer';
 import {
@@ -1114,6 +1115,53 @@ it('exposes a painter warning from a successful capture without claiming the pro
     'program wave: content baked at a lower density',
   );
   expect(result.programsNotDrawn).toBeUndefined();
+  expect(LocalAgentRenderResultSchema.safeParse(result).success).toBe(true);
+});
+
+it('names the feature and the node of a lossy-rendering diagnostic', async () => {
+  const { rasterizer: inner } = fakeRasterizer();
+  const rasterizer = {
+    exportFile: noExport,
+    rasterize: async (input: SceneRasterizerRequestV1) => {
+      const result = await inner.rasterize(input);
+      if (!result.ok) return result;
+      return {
+        ...result,
+        artifact: {
+          ...result.artifact,
+          diagnostics: [
+            {
+              kind: 'lossy-rendering' as const,
+              feature: 'missing-resource:image:hash-1',
+              nodeId: 'card',
+            },
+            {
+              kind: 'lossy-rendering' as const,
+              feature: 'non-vector-export',
+              nodeId: null,
+            },
+          ] satisfies CandidateRenderDiagnosticV1[],
+        },
+      };
+    },
+  };
+  const result = await renderDetached(
+    request(`<Rect id="card" w={20} h={20} ${RED} />`, ['card']),
+    {
+      provider: fixedGlyphProvider,
+      rasterizer,
+      images: async () => undefined,
+      fonts: noFonts,
+    },
+  );
+  if (!result.ok) throw new Error(result.detail);
+  expect(result.diagnostics).toEqual(
+    expect.arrayContaining([
+      'render:missing-resource:image:hash-1 on card',
+      'render:non-vector-export',
+    ]),
+  );
+  expect(result.diagnostics).not.toContain('render:diagnostic');
   expect(LocalAgentRenderResultSchema.safeParse(result).success).toBe(true);
 });
 
