@@ -169,9 +169,8 @@ export function LandingMotion({
     };
   }, []);
 
-  return (
-    <div className='contents' ref={connect}>
-      {children}
-    </div>
-  );
+  // A box of its own, never `display: contents`: arriving from another page,
+  // the router scrolls to the page's first box, and with none here it walks
+  // on to the end of <body> and leaves the landing scrolled to its foot.
+  return <div ref={connect}>{children}</div>;
 }
