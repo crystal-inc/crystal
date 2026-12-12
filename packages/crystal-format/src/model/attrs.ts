@@ -1,5 +1,6 @@
 import {
   ENDPOINT_STYLES,
+  MAX_NODE_NAME_LENGTH,
   createDefaultEndpoints,
   canNodeTypeCarryComponent,
   createNode,
@@ -1512,6 +1513,15 @@ function applyNodeAttrs(
       });
     }
   }
-  const name = typeof attrs.name === 'string' ? attrs.name : base.name;
+  const tooLong =
+    typeof attrs.name === 'string' && attrs.name.length > MAX_NODE_NAME_LENGTH;
+  if (tooLong)
+    diagnostics.push({
+      code: 'invalid-attr',
+      attr: 'name',
+      message: `name: at most ${MAX_NODE_NAME_LENGTH} characters`,
+    });
+  const name =
+    typeof attrs.name === 'string' && !tooLong ? attrs.name : base.name;
   return { components: draft, name, diagnostics };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { MAX_NODE_NAME_LENGTH } from '@repo/engine/nodes';
 import { componentsFromAttrs } from '../../src/model/attrs';
 import { childrenOf, documentEquals } from '../../src/model/document';
 import { parse } from '../../src/text/parse';
@@ -227,6 +228,47 @@ describe('parse (strict)', () => {
       expect.objectContaining({ code: 'token', line: 2 }),
     ]);
   });
+});
+
+describe('layer name limit', () => {
+  const name = (length: number) => 'n'.repeat(length);
+  const rect = (length: number) =>
+    `<Rect id="r" name="${name(length)}" x={0} y={0} w={1} h={1} />`;
+  const fragment = { pageId: 'p', parentId: null };
+
+  it.each([
+    {
+      mode: 'strict',
+      length: MAX_NODE_NAME_LENGTH,
+      ok: true,
+      kept: MAX_NODE_NAME_LENGTH,
+    },
+    {
+      mode: 'strict',
+      length: MAX_NODE_NAME_LENGTH + 1,
+      ok: false,
+      kept: undefined,
+    },
+    {
+      mode: 'lenient',
+      length: MAX_NODE_NAME_LENGTH + 1,
+      ok: true,
+      kept: MAX_NODE_NAME_LENGTH,
+    },
+  ] as const)(
+    '$mode parse of a $length-character name',
+    ({ mode, length, ok, kept }) => {
+      const result = parse(rect(length), { mode, fragment });
+      expect(result.ok).toBe(ok);
+      if (kept !== undefined)
+        expect(result.doc.nodes.get('r')?.attrs.name).toBe(name(kept));
+      expect(
+        result.diagnostics.some(
+          (d) => d.code === 'invalid-attr' && d.attr === 'name',
+        ),
+      ).toBe(length > MAX_NODE_NAME_LENGTH);
+    },
+  );
 });
 
 describe('implied layout spacing', () => {

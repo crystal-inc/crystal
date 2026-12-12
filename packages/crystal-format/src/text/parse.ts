@@ -1,5 +1,9 @@
 import { generateId } from '@repo/shared';
-import type { NodeType } from '@repo/engine/nodes';
+import {
+  MAX_NODE_NAME_LENGTH,
+  boundNodeName,
+  type NodeType,
+} from '@repo/engine/nodes';
 import type { ProgramDefinition } from '@repo/paint';
 import { asPureReference, type TokenSetStatus } from '@repo/engine/tokens';
 import {
@@ -357,6 +361,19 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     // Lenient part-by-part repair first: a repairable attribute keeps its valid parts
     // instead of being dropped whole by the validation below.
     if (lenient) {
+      // A name past the limit keeps the part that fits rather than the default name.
+      if (
+        typeof attrs.name === 'string' &&
+        attrs.name.length > MAX_NODE_NAME_LENGTH
+      ) {
+        report(
+          'invalid-attr',
+          `name: cut to ${MAX_NODE_NAME_LENGTH} characters`,
+          tag.start,
+          { nodeId: id, attr: 'name' },
+        );
+        attrs.name = boundNodeName(attrs.name);
+      }
       for (const spec of REPAIRABLE_SPECS) {
         if (!(spec.attr in attrs)) continue;
         const repaired = spec.repair!(attrs[spec.attr]!);
