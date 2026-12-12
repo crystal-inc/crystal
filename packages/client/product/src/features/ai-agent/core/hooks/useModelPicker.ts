@@ -3,25 +3,29 @@ import type {
   AgentId,
   AgentModelSummary,
 } from '@repo/api-contracts';
-import { ACP_AGENT_ID_PREFIX, parseAgentId } from '@repo/api-contracts';
 import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
 import { useOpenSettings } from '@/features/settings/useOpenSettings';
 import { useReconnectAgent } from '../../connectors/core/hooks/useReconnectAgent';
+import type { AgentModelCatalogStatus } from '../../domain/aiNotices';
+import { isAcpAgentId } from '../../domain/deviceAgents';
 import { modelPickerView } from '../../domain/modelPicker';
 
 /**
  * What the model picker shows and does about it: the derived view, and the one fix per
- * provider. `diagnostics` is accepted for callers that still pass it; the view does not use it.
+ * provider. `diagnostics` only explain an empty "on this device" section.
  */
 export function useModelPicker({
   models,
+  diagnostics,
   allowedModelIds,
   value,
+  status,
 }: Readonly<{
   models: readonly AgentModelSummary[];
   diagnostics?: readonly AgentAvailabilityDiagnostic[];
   allowedModelIds?: readonly string[];
   value: string;
+  status: AgentModelCatalogStatus;
 }>) {
   const catalog = useAgentCatalog();
   const { reconnect, recheck } = useReconnectAgent();
@@ -31,6 +35,8 @@ export function useModelPicker({
     catalog: catalog.data,
     ...(allowedModelIds ? { allowedModelIds } : {}),
     selectedModelId: value,
+    status,
+    ...(diagnostics ? { diagnostics } : {}),
   });
   return {
     view,
@@ -46,9 +52,7 @@ export function useModelPicker({
           provider.state.fix.kind !== 'terminal'
         )
           continue;
-        const parsed = parseAgentId(provider.agentId);
-        if (parsed?.kind === 'acp')
-          void recheck(`${ACP_AGENT_ID_PREFIX}${parsed.registryId}`);
+        if (isAcpAgentId(provider.agentId)) void recheck(provider.agentId);
       }
     },
     setUp: openAgentSettings,

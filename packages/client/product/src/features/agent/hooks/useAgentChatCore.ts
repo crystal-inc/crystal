@@ -457,6 +457,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       artifacts: snapshot.timeline.artifacts,
       models,
       diagnostics,
+      modelCatalogStatus: catalogStatus,
       selectedModelId,
       modelLocked,
       ...(input.sessionId !== null && executionLocation

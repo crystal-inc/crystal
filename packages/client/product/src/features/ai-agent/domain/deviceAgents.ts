@@ -9,6 +9,7 @@ import {
   type AgentModelSummary,
   type ManagedProvider,
 } from '@repo/api-contracts';
+import { PROVIDER_CONNECTORS } from '../connectors/catalog/definitions';
 import { deviceAdapterOf } from './deviceOfferingId';
 import { modelPickerChoices } from './modelPickerChoices';
 
@@ -18,7 +19,7 @@ export type DeviceAgentSignIn =
 export interface PickerProvider {
   readonly agentId: AgentId;
   readonly adapterId: string;
-  /** The catalog name, else the adapter's first model name. */
+  /** `providerName`. */
   readonly displayName: string;
   readonly iconUrl?: string;
   readonly signIn: 'signed-in' | 'signed-out';
@@ -26,6 +27,24 @@ export interface PickerProvider {
   readonly models: readonly AgentModelSummary[];
   readonly loginCommand?: string;
   readonly terminalOnly: boolean;
+}
+
+/** Whether the agent is an ACP registry agent (it signs in again through `connectAgent`). */
+export function isAcpAgentId(agentId: AgentId): agentId is AcpAgentId {
+  return agentId.startsWith(ACP_AGENT_ID_PREFIX);
+}
+
+/** A provider's name: the catalog's, else its native connector's, else its id. Never a model's. */
+export function providerName(
+  agentId: AgentId,
+  entry: AgentCatalogEntry | undefined,
+): string {
+  return (
+    entry?.displayName ??
+    PROVIDER_CONNECTORS.find((connector) => connector.provider === agentId)
+      ?.name ??
+    agentId
+  );
 }
 
 const NOT_AUTHENTICATED = 'agent.provider-not-authenticated';
@@ -82,7 +101,7 @@ export function reconnectMethod(
     return { kind: 'acp', agentId: acp, methodId: undefined };
   const recorded = methods.find((method) => method.id === last);
   if (recorded) {
-    if (recorded.kind === 'env-var') return { kind: 'needs-api-key' };
+    if (recorded.kind === 'api-key') return { kind: 'needs-api-key' };
     return {
       kind: 'acp',
       agentId: acp,
@@ -137,7 +156,7 @@ export function pickerProviders(
       {
         agentId,
         adapterId: group.adapterId,
-        displayName: entry?.displayName ?? group.models[0]!.displayName,
+        displayName: providerName(agentId, entry),
         ...(entry?.iconUrl ? { iconUrl: entry.iconUrl } : {}),
         signIn,
         models: choices,

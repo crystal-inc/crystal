@@ -3,6 +3,7 @@ import { useQueryClient, type QueryFilters } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import { getClientHost, type LocalAiHost } from '@/platform';
 import { useAuthServices } from '@/features/auth/core/authServices';
+import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 
 /** Native download/account adoption starts in Rust; warm the session catalogue
@@ -26,7 +27,7 @@ function StartupQuery({ host }: { host: LocalAiHost }) {
       const snapshot = session.getSnapshot();
       if (stopped || snapshot.status !== 'authenticated') return;
       const filters = {
-        queryKey: ['agent', 'models'],
+        queryKey: agentQueryKeys.allModels(),
         exact: false,
         type: 'active',
       } satisfies QueryFilters;

@@ -41,9 +41,21 @@ import {
 } from '@/features/agent/domain/agentTimeline';
 import { RouterProvider } from '@/navigation/RouterProvider';
 
-/** The chat is mounted by the editor route, inside the router. */
+function ChatRoutes({ children }: { children: ReactNode }) {
+  const [client] = useState(() => new QueryClient());
+  return (
+    <QueryClientProvider client={client}>
+      <RouterProvider>{children}</RouterProvider>
+    </QueryClientProvider>
+  );
+}
+
+/** The chat is mounted by the editor route, inside the router and the query client. */
 const render = (ui: ReactNode, options?: Omit<RenderOptions, 'queries'>) =>
-  renderDom(ui, { wrapper: RouterProvider, ...options });
+  renderDom(ui, {
+    wrapper: ChatRoutes,
+    ...options,
+  });
 
 const actions: AgentChatContextValue['actions'] = {
   setDraft: vi.fn(),
@@ -69,6 +81,7 @@ function value(): AgentChatContextValue {
       turns: [],
       models: [],
       diagnostics: [],
+      modelCatalogStatus: 'ready',
       selectedModelId: '',
       modelLocked: false,
       running: false,
@@ -99,6 +112,25 @@ beforeAll(() => {
 });
 
 describe('AgentChat compounds', () => {
+  it.each(['loading', 'error'] as const)(
+    'keeps the model picker inert, with no set-up option, while the models are %s',
+    async (modelCatalogStatus) => {
+      const chat = value();
+      render(
+        <AgentChat.Provider
+          value={{ ...chat, state: { ...chat.state, modelCatalogStatus } }}
+        >
+          <AgentChat.Composer />
+        </AgentChat.Provider>,
+      );
+      const picker = screen.getByRole('combobox', { name: 'AI model' });
+      expect(picker.getAttribute('aria-disabled')).toBe('true');
+      expect(picker.textContent).toBe('Choose a model');
+      await userEvent.click(picker);
+      expect(screen.queryByText('Set up your agents')).toBeNull();
+    },
+  );
+
   it('makes URLs clickable in terminal provider errors', () => {
     const chat = value();
     const payloads: AgentSessionEventPayload[] = [

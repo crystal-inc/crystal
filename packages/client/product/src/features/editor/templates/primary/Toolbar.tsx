@@ -77,7 +77,7 @@ function ToolbarAiChatInput({
             onChange={onSelectModel}
             models={availableModels}
             diagnostics={agentAvailabilityDiagnostics}
-            disabled={modelCatalogStatus === 'loading'}
+            status={modelCatalogStatus}
           />
         }
         value={value}

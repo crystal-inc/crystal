@@ -275,7 +275,8 @@ function PromptInput() {
             value={modelId}
             onChange={setChosenModelId}
             diagnostics={catalog?.diagnostics}
-            disabled={blocked || modelsQuery.isPending}
+            status={modelCatalogStatus(modelsQuery)}
+            disabled={blocked}
           />
         }
         attachments={attachments}

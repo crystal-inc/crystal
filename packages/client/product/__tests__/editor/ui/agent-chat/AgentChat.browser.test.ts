@@ -29,6 +29,7 @@ function conversationValue(
       turns: buildAgentChatView({ timeline, pending: [] }),
       models: [],
       diagnostics: [],
+      modelCatalogStatus: 'ready',
       selectedModelId: '',
       modelLocked: false,
       running: false,

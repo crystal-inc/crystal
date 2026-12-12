@@ -7,7 +7,7 @@ import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSe
 import { useAgentCatalog } from '@/features/agent/queries/useAgentCatalog';
 import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
 import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
-import { reconnectMethod } from '../../../domain/deviceAgents';
+import { isAcpAgentId, reconnectMethod } from '../../../domain/deviceAgents';
 
 export type ReconnectOutcome =
   'connected' | 'not-signed-in' | 'cancelled' | 'failed' | 'needs-api-key';
@@ -19,8 +19,9 @@ export function useReconnectAgent() {
   const queryClient = useQueryClient(service?.queries.client);
   const [pendingAgentId, setPendingAgentId] = useState<AgentId | null>(null);
   const active = useRef<AbortController | null>(null);
-  // Checks run when the picker opens, one per agent and none replacing a Reconnect.
-  const rechecks = useRef(new Set<AbortController>());
+  // Checks run when the picker opens: one per agent, never beside a sign-in of that agent.
+  const rechecks = useRef(new Map<AcpAgentId, AbortController>());
+  const activeAgentId = useRef<AgentId | null>(null);
 
   /** A sign-in changed what the device can run: ask for models and catalog again. */
   const refresh = () => {
@@ -40,23 +41,35 @@ export function useReconnectAgent() {
   useMountEffect(() => () => {
     active.current?.abort();
     active.current = null;
-    for (const controller of rechecks.current) controller.abort();
+    for (const controller of rechecks.current.values()) controller.abort();
   });
 
-  /** Checks an ACP agent again, for a user who signed in in a terminal. Never prompts. */
+  /**
+   * Checks an ACP agent again, for a user who signed in in a terminal. Never prompts. Skipped
+   * while that agent is being checked or signed in. Models and catalog refresh only when the
+   * check connected it.
+   */
   const recheck = async (agentId: AcpAgentId): Promise<void> => {
     const connectAgent = getClientHost().localAi?.connectAgent;
-    if (!connectAgent) return;
+    if (
+      !connectAgent ||
+      rechecks.current.has(agentId) ||
+      activeAgentId.current === agentId
+    )
+      return;
     const controller = new AbortController();
-    rechecks.current.add(controller);
+    rechecks.current.set(agentId, controller);
+    let connected = false;
     try {
-      await connectAgent(agentId, undefined, controller.signal);
+      connected =
+        (await connectAgent(agentId, undefined, controller.signal)).phase ===
+        'connected';
     } catch {
       // A check that fails leaves the agent as it was.
     } finally {
-      rechecks.current.delete(controller);
+      rechecks.current.delete(agentId);
     }
-    if (!controller.signal.aborted) refresh();
+    if (connected && !controller.signal.aborted) refresh();
   };
 
   const reconnect = async (agentId: AgentId): Promise<ReconnectOutcome> => {
@@ -66,8 +79,11 @@ export function useReconnectAgent() {
     );
     if (method.kind === 'needs-api-key') return 'needs-api-key';
     active.current?.abort();
+    // A running check of this agent would race the sign-in: the sign-in wins.
+    if (isAcpAgentId(agentId)) rechecks.current.get(agentId)?.abort();
     const controller = new AbortController();
     active.current = controller;
+    activeAgentId.current = agentId;
     setPendingAgentId(agentId);
     const { signal } = controller;
     const localAi = getClientHost().localAi;
@@ -107,6 +123,7 @@ export function useReconnectAgent() {
     } finally {
       if (active.current === controller) {
         active.current = null;
+        activeAgentId.current = null;
         setPendingAgentId(null);
       }
     }

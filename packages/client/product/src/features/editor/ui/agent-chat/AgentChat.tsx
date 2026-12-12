@@ -1267,6 +1267,7 @@ function Composer() {
               models={state.models}
               allowedModelIds={state.allowedModelIds}
               diagnostics={state.diagnostics}
+              status={state.modelCatalogStatus}
               disabled={state.modelLocked}
             />
           </div>

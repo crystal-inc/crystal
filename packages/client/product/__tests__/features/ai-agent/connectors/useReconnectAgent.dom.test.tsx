@@ -39,7 +39,7 @@ beforeEach(() => {
         id: 'acp:gemini',
         lastSignInMethod: 'oauth',
         signInMethods: [
-          { id: 'api-key', name: 'API key', kind: 'env-var' },
+          { id: 'api-key', name: 'API key', kind: 'api-key' },
           { id: 'oauth', name: 'Google', kind: 'agent' },
         ],
       }),
@@ -227,7 +227,7 @@ it('unmount aborts the running reconnect', () => {
   expect(signal.aborted).toBe(true);
 });
 
-it('rechecks an agent without a method and refreshes models and catalog', async () => {
+it('rechecks an agent without a method and leaves the queries alone when nothing changed', async () => {
   connectAgent.mockResolvedValue({ phase: 'not-signed-in' });
   const { result, invalidate } = setup();
   await act(async () => {
@@ -238,8 +238,49 @@ it('rechecks an agent without a method and refreshes models and catalog', async 
     undefined,
     expect.any(AbortSignal),
   );
+  expect(invalidatedKeys(invalidate)).toEqual([]);
+});
+
+it('refreshes models and catalog when a recheck finds the agent signed in', async () => {
+  connectAgent.mockResolvedValue({ phase: 'connected' });
+  const { result, invalidate } = setup();
+  await act(async () => {
+    await result.current.recheck('acp:opencode');
+  });
   expect(invalidatedKeys(invalidate)).toEqual([
     agentQueryKeys.allModels(),
     agentQueryKeys.catalog(),
   ]);
+});
+
+it('skips a recheck of an agent that is already being checked or signed in', async () => {
+  let finish: (value: { phase: 'not-signed-in' }) => void = () => undefined;
+  connectAgent.mockImplementation(
+    () => new Promise((resolve) => (finish = resolve)),
+  );
+  const { result } = setup();
+  let first: Promise<void> | undefined;
+  act(() => {
+    first = result.current.recheck('acp:opencode');
+  });
+  await act(async () => {
+    await result.current.recheck('acp:opencode');
+  });
+  expect(connectAgent).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    finish({ phase: 'not-signed-in' });
+    await first;
+  });
+  // A sign-in of the agent in flight blocks a check of it.
+  act(() => {
+    void result.current.reconnect('acp:opencode');
+  });
+  await act(async () => {
+    await result.current.recheck('acp:opencode');
+  });
+  expect(connectAgent).toHaveBeenCalledTimes(2);
+  expect(connectAgent.mock.calls[1]![1]).toBeUndefined();
+  await act(async () => {
+    finish({ phase: 'not-signed-in' });
+  });
 });

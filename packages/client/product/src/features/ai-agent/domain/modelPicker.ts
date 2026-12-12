@@ -1,5 +1,6 @@
 import {
   agentIdOfDeviceAdapter,
+  type AgentAvailabilityDiagnostic,
   type AgentCatalog,
   type AgentCatalogEntry,
   type AgentId,
@@ -7,11 +8,16 @@ import {
 } from '@repo/api-contracts';
 import {
   pickerProviders,
+  providerName,
   usesProviderRail,
   type PickerProvider,
 } from './deviceAgents';
-import { PROVIDER_CONNECTORS } from '../connectors/catalog/definitions';
 import { deviceAdapterOf, parseDeviceOfferingId } from './deviceOfferingId';
+import {
+  localModelsExpected,
+  localModelsNote,
+  type AgentModelCatalogStatus,
+} from './aiNotices';
 import { modelPickerChoices } from './modelPickerChoices';
 
 /**
@@ -33,6 +39,8 @@ export type PickerProviderState =
 export interface PickerProviderView {
   readonly agentId: AgentId;
   readonly displayName: string;
+  /** The text list's group heading: `Claude` for Claude Code, else `displayName`. */
+  readonly heading: string;
   readonly iconUrl?: string;
   /** Selectable models, catalogue order. */
   readonly models: readonly AgentModelSummary[];
@@ -45,18 +53,32 @@ export interface ModelPickerView {
   readonly layout: 'set-up' | 'text-list' | 'rail';
   readonly providers: readonly PickerProviderView[];
   readonly crystalModels: readonly AgentModelSummary[];
+  /** Selectable device models no agent owns (no adapter id), listed flat in the local section. */
+  readonly agentlessModels: readonly AgentModelSummary[];
+  /** The text list's "on this device" section: whether it shows, and why it is empty. */
+  readonly localSection: Readonly<{ visible: boolean; note: string | null }>;
+  /** Every model id the picker offers; a pick of anything else is ignored. */
+  readonly selectableModelIds: ReadonlySet<string>;
+  /** Not usable: the models are loading, or failed to load and there is nothing to pick. */
+  readonly inert: boolean;
   /** The provider whose pane opens first: the selected model's, else the first. */
   readonly initialAgentId: AgentId | null;
   /** The dot on the trigger, and send disabled. */
   readonly needsAction: boolean;
   /** The selected model's name; '' means icon and chevron only. */
   readonly triggerLabel: string;
-  readonly triggerIcon: 'device' | 'crystal';
+  /** Null: nothing is selected but models exist, so the trigger shows no icon. */
+  readonly triggerIcon: 'device' | 'crystal' | null;
 }
 
 const SIGN_IN_NOTES: Readonly<Partial<Record<string, string>>> = {
   claude: 'via your Claude Code sign-in',
   codex: 'via your Codex sign-in',
+};
+
+/** Text-list headings that differ from the provider's name. */
+const HEADINGS: Readonly<Partial<Record<string, string>>> = {
+  claude: 'Claude',
 };
 
 const MISSING_MODEL_MESSAGE =
@@ -78,6 +100,7 @@ function viewOf(provider: PickerProvider): PickerProviderView {
   return {
     agentId: provider.agentId,
     displayName: provider.displayName,
+    heading: HEADINGS[provider.agentId] ?? provider.displayName,
     ...(provider.iconUrl ? { iconUrl: provider.iconUrl } : {}),
     models: provider.models,
     state: stateOf(provider),
@@ -98,27 +121,20 @@ function unavailableMessage(
   );
 }
 
-/** The catalog name, else the native provider's name, else the id. */
-function providerName(
-  agentId: AgentId,
-  entry: AgentCatalogEntry | undefined,
-): string {
-  return (
-    entry?.displayName ??
-    PROVIDER_CONNECTORS.find((connector) => connector.provider === agentId)
-      ?.name ??
-    agentId
-  );
-}
-
 export function modelPickerView({
   models,
   catalog,
   allowedModelIds,
   selectedModelId,
+  status,
+  diagnostics = [],
 }: Readonly<{
   models: readonly AgentModelSummary[];
   catalog: AgentCatalog | undefined;
+  /** The models' load state: until it is `ready` nothing says an agent is missing. */
+  status: AgentModelCatalogStatus;
+  /** Only for the local section's note. */
+  diagnostics?: readonly AgentAvailabilityDiagnostic[];
   allowedModelIds?: readonly string[];
   selectedModelId: string;
 }>): ModelPickerView {
@@ -134,7 +150,11 @@ export function modelPickerView({
     selectedAdapter === null ? null : agentIdOfDeviceAdapter(selectedAdapter);
   // D4: a selected model that cannot run puts the reason in its provider's
   // pane. A signed-out provider keeps its fix; an absent one is added.
-  if (selectedAgentId && selected?.availability !== 'available') {
+  if (
+    status === 'ready' &&
+    selectedAgentId &&
+    selected?.availability !== 'available'
+  ) {
     const entry = catalog?.agents.find((agent) => agent.id === selectedAgentId);
     const state: PickerProviderState = {
       kind: 'unavailable',
@@ -148,6 +168,8 @@ export function modelPickerView({
       providers.push({
         agentId: selectedAgentId,
         displayName: providerName(selectedAgentId, entry),
+        heading:
+          HEADINGS[selectedAgentId] ?? providerName(selectedAgentId, entry),
         ...(entry?.iconUrl ? { iconUrl: entry.iconUrl } : {}),
         models: [],
         state,
@@ -158,21 +180,44 @@ export function modelPickerView({
     }
   }
 
+  const inProviders = new Set(
+    providers.flatMap((provider) => provider.models.map((m) => m.id)),
+  );
+  const agentlessModels = modelPickerChoices(
+    models.filter((model) => model.executionLocation === 'device'),
+    allowedModelIds,
+  ).filter((model) => !inProviders.has(model.id));
+  const localSection = {
+    visible: providers.length > 0 || localModelsExpected(models, diagnostics),
+    note:
+      providers.length === 0 && agentlessModels.length === 0
+        ? localModelsNote(models, diagnostics)
+        : null,
+  };
   const crystalModels = modelPickerChoices(
     models.filter((model) => model.executionLocation === 'crystal'),
     allowedModelIds,
   );
+  const selectableModelIds = new Set([
+    ...crystalModels.map((model) => model.id),
+    ...inProviders,
+    ...agentlessModels.map((model) => model.id),
+  ]);
   const hasSelection = selectedModelId !== '';
   const layout: ModelPickerView['layout'] =
-    providers.length === 0 && crystalModels.length === 0 && !hasSelection
+    status === 'ready' &&
+    providers.length === 0 &&
+    crystalModels.length === 0 &&
+    agentlessModels.length === 0 &&
+    !hasSelection
       ? 'set-up'
       : usesProviderRail(providers)
         ? 'rail'
         : 'text-list';
 
-  const selectable =
-    crystalModels.length + providers.reduce((n, p) => n + p.models.length, 0);
+  const selectable = selectableModelIds.size;
   const needsAction =
+    status === 'ready' &&
     layout !== 'set-up' &&
     ((selected !== undefined && selected.availability !== 'available') ||
       (hasSelection && selected === undefined) ||
@@ -184,9 +229,11 @@ export function modelPickerView({
     ? selected.displayName
     : hasSelection
       ? 'Model unavailable'
-      : selectable > 0
+      : selectable > 0 || status !== 'ready'
         ? 'Choose a model'
         : '';
+  // The icon says where the selected model runs. With none selected it shows only when the
+  // label is empty (set-up, D1): then it is the way in.
   const triggerIcon: ModelPickerView['triggerIcon'] = selected
     ? selected.executionLocation === 'device'
       ? 'device'
@@ -195,9 +242,9 @@ export function modelPickerView({
       ? selectedAdapter !== null
         ? 'device'
         : 'crystal'
-      : providers.length > 0 || layout === 'set-up'
+      : triggerLabel === ''
         ? 'device'
-        : 'crystal';
+        : null;
 
   const initial =
     providers.find((provider) => provider.agentId === selectedAgentId) ??
@@ -206,6 +253,12 @@ export function modelPickerView({
     layout,
     providers,
     crystalModels,
+    agentlessModels,
+    localSection,
+    selectableModelIds,
+    inert:
+      status === 'loading' ||
+      (status === 'error' && selectableModelIds.size === 0),
     initialAgentId: initial?.agentId ?? null,
     needsAction,
     triggerLabel,

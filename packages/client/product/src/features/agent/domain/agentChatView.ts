@@ -9,6 +9,7 @@ import type {
   AgentSessionModelOption,
 } from '@repo/api-contracts';
 import type { PickedFile } from '@/platform';
+import type { AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotices';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import {
   AGENT_TOOL_STATUS_LABELS,
@@ -120,6 +121,8 @@ export interface AgentChatState {
   readonly artifacts?: readonly AgentArtifactEntry[];
   readonly models: readonly AgentSessionModelOption[];
   readonly diagnostics: readonly AgentAvailabilityDiagnostic[];
+  /** Whether the model catalogue is loading, failed or arrived: the picker waits for it. */
+  readonly modelCatalogStatus: AgentModelCatalogStatus;
   readonly selectedModelId: string;
   readonly modelLocked: boolean;
   readonly allowedModelIds?: readonly string[];

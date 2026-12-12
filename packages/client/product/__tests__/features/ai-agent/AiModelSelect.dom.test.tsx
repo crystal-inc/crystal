@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { renderWithProductData } from '../../_test-utils';
 
 const connectAgent = vi.fn();
 const connectProvider = vi.fn();
+const agentCatalog = vi.fn(async () => catalog);
 let catalog: AgentCatalog;
 
 vi.mock('@/platform', async (importOriginal) => {
@@ -18,7 +19,7 @@ vi.mock('@/platform', async (importOriginal) => {
     getClientHost: () => ({
       ...original.getClientHost(),
       localAi: {
-        agentCatalog: async () => catalog,
+        agentCatalog,
         connectAgent,
         connectProvider,
       },
@@ -28,6 +29,7 @@ vi.mock('@/platform', async (importOriginal) => {
 
 beforeEach(() => {
   catalog = { registry: 'current', agents: [] } as AgentCatalog;
+  agentCatalog.mockClear();
   connectAgent.mockReset().mockResolvedValue({ phase: 'not-signed-in' });
   connectProvider.mockReset().mockResolvedValue({ phase: 'connected' });
 });
@@ -50,6 +52,14 @@ const renderPicker = (ui: ReactElement) =>
     </>,
     { routed: true },
   );
+
+/** The device catalog the picker mounts has been fetched and applied. */
+async function catalogLoaded() {
+  await waitFor(() => expect(agentCatalog).toHaveBeenCalled());
+  await act(async () => {
+    await agentCatalog.mock.results[0]!.value;
+  });
+}
 
 const dot = (root: ParentNode) =>
   root.querySelector('[data-picker-warning-dot]');
@@ -80,7 +90,12 @@ it('groups equal model names, hides unavailable choices and labels the selected 
   const user = userEvent.setup();
   const onChange = vi.fn();
   const { rerender } = await renderPicker(
-    <AiModelSelect models={models} value='missing-cli' onChange={onChange} />,
+    <AiModelSelect
+      status='ready'
+      models={models}
+      value='missing-cli'
+      onChange={onChange}
+    />,
   );
   // Availability is the composer's notice, not a caption under the picker.
   expect(screen.queryByRole('status')).toBeNull();
@@ -104,7 +119,12 @@ it('groups equal model names, hides unavailable choices and labels the selected 
     ['crystal', 'AI Crystal', 'On this device'],
   ] as const) {
     rerender(
-      <AiModelSelect models={models} value={value} onChange={onChange} />,
+      <AiModelSelect
+        status='ready'
+        models={models}
+        value={value}
+        onChange={onChange}
+      />,
     );
     const trigger = screen.getByRole('combobox', { name: 'AI model' });
     expect(within(trigger).getByLabelText(location)).toBeTruthy();
@@ -120,6 +140,7 @@ it('updates the empty local group for each diagnostic while the hosted model sta
   const hosted = [models[1]!];
   const { rerender } = await renderPicker(
     <AiModelSelect
+      status='ready'
       models={hosted}
       value='crystal'
       onChange={onChange}
@@ -146,6 +167,7 @@ it('updates the empty local group for each diagnostic while the hosted model sta
   ] as const) {
     rerender(
       <AiModelSelect
+        status='ready'
         models={hosted}
         value='crystal'
         onChange={onChange}
@@ -170,6 +192,7 @@ it('names local engines and their sign-in while preserving distinct model varian
   const onChange = vi.fn();
   await renderPicker(
     <AiModelSelect
+      status='ready'
       value='device:claude-code-cli:sonnet'
       onChange={onChange}
       models={[
@@ -218,6 +241,7 @@ it('keeps a pinned release labelled while the newest permitted option changes', 
   );
   const { rerender } = await renderPicker(
     <AiModelSelect
+      status='ready'
       models={catalogue}
       value='gpt-5.7-sol'
       onChange={onChange}
@@ -245,6 +269,7 @@ it('keeps a pinned release labelled while the newest permitted option changes', 
   ];
   rerender(
     <AiModelSelect
+      status='ready'
       models={updatedCatalogue}
       value='gpt-5.7-sol'
       onChange={onChange}
@@ -260,6 +285,7 @@ it('keeps a pinned release labelled while the newest permitted option changes', 
 
   rerender(
     <AiModelSelect
+      status='ready'
       models={updatedCatalogue.map((model) =>
         model.id === 'gpt-5.9-sol'
           ? { ...model, availability: 'unavailable' }
@@ -298,7 +324,7 @@ const trigger = () => screen.getByRole('combobox', { name: 'AI model' });
 it('offers only the set-up option, with no label and no dot, when no agent exists', async () => {
   const onChange = vi.fn();
   const { user } = await renderPicker(
-    <AiModelSelect models={[]} value='' onChange={onChange} />,
+    <AiModelSelect status='ready' models={[]} value='' onChange={onChange} />,
   );
   expect(trigger().textContent).toBe('');
   expect(trigger().getAttribute('aria-disabled')).toBeNull();
@@ -332,6 +358,7 @@ it('shows the terminal fix of a signed-out agent and checks it again on open', a
   } as unknown as AgentCatalog;
   const { user } = await renderPicker(
     <AiModelSelect
+      status='ready'
       value='device:claude-code-cli:sonnet'
       onChange={vi.fn()}
       models={[
@@ -345,7 +372,7 @@ it('shows the terminal fix of a signed-out agent and checks it again on open', a
       ]}
     />,
   );
-  await waitFor(() => expect(catalog.agents).toHaveLength(2));
+  await catalogLoaded();
   await user.click(trigger());
   const list = within(screen.getByRole('listbox'));
   await list.findByText('Gemini');
@@ -380,6 +407,7 @@ it('reconnects a signed-out button agent with its subscription sign-in', async (
   } as unknown as AgentCatalog;
   const { user } = await renderPicker(
     <AiModelSelect
+      status='ready'
       value=''
       onChange={vi.fn()}
       models={[claudeModel(signedOut)]}
@@ -415,6 +443,7 @@ it('opens Settings → Agents when Reconnect needs an API key', async () => {
   } as unknown as AgentCatalog;
   const { user } = await renderPicker(
     <AiModelSelect
+      status='ready'
       value=''
       onChange={vi.fn()}
       models={[claudeModel(signedOut)]}
@@ -437,6 +466,7 @@ it('opens Settings → Agents when Reconnect needs an API key', async () => {
 it('marks the trigger and keeps the menu usable when the conversation model cannot run', async () => {
   const { user } = await renderPicker(
     <AiModelSelect
+      status='ready'
       value='device:claude-code-cli:sonnet'
       onChange={vi.fn()}
       models={[
@@ -455,7 +485,140 @@ it('marks the trigger and keeps the menu usable when the conversation model cann
 
 it('is inert only when the caller disables it', async () => {
   await renderPicker(
-    <AiModelSelect models={[]} value='' onChange={vi.fn()} disabled />,
+    <AiModelSelect
+      status='ready'
+      models={[]}
+      value=''
+      onChange={vi.fn()}
+      disabled
+    />,
   );
   expect(trigger().getAttribute('aria-disabled')).toBe('true');
+});
+
+it('checks a terminal-only agent once per open, not once per catalog refresh', async () => {
+  catalog = {
+    registry: 'current',
+    agents: [
+      {
+        id: 'acp:gemini',
+        displayName: 'Gemini',
+        tier: 'popular',
+        everSignedIn: true,
+        loginCommand: 'gemini',
+        signInMethods: [],
+      },
+    ],
+  } as unknown as AgentCatalog;
+  const { user } = await renderPicker(
+    <AiModelSelect
+      status='ready'
+      value=''
+      onChange={vi.fn()}
+      models={[
+        {
+          id: 'device:acp:gemini:pro',
+          displayName: 'Gemini Pro',
+          executionLocation: 'device',
+          ...signedOut,
+        } as AgentModelSummary,
+      ]}
+    />,
+  );
+  await catalogLoaded();
+  await waitFor(() => expect(dot(trigger())).not.toBeNull());
+  await user.click(trigger());
+  await waitFor(() => expect(connectAgent).toHaveBeenCalledTimes(1));
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+  await user.click(trigger());
+  await waitFor(() => expect(connectAgent).toHaveBeenCalledTimes(2));
+  expect(connectAgent).toHaveBeenCalledWith(
+    'acp:gemini',
+    undefined,
+    expect.any(AbortSignal),
+  );
+});
+
+it('keeps today’s 8 px between the icon and the label, with or without the dot', async () => {
+  const { rerender } = await renderPicker(
+    <AiModelSelect
+      status='ready'
+      value='crystal'
+      onChange={vi.fn()}
+      models={[models[1]!]}
+    />,
+  );
+  const plain = within(trigger()).getByLabelText('AI Crystal');
+  expect(plain.classList.contains('mr-1')).toBe(true);
+  expect(plain.parentElement!.classList.contains('mr-1')).toBe(true);
+  rerender(
+    <AiModelSelect
+      status='ready'
+      value='device:claude-code-cli:sonnet'
+      onChange={vi.fn()}
+      models={[claudeModel({ availability: 'unavailable' })]}
+    />,
+  );
+  const marked = within(trigger()).getByLabelText('On this device');
+  const wrapper = marked.parentElement!;
+  expect(wrapper.contains(dot(trigger()))).toBe(true);
+  expect(wrapper.classList.contains('mr-1')).toBe(true);
+  expect(wrapper.parentElement!.classList.contains('mr-1')).toBe(true);
+});
+
+it('shows no icon when nothing is selected but models exist', async () => {
+  await renderPicker(
+    <AiModelSelect
+      status='ready'
+      value=''
+      onChange={vi.fn()}
+      models={[models[1]!]}
+    />,
+  );
+  expect(trigger().textContent).toBe('Choose a model');
+  expect(within(trigger()).queryByLabelText('AI Crystal')).toBeNull();
+  expect(within(trigger()).queryByLabelText('On this device')).toBeNull();
+  expect(dot(trigger())).toBeNull();
+});
+
+it.each(['loading', 'error'] as const)(
+  'looks as before and offers no set-up while the models are %s',
+  async (status) => {
+    const { user } = await renderPicker(
+      <AiModelSelect status={status} models={[]} value='' onChange={vi.fn()} />,
+    );
+    expect(trigger().textContent).toBe('Choose a model');
+    expect(within(trigger()).queryByLabelText('On this device')).toBeNull();
+    expect(dot(trigger())).toBeNull();
+    expect(trigger().getAttribute('aria-disabled')).toBe('true');
+    await user.click(trigger());
+    expect(screen.queryByText('Set up your agents')).toBeNull();
+  },
+);
+
+it('explains an unavailable conversation model in its provider’s group, with the models under it', async () => {
+  const { user } = await renderPicker(
+    <AiModelSelect
+      status='ready'
+      value='device:claude-code-cli:sonnet'
+      onChange={vi.fn()}
+      models={[
+        claudeModel({
+          availability: 'unavailable',
+          unavailableReason: 'agent.process-startup-failed',
+        }),
+        claudeModel({
+          id: 'device:claude-code-cli:opus',
+          displayName: 'Claude Opus',
+        }),
+      ]}
+    />,
+  );
+  await user.click(trigger());
+  const list = within(screen.getByRole('listbox'));
+  expect(list.getByText('Claude')).toBeTruthy();
+  expect(list.getByText('Claude Sonnet is unavailable.')).toBeTruthy();
+  expect(list.getByRole('option', { name: 'Claude Opus' })).toBeTruthy();
+  expect(list.queryByText('Reconnect')).toBeNull();
 });

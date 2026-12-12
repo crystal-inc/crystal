@@ -54,6 +54,7 @@ function catalog(...agents: AgentCatalogEntry[]): AgentCatalog {
 const base = {
   catalog: undefined,
   selectedModelId: '',
+  status: 'ready',
 } as const;
 
 describe('modelPickerView layout', () => {
@@ -468,5 +469,113 @@ describe('providerPaneNotice', () => {
       message: 'Gemini Pro is unavailable.',
     });
     expect(notice.action).toBeUndefined();
+  });
+});
+
+describe('modelPickerView provider names and headings', () => {
+  it('names a provider by catalog, then native connector, then id; never by a model', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [claude, codex, gemini],
+      catalog: undefined,
+    });
+    expect(view.providers.map((p) => p.displayName).sort()).toEqual([
+      'Claude Code',
+      'Codex',
+      'acp:gemini',
+    ]);
+  });
+
+  it('keeps Claude as the heading of Claude Code', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [claude, codex, gemini],
+      catalog: catalog(entries.claude!, entries.codex!, entries.gemini!),
+    });
+    expect(view.providers.map((p) => p.heading)).toEqual([
+      'Claude',
+      'Codex',
+      'Gemini CLI',
+    ]);
+  });
+});
+
+describe('modelPickerView local section and selectable ids', () => {
+  const agentless = model('local-1', 'Plain local');
+  it('lists device models no agent owns, flat, and offers them', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [agentless, crystal],
+    });
+    expect(view.layout).toBe('text-list');
+    expect(view.agentlessModels.map((m) => m.id)).toEqual(['local-1']);
+    expect(view.localSection).toEqual({ visible: true, note: null });
+    expect([...view.selectableModelIds].sort()).toEqual(
+      ['local-1', crystal.id].sort(),
+    );
+  });
+
+  it('shows the section with the diagnostic when no device model is offered', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [crystal],
+      diagnostics: [
+        { code: 'agent.device-required', message: 'Device required' },
+      ],
+    });
+    expect(view.localSection).toEqual({
+      visible: true,
+      note: 'Available in the Crystal macOS app.',
+    });
+  });
+});
+
+describe('modelPickerView while the models load or fail', () => {
+  it.each(['loading', 'error'] as const)(
+    '%s: no set-up, today’s trigger, no dot',
+    (status) => {
+      const view = modelPickerView({ ...base, models: [], status });
+      expect(view).toMatchObject({
+        layout: 'text-list',
+        needsAction: false,
+        triggerLabel: 'Choose a model',
+        triggerIcon: null,
+        inert: true,
+      });
+    },
+  );
+
+  it('an error with models to pick stays usable', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [crystal],
+      status: 'error',
+    });
+    expect(view.inert).toBe(false);
+  });
+
+  it('is inert while loading even with models', () => {
+    expect(
+      modelPickerView({ ...base, models: [crystal], status: 'loading' }).inert,
+    ).toBe(true);
+  });
+
+  it('does not add an unavailable provider for a selection before the models arrive', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [],
+      status: 'loading',
+      selectedModelId: claude.id,
+    });
+    expect(view.providers).toEqual([]);
+    expect(view.needsAction).toBe(false);
+  });
+});
+
+describe('modelPickerView trigger icon', () => {
+  it('has none when nothing is selected but models exist', () => {
+    expect(
+      modelPickerView({ ...base, models: [crystal] }).triggerIcon,
+    ).toBeNull();
   });
 });
