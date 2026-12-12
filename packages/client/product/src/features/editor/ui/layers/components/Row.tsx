@@ -13,7 +13,9 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Lock,
   Square,
+  Unlock,
   type IconComponent,
   type IconProps,
 } from '@repo/ui-kit/icons';
@@ -61,6 +63,10 @@ function getNodeIcon(node: BaseNode | undefined): NodeIcon {
     return { icon: Diamond, props: { fill: 'currentColor' } };
   return { icon: NODE_TYPE_ICONS[node.type] ?? Square };
 }
+
+/** A row action shown on hover or keyboard focus, while its state is the default one. */
+const HOVER_REVEALED_ACTION_CLASS =
+  'w-0 overflow-hidden opacity-0 pointer-events-none transition-opacity group-hover/layer-row:w-auto group-hover/layer-row:opacity-100 group-hover/layer-row:pointer-events-auto group-focus-visible/layer-row:w-auto group-focus-visible/layer-row:opacity-100 has-[:focus-visible]:w-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto';
 
 /** A frame holding an import's place, until the import arrives. */
 const IMPORTING_ICON: NodeIcon = {
@@ -151,9 +157,11 @@ const LayersRowContent = memo(function LayersRowContent({
   const nodeName = node.name;
   const isVisible = node.components.appearance.visible;
   const visibilityAction = isVisible ? 'Hide layer' : 'Show layer';
-  const visibilityActionClass = isVisible
-    ? 'w-0 overflow-hidden opacity-0 pointer-events-none transition-opacity group-hover/layer-row:w-auto group-hover/layer-row:opacity-100 group-hover/layer-row:pointer-events-auto group-focus-visible/layer-row:w-auto group-focus-visible/layer-row:opacity-100 has-[:focus-visible]:w-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto'
-    : '';
+  const visibilityActionClass = isVisible ? HOVER_REVEALED_ACTION_CLASS : '';
+  const isLocked = node.components.appearance.locked;
+  const lockAction = isLocked ? 'Unlock layer' : 'Lock layer';
+  // A locked layer keeps its padlock: that is the row's state.
+  const lockActionClass = isLocked ? '' : HOVER_REVEALED_ACTION_CLASS;
   const nodeId = target.kind === 'node' ? target.nodeId : null;
 
   /**
@@ -315,8 +323,39 @@ const LayersRowContent = memo(function LayersRowContent({
       </span>
 
       <span className='flex shrink-0 items-center'>
-        {/* The eye is an action, shown on hover or keyboard focus.
-            A hidden layer keeps its crossed eye: that is the row's state. */}
+        {/* The padlock and the eye are actions, shown on hover or keyboard
+            focus. A locked layer keeps its padlock and a hidden layer its
+            crossed eye: that is the row's state. */}
+        <span
+          className={`flex shrink-0 ${lockActionClass}`}
+          onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+          onClick={(e: React.MouseEvent) => e.stopPropagation()}
+        >
+          <IconButton
+            icon={isLocked ? Lock : Unlock}
+            variant='compact'
+            className='ml-1'
+            size={12}
+            ariaLabel={`${lockAction} ${nodeName}`}
+            tooltip={lockAction}
+            onClick={() => {
+              void commitEditIntents(
+                lockAction,
+                [
+                  createSetPropertyIntent(
+                    target,
+                    PROPERTY_TARGET.appearance.locked,
+                    !isLocked,
+                  ),
+                ],
+                graph ?? undefined,
+                doc,
+                context?.captureSelection,
+                true,
+              );
+            }}
+          />
+        </span>
         <span
           className={`flex shrink-0 ${visibilityActionClass}`}
           onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}

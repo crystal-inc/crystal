@@ -1497,6 +1497,37 @@ describe('SelectionHandler: shift/alt/shift-drag state machine', () => {
     expect(state.toggleSelect).not.toHaveBeenCalled();
     handler.destroy();
   });
+
+  it('passes a click and hover on a locked layer through to the layer beneath', async () => {
+    const graph = createStandaloneSceneGraph();
+    addSelectionSceneNodes(graph);
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'cover',
+    });
+    graph.updateComponent('cover', 'appearance', { locked: true });
+    const { handler, state, canvas, selectedIds } = setup([], { graph });
+
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 50, clientY: 50 }),
+      canvas,
+    );
+    expect(state.setHovered).toHaveBeenLastCalledWith(nodeSceneTarget('a'));
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50 }),
+      canvas,
+    );
+    await handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 50, clientY: 50 }),
+      canvas,
+    );
+    expect([...selectedIds]).toEqual(['a']);
+    handler.destroy();
+    graph.destroy();
+  });
 });
 
 describe('SelectionHandler: container label is a grab surface', () => {

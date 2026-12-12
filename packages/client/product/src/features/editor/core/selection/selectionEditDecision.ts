@@ -6,10 +6,15 @@ import { findScenePage } from '../engine/scenePage';
 import { useSceneStore } from '../stores/scene';
 import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
 
-/** Shared command/menu permission for the captured scene and exact selection. */
+/**
+ * Shared command/menu permission for the captured scene and exact selection.
+ * `edit: 'lock'` is a command that changes only the selection's lock, which a
+ * lock never refuses (otherwise a locked layer could never be unlocked).
+ */
 export function isSceneSelectionEditable(
   selection: SceneSelection,
   context?: WorkspaceSceneContext,
+  edit: 'any' | 'lock' = 'any',
 ): boolean {
   const doc = context?.doc ?? getCurrentDoc();
   const graph = context?.graph ?? useSceneStore.getState().graph;
@@ -17,10 +22,15 @@ export function isSceneSelectionEditable(
   const page = context?.page ?? findScenePage(doc, graph);
   return (
     !!page &&
-    resolveSelectionEditDecision(selection, {
-      pageId: page.id,
-      graph,
-      components: doc.componentIndex,
-    }).enabled
+    resolveSelectionEditDecision(
+      selection,
+      {
+        pageId: page.id,
+        graph,
+        components: doc.componentIndex,
+      },
+      false,
+      edit === 'lock',
+    ).enabled
   );
 }

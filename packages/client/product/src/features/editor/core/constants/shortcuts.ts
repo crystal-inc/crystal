@@ -7,7 +7,7 @@ import { duplicateFromSelection } from '@/features/editor/core/operations/intera
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { flipFromSelection } from '@/features/editor/core/operations/interactive/flipFromSelection';
-import { toggleVisibilityFromSelection } from '@/features/editor/core/operations/interactive/toggleVisibilityFromSelection';
+import { toggleAppearanceFromSelection } from '@/features/editor/core/operations/interactive/toggleAppearanceFromSelection';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import {
   addAutoLayoutFromSelection,
@@ -21,8 +21,13 @@ export interface Shortcut {
   subTool?: string;
   onSelect?: (canvas?: CanvasSession) => void;
   action?: boolean;
-  /** Actions edit the selection unless explicitly document-scoped (e.g. importing an image). */
-  scope?: 'document';
+  /**
+   * Actions edit the selection unless explicitly document-scoped (e.g.
+   * importing an image). `selection-lock` edits only the selection's lock, so
+   * a locked selection still admits it: a lock refuses every edit but its own
+   * removal.
+   */
+  scope?: 'document' | 'selection-lock';
 }
 
 /**
@@ -37,6 +42,7 @@ export const DUPLICATE_SHORTCUT_ID = 'duplicate';
 export const ADD_AUTO_LAYOUT_SHORTCUT_ID = 'add-auto-layout';
 export const REMOVE_AUTO_LAYOUT_SHORTCUT_ID = 'remove-auto-layout';
 export const TOGGLE_VISIBILITY_SHORTCUT_ID = 'toggle-visibility';
+export const TOGGLE_LOCK_SHORTCUT_ID = 'toggle-lock';
 export const FLIP_SHORTCUT_IDS = {
   horizontal: 'flip-horizontal',
   vertical: 'flip-vertical',
@@ -196,8 +202,18 @@ export const SHORTCUTS: Shortcut[] = [
     modifiers: ['ctrl', 'shift'],
     tool: 'move',
     subTool: TOGGLE_VISIBILITY_SHORTCUT_ID,
-    onSelect: (canvas) => void toggleVisibilityFromSelection(canvas),
+    onSelect: (canvas) => void toggleAppearanceFromSelection('visible', canvas),
     action: true,
+  },
+  // Shift+L alone draws an arrow; with Cmd/Ctrl it locks or unlocks.
+  {
+    key: 'l',
+    modifiers: ['ctrl', 'shift'],
+    tool: 'move',
+    subTool: TOGGLE_LOCK_SHORTCUT_ID,
+    onSelect: (canvas) => void toggleAppearanceFromSelection('locked', canvas),
+    action: true,
+    scope: 'selection-lock',
   },
   {
     key: 'h',

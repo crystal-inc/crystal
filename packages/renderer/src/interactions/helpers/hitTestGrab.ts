@@ -56,6 +56,10 @@ import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
  * answers join the same candidate set and are measured by the same rules, so a
  * moved element is neither privileged nor exempt. It is simply findable.
  *
+ * A LOCKED layer is never grabbed: the probe passes through it and everything
+ * inside it to whatever lies beneath, or to its parent (see `hitTest`'s
+ * `lockedLayers`). It is reached from the Layers panel instead.
+ *
  * Returns the raw deepest-visible hit id (callers apply their own drill via
  * `findClickTarget`), or `null` when nothing is within reach.
  */
@@ -134,6 +138,7 @@ export function hitTestGrab(
       candidateIds,
       reach,
       boxOf,
+      'pass-through',
     );
     if (hit !== null) return hit;
   }

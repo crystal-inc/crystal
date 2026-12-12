@@ -84,7 +84,11 @@ export function useToolShortcuts() {
             const source = readCanvasSelectionOperation(canvas);
             if (
               !source ||
-              !isSceneSelectionEditable(source.selection, source.context)
+              !isSceneSelectionEditable(
+                source.selection,
+                source.context,
+                match.scope === 'selection-lock' ? 'lock' : 'any',
+              )
             )
               return;
           }
