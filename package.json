@@ -68,7 +68,7 @@
     "setup:submodules": "bash scripts/setup-submodules.sh"
   },
   "devDependencies": {
-    "@sentry/cli": "3.8.2",
+    "@sentry/cli": "3.8.3",
     "@stryker-mutator/core": "catalog:testing",
     "@stryker-mutator/vitest-runner": "catalog:testing",
     "@vitest/coverage-v8": "catalog:testing",
