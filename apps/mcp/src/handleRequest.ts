@@ -8,7 +8,10 @@ import {
   type DesignMcpRuntime,
   type McpServerOptions,
 } from './registerServer.js';
-import { McpToolError } from '@repo/api-contracts/mcp-host/relay';
+import {
+  MCP_HOST_MAX_BODY_BYTES,
+  McpToolError,
+} from '@repo/api-contracts/mcp-host/relay';
 import type { ToolCatalog } from './localConfiguration.js';
 
 const MAX_SESSIONS = 64;
@@ -227,6 +230,9 @@ export function createMcpRequestHandler(
     let session: Session;
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: randomUUID,
+      // A stdio bridge forwards edit calls carrying the files it read; take
+      // what the host bridge carries on, not the SDK's 4 MiB default.
+      maxRequestBodySize: MCP_HOST_MAX_BODY_BYTES,
       onsessioninitialized(id) {
         if (scope.disposed) throw new Error('MCP is shutting down.');
         sessions.set(id, session);

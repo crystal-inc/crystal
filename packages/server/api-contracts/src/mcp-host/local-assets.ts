@@ -1,4 +1,8 @@
 import { z } from 'zod/v4';
+import { MCP_HOST_MAX_BODY_BYTES } from './relay';
+
+/** What the relay wraps around a call's arguments (JSON-RPC, ids, context). */
+const ENVELOPE_BYTES = 64 * 1024;
 
 /**
  * Files an agent brings into a design by naming them (an `edit` `asset` op's
@@ -8,14 +12,19 @@ import { z } from 'zod/v4';
  * travels inside the call as `files`. The tools never read a path themselves.
  */
 
-/** What one asset op carries once it has been read. */
+/**
+ * How much an agent may bring in. There is no limit on the number of files:
+ * what bounds one edit is the request that carries it. The edit call, its
+ * files inside it as base64, crosses the relay's host bridge whole
+ * (`MCP_HOST_MAX_BODY_BYTES`, 16 MiB); every later hop (the editor's call to
+ * the server, the Local AI helper's control pipe, the document write) takes at
+ * least that.
+ */
 export const LOCAL_ASSET_LIMITS = {
   /** One file; the document keeps raster images up to this size. */
   maxFileBytes: 8 * 1024 * 1024,
-  /** Files one `path` (a folder) or one call brings. */
-  maxFiles: 16,
-  /** All files of one call, before base64: what fits the relay's 16 MiB body. */
-  maxTotalBytes: 11 * 1024 * 1024,
+  /** The whole edit call, JSON with every file's base64 in it. */
+  maxCallBytes: MCP_HOST_MAX_BODY_BYTES - ENVELOPE_BYTES,
 } as const;
 
 /** The kinds of file an asset op places. */
@@ -68,8 +77,5 @@ export const LocalAssetFileSchema = z.strictObject({
 });
 export type LocalAssetFile = z.infer<typeof LocalAssetFileSchema>;
 
-/** The files one asset op carries (one, or a folder's). */
-export const LocalAssetFilesSchema = z
-  .array(LocalAssetFileSchema)
-  .min(1)
-  .max(LOCAL_ASSET_LIMITS.maxFiles);
+/** The files one asset op carries (one, or a folder's); the call's size bounds how many. */
+export const LocalAssetFilesSchema = z.array(LocalAssetFileSchema).min(1);

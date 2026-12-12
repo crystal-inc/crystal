@@ -198,17 +198,27 @@ reads its own disk for an agent.
 What may be read:
 
 - `path` is absolute and, after following links, lies inside the directories
-  the agent's client declares as its MCP roots; a client that declares none is
-  bounded by the user's home. The helper's turn endpoint is bounded by the home
-  directory (its CLI runs in a helper directory, so its roots say nothing).
+  the agent's client declares as its MCP roots.
+- **When the client declares no roots, the whole home directory is readable**
+  (images, SVGs and fonts only, secret-looking names skipped, as below). Many
+  agent apps declare none, so this is the bound they get. The helper's turn
+  endpoint is always bounded by the home directory: its CLI runs in a helper
+  directory, so its roots say nothing.
 - A file is read only when its extension is an image, SVG or font
   (png, jpg, gif, webp, avif, svg, ttf, otf, woff, woff2) and its bytes are
   that kind too, so a renamed secrets file is refused and never sent.
 - A folder brings the matching files directly in it, never hidden or
   secret-looking names (`.env`, `*.pem`, `id_rsa`, `credentials`, …), and is
   refused whole when one of them links outside the roots.
-- At most 8 MiB a file, 16 files and 11 MiB in all per call (what fits the
-  relay's 16 MiB body). A `url` is fetched here (http/https, 20 s, 8 MiB) and
+- Sizes, not counts, bound an import: at most 8 MiB a file, and one edit call
+  with its files (as base64) at most the 16 MiB the relay's host bridge
+  carries, less a 64 KiB envelope (`LOCAL_ASSET_LIMITS.maxCallBytes`). Every
+  later hop takes at least that: the relay's own MCP transport (raised from
+  the SDK's 4 MiB default, for calls a stdio bridge already filled), the
+  editor's call to the server (17 MiB), the Local AI helper's control pipe
+  (128 MiB) and the document write (32 MiB of images). Past the budget the call
+  is refused with how much the edit has left, telling the agent to bring the
+  rest in another edit. A `url` is fetched here (http/https, 20 s, 8 MiB) and
   typed by its bytes.
 
 An op that already carries `files`, and every other call, passes through

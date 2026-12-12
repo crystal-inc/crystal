@@ -126,19 +126,22 @@ async function readBounded(path: string, limit: number): Promise<Uint8Array> {
   }
 }
 
-type Budget = { files: number; bytes: number };
+/** Bytes of the edit call so far, as it will travel: JSON with each file's base64. */
+type Budget = { bytes: number };
 
-function charge(budget: Budget, bytes: number) {
-  budget.files += 1;
-  budget.bytes += bytes;
-  if (budget.files > LOCAL_ASSET_LIMITS.maxFiles)
+const MiB = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+const encodedSize = (file: LocalAssetFile) =>
+  Buffer.byteLength(JSON.stringify(file));
+
+function charge(budget: Budget, file: LocalAssetFile) {
+  const size = encodedSize(file);
+  const left = LOCAL_ASSET_LIMITS.maxCallBytes - budget.bytes;
+  if (size > left)
     throw new McpToolError(
-      `One edit may bring at most ${LOCAL_ASSET_LIMITS.maxFiles} files; split the work into several edits.`,
+      `Split this import across several edits: one edit carries at most ${MiB(LOCAL_ASSET_LIMITS.maxCallBytes)} of files (as sent), this one has ${MiB(Math.max(0, left))} left, and ${file.name} needs ${MiB(size)}. Bring the remaining files in another edit, naming them or a smaller folder.`,
     );
-  if (budget.bytes > LOCAL_ASSET_LIMITS.maxTotalBytes)
-    throw new McpToolError(
-      `The files of one edit may total at most ${LOCAL_ASSET_LIMITS.maxTotalBytes} bytes; split the work into several edits.`,
-    );
+  budget.bytes += size;
+  return file;
 }
 
 function asFile(
@@ -181,8 +184,10 @@ async function readNamedFile(
     throw new McpToolError(
       `${basename(path)} does not hold what its name says (${declared}).`,
     );
-  charge(budget, bytes.length);
-  return asFile(basename(path), bytes, actual, { kind: 'path', value: path });
+  return charge(
+    budget,
+    asFile(basename(path), bytes, actual, { kind: 'path', value: path }),
+  );
 }
 
 /** Every image, SVG and font directly in a folder, by name; hidden and secret-looking entries are left out. */
@@ -203,10 +208,6 @@ async function readFolder(
   if (!entries.length)
     throw new McpToolError(
       `${path} holds no image, SVG or font files to bring in.`,
-    );
-  if (entries.length > LOCAL_ASSET_LIMITS.maxFiles)
-    throw new McpToolError(
-      `${path} holds ${entries.length} assets; one edit brings at most ${LOCAL_ASSET_LIMITS.maxFiles}. Name the files to bring instead.`,
     );
   const files: LocalAssetFile[] = [];
   for (const name of entries)
@@ -277,12 +278,14 @@ async function readUrl(
   const type = sniffAssetType(bytes);
   if (!type)
     throw new McpToolError(`${url} is not an image, SVG or font file.`);
-  charge(budget, bytes.length);
   const name = decodeURIComponent(
     parsed.pathname.split('/').filter(Boolean).pop() ?? '',
   );
   return [
-    asFile(name || parsed.hostname, bytes, type, { kind: 'url', value: url }),
+    charge(
+      budget,
+      asFile(name || parsed.hostname, bytes, type, { kind: 'url', value: url }),
+    ),
   ];
 }
 
@@ -307,7 +310,7 @@ export async function readLocalAssets(
       (typeof op.path === 'string' || typeof op.url === 'string'),
   );
   if (!wanted) return input;
-  const budget: Budget = { files: 0, bytes: 0 };
+  const budget: Budget = { bytes: Buffer.byteLength(JSON.stringify(input)) };
   const ops = [];
   for (const op of input.ops) {
     if (

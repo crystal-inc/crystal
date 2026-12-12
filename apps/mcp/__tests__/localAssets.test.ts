@@ -172,19 +172,46 @@ describe('readLocalAssets', () => {
     ).rejects.toThrow(/over the/);
   });
 
-  it('refuses a folder with more assets than one edit brings', async () => {
+  it('brings any number of files when they fit in one edit', async () => {
     const many = join(project, 'many');
     await mkdir(many);
-    for (let index = 0; index <= LOCAL_ASSET_LIMITS.maxFiles; index += 1)
-      await writeFile(join(many, `${index}.png`), PNG);
-    await expect(
-      readLocalAssets(
-        'edit',
-        edit({ op: 'asset', path: many }),
-        policy(),
-        signal,
-      ),
-    ).rejects.toThrow(/at most 16/);
+    for (let index = 0; index < 60; index += 1)
+      await writeFile(join(many, `${String(index).padStart(2, '0')}.png`), PNG);
+    const args = await readLocalAssets(
+      'edit',
+      edit({ op: 'asset', path: many }),
+      policy(),
+      signal,
+    );
+    expect(filesOf(args)).toHaveLength(60);
+  });
+
+  it('refuses files that would not fit in one edit, saying how much is left', async () => {
+    const big = join(project, 'big');
+    await mkdir(big);
+    for (const name of ['a.png', 'b.png']) {
+      await writeFile(join(big, name), PNG);
+      // 7 MiB each: under the per-file limit, two of them over one edit.
+      await truncate(join(big, name), 7 * 1024 * 1024);
+    }
+    const refusal = await readLocalAssets(
+      'edit',
+      edit({ op: 'asset', path: big }),
+      policy(),
+      signal,
+    ).catch((error: unknown) => error as Error);
+    expect(refusal).toBeInstanceOf(Error);
+    expect(refusal.message).toMatch(
+      /^Split this import across several edits: one edit carries at most 15\.9 MiB of files \(as sent\), this one has 6\.6 MiB left, and b\.png needs 9\.3 MiB\./,
+    );
+    // Each file alone fits.
+    const one = await readLocalAssets(
+      'edit',
+      edit({ op: 'asset', path: join(big, 'b.png') }),
+      policy(),
+      signal,
+    );
+    expect(filesOf(one)).toHaveLength(1);
   });
 
   it('downloads a url into the op, typed by its bytes', async () => {
