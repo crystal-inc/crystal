@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
 <title>Crystal — agent turn</title>
-<style>/*! tailwindcss v4.3.3 | MIT License | https://tailwindcss.com */
+<style>/*! tailwindcss v4.3.5 | MIT License | https://tailwindcss.com */
 @layer properties;
 @layer theme, base, components, utilities;
 @layer theme {
@@ -19,6 +19,7 @@
     --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
     --default-font-family: var(--font-sans);
     --default-mono-font-family: var(--font-mono);
+    --color-primary: var(--primary);
     --color-foreground: var(--foreground);
     --color-app-control-hover: var(--app-control-hover-bg);
     --color-app-menu: var(--app-menu-fg);
@@ -484,7 +485,7 @@
   }
   .tabular-nums {
     --tw-numeric-spacing: tabular-nums;
-    font-variant-numeric: var(--tw-ordinal,) var(--tw-slashed-zero,) var(--tw-numeric-figure,) var(--tw-numeric-spacing,) var(--tw-numeric-fraction,);
+    font-variant-numeric: var(--tw-ordinal, ) var(--tw-slashed-zero, ) var(--tw-numeric-figure, ) var(--tw-numeric-spacing, ) var(--tw-numeric-fraction, );
   }
   .transition-colors {
     transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to;
@@ -566,6 +567,27 @@
     }
   }
 }
+@font-face {
+  font-family: 'Inter';
+  src: url('../assets/fonts/InterVariable.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('../assets/fonts/InterVariable-Italic.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Gabarito';
+  src: url('../assets/fonts/GabaritoVariable.ttf') format('truetype');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
 [data-properties-panel] :is([role='combobox'], button[aria-haspopup='listbox'], select) {
   font-size: var(--text-property-compact);
 }
@@ -590,19 +612,6 @@
     min-width: 1ch;
     field-sizing: content;
   }
-}
-[data-native-toolbar-glass='selection'] {
-  background: var(--foreground);
-  @supports (color: color-mix(in lab, red, red)) {
-    background: color-mix(in srgb, var(--foreground) 10%, transparent);
-  }
-}
-[data-native-toolbar-glass-mode] :is( [data-native-toolbar-glass='bar'], [data-native-toolbar-glass='selection'], [data-native-toolbar-glass='auxiliary'] ) {
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
 }
 @layer base {
   :focus-visible {
@@ -637,10 +646,7 @@
     user-select: text;
   }
 }
-[data-space-dock-hit] {
-  border-color: transparent;
-}
-[data-space-dock-hit]::after, [data-chat-file-drop-active]::after {
+[data-chat-file-drop-active]::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -654,60 +660,11 @@
   @supports (color: color-mix(in lab, red, red)) {
     background-color: color-mix(in srgb, var(--selection) 6%, transparent);
   }
-}
-[data-space-dock-hit]::after {
-  inset: -1px;
-  z-index: 1;
-}
-[data-chat-file-drop-active]::after {
   inset: var(--chat-drop-inset) var(--chat-drop-inset) var(--chat-drop-inset) 0;
   z-index: 70;
   border-radius: var(--chat-drop-radius);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .space-dock-card-enter {
-    animation: space-dock-card-enter 180ms ease-out both;
-  }
-  @keyframes space-dock-card-enter {
-    from {
-      opacity: 0;
-      transform: scale(0.88);
-    }
-    65% {
-      opacity: 1;
-      transform: scale(1.025);
-    }
-    to {
-      transform: none;
-    }
-  }
-  [data-space-pane-arriving] > [data-panel-space-tab-strip] {
-    animation: space-pane-chrome-enter 240ms var(--motion-ease-out) both;
-  }
-  [data-space-pane-arriving] > [data-canvas-opening]::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 30;
-    pointer-events: none;
-    border-radius: inherit;
-    background: var(--space-pane-background);
-    animation: space-pane-cover-enter 240ms var(--motion-ease-out) both;
-  }
-  @keyframes space-pane-chrome-enter {
-    from {
-      opacity: 0.22;
-      scale: 0.98;
-    }
-  }
-  @keyframes space-pane-cover-enter {
-    from {
-      opacity: 0.78;
-    }
-    to {
-      opacity: 0;
-    }
-  }
   [data-editor-chrome-entrance] [data-editor-chrome-enter] {
     transition: opacity 260ms cubic-bezier(0.2, 0, 0, 1), transform 360ms cubic-bezier(0.16, 1, 0.3, 1);
   }
@@ -849,7 +806,6 @@
   }
   --app-toolbar-active-bg: #f1f1f1;
   --page-group-bg: var(--panel-input-bg);
-  --workspace-tab-group-bg: var(--app-surface-bg);
   --page-tab-hover-bg: var(--foreground);
   @supports (color: color-mix(in lab, red, red)) {
     --page-tab-hover-bg: color-mix(
@@ -1037,7 +993,6 @@
   --app-switch-thumb-off: #f4f4f4;
   --app-switch-thumb-on: #252525;
   --page-group-bg: var(--panel-input-bg);
-  --workspace-tab-group-bg: var(--app-surface-bg);
   --page-tab-hover-bg: var(--foreground);
   @supports (color: color-mix(in lab, red, red)) {
     --page-tab-hover-bg: color-mix(
@@ -1179,6 +1134,83 @@
   --onboarding-on-focus: #111111;
   --onboarding-shadow: 0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
 }
+.onboarding-surface {
+  --agent-setup-surface: var(--onboarding-surface);
+  --agent-setup-chip: var(--onboarding-chip);
+  --agent-setup-text: var(--onboarding-text);
+  --agent-setup-text-secondary: var(--onboarding-text-secondary);
+  --agent-setup-text-tertiary: var(--onboarding-text-tertiary);
+  --agent-setup-inverse: var(--onboarding-inverse);
+  --agent-setup-on-inverse: var(--onboarding-on-inverse);
+  --agent-setup-focus: var(--onboarding-focus);
+  --agent-setup-shadow: var(--onboarding-shadow);
+  --agent-setup-panel-inset: 12px;
+}
+.agent-setup-dashboard {
+  --agent-setup-surface: var(--dashboard-surface);
+  --agent-setup-chip: var(--dashboard-well);
+  --agent-setup-text: var(--dashboard-text);
+  --agent-setup-text-secondary: var(--dashboard-text-secondary);
+  --agent-setup-text-tertiary: var(--dashboard-text-tertiary);
+  --agent-setup-inverse: var(--dashboard-inverse);
+  --agent-setup-on-inverse: var(--dashboard-on-inverse);
+  --agent-setup-focus: var(--color-primary);
+  --agent-setup-shadow: none;
+  --agent-setup-panel-inset: 0;
+}
+.onboarding-mcp-scanning::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient( 100deg, transparent 20%, var(--onboarding-hover) 45%, var(--selection) 50%, var(--onboarding-hover) 55%, transparent 80% );
+  @supports (color: color-mix(in lab, red, red)) {
+    background: linear-gradient( 100deg, transparent 20%, var(--onboarding-hover) 45%, color-mix(in srgb, var(--selection) 12%, transparent) 50%, var(--onboarding-hover) 55%, transparent 80% );
+  }
+  transform: translateX(-100%);
+  animation: onboarding-mcp-scan 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation-delay: calc(var(--onboarding-mcp-index, 0) * 90ms);
+}
+.onboarding-mcp-row {
+  animation: onboarding-mcp-rise 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--onboarding-mcp-index, 0) * 70ms);
+}
+.onboarding-mcp-tick, .onboarding-mcp-check {
+  animation: onboarding-mcp-pop 280ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  animation-delay: calc(120ms + var(--onboarding-mcp-index, 0) * 90ms);
+}
+.onboarding-mcp-spinner {
+  animation: onboarding-mcp-spin 700ms linear infinite;
+}
+@keyframes onboarding-mcp-scan {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes onboarding-mcp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+@keyframes onboarding-mcp-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes onboarding-mcp-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .onboarding-mcp-scanning::after, .onboarding-mcp-row, .onboarding-mcp-tick, .onboarding-mcp-check {
+    animation: none;
+  }
+  .onboarding-mcp-spinner {
+    animation-duration: 2s;
+  }
+}
 :root {
   --toast-bg: #ffffff;
   --toast-text: #111111;
@@ -1302,7 +1334,7 @@
   initial-value: solid;
 }
 @layer properties {
-  @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+  @supports ((-webkit-hyphens: none) and (not (margin-trim: block))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
     *, ::before, ::after, ::backdrop {
       --tw-translate-x: 0;
       --tw-translate-y: 0;
@@ -1568,7 +1600,7 @@
   font-weight: 600;
 }
 
-/* ../../node_modules/.pnpm/@extend-ai+react-pptx@0.2.2_react-dom@19.2.4_react@19.2.4__react@19.2.4/node_modules/@extend-ai/react-pptx/dist/index.css */
+/* ../../node_modules/.pnpm/@extend-ai+react-pptx@0.6.3_react-dom@19.3.1_react@19.3.1__react@19.3.1/node_modules/@extend-ai/react-pptx/dist/index.css */
 .rpv-root {
   --rpv-ink: #17211d;
   --rpv-paper: #f8f5ee;
@@ -2179,6 +2211,69 @@ details[open] > summary .activity-dot[data-active] {
 
 .scene-preview{position:fixed;inset:auto 16px 16px;z-index:2147483647;display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:12px;background:#121216e0;color:#fff;font:500 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;backdrop-filter:blur(12px)}.scene-preview button,.scene-preview select{font:inherit;color:inherit}.scene-preview-toggle{width:28px;height:28px;border:0;border-radius:8px;background:#ffffff1f;cursor:pointer}.scene-preview-track{position:relative;flex:1;display:flex;align-items:center;height:28px}.scene-preview-track input{width:100%;margin:0;accent-color:#5b7cff}.scene-preview-marker{position:absolute;top:0;width:2px;height:8px;padding:0;border:0;background:#ffd36b;transform:translate(-1px);cursor:pointer}.scene-preview-time{min-width:9ch;font-variant-numeric:tabular-nums}.scene-preview select{border:0;border-radius:6px;padding:4px;background:#ffffff1f}.agent-canvas-overlay{--agent-color: var(--selection);--agent-review-light: #f3f7ff;--agent-look-light: var(--agent-review-light)}.agent-work-indicator{--agent-color: var(--page-tab-resource-icon)}.agent-canvas-overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden;color:var(--agent-color);z-index:2}.agent-canvas-overlay>svg{position:absolute;inset:0;overflow:hidden}.agent-canvas-loader{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}.agent-canvas-loader,.agent-work-indicator{width:8px;height:8px;display:grid;grid-template-columns:repeat(3,2px);grid-template-rows:repeat(3,2px);gap:1px}.agent-work-indicator[data-size=medium]{width:13px;height:13px;grid-template-columns:repeat(3,3px);grid-template-rows:repeat(3,3px);gap:2px}.agent-canvas-loader[hidden]{display:none}.agent-canvas-loader i,.agent-work-indicator i{width:2px;height:2px;border-radius:.5px;background:currentColor;opacity:0;animation:agent-pixel-on .65s ease-in-out var(--cell-delay, 0ms) infinite}@keyframes agent-pixel-on{0%,75%,to{opacity:0}35%{opacity:.9}55%{opacity:.35}}.agent-canvas-working-frame{fill:none;stroke:currentColor;stroke-width:1;opacity:.1;animation:agent-frame-breathe 2.2s ease-in-out infinite}@keyframes agent-frame-breathe{0%,to{opacity:.1}50%{opacity:.33}}.agent-canvas-motion{animation-timing-function:linear;animation-fill-mode:both}.agent-canvas-motion[data-operation=read]{animation-name:agent-read}.agent-canvas-motion[data-operation=look]{animation-name:agent-look}.agent-canvas-motion[data-operation=review]{animation-name:agent-review}@keyframes agent-read{0%{transform:translateY(0)}to{transform:translateY(1000px)}}@keyframes agent-look{0%{transform:translateY(0)}to{transform:translateY(1850px)}}@keyframes agent-review{0%{transform:rotate(-16deg);transform-origin:500px 500px}to{transform:rotate(-16deg) translate(1850px);transform-origin:500px 500px}}.agent-canvas-reduced .agent-canvas-working-frame{animation:none;opacity:.2}.agent-canvas-reduced .agent-canvas-loader i{animation:none;opacity:.4}.agent-canvas-reduced .agent-canvas-motion{display:none}@media(prefers-reduced-motion:reduce){.agent-canvas-loader i,.agent-work-indicator i{animation:none;opacity:.4}.agent-canvas-motion{display:none}.agent-canvas-working-frame{animation:none;opacity:.2}}.agent-page-loader{flex-shrink:0;margin-left:6px;color:var(--agent-color)}.page-tab-work-indicator .agent-page-loader{width:12px;height:12px;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);margin-left:0}.page-tab-work-indicator .agent-page-loader i{width:100%;height:100%}.agent-work-indicator{color:var(--agent-color);flex-shrink:0}.agent-work-indicator[data-size=medium] i{width:3px;height:3px}
 
+/* The window's traffic lights in colour, as macOS 27 Golden Gate draws
+   them on the window that has focus, measured from its own screenshots:
+   each a disc lit from below, its colour deeper at the top and lighter at
+   the foot, inside a fine rim of a darker shade that darkens most at its
+   sides, with no gloss over it.
+   14pt across, 9pt apart. The paints are variables, so any window's lights
+   can wear them (the agent-turn terminal's too). */
+:root {
+  --light-close: linear-gradient(#fc6d64, #f38b83);
+  --light-close-rim: #d9443d;
+  --light-minimize: linear-gradient(#fab930, #fdd248);
+  --light-minimize-rim: #dc9a14;
+  --light-zoom: linear-gradient(#60cf2e, #95d97a);
+  --light-zoom-rim: #4fa834;
+  /* The rim's shade gathers at the sides: an ellipse reaching the sides but
+     not the top and foot. */
+  --light-sides: radial-gradient(
+    50% 60% at 50% 50%,
+    rgb(0 0 0 / 0%) 78%,
+    rgb(0 0 0 / 16%) 100%
+  );
+}
+
+/* Laid over the titlebar capture's grey lights (14px, 9px apart, 18px from the left
+   and 15px from the top). A scene shows them where its
+   window is the one at work (`data-active`, or a rule of its own);
+   elsewhere the capture's grey stays, as on a window behind. */
+.traffic-lights {
+  position: absolute;
+  top: 15px;
+  left: 18px;
+  z-index: 1;
+  display: flex;
+  gap: 9px;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.traffic-lights[data-active] {
+  visibility: visible;
+}
+
+.traffic-lights i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+.traffic-lights i:nth-child(1) {
+  background: var(--light-sides), var(--light-close);
+  box-shadow: inset 0 0 0 0.5px var(--light-close-rim);
+}
+
+.traffic-lights i:nth-child(2) {
+  background: var(--light-sides), var(--light-minimize);
+  box-shadow: inset 0 0 0 0.5px var(--light-minimize-rim);
+}
+
+.traffic-lights i:nth-child(3) {
+  background: var(--light-sides), var(--light-zoom);
+  box-shadow: inset 0 0 0 0.5px var(--light-zoom-rim);
+}
+
 /* The editor window around the product's chat column, filling the box the
    landing page gives it (1280 wide, 520 to 780 tall there), built from the
    product's own app-shell values (shared/app-shell/metrics.ts and the
@@ -2434,7 +2529,7 @@ html:not([data-view='window']) .window-veil {
 
 html[data-view='terminal'],
 html[data-view='terminal'] body {
-  background: #0b0b0b;
+  background: #f2f2f2;
 }
 
 /* Hidden, not taken out: the agent's canvas presence is still measured. */
@@ -2456,21 +2551,22 @@ html[data-view='terminal'] .terminal {
   scale: none !important;
 }
 
-/* A terminal window running Claude Code: the landing's ink (#0b0b0b) with
-   white type in JetBrains Mono, as its code blocks set it, and the page's
-   palette for its marks: the sky's light blue for tool calls, the accent
-   pink for Claude. Its lights are dimmed, as the editor's are, and
+/* A terminal window running Claude Code, drawn as the editor's window is:
+   its grey (#f2f2f2) and hairline, the page's ink in JetBrains Mono, as its
+   code blocks set it, never a terminal's black; the toolkit's blue for tool
+   calls and a deeper accent pink for Claude. Its lights are grey, as on a
+   window behind, and in colour while it is the one at work (the MCP turn);
    its type is at the editor's scale. In the window's right corner when the
    page is shown whole (?preview). Its arrival and exit there are a scene
    track (turn.ts). */
 .terminal {
-  --cc-text: #ffffff;
-  --cc-muted: rgb(255 255 255 / 62%);
-  --cc-faint: rgb(255 255 255 / 38%);
-  --cc-call: #8ca6f7;
-  --cc-prompt: #8ca6f7;
-  --cc-claude: #f29bad;
-  --cc-line: rgb(255 255 255 / 14%);
+  --cc-text: #0a0a0d;
+  --cc-muted: #737373;
+  --cc-faint: rgb(10 10 13 / 32%);
+  --cc-call: #3550e0;
+  --cc-prompt: #737373;
+  --cc-claude: #d9577a;
+  --cc-line: rgb(10 10 13 / 8%);
 
   position: absolute;
   right: 30px;
@@ -2482,7 +2578,7 @@ html[data-view='terminal'] .terminal {
   height: min(500px, calc(100% - 90px));
   overflow: hidden;
   border-radius: 12px;
-  background: #0b0b0b;
+  background: #f2f2f2;
   box-shadow:
     0 0 0 1px rgb(10 10 13 / 12%),
     0 24px 60px rgb(10 31 122 / 28%);
@@ -2497,7 +2593,7 @@ html:not([data-mode]) .terminal {
   display: none;
 }
 
-/* A titlebar of the window's own ink, the lights dimmed. */
+/* A titlebar of the window's own grey, the lights dimmed. */
 .terminal-bar {
   display: flex;
   height: 42px;
@@ -2505,7 +2601,7 @@ html:not([data-mode]) .terminal {
   align-items: center;
   gap: 18px;
   padding-left: 16px;
-  background: #0b0b0b;
+  background: #f2f2f2;
   box-shadow: inset 0 -1px 0 var(--cc-line);
   color: var(--cc-muted);
   font-family: var(--font-sans);
@@ -2522,7 +2618,28 @@ html:not([data-mode]) .terminal {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 22%);
+  background: rgb(10 10 13 / 12%);
+}
+
+/* The window at work: the editor's through the chat turn, the terminal's
+   through MCP's, in colour (kit/chrome/traffic-lights.css). */
+html[data-mode='chat'] .bar .traffic-lights {
+  visibility: visible;
+}
+
+html[data-mode='mcp'] .terminal-lights i:nth-child(1) {
+  background: var(--light-sides), var(--light-close);
+  box-shadow: inset 0 0 0 0.5px var(--light-close-rim);
+}
+
+html[data-mode='mcp'] .terminal-lights i:nth-child(2) {
+  background: var(--light-sides), var(--light-minimize);
+  box-shadow: inset 0 0 0 0.5px var(--light-minimize-rim);
+}
+
+html[data-mode='mcp'] .terminal-lights i:nth-child(3) {
+  background: var(--light-sides), var(--light-zoom);
+  box-shadow: inset 0 0 0 0.5px var(--light-zoom-rim);
 }
 
 .terminal-body {
@@ -2655,6 +2772,7 @@ html:not([data-mode]) .terminal {
 <div class="window" data-prompt="Design a pricing page for Lumen with three plans and a yearly toggle." data-title="Pricing page for Lumen">
   <div class="bar">
     <img src="/scenes/agent-turn/titlebar.webp" width="520" height="42" alt="">
+    <span class="traffic-lights" aria-hidden="true"><i></i><i></i><i></i></span>
     <img src="/scenes/agent-turn/agents.webp" width="80" height="42" alt="">
   </div>
   <div class="body">
@@ -2690,7 +2808,7 @@ html:not([data-mode]) .terminal {
   </div>
 </div>
     <div class="window-veil"></div>
-    <section class="chat" style="background: var(--app-split-tray-bg); --app-prompt-tray-bg: var(--app-shell-bg); --app-prompt-card-shadow: var(--app-raised-shadow)"><header class="flex shrink-0 items-center gap-2.5 px-2" style="padding-block:12px;padding-right:8px;height:54px"><span class="flex size-[30px] shrink-0 items-center justify-center rounded-[9px] text-app-label-muted"><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M6.75827 17.2426L12.0009 12M17.2435 6.75736L12.0009 12M12.0009 12L6.75827 6.75736M12.0009 12L17.2435 17.2426" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><h2 class="min-w-0 flex-1 text-label font-[420] text-app-label-muted" data-chat-title="true">New chat</h2><span class="flex size-[30px] shrink-0 items-center justify-center rounded-[9px] text-app-label-muted"><svg width="16" stroke-width="1.5" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true" style="transform-origin:center;transform:scaleX(-1)"><path d="M19 21L5 21C3.89543 21 3 20.1046 3 19L3 5C3 3.89543 3.89543 3 5 3L19 3C20.1046 3 21 3.89543 21 5L21 19C21 20.1046 20.1046 21 19 21Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M9.5 21V3" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M5.5 10L7.25 12L5.5 14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></span></header><div class="stage" data-stage="empty"><div style="mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent);-webkit-mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent)" class="min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground"><ol role="log" aria-label="Agent conversation" data-replay-private="" aria-live="polite" class="flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7"></ol></div><div class="shrink-0 px-3 pb-3"><section id="editor-ai-chat-composer" aria-label="AI prompt" class="relative z-30 flex w-full flex-col" style="background:var(--app-prompt-tray-bg);border-radius:18px"><div class="flex min-h-24 flex-col gap-2 p-3" style="background:var(--app-surface-bg);box-shadow:var(--app-prompt-card-shadow, var(--app-contour-shadow));border-radius:18px"><div class="flex min-h-0 flex-1 flex-col gap-2"><div class="ai-prompt-editor ai-chat-input-text text-title leading-6 text-foreground"><div class="ProseMirror" data-placeholder="What do you want to create?"><p><br></p></div></div></div><div class="flex min-h-[30px] shrink-0 items-center justify-end gap-2"><div role="group" aria-label="Composer actions" class="flex min-w-0 items-center justify-end gap-2"><div class="flex min-w-0 items-center gap-1"><div class="flex min-w-0"><button type="button" value="device:claude-code-cli:opus" role="combobox" data-has-leading-icon="" aria-label="AI model" aria-haspopup="listbox" aria-expanded="false" class="relative flex h-control items-center text-left text-control transition-colors pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 cursor-pointer min-w-0 max-w-56 focus-visible:outline-foreground" style="background:transparent"><span class="mr-1 flex shrink-0 items-center"><svg width="14" height="14" stroke-width="1.6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-label="On this device" class="mr-1"><path d="M2 21L17 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M21 21L22 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 16.4V3.6C2 3.26863 2.26863 3 2.6 3H21.4C21.7314 3 22 3.26863 22 3.6V16.4C22 16.7314 21.7314 17 21.4 17H2.6C2.26863 17 2 16.7314 2 16.4Z" stroke="currentColor"></path></svg></span><span data-select-value="" class="truncate">Claude Opus 5.5</span><svg width="10" height="10" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" class="pointer-events-none absolute top-1/2 -translate-y-1/2 right-0 text-app-label-muted"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div><button type="button" aria-label="Send" disabled="" class="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed disabled:bg-[var(--panel-input-bg)] disabled:text-foreground/35 disabled:opacity-100" data-tooltip-trigger=""><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M9 6L15 12L9 18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div></div><div class="flex min-w-0 gap-2 px-2 h-9 items-center"><div class="flex shrink-0"><div class="flex shrink-0 items-center gap-1"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Add" class="flex size-6 items-center justify-center rounded-[7px] text-app-label-faint hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground"><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M6 12H12M18 12H12M12 12V6M12 12V18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div></div></section></div></div><div class="stage" data-stage="sent"><div style="mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent);-webkit-mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent)" class="min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground"><ol role="log" aria-label="Agent conversation" data-replay-private="" aria-live="polite" class="flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7"><li><article data-agent-turn="lumen" class="flex flex-col gap-[18px]"><div class="ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground"><p id="_R_5l_" class="whitespace-pre-wrap break-words overflow-hidden" style="max-height:16lh">Design a pricing page for Lumen with three plans and a yearly toggle.</p></div><div class="flex min-w-0 flex-col gap-1.5 empty:hidden"><div role="group" aria-label="Agent activity" class="flex min-w-0 flex-col gap-2"><span role="timer" aria-live="off" class="flex min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted"><span>Working for </span><span class="inline-flex rounded-md bg-[var(--panel-input-bg)] px-2 py-0.5 text-label leading-4 tabular-nums">10645m 24s</span></span><div class="flex min-w-0 flex-col gap-1.5"><div role="group" aria-label="Thinking…" class="min-w-0 py-1 text-title leading-6 text-app-label-muted"><span role="status" aria-label="Current activity" aria-atomic="true" class="agent-chat-current-label">Thinking…</span></div></div></div></div></article></li></ol></div><div class="shrink-0 px-3 pb-3"><section id="editor-ai-chat-composer" aria-label="AI prompt" class="relative z-30 flex w-full flex-col" style="background:var(--app-prompt-tray-bg);border-radius:18px"><div class="flex min-h-24 flex-col gap-2 p-3" style="background:var(--app-surface-bg);box-shadow:var(--app-prompt-card-shadow, var(--app-contour-shadow));border-radius:18px"><div class="flex min-h-0 flex-1 flex-col gap-2"><div class="ai-prompt-editor ai-chat-input-text text-title leading-6 text-foreground"><div class="ProseMirror" data-placeholder="What do you want to create?"><p><br></p></div></div></div><div class="flex min-h-[30px] shrink-0 items-center justify-end gap-2"><div role="group" aria-label="Composer actions" class="flex min-w-0 items-center justify-end gap-2"><div class="flex min-w-0 items-center gap-1"><div class="flex min-w-0"><button type="button" value="device:claude-code-cli:opus" role="combobox" data-has-leading-icon="" aria-label="AI model" aria-haspopup="listbox" aria-expanded="false" class="relative flex h-control items-center text-left text-control transition-colors pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 cursor-pointer min-w-0 max-w-56 focus-visible:outline-foreground" style="background:transparent"><span class="mr-1 flex shrink-0 items-center"><svg width="14" height="14" stroke-width="1.6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-label="On this device" class="mr-1"><path d="M2 21L17 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M21 21L22 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 16.4V3.6C2 3.26863 2.26863 3 2.6 3H21.4C21.7314 3 22 3.26863 22 3.6V16.4C22 16.7314 21.7314 17 21.4 17H2.6C2.26863 17 2 16.7314 2 16.4Z" stroke="currentColor"></path></svg></span><span data-select-value="" class="truncate">Claude Opus 5.5</span><svg width="10" height="10" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" class="pointer-events-none absolute top-1/2 -translate-y-1/2 right-0 text-app-label-muted"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div><button type="button" aria-label="Stop generation" class="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed disabled:opacity-50" data-tooltip-trigger=""><span aria-hidden="true" class="h-2.5 w-2.5 rounded-[2px] bg-current"></span></button></div></div></div><div class="flex min-w-0 gap-2 px-2 h-9 items-center"><div class="flex shrink-0"><div class="flex shrink-0 items-center gap-1"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Add" class="flex size-6 items-center justify-center rounded-[7px] text-app-label-faint hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground"><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M6 12H12M18 12H12M12 12V6M12 12V18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div></div></section></div></div><div class="stage" data-stage="reading"><div style="mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent);-webkit-mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent)" class="min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground"><ol role="log" aria-label="Agent conversation" data-replay-private="" aria-live="polite" class="flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7"><li><article data-agent-turn="lumen" class="flex flex-col gap-[18px]"><div class="ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground"><p id="_R_5l_" class="whitespace-pre-wrap break-words overflow-hidden" style="max-height:16lh">Design a pricing page for Lumen with three plans and a yearly toggle.</p></div><div class="flex min-w-0 flex-col gap-1.5 empty:hidden"><div role="group" aria-label="Agent activity" class="flex min-w-0 flex-col gap-2"><span role="timer" aria-live="off" class="flex min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted"><span>Working for </span><span class="inline-flex rounded-md bg-[var(--panel-input-bg)] px-2 py-0.5 text-label leading-4 tabular-nums">10645m 24s</span></span><div class="flex min-w-0 flex-col gap-1.5"><div class="min-w-0"><div role="group" aria-label="Reading page" class="relative flex min-w-0 items-center gap-2 pr-2 text-title text-app-label-muted py-1 leading-6"><span role="status" aria-label="Current activity" aria-atomic="true" class="min-w-0 truncate agent-chat-current-label">Reading page</span></div></div></div></div></div></article></li></ol></div><div class="shrink-0 px-3 pb-3"><section id="editor-ai-chat-composer" aria-label="AI prompt" class="relative z-30 flex w-full flex-col" style="background:var(--app-prompt-tray-bg);border-radius:18px"><div class="flex min-h-24 flex-col gap-2 p-3" style="background:var(--app-surface-bg);box-shadow:var(--app-prompt-card-shadow, var(--app-contour-shadow));border-radius:18px"><div class="flex min-h-0 flex-1 flex-col gap-2"><div class="ai-prompt-editor ai-chat-input-text text-title leading-6 text-foreground"><div class="ProseMirror" data-placeholder="What do you want to create?"><p><br></p></div></div></div><div class="flex min-h-[30px] shrink-0 items-center justify-end gap-2"><div role="group" aria-label="Composer actions" class="flex min-w-0 items-center justify-end gap-2"><div class="flex min-w-0 items-center gap-1"><div class="flex min-w-0"><button type="button" value="device:claude-code-cli:opus" role="combobox" data-has-leading-icon="" aria-label="AI model" aria-haspopup="listbox" aria-expanded="false" class="relative flex h-control items-center text-left text-control transition-colors pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 cursor-pointer min-w-0 max-w-56 focus-visible:outline-foreground" style="background:transparent"><span class="mr-1 flex shrink-0 items-center"><svg width="14" height="14" stroke-width="1.6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-label="On this device" class="mr-1"><path d="M2 21L17 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M21 21L22 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 16.4V3.6C2 3.26863 2.26863 3 2.6 3H21.4C21.7314 3 22 3.26863 22 3.6V16.4C22 16.7314 21.7314 17 21.4 17H2.6C2.26863 17 2 16.7314 2 16.4Z" stroke="currentColor"></path></svg></span><span data-select-value="" class="truncate">Claude Opus 5.5</span><svg width="10" height="10" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" class="pointer-events-none absolute top-1/2 -translate-y-1/2 right-0 text-app-label-muted"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div><button type="button" aria-label="Stop generation" class="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed disabled:opacity-50" data-tooltip-trigger=""><span aria-hidden="true" class="h-2.5 w-2.5 rounded-[2px] bg-current"></span></button></div></div></div><div class="flex min-w-0 gap-2 px-2 h-9 items-center"><div class="flex shrink-0"><div class="flex shrink-0 items-center gap-1"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Add" class="flex size-6 items-center justify-center rounded-[7px] text-app-label-faint hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground"><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M6 12H12M18 12H12M12 12V6M12 12V18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div></div></section></div></div><div class="stage" data-stage="editing"><div style="mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent);-webkit-mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent)" class="min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground"><ol role="log" aria-label="Agent conversation" data-replay-private="" aria-live="polite" class="flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7"><li><article data-agent-turn="lumen" class="flex flex-col gap-[18px]"><div class="ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground"><p id="_R_5l_" class="whitespace-pre-wrap break-words overflow-hidden" style="max-height:16lh">Design a pricing page for Lumen with three plans and a yearly toggle.</p></div><div class="flex min-w-0 flex-col gap-1.5 empty:hidden"><div role="group" aria-label="Agent activity" class="flex min-w-0 flex-col gap-2"><span role="timer" aria-live="off" class="flex min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted"><span>Working for </span><span class="inline-flex rounded-md bg-[var(--panel-input-bg)] px-2 py-0.5 text-label leading-4 tabular-nums">10645m 24s</span></span><div class="flex min-w-0 flex-col gap-1.5"><div class="min-w-0"><details aria-label="Work between messages" class="min-w-0"><summary aria-expanded="false" class="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 text-title leading-6 text-app-label-muted focus-visible:outline-2 focus-visible:outline-foreground [&amp;::-webkit-details-marker]:hidden"><span role="status" aria-label="Current activity" aria-atomic="true" class="agent-chat-current-label">Editing</span><svg width="12" height="12" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true" class="shrink-0 transition-transform motion-reduce:transition-none "><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary><div class="agent-chat-activity-viewport mt-1 max-h-50 overflow-y-auto overscroll-contain"><div class="agent-chat-activity-items flex flex-col"><div class="relative min-w-0 pl-7"><div role="group" aria-label="Reading page" class="relative flex min-w-0 items-center gap-2 pr-2 text-title text-app-label-muted py-0.5 leading-5"><span class="absolute top-[9px] flex -left-[23px]"><span aria-hidden="true" class="activity-dot"></span></span><span class="min-w-0 truncate ">Reading page</span></div></div><div class="relative min-w-0 pl-7"><div role="group" aria-label="Editing" class="relative flex min-w-0 items-center gap-2 pr-2 text-title text-app-label-muted py-0.5 leading-5"><span class="absolute top-[9px] flex -left-[23px]"><span aria-hidden="true" data-active="" class="activity-dot"></span></span><span class="min-w-0 truncate agent-chat-current-label">Editing</span></div></div></div></div></details></div></div></div></div></article></li></ol></div><div class="shrink-0 px-3 pb-3"><section id="editor-ai-chat-composer" aria-label="AI prompt" class="relative z-30 flex w-full flex-col" style="background:var(--app-prompt-tray-bg);border-radius:18px"><div class="flex min-h-24 flex-col gap-2 p-3" style="background:var(--app-surface-bg);box-shadow:var(--app-prompt-card-shadow, var(--app-contour-shadow));border-radius:18px"><div class="flex min-h-0 flex-1 flex-col gap-2"><div class="ai-prompt-editor ai-chat-input-text text-title leading-6 text-foreground"><div class="ProseMirror" data-placeholder="What do you want to create?"><p><br></p></div></div></div><div class="flex min-h-[30px] shrink-0 items-center justify-end gap-2"><div role="group" aria-label="Composer actions" class="flex min-w-0 items-center justify-end gap-2"><div class="flex min-w-0 items-center gap-1"><div class="flex min-w-0"><button type="button" value="device:claude-code-cli:opus" role="combobox" data-has-leading-icon="" aria-label="AI model" aria-haspopup="listbox" aria-expanded="false" class="relative flex h-control items-center text-left text-control transition-colors pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 cursor-pointer min-w-0 max-w-56 focus-visible:outline-foreground" style="background:transparent"><span class="mr-1 flex shrink-0 items-center"><svg width="14" height="14" stroke-width="1.6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-label="On this device" class="mr-1"><path d="M2 21L17 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M21 21L22 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 16.4V3.6C2 3.26863 2.26863 3 2.6 3H21.4C21.7314 3 22 3.26863 22 3.6V16.4C22 16.7314 21.7314 17 21.4 17H2.6C2.26863 17 2 16.7314 2 16.4Z" stroke="currentColor"></path></svg></span><span data-select-value="" class="truncate">Claude Opus 5.5</span><svg width="10" height="10" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" class="pointer-events-none absolute top-1/2 -translate-y-1/2 right-0 text-app-label-muted"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div><button type="button" aria-label="Stop generation" class="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed disabled:opacity-50" data-tooltip-trigger=""><span aria-hidden="true" class="h-2.5 w-2.5 rounded-[2px] bg-current"></span></button></div></div></div><div class="flex min-w-0 gap-2 px-2 h-9 items-center"><div class="flex shrink-0"><div class="flex shrink-0 items-center gap-1"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Add" class="flex size-6 items-center justify-center rounded-[7px] text-app-label-faint hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground"><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M6 12H12M18 12H12M12 12V6M12 12V18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div></div></section></div></div><div class="stage" data-stage="done"><div style="mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent);-webkit-mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent)" class="min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground"><ol role="log" aria-label="Agent conversation" data-replay-private="" aria-live="polite" class="flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7"><li><article data-agent-turn="lumen" class="flex flex-col gap-[18px]"><div class="ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground"><p id="_R_5l_" class="whitespace-pre-wrap break-words overflow-hidden" style="max-height:16lh">Design a pricing page for Lumen with three plans and a yearly toggle.</p></div><div class="flex min-w-0 flex-col gap-1.5 empty:hidden"><details aria-label="Agent activity" class="min-w-0" data-step="" style="--delay: 0ms;"><summary aria-expanded="false" class="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 text-title leading-6 text-app-label-muted focus-visible:outline-2 focus-visible:outline-foreground [&amp;::-webkit-details-marker]:hidden"><span role="timer" aria-live="off" class="flex min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted"><span>Worked for </span><span class="inline-flex rounded-md bg-[var(--panel-input-bg)] px-2 py-0.5 text-label leading-4 tabular-nums">1m 12s</span></span><svg width="12" height="12" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true" class="shrink-0 transition-transform motion-reduce:transition-none "><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary><div class="mt-2 flex min-w-0 flex-col gap-1.5"><div class="min-w-0"><details aria-label="Work between messages" class="min-w-0"><summary aria-expanded="false" class="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 text-title leading-6 text-app-label-muted focus-visible:outline-2 focus-visible:outline-foreground [&amp;::-webkit-details-marker]:hidden"><span>Editing</span><svg width="12" height="12" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true" class="shrink-0 transition-transform motion-reduce:transition-none "><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary><div class="agent-chat-activity-viewport mt-1 max-h-50 overflow-y-auto overscroll-contain"><div class="agent-chat-activity-items flex flex-col"><div class="relative min-w-0 pl-7"><div role="group" aria-label="Reading page" class="relative flex min-w-0 items-center gap-2 pr-2 text-title text-app-label-muted py-0.5 leading-5"><span class="absolute top-[9px] flex -left-[23px]"><span aria-hidden="true" class="activity-dot"></span></span><span class="min-w-0 truncate ">Reading page</span></div></div><div class="relative min-w-0 pl-7"><div role="group" aria-label="Editing" class="relative flex min-w-0 items-center gap-2 pr-2 text-title text-app-label-muted py-0.5 leading-5"><span class="absolute top-[9px] flex -left-[23px]"><span aria-hidden="true" class="activity-dot"></span></span><span class="min-w-0 truncate ">Editing</span></div></div></div></div></details></div></div></details><div class="min-w-0 text-title leading-6 text-foreground"><div class="whitespace-normal [&amp;>*:first-child]:mt-0 [&amp;>*:last-child]:mb-0 markdown-content space-y-0" data-step="" style="--delay: 180ms;"><p>Added <strong>Pricing — Lumen</strong>. Three plans built from your Lumen colour and type tokens, with Pro highlighted.</p>
+    <section class="chat" style="background: var(--app-split-tray-bg); --app-prompt-tray-bg: var(--app-shell-bg); --app-prompt-card-shadow: var(--app-raised-shadow)"><header class="flex shrink-0 items-center gap-2.5 px-2" style="padding-block:12px;padding-right:8px;height:54px"><span class="flex size-[30px] shrink-0 items-center justify-center rounded-[9px] text-app-label-muted"><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M6.75827 17.2426L12.0009 12M17.2435 6.75736L12.0009 12M12.0009 12L6.75827 6.75736M12.0009 12L17.2435 17.2426" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><h2 class="min-w-0 flex-1 text-label font-[420] text-app-label-muted" data-chat-title="true">New chat</h2><span class="flex size-[30px] shrink-0 items-center justify-center rounded-[9px] text-app-label-muted"><svg width="16" stroke-width="1.5" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true" style="transform-origin:center;transform:scaleX(-1)"><path d="M19 21L5 21C3.89543 21 3 20.1046 3 19L3 5C3 3.89543 3.89543 3 5 3L19 3C20.1046 3 21 3.89543 21 5L21 19C21 20.1046 20.1046 21 19 21Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M9.5 21V3" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M5.5 10L7.25 12L5.5 14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></span></header><div class="stage" data-stage="empty"><div style="mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent);-webkit-mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent)" class="min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground"><ol role="log" aria-label="Agent conversation" data-replay-private="" aria-live="polite" class="flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7"></ol></div><div class="shrink-0 px-3 pb-3"><section id="editor-ai-chat-composer" aria-label="AI prompt" class="relative z-30 flex w-full flex-col" style="background:var(--app-prompt-tray-bg);border-radius:18px"><div class="flex min-h-24 flex-col gap-2 p-3" style="background:var(--app-surface-bg);box-shadow:var(--app-prompt-card-shadow, var(--app-contour-shadow));border-radius:18px"><div class="flex min-h-0 flex-1 flex-col gap-2"><div class="ai-prompt-editor ai-chat-input-text text-title leading-6 text-foreground"><div class="ProseMirror" data-placeholder="What do you want to create?"><p><br></p></div></div></div><div class="flex min-h-[30px] shrink-0 items-center justify-end gap-2"><div role="group" aria-label="Composer actions" class="flex min-w-0 items-center justify-end gap-2"><div class="flex min-w-0 items-center gap-1"><div class="flex min-w-0"><button type="button" value="device:claude-code-cli:opus" role="combobox" data-has-leading-icon="" aria-label="AI model" aria-haspopup="listbox" aria-expanded="false" class="relative flex h-control items-center text-left text-control transition-colors pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 cursor-pointer min-w-0 max-w-56 focus-visible:outline-foreground" style="background:transparent"><span class="mr-1 flex shrink-0 items-center"><svg width="14" height="14" stroke-width="1.6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-label="On this device" class="mr-1"><path d="M2 21L17 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M21 21L22 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 16.4V3.6C2 3.26863 2.26863 3 2.6 3H21.4C21.7314 3 22 3.26863 22 3.6V16.4C22 16.7314 21.7314 17 21.4 17H2.6C2.26863 17 2 16.7314 2 16.4Z" stroke="currentColor"></path></svg></span><span data-select-value="" class="truncate">Claude Opus 5.5</span><svg width="10" height="10" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" class="pointer-events-none absolute top-1/2 -translate-y-1/2 right-0 text-app-label-muted"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div><button type="button" aria-label="Send" disabled="" class="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed disabled:bg-[var(--panel-input-bg)] disabled:text-foreground/35 disabled:opacity-100" data-tooltip-trigger=""><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M9 6L15 12L9 18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div></div><div class="flex min-w-0 gap-2 px-2 h-9 items-center"><div class="flex shrink-0"><div class="flex shrink-0 items-center gap-1"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Add" class="flex size-6 items-center justify-center rounded-[7px] text-app-label-faint hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground"><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M6 12H12M18 12H12M12 12V6M12 12V18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div></div></section></div></div><div class="stage" data-stage="sent"><div style="mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent);-webkit-mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent)" class="min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground"><ol role="log" aria-label="Agent conversation" data-replay-private="" aria-live="polite" class="flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7"><li><article data-agent-turn="lumen" class="flex flex-col gap-[18px]"><div class="ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground"><p id="_R_5l_" class="whitespace-pre-wrap break-words overflow-hidden" style="max-height:16lh">Design a pricing page for Lumen with three plans and a yearly toggle.</p></div><div class="flex min-w-0 flex-col gap-1.5 empty:hidden"><div role="group" aria-label="Agent activity" class="flex min-w-0 flex-col gap-2"><span role="timer" aria-live="off" class="flex min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted"><span>Working for </span><span class="inline-flex rounded-md bg-[var(--panel-input-bg)] px-2 py-0.5 text-label leading-4 tabular-nums">11574m 16s</span></span><div class="flex min-w-0 flex-col gap-1.5"><div role="group" aria-label="Thinking…" class="min-w-0 py-1 text-title leading-6 text-app-label-muted"><span role="status" aria-label="Current activity" aria-atomic="true" class="agent-chat-current-label">Thinking…</span></div></div></div></div></article></li></ol></div><div class="shrink-0 px-3 pb-3"><section id="editor-ai-chat-composer" aria-label="AI prompt" class="relative z-30 flex w-full flex-col" style="background:var(--app-prompt-tray-bg);border-radius:18px"><div class="flex min-h-24 flex-col gap-2 p-3" style="background:var(--app-surface-bg);box-shadow:var(--app-prompt-card-shadow, var(--app-contour-shadow));border-radius:18px"><div class="flex min-h-0 flex-1 flex-col gap-2"><div class="ai-prompt-editor ai-chat-input-text text-title leading-6 text-foreground"><div class="ProseMirror" data-placeholder="What do you want to create?"><p><br></p></div></div></div><div class="flex min-h-[30px] shrink-0 items-center justify-end gap-2"><div role="group" aria-label="Composer actions" class="flex min-w-0 items-center justify-end gap-2"><div class="flex min-w-0 items-center gap-1"><div class="flex min-w-0"><button type="button" value="device:claude-code-cli:opus" role="combobox" data-has-leading-icon="" aria-label="AI model" aria-haspopup="listbox" aria-expanded="false" class="relative flex h-control items-center text-left text-control transition-colors pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 cursor-pointer min-w-0 max-w-56 focus-visible:outline-foreground" style="background:transparent"><span class="mr-1 flex shrink-0 items-center"><svg width="14" height="14" stroke-width="1.6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-label="On this device" class="mr-1"><path d="M2 21L17 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M21 21L22 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 16.4V3.6C2 3.26863 2.26863 3 2.6 3H21.4C21.7314 3 22 3.26863 22 3.6V16.4C22 16.7314 21.7314 17 21.4 17H2.6C2.26863 17 2 16.7314 2 16.4Z" stroke="currentColor"></path></svg></span><span data-select-value="" class="truncate">Claude Opus 5.5</span><svg width="10" height="10" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" class="pointer-events-none absolute top-1/2 -translate-y-1/2 right-0 text-app-label-muted"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div><button type="button" aria-label="Stop generation" class="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed disabled:opacity-50" data-tooltip-trigger=""><span aria-hidden="true" class="h-2.5 w-2.5 rounded-[2px] bg-current"></span></button></div></div></div><div class="flex min-w-0 gap-2 px-2 h-9 items-center"><div class="flex shrink-0"><div class="flex shrink-0 items-center gap-1"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Add" class="flex size-6 items-center justify-center rounded-[7px] text-app-label-faint hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground"><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M6 12H12M18 12H12M12 12V6M12 12V18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div></div></section></div></div><div class="stage" data-stage="reading"><div style="mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent);-webkit-mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent)" class="min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground"><ol role="log" aria-label="Agent conversation" data-replay-private="" aria-live="polite" class="flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7"><li><article data-agent-turn="lumen" class="flex flex-col gap-[18px]"><div class="ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground"><p id="_R_5l_" class="whitespace-pre-wrap break-words overflow-hidden" style="max-height:16lh">Design a pricing page for Lumen with three plans and a yearly toggle.</p></div><div class="flex min-w-0 flex-col gap-1.5 empty:hidden"><div role="group" aria-label="Agent activity" class="flex min-w-0 flex-col gap-2"><span role="timer" aria-live="off" class="flex min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted"><span>Working for </span><span class="inline-flex rounded-md bg-[var(--panel-input-bg)] px-2 py-0.5 text-label leading-4 tabular-nums">11574m 16s</span></span><div class="flex min-w-0 flex-col gap-1.5"><div class="min-w-0"><div role="group" aria-label="Reading page" class="relative flex min-w-0 items-center gap-2 pr-2 text-title text-app-label-muted py-1 leading-6"><span role="status" aria-label="Current activity" aria-atomic="true" class="min-w-0 truncate agent-chat-current-label">Reading page</span></div></div></div></div></div></article></li></ol></div><div class="shrink-0 px-3 pb-3"><section id="editor-ai-chat-composer" aria-label="AI prompt" class="relative z-30 flex w-full flex-col" style="background:var(--app-prompt-tray-bg);border-radius:18px"><div class="flex min-h-24 flex-col gap-2 p-3" style="background:var(--app-surface-bg);box-shadow:var(--app-prompt-card-shadow, var(--app-contour-shadow));border-radius:18px"><div class="flex min-h-0 flex-1 flex-col gap-2"><div class="ai-prompt-editor ai-chat-input-text text-title leading-6 text-foreground"><div class="ProseMirror" data-placeholder="What do you want to create?"><p><br></p></div></div></div><div class="flex min-h-[30px] shrink-0 items-center justify-end gap-2"><div role="group" aria-label="Composer actions" class="flex min-w-0 items-center justify-end gap-2"><div class="flex min-w-0 items-center gap-1"><div class="flex min-w-0"><button type="button" value="device:claude-code-cli:opus" role="combobox" data-has-leading-icon="" aria-label="AI model" aria-haspopup="listbox" aria-expanded="false" class="relative flex h-control items-center text-left text-control transition-colors pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 cursor-pointer min-w-0 max-w-56 focus-visible:outline-foreground" style="background:transparent"><span class="mr-1 flex shrink-0 items-center"><svg width="14" height="14" stroke-width="1.6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-label="On this device" class="mr-1"><path d="M2 21L17 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M21 21L22 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 16.4V3.6C2 3.26863 2.26863 3 2.6 3H21.4C21.7314 3 22 3.26863 22 3.6V16.4C22 16.7314 21.7314 17 21.4 17H2.6C2.26863 17 2 16.7314 2 16.4Z" stroke="currentColor"></path></svg></span><span data-select-value="" class="truncate">Claude Opus 5.5</span><svg width="10" height="10" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" class="pointer-events-none absolute top-1/2 -translate-y-1/2 right-0 text-app-label-muted"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div><button type="button" aria-label="Stop generation" class="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed disabled:opacity-50" data-tooltip-trigger=""><span aria-hidden="true" class="h-2.5 w-2.5 rounded-[2px] bg-current"></span></button></div></div></div><div class="flex min-w-0 gap-2 px-2 h-9 items-center"><div class="flex shrink-0"><div class="flex shrink-0 items-center gap-1"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Add" class="flex size-6 items-center justify-center rounded-[7px] text-app-label-faint hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground"><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M6 12H12M18 12H12M12 12V6M12 12V18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div></div></section></div></div><div class="stage" data-stage="editing"><div style="mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent);-webkit-mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent)" class="min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground"><ol role="log" aria-label="Agent conversation" data-replay-private="" aria-live="polite" class="flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7"><li><article data-agent-turn="lumen" class="flex flex-col gap-[18px]"><div class="ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground"><p id="_R_5l_" class="whitespace-pre-wrap break-words overflow-hidden" style="max-height:16lh">Design a pricing page for Lumen with three plans and a yearly toggle.</p></div><div class="flex min-w-0 flex-col gap-1.5 empty:hidden"><div role="group" aria-label="Agent activity" class="flex min-w-0 flex-col gap-2"><span role="timer" aria-live="off" class="flex min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted"><span>Working for </span><span class="inline-flex rounded-md bg-[var(--panel-input-bg)] px-2 py-0.5 text-label leading-4 tabular-nums">11574m 16s</span></span><div class="flex min-w-0 flex-col gap-1.5"><div class="min-w-0"><details aria-label="Work between messages" class="min-w-0"><summary aria-expanded="false" class="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 text-title leading-6 text-app-label-muted focus-visible:outline-2 focus-visible:outline-foreground [&amp;::-webkit-details-marker]:hidden"><span role="status" aria-label="Current activity" aria-atomic="true" class="agent-chat-current-label">Editing</span><svg width="12" height="12" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true" class="shrink-0 transition-transform motion-reduce:transition-none "><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary><div class="agent-chat-activity-viewport mt-1 max-h-50 overflow-y-auto overscroll-contain"><div class="agent-chat-activity-items flex flex-col"><div class="relative min-w-0 pl-7"><div role="group" aria-label="Reading page" class="relative flex min-w-0 items-center gap-2 pr-2 text-title text-app-label-muted py-0.5 leading-5"><span class="absolute top-[9px] flex -left-[23px]"><span aria-hidden="true" class="activity-dot"></span></span><span class="min-w-0 truncate ">Reading page</span></div></div><div class="relative min-w-0 pl-7"><div role="group" aria-label="Editing" class="relative flex min-w-0 items-center gap-2 pr-2 text-title text-app-label-muted py-0.5 leading-5"><span class="absolute top-[9px] flex -left-[23px]"><span aria-hidden="true" data-active="" class="activity-dot"></span></span><span class="min-w-0 truncate agent-chat-current-label">Editing</span></div></div></div></div></details></div></div></div></div></article></li></ol></div><div class="shrink-0 px-3 pb-3"><section id="editor-ai-chat-composer" aria-label="AI prompt" class="relative z-30 flex w-full flex-col" style="background:var(--app-prompt-tray-bg);border-radius:18px"><div class="flex min-h-24 flex-col gap-2 p-3" style="background:var(--app-surface-bg);box-shadow:var(--app-prompt-card-shadow, var(--app-contour-shadow));border-radius:18px"><div class="flex min-h-0 flex-1 flex-col gap-2"><div class="ai-prompt-editor ai-chat-input-text text-title leading-6 text-foreground"><div class="ProseMirror" data-placeholder="What do you want to create?"><p><br></p></div></div></div><div class="flex min-h-[30px] shrink-0 items-center justify-end gap-2"><div role="group" aria-label="Composer actions" class="flex min-w-0 items-center justify-end gap-2"><div class="flex min-w-0 items-center gap-1"><div class="flex min-w-0"><button type="button" value="device:claude-code-cli:opus" role="combobox" data-has-leading-icon="" aria-label="AI model" aria-haspopup="listbox" aria-expanded="false" class="relative flex h-control items-center text-left text-control transition-colors pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 cursor-pointer min-w-0 max-w-56 focus-visible:outline-foreground" style="background:transparent"><span class="mr-1 flex shrink-0 items-center"><svg width="14" height="14" stroke-width="1.6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-label="On this device" class="mr-1"><path d="M2 21L17 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M21 21L22 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 16.4V3.6C2 3.26863 2.26863 3 2.6 3H21.4C21.7314 3 22 3.26863 22 3.6V16.4C22 16.7314 21.7314 17 21.4 17H2.6C2.26863 17 2 16.7314 2 16.4Z" stroke="currentColor"></path></svg></span><span data-select-value="" class="truncate">Claude Opus 5.5</span><svg width="10" height="10" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" class="pointer-events-none absolute top-1/2 -translate-y-1/2 right-0 text-app-label-muted"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div><button type="button" aria-label="Stop generation" class="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed disabled:opacity-50" data-tooltip-trigger=""><span aria-hidden="true" class="h-2.5 w-2.5 rounded-[2px] bg-current"></span></button></div></div></div><div class="flex min-w-0 gap-2 px-2 h-9 items-center"><div class="flex shrink-0"><div class="flex shrink-0 items-center gap-1"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Add" class="flex size-6 items-center justify-center rounded-[7px] text-app-label-faint hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground"><svg width="16" height="16" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true"><path d="M6 12H12M18 12H12M12 12V6M12 12V18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></div></div></div></section></div></div><div class="stage" data-stage="done"><div style="mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent);-webkit-mask-image:linear-gradient(to bottom, transparent, #000 0px, #000 calc(100% - 24px), transparent)" class="min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground"><ol role="log" aria-label="Agent conversation" data-replay-private="" aria-live="polite" class="flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7"><li><article data-agent-turn="lumen" class="flex flex-col gap-[18px]"><div class="ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground"><p id="_R_5l_" class="whitespace-pre-wrap break-words overflow-hidden" style="max-height:16lh">Design a pricing page for Lumen with three plans and a yearly toggle.</p></div><div class="flex min-w-0 flex-col gap-1.5 empty:hidden"><details aria-label="Agent activity" class="min-w-0" data-step="" style="--delay: 0ms;"><summary aria-expanded="false" class="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 text-title leading-6 text-app-label-muted focus-visible:outline-2 focus-visible:outline-foreground [&amp;::-webkit-details-marker]:hidden"><span role="timer" aria-live="off" class="flex min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted"><span>Worked for </span><span class="inline-flex rounded-md bg-[var(--panel-input-bg)] px-2 py-0.5 text-label leading-4 tabular-nums">1m 12s</span></span><svg width="12" height="12" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true" class="shrink-0 transition-transform motion-reduce:transition-none "><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary><div class="mt-2 flex min-w-0 flex-col gap-1.5"><div class="min-w-0"><details aria-label="Work between messages" class="min-w-0"><summary aria-expanded="false" class="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 text-title leading-6 text-app-label-muted focus-visible:outline-2 focus-visible:outline-foreground [&amp;::-webkit-details-marker]:hidden"><span>Editing</span><svg width="12" height="12" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor" aria-hidden="true" class="shrink-0 transition-transform motion-reduce:transition-none "><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary><div class="agent-chat-activity-viewport mt-1 max-h-50 overflow-y-auto overscroll-contain"><div class="agent-chat-activity-items flex flex-col"><div class="relative min-w-0 pl-7"><div role="group" aria-label="Reading page" class="relative flex min-w-0 items-center gap-2 pr-2 text-title text-app-label-muted py-0.5 leading-5"><span class="absolute top-[9px] flex -left-[23px]"><span aria-hidden="true" class="activity-dot"></span></span><span class="min-w-0 truncate ">Reading page</span></div></div><div class="relative min-w-0 pl-7"><div role="group" aria-label="Editing" class="relative flex min-w-0 items-center gap-2 pr-2 text-title text-app-label-muted py-0.5 leading-5"><span class="absolute top-[9px] flex -left-[23px]"><span aria-hidden="true" class="activity-dot"></span></span><span class="min-w-0 truncate ">Editing</span></div></div></div></div></details></div></div></details><div class="min-w-0 text-title leading-6 text-foreground"><div class="whitespace-normal [&amp;&gt;*:first-child]:mt-0 [&amp;&gt;*:last-child]:mb-0 markdown-content space-y-0" data-step="" style="--delay: 180ms;"><p>Added <strong>Pricing — Lumen</strong>. Three plans built from your Lumen colour and type tokens, with Pro highlighted.</p>
 <ul>
 <li>Monthly and yearly toggle, yearly saves 20%</li>
 <li>Plan card is one component, three variants</li>

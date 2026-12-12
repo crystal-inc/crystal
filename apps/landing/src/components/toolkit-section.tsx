@@ -9,8 +9,7 @@ import { ToolkitTiles } from './toolkit-tiles';
  * (toolkit-tiles.tsx).
  */
 export function ToolkitSection({ locale }: { locale: Locale }): JSX.Element {
-  const landingCopy = getCopy(locale);
-  const copy = landingCopy.toolkit;
+  const copy = getCopy(locale).toolkit;
 
   return (
     <section
@@ -22,7 +21,7 @@ export function ToolkitSection({ locale }: { locale: Locale }): JSX.Element {
       <header className='section-intro'>
         <h2 id='toolkit-heading'>{copy.title}</h2> <p>{copy.lead}</p>
       </header>
-      <ToolkitTiles copy={copy} scenes={landingCopy.agentSection} />
+      <ToolkitTiles copy={copy} />
     </section>
   );
 }

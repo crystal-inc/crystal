@@ -169,10 +169,15 @@ capability in the editor's words and one sentence on what it gives you
 card of one frame in one grid. The rows named in `TILES` show the editor at
 work: the agent building a page in the editor, its layers listed as they
 land and a card's properties once selected (the `agent-build` scene), and
-the same turn over MCP in Claude Code's terminal (`agent-turn`). A tile may name a row
-told in a card under it (`under`: the plan you already pay for, under MCP,
-its ground the providers' marks); every other row is a card of text under
-the editor's own icon. Every sentence is a claim about the product: check it
+the same turn over MCP as Claude Code prints it (`mcp-transcript.tsx`), in a
+terminal drawn as the editor's own window, light, never a terminal's black.
+A tile may name a row told in a card under it (`under`: the plan you already
+pay for, under MCP, its ground the providers' marks on a field of keys);
+every other row is a card of text under the editor's own icon. The two cards
+beside the agent stand still until pointed at: the MCP turn then goes on
+from where it stands, a line at a time, holding wherever it has got to when
+the pointer leaves, and the providers' field turns a little towards the
+pointer as one plane (`pointer-depth.ts`). Every sentence is a claim about the product: check it
 against the editor before it ships.
 
 ## Scenes
@@ -231,7 +236,7 @@ pnpm --filter landing scenes:build [id…]   # write public/scenes/
 
 With the dev server running:
 
-- `http://localhost:3001/scenes/<id>.html?preview` adds a scrubber with play,
+- `http://localhost:3002/scenes/<id>.html?preview` adds a scrubber with play,
   speed and a marker per labelled moment.
 - `?t=<ms>` shows one moment; reduced motion shows the scene's `still`.
 - `pnpm --filter landing scenes:capture <id> [--fps 60] [--scale 2] [--from ms] [--to ms]`

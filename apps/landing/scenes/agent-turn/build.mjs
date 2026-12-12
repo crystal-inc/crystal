@@ -135,6 +135,7 @@ export default async function build(kit) {
   const body = `<div class="window" data-prompt="${attribute(turn.prompt)}" data-title="${attribute(turn.title)}">
   <div class="bar">
     <img src="${titlebar}" width="520" height="42" alt="">
+    ${kit.trafficLights.html()}
     <img src="${agents}" width="80" height="42" alt="">
   </div>
   <div class="body">
@@ -161,6 +162,7 @@ export default async function build(kit) {
       productCss,
       componentCss,
       runtime.css,
+      await kit.trafficLights.css(),
       await readFile(join(here, 'window.css'), 'utf8'),
     ].join('\n'),
     body,
