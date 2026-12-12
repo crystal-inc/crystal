@@ -4,7 +4,10 @@ import type {
   AgentModelSummary,
 } from '@repo/api-contracts';
 import { useOpenSettings } from '@/features/settings/useOpenSettings';
-import { useReconnectAgent } from '../../connectors/core/hooks/useReconnectAgent';
+import {
+  useReconnectAgent,
+  type ReconnectOutcome,
+} from '../../connectors/core/hooks/useReconnectAgent';
 import type { AgentModelCatalogStatus } from '../../domain/aiNotices';
 import { isAcpAgentId } from '../../domain/deviceAgents';
 import { useModelPickerView } from './useModelPickerView';
@@ -40,8 +43,10 @@ export function useModelPicker({
     /** The agent whose reconnect is running. */
     pendingAgentId,
     /** D2 (owner-open): a sign-in that needs an API key goes to Settings → Agents. */
-    reconnect: async (agentId: AgentId) => {
-      if ((await reconnect(agentId)) === 'needs-api-key') openAgentSettings();
+    reconnect: async (agentId: AgentId): Promise<ReconnectOutcome> => {
+      const outcome = await reconnect(agentId);
+      if (outcome === 'needs-api-key') openAgentSettings();
+      return outcome;
     },
     /** A terminal-only agent may have been signed in since: check each again. */
     onOpen: () => {

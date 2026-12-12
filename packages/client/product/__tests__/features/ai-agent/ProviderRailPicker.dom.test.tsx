@@ -2,6 +2,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentCatalog, AgentModelSummary } from '@repo/api-contracts';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
+import { useNavigation } from '@/navigation/RouterProvider';
 import { renderWithProductData } from '../../_test-utils';
 
 const connectAgent = vi.fn();
@@ -64,18 +65,40 @@ const crystal = {
   availability: 'available',
 } as AgentModelSummary;
 
+function Route() {
+  const { route } = useNavigation();
+  return (
+    <div role='note' aria-label='Route'>
+      {route.screen === 'settings' ? `settings:${route.section}` : route.screen}
+    </div>
+  );
+}
+
+const pickerElement = (
+  models: AgentModelSummary[],
+  value: string,
+  onChange: (id: string) => void,
+  disabled = false,
+) => (
+  <>
+    <AiModelSelect
+      status='ready'
+      models={models}
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+    />
+    <Route />
+  </>
+);
+
 async function renderPicker(
   models: AgentModelSummary[],
   value = claude.id,
   { expectRail = true, onChange = vi.fn() } = {},
 ) {
   const rendered = await renderWithProductData(
-    <AiModelSelect
-      status='ready'
-      models={models}
-      value={value}
-      onChange={onChange}
-    />,
+    pickerElement(models, value, onChange),
     { routed: true },
   );
   await waitFor(() => expect(agentCatalog).toHaveBeenCalled());
@@ -236,6 +259,8 @@ it('reads Reconnecting… on the pane’s action while its reconnect runs', asyn
   const pending = await within(popover()).findByRole('button', {
     name: 'Reconnecting…',
   });
+  expect(pending.getAttribute('aria-disabled')).toBe('true');
+  expect((pending as HTMLButtonElement).disabled).toBe(true);
   await user.click(pending);
   expect(connectProvider).toHaveBeenCalledTimes(1);
   // Another provider's pane keeps its own state.
@@ -341,4 +366,148 @@ it('is inert when disabled', async () => {
   );
   await user.click(trigger());
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('keeps the text list’s pending Reconnect from restarting the sign-in', async () => {
+  setCatalog({
+    ...claudeEntry,
+    everSignedIn: true,
+    lastSignInMethod: 'subscription',
+  });
+  connectProvider.mockReturnValue(new Promise(() => undefined));
+  const { user } = await renderPicker(
+    [device(claude.id, 'Claude Sonnet', signedOut)],
+    claude.id,
+    { expectRail: false },
+  );
+  await user.click(trigger());
+  await user.click(screen.getByRole('option', { name: 'Reconnect' }));
+  await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
+  await user.click(trigger());
+  await user.click(
+    await screen.findByRole('option', { name: 'Reconnecting…' }),
+  );
+  expect(connectProvider).toHaveBeenCalledTimes(1);
+});
+
+it('keeps agentless device models reachable, under a neutral name, when the first provider is signed out', async () => {
+  setCatalog(
+    { ...claudeEntry, everSignedIn: true, lastSignInMethod: 'subscription' },
+    codexEntry,
+    geminiEntry,
+  );
+  const plain = device('local-1', 'Plain local');
+  const { user, onChange } = await renderPicker([
+    device(claude.id, 'Claude Sonnet', signedOut),
+    codex,
+    gemini,
+    plain,
+  ]);
+  await user.click(trigger());
+  expect(
+    within(popover()).getByRole('button', { name: 'Reconnect' }),
+  ).toBeTruthy();
+  const local = within(popover()).getByRole('listbox', {
+    name: 'On this device',
+  });
+  expect(
+    screen.queryByRole('listbox', { name: 'Claude Code models' }),
+  ).toBeNull();
+  await user.click(within(local).getByRole('option', { name: /Plain local/ }));
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('local-1');
+});
+
+it('is still the rail, with the letter, when a logo fails to load (offline)', async () => {
+  setCatalog(claudeEntry, codexEntry, {
+    ...geminiEntry,
+    iconUrl: 'https://registry.example/gemini.svg',
+  });
+  const { user } = await renderPicker([claude, codex, gemini]);
+  await user.click(trigger());
+  const img = document.querySelector(
+    'img[src="https://registry.example/gemini.svg"]',
+  )!;
+  await act(async () => {
+    img.dispatchEvent(new Event('error'));
+  });
+  const tile = within(rail()).getByRole('button', { name: 'Gemini CLI' });
+  expect(tile.textContent).toBe('G');
+  expect(trigger().getAttribute('aria-haspopup')).toBe('dialog');
+  expect(popover()).toBeTruthy();
+});
+
+it('opens from the trigger with ArrowDown and ArrowUp, like the text list', async () => {
+  const { user } = await renderPicker([claude, codex, gemini]);
+  trigger().focus();
+  await user.keyboard('{ArrowDown}');
+  expect(popover()).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await user.keyboard('{ArrowUp}');
+  expect(popover()).toBeTruthy();
+});
+
+it('closes cleanly when disabled while open and does not reopen on re-enable', async () => {
+  const models = [claude, codex, gemini];
+  const onChange = vi.fn();
+  const { user, rerender } = await renderPicker(models, claude.id, {
+    onChange,
+  });
+  await user.click(trigger());
+  rerender(pickerElement(models, claude.id, onChange, true));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(trigger().getAttribute('aria-expanded')).toBe('false');
+  rerender(pickerElement(models, claude.id, onChange, false));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(trigger().getAttribute('aria-expanded')).toBe('false');
+});
+
+it('falls back to the first pane when the shown provider leaves the list', async () => {
+  const models = [
+    claude,
+    codex,
+    gemini,
+    device('device:acp:opencode:big', 'Big'),
+  ];
+  setCatalog(claudeEntry, codexEntry, geminiEntry, {
+    id: 'acp:opencode',
+    displayName: 'OpenCode',
+  });
+  const { user, rerender, onChange } = await renderPicker(models);
+  await user.click(trigger());
+  await user.click(within(rail()).getByRole('button', { name: 'OpenCode' }));
+  rerender(
+    pickerElement([claude, codex, gemini, crystal], claude.id, onChange),
+  );
+  const tiles = within(rail()).getAllByRole('button');
+  expect(tiles.find((tile) => tile.tabIndex === 0)).toBe(
+    within(rail()).getByRole('button', { name: 'Claude Code' }),
+  );
+  expect(within(popover()).getAllByRole('option')[0]!.textContent).toBe(
+    'Claude Sonnet',
+  );
+});
+
+it('closes the popover when Reconnect sends the user to Settings for an API key', async () => {
+  setCatalog(
+    { ...claudeEntry, everSignedIn: true, lastSignInMethod: 'api' },
+    codexEntry,
+    geminiEntry,
+  );
+  const { user } = await renderPicker([
+    device(claude.id, 'Claude Sonnet', signedOut),
+    codex,
+    gemini,
+  ]);
+  await user.click(trigger());
+  await user.click(
+    within(popover()).getByRole('button', { name: 'Reconnect' }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('note', { name: 'Route' }).textContent).toBe(
+      'settings:agents',
+    ),
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(connectProvider).not.toHaveBeenCalled();
 });

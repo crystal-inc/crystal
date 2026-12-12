@@ -789,3 +789,55 @@ describe('modelPickerView catalog wait (N1, N2)', () => {
     expect(view.needsAction).toBe(false);
   });
 });
+
+describe('modelPickerView initialPane', () => {
+  const down = model(crystal.id, crystal.displayName, {
+    executionLocation: 'crystal',
+    availability: 'unavailable',
+  });
+  const three = [claude, codex, gemini];
+  const threeCatalog = catalog(
+    entries.claude!,
+    entries.codex!,
+    entries.gemini!,
+  );
+
+  it('is the selected device model’s provider', () => {
+    const view = modelPickerView({
+      ...base,
+      models: three,
+      catalog: threeCatalog,
+      selectedModelId: codex.id,
+    });
+    expect(view.initialPane).toBe('codex');
+  });
+
+  it('is the AI Crystal pane for a selected AI Crystal model', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [...three, crystal],
+      catalog: threeCatalog,
+      selectedModelId: crystal.id,
+    });
+    expect(view.initialPane).toBe('ai-crystal');
+    expect(view.initialAgentId).toBe('claude');
+  });
+
+  it('is the AI Crystal pane when the selected AI Crystal model cannot run', () => {
+    const view = modelPickerView({
+      ...base,
+      models: [...three, down],
+      catalog: threeCatalog,
+      selectedModelId: crystal.id,
+    });
+    expect(view.initialPane).toBe('ai-crystal');
+  });
+
+  it('is the first provider with nothing selected, and null with no provider', () => {
+    expect(
+      modelPickerView({ ...base, models: three, catalog: threeCatalog })
+        .initialPane,
+    ).toBe('claude');
+    expect(modelPickerView({ ...base, models: [] }).initialPane).toBeNull();
+  });
+});

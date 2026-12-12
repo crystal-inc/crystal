@@ -49,6 +49,12 @@ export interface PickerProviderView {
   readonly note?: string;
 }
 
+/** A rail pane: a device provider's, or the `AI Crystal` one. */
+export type PickerPane = AgentId | typeof CRYSTAL_PANE;
+
+/** The pane (and rail tile) that lists the AI Crystal models. */
+export const CRYSTAL_PANE = 'ai-crystal';
+
 export interface ModelPickerView {
   readonly layout: 'set-up' | 'text-list' | 'rail';
   readonly providers: readonly PickerProviderView[];
@@ -68,6 +74,11 @@ export interface ModelPickerView {
   readonly inert: boolean;
   /** The provider whose pane opens first: the selected model's, else the first. */
   readonly initialAgentId: AgentId | null;
+  /**
+   * The rail pane that opens first: the `AI Crystal` pane for a selected AI Crystal model (even
+   * one that cannot run), else `initialAgentId`.
+   */
+  readonly initialPane: PickerPane | null;
   /** The dot on the trigger, and send disabled. */
   readonly needsAction: boolean;
   /** The selected model's name; '' means icon and chevron only. */
@@ -300,6 +311,14 @@ export function modelPickerView({
       status === 'loading' ||
       (status === 'error' && selectableModelIds.size === 0),
     initialAgentId: initial?.agentId ?? null,
+    initialPane:
+      !selectedAgentId &&
+      hasSelection &&
+      selectedAdapter === null &&
+      (crystalNote !== null ||
+        crystalModels.some((model) => model.id === selectedModelId))
+        ? CRYSTAL_PANE
+        : (initial?.agentId ?? null),
     needsAction,
     triggerLabel,
     triggerIcon,

@@ -1,25 +1,26 @@
 import type { AgentId, AgentModelSummary } from '@repo/api-contracts';
-import { useState, type ReactNode } from 'react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, Cloud } from '@repo/ui-kit/icons';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { SelectTrigger } from '@repo/ui-kit/inputs/Select';
 import { AGENT_SIGNED_OUT_COPY } from '@/features/ai-agent/domain/aiNotices';
-import type {
-  ModelPickerView,
-  PickerProviderView,
+import {
+  CRYSTAL_PANE,
+  type ModelPickerView,
+  type PickerPane,
+  type PickerProviderView,
 } from '@/features/ai-agent/domain/modelPicker';
+import type { ReconnectOutcome } from '@/features/ai-agent/connectors/core/hooks/useReconnectAgent';
 import { AppMark } from '@/shared/components/AppMark';
 import { AgentMark } from './AgentMark';
 import { moveFocusWithArrows, NAV_ITEM_ATTRIBUTE } from './arrowNavigation';
 import { PickerWarningDot } from './PickerWarningDot';
 import { TerminalFix } from './TerminalFix';
 
-/** The tile that holds the AI Crystal models, after the device providers. */
-const CRYSTAL_TILE = 'ai-crystal';
 const CRYSTAL_NAME = 'AI Crystal';
-
-type TileId = AgentId | typeof CRYSTAL_TILE;
+/** The device models no agent owns: the name the trigger's icon already gives the location. */
+const LOCAL_NAME = 'On this device';
 
 const NAV_ITEM = { [NAV_ITEM_ATTRIBUTE]: '' };
 
@@ -134,7 +135,7 @@ function ProviderPane({
   onReconnect(agentId: AgentId): void;
 }>) {
   const { state } = provider;
-  const models = [...provider.models, ...extraModels];
+  const reconnecting = pendingAgentId === provider.agentId;
   return (
     <>
       {state.kind === 'signed-out' ? (
@@ -143,15 +144,9 @@ function ProviderPane({
           {...(state.fix.kind === 'reconnect'
             ? {
                 action: {
-                  label:
-                    pendingAgentId === provider.agentId
-                      ? 'Reconnecting…'
-                      : 'Reconnect',
-                  // A running reconnect is not started twice.
-                  onClick: () => {
-                    if (pendingAgentId !== provider.agentId)
-                      onReconnect(provider.agentId);
-                  },
+                  label: reconnecting ? 'Reconnecting…' : 'Reconnect',
+                  disabled: reconnecting,
+                  onClick: () => onReconnect(provider.agentId),
                 },
               }
             : {})}
@@ -171,10 +166,18 @@ function ProviderPane({
       {localNote ? (
         <InlineNotice severity='warning'>{localNote}</InlineNotice>
       ) : null}
-      {state.kind !== 'signed-out' && models.length > 0 ? (
+      {state.kind !== 'signed-out' && provider.models.length > 0 ? (
         <ModelRows
           label={`${provider.displayName} models`}
-          models={models}
+          models={provider.models}
+          value={value}
+          onSelectModel={onSelectModel}
+        />
+      ) : null}
+      {extraModels.length > 0 ? (
+        <ModelRows
+          label={LOCAL_NAME}
+          models={extraModels}
           value={value}
           onSelectModel={onSelectModel}
         />
@@ -197,22 +200,19 @@ function RailCard({
   onReconnect(agentId: AgentId): void;
 }>) {
   const hasCrystal = view.crystalModels.length > 0 || view.crystalNote !== null;
-  // The selected AI Crystal model opens its own pane; otherwise the view's initial provider.
-  const crystalSelected =
-    hasCrystal &&
-    (view.crystalNote !== null ||
-      view.crystalModels.some((model) => model.id === value));
-  const [shown, setShown] = useState<TileId | null>(
-    crystalSelected ? CRYSTAL_TILE : view.initialAgentId,
+  const [chosen, setShown] = useState<PickerPane | null>(view.initialPane);
+  // A pane that has left the view (its provider went away) gives way to the first one.
+  const known = (pane: PickerPane | null) =>
+    pane === CRYSTAL_PANE
+      ? hasCrystal
+      : view.providers.some((candidate) => candidate.agentId === pane);
+  const shown = known(chosen) ? chosen : view.initialPane;
+  const provider = view.providers.find(
+    (candidate) => candidate.agentId === shown,
   );
-  const provider =
-    shown === CRYSTAL_TILE
-      ? undefined
-      : view.providers.find((candidate) => candidate.agentId === shown);
-  const showsCrystal = shown === CRYSTAL_TILE && hasCrystal;
+  const showsCrystal = shown === CRYSTAL_PANE && hasCrystal;
   // Models no agent owns have no tile of their own: they sit in the first provider's pane.
-  const first = view.providers[0];
-  const owner = provider !== undefined && provider === first;
+  const owner = provider !== undefined && provider === view.providers[0];
 
   return (
     <div className='flex w-[340px] overflow-hidden rounded-[12px] bg-[var(--toast-bg)] text-[var(--toast-text)] shadow-[var(--toast-shadow)]'>
@@ -243,7 +243,7 @@ function RailCard({
             name={CRYSTAL_NAME}
             selected={showsCrystal}
             warning={false}
-            onSelect={() => setShown(CRYSTAL_TILE)}
+            onSelect={() => setShown(CRYSTAL_PANE)}
           >
             <AppMark size='rail'>
               <Cloud aria-hidden='true' size={20} strokeWidth={1.6} />
@@ -300,7 +300,7 @@ export function ProviderRailPicker({
   view: ModelPickerView;
   value: string;
   onSelectModel(modelId: string): void;
-  onReconnect(agentId: AgentId): void;
+  onReconnect(agentId: AgentId): Promise<ReconnectOutcome> | void;
   /** The popover has opened: signed-out agents that sign in in a terminal are checked again. */
   onOpen(): void;
   /** The agent whose reconnect is running. */
@@ -310,6 +310,8 @@ export function ProviderRailPicker({
 }>) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  // Disabled while open: close now, so it neither shows expanded nor comes back when enabled.
+  if (disabled && open) setOpen(false);
   const changeOpen = (next: boolean) => {
     setOpen(next);
     if (next) onOpen();
@@ -328,7 +330,21 @@ export function ProviderRailPicker({
         disabled={disabled}
         open={open}
         className='min-w-0 max-w-56 focus-visible:outline-foreground'
-        {...(disabled ? {} : { onClick: () => changeOpen(!open) })}
+        {...(disabled
+          ? {}
+          : {
+              onClick: () => changeOpen(!open),
+              // As the text list's trigger: the arrow keys open it.
+              onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+                if (
+                  !open &&
+                  (event.key === 'ArrowDown' || event.key === 'ArrowUp')
+                ) {
+                  event.preventDefault();
+                  changeOpen(true);
+                }
+              },
+            })}
       />
       {open && anchor && !disabled ? (
         <Popover
@@ -344,7 +360,12 @@ export function ProviderRailPicker({
             view={view}
             value={value}
             pendingAgentId={pendingAgentId}
-            onReconnect={onReconnect}
+            onReconnect={(agentId) =>
+              // Settings opens for a sign-in that needs an API key; the popover gives way to it.
+              void Promise.resolve(onReconnect(agentId)).then((outcome) => {
+                if (outcome === 'needs-api-key') setOpen(false);
+              })
+            }
             onSelectModel={(id) => {
               setOpen(false);
               onSelectModel(id);

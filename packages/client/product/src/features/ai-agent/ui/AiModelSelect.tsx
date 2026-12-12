@@ -26,7 +26,10 @@ const toOption = (model: AgentModelSummary) => ({
 });
 
 /** One provider's group: its models, or its one way back in, or why it cannot run. */
-function providerGroup(provider: PickerProviderView): SelectGroup {
+function providerGroup(
+  provider: PickerProviderView,
+  reconnecting: boolean,
+): SelectGroup {
   const { state } = provider;
   const label = provider.heading;
   if (state.kind === 'ready')
@@ -49,7 +52,8 @@ function providerGroup(provider: PickerProviderView): SelectGroup {
         ? [
             {
               value: `${RECONNECT_PREFIX}${provider.agentId}`,
-              label: 'Reconnect',
+              // A running reconnect is shown as such and not started again.
+              label: reconnecting ? 'Reconnecting…' : 'Reconnect',
             },
           ]
         : [
@@ -110,7 +114,12 @@ export function AiModelSelect({
             ? [
                 {
                   options: [
-                    ...view.providers.map(providerGroup),
+                    ...view.providers.map((provider) =>
+                      providerGroup(
+                        provider,
+                        picker.pendingAgentId === provider.agentId,
+                      ),
+                    ),
                     ...view.agentlessModels.map(toOption),
                   ],
                   ...(view.localSection.note
@@ -173,7 +182,7 @@ export function AiModelSelect({
           onSelectModel={(next) => {
             if (view.selectableModelIds.has(next)) onChange(next);
           }}
-          onReconnect={(agentId) => void picker.reconnect(agentId)}
+          onReconnect={picker.reconnect}
           onOpen={picker.onOpen}
           pendingAgentId={picker.pendingAgentId}
           disabled={disabled || view.inert}
@@ -192,8 +201,10 @@ export function AiModelSelect({
           if (next.startsWith(ACTION_PREFIX) && !menuOpen.current) return;
           const provider = reconnecting(next);
           if (next === SET_UP) picker.setUp();
-          else if (provider) void picker.reconnect(provider.agentId);
-          else if (view.selectableModelIds.has(next)) onChange(next);
+          else if (provider) {
+            if (picker.pendingAgentId !== provider.agentId)
+              void picker.reconnect(provider.agentId);
+          } else if (view.selectableModelIds.has(next)) onChange(next);
         }}
         onOpenChange={(open) => {
           menuOpen.current = open;
