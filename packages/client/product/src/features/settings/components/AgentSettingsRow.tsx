@@ -5,6 +5,7 @@ import {
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
 import { TerminalLoginNotice } from '@/features/ai-agent/ui/TerminalLoginNotice';
+import { StatusPill } from './StatusPill';
 
 /**
  * One agent's row in Settings → Agents: mark, name, company, a status pill and one button. It is
@@ -22,10 +23,11 @@ export function AgentSettingsRow({
   /** The company, or the registry's description of an ACP agent; left out when there is none. */
   readonly company?: string;
   readonly status: { readonly label: string; readonly className: string };
-  /** Not a button of its own: the row's summary is the one target and does the work. */
   readonly action?: {
     readonly label: string;
     readonly disabled?: boolean;
+    /** Rows inside a connector summary leave this to the summary. */
+    readonly onClick?: () => void;
   };
 }) {
   const row = (
@@ -44,20 +46,18 @@ export function AgentSettingsRow({
         </div>
       </div>
       <div className='flex shrink-0 items-center gap-3'>
-        <span
-          role='status'
-          className={cn(
-            'flex h-[22px] items-center gap-1.5 rounded-full px-2 text-[11px] font-medium leading-4',
-            status.className,
-          )}
-        >
-          <span
-            aria-hidden='true'
-            className='size-1.5 rounded-full bg-current'
-          />
-          {status.label}
-        </span>
-        {action ? (
+        <StatusPill {...status} />
+        {action?.onClick ? (
+          <button
+            type='button'
+            disabled={action.disabled}
+            onClick={action.onClick}
+            className={SURFACE_BUTTON_CLASS}
+            style={SURFACE_BUTTON_STYLE}
+          >
+            {action.label}
+          </button>
+        ) : action ? (
           <span
             aria-disabled={action.disabled || undefined}
             className={cn(

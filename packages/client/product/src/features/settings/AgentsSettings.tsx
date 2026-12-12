@@ -31,6 +31,11 @@ import {
   AgentTerminalLine,
 } from './components/AgentSettingsRow';
 import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
+import {
+  SUCCESS_STATUS_TONE,
+  WARNING_STATUS_TONE,
+} from './components/StatusPill';
+import { UserMcpServersSettings } from './UserMcpServersSettings';
 import { ShowMoreButton } from './components/ShowMoreButton';
 import { orderAgentList } from './agentListOrder';
 
@@ -58,14 +63,11 @@ type AgentListRow =
     }
   | { acp: true; definition: AcpConnectorDefinition; entry: AgentCatalogEntry };
 
-const SETUP_NEEDED_TONE =
-  'bg-[var(--dashboard-warning-bg)] text-[var(--dashboard-warning)]';
-
 /** The status pill's tone: `color.success.*`, `color.warning.*`, or the quiet well. */
 const READINESS_TONE: Record<ProviderReadiness, string> = {
-  ready: 'bg-[var(--dashboard-success-bg)] text-[var(--dashboard-success)]',
-  'setup-needed': SETUP_NEEDED_TONE,
-  'signed-out': SETUP_NEEDED_TONE,
+  ready: SUCCESS_STATUS_TONE,
+  'setup-needed': WARNING_STATUS_TONE,
+  'signed-out': WARNING_STATUS_TONE,
   checking: 'bg-[var(--dashboard-well)] text-[var(--dashboard-text-tertiary)]',
   unavailable:
     'bg-[var(--dashboard-well)] text-[var(--dashboard-text-tertiary)]',
@@ -91,12 +93,15 @@ export function AgentsSettings() {
     );
   }
   return (
-    <ManagedAgentsSettings
-      prepare={localAi.prepareProvider}
-      connect={localAi.connectProvider}
-      prepareAgent={localAi.prepareAgent}
-      connectAgent={localAi.connectAgent}
-    />
+    <>
+      <ManagedAgentsSettings
+        prepare={localAi.prepareProvider}
+        connect={localAi.connectProvider}
+        prepareAgent={localAi.prepareAgent}
+        connectAgent={localAi.connectAgent}
+      />
+      {localAi.userMcpServers ? <UserMcpServersSettings /> : null}
+    </>
   );
 }
 

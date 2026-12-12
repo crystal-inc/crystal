@@ -16,6 +16,7 @@ import type {
   AgentCatalog,
   AgentCatalogEntry,
   AgentSessionModelOption,
+  UserMcpServer,
 } from '@repo/api-contracts';
 import type { AgentModelCatalog } from '@/features/agent/application/agentSessionService';
 import { getClientHost, type LocalAiHost } from '@/platform';
@@ -238,6 +239,7 @@ function setUpSignedOut(options: {
   phases?: Partial<Record<'codex' | 'claude', Phase>>;
   catalog?: () => Promise<void>;
   ready?: readonly ('codex' | 'claude')[];
+  mcp?: Pick<LocalAiHost, 'userMcpServers' | 'connectUserMcp'>;
 }) {
   const signedIn = new Set<string>(options.ready);
   const discover = vi.fn(async (): Promise<AgentModelCatalog> => ({
@@ -286,6 +288,7 @@ function setUpSignedOut(options: {
     ),
     connectProvider,
     agentCatalog,
+    ...options.mcp,
     bindPrincipal: async () => undefined,
     deviceId: async () => 'device',
     publicKey: async () => 'public-key',
@@ -299,6 +302,91 @@ function setUpSignedOut(options: {
   renderManagedSettings(discover);
   return { connectProvider };
 }
+
+const mcpServers = [
+  {
+    id: 'a1',
+    name: 'linear',
+    transport: 'remote',
+    host: 'mcp.linear.app',
+    state: 'ready',
+  },
+  {
+    id: 'a2',
+    name: 'notion',
+    transport: 'remote',
+    host: 'mcp.notion.com',
+    state: 'setup-needed',
+  },
+  {
+    id: 'a3',
+    name: 'figma',
+    transport: 'remote',
+    host: 'mcp.figma.com',
+    state: 'signed-out',
+  },
+  { id: 'a4', name: 'github', transport: 'command', state: 'ready' },
+] satisfies UserMcpServer[];
+
+it('lists the user’s MCP servers with their state and available actions', async () => {
+  setUpSignedOut({
+    mcp: {
+      userMcpServers: async () => ({ servers: mcpServers }),
+      connectUserMcp: async () => 'connected',
+    },
+  });
+  const region = within(
+    await screen.findByRole('region', { name: 'Your MCP servers' }),
+  );
+  expect(
+    region.getAllByRole('status').map((status) => status.textContent),
+  ).toEqual(['Ready', 'Setup needed', 'Signed out', 'Ready']);
+  expect(
+    region.getAllByRole('button').map((button) => button.textContent),
+  ).toEqual(['Change connection', 'Connect', 'Reconnect']);
+  for (const subtitle of [
+    'mcp.linear.app',
+    'mcp.notion.com',
+    'mcp.figma.com',
+    'Local command',
+  ]) {
+    expect(region.getByText(subtitle)).toBeTruthy();
+  }
+});
+
+it('refreshes the MCP server after its browser sign-in settles', async () => {
+  let state: UserMcpServer['state'] = 'setup-needed';
+  const connectUserMcp = vi.fn<NonNullable<LocalAiHost['connectUserMcp']>>(
+    async () => {
+      state = 'ready';
+      return 'connected';
+    },
+  );
+  setUpSignedOut({
+    mcp: {
+      userMcpServers: async () => ({ servers: [{ ...mcpServers[1], state }] }),
+      connectUserMcp,
+    },
+  });
+  const region = within(
+    await screen.findByRole('region', { name: 'Your MCP servers' }),
+  );
+  await userEvent
+    .setup()
+    .click(region.getByRole('button', { name: 'Connect' }));
+  expect(await region.findByText('Ready')).toBeTruthy();
+  expect(connectUserMcp).toHaveBeenCalledExactlyOnceWith(
+    'a2',
+    expect.any(AbortSignal),
+  );
+});
+
+it('hides the MCP group when the helper returns no servers', async () => {
+  const userMcpServers = vi.fn(async () => ({ servers: [] }));
+  setUpSignedOut({ mcp: { userMcpServers } });
+  await waitFor(() => expect(userMcpServers).toHaveBeenCalled());
+  expect(screen.queryByRole('region', { name: 'Your MCP servers' })).toBeNull();
+});
 
 const rowOf = (name: string) => {
   const row = screen.getByText(name).closest('details');
