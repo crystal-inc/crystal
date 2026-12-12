@@ -10,23 +10,20 @@
 
 #[path = "support/pdf_oracle.rs"]
 mod pdf_oracle;
-#[path = "support/text_fixture.rs"]
-mod text_fixture;
-
 use std::sync::Arc;
 
 use hayro::hayro_interpret::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::palette::css::WHITE;
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_RECT, KIND_SLICE, KIND_TEXT,
-    OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_UPSERT,
-    PAINT_SOLID, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE,
-    SECTION_BIT_TEXT, UPSERT_CORE_SIZE,
+    CORE_FLAG_VISIBLE, IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_RECT,
+    KIND_SLICE, KIND_TEXT, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE,
+    SECTION_BIT_TEXT,
 };
 use render_core::render::{
     ExportOutcome, ExportStatus, InstantClock, NodeExportRequest, RenderState, Viewport,
+};
+use render_core::testing::delta::{
+    bulk_header, image_section, solid_fills, solid_text_section, write_upsert, CoreSpec,
 };
 use skia_safe::{
     image::CachingHint, surfaces, AlphaType, Color, ColorType, Data, EncodedImageFormat, Image,
@@ -40,6 +37,7 @@ const ASSET_ID: u32 = 7;
 const W: i32 = 160;
 const H: i32 = 80;
 
+/// A CORE block; `instance_variant` is the component an instance shows.
 #[allow(clippy::too_many_arguments)]
 fn core(
     id: u32,
@@ -53,61 +51,16 @@ fn core(
     sections: u16,
     instance_variant: u32,
 ) -> Vec<u8> {
-    let mut out = vec![0; UPSERT_CORE_SIZE];
-    out[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    out[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    out[OFFSET_KIND] = kind;
-    out[OFFSET_FLAGS] = if visible { CORE_FLAG_VISIBLE } else { 0 };
-    out[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    out[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    out[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    out[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    out[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    out[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    out[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&sections.to_le_bytes());
-    out[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&instance_variant.to_le_bytes());
-    out
-}
-
-fn header(count: u32) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&DELTA_MAGIC_BYTES);
-    out.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    out
-}
-
-fn push(out: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    out.push(OP_UPSERT);
-    out.extend_from_slice(&[0; 3]);
-    out.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    out.extend_from_slice(core);
-    out.extend_from_slice(sections);
-}
-
-fn fills(rgba: u32) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.push(1);
-    out.push(BLEND_NORMAL);
-    out.extend_from_slice(&[0; 2]);
-    out.extend_from_slice(&1.0f32.to_le_bytes());
-    out.push(PAINT_SOLID);
-    out.extend_from_slice(&rgba.to_le_bytes());
-    out
-}
-
-fn image_section() -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&ASSET_ID.to_le_bytes());
-    out.push(IMAGE_FIT_FILL);
-    out.extend_from_slice(&[0; 3]);
-    out
+    CoreSpec {
+        flags: if visible { CORE_FLAG_VISIBLE } else { 0 },
+        reserved: instance_variant,
+        ..CoreSpec::boxed(id, parent, kind, x, y, w, h, sections)
+    }
+    .bytes()
 }
 
 fn text_section(text: &str) -> Vec<u8> {
-    text_fixture::solid_text_section(text, 1, 28.0, 0x000000ff, 1)
+    solid_text_section(text, 1, 28.0, 0x000000ff, 1)
 }
 
 fn refs(visible: u32, main_component: u32) -> Vec<u8> {
@@ -143,7 +96,7 @@ fn nested_swap_ref(definition: u32) -> Vec<u8> {
 }
 
 fn hidden_library(out: &mut Vec<u8>) {
-    push(
+    write_upsert(
         out,
         &core(
             100, 0, KIND_FRAME, 0.0, 0.0, W as f32, H as f32, false, 0, 0,
@@ -153,7 +106,7 @@ fn hidden_library(out: &mut Vec<u8>) {
 }
 
 fn slice(out: &mut Vec<u8>) {
-    push(
+    write_upsert(
         out,
         &core(
             SLICE_ID, 0, KIND_SLICE, 0.0, 0.0, W as f32, H as f32, true, 0, 0,
@@ -163,18 +116,18 @@ fn slice(out: &mut Vec<u8>) {
 }
 
 fn visibility_revealed_resources() -> Vec<u8> {
-    let mut out = header(7);
+    let mut out = bulk_header(7);
     hidden_library(&mut out);
-    push(
+    write_upsert(
         &mut out,
         &core(
             10, 100, KIND_FRAME, 0.0, 0.0, W as f32, H as f32, true, 0, 0,
         ),
         &[],
     );
-    let mut image = image_section();
+    let mut image = image_section(ASSET_ID, IMAGE_FIT_FILL);
     image.extend_from_slice(&refs(1, 0));
-    push(
+    write_upsert(
         &mut out,
         &core(
             11,
@@ -192,7 +145,7 @@ fn visibility_revealed_resources() -> Vec<u8> {
     );
     let mut text = text_section("VISIBLE");
     text.extend_from_slice(&refs(1, 0));
-    push(
+    write_upsert(
         &mut out,
         &core(
             12,
@@ -208,7 +161,7 @@ fn visibility_revealed_resources() -> Vec<u8> {
         ),
         &text,
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             20,
@@ -226,7 +179,7 @@ fn visibility_revealed_resources() -> Vec<u8> {
     );
     slice(&mut out);
     // A harmless root proves the declared record count and document-root walk are real.
-    push(
+    write_upsert(
         &mut out,
         &core(101, 0, KIND_RECT, 300.0, 0.0, 1.0, 1.0, true, 0, 0),
         &[],
@@ -235,16 +188,16 @@ fn visibility_revealed_resources() -> Vec<u8> {
 }
 
 fn nested_swapped_resources() -> Vec<u8> {
-    let mut out = header(9);
+    let mut out = bulk_header(9);
     hidden_library(&mut out);
-    push(
+    write_upsert(
         &mut out,
         &core(
             10, 100, KIND_FRAME, 0.0, 0.0, W as f32, H as f32, true, 0, 0,
         ),
         &[],
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             11,
@@ -260,21 +213,21 @@ fn nested_swapped_resources() -> Vec<u8> {
         ),
         &nested_swap_ref(2),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             30, 100, KIND_FRAME, 0.0, 0.0, W as f32, H as f32, true, 0, 0,
         ),
         &[],
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             40, 100, KIND_FRAME, 0.0, 0.0, W as f32, H as f32, true, 0, 0,
         ),
         &[],
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             41,
@@ -288,9 +241,9 @@ fn nested_swapped_resources() -> Vec<u8> {
             SECTION_BIT_IMAGE,
             0,
         ),
-        &image_section(),
+        &image_section(ASSET_ID, IMAGE_FIT_FILL),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             42,
@@ -306,7 +259,7 @@ fn nested_swapped_resources() -> Vec<u8> {
         ),
         &text_section("SWAPPED"),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             20,
@@ -327,9 +280,9 @@ fn nested_swapped_resources() -> Vec<u8> {
 }
 
 fn effectively_hidden_raw_cycle() -> Vec<u8> {
-    let mut out = header(5);
+    let mut out = bulk_header(5);
     hidden_library(&mut out);
-    push(
+    write_upsert(
         &mut out,
         &core(
             10, 100, KIND_FRAME, 0.0, 0.0, W as f32, H as f32, true, 0, 0,
@@ -338,7 +291,7 @@ fn effectively_hidden_raw_cycle() -> Vec<u8> {
     );
     let mut cycle_props = refs(1, 0);
     cycle_props.extend_from_slice(&0u16.to_le_bytes());
-    push(
+    write_upsert(
         &mut out,
         &core(
             11,
@@ -354,7 +307,7 @@ fn effectively_hidden_raw_cycle() -> Vec<u8> {
         ),
         &cycle_props,
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             20,
@@ -375,8 +328,8 @@ fn effectively_hidden_raw_cycle() -> Vec<u8> {
 }
 
 fn ordinary_scene() -> Vec<u8> {
-    let mut out = header(2);
-    push(
+    let mut out = bulk_header(2);
+    write_upsert(
         &mut out,
         &core(
             1,
@@ -390,9 +343,9 @@ fn ordinary_scene() -> Vec<u8> {
             SECTION_BIT_FILLS,
             0,
         ),
-        &fills(0xE02020FF),
+        &solid_fills(0xE02020FF),
     );
-    push(
+    write_upsert(
         &mut out,
         &core(
             2,
@@ -406,7 +359,7 @@ fn ordinary_scene() -> Vec<u8> {
             SECTION_BIT_FILLS,
             0,
         ),
-        &fills(0x2040E0FF),
+        &solid_fills(0x2040E0FF),
     );
     out
 }
@@ -594,14 +547,14 @@ fn ordinary_non_slice_export_remains_scoped_to_its_requested_subtree() {
 
 // Live/export resource selection regressions on the same wire fixtures.
 fn live_resource_scene(master_x: f32, instance: bool) -> Vec<u8> {
-    let mut out = header(if instance { 3 } else { 1 });
+    let mut out = bulk_header(if instance { 3 } else { 1 });
     if instance {
-        push(
+        write_upsert(
             &mut out,
             &core(10, 0, KIND_FRAME, master_x, 0.0, 80.0, 80.0, true, 0, 0),
             &[],
         );
-        push(
+        write_upsert(
             &mut out,
             &core(
                 11,
@@ -615,15 +568,15 @@ fn live_resource_scene(master_x: f32, instance: bool) -> Vec<u8> {
                 SECTION_BIT_IMAGE,
                 0,
             ),
-            &image_section(),
+            &image_section(ASSET_ID, IMAGE_FIT_FILL),
         );
-        push(
+        write_upsert(
             &mut out,
             &core(20, 0, KIND_INSTANCE, 0.0, 0.0, 80.0, 80.0, true, 0, 10),
             &[],
         );
     } else {
-        push(
+        write_upsert(
             &mut out,
             &core(
                 11,
@@ -637,7 +590,7 @@ fn live_resource_scene(master_x: f32, instance: bool) -> Vec<u8> {
                 SECTION_BIT_IMAGE,
                 0,
             ),
-            &image_section(),
+            &image_section(ASSET_ID, IMAGE_FIT_FILL),
         );
     }
     out
@@ -737,10 +690,10 @@ fn live_resource_visibility_override_and_nested_swap_match_export_image() {
 #[test]
 fn live_resource_promoted_instances_refresh_after_late_rgba_and_replacement() {
     let mut scene = live_resource_scene(20_000.0, true);
-    let new_header = header(5);
+    let new_header = bulk_header(5);
     scene[..new_header.len()].copy_from_slice(&new_header);
     for (id, x) in [(21, 80.0), (22, 160.0)] {
-        push(
+        write_upsert(
             &mut scene,
             &core(id, 0, KIND_INSTANCE, x, 0.0, 80.0, 80.0, true, 0, 10),
             &[],

@@ -9,27 +9,15 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-use std::time::Instant;
-
 use skia_safe::{surfaces, Color, EncodedImageFormat, Paint, PaintStyle};
 
-use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    IMAGE_FIT_FILL, KIND_IMAGE, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT,
-    SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
-};
-use render_core::render::{Clock, RenderState, Viewport};
+use render_core::delta::generated_layout_v2::{IMAGE_FIT_FILL, KIND_IMAGE, SECTION_BIT_IMAGE};
+use render_core::render::InstantClock;
+use render_core::render::{RenderState, Viewport};
+use render_core::testing::delta::{core_bytes, delta, image_section, upsert_record};
 
 const SURFACE: i32 = 512;
 const NATIVE: i32 = 1024;
-
-struct InstantClock(Instant);
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.0.elapsed().as_secs_f64() * 1000.0
-    }
-}
 
 /// Rings whose spacing tightens toward the edge: detail at every scale.
 fn zone_plate() -> skia_safe::Image {
@@ -52,33 +40,12 @@ fn zone_plate() -> skia_safe::Image {
 
 /// One full-size image node at the origin.
 fn image_scene() -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&1u32.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&10u32.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
-    core[OFFSET_KIND] = KIND_IMAGE;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&0f32.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&0f32.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&(NATIVE as f32).to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&(NATIVE as f32).to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_IMAGE.to_le_bytes());
-    let mut section = 1u32.to_le_bytes().to_vec();
-    section.push(IMAGE_FIT_FILL);
-    section.extend_from_slice(&[0u8; 3]);
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]);
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + section.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(&core);
-    buf.extend_from_slice(&section);
-    buf
+    let (w, h) = (NATIVE as f32, NATIVE as f32);
+    let core = core_bytes(10, 0, KIND_IMAGE, 0.0, 0.0, w, h, SECTION_BIT_IMAGE);
+    delta(
+        true,
+        &[upsert_record(&core, &image_section(1, IMAGE_FIT_FILL))],
+    )
 }
 
 /// The red channel of `image`, row-major.
@@ -162,7 +129,7 @@ fn a_zoomed_out_photo_shows_the_detail_the_source_has_at_that_size() {
     let png = photo.encode(None, EncodedImageFormat::PNG, None).unwrap();
     state.register_asset(1, png.as_bytes().to_vec());
     state.apply_deltas(&image_scene());
-    let clock = InstantClock(Instant::now());
+    let clock = InstantClock::new();
 
     // Zoom out from 100 % as a person does, each step settling. The floor is
     // lower where the zone plate's finest rings land between pixels.

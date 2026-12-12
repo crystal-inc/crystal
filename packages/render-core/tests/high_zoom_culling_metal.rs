@@ -26,103 +26,15 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-use std::time::Instant;
-
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    AlphaType, ColorType, ImageInfo,
-};
-
 use render_core::budget::VramBudget;
-use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
-    SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
-};
+use render_core::delta::generated_layout_v2::{KIND_RECT, SECTION_BIT_FILLS};
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, RenderState, Viewport};
+use render_core::platform::metal::offscreen_pair;
+use render_core::render::InstantClock;
+use render_core::render::{RenderState, Viewport};
+use render_core::testing::delta::{bulk_header, core_bytes, header, solid_fills, write_upsert};
 
 const SURFACE: i32 = 1024;
-
-struct InstantClock {
-    start: Instant,
-}
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.start.elapsed().as_secs_f64() * 1000.0
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn core_bytes(
-    id: u32,
-    parent: u32,
-    kind: u8,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    mask: u16,
-) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    core[OFFSET_KIND] = kind;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    core
-}
-
-fn fills_section(rgba: u32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes()); // count
-    b.push(1); // visible
-    b.push(BLEND_NORMAL);
-    b.extend_from_slice(&[0u8; 2]); // pad
-    b.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
-
-fn write_upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]); // pad
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(core);
-    buf.extend_from_slice(sections);
-}
-
-fn bulk_header(count: u32) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&count.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    buf
-}
-
-/// An INCREMENTAL (non-bulk) header: the dirty-pull edit path. Used by the B2
-/// no-blank test to land a content change on an already-cached visible node
-/// mid-gesture.
-fn incremental_header(count: u32) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&count.to_le_bytes());
-    buf.extend_from_slice(&0u16.to_le_bytes()); // flags: NOT bulk
-    buf
-}
 
 const RED: u32 = 0xFF0000FF;
 const BLUE: u32 = 0x0000FFFF;
@@ -140,12 +52,12 @@ fn two_rect_scene() -> Vec<u8> {
     write_upsert(
         &mut buf,
         &core_bytes(1, 0, KIND_RECT, 10.0, 10.0, 40.0, 40.0, mask),
-        &fills_section(BLUE),
+        &solid_fills(BLUE),
     );
     write_upsert(
         &mut buf,
         &core_bytes(2, 0, KIND_RECT, 2000.0, 100.0, 40.0, 40.0, mask),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     buf
 }
@@ -162,37 +74,8 @@ fn pixel_at_sized(buf: &[u8], width: i32, x: i32, y: i32) -> (u8, u8, u8, u8) {
     (buf[i], buf[i + 1], buf[i + 2], buf[i + 3])
 }
 
-fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new(
-        (SURFACE, SURFACE),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
-    Some((ctx, surface))
-}
-
 fn fresh_state() -> Option<RenderState> {
-    let (ctx, screen) = make_metal()?;
+    let (ctx, screen) = offscreen_pair(SURFACE, SURFACE)?;
     let viewport = Viewport {
         scale: 1.0,
         dpr: 1.0,
@@ -205,35 +88,8 @@ fn fresh_state() -> Option<RenderState> {
     Some(state)
 }
 
-/// A LARGE (`px`×`px`) surface: to drive a `visible ∪ interest` working set big
-/// enough to exceed the 128-tile pool (the live retina-thrash regime the profiler
-/// caught), which the default 1024² surface (~2×2 visible) is too small to hit.
-fn make_metal_sized(px: i32) -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new((px, px), ColorType::RGBA8888, AlphaType::Premul, None);
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
-    Some((ctx, surface))
-}
-
 fn fresh_state_sized(px: i32) -> Option<RenderState> {
-    let (ctx, screen) = make_metal_sized(px)?;
+    let (ctx, screen) = offscreen_pair(px, px)?;
     let viewport = Viewport {
         scale: 1.0,
         dpr: 1.0,
@@ -250,9 +106,7 @@ fn fresh_state_sized(px: i32) -> Option<RenderState> {
 /// schedulable frame drains to `Full`, but a zoom that hasn't settled never
 /// triggers a reindex, so this is the steady-state per-frame cost.
 fn render(state: &mut RenderState) {
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(1000.0, &clock);
 }
 
@@ -313,7 +167,7 @@ fn large_grid_scene() -> Vec<u8> {
             write_upsert(
                 &mut buf,
                 &core_bytes(id, 0, KIND_RECT, x, y, 80.0, 80.0, mask),
-                &fills_section(if (r + c) % 2 == 0 { RED } else { BLUE }),
+                &solid_fills(if (r + c) % 2 == 0 { RED } else { BLUE }),
             );
         }
     }
@@ -443,12 +297,12 @@ fn dragging_a_node_clears_its_vacated_tiles_no_trail() {
     write_upsert(
         &mut scene,
         &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 2000.0, 2000.0, mask),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     write_upsert(
         &mut scene,
         &core_bytes(2, 0, KIND_RECT, 80.0, 80.0, 120.0, 120.0, mask),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     state.apply_deltas(&scene);
 
@@ -526,7 +380,7 @@ fn clean_drag_leaves_no_trail_after_fix() {
     write_upsert(
         &mut scene,
         &core_bytes(1, 0, KIND_RECT, 80.0, 80.0, 200.0, 200.0, SECTION_BIT_FILLS),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     state.apply_deltas(&scene);
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -592,17 +446,17 @@ fn paint_breakdown_counts_kinds_and_ops() {
     write_upsert(
         &mut scene,
         &core_bytes(1, 0, KIND_RECT, 20.0, 20.0, 40.0, 40.0, mask),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     write_upsert(
         &mut scene,
         &core_bytes(2, 0, KIND_RECT, 120.0, 120.0, 40.0, 40.0, mask),
-        &fills_section(BLUE),
+        &solid_fills(BLUE),
     );
     write_upsert(
         &mut scene,
         &core_bytes(3, 0, KIND_RECT, 250.0, 250.0, 40.0, 40.0, mask),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     state.apply_deltas(&scene);
     // 512² viewport → only tile (0,0) is visible; all three rects live inside it.
@@ -655,17 +509,17 @@ fn motion_leaves_no_phantom_smudge() {
     write_upsert(
         &mut scene,
         &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 180.0, 180.0, mask),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     write_upsert(
         &mut scene,
         &core_bytes(2, 0, KIND_RECT, 540.0, 200.0, 180.0, 180.0, mask),
-        &fills_section(BLUE),
+        &solid_fills(BLUE),
     );
     write_upsert(
         &mut scene,
         &core_bytes(3, 0, KIND_RECT, 300.0, 560.0, 180.0, 180.0, mask),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     state.apply_deltas(&scene);
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -745,7 +599,7 @@ fn one_big_rect_scene() -> Vec<u8> {
     write_upsert(
         &mut buf,
         &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 600.0, 600.0, mask),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     buf
 }
@@ -754,11 +608,11 @@ fn one_big_rect_scene() -> Vec<u8> {
 /// test lands on the visible cached tile while a zoom is in flight.
 fn recolor_node1_blue() -> Vec<u8> {
     let mask = SECTION_BIT_FILLS;
-    let mut buf = incremental_header(1);
+    let mut buf = header(1, 0);
     write_upsert(
         &mut buf,
         &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 600.0, 600.0, mask),
-        &fills_section(BLUE),
+        &solid_fills(BLUE),
     );
     buf
 }
@@ -789,7 +643,7 @@ fn zoom_out_settles_and_bakes_without_a_pan() {
     write_upsert(
         &mut scene,
         &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 8000.0, 8000.0, mask),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     state.apply_deltas(&scene);
 
@@ -877,7 +731,7 @@ fn warmed_static_view_does_not_thrash_the_tile_cache() {
     write_upsert(
         &mut scene,
         &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 8000.0, 8000.0, mask),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     state.apply_deltas(&scene);
 
@@ -955,11 +809,11 @@ fn visible_node_edit_during_zoom_never_blanks() {
         } else {
             // recolor back to red (same box): another visible-tile invalidation
             let mask = SECTION_BIT_FILLS;
-            let mut b = incremental_header(1);
+            let mut b = header(1, 0);
             write_upsert(
                 &mut b,
                 &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 600.0, 600.0, mask),
-                &fills_section(RED),
+                &solid_fills(RED),
             );
             state.apply_deltas(&b);
         }
@@ -1002,7 +856,7 @@ fn bulk_reset_does_not_ghost_the_previous_scene() {
     write_upsert(
         &mut a,
         &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 400.0, 400.0, SECTION_BIT_FILLS),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     state.apply_deltas(&a);
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -1063,7 +917,7 @@ fn retina_zoom_settle_never_flashes_edge_tiles() {
     write_upsert(
         &mut scene,
         &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 16000.0, 16000.0, mask),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     state.apply_deltas(&scene);
 
@@ -1122,7 +976,7 @@ fn back_to_back_zoom_settles_never_blank_the_screen() {
     write_upsert(
         &mut scene,
         &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 16000.0, 16000.0, mask),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     state.apply_deltas(&scene);
     state.set_viewport(0.0, 0.0, 1.0, 4096.0, 4096.0, 1.0);
@@ -1133,9 +987,7 @@ fn back_to_back_zoom_settles_never_blank_the_screen() {
     // A starved frame paints at most one batch, so no settle can finish its
     // re-bake before the next one starts.
     let starved = |state: &mut RenderState| {
-        let clock = InstantClock {
-            start: Instant::now(),
-        };
+        let clock = InstantClock::new();
         state.render(0.0, &clock);
     };
     let is_green = |px: (u8, u8, u8, u8)| px.1 > 150 && px.0 < 120 && px.2 < 120;

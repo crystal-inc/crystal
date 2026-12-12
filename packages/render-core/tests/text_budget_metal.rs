@@ -5,38 +5,17 @@
 //! over the following frames until every node is laid out.
 #![cfg(feature = "metal")]
 
-#[path = "support/text_fixture.rs"]
-mod text_fixture;
-
-use std::time::Instant;
-
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
 use render_core::budget::VramBudget;
-use render_core::delta::generated_layout_v2::{
-    CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK, KIND_TEXT,
-    OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, SECTION_BIT_TEXT,
-    UPSERT_CORE_SIZE,
-};
+use render_core::delta::generated_layout_v2::{KIND_RECT, KIND_TEXT, SECTION_BIT_TEXT};
 use render_core::metrics::frame_metrics;
+use render_core::platform::metal::offscreen_pair;
+use render_core::render::InstantClock;
 use render_core::render::{Clock, FrameType, RenderState, Viewport, MAX_TEXT_LAYOUTS_PER_FRAME};
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    AlphaType, ColorType, ImageInfo,
+use render_core::testing::delta::{
+    bulk_header, delta, header, upsert_record, write_remove, write_upsert, CoreSpec,
 };
 
 const SURFACE: i32 = 1024;
-const BLEND_NORMAL: u8 = 1;
-
-struct InstantClock {
-    start: Instant,
-}
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.start.elapsed().as_secs_f64() * 1000.0
-    }
-}
 
 /// Scripted clock: every `now_ms` call advances by `step_ms`; models work whose
 /// per-item cost dwarfs the frame budget (the cost-aware min-progress test).
@@ -60,102 +39,46 @@ impl Clock for StepClock {
     }
 }
 
-fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new(
-        (SURFACE, SURFACE),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
-    Some((ctx, surface))
-}
-
-fn core_bytes(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
-    core[OFFSET_KIND] = KIND_TEXT;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_TEXT.to_le_bytes());
-    core
+/// A visible root TEXT node at `(x, y)`, `w`x`h`.
+fn text_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> CoreSpec {
+    CoreSpec::boxed(id, 0, KIND_TEXT, x, y, w, h, SECTION_BIT_TEXT)
 }
 
 /// One-paragraph one-span TEXT section carrying `text` (valid UTF-8).
 fn text_section(text: &str) -> Vec<u8> {
-    text_fixture::solid_text_section(text, 1, 16.0, 0xff000000, 1)
+    render_core::testing::delta::solid_text_section(text, 1, 16.0, 0xff000000, 1)
 }
 
 fn many_text_nodes(count: u32) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&count.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    let mut buf = bulk_header(count);
     for i in 0..count {
-        let core = core_bytes(
-            i + 1,
-            ((i % 16) * 64) as f32,
-            ((i / 16) * 40) as f32,
-            60.0,
-            30.0,
+        let (x, y) = (((i % 16) * 64) as f32, ((i / 16) * 40) as f32);
+        write_upsert(
+            &mut buf,
+            &text_core(i + 1, x, y, 60.0, 30.0),
+            &text_section("budget"),
         );
-        let sections = text_section("budget");
-        buf.push(OP_UPSERT);
-        buf.extend_from_slice(&[0u8; 3]);
-        buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-        buf.extend_from_slice(&core);
-        buf.extend_from_slice(&sections);
     }
     buf
 }
 
 fn two_text_nodes(first_x: f32, second_x: f32) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&2u32.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    let mut buf = bulk_header(2);
     for (id, x, text) in [(1, first_x, "selected"), (2, second_x, "stationary")] {
-        let core = core_bytes(id, x, 40.0, 180.0, 40.0);
-        let sections = text_section(text);
-        buf.extend_from_slice(&[OP_UPSERT, 0, 0, 0]);
-        buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-        buf.extend_from_slice(&core);
-        buf.extend_from_slice(&sections);
+        write_upsert(
+            &mut buf,
+            &text_core(id, x, 40.0, 180.0, 40.0),
+            &text_section(text),
+        );
     }
     buf
 }
 
 #[test]
 fn partial_drag_lays_out_offscreen_selected_text_that_enters_the_viewport() {
-    let (live_ctx, live_screen) = make_metal().expect("Metal device required");
-    let (reference_ctx, reference_screen) = make_metal().expect("Metal device required");
+    let (live_ctx, live_screen) = offscreen_pair(SURFACE, SURFACE).expect("Metal device required");
+    let (reference_ctx, reference_screen) =
+        offscreen_pair(SURFACE, SURFACE).expect("Metal device required");
     let viewport = Viewport {
         scale: 1.0,
         dpr: 1.0,
@@ -176,9 +99,7 @@ fn partial_drag_lays_out_offscreen_selected_text_that_enters_the_viewport() {
     reference.set_fast_mode(false);
     assert_eq!(live.apply_deltas(&two_text_nodes(1_600.0, 2_000.0)), 0);
     assert_eq!(reference.apply_deltas(&two_text_nodes(100.0, 2_000.0)), 0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     for _ in 0..12 {
         live.render(1_000.0, &clock);
         reference.render(1_000.0, &clock);
@@ -197,7 +118,7 @@ fn partial_drag_lays_out_offscreen_selected_text_that_enters_the_viewport() {
 
 #[test]
 fn text_layout_budget_caps_per_frame_and_drains() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("text_budget: no system-default Metal device, skipping");
         return;
     };
@@ -218,9 +139,7 @@ fn text_layout_budget_caps_per_frame_and_drains() {
         "delta must apply cleanly"
     );
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     let mut total_laid = 0u32;
     let mut max_per_frame = 0u32;
     let mut frames = 0u32;
@@ -270,7 +189,7 @@ fn text_layout_budget_guarantees_progress_past_the_deadline() {
     // B#22: a frame whose budget is ALREADY spent when the text pass runs
     // (deadline in the past: the earlier passes ate it) must still make
     // minimum progress, or a heavy scene would defer everything forever.
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("text_budget_progress: no system-default Metal device, skipping");
         return;
     };
@@ -286,9 +205,7 @@ fn text_layout_budget_guarantees_progress_past_the_deadline() {
     const NODES: u32 = 40;
     assert_eq!(state.apply_deltas(&many_text_nodes(NODES)), 0);
 
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     let mut total = 0u32;
     for frame in 0..32 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -314,7 +231,7 @@ fn text_layout_budget_guarantees_progress_past_the_deadline() {
 /// BEFORE the fixed 8-node floor.
 #[test]
 fn min_progress_is_cost_aware_not_count_blind() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("text_budget_cost: no system-default Metal device, skipping");
         return;
     };
@@ -354,7 +271,8 @@ fn min_progress_is_cost_aware_not_count_blind() {
 /// drain (and its textless tile bakes) merely because the camera moved.
 #[test]
 fn returning_to_unchanged_text_reuses_layouts_without_another_drain() {
-    let (ctx, screen) = make_metal().expect("Metal device required for cache regression");
+    let (ctx, screen) =
+        offscreen_pair(SURFACE, SURFACE).expect("Metal device required for cache regression");
     let viewport = Viewport {
         scale: 1.0,
         dpr: 1.0,
@@ -365,9 +283,7 @@ fn returning_to_unchanged_text_reuses_layouts_without_another_drain() {
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     render_core::testing::configure_test_background(&mut state);
     assert_eq!(state.apply_deltas(&many_text_nodes(200)), 0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     let mut layouts = 0;
     for _ in 0..24 {
         state.render(1000.0, &clock);
@@ -401,28 +317,22 @@ fn returning_to_unchanged_text_reuses_layouts_without_another_drain() {
 }
 
 fn one_text_delta(text: &str, w: f32, h: f32, kind: u8) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&1u32.to_le_bytes());
-    buf.extend_from_slice(&0u16.to_le_bytes());
-    let mut core = core_bytes(1, 0.0, 0.0, w, h);
-    core[OFFSET_KIND] = kind;
+    let mut core = CoreSpec {
+        kind,
+        ..text_core(1, 0.0, 0.0, w, h)
+    };
     let sections = if kind == KIND_TEXT {
         text_section(text)
     } else {
-        core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&0u16.to_le_bytes());
+        core.section_mask = 0;
         Vec::new()
     };
-    buf.extend_from_slice(&[OP_UPSERT, 0, 0, 0]);
-    buf.extend_from_slice(&((core.len() + sections.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(&core);
-    buf.extend_from_slice(&sections);
-    buf
+    delta(false, &[upsert_record(&core, &sections)])
 }
 
 fn text_state() -> (RenderState, InstantClock) {
-    let (ctx, screen) = make_metal().expect("Metal device required for cache regression");
+    let (ctx, screen) =
+        offscreen_pair(SURFACE, SURFACE).expect("Metal device required for cache regression");
     let viewport = Viewport {
         scale: 1.0,
         dpr: 1.0,
@@ -441,12 +351,7 @@ fn text_state() -> (RenderState, InstantClock) {
         )),
         0
     );
-    (
-        state,
-        InstantClock {
-            start: Instant::now(),
-        },
-    )
+    (state, InstantClock::new())
 }
 
 fn settle_at(state: &mut RenderState, clock: &InstantClock, tx: f32) -> u32 {
@@ -471,7 +376,6 @@ fn assert_no_text_readbacks(state: &RenderState, change: &str) {
 
 #[test]
 fn offscreen_text_readbacks_reject_content_box_type_delete_and_font_changes() {
-    use render_core::delta::generated_layout_v2::{KIND_RECT, OP_REMOVE};
     for change in [
         "content", "box", "type", "delete", "font", "bulk", "fallback", "emoji",
     ] {
@@ -506,15 +410,9 @@ fn offscreen_text_readbacks_reject_content_box_type_delete_and_font_changes() {
                 0
             ),
             "delete" => {
-                let mut delta = Vec::new();
-                delta.extend_from_slice(&DELTA_MAGIC_BYTES);
-                delta.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-                delta.extend_from_slice(&1u32.to_le_bytes());
-                delta.extend_from_slice(&0u16.to_le_bytes());
-                delta.extend_from_slice(&[OP_REMOVE, 0, 0, 0]);
-                delta.extend_from_slice(&4u32.to_le_bytes());
-                delta.extend_from_slice(&1u32.to_le_bytes());
-                assert_eq!(state.apply_deltas(&delta), 0);
+                let mut remove = header(1, 0);
+                write_remove(&mut remove, 1);
+                assert_eq!(state.apply_deltas(&remove), 0);
             }
             "font" => state.register_font(
                 1,
