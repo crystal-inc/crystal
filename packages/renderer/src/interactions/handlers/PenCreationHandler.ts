@@ -12,7 +12,7 @@ import {
   type PenPreviewState,
   type PenPreviewSubPath,
 } from '../../render-core/chrome/penChromeTypes';
-import { isKey } from '../../shortcuts/matching';
+import { isKey } from '@repo/shared';
 import {
   BaseInputHandler,
   type EscapeContext,
