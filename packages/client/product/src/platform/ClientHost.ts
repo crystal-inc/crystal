@@ -147,7 +147,7 @@ export interface LocalAiHost {
    * signed in in a terminal); with one of its `agent`-type methods that sign-in runs, polled until
    * it settles. Abort cancels it. With a method and an `apiKey` the key signs the agent in through
    * its API-key method (a `signInMethods` entry of kind `api-key`) and the answer comes at once.
-   * The key goes to the helper only: it is never traced, logged or kept. Behind the helper's developer flag; local only.
+   * The key goes to the local helper only.
    */
   connectAgent?(
     agentId: AcpAgentId,
@@ -162,7 +162,7 @@ export interface LocalAiHost {
   ): Promise<void>;
   /**
    * Makes an ACP registry agent runnable on this Mac: the user's own install when it qualifies, otherwise
-   * Crystal's per-version copy. Behind the helper's developer flag; local only.
+   * Crystal's per-version copy. Local only.
    */
   prepareAgent?(
     agentId: `acp:${string}`,
@@ -177,9 +177,7 @@ export interface LocalAiHost {
     provider?: ManagedProvider,
   ): Promise<AgentModelDiscovery>;
   /**
-   * Agents this Mac can run: the native CLIs and, behind the helper's
-   * developer flag, ACP registry agents. Local only; never published to the
-   * server.
+   * Device-local catalog of native CLIs and ACP registry agents this Mac can run.
    */
   agentCatalog?(signal?: AbortSignal): Promise<AgentCatalog>;
   userMcpServers?(signal?: AbortSignal): Promise<UserMcpServerList>;
