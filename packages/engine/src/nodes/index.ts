@@ -167,6 +167,7 @@ export {
   DEFAULT_FONT_WEIGHT,
   DEFAULT_FONT_STYLE,
   DEFAULT_ITALIC,
+  resolveLeafFontTuple,
 } from './text/fontDefaults';
 export {
   nodeImageKeys,

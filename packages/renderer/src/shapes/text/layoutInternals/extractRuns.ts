@@ -1,7 +1,8 @@
 import {
   DEFAULT_FONT_FAMILY,
-  DEFAULT_FONT_STYLE,
   DEFAULT_FONT_WEIGHT,
+  DEFAULT_ITALIC,
+  resolveLeafFontTuple,
   resolveTextRunFills,
 } from '@repo/engine/nodes';
 import { rgbaToCss } from '@repo/paint';
@@ -37,11 +38,17 @@ export function extractRuns(
       (child.marks ?? []).map((m) => [m.type, m.attrs?.value]),
     ) as Record<string, unknown>;
     const fontSize = (marks.fontSize as number) ?? 16;
-    const fontFamily = (marks.fontFamily as string) ?? DEFAULT_FONT_FAMILY;
-    const fontWeight = (marks.fontWeight as number) ?? DEFAULT_FONT_WEIGHT;
-    const fontStyle =
-      (marks.fontStyle as UnwrappedRun['fontStyle'] | undefined) ??
-      DEFAULT_FONT_STYLE;
+    const font = resolveLeafFontTuple(
+      child.marks,
+      DEFAULT_FONT_FAMILY,
+      DEFAULT_FONT_WEIGHT,
+      DEFAULT_ITALIC,
+    );
+    const fontFamily = font.family;
+    const fontWeight = font.weight;
+    const fontStyle: UnwrappedRun['fontStyle'] = font.italic
+      ? 'italic'
+      : 'normal';
     // This read-only sample is for caret chrome; render-core paints full Fill.
     const fill = [...resolveTextRunFills(child.marks, [])]
       .reverse()

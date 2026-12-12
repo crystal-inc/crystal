@@ -23,6 +23,9 @@ function keysReadByFlattenTextDoc(): Set<string> {
   for (const [, key] of SOURCE.matchAll(/case '([A-Za-z]+)'/g)) keys.add(key!);
   for (const [, key] of SOURCE.matchAll(/attrs\??\.([A-Za-z]+)/g))
     if (key !== 'value') keys.add(key!);
+  // The font tuple marks are read through the engine's one resolver.
+  if (SOURCE.includes('resolveLeafFontTuple('))
+    for (const key of ['fontFamily', 'fontWeight', 'fontStyle']) keys.add(key);
   return keys;
 }
 

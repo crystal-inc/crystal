@@ -1,9 +1,10 @@
 import * as Y from 'yjs';
 import {
   DEFAULT_FONT_FAMILY,
-  DEFAULT_FONT_STYLE,
+  DEFAULT_ITALIC,
   DEFAULT_FONT_WEIGHT,
   textFragmentToPmJson,
+  resolveLeafFontTuple,
   resolveTextRunFills,
 } from '@repo/engine/nodes';
 import type { BaseNode, TextComponent } from '@repo/engine/nodes';
@@ -317,9 +318,12 @@ function resolveMarks(
   marks: PmNode['marks'],
   defaultFills: readonly Fill[] = [],
 ): ResolvedMarks {
-  let family = DEFAULT_FONT_FAMILY;
-  let weight = DEFAULT_FONT_WEIGHT;
-  let italic = DEFAULT_FONT_STYLE === ('italic' as string);
+  const { family, weight, italic } = resolveLeafFontTuple(
+    marks,
+    DEFAULT_FONT_FAMILY,
+    DEFAULT_FONT_WEIGHT,
+    DEFAULT_ITALIC,
+  );
   let fontSize = 16;
   let lineHeight: { value: number; unit: FlatTextSpan['lineHeightUnit'] } = {
     value: 0,
@@ -342,15 +346,6 @@ function resolveMarks(
   for (const mark of marks ?? []) {
     const value = mark.attrs?.value;
     switch (mark.type) {
-      case 'fontFamily':
-        if (typeof value === 'string' && value.length > 0) family = value;
-        break;
-      case 'fontWeight':
-        if (typeof value === 'number') weight = value;
-        break;
-      case 'fontStyle':
-        if (typeof value === 'string') italic = value === 'italic';
-        break;
       case 'fontSize':
         if (typeof value === 'number') fontSize = value;
         break;
