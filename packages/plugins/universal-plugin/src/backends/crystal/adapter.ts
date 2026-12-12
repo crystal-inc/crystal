@@ -9,7 +9,7 @@ import type { Constraints } from '../../constraints';
 import type { LayoutGrid } from '../../layoutGrid';
 import { hexToCrystalRGBA } from '../../convert/crystal/color';
 import type { RichNodeSnapshot } from '../../ir/read';
-import { assertNeutralBlendMode, type BlendMode } from '../../blendMode';
+import { assertNeutralBlendMode } from '../../blendMode';
 import type { Paint } from '../../paint';
 import type { ImageNodePropertiesPatch } from '../../image';
 import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../../flexLayout';
@@ -260,8 +260,8 @@ const toNeutralFill = (f: CrystalFill): Paint => {
 /**
  * A raw {@link CrystalRichNode} → the neutral {@link RichNodeSnapshot}. Fills /
  * strokes / effects route through the host→neutral converters, so an unmappable
- * host paint / gradient stroke / effect throws a typed {@link Unavailable} at the
- * READ boundary, never a silent drop. A program fill / stroke / effect has no
+ * host paint / gradient stroke / effect, or a crystal-only node blend mode, throws a
+ * typed {@link Unavailable} at the READ boundary, never a silent drop. A program fill / stroke / effect has no
  * neutral form, so it is omitted from the snapshot with a `programItem`
  * {@link DegradeWarning} instead of failing the whole read.
  */
@@ -297,6 +297,10 @@ export const crystalRichNodeToNeutral = (
     omitted(e, 'effect');
     return false;
   });
+  // crystal's own `linear-dodge` / `linear-burn` have no neutral form, and the
+  // write path refuses them, so reading one is an `Unavailable` too.
+  const blendMode = g.blendMode;
+  assertNeutralBlendMode('crystal', blendMode);
   return {
     id: nodeId(g.id),
     kind: g.type,
@@ -313,7 +317,7 @@ export const crystalRichNodeToNeutral = (
     strokes: strokes.map((s) => crystalConverter.strokeToNeutral(s)),
     cornerRadius: toNeutralCorner(g.cornerRadius),
     effects: effects.map((e) => crystalConverter.effectToNeutral(e)),
-    blendMode: g.blendMode as BlendMode,
+    blendMode,
     parentId: g.parentId === null ? null : nodeId(g.parentId),
     childrenIds: g.childrenIds.map((id) => nodeId(id)),
     ...(g.characters !== undefined ? { characters: g.characters } : {}),

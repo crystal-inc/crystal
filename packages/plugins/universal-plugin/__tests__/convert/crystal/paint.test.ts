@@ -81,6 +81,44 @@ describe('crystal program items', () => {
   });
 });
 
+describe('crystal node blend mode read', () => {
+  const nodeWith = (blendMode: string) =>
+    ({
+      id: 'n1',
+      type: 'rect',
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      rotation: 0,
+      name: 'N',
+      opacity: 1,
+      visible: true,
+      locked: false,
+      fills: [],
+      strokes: [],
+      effects: [],
+      blendMode,
+      parentId: null,
+      childrenIds: [],
+    }) as unknown as CrystalRichNode;
+
+  it('reads a neutral blend mode as is', () => {
+    expect(crystalRichNodeToNeutral(nodeWith('multiply')).blendMode).toBe(
+      'multiply',
+    );
+  });
+
+  it.each(['linear-dodge', 'linear-burn'])(
+    'reports crystal-only %s as Unavailable instead of a value it cannot write back',
+    (mode) => {
+      expect(() => crystalRichNodeToNeutral(nodeWith(mode))).toThrow(
+        Unavailable,
+      );
+    },
+  );
+});
+
 describe('crystal linear-gradient angle', () => {
   // Crystal draws a linear gradient along (cos θ, sin θ) in y-down space
   // (render-core render/paints/shaders.rs); Penpot along its end - start points.
