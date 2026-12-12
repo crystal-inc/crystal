@@ -38,4 +38,8 @@ export type {
   SnapCornerMatch,
 } from './types';
 
-export { reconcileSnapGuides } from './reconcileSnapGuides';
+export {
+  measureSnapWriteError,
+  reconcileSnapGuides,
+  type SnapWriteError,
+} from './reconcileSnapGuides';

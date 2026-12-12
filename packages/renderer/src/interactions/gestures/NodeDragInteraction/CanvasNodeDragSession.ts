@@ -1839,7 +1839,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         if (setGuides) {
           measureDevWork(
             'drag.guide-bounds',
-            () => setGuides(reconcileSnapGuides(frame.bounds, guides)),
+            () =>
+              setGuides(
+                reconcileSnapGuides(frame.bounds, guides, frame.writeError),
+              ),
             () => ({
               roots: active.sourceRootIds.length,
               guides: guides.length,
@@ -1901,12 +1904,39 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         let maxX = -Infinity;
         let maxY = -Infinity;
         let hasRoots = false;
+        // What the whole-pixel write moved each root off the exact snapped
+        // translation; a guide short by that much is still a snap.
+        const writeError = { x: 0, y: 0 };
+        const startPositions = this.multiSelect.getStartPositions();
         for (const id of this.duplicateVisible
           ? (this.duplicate?.rootIds ?? [])
           : active.sourceRootIds) {
           const target = plan.worldTargets.get(id);
           const node = target ? graph.getNode(id) : null;
           if (!target || !node) continue;
+          const sourceId = this.sourceIdFor(id);
+          const start =
+            sourceId === active.nodeId
+              ? { x: active.nodeStartWorldX, y: active.nodeStartWorldY }
+              : startPositions.get(sourceId);
+          if (start) {
+            writeError.x = Math.max(
+              writeError.x,
+              Math.abs(
+                target.x -
+                  start.x -
+                  (active.lastTargetX - active.nodeStartWorldX),
+              ),
+            );
+            writeError.y = Math.max(
+              writeError.y,
+              Math.abs(
+                target.y -
+                  start.y -
+                  (active.lastTargetY - active.nodeStartWorldY),
+              ),
+            );
+          }
           const x2 = target.x + node.components.transform.width;
           const y2 = target.y + node.components.transform.height;
           minX = Math.min(minX, target.x, x2);
@@ -1920,6 +1950,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             reconcileSnapGuides(
               { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
               guides,
+              writeError,
             ),
           );
         else guideStore?.clearGuides();

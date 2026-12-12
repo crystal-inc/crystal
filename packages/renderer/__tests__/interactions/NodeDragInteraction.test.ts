@@ -5468,3 +5468,55 @@ it('drops a projected Hug guide when another owner resizes a layout input', () =
     drag.cancel('pointer-cancel');
   }
 });
+
+describe('NodeDragInteraction: a snap shows its guide', () => {
+  const xGuides = (s: Setup) =>
+    s.snapGuides.getGuides().filter((guide) => guide.axis === 'x');
+
+  // Centring a 100-wide box on a 101-wide one needs x = .5. A layer the
+  // preview writes in whole pixels (here one still carrying the absolute
+  // item settings it had inside an Auto Layout) lands half a pixel short and
+  // is still snapped, so its guide must stay.
+  it.each([
+    { parent: 'page', nested: false },
+    { parent: 'frame', nested: true },
+  ])(
+    'keeps the centre guide through the whole-pixel write (parent=$parent)',
+    ({ nested }) => {
+      const s = setup({ second: true, withFrame: nested, select: ['r1'] });
+      s.graph.updateComponent('r1', 'layoutChild', {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        participation: 'absolute',
+      });
+      s.graph.updateComponent('r2', 'transform', {
+        x: 200,
+        y: 300,
+        width: 101,
+        height: 40,
+      });
+      if (nested) {
+        s.graph.updateComponent('f1', 'transform', {
+          x: 0,
+          y: 0,
+          width: 700,
+          height: 700,
+        });
+        s.graph.moveNode('r1', 'f1');
+        s.graph.moveNode('r2', 'f1');
+      }
+      const drag = startSession(s, 'r1', { x: 50, y: 50 });
+      try {
+        // r1's centre at 250.6: 0.1 from r2's centre at 250.5.
+        drag.sample(at(240.6, 50));
+        const x = s.presence.current?.overrides.get('r1')?.transform?.x;
+        expect(Number.isInteger(x)).toBe(true);
+        expect(Math.abs(x! + 50 - 250.5)).toBe(0.5);
+        expect(xGuides(s)).toEqual([
+          expect.objectContaining({ axis: 'x', value: 250.5, sourceId: 'r2' }),
+        ]);
+      } finally {
+        drag.cancel('pointer-cancel');
+      }
+    },
+  );
+});

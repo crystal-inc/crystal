@@ -2683,6 +2683,36 @@ describe('CreationHandler: alignment while drawing', () => {
     });
     expect(h.snapGuideStore.getGuides()).toMatchObject([]);
   });
+
+  it('keeps the guide when the snapped edge sits on a half pixel the write rounds', async () => {
+    // The growing edge snaps onto an odd-width target's centre (150.5); the
+    // size is written in whole pixels, so the edge ends half a pixel off it.
+    const h = makeHarness();
+    const target = createNode('rect', {
+      transform: { x: 100, y: 300, width: 101, height: 100, rotation: 0 },
+    });
+    h.graph.addNode(target);
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    await h.handler.onPointerMove(move(150.2, 98), canvas);
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.id !== target.id,
+    )!;
+    const width = h.presence.getLocalPresence()?.overrides.get(created.id)
+      ?.transform?.width;
+    expect(Number.isInteger(width)).toBe(true);
+    expect(h.snapGuideStore.getGuides()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          axis: 'x',
+          value: 150.5,
+          sourceId: target.id,
+        }),
+      ]),
+    );
+    h.handler.onPointerCancel?.(canvas);
+  });
 });
 
 describe('CreationHandler: drawing alignment boundaries', () => {

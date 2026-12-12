@@ -40,6 +40,7 @@ import {
   type ContainedSiblingCaptureActivation,
   type ReversibleSiblingReparent,
 } from '@repo/engine/operations';
+import { measureSnapWriteError } from '@repo/engine/snapping';
 import { hasAutoLayout } from '@repo/engine/layout';
 import type {
   CanvasHistoryReceipt,
@@ -680,11 +681,17 @@ export class CreationHandler extends BaseInputHandler {
           : rawPatch.transform,
       };
       const origin = this.localCreationPoint({ x: 0, y: 0 });
-      this.snapSession?.publishFinalBounds({
-        ...patch.transform,
-        x: patch.transform.x - origin.x,
-        y: patch.transform.y - origin.y,
+      const worldBox = (transform: typeof rawPatch.transform) => ({
+        x: transform.x - origin.x,
+        y: transform.y - origin.y,
+        width: transform.width,
+        height: transform.height,
       });
+      const written = worldBox(patch.transform);
+      this.snapSession?.publishFinalBounds(
+        written,
+        measureSnapWriteError(worldBox(rawPatch.transform), written),
+      );
       return patch;
     }
     const start = { x: this.startX, y: this.startY };

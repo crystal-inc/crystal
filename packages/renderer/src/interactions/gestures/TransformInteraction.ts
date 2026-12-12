@@ -25,8 +25,10 @@ import {
 import {
   getSnapTargets,
   getObjectSnapThreshold,
+  measureSnapWriteError,
   reconcileSnapGuides,
   type SnapLine,
+  type SnapWriteError,
 } from '@repo/engine/snapping';
 import {
   componentFieldTarget,
@@ -1147,6 +1149,9 @@ export class TransformInteraction implements CanvasInteraction {
     // Normalize through the engine-owned per-type write policy so the preview
     // and the persisted transform use the same precision.
     const normalizedUpdates = new Map<string, Partial<TransformComponent>>();
+    // The same boxes before the whole-pixel write: a snap guide may be short
+    // by what that write moved an edge, and by nothing else.
+    const exactUpdates = new Map<string, Partial<TransformComponent>>();
     const fillExtents = this.state.fillExtents;
     for (const [id, update] of updates) {
       const node = graph.getNode(id);
@@ -1187,6 +1192,7 @@ export class TransformInteraction implements CanvasInteraction {
               }),
             }
           : partial;
+      exactUpdates.set(id, bounded);
       normalizedUpdates.set(
         id,
         node ? normalizeTransformForWrite(node.type, bounded) : bounded,
@@ -1391,6 +1397,7 @@ export class TransformInteraction implements CanvasInteraction {
     // writing the original parent-local patch without conversion.
     const gesture = this.state.gesture;
     const feedbackPoints: Point[] = [];
+    let writeError: SnapWriteError = { x: 0, y: 0 };
     const overrides = new Map<string, NodeComponentOverride>();
     for (const id of previewIds) {
       const node = graph.getNode(id);
@@ -1456,7 +1463,7 @@ export class TransformInteraction implements CanvasInteraction {
         transform.flipHorizontal = partial.flipHorizontal;
       }
 
-      if (selectedIds.has(id))
+      if (selectedIds.has(id)) {
         feedbackPoints.push(
           { x: transform.x, y: transform.y },
           {
@@ -1464,6 +1471,20 @@ export class TransformInteraction implements CanvasInteraction {
             y: transform.y + transform.height,
           },
         );
+        const exact = exactUpdates.get(id);
+        if (exact) {
+          writeError = measureSnapWriteError(
+            {
+              x: (exact.x ?? committed.x) + offset.x,
+              y: (exact.y ?? committed.y) + offset.y,
+              width: exact.width ?? committed.width,
+              height: exact.height ?? committed.height,
+            },
+            transform,
+            writeError,
+          );
+        }
+      }
 
       // Preview on the presence overlay (the gesture's `kind` stamps the frame).
       // The committed graph is NEVER touched mid-drag. Constraint children ride
@@ -1487,7 +1508,11 @@ export class TransformInteraction implements CanvasInteraction {
     });
     const store = this.context.getPlugin<SnapGuideStore>('snap');
     const guides = feedbackPoints.length
-      ? reconcileSnapGuides(boundsFromPoints(feedbackPoints), snapFeedback)
+      ? reconcileSnapGuides(
+          boundsFromPoints(feedbackPoints),
+          snapFeedback,
+          writeError,
+        )
       : [];
     if (guides.length) store?.setGuides(guides);
     else store?.clearGuides();

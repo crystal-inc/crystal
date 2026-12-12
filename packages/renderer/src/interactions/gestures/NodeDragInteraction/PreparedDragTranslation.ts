@@ -3,6 +3,7 @@
  * scene and hierarchy are unchanged. Structural edits use the ordinary plan.
  */
 import type { Affine2D, Bounds, Point } from '@repo/engine/geometry';
+import type { SnapWriteError } from '@repo/engine/snapping';
 import { isCurrentFlexFlowChild } from '@repo/engine/layout';
 import {
   normalizeTransformForWrite,
@@ -33,6 +34,9 @@ interface Member {
 export interface TranslationFrame {
   readonly presence: NodePresenceFrame;
   readonly bounds: Bounds;
+  /** How far, per axis, the whole-pixel write moved any member off the exact
+   *  translation: what a snap guide may be short by and still be a snap. */
+  readonly writeError: SnapWriteError;
 }
 
 export class PreparedDragTranslation {
@@ -177,6 +181,7 @@ export class PreparedDragTranslation {
           : {}),
       },
       bounds,
+      writeError: { x: errorX, y: errorY },
     };
   }
 
