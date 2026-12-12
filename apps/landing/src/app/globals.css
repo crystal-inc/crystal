@@ -533,10 +533,11 @@ html {
   width: 44%;
   margin: 0;
   overflow: hidden;
-  /* The editor window's own edge, corners and lift. */
-  border: 1px solid rgb(10 10 13 / 12%);
+  /* The editor window's own edge, grey, corners and lift, never a
+     terminal's black. */
+  border: 1px solid var(--editor-edge);
   border-radius: 16px;
-  background: #0b0b0b;
+  background: #f2f2f2;
   box-shadow:
     0 2px 6px rgb(10 31 122 / 10%),
     0 24px 64px rgb(10 31 122 / 28%);
@@ -631,20 +632,13 @@ html {
 }
 
 /* The window behind steps back, so the one in front reads as the one at
-   work (and, over MCP, is the larger, below). The terminal is let through
-   to the sky (a filter, apart from its arrival's opacity); the editor's own scene veils it in white until the MCP
-   agent starts on its canvas (agent-turn/window.css). */
+   work (and, over MCP, is the larger, below): both stay solid, and only the
+   one at work has its traffic lights in colour (the scenes). The editor's
+   own scene veils it in white until the MCP agent starts on its canvas
+   (agent-turn/window.css). */
 .hero-terminal {
   transform-origin: 0 100%;
-  transition:
-    filter 240ms ease,
-    scale 420ms var(--motion-out);
-}
-
-.hero-preview[data-merged]
-  .hero-window:not([data-hero-mode='mcp'])
-  .hero-terminal {
-  filter: opacity(0.65);
+  transition: scale 420ms var(--motion-out);
 }
 
 /* Over MCP the terminal is the larger: it grows from its lower left, up over

@@ -1,0 +1,62 @@
+/* The window's traffic lights in colour, as macOS 27 Golden Gate draws
+   them on the window that has focus, measured from its own screenshots:
+   each a disc lit from below, its colour deeper at the top and lighter at
+   the foot, inside a fine rim of a darker shade that darkens most at its
+   sides, with no gloss over it.
+   14pt across, 9pt apart. The paints are variables, so any window's lights
+   can wear them (the agent-turn terminal's too). */
+:root {
+  --light-close: linear-gradient(#fc6d64, #f38b83);
+  --light-close-rim: #d9443d;
+  --light-minimize: linear-gradient(#fab930, #fdd248);
+  --light-minimize-rim: #dc9a14;
+  --light-zoom: linear-gradient(#60cf2e, #95d97a);
+  --light-zoom-rim: #4fa834;
+  /* The rim's shade gathers at the sides: an ellipse reaching the sides but
+     not the top and foot. */
+  --light-sides: radial-gradient(
+    50% 60% at 50% 50%,
+    rgb(0 0 0 / 0%) 78%,
+    rgb(0 0 0 / 16%) 100%
+  );
+}
+
+/* Laid over the titlebar capture's grey lights (14px, 9px apart, 18px from the left
+   and 15px from the top). A scene shows them where its
+   window is the one at work (`data-active`, or a rule of its own);
+   elsewhere the capture's grey stays, as on a window behind. */
+.traffic-lights {
+  position: absolute;
+  top: 15px;
+  left: 18px;
+  z-index: 1;
+  display: flex;
+  gap: 9px;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.traffic-lights[data-active] {
+  visibility: visible;
+}
+
+.traffic-lights i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+.traffic-lights i:nth-child(1) {
+  background: var(--light-sides), var(--light-close);
+  box-shadow: inset 0 0 0 0.5px var(--light-close-rim);
+}
+
+.traffic-lights i:nth-child(2) {
+  background: var(--light-sides), var(--light-minimize);
+  box-shadow: inset 0 0 0 0.5px var(--light-minimize-rim);
+}
+
+.traffic-lights i:nth-child(3) {
+  background: var(--light-sides), var(--light-zoom);
+  box-shadow: inset 0 0 0 0.5px var(--light-zoom-rim);
+}

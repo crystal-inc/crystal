@@ -1,6 +1,8 @@
 import type { JSX } from 'react';
 import type { Copy } from '../content/i18n/copy-type';
-import { ProviderMark, type ProviderMarkName } from './provider-marks';
+import { McpTranscript } from './mcp-transcript';
+import { ProviderField } from './provider-field';
+import type { ProviderMarkName } from './provider-marks';
 import { SceneFrame } from './scene-frame';
 import { ToolkitIcon, type ToolkitIconName } from './toolkit-icons';
 
@@ -20,9 +22,10 @@ const NOTE_ICONS: Readonly<Record<string, ToolkitIconName>> = {
 
 /**
  * What a tile shows: the editor itself, never a mock-up. The agent plays its
- * turn in the editor's chat, MCP the same turn from Claude Code's terminal.
+ * turn in the editor's chat; MCP is the same turn as Claude Code prints it,
+ * written out on the card's ground when pointed at.
  */
-type Visual = { kind: 'window' } | { kind: 'terminal' };
+type Visual = { kind: 'window' } | { kind: 'transcript' };
 
 /** The capabilities shown at work, in the grid's order; `wide` spans two of
  * its three columns. Every other row is told in a card of text: under a
@@ -36,7 +39,7 @@ const TILES: readonly {
 }[] = [
   { id: 'agent', visual: { kind: 'window' }, wide: true },
   // Beside the agent: MCP, and under it the AI you bring.
-  { id: 'mcp', visual: { kind: 'terminal' }, under: 'plan' },
+  { id: 'mcp', visual: { kind: 'transcript' }, under: 'plan' },
 ];
 
 /**
@@ -45,13 +48,7 @@ const TILES: readonly {
  * work above its caption; the rest are told in cards of their own, under
  * its icon. A caption is the capability, then what it gives you.
  */
-export function ToolkitTiles({
-  copy,
-  scenes,
-}: {
-  copy: Copy['toolkit'];
-  scenes: Copy['agentSection'];
-}): JSX.Element {
+export function ToolkitTiles({ copy }: { copy: Copy['toolkit'] }): JSX.Element {
   const byId = new Map(copy.rows.map((row) => [row.id, row]));
   const tiled = new Set(
     TILES.flatMap((tile) => (tile.under ? [tile.id, tile.under] : [tile.id])),
@@ -73,11 +70,7 @@ export function ToolkitTiles({
             key={id}
           >
             <div className='toolkit-stage' data-visual={visual.kind}>
-              <TileVisual
-                agentAlt={copy.agentAlt}
-                scenes={scenes}
-                visual={visual}
-              />
+              <TileVisual agentAlt={copy.agentAlt} visual={visual} />
             </div>
             <Caption row={row} />
           </li>
@@ -150,65 +143,20 @@ function NoteIcon({ id }: { id: string }): JSX.Element {
   );
 }
 
-/** Keys in the providers' field: a fixed grid, so the marks sit on two of
- * them, at its centre (toolkit.css). */
-const FIELD_KEYS = 8 * 5;
-
-/**
- * The providers, as the card's ground: a field of the editor's blank keys
- * fading into the card, and on the middle two of them the providers' marks,
- * raised.
- */
-function ProviderField({
-  marks,
-}: {
-  marks: readonly ProviderMarkName[];
-}): JSX.Element {
-  return (
-    <span aria-hidden='true' className='toolkit-providers'>
-      <span className='toolkit-providers-field'>
-        {Array.from({ length: FIELD_KEYS }, (_, index) => (
-          <span key={index} />
-        ))}
-      </span>
-      <span className='toolkit-providers-marks'>
-        {marks.map((name) => (
-          <span className='toolkit-provider' key={name}>
-            <ProviderMark name={name} size={26} />
-          </span>
-        ))}
-      </span>
-    </span>
-  );
-}
-
 function TileVisual({
   agentAlt,
-  scenes,
   visual,
 }: {
   agentAlt: string;
-  scenes: Copy['agentSection'];
   visual: Visual;
 }): JSX.Element {
-  if (visual.kind === 'window')
-    return (
-      <SceneFrame
-        className='toolkit-scene toolkit-window-scene'
-        label={agentAlt}
-        src='/scenes/agent-build.html'
-        width={1280}
-      />
-    );
+  if (visual.kind === 'transcript') return <McpTranscript />;
   return (
-    <div className='toolkit-terminal'>
-      <SceneFrame
-        className='toolkit-scene toolkit-terminal-scene'
-        label={scenes.terminal.alt}
-        segment='mcp'
-        src='/scenes/agent-turn.html?view=terminal'
-        width={563}
-      />
-    </div>
+    <SceneFrame
+      className='toolkit-scene toolkit-window-scene'
+      label={agentAlt}
+      src='/scenes/agent-build.html'
+      width={1280}
+    />
   );
 }

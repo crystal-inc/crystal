@@ -66,15 +66,6 @@
   min-height: 0;
 }
 
-/* In that shorter stage, Claude Code's terminal rises from below: its foot,
-   where the agent's calls are, in view; its top cut by the stage. */
-.toolkit-tile[data-under] .toolkit-terminal {
-  position: absolute;
-  bottom: 18px;
-  left: 5%;
-  width: 90%;
-}
-
 /* The stage sits inside the frame, its corners following the card's. */
 .toolkit-stage {
   position: relative;
@@ -92,10 +83,187 @@
   aspect-ratio: 16 / 10;
 }
 
-.toolkit-stage[data-visual='terminal'] {
-  display: grid;
+/* MCP's terminal stands on the card's own face, as the providers' keys do
+   under it: no stage drawn around it. */
+.toolkit-stage[data-visual='transcript'] {
+  background: none;
+  box-shadow: none;
   aspect-ratio: auto;
-  place-items: center;
+}
+
+/* ——— MCP: Claude Code's turn in a terminal drawn as the editor's window,
+   in the ink of the page, not a terminal's black. Its foot, where the latest
+   line is, stays in view; its top dissolves under the window's bar. It stands where the
+   turn has begun; pointed at, the turn goes on from there, each next line
+   rising in at the foot and typed out, and it stops where it has got to
+   when the pointer leaves. */
+/* The window rises from the stage's foot, as the editor's window is drawn
+   in the agent's tile, in the providers' keys' own fill and hairline: the
+   shell with its lights, the turn written straight on it. */
+.mcp-window {
+  position: absolute;
+  inset: 18px 18px 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgb(10 10 13 / 7%);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: var(--editor-subtle);
+  /* Its foot dissolves into the card, as the providers' field does. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent);
+  mask-image: linear-gradient(to bottom, #000 62%, transparent);
+}
+
+.mcp-bar {
+  display: flex;
+  height: 30px;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  color: var(--editor-muted);
+  font-size: 11px;
+}
+
+.mcp-lights {
+  display: flex;
+  gap: 6px;
+}
+
+.mcp-lights i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgb(10 10 13 / 12%);
+}
+
+.mcp-transcript {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 14px 16px 44px;
+  overflow: hidden;
+  color: #0a0a0d;
+  font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 22%);
+  mask-image: linear-gradient(to bottom, transparent, #000 22%);
+}
+
+.mcp-line {
+  display: grid;
+  max-height: 4.65em;
+  /* Lines keep their height: past the stage, the oldest leave at its top. */
+  flex-shrink: 0;
+  grid-template-columns: 16px minmax(0, 1fr);
+  margin: 5px 0 0;
+  overflow: hidden;
+}
+
+.mcp-line[data-later] {
+  display: none;
+}
+
+.mcp-mark {
+  color: var(--editor-muted);
+}
+
+.mcp-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-line[data-kind='prompt'] {
+  margin-bottom: 6px;
+}
+
+.mcp-line[data-kind='prompt'] .mcp-text {
+  white-space: normal;
+}
+
+.mcp-line[data-kind='call'] .mcp-text {
+  color: rgb(10 10 13 / 66%);
+}
+
+.mcp-line[data-kind='call'] b {
+  color: #0a0a0d;
+  font-weight: 600;
+}
+
+.mcp-line[data-kind='call'] .mcp-mark {
+  color: #3550e0;
+}
+
+.mcp-line[data-kind='result'] {
+  padding-left: 16px;
+  color: var(--editor-muted);
+}
+
+.mcp-line[data-kind='reply'] {
+  margin-top: 11px;
+}
+
+.mcp-input {
+  margin-top: 12px;
+  padding-top: 10px;
+  box-shadow: inset 0 1px 0 rgb(10 10 13 / 8%);
+}
+
+.mcp-caret {
+  display: inline-block;
+  width: 7px;
+  height: 1.2em;
+  background: rgb(10 10 13 / 70%);
+  vertical-align: text-bottom;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  /* The turn runs only while pointed at, and holds wherever it has got to
+     when the pointer leaves; pointed at again, it goes on from there. */
+  .mcp-line[data-later] {
+    display: grid;
+    animation: mcp-arrive 900ms both paused;
+    animation-delay: calc(var(--line) * 620ms + 200ms);
+  }
+
+  .toolkit-tile:hover .mcp-line[data-later] {
+    animation-play-state: running;
+  }
+
+  .toolkit-tile:hover .mcp-caret {
+    animation: mcp-blink 1s steps(1, end) infinite;
+  }
+}
+
+/* A line arrives: room opens at the foot, then its words type in. */
+@keyframes mcp-arrive {
+  0% {
+    max-height: 0;
+    margin-top: 0;
+    clip-path: inset(0 100% 0 0);
+    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  22% {
+    clip-path: inset(0 100% 0 0);
+    animation-timing-function: steps(24, end);
+  }
+
+  100% {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes mcp-blink {
+  50% {
+    opacity: 0;
+  }
 }
 
 /* The caption: the capability in ink, what it gives you beneath it. */
@@ -152,6 +320,7 @@
   --key-gap: 12px;
 
   position: relative;
+  perspective: 700px;
   display: grid;
   min-height: 168px;
   flex: 1;
@@ -179,6 +348,24 @@
   grid-auto-rows: var(--key);
   gap: var(--key-gap);
   translate: -50% -50%;
+}
+
+/* Pointed at, the card is looked into (pointer-depth.ts): the field of keys
+   is one plane, the marks two of its keys, and the whole plane turns a
+   little towards the pointer; the pointer gone, it settles back. Field and
+   marks share their centre, so one transform keeps them one plane. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .toolkit-providers-field,
+  .toolkit-providers-marks {
+    transition: transform 700ms var(--motion-out);
+    transform: translate3d(
+        calc(var(--pointer-x, 0) * 6px),
+        calc(var(--pointer-y, 0) * 5px),
+        0
+      )
+      rotateX(calc(var(--pointer-y, 0) * -9deg))
+      rotateY(calc(var(--pointer-x, 0) * 11deg));
+  }
 }
 
 .toolkit-providers-field > span {
@@ -245,22 +432,6 @@
   aspect-ratio: 16 / 10;
 }
 
-/* Claude Code's terminal, standing on its stage. */
-.toolkit-terminal {
-  width: 84%;
-  overflow: hidden;
-  border: 1px solid rgb(10 10 13 / 12%);
-  border-radius: 14px;
-  background: #0b0b0b;
-}
-
-.toolkit-terminal-scene {
-  --embed-width: 563;
-
-  width: 100%;
-  aspect-ratio: 563 / 500;
-}
-
 /* The last card of text fills what its row of three leaves. */
 @media (min-width: 1100px) {
   .toolkit-note[data-span='2'] {
@@ -278,14 +449,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .toolkit-stage[data-visual='terminal'] {
+  .toolkit-stage[data-visual='transcript'] {
     aspect-ratio: 764 / 480;
-  }
-
-  .toolkit-terminal,
-  .toolkit-tile[data-under] .toolkit-terminal {
-    position: static;
-    width: min(64%, 360px);
   }
 
   .toolkit-tile[data-under] .toolkit-stage {

@@ -1,6 +1,8 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AgentChat } from '@/features/editor/ui/agent-chat/AgentChat';
+import { RouterProvider } from '@/navigation/RouterProvider';
+import { installClientHost } from '@/platform/clientHostRegistry';
 import { PanelRightOpen, X } from '@repo/ui-kit/icons';
 import { AgentWorkIndicator } from '@/features/agent/ui/AgentWorkIndicator';
 import { buildAgentChatView } from '@/features/agent/domain/agentChatView';
@@ -135,16 +137,36 @@ function chat(count, running) {
   };
 }
 
+/*
+ * The chat reaches for the editor's router (its settings link), as it does
+ * inside ProductApp: a host whose address stays on the editor and never
+ * moves, since nothing is clicked in a render.
+ */
+installClientHost({
+  navigation: {
+    currentPath: () => '/',
+    currentQuery: () => '',
+    currentHash: () => '',
+    replace: () => {},
+    push: () => {},
+    back: () => {},
+    forward: () => {},
+    subscribe: () => () => {},
+  },
+});
+
 /** The chat column's body at one moment: the transcript and the composer. */
 function stage(count, running) {
   return renderToStaticMarkup(
-    <AgentChat.Provider value={chat(count, running)}>
-      <AgentChat.Timeline />
-      {/* As AgentChatPanel lays it out. */}
-      <div className='shrink-0 px-3 pb-3'>
-        <AgentChat.Composer />
-      </div>
-    </AgentChat.Provider>,
+    <RouterProvider>
+      <AgentChat.Provider value={chat(count, running)}>
+        <AgentChat.Timeline />
+        {/* As AgentChatPanel lays it out. */}
+        <div className='shrink-0 px-3 pb-3'>
+          <AgentChat.Composer />
+        </div>
+      </AgentChat.Provider>
+    </RouterProvider>,
   );
 }
 
