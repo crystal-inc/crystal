@@ -4,6 +4,7 @@ import {
   agentIdOfDeviceAdapter,
   hasAtMostCodePoints,
   splitCanvasReferences,
+  type AgentAccessMode,
   type AgentEditorContext,
 } from '@repo/api-contracts';
 import { useAgentDocumentKey } from './useAgentDocumentKey';
@@ -44,6 +45,7 @@ import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/D
 import { getClientHost, type PickedFile } from '@/platform';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { readCanvasReferenceLabel } from '../application/canvasReferenceLabel';
+import { agentAccessModeSessionKey } from '../application/agentAccessModeStorage';
 import {
   captureAgentChatLaunch,
   startAgentChat,
@@ -62,6 +64,7 @@ import {
   type AgentChatState,
 } from '../domain/agentChatView';
 import { activeAgentTurn } from '../domain/agentTimeline';
+import { accessModeAfterSwitch } from '../domain/agentAccessModes';
 import { isAgentOutgoingDelivered } from '../domain/agentOutgoing';
 import {
   agentPromptHistory,
@@ -78,6 +81,7 @@ import {
   useAgentTimelineReplaying,
 } from './useAgentTimeline';
 import { useLocalAgentDocumentStatus } from './useLocalAgentDocumentStatus';
+import { useAgentAccessMode } from './useAgentAccessMode';
 import { UPLOADABLE_EXTENSIONS } from '@/features/agent/application/pickAgentAttachmentFiles';
 
 export interface UseAgentChatInput {
@@ -92,8 +96,13 @@ export interface UseAgentChatInput {
 }
 
 export interface AgentChatCoreValue {
-  readonly state: AgentChatState;
-  readonly actions: Omit<AgentChatActions, 'zoomToFrame'>;
+  readonly state: AgentChatState & {
+    readonly accessMode: AgentAccessMode | null;
+    readonly accessModes: readonly AgentAccessMode[];
+  };
+  readonly actions: Omit<AgentChatActions, 'zoomToFrame'> & {
+    setAccessMode(mode: AgentAccessMode): void;
+  };
   readonly meta: AgentChatMeta;
 }
 
@@ -187,6 +196,27 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const executionLocation =
     session?.model.executionLocation ??
     models.find((model) => model.id === savedModelId)?.executionLocation;
+  const selectedModel =
+    models.find(({ id }) => id === selectedModelId) ??
+    (session?.model.id === selectedModelId ? session.model : undefined);
+  const selectedAdapter = selectedModel && deviceAdapterOf(selectedModel);
+  const selectedAgent = selectedAdapter
+    ? agentIdOfDeviceAdapter(selectedAdapter)
+    : null;
+  const onDevice =
+    input.sessionId === null
+      ? service.listsOnDeviceSessions?.(input.documentId) === true
+      : service.isOnDeviceSession?.(input.sessionId) === true;
+  const accessModeKey = agentAccessModeSessionKey(documentKey, input.sessionId);
+  const {
+    mode: accessMode,
+    modes: accessModes,
+    setMode: setAccessMode,
+  } = useAgentAccessMode({
+    sessionKey: accessModeKey,
+    agentId: selectedAgent,
+    local: onDevice && selectedModel?.executionLocation === 'device',
+  });
   const activeTurn = activeAgentTurn(snapshot.timeline);
   const paused = activeTurn?.phase === 'paused';
   const activeTurnId = activeTurn?.turnId ?? snapshot.pending.at(-1)?.turnId;
@@ -479,6 +509,8 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       diagnostics,
       modelCatalogStatus: catalogStatus,
       selectedModelId,
+      accessMode,
+      accessModes,
       modelLocked,
       modelNeedsAction,
       ...(allowedModelIds ? { allowedModelIds } : {}),
@@ -494,6 +526,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       loading: replaying,
     },
     actions: {
+      setAccessMode,
       setDraft,
       recallPrompt(direction, caret) {
         if (recall.current.sessionId !== input.sessionId)
@@ -682,16 +715,33 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           return;
         const target = available.find((model) => model.id === modelId);
         if (!target) return;
+        if (
+          input.sessionId !== null &&
+          target.executionLocation !== executionLocation
+        )
+          return;
+        if (onDevice && target.executionLocation === 'device') {
+          const adapter = deviceAdapterOf(target);
+          const nextAgent = adapter && agentIdOfDeviceAdapter(adapter);
+          const next = catalogQuery.data?.agents.find(
+            ({ id }) => id === nextAgent,
+          );
+          const current =
+            accessMode ?? service.accessModes?.read(accessModeKey);
+          if (current && next && nextAgent !== selectedAgent) {
+            const mode = accessModeAfterSwitch(current, next);
+            if (mode !== null) service.accessModes?.save(accessModeKey, mode);
+          }
+        }
         if (input.sessionId === null) {
           input.onNewChat(modelId);
           return;
         }
-        if (target.executionLocation === executionLocation)
-          setModelSelection({
-            scope: pickerScope,
-            from: savedModelId,
-            id: modelId,
-          });
+        setModelSelection({
+          scope: pickerScope,
+          from: savedModelId,
+          id: modelId,
+        });
       },
       selectLayers(ids) {
         const present = ids.filter((id) => graph?.getNode(id) !== undefined);

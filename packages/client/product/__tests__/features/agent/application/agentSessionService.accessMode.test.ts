@@ -1,0 +1,152 @@
+import { createORPCClient } from '@orpc/client';
+import { RPCLink } from '@orpc/client/fetch';
+import type { ContractRouterClient } from '@orpc/contract';
+import {
+  agentContract,
+  AgentSendMessageInputSchema,
+  type AgentCatalog,
+  type AgentSessionModelOption,
+  type AgentSessionSummary,
+} from '@repo/api-contracts';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createAgentAccessModeStorage } from '@/features/agent/application/agentAccessModeStorage';
+import { createAgentSessionService } from '@/features/agent/application/agentSessionService';
+import { createLocalAgentClient } from '@/features/agent/local/localAgentClient';
+import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
+
+const model: AgentSessionModelOption = {
+  id: 'device:acp:gemini:gemini-pro',
+  displayName: 'Gemini',
+  executionLocation: 'device',
+  availability: 'available',
+  vision: false,
+};
+const hostedModel: AgentSessionModelOption = {
+  ...model,
+  id: 'crystal:e2e:scripted',
+  executionLocation: 'crystal',
+};
+const catalog: AgentCatalog = {
+  registry: 'current',
+  agents: [
+    {
+      id: 'acp:gemini',
+      displayName: 'Gemini',
+      tier: 'popular',
+      signIn: 'signed-in',
+      accessModes: ['ask', 'accept-edits', 'full-access'],
+    },
+  ],
+};
+
+beforeEach(() => {
+  const values = new Map<string, string>();
+  vi.stubGlobal('window', {
+    localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    },
+  });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  { route: 'local helper', onDevice: true, selectedModel: model },
+  { route: 'hosted Crystal', onDevice: false, selectedModel: hostedModel },
+  { route: 'hosted device bridge', onDevice: false, selectedModel: model },
+])(
+  'sends the strict turn body and scopes the access mode header to the local link ($route)',
+  async ({ onDevice, selectedModel }) => {
+    const summary: AgentSessionSummary = {
+      sessionId: 'session-1',
+      documentId: 'doc-1',
+      title: null,
+      lastTurn: null,
+      createdAt: new Date(0).toISOString(),
+      model: {
+        id: selectedModel.id,
+        executionLocation: selectedModel.executionLocation,
+      },
+    };
+    const fetch = vi.fn(async (request: Request) => {
+      if (request.url.endsWith('/createSession'))
+        return Response.json({ json: summary });
+      if (request.url.endsWith('/rebindSession'))
+        return Response.json({ json: { connected: true } });
+      return Response.json({ json: { turnId: 'turn-1' } });
+    });
+    const api = onDevice
+      ? createLocalAgentClient({ fetch })
+      : createORPCClient<ContractRouterClient<{ agent: typeof agentContract }>>(
+          new RPCLink({
+            url: 'https://api.example.test/rpc',
+            fetch,
+            headers: ({ context }) => {
+              expect(context).toEqual({});
+              return {};
+            },
+          }),
+        );
+    const getAuthorization = async () => ({
+      credential: '',
+      credentials: 'omit' as const,
+      headers: {},
+    });
+    const service = createAgentSessionService({
+      api,
+      draftAccountId: 'account-a',
+      getAuthorization,
+      captureRequest: () => ({
+        api,
+        getAuthorization,
+        ...(onDevice ? { onDevice: true } : {}),
+      }),
+      connectDevice: async () => ({
+        kind: 'connected',
+        deviceId: 'device-1',
+        connectionId: 'connection-1',
+      }),
+      uploadBaseUrl: '',
+    });
+    service.queries.client.setQueryData(agentQueryKeys.catalog(), catalog);
+    const storage = createAgentAccessModeStorage('account-a');
+    storage.save('draft:doc-1', 'ask');
+    if (!onDevice) storage.save('session-1', 'ask');
+    try {
+      await service.createSession({
+        documentId: 'doc-1',
+        model: selectedModel,
+      });
+      expect(storage.read('draft:doc-1')).toBe(onDevice ? null : 'ask');
+      const input = {
+        documentId: 'doc-1',
+        sessionId: 'session-1',
+        text: 'Draw a card',
+        editorContext: { pageId: 'page-1', selectedIds: ['node-1'] },
+      };
+      await expect(service.sendMessage(input)).resolves.toEqual({
+        turnId: 'turn-1',
+      });
+
+      const request = fetch.mock.calls.find(([call]) =>
+        call.url.endsWith('/sendMessage'),
+      )?.[0];
+      expect(request?.headers.get('x-crystal-agent-access')).toBe(
+        onDevice ? 'ask' : null,
+      );
+      const expected = {
+        sessionId: input.sessionId,
+        text: input.text,
+        attachmentIds: [],
+        editorContext: input.editorContext,
+      };
+      const body = await request?.json();
+      expect(body).toEqual({ json: expected });
+      expect(AgentSendMessageInputSchema.parse(body.json)).toEqual(expected);
+    } finally {
+      service.dispose();
+    }
+  },
+);
