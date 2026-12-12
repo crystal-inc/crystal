@@ -152,7 +152,8 @@ export function AgentChatPanel({
       <AgentChat.Provider
         composerRef={composerRef}
         value={{
-          ...chat,
+          state: chat.state,
+          actions: chat.actions,
           meta: {
             ...chat.meta,
             projects,

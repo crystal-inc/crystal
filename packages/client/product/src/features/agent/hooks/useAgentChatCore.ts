@@ -4,7 +4,6 @@ import {
   agentIdOfDeviceAdapter,
   hasAtMostCodePoints,
   splitCanvasReferences,
-  type AgentAccessMode,
   type AgentEditorContext,
 } from '@repo/api-contracts';
 import { useAgentDocumentKey } from './useAgentDocumentKey';
@@ -96,13 +95,8 @@ export interface UseAgentChatInput {
 }
 
 export interface AgentChatCoreValue {
-  readonly state: AgentChatState & {
-    readonly accessMode: AgentAccessMode | null;
-    readonly accessModes: readonly AgentAccessMode[];
-  };
-  readonly actions: Omit<AgentChatActions, 'zoomToFrame'> & {
-    setAccessMode(mode: AgentAccessMode): void;
-  };
+  readonly state: AgentChatState;
+  readonly actions: Omit<AgentChatActions, 'zoomToFrame'>;
   readonly meta: AgentChatMeta;
 }
 

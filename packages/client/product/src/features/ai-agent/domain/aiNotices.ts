@@ -5,6 +5,7 @@ import type { PickerProviderView, SignedOutFix } from './modelPicker';
 import { modelPickerChoices } from './modelPickerChoices';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
+  AgentAccessMode,
   AgentAvailabilityDiagnostic,
   AgentId,
   AgentModelSummary,
@@ -419,6 +420,19 @@ export const AGENT_TOOL_STATUS_LABELS: Readonly<
   completed: null,
   failed: 'Failed',
 };
+
+export const AGENT_ACCESS_MODE_LABELS: Readonly<
+  Record<AgentAccessMode, string>
+> = {
+  ask: 'Ask for approval',
+  'accept-edits': 'Accept edits',
+  'approve-for-me': 'Approve for me',
+  'full-access': 'Full access',
+};
+
+export function agentAccessModeTooltip(mode: AgentAccessMode): string {
+  return `Agent access: ${AGENT_ACCESS_MODE_LABELS[mode]}`;
+}
 
 export const AGENT_SUBAGENT_STATUS_LABELS: Readonly<
   Record<AgentSubagentStatus, string | null>

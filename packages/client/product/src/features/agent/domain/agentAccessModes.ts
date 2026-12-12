@@ -5,15 +5,6 @@ type AccessModeEntry = Pick<
   'accessModes' | 'defaultAccessMode'
 >;
 
-export const AGENT_ACCESS_MODE_LABELS: Readonly<
-  Record<AgentAccessMode, string>
-> = {
-  ask: 'Ask for approval',
-  'accept-edits': 'Accept edits',
-  'approve-for-me': 'Approve for me',
-  'full-access': 'Full access',
-};
-
 /** A new conversation starts at full access when the agent offers it. */
 export function defaultAccessMode(
   entry: AccessModeEntry,

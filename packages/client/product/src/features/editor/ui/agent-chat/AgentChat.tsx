@@ -6,13 +6,9 @@ import {
 } from '@/shared/markdown/messageReveal';
 import { AgentUserMessageText } from './AgentUserMessageText';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
-import type { ResolveAttachmentPreview } from '../ai/AiAttachmentTrigger';
-import type { AiPromptEditorHandle } from '../ai/composer/AiPromptEditor';
 import { FilePreview } from '@/shared/file-preview/FilePreview';
 import {
-  createAgentArtifactResolver,
   resolveInspectionImages,
-  type AgentArtifactResolver,
   type AgentInspectionImage,
 } from '@/features/agent/domain/agentArtifacts';
 import {
@@ -22,7 +18,6 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type RefObject,
 } from 'react';
 import {
   StockImageWireSchema,
@@ -43,22 +38,18 @@ import {
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import type {
   AgentChatItemView,
-  AgentChatMeta,
   AgentChatTurnView,
-  AgentChatValue,
 } from '@/features/agent/domain/agentChatView';
 import {
   AiChatInput,
   AiNotices,
   aiNoticesDescriptionId,
 } from '@/features/editor/ui/ai';
-import type { useWorkspaceProjects } from '@/features/editor/core/code-projects/mutations/useWorkspaceProjects';
+import { AgentChatAccessMode } from './AgentChatAccessMode';
 import { AgentChatAttachmentMenu } from './AgentChatAttachmentMenu';
+import { AgentChatProvider, useAgentChatContext } from './AgentChatContext';
 import { AgentChatProjects } from './AgentChatProjects';
-import {
-  AgentChatComponent,
-  type ChatComponentArtifact,
-} from './AgentChatComponent';
+import { AgentChatComponent } from './AgentChatComponent';
 import { AgentChatMessage } from './AgentChatArtifacts';
 import {
   AgentChatMarker as Marker,
@@ -86,64 +77,6 @@ import {
   type AgentChatActivityBlock,
 } from '@/features/agent/domain/agentChatBlocks';
 import './AgentChat.css';
-
-/** Layout for an agent session; data and behavior come through the provider. */
-export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
-  readonly meta: AgentChatMeta & {
-    resolveAttachmentPreview?: ResolveAttachmentPreview;
-    renderFileMention?(
-      mention: import('@repo/api-contracts').AgentFileMention,
-      localFiles: readonly import('@repo/api-contracts').AgentLocalFile[],
-    ): ReactNode;
-    renderFile?(
-      reference: Readonly<{ path: string; deviceId?: string }>,
-      alt?: string,
-    ): ReactNode;
-    renderLookImage(assetRef: string, alt?: string): ReactNode;
-    renderComponent?(artifact: ChatComponentArtifact): ReactNode;
-    projects?: ReturnType<typeof useWorkspaceProjects>;
-    renderImageInspection?(
-      sources: readonly AgentInspectionImage[],
-      render: (preview: ReactNode, loading?: boolean) => ReactNode,
-    ): ReactNode;
-  };
-}
-
-interface AgentChatPresentation extends AgentChatContextValue {
-  readonly resolveArtifact: AgentArtifactResolver;
-  readonly composerRef: RefObject<AiPromptEditorHandle | null>;
-}
-
-const AgentChatContext = createContext<AgentChatPresentation | null>(null);
-
-function useAgentChatContext(): AgentChatPresentation {
-  const value = use(AgentChatContext);
-  if (!value)
-    throw new Error('AgentChat parts must be used within <AgentChat.Provider>');
-  return value;
-}
-
-function Provider({
-  value,
-  children,
-  composerRef: externalComposerRef,
-}: {
-  value: AgentChatContextValue;
-  children: ReactNode;
-  composerRef?: RefObject<AiPromptEditorHandle | null>;
-}) {
-  const localComposerRef = useRef<AiPromptEditorHandle>(null);
-  const composerRef = externalComposerRef ?? localComposerRef;
-  const resolveArtifact = useMemo(
-    () => createAgentArtifactResolver(value.state.artifacts ?? []),
-    [value.state.artifacts],
-  );
-  return (
-    <AgentChatContext value={{ ...value, composerRef, resolveArtifact }}>
-      {children}
-    </AgentChatContext>
-  );
-}
 
 const TIMELINE_FADE_MASK = edgeFadeMask('to bottom', '0px', '24px');
 
@@ -1239,7 +1172,8 @@ function Composer() {
         }
         onRemoveAttachment={actions.removeAttachment}
         actionLeading={
-          <div className='flex min-w-0 items-center gap-1'>
+          <div className='flex min-w-0 items-center gap-2'>
+            <AgentChatAccessMode />
             <AiModelSelect
               value={state.selectedModelId}
               onChange={(to) => {
@@ -1279,7 +1213,7 @@ function Composer() {
 }
 
 export const AgentChat = {
-  Provider,
+  Provider: AgentChatProvider,
   Timeline,
   Turn,
   ToolCard,

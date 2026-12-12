@@ -4,6 +4,7 @@ import type {
 } from './agentArtifacts';
 import type { CanvasReferenceDraftState } from './agentDraft';
 import type {
+  AgentAccessMode,
   AgentAvailabilityDiagnostic,
   AgentPhotoAttribution,
   AgentSessionModelOption,
@@ -128,6 +129,8 @@ export interface AgentChatState {
   readonly modelNeedsAction: boolean;
   readonly modelLocked: boolean;
   readonly allowedModelIds?: readonly string[];
+  readonly accessMode: AgentAccessMode | null;
+  readonly accessModes: readonly AgentAccessMode[];
   readonly running: boolean;
   readonly paused?: boolean;
   readonly connectionLost?: boolean;
@@ -164,6 +167,7 @@ export interface AgentChatActions {
   retryTurn(turnId: string): Promise<boolean>;
   retryConnection(): void;
   selectModel(modelId: string): void;
+  setAccessMode(mode: AgentAccessMode): void;
   selectLayers(ids: readonly string[]): void;
   zoomToFrame(frameId: string): void;
   reloadModels(): void;

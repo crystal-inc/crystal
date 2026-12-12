@@ -483,6 +483,8 @@
   --success: #15803d;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #d97706;
+  /* Full access, the same in both themes (owner decision 2026-12-12) */
+  --agent-full-access: #fbbf24;
 
   /* Canvas */
   --canvas-dot: #d3d3d3;
