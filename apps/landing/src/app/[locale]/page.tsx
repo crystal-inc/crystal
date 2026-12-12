@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { JsonLd } from '../../components/json-ld';
 import { LandingPage } from '../../components/landing-page';
 import { getCopy } from '../../content/i18n';
 import { pageLocale, type LocaleParams } from '../../i18n/params';
@@ -22,15 +23,7 @@ export default async function Page({ params }: LocaleParams) {
   const locale = await pageLocale(params);
   return (
     <>
-      <script
-        type='application/ld+json'
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify(landingStructuredData(locale)).replace(
-            /</g,
-            '\\u003c',
-          ),
-        }}
-      />
+      <JsonLd data={landingStructuredData(locale)} />
       <LandingPage locale={locale} />
     </>
   );

@@ -1,3 +1,4 @@
+import type { DocEntry } from '../content/docs/pages';
 import { getCopy } from '../content/i18n';
 import { LOCALE_INFO, type Locale } from '../i18n/locales';
 import { SITE_URL, siteUrl } from './seo';
@@ -17,7 +18,13 @@ export function landingStructuredData(locale: Locale) {
     '@id': `${SITE_URL}/#organization`,
     name: copy.brandName,
     url: `${SITE_URL}/`,
-    logo: `${SITE_URL}/icon.svg`,
+    // Search engines take a raster logo more reliably than an SVG.
+    logo: {
+      '@type': 'ImageObject',
+      url: `${SITE_URL}/logo.png`,
+      width: 512,
+      height: 512,
+    },
     sameAs: [copy.sourceHref, copy.xHref],
   };
   const website = {
@@ -60,5 +67,51 @@ export function landingStructuredData(locale: Locale) {
   return {
     '@context': 'https://schema.org',
     '@graph': [organization, website, application, faq],
+  };
+}
+
+/**
+ * A docs page's schema.org graph: the page as an article of the docs, and
+ * the trail its header shows (Docs › section › page), in the page's words.
+ */
+export function docStructuredData(locale: Locale, entry: DocEntry) {
+  const copy = getCopy(locale);
+  const url = siteUrl(entry.href, locale);
+  const trail = [
+    { name: copy.docs.title, url: siteUrl('/docs', locale) },
+    {
+      name: entry.section.title,
+      url: siteUrl(`/docs#${entry.section.id}`, locale),
+    },
+    { name: entry.page.title, url },
+  ];
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'TechArticle',
+        '@id': `${url}#article`,
+        headline: entry.page.title,
+        description: entry.page.description,
+        url,
+        inLanguage: LOCALE_INFO[locale].tag,
+        isPartOf: { '@type': 'WebSite', '@id': `${SITE_URL}/#website` },
+        about: { '@type': 'SoftwareApplication', '@id': `${SITE_URL}/#app` },
+        publisher: {
+          '@type': 'Organization',
+          '@id': `${SITE_URL}/#organization`,
+          name: copy.brandName,
+        },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: trail.map((item, index) => ({
+          '@type': 'ListItem',
+          position: index + 1,
+          name: item.name,
+          item: item.url,
+        })),
+      },
+    ],
   };
 }
