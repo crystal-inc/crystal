@@ -65,7 +65,7 @@ const ZOOM_SHORTCUTS: readonly ZoomShortcut[] = [
     matches: (e) => !hasMod(e) && isMinus(e),
     action: 'out',
   },
-  // Shift+1 / Shift+2 (Figma): fit everything, fit the selection. Matched by
+  // Shift+1 / Shift+2: fit everything, fit the selection. Matched by
   // the physical digit, since Shift turns it into a layout-specific symbol.
   { matches: (e) => isShiftDigit(e, '1'), action: 'fit' },
   { matches: (e) => isShiftDigit(e, '2'), action: 'fit-selection' },

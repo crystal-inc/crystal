@@ -3,7 +3,7 @@ import type { SceneGraphLike } from '../scene/SceneGraphLike';
 
 /**
  * A Fill child that leaves its Auto Layout keeps the size it was drawn at and
- * becomes Fixed on that axis, as Figma does: outside a layout nothing fills,
+ * becomes Fixed on that axis: outside a layout nothing fills,
  * and a stored Fill would silently come back the next time the layer is
  * dropped into one.
  *

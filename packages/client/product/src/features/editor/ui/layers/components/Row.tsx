@@ -176,7 +176,7 @@ const LayersRowContent = memo(function LayersRowContent({
   };
 
   /**
-   * Click semantics of the Layers panel, as in Finder: a plain click selects
+   * Click semantics of the Layers panel: a plain click selects
    * the row alone, Cmd/Ctrl toggles it in or out of the selection, and Shift
    * selects every visible row from the anchor (the last row clicked without
    * Shift) to this one, on top of what was selected when the anchor was
