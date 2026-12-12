@@ -8,14 +8,14 @@ import { useWorkspaceCatalogResourceCache } from '../queries/useWorkspaceCatalog
 /**
  * Hosted catalog commands from one mounted surface: one at a time, each bound to the identity it
  * started under (the hosted session, plus whatever the surface manages), and followed by a catalog
- * refresh. A command whose surface unmounted, was cancelled or changed identity returns `null`;
- * an actionable failure stays on the mutation for the surface to show.
+ * refresh, after a failure too: a refused command may have partly applied, or been refused
+ * because the catalog the surface shows is out of date. A command whose surface unmounted, was
+ * cancelled or changed identity returns `null`; an actionable failure stays on the mutation for
+ * the surface to show.
  */
 export function useHostedCatalogCommands(options: {
   /** What the commands act for; a change retires commands in flight. */
   identity: string;
-  /** Refresh the catalog after a failed command as well, since it may have partly applied. */
-  refreshOnFailure: boolean;
 }) {
   const { hosted, mutationOptions } = useWorkspaceCatalog();
   const cache = useWorkspaceCatalogResourceCache();
@@ -69,7 +69,7 @@ export function useHostedCatalogCommands(options: {
         try {
           value = await command(hosted!);
         } catch (error) {
-          if (options.refreshOnFailure) await refresh(attempt);
+          await refresh(attempt);
           throw error;
         }
         await refresh(attempt);

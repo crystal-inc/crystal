@@ -27,7 +27,6 @@ export function useSharingActions(resource: ContentResourceRef) {
   }>({ status: 'idle', link: null });
   const commands = useHostedCatalogCommands({
     identity: `${hosted?.scope.key}:${resource.kind}:${resource.id}`,
-    refreshOnFailure: true,
   });
   const { assertCurrent } = commands;
   const run = async <T>(

@@ -24,10 +24,8 @@ export function useTeamActions(teamId: string) {
   const context = useWorkspaceCatalog();
   const client = useWorkspaceCatalogResourceCache();
   const { captureNavigation } = useNavigation();
-  // Teams refresh only after a command succeeds; sharing also refreshes after a failure.
   const commands = useHostedCatalogCommands({
     identity: `${context.hosted?.scope.key}`,
-    refreshOnFailure: false,
   });
   const run = <T>(
     command: (api: TeamsApi) => Promise<T>,

@@ -783,6 +783,27 @@ it('keeps the old member access after refusal and until the actual retry returns
     ).toBe(true);
   });
 });
+it('a refused member change refreshes the team, so a member removed meanwhile goes', async () => {
+  const app = fixture({ role: 'admin' });
+  const remove = app.handlers.get('teams/members/remove')!;
+  // Another owner removed Alice while this admin was editing her.
+  app.handlers.set('teams/members/updateRole', async () => {
+    await remove({ teamId: app.team().id, memberId: 'alice' });
+    return new Response('Not found', { status: 404 });
+  });
+  const alice = within(
+    await screen.findByRole('form', { name: 'Manage Alice' }),
+  );
+  await app.user.selectOptions(
+    alice.getByRole('combobox', { name: 'Default content access' }),
+    'edit',
+  );
+  await app.user.click(alice.getByRole('button', { name: 'Save member' }));
+  await screen.findByText(/team could not be updated/);
+  await waitFor(() =>
+    expect(screen.queryByRole('form', { name: 'Manage Alice' })).toBeNull(),
+  );
+});
 it('member and invitation reads expose actionable failure and retry', async () => {
   const app = fixture({ section: 'invitations' });
   const original = app.handlers.get('teams/invitations/list')!;
