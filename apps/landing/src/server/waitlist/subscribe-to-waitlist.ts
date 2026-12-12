@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+import {
+  signupInputFailure,
+  type SignupInputFailure,
+} from '../signup-input-failure';
+
 const waitlistInputSchema = z
   .object({
     email: z.string().trim().toLowerCase().max(254).email(),
@@ -20,7 +25,7 @@ export interface WaitlistRepository {
 
 export type SubscribeToWaitlistResult =
   | { readonly ok: true; readonly status: WaitlistInsertOutcome }
-  | { readonly ok: false; readonly code: 'INVALID_EMAIL' };
+  | { readonly ok: false; readonly code: SignupInputFailure };
 
 export async function subscribeToWaitlist(
   input: unknown,
@@ -29,7 +34,7 @@ export async function subscribeToWaitlist(
   const parsed = waitlistInputSchema.safeParse(input);
 
   if (!parsed.success) {
-    return { ok: false, code: 'INVALID_EMAIL' };
+    return { ok: false, code: signupInputFailure(parsed.error) };
   }
 
   return {

@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+import {
+  signupInputFailure,
+  type SignupInputFailure,
+} from '../signup-input-failure';
+
 const newsletterInputSchema = z
   .object({
     email: z.string().trim().toLowerCase().max(254).email(),
@@ -25,7 +30,7 @@ export interface NewsletterRepository {
 
 export type RecordNewsletterOptInResult =
   | { readonly ok: true; readonly status: NewsletterInsertOutcome }
-  | { readonly ok: false; readonly code: 'INVALID_EMAIL' };
+  | { readonly ok: false; readonly code: SignupInputFailure };
 
 export async function recordNewsletterOptIn(
   input: unknown,
@@ -35,7 +40,7 @@ export async function recordNewsletterOptIn(
   const parsed = newsletterInputSchema.safeParse(input);
 
   if (!parsed.success) {
-    return { ok: false, code: 'INVALID_EMAIL' };
+    return { ok: false, code: signupInputFailure(parsed.error) };
   }
 
   return {

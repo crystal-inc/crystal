@@ -42,16 +42,19 @@ describe('recordNewsletterOptIn', () => {
   });
 
   it.each([
-    null,
-    {},
-    { email: 'not-an-email' },
-    { email: 'designer@example.com', source: 'spoofed_by_client' },
+    [null, 'INVALID_REQUEST'],
+    [{}, 'INVALID_EMAIL'],
+    [{ email: 'not-an-email' }, 'INVALID_EMAIL'],
+    [
+      { email: 'designer@example.com', source: 'spoofed_by_client' },
+      'INVALID_REQUEST',
+    ],
   ])(
-    'rejects invalid public input %# without reaching persistence',
-    async (input) => {
+    'rejects invalid public input %# as %s without reaching persistence',
+    async (input, code) => {
       await expect(
         recordNewsletterOptIn(input, 'landing_newsletter', repository),
-      ).resolves.toEqual({ ok: false, code: 'INVALID_EMAIL' });
+      ).resolves.toEqual({ ok: false, code });
       expect(insert).not.toHaveBeenCalled();
     },
   );

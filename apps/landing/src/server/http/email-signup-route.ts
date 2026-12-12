@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 
+import type { SignupInputFailure } from '../signup-input-failure';
 import { readSameOriginJsonObject } from './read-json-object-request';
 
 const MAX_BODY_BYTES = 1024;
 
 type SignupResult =
   | { readonly ok: true; readonly status: 'created' | 'already-subscribed' }
-  | { readonly ok: false; readonly code: 'INVALID_EMAIL' };
+  | { readonly ok: false; readonly code: SignupInputFailure };
 
 /** What one email signup endpoint does and says; the request handling is shared. */
 export interface EmailSignupRoute {
@@ -22,6 +23,11 @@ const REQUEST_ERROR_MESSAGES = {
   INVALID_JSON: 'Send a valid JSON object.',
   PAYLOAD_TOO_LARGE: 'Request body is too large.',
 } as const;
+
+const INPUT_ERROR_MESSAGES: Record<SignupInputFailure, string> = {
+  INVALID_EMAIL: 'Enter a valid email address.',
+  INVALID_REQUEST: 'Send only the fields the signup form sends.',
+};
 
 function errorResponse(status: number, code: string, message: string) {
   return NextResponse.json({ error: { code, message } }, { status });
@@ -47,8 +53,8 @@ export function emailSignupRoute(route: EmailSignupRoute) {
       if (!result.ok) {
         return errorResponse(
           400,
-          'INVALID_EMAIL',
-          'Enter a valid email address.',
+          result.code,
+          INPUT_ERROR_MESSAGES[result.code],
         );
       }
 

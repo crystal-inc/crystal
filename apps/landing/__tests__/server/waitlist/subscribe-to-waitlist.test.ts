@@ -78,21 +78,30 @@ describe('subscribeToWaitlist', () => {
   });
 
   it.each([
-    undefined,
-    null,
-    {},
-    { email: 42 },
-    { email: '' },
-    { email: 'not-an-email' },
-    { email: `${'a'.repeat(245)}@example.com` },
-    { email: 'designer@example.com', newsletterConsent: 'true' },
-    { email: 'designer@example.com', newsletterConsent: 1 },
-    { email: 'designer@example.com', role: 'admin' },
-  ])('rejects invalid input %# without reaching persistence', async (input) => {
-    await expect(subscribeToWaitlist(input, repository)).resolves.toEqual({
-      ok: false,
-      code: 'INVALID_EMAIL',
-    });
-    expect(insert).not.toHaveBeenCalled();
-  });
+    [undefined, 'INVALID_REQUEST'],
+    [null, 'INVALID_REQUEST'],
+    [{}, 'INVALID_EMAIL'],
+    [{ email: 42 }, 'INVALID_EMAIL'],
+    [{ email: '' }, 'INVALID_EMAIL'],
+    [{ email: 'not-an-email' }, 'INVALID_EMAIL'],
+    [{ email: `${'a'.repeat(245)}@example.com` }, 'INVALID_EMAIL'],
+    [
+      { email: 'designer@example.com', newsletterConsent: 'true' },
+      'INVALID_REQUEST',
+    ],
+    [
+      { email: 'designer@example.com', newsletterConsent: 1 },
+      'INVALID_REQUEST',
+    ],
+    [{ email: 'designer@example.com', role: 'admin' }, 'INVALID_REQUEST'],
+  ])(
+    'rejects invalid input %# as %s without reaching persistence',
+    async (input, code) => {
+      await expect(subscribeToWaitlist(input, repository)).resolves.toEqual({
+        ok: false,
+        code,
+      });
+      expect(insert).not.toHaveBeenCalled();
+    },
+  );
 });

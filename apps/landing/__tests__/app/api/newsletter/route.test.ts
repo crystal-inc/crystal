@@ -65,15 +65,21 @@ describe('POST /api/newsletter', () => {
   );
 
   it.each([
-    '{"email":"invalid"}',
-    '{"email":"designer@example.com","source":"landing_waitlist"}',
-  ])('rejects invalid public input without persisting it: %s', async (body) => {
-    const response = await POST(request(body));
+    ['{"email":"invalid"}', 'INVALID_EMAIL'],
+    [
+      '{"email":"designer@example.com","source":"landing_waitlist"}',
+      'INVALID_REQUEST',
+    ],
+  ])(
+    'rejects invalid public input without persisting it: %s',
+    async (body, code) => {
+      const response = await POST(request(body));
 
-    expect(response.status).toBe(400);
-    expect((await response.json()).error.code).toBe('INVALID_EMAIL');
-    expect(insert).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error.code).toBe(code);
+      expect(insert).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     ['another origin', { origin: 'https://other.example' }, 403, 'FORBIDDEN'],
