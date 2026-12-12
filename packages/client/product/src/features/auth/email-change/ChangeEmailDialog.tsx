@@ -1,3 +1,4 @@
+import { ACCOUNT_EMAIL_MAX_LENGTH } from '@repo/api-contracts';
 import { mapAuthError } from '@/features/auth/core/authErrors';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useState } from 'react';
@@ -69,7 +70,7 @@ export function ChangeEmailDialog({
               autoComplete='email'
               value={newEmail}
               onChange={setNewEmail}
-              maxLength={512}
+              maxLength={ACCOUNT_EMAIL_MAX_LENGTH}
               disabled={request.isPending}
             />
             <AuthTextField
