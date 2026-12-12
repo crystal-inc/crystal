@@ -1,9 +1,15 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { getWorldTransform } from '../geometry/worldTransform';
+import { getNodeWorldCornerBounds } from '../geometry/worldCorners';
 import { getGeometryConfig, isInertContainer } from '../nodes/typeConfig';
 import type { SnapTarget } from './types';
 
-/** Canonical target geometry and feature eligibility, independent of gesture scope. */
+/**
+ * Canonical target geometry and feature eligibility, independent of gesture
+ * scope. A target is the box the layer is DRAWN in: the world AABB of its
+ * corners through the complete affine, so a turned or scaled layer offers the
+ * edges the user sees rather than those of its unturned box.
+ */
 export function getSnapTarget(
   graph: SceneGraphLike,
   id: string,
@@ -21,7 +27,7 @@ export function getSnapTarget(
   return {
     id,
     kind: isFrame ? 'frame' : 'object',
-    bounds: {
+    bounds: getNodeWorldCornerBounds(graph, id) ?? {
       x: world.x,
       y: world.y,
       width: node.components.transform.width,

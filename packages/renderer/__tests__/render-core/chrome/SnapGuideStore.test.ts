@@ -44,7 +44,7 @@ function setup() {
 }
 
 describe('SnapGuideStore source snapshots', () => {
-  it('deduplicates source reads, skips stable frames, and invalidates on a secondary source', () => {
+  it('deduplicates source reads, skips stable frames, and drops only the guides of a moved source', () => {
     const { graph, store, line } = setup();
     const getNode = vi.spyOn(graph, 'getNode');
     store.setGuides([line('a')]);
@@ -66,6 +66,24 @@ describe('SnapGuideStore source snapshots', () => {
     store.setGuides(both);
     graph.updateComponent('b', 'transform', { x: 30 });
     store.update();
+    // `a` did not move, so its guide still holds; `b`'s no longer does.
+    expect(store.getGuides()).toEqual([line('a')]);
+    store.destroy();
+  });
+
+  it('asks its publisher to snap again when a source moves, rather than clearing', () => {
+    const { graph, store, line } = setup();
+    const refresh = vi.fn(() => store.setGuides([line('b', 30)], { refresh }));
+    store.setGuides([line('b')], { refresh });
+    graph.updateComponent('a', 'transform', { x: 25 });
+    expect(store.getGuides()).toEqual([line('b')]);
+    expect(refresh).not.toHaveBeenCalled();
+    graph.updateComponent('b', 'transform', { y: 30 });
+    expect(store.getGuides()).toEqual([line('b', 30)]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // A refresh that publishes nothing leaves nothing stale behind.
+    refresh.mockImplementation(() => {});
+    graph.updateComponent('b', 'transform', { y: 40 });
     expect(store.getGuides()).toEqual([]);
     store.destroy();
   });

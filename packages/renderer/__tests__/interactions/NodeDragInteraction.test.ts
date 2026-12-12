@@ -5468,3 +5468,216 @@ it('drops a projected Hug guide when another owner resizes a layout input', () =
     drag.cancel('pointer-cancel');
   }
 });
+
+describe('NodeDragInteraction: a snap shows its guide', () => {
+  const xGuides = (s: Setup) =>
+    s.snapGuides.getGuides().filter((guide) => guide.axis === 'x');
+
+  // Centring a 100-wide box on a 101-wide one needs x = .5. A layer the
+  // preview writes in whole pixels (here one still carrying the absolute
+  // item settings it had inside an Auto Layout) lands half a pixel short and
+  // is still snapped, so its guide must stay.
+  it.each([
+    { parent: 'page', nested: false },
+    { parent: 'frame', nested: true },
+  ])(
+    'keeps the centre guide through the whole-pixel write (parent=$parent)',
+    ({ nested }) => {
+      const s = setup({ second: true, withFrame: nested, select: ['r1'] });
+      s.graph.updateComponent('r1', 'layoutChild', {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        participation: 'absolute',
+      });
+      s.graph.updateComponent('r2', 'transform', {
+        x: 200,
+        y: 300,
+        width: 101,
+        height: 40,
+      });
+      if (nested) {
+        s.graph.updateComponent('f1', 'transform', {
+          x: 0,
+          y: 0,
+          width: 700,
+          height: 700,
+        });
+        s.graph.moveNode('r1', 'f1');
+        s.graph.moveNode('r2', 'f1');
+      }
+      const drag = startSession(s, 'r1', { x: 50, y: 50 });
+      try {
+        // r1's centre at 250.6: 0.1 from r2's centre at 250.5.
+        drag.sample(at(240.6, 50));
+        const x = s.presence.current?.overrides.get('r1')?.transform?.x;
+        expect(Number.isInteger(x)).toBe(true);
+        expect(Math.abs(x! + 50 - 250.5)).toBe(0.5);
+        expect(xGuides(s)).toEqual([
+          expect.objectContaining({ axis: 'x', value: 250.5, sourceId: 'r2' }),
+        ]);
+      } finally {
+        drag.cancel('pointer-cancel');
+      }
+    },
+  );
+
+  it.each([
+    { rotation: 0, snaps: true },
+    { rotation: 30, snaps: false },
+  ])(
+    'snaps only where it shows the guide (pending drop rotation=$rotation)',
+    ({ rotation, snaps }) => {
+      const s = setup({ withFrame: true, second: true, select: ['r1'] });
+      s.graph.updateComponent('f1', 'transform', { rotation });
+      // r2's left edge at 600, far below: r1's right edge reaches 602.
+      s.graph.updateComponent('r2', 'transform', { x: 600, y: 900 });
+      const drag = startSession(s, 'r1', { x: 50, y: 50 });
+      try {
+        drag.sample(at(542, 140));
+        const x = s.presence.current?.overrides.get('r1')?.transform?.x;
+        expect(x).toBe(snaps ? 500 : 502);
+        expect(xGuides(s).length > 0).toBe(snaps);
+      } finally {
+        drag.cancel('pointer-cancel');
+      }
+    },
+  );
+
+  it('keeps its guide through an unrelated edit while leaving an Auto Layout', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.removeNode('c3');
+    const layout = s.graph.getNode('al')!.components.children!.flexLayout!;
+    s.graph.updateComponent('al', 'children', {
+      flexLayout: {
+        ...layout,
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+        padding: { ...layout.padding, right: 17 },
+      },
+    });
+    materializeSceneGeometry(s.graph, ['c1', 'c2', 'al']);
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    try {
+      drag.sample(at(276, 160));
+      drag.sample(at(166, 165));
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ sourceId: 'al', value: 117 }),
+      ]);
+      // A collaborator adds a layer far away: nothing the snap read changed.
+      s.graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 3000, y: 3000, width: 10, height: 10 },
+        }),
+        id: 'elsewhere',
+      });
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ sourceId: 'al', value: 117 }),
+      ]);
+    } finally {
+      drag.cancel('pointer-cancel');
+    }
+  });
+
+  it('re-snaps, rather than dropping its guide, when a collaborator moves the target', () => {
+    const s = setup({ second: true, select: ['r1'] });
+    s.graph.updateComponent('r2', 'transform', { x: 300, y: 900, width: 60 });
+    const drag = startSession(s, 'r1', { x: 50, y: 50 });
+    const x = () => s.presence.current?.overrides.get('r1')?.transform?.x;
+    try {
+      // r1's left edge 2 px short of r2's (300).
+      drag.sample(at(338, 50));
+      expect(x()).toBe(300);
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ sourceId: 'r2', value: 300 }),
+      ]);
+      // Without a pointer move, r2's left edge goes to 301: still in reach.
+      s.graph.updateComponent('r2', 'transform', { x: 301 });
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ sourceId: 'r2', value: 301 }),
+      ]);
+      expect(x()).toBe(301);
+    } finally {
+      drag.cancel('pointer-cancel');
+    }
+  });
+
+  it('snaps a turned layer by the box it is drawn in', () => {
+    const s = setup({ second: true, select: ['r1'] });
+    // 100 × 100 turned 45° about its centre (60, 60): drawn 141.42 wide.
+    s.graph.updateComponent('r1', 'transform', { rotation: 45 });
+    s.graph.updateComponent('r2', 'transform', { x: 300, y: 900, width: 60 });
+    const half = 50 * Math.SQRT2;
+    const drag = startSession(s, 'r1', { x: 50, y: 50 });
+    try {
+      // The drawn left edge (60 - half + dx) 2 px right of r2's left edge.
+      drag.sample(at(50 + 302 - (60 - half), 50));
+      const x = s.presence.current?.overrides.get('r1')?.transform?.x;
+      expect(x! + 50 - half).toBeCloseTo(300, 6);
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ sourceId: 'r2', value: 300 }),
+      ]);
+    } finally {
+      drag.cancel('pointer-cancel');
+    }
+  });
+
+  it('snaps to the frame it was dragged into and to that frame’s children', () => {
+    vi.useFakeTimers();
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 180, y: 200, width: 60, height: 40 },
+        }),
+        id: 'inner',
+      },
+      'f1',
+    );
+    const drag = startSession(s, 'r1', { x: 50, y: 50 });
+    try {
+      drag.sample(at(500, 120));
+      vi.advanceTimersByTime(50);
+      expect(s.localScene.getEffectiveParentId('r1')).toBe('f1');
+      // r1's left edge 2 px short of inner's left edge (world 580).
+      drag.sample(at(618, 120));
+      expect(s.presence.current?.overrides.get('r1')?.transform?.x).toBe(580);
+      expect(xGuides(s)).toEqual([
+        expect.objectContaining({ value: 580, sourceId: 'inner' }),
+      ]);
+    } finally {
+      drag.cancel('pointer-cancel');
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('NodeDragInteraction: leaving an Auto Layout', () => {
+  it.each(['Move', 'Duplicate'] as const)(
+    'a Fill child dropped outside becomes Fixed at the size it was drawn (%s)',
+    async (mode) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      s.graph.updateComponent('c1', 'layoutChild', {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+      });
+      materializeSceneGeometry(s.graph, ['c1', 'c2', 'c3', 'al']);
+      // 400 wide, two fixed 100s and two 10 gaps: Fill takes 180.
+      expect(s.graph.getNode('c1')!.components.transform.width).toBe(180);
+      const drag = startSession(s, 'c1', { x: 50, y: 50 });
+      const modifiers = normalizeCanvasModifiers({
+        ...EMPTY_MODIFIERS,
+        altKey: mode === 'Duplicate',
+      });
+      drag.sample({ pointerWorld: { x: 600, y: 500 }, modifiers });
+      const outcome = await drag.finish();
+      expect(outcome).toMatchObject({ kind: 'committed', operation: mode });
+      const id =
+        outcome.kind === 'committed' ? outcome.rootIds[0]! : 'unreachable';
+      const dropped = s.graph.getNode(id)!;
+      expect(dropped.parentId).toBeNull();
+      expect(dropped.components.layoutChild?.sizing).toEqual({
+        horizontal: 'fixed',
+        vertical: 'fixed',
+      });
+      expect(dropped.components.transform.width).toBe(180);
+    },
+  );
+});

@@ -20,6 +20,7 @@ export {
   concatAffine,
   decomposeAffine,
   mapAffinePoint,
+  mapAffineBoxBounds,
   extendAffineBoxEnvelope,
   type AffineBoxEnvelope,
   mapAffineVector,
