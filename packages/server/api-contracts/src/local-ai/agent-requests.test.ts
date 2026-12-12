@@ -32,6 +32,10 @@ it('builds the row subject', () => {
   expect(agentRequestSubject({ kind: 'question', question: 'Which?', options: [] })).toBe('Which?');
 });
 
+it('keeps the row subject empty when the first line is blank', () => {
+  expect(agentRequestSubject({ kind: 'command', command: ' \nnext line' })).toBe('');
+});
+
 it('refuses whitespace-only text answers and unknown stream kinds', () => {
   expect(AgentUserAnswerSchema.safeParse({ kind: 'text', text: '   ' }).success).toBe(false);
   expect(AgentUserAnswerSchema.safeParse({ kind: 'text', text: ' hi ' }).success).toBe(true);

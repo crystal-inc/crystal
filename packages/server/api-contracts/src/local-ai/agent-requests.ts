@@ -119,7 +119,7 @@ export const localAgentContract = {
  */
 export const AGENT_REQUEST_TOOL_PREFIX = 'native:request:';
 const CONVERSATION_SUFFIX = ':conversation';
-const REQUEST_KINDS: readonly AgentUserRequest['kind'][] = ['command', 'edit', 'tool', 'question'];
+const REQUEST_KINDS = AgentUserRequestSchema.options.map((option) => option.shape.kind.value);
 
 export function agentRequestToolName(
   kind: AgentUserRequest['kind'],
@@ -147,7 +147,7 @@ export const AGENT_REQUEST_FAILURE_CODES = {
 const SUBJECT_MAX = 200;
 
 function collapseFirstLine(text: string): string {
-  const firstLine = text.trim().split(/\r?\n/, 1)[0] ?? '';
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? '';
   const collapsed = firstLine.replace(/\s+/g, ' ').trim();
   return collapsed.length > SUBJECT_MAX ? `${collapsed.slice(0, SUBJECT_MAX)}…` : collapsed;
 }
