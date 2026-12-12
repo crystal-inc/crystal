@@ -35,8 +35,16 @@ refresh discovery and authenticate the relay before reconnecting.
 Selection and publication share a lock for the installation, including when
 separate clients start simultaneously. A running desktop helper can resolve its
 connection again if a borrowed relay exits; the editor retries at the new address.
-A process closes only the relay it started. The main canvas must be open for
-reads/writes.
+A process closes only the relay it started. Crystal must be open and signed in
+for reads/writes; no file needs to be open (see the `@repo/product` README, "MCP
+tools the editor runs itself").
+
+A signed-in app is one Crystal host on its relay. The host's local admission
+(`authorize-local-host`) names the account, its session and its library, never
+a file: which file is open is the host's runtime state, so a file opening or
+closing changes neither the host nor any agent's session. The host then posts
+`/host/tools-changed` and the relay tells agents to list the tools again, as
+it does when a host registers.
 
 Crystal adds itself to an agent app only when the user chooses to, once per
 device, in the device setup (the last step of onboarding, or on its own after
@@ -144,8 +152,9 @@ removed; an unreadable path counts as present, and every other entry is kept.
 An agent connected by address follows the editor: when the user opens another
 file or signs in again it goes on with that one, and when an editor connects
 after the agent listed tools the relay tells it the tool list changed. A
-session through the stdio bridge stays bound to the account and file of its
-first call, and asks for a new session when they change.
+session through the stdio bridge stays bound to the account and library of its
+first call, and asks for a new session when they change; opening or closing a
+file changes neither.
 
 While the editor is connected, the helper fetches current tools/instructions
 from the shared implementation. A private `catalog.json` snapshot permits
@@ -154,7 +163,8 @@ editor connection to obtain the catalog. No separate client prompts are authored
 
 An actual tool call waits for an existing web tab to reconnect. Through the
 stdio bridge, if no editor connects, it opens the recorded Crystal installation
-and waits for a workspace; an agent connected by address needs Crystal open.
+and waits for it to connect; an agent connected by address needs Crystal open
+and signed in.
 Writes are sent once; transport failures never cause a replay. Closing stdin or
 terminating the client closes its stdio session and any relay it owns.
 

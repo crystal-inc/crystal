@@ -169,7 +169,7 @@ export class NativeFixture {
     this.send({ action: 'resolve' });
     return this.next();
   }
-  async proof(hostId = randomUUID(), documentId = 'local-document') {
+  async proof(hostId = randomUUID(), sessionId = 'fixture-session') {
     const challenge = await (
       await fetch(this.connection.origin + '/host/challenge', {
         signal: AbortSignal.timeout(5000),
@@ -181,9 +181,8 @@ export class NativeFixture {
       binding,
       scope: {
         userId: 'fixture-user',
-        sessionId: 'fixture-session',
+        sessionId,
         libraryId: 'local-library',
-        documentId,
       },
       expiresAt: Date.now() + 120_000,
     })) as LocalMcpHostAuthorization;

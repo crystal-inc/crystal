@@ -299,6 +299,18 @@ function buildCatalogFacade(
       await resource.flushRemote();
     },
 
+    async markEdited(id, actorId, at) {
+      assertWritable();
+      const workspace = readMutableWorkspace(roots.workspaces, id);
+      if (at <= workspace.updatedAt) return;
+      writeWorkspace(ydoc, catalog, roots.workspaces, {
+        ...workspace,
+        updatedBy: actorId,
+        updatedAt: at,
+      });
+      await resource.flushRemote();
+    },
+
     async trashWorkspace(id, actorId, at) {
       assertWritable();
       const workspace = readMutableWorkspace(roots.workspaces, id);

@@ -1181,7 +1181,6 @@ test('native control pipe mints scoped proofs only for an authenticated installa
       userId: 'user',
       sessionId: 'session',
       libraryId: 'library',
-      documentId: 'document',
     };
     const id = randomUUID();
     child.stdin.write(
@@ -1419,7 +1418,7 @@ test('an agent connecting by address starts while no editor is connected', async
     // A call still needs the editor, and says so.
     await assert.rejects(
       second.client.callTool({ name: 'read', arguments: {} }),
-      /No authenticated Crystal host is connected/,
+      /No signed-in Crystal is connected/,
     );
     await second.transport.terminateSession();
     await second.client.close();

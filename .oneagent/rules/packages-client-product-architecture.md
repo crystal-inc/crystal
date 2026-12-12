@@ -441,8 +441,52 @@ as `.crystal` text, so it runs unchanged wherever it runs.
 
 ## MCP tools the editor runs itself
 
-An external agent connected over MCP (Codex, Claude Code, Cursor) reaches the
-open document through `features/mcp-host`. Most tools are the document tools
+An external agent connected over MCP (Codex, Claude Code, Cursor) reaches
+Crystal through `features/mcp-host`. The app holds one host on the relay for as
+long as the user is signed in (`McpAppHost`, mounted above the routes, owning
+the connection through `createMcpHostOwner`): an open editor contributes its
+file and its own tools to it (`McpWorkspaceAttachment`). The host is admitted
+for the account's library, never a file, so a file opening or closing only
+changes where a call without `fileId` goes (`McpHostRun.adopt`): the relay
+connection, agents' sessions and calls in flight carry on, and the relay is
+told the tools changed. A file admitted otherwise (hosted) gets a host of its
+own in place of the library's; two hosts never compete for the relay.
+
+**Files with no file open.** Where the account's library is local and the host
+runs the on-device agent (macOS), the host serves the library itself
+(`mcpLibraryHost`, `withMcpFiles`), on the dashboard as in the editor:
+
+- `list_files` answers the library's files (drafts and project files, never the
+  trash), newest first, with `id`, `name`, `updatedAt` and whether the file is
+  the one open; `create_file` (`name`) makes an empty file in the drafts and
+  answers its `fileId`. The file appears in the file list like any other and is
+  not opened. No tool deletes a file.
+- Every document tool takes an optional `fileId`. Without it a call means the
+  file open in Crystal, exactly as before (the open editor's port receives the
+  same name and arguments); with the open file's id it goes there too. Any
+  other id runs in the background (`backgroundMcpFiles`): the file is borrowed
+  from the library through the document service (the same pooled document an
+  editor would hold, so a file the user has open shows the edits live),
+  mirrored into the helper while borrowed (`localAgentDocuments.retainEditor`),
+  and its tools run with no page and no selection, in a tool session of their
+  own per connection and file. Nothing in the background opens the file, shows
+  a page, moves a camera or changes the selection; a tool that would default to
+  the page the user is on uses the file's first page. Up to four idle files stay
+  borrowed between calls. They belong to the library (`createMcpLibrary`), not
+  to a host session, so a file opening or closing never gives them back. A
+  write there moves the file's modified time (`WorkspaceCatalog.markEdited`,
+  which the local catalog has), so `list_files` shows it first. `navigate`, `comments`, `code_project` and `browser`
+  work only on the open file.
+- With no file open the catalog is the document tools' last description (kept
+  for the signed-in session), else one the helper describes through a blank
+  document that exists only for that question (no user file is opened); it
+  lists `export` and the file tools but none of the open-file-only tools. The
+  instructions gain a Files section (`FILE_TOOLS_INSTRUCTIONS`).
+
+A hosted library (Pro) and the web keep the open-file host alone: with no file
+open there is no host.
+
+Most tools are the document tools
 the server or the on-device helper executes; `McpWorkspaceAttachment` adds the
 ones only the open editor can answer (`createEditorMcpTools`), each appended to
 the catalog and answering its own calls (`withEditorMcpTools`). A tool whose

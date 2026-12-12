@@ -37,6 +37,7 @@ import {
   RequireWorkspaceCatalog,
   WorkspaceCatalogProvider,
 } from '@/features/workspace-catalog';
+import { McpAppHost } from '@/features/mcp-host/ui/McpAppHost';
 
 import { WorkspaceViewRevokedError } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import {
@@ -831,7 +832,8 @@ function MountedProduct({
               <WorkspacePreviewRuntimeProvider
                 service={services.workspacePreview}
               >
-                {routes}
+                {/* The one MCP host: the account's files, and the open editor's. */}
+                <McpAppHost>{routes}</McpAppHost>
               </WorkspacePreviewRuntimeProvider>
             </WorkspaceCatalogProvider>
             {E2EDistributionBridge ? (

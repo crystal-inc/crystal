@@ -367,7 +367,7 @@ it.each([free, pro])(
     expect(requests).toEqual([]);
     expect(mocks.connect.mock.calls[0]![0].authorization).toMatchObject({
       kind: 'local',
-      scope: { userId: 'test-user', libraryId: 'library', documentId: doc.id },
+      scope: { userId: 'test-user', libraryId: 'library' },
     });
     mount.unmount();
     editor.abort();
@@ -419,7 +419,6 @@ it('routes a hosted native document through its canonical helper library and nat
       userId: hosted.accountId,
       sessionId: 'test-session',
       libraryId,
-      documentId: doc.id,
     },
   });
   expect(requests).toEqual([]);

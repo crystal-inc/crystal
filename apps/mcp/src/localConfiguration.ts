@@ -24,7 +24,7 @@ export interface ToolCatalog {
 export const EDITOR_CLOSED_CATALOG: ToolCatalog = {
   tools: [],
   instructions:
-    'Crystal is not open. Open Crystal and a workspace, then reload this MCP server to see its tools.',
+    'Crystal is not open. Open Crystal and sign in, then reload this MCP server to see its tools.',
 };
 
 /**

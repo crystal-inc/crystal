@@ -145,6 +145,39 @@ describe('journal catalog barriers', () => {
     expect(await catalog.getWorkspace(workspace.id)).toBeNull();
     await catalog.destroy();
   });
+  it('marks a file edited durably, moving its modified time only forward', async () => {
+    const rig = durableStorageRig('edited');
+    let catalog = await createLocalWorkspaceCatalog({
+      storage: rig.storage,
+      values: rig.values,
+    });
+    const identity = await catalog.getLocalIdentity();
+    const team = await catalog.getCurrentTeam();
+    if (!team) throw new Error('Missing fixture team');
+    const [project] = await catalog.listProjects(team.id);
+    if (!project) throw new Error('Missing fixture project');
+    const [workspace] = await catalog.listWorkspaces({
+      kind: 'project',
+      teamId: team.id,
+      projectId: project.id,
+    });
+    if (!workspace) throw new Error('Missing seed');
+    const at = workspace.updatedAt + 1_000;
+    await catalog.markEdited!(workspace.id, identity.userId, at);
+    await catalog.markEdited!(workspace.id, identity.userId, at - 500);
+    await catalog.destroy();
+    catalog = await createLocalWorkspaceCatalog({
+      storage: rig.storage,
+      values: rig.values,
+    });
+    expect(await catalog.getWorkspace(workspace.id)).toMatchObject({
+      updatedAt: at,
+      updatedBy: identity.userId,
+      name: workspace.name,
+    });
+    await catalog.destroy();
+  });
+
   it('binary_values_survive_reopen and CAS conflicts rerun the local callback', async () => {
     const rig = durableStorageRig('bytes');
     const values = createVersionedKeyedValueStore(rig.versionedValues);

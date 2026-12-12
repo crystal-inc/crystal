@@ -31,7 +31,6 @@ export function createNativeLocalMcpHost(
         claims.scope.userId !== scope.userId ||
         claims.scope.sessionId !== scope.sessionId ||
         claims.scope.libraryId !== scope.libraryId ||
-        claims.scope.documentId !== scope.documentId ||
         claims.expiresAt !== expiresAt
       )
         throw new Error('MCP_LOCAL_AUTHORIZATION_MISMATCH');

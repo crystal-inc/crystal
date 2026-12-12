@@ -9,4 +9,4 @@
  * did) is treated like a foreign listener, so a long-lived older helper can
  * never capture newer clients or editors on its port.
  */
-export const RELAY_PROTOCOL_VERSION = 3;
+export const RELAY_PROTOCOL_VERSION = 4;

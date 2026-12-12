@@ -246,7 +246,7 @@ export async function startStdio(
       if (!launched && Date.now() >= reconnectUntil) {
         const applicationPath = relay?.config.applicationPath;
         if (!applicationPath)
-          throw new Error('Open Crystal and a workspace, then retry.');
+          throw new Error('Open Crystal and sign in, then retry.');
         launched = true;
         await openApplication(applicationPath);
       }
@@ -260,7 +260,7 @@ export async function startStdio(
       }
     }
     throw new Error(
-      'Crystal is not ready. Open a workspace in the configured application, then retry.',
+      'Crystal is not ready. Open the configured application and sign in, then retry.',
     );
   }
   const runtime: DesignMcpRuntime = {

@@ -31,8 +31,8 @@ export async function startLocalServer(options: {
     allowedOrigins: () => options.hostOrigins,
     verify: createHostAuthority(() => options.apiOrigin),
     localCredential: options.credential,
-    // An agent that listed tools before an editor connected learns they changed.
-    onHostRegistered: () => handle.toolsChanged(),
+    // An agent that listed tools before the editor connected or changed file learns they changed.
+    onToolsChanged: () => handle.toolsChanged(),
   });
   const clientToken = options.credential
     ? relayClientToken(options.credential, bridge.relayId)
