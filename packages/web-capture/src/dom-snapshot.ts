@@ -324,6 +324,34 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     }
   >();
   const contentScales = new Map<number, number>();
+  // Each transformed layer's own box space in document space, as painted: its parent's
+  // composed with its parent-relative `transform` (the composition `nodeWorld` makes after
+  // import). Scale is already baked into the boxes, so only translation and rotation compose.
+  const paintedWorlds = new Map<number, DOMMatrixReadOnly>();
+  const paintedWorld = (layer: DomLayer): DOMMatrixReadOnly | undefined => {
+    const box = layer.transform;
+    if (!box) return undefined;
+    const cx = box.x + box.width / 2,
+      cy = box.y + box.height / 2;
+    return (paintedWorlds.get(layer.parent) ?? new DOMMatrixReadOnly())
+      .translate(cx, cy)
+      .rotate(box.rotation)
+      .translate(-box.width / 2, -box.height / 2);
+  };
+  /** Where a layer's box starts painting in document space, transforms applied. */
+  const paintedTop = (layer: DomLayer): number => {
+    const world = paintedWorld(layer);
+    if (!world) return layer.rect.y;
+    const { width, height } = layer.transform!;
+    return Math.min(
+      ...[
+        [0, 0],
+        [width, 0],
+        [0, height],
+        [width, height],
+      ].map(([x, y]) => world.transformPoint({ x: x!, y: y! }).y),
+    );
+  };
   const transformableElement = (
     el: Element,
     cs: CSSStyleDeclaration,
@@ -1045,6 +1073,8 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       layers.length,
       layer.paintScale ?? contentScales.get(layer.parent) ?? 1,
     );
+    const world = paintedWorld(layer);
+    if (world) paintedWorlds.set(layers.length, world);
     layers.push(layer);
     elements.push(element);
     return layers.length - 1;
@@ -1603,7 +1633,9 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       const paintParent =
         cs.position === 'fixed' ? fixedPaintParent(parent) : parent;
       const layer = baseline(node, cs, paintParent);
-      if (layer.rect.y >= options.maxHeight) continue;
+      // Cut at the captured height where the box paints, not where it is laid out: a scaled
+      // world lays out far below the page yet paints on screen.
+      if (paintedTop(layer) >= options.maxHeight) continue;
       const rendered =
         layer.rect.width > 0 &&
         layer.rect.height > 0 &&
@@ -1611,7 +1643,26 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         cs.display !== 'contents';
       let nextParent = parent,
         terminal = false;
-      if (rendered) {
+      if (
+        !rendered &&
+        transforms.has(node) &&
+        cs.display !== 'contents' &&
+        node !== captureRoot
+      ) {
+        // A transformed box that paints nothing of its own (0×0, hidden) still moves and
+        // scales everything inside it. It stays as a frame that paints and clips nothing, so
+        // its transform and scale reach its descendants.
+        Object.assign(layer, {
+          clipsContent: false,
+          background: 'none',
+          backgroundColor: 'rgba(0, 0, 0, 0)',
+          boxShadow: 'none',
+          filter: 'none',
+          backdropFilter: 'none',
+          borders: layer.borders.map((border) => ({ ...border, width: 0 })),
+        });
+        nextParent = add(layer, node);
+      } else if (rendered) {
         if (depth >= options.maxDepth) {
           layer.kind = 'image';
           layer.rasterReason = 'DOM nesting exceeds the editable depth budget';
