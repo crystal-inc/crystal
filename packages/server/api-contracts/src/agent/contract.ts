@@ -61,6 +61,19 @@ const PositiveUndoCount = UndoCount.min(1);
 const ToolName = z.string().min(1).max(64);
 const ToolCallId = z.string().min(1).max(512);
 const Subject = z.string().max(200).nullable();
+const UserMcpToolDetailSchema = z.string().min(1).max(240);
+export const UserMcpToolRefSchema = z
+  .object({
+    server: z.string().min(1).max(128),
+    tool: z.string().min(1).max(128),
+  })
+  .strict();
+export type UserMcpToolRef = z.infer<typeof UserMcpToolRefSchema>;
+export const USER_MCP_TOOL_NAME = 'user-mcp';
+export const USER_MCP_SIGN_IN_CODES = {
+  required: 'mcp-sign-in-required',
+  signedOut: 'mcp-signed-out',
+} as const;
 const Lint = z.object({ errorCount: Count, warningCount: Count }).strict();
 const AgentPhotoCreditSchema = z
   .object({
@@ -490,6 +503,8 @@ export const AgentSessionEventPayloadSchema = z
         name: ToolName,
         subject: Subject,
         count: Count,
+        // Only the local helper writes user MCP fields.
+        mcp: UserMcpToolRefSchema.optional(),
       })
       .strict(),
     z
@@ -531,6 +546,7 @@ export const AgentSessionEventPayloadSchema = z
           .min(1)
           .max(8)
           .optional(),
+        detail: UserMcpToolDetailSchema.optional(),
       })
       .strict(),
     z
@@ -539,6 +555,7 @@ export const AgentSessionEventPayloadSchema = z
         toolCallId: ToolCallId,
         name: ToolName,
         code: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/),
+        detail: UserMcpToolDetailSchema.optional(),
       })
       .strict(),
     z

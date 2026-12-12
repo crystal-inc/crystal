@@ -508,6 +508,52 @@ describe('agent event vocabulary', () => {
     ).toBe(false);
   });
 
+  it('accepts user MCP tool events and keeps older tool events valid', () => {
+    const tool = { toolCallId: 'user-mcp:1:a', name: 'user-mcp' };
+    const started = {
+      ...tool,
+      kind: 'tool.started',
+      step: 0,
+      subject: null,
+      count: 1,
+    };
+    const completed = {
+      ...tool,
+      kind: 'tool.completed',
+      subject: null,
+      count: 1,
+      changedIds: [],
+      lint: null,
+    };
+    const failed = {
+      ...tool,
+      kind: 'tool.failed',
+      code: 'mcp-sign-in-required',
+    };
+    const mcp = { server: 'linear', tool: 'create_issue' };
+    const events = [
+      started,
+      completed,
+      failed,
+      { ...started, mcp },
+      { ...completed, detail: 'DES-412' },
+      { ...failed, detail: 'Access denied' },
+    ];
+    for (const event of events) {
+      expect(AgentSessionEventPayloadSchema.parse(event)).toEqual(event);
+    }
+    for (const event of [
+      { ...started, mcp: { ...mcp, server: 'x'.repeat(129) } },
+      { ...completed, detail: '' },
+      { ...failed, detail: 'x'.repeat(241) },
+      { ...started, mcpx: mcp },
+    ]) {
+      expect(AgentSessionEventPayloadSchema.safeParse(event).success).toBe(
+        false,
+      );
+    }
+  });
+
   it('carries distinct photo credits and all eight search attributions while refusing a ninth', () => {
     const edit = {
       kind: 'tool.completed',
