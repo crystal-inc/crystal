@@ -9,18 +9,21 @@ import {
   type WorkspaceOperationContext,
 } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { canAcceptChildInGraph } from '@repo/engine/nodes';
-import {
-  moveNodePreservingWorldPosition,
-  pruneEmptyAncestors,
-} from '@repo/engine/operations';
-import { materializeSceneGeometry } from '@repo/renderer';
+import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
+import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGeometryProjection } from '@repo/renderer';
+import { settleAfterReparent } from './settleAfterReparent';
 
 /**
  * Internal logic for moveNode: pure work, no atomic boundary.
- * Use `moveNode` (without underscore) from external callers.
+ * Use `moveNode` (without underscore) from external callers; the Layers panel
+ * calls this inside its own `Move layer` action.
  */
-async function _moveNode(input: MoveNodeInput): Promise<OperationResult> {
-  const graph = requireGraph();
+export async function _moveNode(
+  input: MoveNodeInput,
+  graph: SceneGraph = requireGraph(),
+  projection?: SceneGeometryProjection,
+): Promise<OperationResult> {
   const node = graph.getNode(input.nodeId);
   if (!node) {
     return {
@@ -60,33 +63,29 @@ async function _moveNode(input: MoveNodeInput): Promise<OperationResult> {
     }
   }
 
-  // Capture both ancestor islands before topology changes can prune a seed.
   const oldParentId = node.parentId;
-  const affectedIds = new Set<string>([input.nodeId]);
-  for (const start of [oldParentId, input.newParentId]) {
-    let currentId = start;
-    while (currentId !== null) {
-      affectedIds.add(currentId);
-      currentId = graph.getNode(currentId)?.parentId ?? null;
-    }
-  }
   moveNodePreservingWorldPosition(
     graph,
     input.nodeId,
     input.newParentId,
     input.index,
   );
-  if (input.newParentId !== oldParentId) {
-    pruneEmptyAncestors(graph, oldParentId);
-  }
-  materializeSceneGeometry(graph, [...affectedIds]);
+  settleAfterReparent(
+    graph,
+    {
+      movedIds: [input.nodeId],
+      oldParentIds: [oldParentId],
+      targetParentId: input.newParentId,
+    },
+    projection,
+  );
   return { ok: true };
 }
 
 /**
  * Canonical moveNode: moves a node to a new parent while preserving its
- * world-space transform. Explicit typed input, OperationResult envelope.
- * Delegates to the engine primitive.
+ * world-space transform, then runs `settleAfterReparent`. Explicit typed
+ * input, OperationResult envelope.
  */
 export async function moveNode(
   input: MoveNodeInput,

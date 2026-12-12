@@ -3,28 +3,21 @@ import type {
   MoveSelectionInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import {
-  moveNodePreservingWorldPosition,
-  maybeAbsorbAfterPlace,
-  pruneEmptyAncestors,
-} from '@repo/engine/operations';
+import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
-import {
-  materializeSceneGeometry,
-  type SceneGeometryProjection,
-} from '@repo/renderer';
+import type { SceneGeometryProjection } from '@repo/renderer';
+import { settleAfterReparent } from './settleAfterReparent';
 
 /**
  * Internal logic for moveSelection: pure work, no atomic boundary.
  * Use `moveSelection` (without underscore) from external callers.
  *
  * Each node is moved via `moveNodePreservingWorldPosition` so the visual
- * position is preserved under the new parent. After all moves settle,
- * `maybeAbsorbAfterPlace` runs per id so sections sweep overlapping siblings
- * on placement.
+ * position is preserved under the new parent. After all moves,
+ * `settleAfterReparent` absorbs, prunes and settles geometry.
  */
 export async function _moveSelection(
   input: MoveSelectionInput,
@@ -41,20 +34,8 @@ export async function _moveSelection(
       error: { code: 'move-failed', message: 'anchorId not in nodeIds' },
     };
   }
-  // Snapshot each moved node's OLD parent BEFORE the moves, after the
-  // reparent we prune any that can't exist empty (a group), cascading up.
-  const oldParents = new Set<string | null>();
-  for (const id of ordered) {
-    oldParents.add(graph.getNode(id)?.parentId ?? null);
-  }
-  const affectedIds = new Set<string>(ordered);
-  for (const start of [...oldParents, input.targetParentId]) {
-    let currentId = start;
-    while (currentId !== null) {
-      affectedIds.add(currentId);
-      currentId = graph.getNode(currentId)?.parentId ?? null;
-    }
-  }
+  // Snapshot each moved node's OLD parent BEFORE the moves rewrite it.
+  const oldParentIds = ordered.map((id) => graph.getNode(id)?.parentId ?? null);
   // `dropIndex` names a slot in the target parent's PRE-move child list, and
   // `moveNode` resolves an index against the list as it stands at that call,
   // so a plain `cursor++` drifts as soon as a moved id already lives in that
@@ -89,11 +70,9 @@ export async function _moveSelection(
     moveNodePreservingWorldPosition(graph, id, input.targetParentId, index);
     anchorBelowId = id;
   }
-  for (const id of ordered) maybeAbsorbAfterPlace(graph, id);
-  for (const parentId of oldParents) pruneEmptyAncestors(graph, parentId);
-  materializeSceneGeometry(
+  settleAfterReparent(
     graph,
-    [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
+    { movedIds: ordered, oldParentIds, targetParentId: input.targetParentId },
     projection,
   );
   return { ok: true };
