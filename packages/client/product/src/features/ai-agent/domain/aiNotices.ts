@@ -56,6 +56,18 @@ export const AI_NOTICE_ACTION_LABELS: Readonly<Record<AiNoticeAction, string>> =
     dismiss: 'Dismiss',
   };
 
+/** The title of an agent that was signed in and no longer is, wherever it shows. */
+export const AGENT_SIGNED_OUT_COPY = 'You’ve been signed out';
+
+/**
+ * `Run <cmd> in your terminal.`: the words around the command of a terminal fix. Text joins
+ * them with the command; `TerminalFix` puts the command in its chip between them.
+ */
+export const TERMINAL_FIX_COPY = {
+  before: 'Run ',
+  after: ' in your terminal.',
+} as const;
+
 /**
  * An agent that was signed in and no longer is. One fix, never both: a
  * terminal fix names the command and has no button; a reconnect fix gets
@@ -67,10 +79,13 @@ export function agentSignedOutNotice(
   const base = {
     id: `agent-signed-out:${agent.agentId}`,
     severity: 'warning',
-    message: 'You’ve been signed out',
+    message: AGENT_SIGNED_OUT_COPY,
   } as const;
   return agent.fix.kind === 'terminal'
-    ? { ...base, detail: `Run ${agent.fix.command} in your terminal.` }
+    ? {
+        ...base,
+        detail: `${TERMINAL_FIX_COPY.before}${agent.fix.command}${TERMINAL_FIX_COPY.after}`,
+      }
     : { ...base, action: 'reconnect-agent' };
 }
 

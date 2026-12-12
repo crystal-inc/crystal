@@ -7,9 +7,12 @@ import { Cloud, Computer } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { useModelPicker } from '@/features/ai-agent/core/hooks/useModelPicker';
 import type { PickerProviderView } from '@/features/ai-agent/domain/modelPicker';
-import type { AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotices';
-import { CommandChip } from './CommandChip';
+import {
+  AGENT_SIGNED_OUT_COPY,
+  type AgentModelCatalogStatus,
+} from '@/features/ai-agent/domain/aiNotices';
 import { PickerWarningDot } from './PickerWarningDot';
+import { TerminalFix } from './TerminalFix';
 
 const SET_UP = 'action:set-up';
 const RECONNECT_PREFIX = 'action:reconnect:';
@@ -37,7 +40,7 @@ function providerGroup(provider: PickerProviderView): SelectGroup {
     };
   return {
     label,
-    note: 'You’ve been signed out',
+    note: AGENT_SIGNED_OUT_COPY,
     options:
       state.fix.kind === 'reconnect'
         ? [
@@ -51,8 +54,7 @@ function providerGroup(provider: PickerProviderView): SelectGroup {
               // The menu is portalled, so the inverted chip mapping goes on the note itself.
               note: (
                 <span className='command-chip-on-inverted'>
-                  Run <CommandChip command={state.fix.command} /> in your
-                  terminal.
+                  <TerminalFix command={state.fix.command} />
                 </span>
               ),
               options: [],

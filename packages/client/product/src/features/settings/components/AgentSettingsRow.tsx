@@ -5,7 +5,7 @@ import {
   SURFACE_BUTTON_CLASS,
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
-import { CommandChip } from '@/features/ai-agent/ui/CommandChip';
+import { TerminalFix } from '@/features/ai-agent/ui/TerminalFix';
 
 /**
  * One agent's row in Settings → Agents: mark, name, company, a status pill and one button. It is
@@ -82,7 +82,7 @@ export function AgentTerminalLine({ command }: { readonly command: string }) {
   return (
     <div className='command-chip-on-dashboard mt-2 mb-5 max-w-[380px] text-caption text-foreground-muted'>
       <InlineNotice appearance='plain' severity='info'>
-        Run <CommandChip command={command} /> in your terminal.
+        <TerminalFix command={command} />
       </InlineNotice>
     </div>
   );
