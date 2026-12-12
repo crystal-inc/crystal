@@ -157,7 +157,9 @@ describe('AgentChat compounds', () => {
     },
   );
 
-  it('disables send, with no notice above the prompt, while the model needs action', async () => {
+  // Which notices show while the model needs action is the hook's rule
+  // (`useAgentChatCore.dom.test.tsx`); here they come from the provider value.
+  it('disables send and keeps the picker usable while the model needs action', async () => {
     const chat = value();
     render(
       <AgentChat.Provider
@@ -174,8 +176,6 @@ describe('AgentChat compounds', () => {
         <AgentChat.Composer />
       </AgentChat.Provider>,
     );
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
     expect(
       screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
     ).toBe(true);
