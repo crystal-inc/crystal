@@ -8,153 +8,117 @@ import {
 } from './targets';
 import type { SceneGraphLike } from './SceneGraphLike';
 import type { BaseNode, NodeId } from '../nodes/types';
-import type { Bounds } from '../geometry/types';
-import { hasComponent } from '../nodes/guards';
+import type { Point } from '../geometry/types';
+import { getParentingConfig, isInertContainer } from '../nodes/typeConfig';
 import {
-  canAcceptChildInGraph,
-  getParentingConfig,
-  isInertContainer,
-} from '../nodes/typeConfig';
-import { overlapsFrame } from '../geometry/bounds';
-import { getParentWorldOffset } from '../geometry/worldTransform';
+  invertAffine,
+  mapAffinePoint,
+  nodeWorldAffine,
+  type Affine2D,
+} from '../geometry/affine';
+import { getSnapTarget } from '../snapping/getSnapTarget';
+import { nodeClipContainsPoint } from './shapeHit';
 import {
   getStyleTargetPolicy,
   type StyleTargetProperty,
 } from './styleTargetPolicy';
 
+export interface InsertionTargetQuery {
+  /** Hit slop in world units around plain frames (not Auto Layout). */
+  readonly pointTolerance?: number;
+  /** The child-type rule; a refused container yields to its nearest accepting ancestor. */
+  readonly accepts?: (node: BaseNode, graph: SceneGraphLike) => boolean;
+  /** Leave this node and its whole subtree out of the search. */
+  readonly skip?: (id: string) => boolean;
+  /** During a reorder, test this container as a unit and skip its descendants. */
+  readonly reorderContainer?: string | null;
+  /** The node as currently seen (e.g. with a live gesture applied). */
+  readonly node?: (authored: BaseNode) => BaseNode;
+  /** The node's world affine as currently seen. */
+  readonly worldAffine?: (id: string) => Affine2D;
+}
+
 /**
- * Returns the deepest frame whose bounds contain the given world-space point.
- * Traverses with accumulated parent offsets so nested frames work correctly.
+ * THE rule for which container a new node at a world point goes into: the
+ * front-most visible, unlocked, non-instance container whose shape contains the
+ * point, entered only where clipping lets the point through, and that accepts
+ * the child. A container that refuses the child yields to its nearest accepting
+ * ancestor. `null` means the page root.
  */
-export function findFrameAtPoint(
+export function findInsertionTarget(
   graph: SceneGraphLike,
-  worldX: number,
-  worldY: number,
+  point: Point,
+  query: InsertionTargetQuery = {},
 ): string | null {
-  const rootIds = graph.getRootIds();
-
-  const search = (
-    id: string,
-    offsetX: number,
-    offsetY: number,
-  ): string | null => {
-    const n = graph.getNode(id);
-    if (!n || !n.components.appearance.visible) return null;
-
-    const t = n.components.transform;
-    const nx = offsetX + t.x;
-    const ny = offsetY + t.y;
-
-    if (hasComponent(n, 'children')) {
-      const children = graph.getChildIds(id);
-      for (let i = children.length - 1; i >= 0; i--) {
-        const hit = search(children[i]!, nx, ny);
-        if (hit) return hit;
+  const worldAffine =
+    query.worldAffine ?? ((id: string) => nodeWorldAffine(graph, id));
+  const accepts = (node: BaseNode) => query.accepts?.(node, graph) !== false;
+  // Enter a candidate from the front of the paint stack. Test the candidate
+  // itself only after its unclipped children have had their chance.
+  const pending: (string | BaseNode)[] = [...graph.getRootIds()];
+  while (pending.length) {
+    const next = pending.pop()!;
+    if (typeof next === 'string') {
+      const id = next;
+      if (query.skip?.(id)) continue;
+      const authored = graph.getNode(id);
+      const node = authored && (query.node?.(authored) ?? authored);
+      if (
+        !node ||
+        !node.components.appearance.visible ||
+        node.components.appearance.locked ||
+        node.components.instance
+      )
+        continue;
+      if (id === query.reorderContainer) {
+        if (
+          getParentingConfig(node).acceptsChildren &&
+          !isInertContainer(node) &&
+          nodeClipContainsPoint(node, worldAffine(id), point) &&
+          accepts(node)
+        )
+          return id;
+        continue;
       }
+      pending.push(node);
+      if (
+        node.components.children?.clipContent !== true ||
+        nodeClipContainsPoint(node, worldAffine(id), point)
+      ) {
+        for (const child of graph.getChildIds(id)) pending.push(child);
+      }
+      continue;
     }
-
-    if (!getParentingConfig(n).acceptsChildren) return null;
-    if (isInertContainer(n)) return null;
+    const node = next;
+    const id = node.id;
+    const { width, height } = node.components.transform;
+    if (!getParentingConfig(node).acceptsChildren || isInertContainer(node))
+      continue;
+    const tolerance =
+      query.pointTolerance &&
+      !node.components.children?.flexLayout &&
+      getSnapTarget(graph, id)?.kind === 'frame'
+        ? query.pointTolerance
+        : 0;
+    if (tolerance === 0) {
+      if (nodeClipContainsPoint(node, worldAffine(id), point) && accepts(node))
+        return id;
+      continue;
+    }
+    let local: Point;
+    try {
+      local = mapAffinePoint(invertAffine(worldAffine(id)), point);
+    } catch {
+      continue;
+    }
     if (
-      worldX >= nx &&
-      worldX <= nx + t.width &&
-      worldY >= ny &&
-      worldY <= ny + t.height
+      local.x >= -tolerance &&
+      local.y >= -tolerance &&
+      local.x <= width + tolerance &&
+      local.y <= height + tolerance &&
+      accepts(node)
     )
       return id;
-    return null;
-  };
-
-  for (let i = rootIds.length - 1; i >= 0; i--) {
-    const hit = search(rootIds[i]!, 0, 0);
-    if (hit) return hit;
-  }
-  return null;
-}
-
-/**
- * Resolve a world-space drop point into `(parentId, localX, localY)`:
- *
- *  1. Locate the deepest frame containing the point via `findFrameAtPoint`.
- *  2. Apply `parentPredicate` to that frame (e.g. skip ComponentSets):
- *     a `false` result falls back to root.
- *  3. Subtract the parent's world offset so coordinates land in local space.
- *
- * Pure read: does NOT mutate the graph or insert anything. Shared by the
- * real `insertAtWorldPoint` (which inserts the node after this resolves)
- * and the LocalScene preview interpreter (which only needs the resolved
- * coordinates to position a ghost).
- */
-export function resolveDropPoint(
-  graph: SceneGraphLike,
-  worldX: number,
-  worldY: number,
-  parentPredicate?: (parent: BaseNode) => boolean,
-): { parentId: string | null; localX: number; localY: number } {
-  const rawFrameId = findFrameAtPoint(graph, worldX, worldY);
-  const rawFrame = rawFrameId ? graph.getNode(rawFrameId) : null;
-  const accept = rawFrame ? (parentPredicate?.(rawFrame) ?? true) : false;
-  const parentId = accept ? rawFrameId : null;
-  const offset = getParentWorldOffset(graph, parentId);
-  return { parentId, localX: worldX - offset.x, localY: worldY - offset.y };
-}
-
-/**
- * Returns the deepest container that the dragged bounds overlap.
- */
-export function findDropTargetContainer(
-  graph: SceneGraphLike,
-  draggedBounds: Bounds,
-  excludeIds: Set<string>,
-  overlapThreshold: number,
-  isEscapeLocked?: (nodeId: string, frameId: string) => boolean,
-  lockedNodeId?: string,
-): string | null {
-  if (draggedBounds.width * draggedBounds.height <= 0) return null;
-  const rootIds = graph.getRootIds();
-
-  const search = (
-    id: string,
-    parentWorldX: number,
-    parentWorldY: number,
-  ): string | null => {
-    const node = graph.getNode(id);
-    if (!node || !node.components.appearance.visible || excludeIds.has(id))
-      return null;
-    if (lockedNodeId && isEscapeLocked?.(lockedNodeId, id)) return null;
-
-    const t = node.components.transform;
-    const worldX = parentWorldX + t.x;
-    const worldY = parentWorldY + t.y;
-
-    if (hasComponent(node, 'children')) {
-      const children = graph.getChildIds(id);
-      for (let i = children.length - 1; i >= 0; i--) {
-        const result = search(children[i]!, worldX, worldY);
-        if (result) return result;
-      }
-    }
-
-    if (!getParentingConfig(node).acceptsChildren) return null;
-    // Check if this frame can accept the dragged node
-    if (lockedNodeId) {
-      const draggedNode = graph.getNode(lockedNodeId);
-      if (draggedNode) {
-        if (!canAcceptChildInGraph(graph, node, draggedNode)) return null;
-      }
-    }
-    return overlapsFrame(
-      draggedBounds,
-      { x: worldX, y: worldY, width: t.width, height: t.height },
-      overlapThreshold,
-    )
-      ? id
-      : null;
-  };
-
-  for (let i = rootIds.length - 1; i >= 0; i--) {
-    const result = search(rootIds[i]!, 0, 0);
-    if (result) return result;
   }
   return null;
 }

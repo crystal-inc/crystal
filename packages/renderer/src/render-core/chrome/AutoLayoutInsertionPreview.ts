@@ -16,15 +16,10 @@ import {
   type FlexLayout,
   type FlexLayoutResolution,
 } from '@repo/engine/layout';
+import { getParentingConfig, type BaseNode } from '@repo/engine/nodes';
 import {
-  getParentingConfig,
-  isInertContainer,
-  type BaseNode,
-} from '@repo/engine/nodes';
-import { getSnapTarget } from '@repo/engine/snapping';
-import {
+  findInsertionTarget,
   visitSceneHierarchy,
-  nodeClipContainsPoint,
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
@@ -272,87 +267,26 @@ export function findCanvasInsertionTarget(
     }
   }
   if (path?.size === 0) return null;
-  // Enter a candidate from the front of the paint stack. Test the candidate
-  // itself only after its unclipped children have had their chance.
-  const pending: (string | BaseNode)[] = [...graph.getRootIds()];
-  while (pending.length) {
-    const next = pending.pop()!;
-    if (typeof next === 'string') {
-      const id = next;
-      if ((path && !path.has(id)) || staging?.isStaged(id)) continue;
-      const authored = graph.getNode(id);
-      const node =
-        authored &&
-        projectAuthoredEditNode(
-          graph,
-          context.worldTransformCache,
-          authored,
-          presence,
-          frame,
-        );
-      if (
-        !node ||
-        options.excluded?.has(id) ||
-        options.blocked?.(id) ||
-        !node.components.appearance.visible ||
-        node.components.appearance.locked ||
-        node.components.instance
-      )
-        continue;
-      if (id === options.reorderContainer) {
-        if (
-          getParentingConfig(node).acceptsChildren &&
-          !isInertContainer(node) &&
-          nodeClipContainsPoint(node, worldAffine(id), point) &&
-          options.accepts?.(node, graph) !== false
-        )
-          return id;
-        continue;
-      }
-      pending.push(node);
-      if (
-        node.components.children?.clipContent !== true ||
-        nodeClipContainsPoint(node, worldAffine(id), point)
-      ) {
-        for (const child of graph.getChildIds(id)) pending.push(child);
-      }
-      continue;
-    }
-    const node = next;
-    const id = node.id;
-    const { width, height } = node.components.transform;
-    if (!getParentingConfig(node).acceptsChildren || isInertContainer(node))
-      continue;
-    const tolerance =
-      options.pointTolerance &&
-      !node.components.children?.flexLayout &&
-      getSnapTarget(graph, id)?.kind === 'frame'
-        ? options.pointTolerance
-        : 0;
-    if (tolerance === 0) {
-      if (
-        nodeClipContainsPoint(node, worldAffine(id), point) &&
-        options.accepts?.(node, graph) !== false
-      )
-        return id;
-      continue;
-    }
-    let local: Point;
-    try {
-      local = mapAffinePoint(invertAffine(worldAffine(id)), point);
-    } catch {
-      continue;
-    }
-    if (
-      local.x >= -tolerance &&
-      local.y >= -tolerance &&
-      local.x <= width + tolerance &&
-      local.y <= height + tolerance &&
-      options.accepts?.(node, graph) !== false
-    )
-      return id;
-  }
-  return null;
+  // The index only narrows the search; the engine rule makes the decision.
+  return findInsertionTarget(graph, point, {
+    pointTolerance: options.pointTolerance,
+    accepts: options.accepts,
+    reorderContainer: options.reorderContainer,
+    skip: (id) =>
+      (path !== null && !path.has(id)) ||
+      !!staging?.isStaged(id) ||
+      !!options.excluded?.has(id) ||
+      !!options.blocked?.(id),
+    node: (authored) =>
+      projectAuthoredEditNode(
+        graph,
+        context.worldTransformCache,
+        authored,
+        presence,
+        frame,
+      ),
+    worldAffine,
+  });
 }
 
 /** A solved child order to project instead of the drawn one, e.g. a drag's

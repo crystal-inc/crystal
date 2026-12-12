@@ -164,9 +164,8 @@ export {
   type ClickTarget,
 } from './findClickTarget';
 export {
-  findFrameAtPoint,
-  findDropTargetContainer,
-  resolveDropPoint,
+  findInsertionTarget,
+  type InsertionTargetQuery,
   filterToTopLevel,
   filterSceneTargetsToTopLevel,
   filterMappedSceneTargetsToTopLevel,

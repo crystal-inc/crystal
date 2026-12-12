@@ -55,6 +55,7 @@ export {
 } from './insertionPointAfter';
 export {
   insertAtWorldPoint,
+  resolveWorldPointPlacement,
   type InsertAtWorldPointOptions,
 } from './insertAtWorldPoint';
 export {

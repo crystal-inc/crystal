@@ -4374,7 +4374,7 @@ describe('CanvasNodeDragSession: Duplicate semantics and placement legality', ()
 
     // The instance's children are unchanged.
     expect(s.graph.getChildIds('inst')).toEqual(['r1', 'r2']);
-    // `findDropTargetContainer` never offers the instance, so the copy falls out
+    // The insertion target never offers the instance, so the copy falls out
     // to the page root.
     expect(s.graph.getNode(copyId)!.parentId).toBeNull();
     expect(s.graph.getRootIds()).toEqual(['inst', copyId]);
