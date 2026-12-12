@@ -409,7 +409,7 @@ it.each([
       RECT,
     );
     const width = (
-      ctx.presence.getLocalPresence() as {
+      ctx.presence.getLocalPresence() as unknown as {
         overrides: Map<string, { transform?: { width: number } }>;
       }
     ).overrides.get('a')?.transform?.width;

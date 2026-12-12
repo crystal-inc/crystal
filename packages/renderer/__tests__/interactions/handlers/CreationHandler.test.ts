@@ -2711,7 +2711,7 @@ describe('CreationHandler: alignment while drawing', () => {
         }),
       ]),
     );
-    h.handler.onPointerCancel?.(canvas);
+    await h.handler.onPointerUp(up(150.2, 98), canvas);
   });
 });
 
