@@ -284,3 +284,23 @@ it('skips a recheck of an agent that is already being checked or signed in', asy
     finish({ phase: 'not-signed-in' });
   });
 });
+
+it('aborts a running recheck of the same agent when it reconnects', async () => {
+  let checkSignal: AbortSignal | undefined;
+  connectAgent.mockImplementationOnce(
+    (_id: string, _method: string | undefined, signal: AbortSignal) => {
+      checkSignal = signal;
+      return new Promise(() => undefined);
+    },
+  );
+  connectAgent.mockResolvedValue({ phase: 'connected' });
+  const { result } = setup();
+  act(() => {
+    void result.current.recheck('acp:opencode');
+  });
+  expect(checkSignal?.aborted).toBe(false);
+  await act(async () => {
+    await result.current.reconnect('acp:opencode');
+  });
+  expect(checkSignal?.aborted).toBe(true);
+});

@@ -81,6 +81,10 @@ const HEADINGS: Readonly<Partial<Record<string, string>>> = {
   claude: 'Claude',
 };
 
+function headingOf(agentId: AgentId, displayName: string): string {
+  return HEADINGS[agentId] ?? displayName;
+}
+
 const MISSING_MODEL_MESSAGE =
   'This model is no longer available. Start a new conversation.';
 
@@ -100,7 +104,7 @@ function viewOf(provider: PickerProvider): PickerProviderView {
   return {
     agentId: provider.agentId,
     displayName: provider.displayName,
-    heading: HEADINGS[provider.agentId] ?? provider.displayName,
+    heading: headingOf(provider.agentId, provider.displayName),
     ...(provider.iconUrl ? { iconUrl: provider.iconUrl } : {}),
     models: provider.models,
     state: stateOf(provider),
@@ -168,8 +172,10 @@ export function modelPickerView({
       providers.push({
         agentId: selectedAgentId,
         displayName: providerName(selectedAgentId, entry),
-        heading:
-          HEADINGS[selectedAgentId] ?? providerName(selectedAgentId, entry),
+        heading: headingOf(
+          selectedAgentId,
+          providerName(selectedAgentId, entry),
+        ),
         ...(entry?.iconUrl ? { iconUrl: entry.iconUrl } : {}),
         models: [],
         state,
@@ -234,17 +240,20 @@ export function modelPickerView({
         : '';
   // The icon says where the selected model runs. With none selected it shows only when the
   // label is empty (set-up, D1): then it is the way in.
-  const triggerIcon: ModelPickerView['triggerIcon'] = selected
-    ? selected.executionLocation === 'device'
-      ? 'device'
-      : 'crystal'
-    : hasSelection
-      ? selectedAdapter !== null
-        ? 'device'
-        : 'crystal'
-      : triggerLabel === ''
-        ? 'device'
-        : null;
+  const triggerIcon: ModelPickerView['triggerIcon'] =
+    status !== 'ready'
+      ? null
+      : selected
+        ? selected.executionLocation === 'device'
+          ? 'device'
+          : 'crystal'
+        : hasSelection
+          ? selectedAdapter !== null
+            ? 'device'
+            : 'crystal'
+          : triggerLabel === ''
+            ? 'device'
+            : null;
 
   const initial =
     providers.find((provider) => provider.agentId === selectedAgentId) ??

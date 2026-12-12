@@ -579,3 +579,19 @@ describe('modelPickerView trigger icon', () => {
     ).toBeNull();
   });
 });
+
+describe('modelPickerView trigger icon before the models arrive', () => {
+  it.each(['loading', 'error'] as const)(
+    '%s with a conversation model selected: no icon, today’s label',
+    (status) => {
+      const view = modelPickerView({
+        ...base,
+        models: [],
+        status,
+        selectedModelId: claude.id,
+      });
+      expect(view.triggerLabel).toBe('Model unavailable');
+      expect(view.triggerIcon).toBeNull();
+    },
+  );
+});

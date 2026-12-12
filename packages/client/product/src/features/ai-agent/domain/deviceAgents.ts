@@ -31,7 +31,7 @@ export interface PickerProvider {
 
 /** Whether the agent is an ACP registry agent (it signs in again through `connectAgent`). */
 export function isAcpAgentId(agentId: AgentId): agentId is AcpAgentId {
-  return agentId.startsWith(ACP_AGENT_ID_PREFIX);
+  return parseAgentId(agentId)?.kind === 'acp';
 }
 
 /** A provider's name: the catalog's, else its native connector's, else its id. Never a model's. */

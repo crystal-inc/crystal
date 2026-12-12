@@ -131,6 +131,31 @@ describe('AgentChat compounds', () => {
     },
   );
 
+  it.each(['loading', 'error'] as const)(
+    'shows no location icon for the conversation’s model while the models are %s',
+    (modelCatalogStatus) => {
+      const chat = value();
+      render(
+        <AgentChat.Provider
+          value={{
+            ...chat,
+            state: {
+              ...chat.state,
+              modelCatalogStatus,
+              selectedModelId: 'device:claude-code-cli:sonnet',
+            },
+          }}
+        >
+          <AgentChat.Composer />
+        </AgentChat.Provider>,
+      );
+      const picker = screen.getByRole('combobox', { name: 'AI model' });
+      expect(picker.textContent).toBe('Model unavailable');
+      expect(within(picker).queryByLabelText('On this device')).toBeNull();
+      expect(within(picker).queryByLabelText('AI Crystal')).toBeNull();
+    },
+  );
+
   it('makes URLs clickable in terminal provider errors', () => {
     const chat = value();
     const payloads: AgentSessionEventPayload[] = [

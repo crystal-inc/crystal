@@ -124,7 +124,10 @@ import { useCanvasLoadingPlaceholderLifted } from '@/features/editor/core/hooks/
 import { SplitPaneTile } from '@/features/editor/ui/editor/components/SplitPaneTile';
 import { useSplitPaneHalf } from '@/features/editor/core/hooks/useSplitPaneControl';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
-import { useAgentModels } from '@/features/agent/queries/useAgentModels';
+import {
+  modelCatalogStatus as modelCatalogStatusOf,
+  useAgentModels,
+} from '@/features/agent/queries/useAgentModels';
 import { type AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotices';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 
@@ -268,11 +271,8 @@ function PrimaryEditorBody({
   );
   const modelQuery = useAgentModels();
   const modelDiscovery = modelQuery.data;
-  const modelCatalogStatus: AgentModelCatalogStatus = modelDiscovery
-    ? 'ready'
-    : modelQuery.isError
-      ? 'error'
-      : 'loading';
+  const modelCatalogStatus: AgentModelCatalogStatus =
+    modelCatalogStatusOf(modelQuery);
   // Stable across renders (a TanStack observer method).
   const reloadModels = modelQuery.refetch;
   const availableModels = modelDiscovery?.models ?? EMPTY_AGENT_MODELS;
