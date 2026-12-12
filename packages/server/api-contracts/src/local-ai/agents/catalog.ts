@@ -11,6 +11,7 @@ export const AGENT_CATALOG_LIMITS = {
   signInMethodId: 128,
   signInMethodName: 128,
   signInMethods: 8,
+  unavailableMessage: 500,
 } as const;
 
 export const AgentCatalogTierSchema = z.enum(['popular', 'other']);
@@ -51,6 +52,12 @@ export const AgentCatalogEntrySchema = z
     /** Any agent: the sign-in method last used. */
     lastSignInMethod: z.string().min(1).max(AGENT_CATALOG_LIMITS.signInMethodId).optional(),
     loginCommand: z.string().min(1).max(AGENT_CATALOG_LIMITS.loginCommand).optional(),
+    /**
+     * The agent's own words for why it cannot run (a failed check), never Crystal-written. Present
+     * only with `signIn: 'failed'` for ACP agents, or for a native agent whose last check failed
+     * (Task 3).
+     */
+    unavailableMessage: z.string().min(1).max(AGENT_CATALOG_LIMITS.unavailableMessage).optional(),
     signInMethods: z
       .array(
         z

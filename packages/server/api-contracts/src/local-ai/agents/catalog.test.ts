@@ -49,3 +49,15 @@ it('carries optional per-agent install and sign-in state and stays strict', () =
   expect(parse({ unknown: 1 })).toBe(false);
   expect(parse({ signInMethods: [{ id: 'a', name: 'A', kind: 'agent', extra: 1 }] })).toBe(false);
 });
+
+it('bounds the agent’s own unavailable message', () => {
+  const entry = { id: 'acp:gemini', displayName: 'Gemini CLI', tier: 'popular' };
+  const parse = (unavailableMessage: string) =>
+    AgentCatalogSchema.safeParse({
+      agents: [{ ...entry, signIn: 'failed', unavailableMessage }],
+      registry: 'current',
+    }).success;
+  expect(parse('x'.repeat(500))).toBe(true);
+  expect(parse('x'.repeat(501))).toBe(false);
+  expect(parse('')).toBe(false);
+});
