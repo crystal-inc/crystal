@@ -1,6 +1,10 @@
 import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
-import { AgentSessionIdSchema, AgentTurnIdSchema } from '../agent/contract';
+import {
+  AgentAttachmentIdSchema,
+  AgentSessionIdSchema,
+  AgentTurnIdSchema,
+} from '../agent/contract';
 import { LocalAiIdSchema } from './id';
 
 export const AGENT_REQUEST_LIMITS = {
@@ -13,6 +17,7 @@ export const AGENT_REQUEST_LIMITS = {
   optionDescription: 500,
   options: 8,
   answerText: 4000,
+  answerAttachments: 8,
 } as const;
 
 export const AgentUserRequestSchema = z.discriminatedUnion('kind', [
@@ -38,7 +43,11 @@ export const AgentUserRequestSchema = z.discriminatedUnion('kind', [
       .array(
         z.strictObject({
           label: z.string().min(1).max(AGENT_REQUEST_LIMITS.optionLabel),
-          description: z.string().min(1).max(AGENT_REQUEST_LIMITS.optionDescription).optional(),
+          description: z
+            .string()
+            .min(1)
+            .max(AGENT_REQUEST_LIMITS.optionDescription)
+            .optional(),
         }),
       )
       .max(AGENT_REQUEST_LIMITS.options),
@@ -46,7 +55,11 @@ export const AgentUserRequestSchema = z.discriminatedUnion('kind', [
 ]);
 export type AgentUserRequest = z.infer<typeof AgentUserRequestSchema>;
 
-export const AgentApprovalAnswerSchema = z.enum(['allow', 'allow-for-conversation', 'deny']);
+export const AgentApprovalAnswerSchema = z.enum([
+  'allow',
+  'allow-for-conversation',
+  'deny',
+]);
 export type AgentApprovalAnswer = z.infer<typeof AgentApprovalAnswerSchema>;
 
 export const AgentUserAnswerSchema = z.discriminatedUnion('kind', [
@@ -78,7 +91,9 @@ export const PendingAgentUserRequestSchema = z.strictObject({
   /** Approvals: the answers this agent can take, in card order. Questions: []. */
   answers: z.array(AgentApprovalAnswerSchema).max(3),
 });
-export type PendingAgentUserRequest = z.infer<typeof PendingAgentUserRequestSchema>;
+export type PendingAgentUserRequest = z.infer<
+  typeof PendingAgentUserRequestSchema
+>;
 
 export const AgentUserRequestStreamItemSchema = z.discriminatedUnion('kind', [
   // The first item is the snapshot.
@@ -92,7 +107,9 @@ export const AgentUserRequestStreamItemSchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({ kind: z.literal('closed'), requestId: LocalAiIdSchema }),
 ]);
-export type AgentUserRequestStreamItem = z.infer<typeof AgentUserRequestStreamItemSchema>;
+export type AgentUserRequestStreamItem = z.infer<
+  typeof AgentUserRequestStreamItemSchema
+>;
 
 /** Served only by the on-device helper, beside `agent`; the hosted server never mounts it. */
 export const localAgentContract = {
@@ -105,10 +122,24 @@ export const localAgentContract = {
     .output(eventIterator(AgentUserRequestStreamItemSchema)),
   answerRequest: oc
     .input(
-      z.strictObject({
-        requestId: LocalAiIdSchema,
-        answer: AgentUserAnswerSchema,
-      }),
+      z.union([
+        z.strictObject({
+          requestId: LocalAiIdSchema,
+          answer: AgentUserAnswerSchema,
+          attachmentIds: z.undefined().optional(),
+        }),
+        z.strictObject({
+          requestId: LocalAiIdSchema,
+          answer: z.strictObject({
+            kind: z.literal('text'),
+            text: z.string().trim().max(AGENT_REQUEST_LIMITS.answerText),
+          }),
+          attachmentIds: z
+            .array(AgentAttachmentIdSchema)
+            .min(1)
+            .max(AGENT_REQUEST_LIMITS.answerAttachments),
+        }),
+      ]),
     )
     .output(z.strictObject({ result: z.enum(['answered', 'gone']) })),
 };
@@ -119,7 +150,9 @@ export const localAgentContract = {
  */
 export const AGENT_REQUEST_TOOL_PREFIX = 'native:request:';
 const CONVERSATION_SUFFIX = ':conversation';
-const REQUEST_KINDS = AgentUserRequestSchema.options.map((option) => option.shape.kind.value);
+const REQUEST_KINDS = AgentUserRequestSchema.options.map(
+  (option) => option.shape.kind.value,
+);
 
 export function agentRequestToolName(
   kind: AgentUserRequest['kind'],
