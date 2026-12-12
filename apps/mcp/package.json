@@ -28,7 +28,7 @@
     "@repo/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "@types/proper-lockfile": "4.1.4",
-    "esbuild": "0.28.2",
+    "esbuild": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"

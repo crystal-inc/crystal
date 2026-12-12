@@ -24,6 +24,7 @@ catalog:
   yjs: ^13.6.30
   "@t3-oss/env-core": ^0.13.11
   "@types/node": ^26.6.11
+  esbuild: 0.28.2
 
 # Named catalogs: strategic version islands. Each group bumps as a unit
 # (e.g. moving to React 20 = renaming `react-19` and updating every
@@ -130,7 +131,7 @@ overrides:
   "@types/react": "catalog:react-19"
   "@types/react-dom": "catalog:react-19"
   "@wdio/tauri-service>@wdio/native-utils": "2.5.0"
-  "esbuild": "0.27.4"
+  "esbuild": "catalog:"
 
 patchedDependencies:
   "yjs@13.6.30": "patches/yjs@13.6.30.patch"
