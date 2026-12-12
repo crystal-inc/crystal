@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import type { SceneTarget } from '@repo/engine/scene';
 import {
   LayersContext,
   type LayersContextValue,
@@ -25,6 +26,7 @@ export function LayersProvider({ children }: LayersProviderProps) {
   const [lastInteractedRowId, setLastInteractedRowId] = useState<string | null>(
     null,
   );
+  const rangeBaseRef = useRef<readonly SceneTarget[] | null>(null);
 
   // When nothing is selected, the "last interacted row" is meaningless (it would
   // only confuse F2 / rename-from-double-click resolution): DERIVE it as null
@@ -46,6 +48,10 @@ export function LayersProvider({ children }: LayersProviderProps) {
       setEditingPageId,
       setRenamingNodeId,
       setLastInteractedRowId,
+      getRangeBase: () => rangeBaseRef.current,
+      setRangeBase: (targets) => {
+        rangeBaseRef.current = targets;
+      },
     }),
     [toggleCollapse, setCollapsedKeys],
   );
