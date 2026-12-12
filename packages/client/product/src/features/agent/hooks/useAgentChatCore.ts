@@ -81,6 +81,7 @@ import {
 } from './useAgentTimeline';
 import { useLocalAgentDocumentStatus } from './useLocalAgentDocumentStatus';
 import { useAgentAccessMode } from './useAgentAccessMode';
+import { useAgentUserRequests } from './useAgentUserRequests';
 import { UPLOADABLE_EXTENSIONS } from '@/features/agent/application/pickAgentAttachmentFiles';
 
 export interface UseAgentChatInput {
@@ -201,6 +202,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     input.sessionId === null
       ? service.listsOnDeviceSessions?.(input.documentId) === true
       : service.isOnDeviceSession?.(input.sessionId) === true;
+  const userRequests = useAgentUserRequests(onDevice ? input.sessionId : null);
   const accessModeKey = agentAccessModeSessionKey(documentKey, input.sessionId);
   const {
     mode: accessMode,
@@ -284,6 +286,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       : undefined;
   const turns = buildAgentChatView({
     ...snapshot,
+    pendingRequests: userRequests.pending,
     ...(sessionAgent ? { sessionAgent } : {}),
     ...(outgoing ? { outgoing } : {}),
     ...(stopped && activeTurnId !== undefined
@@ -521,6 +524,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     },
     actions: {
       setAccessMode,
+      answerRequest: userRequests.answer,
       setDraft,
       recallPrompt(direction, caret) {
         if (recall.current.sessionId !== input.sessionId)

@@ -21,6 +21,68 @@ const fold = (...events: AgentSessionEvent[]) =>
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent timeline', () => {
+  it('keeps a failed MCP tool’s identity, code and detail', () => {
+    const mcp = { server: 'linear', tool: 'create_issue' };
+    const timeline = fold(
+      event(1, {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'call-1',
+        name: 'user-mcp',
+        subject: null,
+        count: 1,
+        mcp,
+      }),
+      event(2, {
+        kind: 'tool.failed',
+        toolCallId: 'call-1',
+        name: 'user-mcp',
+        code: 'mcp-tool-error',
+        detail: 'Issue could not be created.',
+      }),
+    );
+    expect(timeline.turns[0]?.items).toMatchObject([
+      {
+        mcp,
+        failureCode: 'mcp-tool-error',
+        detail: 'Issue could not be created.',
+      },
+    ]);
+  });
+
+  it('retains the request name at completion and the failure code on failure', () => {
+    const started = {
+      kind: 'tool.started',
+      step: 0,
+      name: 'native:request:command',
+      subject: 'pnpm test',
+      count: 1,
+    } as const;
+    const timeline = fold(
+      event(1, { ...started, toolCallId: 'allowed' }),
+      event(2, {
+        kind: 'tool.completed',
+        toolCallId: 'allowed',
+        name: 'native:request:command:conversation',
+        subject: started.subject,
+        count: 1,
+        changedIds: [],
+        lint: null,
+      }),
+      event(3, { ...started, toolCallId: 'denied' }),
+      event(4, {
+        kind: 'tool.failed',
+        toolCallId: 'denied',
+        name: started.name,
+        code: 'request-denied',
+      }),
+    );
+    expect(timeline.turns[0]?.items).toMatchObject([
+      { name: 'native:request:command:conversation', failureCode: null },
+      { name: 'native:request:command', failureCode: 'request-denied' },
+    ]);
+  });
+
   it('persists action cards in the artifact catalog without adding inspection images', () => {
     const artifact = {
       kind: 'ui' as const,

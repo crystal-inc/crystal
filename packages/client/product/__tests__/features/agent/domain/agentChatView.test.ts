@@ -28,6 +28,117 @@ const at = (
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent chat view', () => {
+  describe('user MCP rows', () => {
+    const start = () => [
+      at({ kind: 'turn.started', ordinal: 1 }),
+      at({
+        kind: 'tool.started',
+        step: 0,
+        name: 'user-mcp',
+        subject: null,
+        count: 1,
+        toolCallId: 'mcp-1',
+        mcp: { server: 'notion', tool: 'create_issue' },
+      }),
+    ];
+
+    function tool(...events: AgentSessionEvent[]) {
+      const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [...events]);
+      return buildAgentChatView({ timeline, pending: [] })[0]?.items[0];
+    }
+
+    it('shows the server, tool and short result in the chat', () => {
+      const [turn] = start();
+      const item = tool(
+        turn!,
+        at({
+          kind: 'tool.started',
+          step: 0,
+          name: 'user-mcp',
+          subject: null,
+          count: 1,
+          toolCallId: 'mcp-1',
+          mcp: { server: 'linear', tool: 'create_issue' },
+        }),
+        at({
+          kind: 'tool.completed',
+          name: 'user-mcp',
+          toolCallId: 'mcp-1',
+          subject: null,
+          count: 1,
+          changedIds: [],
+          lint: null,
+          detail: 'DES-412',
+        }),
+      );
+      expect(item).toMatchObject({
+        kind: 'tool',
+        label: 'linear · Create issue',
+        detail: 'DES-412',
+        statusLabel: null,
+      });
+      expect(item).not.toHaveProperty('detailSeverity');
+    });
+
+    it('shows a live MCP provider failure with its detail', () => {
+      const item = tool(
+        ...start(),
+        at({
+          kind: 'tool.failed',
+          name: 'user-mcp',
+          toolCallId: 'mcp-1',
+          code: 'mcp-tool-error',
+          detail: 'The issue could not be created.',
+        }),
+      );
+      expect(item).toMatchObject({
+        statusLabel: 'Failed',
+        detail: 'The issue could not be created.',
+      });
+      expect(item).not.toHaveProperty('detailSeverity');
+    });
+
+    it.each([
+      [
+        'mcp-sign-in-required',
+        'Notion needs a separate sign-in for agents in Crystal.',
+      ],
+      ['mcp-signed-out', 'You’ve been signed out of Notion.'],
+    ])('shows the sign-in detail for %s', (code, detail) => {
+      expect(
+        tool(
+          ...start(),
+          at({
+            kind: 'tool.failed',
+            name: 'user-mcp',
+            toolCallId: 'mcp-1',
+            code,
+          }),
+        ),
+      ).toMatchObject({
+        statusLabel: 'Failed',
+        detail,
+        detailNote: 'Connect it in Settings → Agents.',
+        detailSeverity: 'warning',
+      });
+    });
+
+    it('keeps the detail null for older Crystal tools', () => {
+      expect(
+        tool(
+          at({
+            kind: 'tool.started',
+            step: 0,
+            name: 'read',
+            subject: null,
+            count: 1,
+            toolCallId: 'read-1',
+          }),
+        ),
+      ).toMatchObject({ kind: 'tool', detail: null });
+    });
+  });
+
   it('hides failed tools while keeping successful and running tools visible', () => {
     const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
       at({ kind: 'turn.started', ordinal: 1 }),

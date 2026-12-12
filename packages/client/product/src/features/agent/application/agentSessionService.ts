@@ -45,6 +45,11 @@ import {
   type AiDeviceConnectionStatus,
 } from '@/features/ai-agent/aiExecutionService';
 import type { ApiClient } from '@/shared/api/client';
+import type { AgentUserAnswer } from '@repo/api-contracts';
+import {
+  createAgentUserRequestsRegistry,
+  type AgentUserRequestsSource,
+} from './agentUserRequestsRegistry';
 import type { LocalAgentClient } from '../local/localAgentClient';
 import { accessModeForTurn } from '../domain/agentAccessModes';
 import { agentCatalogQueryOptions } from '../queries/agentCatalogQuery';
@@ -179,6 +184,17 @@ export interface AgentSessionService {
   ): Promise<AgentLookImage>;
   readonly drafts: AgentComposerDrafts;
   readonly accessModes?: AgentAccessModeStorage;
+  readonly userRequests?: Readonly<
+    Pick<ReturnType<typeof createAgentUserRequestsRegistry>, 'getSnapshot'> & {
+      subscribe(sessionId: string, listener: () => void): () => void;
+      answer(
+        sessionId: string,
+        requestId: string,
+        answer: AgentUserAnswer,
+        attachments?: readonly AiAttachmentRef[],
+      ): Promise<'answered' | 'gone'>;
+    }
+  >;
   readonly timelines: AgentTimelineRegistry;
   readonly canvas: AgentCanvasActivityRegistry;
   dispose(reason?: unknown): void;
@@ -196,7 +212,11 @@ export type AgentRequestCapture = {
 } &
   /** Local turns use the helper's models, journal and attachments. */
   (
-    | { readonly onDevice: true; readonly api: Pick<LocalAgentClient, 'agent'> }
+    | {
+        readonly onDevice: true;
+        readonly api: Pick<LocalAgentClient, 'agent'>;
+        readonly userRequests?: AgentUserRequestsSource;
+      }
     | { readonly onDevice?: never; readonly api: Pick<ApiClient, 'agent'> }
   );
 
@@ -251,6 +271,7 @@ export function createAgentSessionService(
   deps: AgentSessionServiceDependencies,
 ): AgentSessionService {
   const drafts = createAgentComposerDrafts(deps.draftAccountId);
+  const userRequests = createAgentUserRequestsRegistry();
   const accessModes = deps.draftAccountId
     ? createAgentAccessModeStorage(deps.draftAccountId)
     : undefined;
@@ -393,6 +414,7 @@ export function createAgentSessionService(
   let activeSignal: AbortSignal | undefined;
   const clearCaptured = () => {
     sessionRequests.clear();
+    userRequests.clear();
     readerRequests.clear();
     pendingSends.clear();
     unresolvedSessions.clear();
@@ -1742,12 +1764,65 @@ export function createAgentSessionService(
     },
     drafts,
     accessModes,
+    userRequests: {
+      getSnapshot: userRequests.getSnapshot,
+      async answer(sessionId, requestId, answer, attachments) {
+        const pending = userRequests
+          .getSnapshot(sessionId)
+          .find((entry) => entry.requestId === requestId);
+        if (!pending) return 'gone';
+        if (!attachments?.length) return userRequests.answer(requestId, answer);
+        const request = sessionRequests.get(sessionId);
+        if (
+          !request?.onDevice ||
+          answer.kind !== 'text' ||
+          pending.request.kind !== 'question'
+        )
+          return 'gone';
+        assertMutation(request);
+        const attachmentIds = await uploadAgentAttachments({
+          sessionId,
+          attachments,
+          gateway: request.api.agent,
+          baseUrl: request.uploadBaseUrl ?? deps.uploadBaseUrl,
+          getAuthorization: request.getAuthorization,
+          ...(request.upload ? { upload: request.upload } : {}),
+          signal: requestSignal(request, serviceLifetime.signal),
+          assertActive: () => assertMutation(request),
+        });
+        return userRequests.answer(requestId, answer, attachmentIds);
+      },
+      subscribe(sessionId, listener) {
+        const request = sessionRequests.get(sessionId);
+        if (
+          !request?.onDevice ||
+          !request.userRequests ||
+          request.signal?.aborted
+        )
+          return () => {};
+        const unsubscribe = userRequests.subscribe(
+          sessionId,
+          request.userRequests,
+          listener,
+        );
+        const retire = () => {
+          unsubscribe();
+          listener();
+        };
+        request.signal?.addEventListener('abort', retire, { once: true });
+        return () => {
+          request.signal?.removeEventListener('abort', retire);
+          unsubscribe();
+        };
+      },
+    },
     timelines,
     canvas,
     dispose: (reason = new Error('Agent session service is disposed')) => {
       disposed = true;
       serviceLifetime.abort(reason);
       queries.dispose();
+      userRequests.dispose();
       accessModes?.dispose();
       activeSignal?.removeEventListener('abort', retireOwner);
       retireOwner();

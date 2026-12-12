@@ -20,7 +20,9 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  parseAgentRequestToolName,
   StockImageWireSchema,
+  USER_MCP_TOOL_NAME,
   type AgentPhotoAttribution,
 } from '@repo/api-contracts';
 import { useMountEffect } from '@repo/shared/react';
@@ -50,6 +52,7 @@ import { AgentChatAttachmentMenu } from './AgentChatAttachmentMenu';
 import { AgentChatProvider, useAgentChatContext } from './AgentChatContext';
 import { AgentChatProjects } from './AgentChatProjects';
 import { AgentChatComponent } from './AgentChatComponent';
+import { AgentChatRequestCard } from './cards/AgentChatRequestCard';
 import { AgentChatMessage } from './AgentChatArtifacts';
 import {
   AgentChatMarker as Marker,
@@ -234,15 +237,21 @@ function Turn({
       block.key === activity.current?.key &&
       block.status === 'running',
   );
+  const currentRequestKey = activity.work.find(
+    (block) => block.kind === 'request' && block.key === activity.current?.key,
+  )?.key;
   const heldLabel = useAgentToolLabelHold(
-    showRunning ? currentToolStatus(activity, blocks) : null,
-    showRunning,
+    showRunning && !currentRequestKey
+      ? currentToolStatus(activity, blocks)
+      : null,
+    showRunning && !currentRequestKey,
   );
   const currentKey = heldLabel === null ? activity.current?.key : undefined;
   const currentInBlock =
     (activity.current !== null || heldLabel !== null) &&
     activity.liveWorkKey !== null;
   const separateLabel =
+    !currentRequestKey &&
     !currentInBlock &&
     (heldLabel ?? (!currentInStandaloneTool && activity.current?.label));
   return (
@@ -268,7 +277,20 @@ function Turn({
             connectionLost={state.connectionLost}
           >
             {blocks.map((block) =>
-              block.kind === 'tool-group' ? (
+              block.kind === 'request' ? (
+                <div
+                  key={block.key}
+                  className='flex min-w-0 flex-col gap-[18px]'
+                >
+                  <Item item={block} />
+                  {block.key === currentRequestKey && activity.current ? (
+                    <AgentChatActivity
+                      label={activity.current.label}
+                      active={showRunning}
+                    />
+                  ) : null}
+                </div>
+              ) : block.kind === 'tool-group' ? (
                 <ToolGroup
                   key={block.key}
                   group={block}
@@ -650,6 +672,8 @@ function Item({
           <AgentChatComponent artifact={item.artifact} />
         )
       );
+    case 'request':
+      return <AgentChatRequestCard key={item.requestId} item={item} />;
     case 'tool':
       return (
         <ToolCard
@@ -658,6 +682,10 @@ function Item({
           showRunning={showRunning}
           currentKey={currentKey}
           timeline={timeline}
+          inlineDetails={
+            item.name === USER_MCP_TOOL_NAME ||
+            parseAgentRequestToolName(item.name) !== null
+          }
         />
       );
     case 'notice':
@@ -806,17 +834,26 @@ function ToolCard({
   const [open, setOpen] = useState(
     item.detailSeverity !== undefined && (timeline || item.status !== 'failed'),
   );
-  // Failed tools appear only in an ended turn's history, so the failure is named in place.
+  // A visible failed row names its outcome in place.
   const label = activityLabel(item, timeline || item.status === 'failed');
   const detail = item.detail?.trim() ? (
     <InlineNotice
       severity={item.detailSeverity ?? 'info'}
       appearance={item.detailSeverity ? 'surface' : 'plain'}
     >
-      <TextWithLinks
-        text={item.detail}
-        external={item.detailSeverity === 'error' || item.status === 'failed'}
-      />
+      {item.name === USER_MCP_TOOL_NAME ? (
+        <>
+          <span className='block'>{item.detail}</span>
+          {item.detailNote ? (
+            <span className='block'>{item.detailNote}</span>
+          ) : null}
+        </>
+      ) : (
+        <TextWithLinks
+          text={item.detail}
+          external={item.detailSeverity === 'error' || item.status === 'failed'}
+        />
+      )}
     </InlineNotice>
   ) : null;
   const sources = resolveInspectionImages(item.lookAssetRefs, resolveArtifact);

@@ -49,6 +49,7 @@ import {
   createAgentSessionService,
   type AgentRequestCapture,
 } from './features/agent/application/agentSessionService';
+import type { AgentUserRequestsSource } from './features/agent/application/agentUserRequestsRegistry';
 import {
   createLocalAgentClient,
   localAgentProcedure,
@@ -320,23 +321,41 @@ export function createProductServices(options: {
         return localAgent.fetch(next);
       },
     };
+    const api = createLocalAgentClient(scoped, async (request) => {
+      captured?.assertActive();
+      if (localAgentProcedure(request) !== 'listModels' && !captured)
+        throw new ProductCapabilityUnavailableError();
+      if (
+        documentId &&
+        LOCAL_AGENT_DOCUMENT_PROCEDURES.has(localAgentProcedure(request))
+      )
+        await localAgentDocuments.whenReady(
+          documentId,
+          AbortSignal.any([request.signal, signal]),
+        );
+      captured?.assertActive();
+    });
     const request: AgentRequestCapture = {
-      api: {
-        agent: createLocalAgentClient(scoped, async (request) => {
-          captured?.assertActive();
-          if (localAgentProcedure(request) !== 'listModels' && !captured)
-            throw new ProductCapabilityUnavailableError();
-          if (
-            documentId &&
-            LOCAL_AGENT_DOCUMENT_PROCEDURES.has(localAgentProcedure(request))
-          )
-            await localAgentDocuments.whenReady(
-              documentId,
-              AbortSignal.any([request.signal, signal]),
-            );
-          captured?.assertActive();
-        }).agent,
-      },
+      api,
+      ...(captured && {
+        userRequests: {
+          scope: captured.libraryId,
+          open: (sessionIds, signal) =>
+            api.localAgent.requests(
+              { sessionIds: [...sessionIds] },
+              { signal },
+            ),
+          answer: async (requestId, answer, signal, attachmentIds) =>
+            (
+              await api.localAgent.answerRequest(
+                attachmentIds?.length && answer.kind === 'text'
+                  ? { requestId, answer, attachmentIds: [...attachmentIds] }
+                  : { requestId, answer },
+                { signal },
+              )
+            ).result,
+        } satisfies AgentUserRequestsSource,
+      }),
       getAuthorization: async () => ({
         credential: '',
         credentials: 'omit',

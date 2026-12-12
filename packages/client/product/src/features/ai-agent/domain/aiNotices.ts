@@ -6,11 +6,18 @@ import { modelPickerChoices } from './modelPickerChoices';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
   AgentAccessMode,
+  AgentApprovalAnswer,
   AgentAvailabilityDiagnostic,
   AgentId,
   AgentModelSummary,
   AgentSessionNoticeCode,
   AgentTurnFailureCode,
+  AgentUserRequest,
+} from '@repo/api-contracts';
+import {
+  USER_MCP_SIGN_IN_CODES,
+  USER_MCP_TOOL_NAME,
+  type UserMcpToolRef,
 } from '@repo/api-contracts';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import type { AgentSubagentStatus } from '@/features/agent/domain/agentTimeline';
@@ -421,6 +428,55 @@ export const AGENT_TOOL_STATUS_LABELS: Readonly<
   failed: 'Failed',
 };
 
+export const AGENT_REQUEST_WAITING_LABELS = {
+  approval: 'Waiting for your approval',
+  question: 'Waiting for your answer',
+} as const;
+
+export const AGENT_REQUEST_DETAILS = {
+  denied: 'You denied this.',
+  cancelled: 'The request was cancelled.',
+  allowedForConversation: 'Allowed for this conversation.',
+} as const;
+
+export const AGENT_REQUEST_APPROVAL_LABELS: Readonly<
+  Record<AgentApprovalAnswer, string>
+> = {
+  allow: 'Allow',
+  'allow-for-conversation': 'Always allow for this conversation',
+  deny: 'Deny',
+};
+
+export const AGENT_REQUEST_OTHER_ANSWER_LABEL = 'Other answer…';
+
+export function agentRequestHeader(agentName: string): string {
+  return `${agentName} is asking`;
+}
+
+export function agentRequestQuestion(request: AgentUserRequest): string {
+  switch (request.kind) {
+    case 'command':
+      return 'Run this command?';
+    case 'edit':
+      return 'Edit this file?';
+    case 'tool':
+      return 'Use this tool?';
+    case 'question':
+      return request.question;
+  }
+}
+
+export function agentRequestRowLabel(
+  kind: AgentUserRequest['kind'],
+  subject: string | null,
+): string {
+  if (kind === 'question') return subject ?? '';
+  const label = { command: 'Run command', edit: 'Edit file', tool: 'Use tool' }[
+    kind
+  ];
+  return subject ? `${label} · ${subject}` : label;
+}
+
 export const AGENT_ACCESS_MODE_LABELS: Readonly<
   Record<AgentAccessMode, string>
 > = {
@@ -498,6 +554,29 @@ const NATIVE_TOOL_LABELS: Readonly<Record<string, ActivityLabels>> = {
   'native:codex:web.run': { running: 'Searching web' },
 };
 
+export function userMcpToolLabel({ server, tool }: UserMcpToolRef): string {
+  const words = tool
+    .replace(/[_\s-]+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return `${server} · ${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
+export function userMcpSignInNotice(
+  server: string,
+  code: string | null,
+): { detail: string; detailNote: string } | undefined {
+  const name = server.charAt(0).toUpperCase() + server.slice(1);
+  const detailNote = 'Connect it in Settings → Agents.';
+  if (code === USER_MCP_SIGN_IN_CODES.required)
+    return {
+      detail: `${name} needs a separate sign-in for agents in Crystal.`,
+      detailNote,
+    };
+  if (code === USER_MCP_SIGN_IN_CODES.signedOut)
+    return { detail: `You’ve been signed out of ${name}.`, detailNote };
+}
+
 /** A tool card's one-line title, from the event's structured facts. */
 export function agentToolCardLabel(
   input: Readonly<{
@@ -506,8 +585,11 @@ export function agentToolCardLabel(
     count: number;
     status: AgentToolCardStatus;
     hasPreview?: boolean;
+    mcp?: UserMcpToolRef;
   }>,
 ): string {
+  if (input.name === USER_MCP_TOOL_NAME && input.mcp)
+    return userMcpToolLabel(input.mcp);
   if (input.name === 'manage_agents') return agentManagementLabel(input);
   if (input.name === 'browser')
     return input.hasPreview && input.status === 'completed'

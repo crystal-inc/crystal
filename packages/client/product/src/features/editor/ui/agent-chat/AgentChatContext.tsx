@@ -25,6 +25,10 @@ import type { ChatComponentArtifact } from './AgentChatComponent';
 export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
   readonly meta: AgentChatMeta & {
     resolveAttachmentPreview?: ResolveAttachmentPreview;
+    requestComposer?: Readonly<{
+      register(id: string, editor: AiPromptEditorHandle): () => void;
+      activate(id: string): void;
+    }>;
     renderFileMention?(
       mention: AgentFileMention,
       localFiles: readonly AgentLocalFile[],

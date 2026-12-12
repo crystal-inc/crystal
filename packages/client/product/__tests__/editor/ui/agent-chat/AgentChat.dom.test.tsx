@@ -116,6 +116,149 @@ beforeAll(() => {
 });
 
 describe('AgentChat compounds', () => {
+  it('renders a pending approval beside its live row, then the recorded cancellation', () => {
+    const chat = value();
+    const pending = {
+      requestId: 'request-1',
+      sessionId: 's1',
+      turnId: 'turn-1',
+      toolCallId: 'request-tool',
+      request: { kind: 'command' as const, command: 'pnpm test' },
+      answers: ['deny' as const],
+    };
+    const events: AgentSessionEventPayload[] = [
+      { kind: 'turn.started', ordinal: 1 },
+      {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: pending.toolCallId,
+        name: 'native:request:command',
+        subject: 'pnpm test',
+        count: 1,
+      },
+    ];
+    const content = (settled = false) => {
+      const timeline = foldAgentEvents(
+        EMPTY_AGENT_TIMELINE,
+        (settled
+          ? [...events, { kind: 'turn.cancelled' as const }]
+          : events
+        ).map((payload, index) => ({
+          seq: index + 1,
+          turnId: pending.turnId,
+          sessionPath: [],
+          createdAt: '2026-10-27T10:00:00.000Z',
+          payload,
+        })),
+      );
+      return (
+        <AgentChat.Provider
+          value={{
+            ...chat,
+            state: {
+              ...chat.state,
+              turns: buildAgentChatView({
+                timeline,
+                pending: [],
+                pendingRequests: [pending],
+                sessionAgent: { signIn: 'signed-in', displayName: 'Codex' },
+              }),
+            },
+          }}
+        >
+          <AgentChat.Timeline />
+        </AgentChat.Provider>
+      );
+    };
+    const view = render(content());
+    const card = screen.getByRole('group', { name: 'Codex is asking' });
+    expect(card.nextElementSibling?.textContent).toBe(
+      'Waiting for your approval',
+    );
+    view.rerender(content(true));
+    expect(screen.queryByRole('group', { name: 'Codex is asking' })).toBeNull();
+    const work = screen.getByRole('group', { name: 'Agent activity' });
+    fireEvent.click(work.querySelector('summary')!);
+    expect(screen.getByText('Run command · pnpm test (Failed)')).toBeTruthy();
+    expect(screen.getByText('The request was cancelled.')).toBeTruthy();
+  });
+
+  it('keeps individual user MCP rows and automatically shows the two-line sign-in notice', () => {
+    const chat = value();
+    const payloads: AgentSessionEventPayload[] = [
+      { kind: 'turn.started', ordinal: 1 },
+      {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'linear-tool',
+        name: 'user-mcp',
+        subject: null,
+        count: 1,
+        mcp: { server: 'linear', tool: 'create_issue' },
+      },
+      {
+        kind: 'tool.completed',
+        toolCallId: 'linear-tool',
+        name: 'user-mcp',
+        subject: null,
+        count: 1,
+        changedIds: [],
+        lint: null,
+        detail: 'DES-412',
+      },
+      {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'notion-tool',
+        name: 'user-mcp',
+        subject: null,
+        count: 1,
+        mcp: { server: 'notion', tool: 'search_pages' },
+      },
+      {
+        kind: 'tool.failed',
+        toolCallId: 'notion-tool',
+        name: 'user-mcp',
+        code: 'mcp-sign-in-required',
+      },
+    ];
+    const timeline = foldAgentEvents(
+      EMPTY_AGENT_TIMELINE,
+      payloads.map((payload, index) => ({
+        seq: index + 1,
+        turnId: 'mcp-turn',
+        sessionPath: [],
+        createdAt: '2026-10-27T10:00:00.000Z',
+        payload,
+      })),
+    );
+    render(
+      <AgentChat.Provider
+        value={{
+          ...chat,
+          state: {
+            ...chat.state,
+            turns: buildAgentChatView({ timeline, pending: [] }),
+          },
+        }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    expect(
+      screen.getByRole('group', { name: 'linear · Create issue' }),
+    ).toBeTruthy();
+    expect(screen.getByText('DES-412')).toBeTruthy();
+    expect(
+      screen.getByRole('group', { name: 'notion · Search pages (Failed)' }),
+    ).toBeTruthy();
+    const warning = screen.getByText(
+      'Notion needs a separate sign-in for agents in Crystal.',
+    );
+    const note = screen.getByText('Connect it in Settings → Agents.');
+    expect(warning.nextElementSibling).toBe(note);
+  });
+
   it.each(['loading', 'error'] as const)(
     'keeps the model picker inert, with no set-up option, while the models are %s',
     async (modelCatalogStatus) => {
