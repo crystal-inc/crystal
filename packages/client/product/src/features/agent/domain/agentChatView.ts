@@ -366,7 +366,7 @@ function changedLayerIds(
 function withoutRefusalText(
   turn: AgentTimelineTurn,
 ): readonly AgentTimelineItem[] {
-  const message = turn.failureMessage?.trim().replace(/…$/, '');
+  const message = turn.failureMessage?.trim();
   if (turn.failureCode !== 'model-refused' || !message) return turn.items;
   const last = turn.items.findLastIndex((item) => item.kind === 'text');
   const item = turn.items[last];
@@ -451,8 +451,12 @@ function withLatestFailedOutcome(
   agent: Parameters<typeof agentTurnOutcomeNotice>[0]['agent'],
 ): readonly AgentChatTurnView[] {
   if (agent?.signIn !== 'signed-out') return views;
+  // Only a turn the conversation ended on can be the one a sign-out rejected: a later
+  // turn that ran means the sign-in held after it. The log does not record the turn's model.
+  const lastTurnId = timeline.turns.at(-1)?.turnId;
   const index = views.findLastIndex((view) => view.phase === 'failed');
   const view = views[index];
+  if (view?.turnId !== lastTurnId) return views;
   const turn = timeline.turns.find(
     (candidate) => candidate.turnId === view?.turnId,
   );

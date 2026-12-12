@@ -584,12 +584,26 @@ describe('a refused turn', () => {
 
   it('shows a refusal cut to 500 characters once', () => {
     const long = `${'word '.repeat(150)}end`;
+    const cut = long.slice(0, 500).trim();
     const [turn] = buildAgentChatView({
-      timeline: refused(long, `${long.slice(0, 500)}…`),
+      timeline: refused(long, cut),
+      pending: [],
+    });
+    expect(long.slice(0, 500)).toHaveLength(500);
+    expect(turn!.items).toEqual([]);
+    expect(turn!.outcome?.message).toBe(cut);
+  });
+
+  it('keeps nothing of the words lost when the text continues past the message', () => {
+    const [turn] = buildAgentChatView({
+      timeline: refused(
+        'I can’t help with that. Try asking differently.',
+        'I can’t help with that.',
+      ),
       pending: [],
     });
     expect(turn!.items).toEqual([]);
-    expect(turn!.outcome?.message).toBe(`${long.slice(0, 500)}…`);
+    expect(turn!.outcome?.message).toBe('I can’t help with that.');
   });
 
   it('keeps the text when it is not the refusal message', () => {
@@ -646,5 +660,48 @@ describe('the latest failed turn of a signed-out agent', () => {
     });
     const [again] = buildAgentChatView({ timeline: twoFailed, pending: [] });
     expect(signedIn).toBe(again);
+  });
+
+  it('names no agent when it has no display name', () => {
+    const [, second] = buildAgentChatView({
+      timeline: twoFailed,
+      pending: [],
+      sessionAgent: { signIn: 'signed-out' },
+    });
+    expect(second!.outcome?.message).toBe('You’ve been signed out.');
+  });
+
+  it('returns the same turn object on repeated builds', () => {
+    const build = () =>
+      buildAgentChatView({
+        timeline: twoFailed,
+        pending: [],
+        sessionAgent: { signIn: 'signed-out', displayName: 'Gemini CLI' },
+      });
+    expect(build()[1]).toBe(build()[1]);
+  });
+
+  it('keeps the stored text of a failed turn that a later turn followed', () => {
+    const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+      at(
+        { kind: 'turn.queued', ordinal: 1, text: 'A', attachmentIds: [] },
+        'a',
+      ),
+      at(
+        { kind: 'turn.failed', code: 'model-failed', failureMessage: 'boom' },
+        'a',
+      ),
+      at(
+        { kind: 'turn.queued', ordinal: 2, text: 'B', attachmentIds: [] },
+        'b',
+      ),
+      at({ kind: 'turn.completed' }, 'b'),
+    ]);
+    const [failed] = buildAgentChatView({
+      timeline,
+      pending: [],
+      sessionAgent: { signIn: 'signed-out', displayName: 'Gemini CLI' },
+    });
+    expect(failed!.outcome?.message).toBe('boom');
   });
 });
