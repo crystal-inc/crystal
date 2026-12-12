@@ -602,6 +602,9 @@ fn live_resource_run(scene: &[u8]) -> (bool, [u8; 4], u32, u32) {
     let mut uploads = 0;
     for _ in 0..20 {
         s.render(16.0, &render_core::render::InstantClock::new());
+        // Decodes run off the render thread: wait for what this frame queued
+        // instead of hoping a worker finishes within the twenty frames.
+        render_core::testing::await_image_preparation(&mut s);
         let m = render_core::metrics::frame_metrics();
         decodes += m.image_decodes;
         uploads += m.image_uploads;
