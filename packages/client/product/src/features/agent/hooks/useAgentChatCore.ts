@@ -1,6 +1,7 @@
 import {
   AGENT_MAX_SELECTED_IDS,
   AGENT_MESSAGE_MAX_CHARS,
+  agentIdOfDeviceAdapter,
   hasAtMostCodePoints,
   splitCanvasReferences,
   type AgentEditorContext,
@@ -28,6 +29,8 @@ import {
   type AgentModelCatalogStatus,
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
+import { deviceAgentSignIn } from '@/features/ai-agent/domain/deviceAgents';
+import { deviceAdapterOf } from '@/features/ai-agent/domain/deviceOfferingId';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
   useSceneGraph,
@@ -62,6 +65,7 @@ import {
   stepAgentPromptHistory,
   type AgentPromptHistoryPosition,
 } from '../domain/agentPromptHistory';
+import { useAgentCatalog } from '../queries/useAgentCatalog';
 import { useAgentQueryCache } from '../queries/useAgentQueryCache';
 import { modelCatalogStatus, useAgentModels } from '../queries/useAgentModels';
 import { useAgentSessions } from '../queries/useAgentSessions';
@@ -96,6 +100,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const documentSync = useDocumentSync();
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
+  const catalogQuery = useAgentCatalog();
   const sessionsQuery = useAgentSessions(input.documentId);
   // Showing the panel is what mirrors a local document into the on-device agent.
   const onDeviceStatus = useLocalAgentDocumentStatus(input.documentId);
@@ -230,8 +235,26 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
             ...(sentMessage.stopped ? { stopped: true } : {}),
           }
         : undefined;
+  const savedModel = models.find((model) => model.id === savedModelId);
+  const adapterId = savedModel && deviceAdapterOf(savedModel);
+  const agentEntry = catalogQuery.data?.agents.find(
+    (entry) => entry.id === (adapterId && agentIdOfDeviceAdapter(adapterId)),
+  );
+  const sessionAgent =
+    adapterId && savedModel?.executionLocation === 'device'
+      ? {
+          signIn: deviceAgentSignIn(
+            models.filter((model) => deviceAdapterOf(model) === adapterId),
+            agentEntry,
+          ),
+          ...(agentEntry?.displayName
+            ? { displayName: agentEntry.displayName }
+            : {}),
+        }
+      : undefined;
   const turns = buildAgentChatView({
     ...snapshot,
+    ...(sessionAgent ? { sessionAgent } : {}),
     ...(outgoing ? { outgoing } : {}),
     ...(stopped && activeTurnId !== undefined
       ? {

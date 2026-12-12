@@ -17,6 +17,7 @@ import {
   agentSessionNotice,
   agentToolCardLabel,
   agentTurnFailureNotice,
+  agentTurnOutcomeNotice,
   type AgentToolCardStatus,
   type AiNotice,
   type AiNoticeSeverity,
@@ -35,6 +36,7 @@ import {
   AGENT_STANDALONE_ACTIVITIES,
   type AgentStandaloneActivity,
 } from './agentStandaloneActivity';
+import type { DeviceAgentSignIn } from '@/features/ai-agent/domain/deviceAgents';
 import { activityLabelForStatus } from '@/features/ai-agent/domain/activityLabels';
 
 export type AgentChatItemView =
@@ -357,6 +359,22 @@ function changedLayerIds(
   return [...ids];
 }
 
+/**
+ * An ACP agent's refusal turns its last message into the turn's failure message, so the
+ * same words would show as text and as the outcome. The text goes; the outcome keeps them.
+ */
+function withoutRefusalText(
+  turn: AgentTimelineTurn,
+): readonly AgentTimelineItem[] {
+  const message = turn.failureMessage?.trim().replace(/…$/, '');
+  if (turn.failureCode !== 'model-refused' || !message) return turn.items;
+  const last = turn.items.findLastIndex((item) => item.kind === 'text');
+  const item = turn.items[last];
+  if (item?.kind !== 'text' || !item.text.trim().startsWith(message))
+    return turn.items;
+  return turn.items.filter((_, index) => index !== last);
+}
+
 function outcome(turn: AgentTimelineTurn): AiNotice | null {
   if (turn.phase === 'failed')
     return agentTurnFailureNotice(
@@ -417,6 +435,49 @@ function presentStopped(
   return stopped;
 }
 
+// The signed-out presentation of a cached failed view, so the chat keeps one object per read.
+const signedOutViews = new WeakMap<
+  AgentChatTurnView,
+  { message: string; view: AgentChatTurnView }
+>();
+
+/**
+ * The latest failed turn reads against the agent's sign-in now; the cached views stay
+ * turn-derived, so only that turn's view is replaced, and only for a signed-out agent.
+ */
+function withLatestFailedOutcome(
+  views: readonly AgentChatTurnView[],
+  timeline: AgentTimeline,
+  agent: Parameters<typeof agentTurnOutcomeNotice>[0]['agent'],
+): readonly AgentChatTurnView[] {
+  if (agent?.signIn !== 'signed-out') return views;
+  const index = views.findLastIndex((view) => view.phase === 'failed');
+  const view = views[index];
+  const turn = timeline.turns.find(
+    (candidate) => candidate.turnId === view?.turnId,
+  );
+  if (!view || turn?.phase !== 'failed') return views;
+  const notice = agentTurnOutcomeNotice({
+    code: turn.failureCode ?? 'internal',
+    ...(turn.usageLimitResetsAt === undefined
+      ? {}
+      : { usageLimitResetsAt: turn.usageLimitResetsAt }),
+    ...(turn.failureMessage === undefined
+      ? {}
+      : { failureMessage: turn.failureMessage }),
+    latestFailed: true,
+    agent,
+  });
+  if (notice.id === view.outcome?.id) return views;
+  const cached = signedOutViews.get(view);
+  const replaced =
+    cached?.message === notice.message
+      ? cached.view
+      : { ...view, outcome: notice };
+  signedOutViews.set(view, { message: notice.message, view: replaced });
+  return views.map((candidate, at) => (at === index ? replaced : candidate));
+}
+
 /** The timeline in the words the chat shows; messages accepted but not yet logged come last. */
 export function buildAgentChatView(
   input: Readonly<{
@@ -430,6 +491,11 @@ export function buildAgentChatView(
     }>[];
     outgoing?: AgentChatOutgoingInput;
     stopped?: AgentChatStopInput;
+    /** The conversation's device agent as it is now; absent for a hosted model. */
+    sessionAgent?: Readonly<{
+      signIn: DeviceAgentSignIn;
+      displayName?: string;
+    }>;
   }>,
 ): readonly AgentChatTurnView[] {
   const pendingTurns = new Map(
@@ -458,7 +524,7 @@ export function buildAgentChatView(
       return cached;
     const stoppedAtMs = turn.pausedAtMs ?? turn.endedAtMs;
     const items = itemViews(
-      turn.items,
+      withoutRefusalText(turn),
       turn.turnId,
       '',
       isTerminalPhase(turn.phase),
@@ -516,12 +582,17 @@ export function buildAgentChatView(
       items: [],
       outcome: null,
     }));
-  const turns = [...logged, ...waiting].map((view) =>
+  const settled = [...logged, ...waiting].map((view) =>
     input.stopped &&
     view.turnId === input.stopped.turnId &&
     (view.phase === 'running' || view.phase === 'queued')
       ? presentStopped(view, input.stopped)
       : view,
+  );
+  const turns = withLatestFailedOutcome(
+    settled,
+    input.timeline,
+    input.sessionAgent,
   );
   const outgoing = input.outgoing;
   if (!outgoing) return turns;
