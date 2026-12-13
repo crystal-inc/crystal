@@ -28,8 +28,15 @@ struct CredentialsState(Arc<LockedRefreshTokenStore>);
 
 #[cfg(feature = "e2e-memory-store")]
 fn volatile_session(service: &str) -> bool {
-    std::env::var("CRYSTAL_E2E_VOLATILE_SESSION").as_deref() == Ok("1")
-        && std::env::var("CRYSTAL_E2E_BACKGROUND").as_deref() == Ok("1")
+    volatile_session_allowed(|name| std::env::var(name).ok(), service)
+}
+
+/// Both opt-ins must be exactly `1`, and the service must be a worktree E2E
+/// identity: never the release identity or a dev slot's.
+#[cfg(any(test, feature = "e2e-memory-store"))]
+fn volatile_session_allowed(env: impl Fn(&str) -> Option<String>, service: &str) -> bool {
+    env("CRYSTAL_E2E_VOLATILE_SESSION").as_deref() == Some("1")
+        && env("CRYSTAL_E2E_BACKGROUND").as_deref() == Some("1")
         && service.starts_with("com.crystal.design.dev.w")
 }
 
@@ -150,5 +157,43 @@ mod tests {
             ]
         );
         assert_eq!(capability.windows, ["main"]);
+    }
+
+    #[test]
+    fn a_volatile_session_needs_both_opt_ins_and_a_worktree_e2e_identity() {
+        let env = |volatile: Option<&'static str>, background: Option<&'static str>| {
+            move |name: &str| match name {
+                "CRYSTAL_E2E_VOLATILE_SESSION" => volatile.map(str::to_owned),
+                "CRYSTAL_E2E_BACKGROUND" => background.map(str::to_owned),
+                _ => None,
+            }
+        };
+        let worktree = "com.crystal.design.dev.w898c3b4ab794";
+        assert!(super::volatile_session_allowed(
+            env(Some("1"), Some("1")),
+            worktree
+        ));
+        for service in [
+            "com.crystal.design",
+            "com.crystal.design.dev.s0",
+            "com.crystal.design.dev",
+        ] {
+            assert!(
+                !super::volatile_session_allowed(env(Some("1"), Some("1")), service),
+                "{service} must keep the Keychain"
+            );
+        }
+        for (volatile, background) in [
+            (None, None),
+            (Some("1"), None),
+            (None, Some("1")),
+            (Some("1"), Some("0")),
+            (Some("true"), Some("1")),
+        ] {
+            assert!(!super::volatile_session_allowed(
+                env(volatile, background),
+                worktree
+            ));
+        }
     }
 }

@@ -63,6 +63,18 @@ describe('test-only embedded WebDriver', () => {
       'protocol-asset',
     ]);
     expect(cargo).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-runtime"/);
+    // The in-memory credential store reaches only E2E builds: nothing else in
+    // the app manifest may enable it, the dependency line included.
+    expect(cargo.match(/e2e-memory-store/g)).toHaveLength(1);
+    expect(
+      readFileSync(
+        resolve(
+          tauriRoot,
+          'plugins/tauri-plugin-crystal-credentials/Cargo.toml',
+        ),
+        'utf8',
+      ),
+    ).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-memory-store"/);
     expect(lib).toMatch(
       /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*\.plugin\(tauri_plugin_wdio::init\(\)\)/,
     );
