@@ -8,8 +8,8 @@ import { TerminalLoginNotice } from '@/features/ai-agent/ui/TerminalLoginNotice'
 import { StatusPill } from './StatusPill';
 
 /**
- * One agent's row in Settings → Agents: mark, name, company, a status pill and one button. It is
- * the summary of its `ProviderConnector`, so the whole row is one target.
+ * One agent's row in Settings → Agents. Installed agents use their connector's summary as the
+ * target. Uninstalled agents have a separate Install button.
  */
 export function AgentSettingsRow({
   mark,

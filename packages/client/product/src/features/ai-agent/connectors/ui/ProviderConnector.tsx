@@ -29,6 +29,7 @@ export function ProviderConnector<
   onConnected,
   onPrepared,
   summary,
+  installHeader,
   disabled = false,
   className,
   open,
@@ -51,6 +52,8 @@ export function ProviderConnector<
   onConnected?(): void;
   onPrepared?(): void;
   summary?: ReactNode;
+  /** Renders the explicit install action for an agent that is not installed yet. */
+  installHeader?(action: { onClick(): void; disabled: boolean }): ReactNode;
   /** Agents can't be reached: the row shows, but nothing opens. */
   disabled?: boolean;
   className?: string;
@@ -95,15 +98,156 @@ export function ProviderConnector<
     connectAgent,
     onConnected,
   });
+  const connectorClassName = cn(
+    'text-caption text-foreground-muted',
+    className,
+  );
+  const panel = (
+    <div className='mt-2 flex flex-col gap-3'>
+      {unavailableMessage ? (
+        <InlineNotice appearance='plain' severity='error'>
+          {unavailableMessage}
+        </InlineNotice>
+      ) : null}
+      {terminalCommand ? (
+        <TerminalLoginNotice command={terminalCommand} />
+      ) : !installHeader &&
+        (connect || (connectAgent && methods.length > 0)) ? (
+        <>
+          <fieldset className='grid grid-cols-2 gap-2' disabled={pending}>
+            <legend className='mb-2'>Connection method</legend>
+            {methods.map((option) => (
+              <label
+                key={option.id}
+                className='flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--panel-border)] p-3 text-label text-foreground has-[:checked]:border-foreground has-[:checked]:bg-app-control'
+              >
+                <input
+                  type='radio'
+                  className='accent-foreground'
+                  name={`connection-${provider}`}
+                  checked={method === option.id}
+                  onChange={() => {
+                    setMethod(option.id);
+                  }}
+                />
+                {option.label}
+              </label>
+            ))}
+          </fieldset>
+          {method === keyMethod?.id ? (
+            <label className='flex flex-col gap-2'>
+              {apiKeyLabel}
+              <input
+                className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-label text-foreground outline-none focus:border-foreground disabled:opacity-50'
+                type='password'
+                autoComplete='off'
+                value={apiKey}
+                onChange={(event) => setApiKey(event.target.value)}
+                disabled={pending}
+              />
+            </label>
+          ) : null}
+          <Button
+            variant='primary'
+            disabled={pending || !canConnect}
+            onClick={() => void connectNow()}
+          >
+            {methods.find((option) => option.id === method)?.connectLabel}
+          </Button>
+          {connectionStatus ? (
+            <InlineNotice appearance='plain' severity='info'>
+              {connectionStatus}
+            </InlineNotice>
+          ) : null}
+          {connectionError ? (
+            <InlineNotice appearance='plain' severity='error'>
+              {connectionError}
+            </InlineNotice>
+          ) : null}
+        </>
+      ) : null}
+      {progress?.phase === 'starting' ? (
+        <>
+          <InlineNotice appearance='plain' severity='info'>
+            Starting {name} download…
+          </InlineNotice>
+          <progress
+            aria-label={`Preparing ${name}`}
+            className={progressClassName}
+          />
+        </>
+      ) : null}
+      {progress?.phase === 'downloading' ? (
+        <>
+          <InlineNotice appearance='plain' severity='info'>
+            Downloading {name}…
+          </InlineNotice>
+          <progress
+            aria-label={`Downloading ${name}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.floor(
+              (progress.receivedBytes / progress.totalBytes) * 100,
+            )}
+            value={progress.receivedBytes}
+            max={progress.totalBytes}
+            className={progressClassName}
+          />
+          <span aria-hidden='true'>
+            {Math.floor((progress.receivedBytes / progress.totalBytes) * 100)}%
+          </span>
+        </>
+      ) : null}
+      {progress?.phase === 'verifying' ? (
+        <>
+          <InlineNotice appearance='plain' severity='info'>
+            Verifying {name}…
+          </InlineNotice>
+          <progress
+            aria-label={`Verifying ${name}`}
+            className={progressClassName}
+          />
+        </>
+      ) : null}
+      {progress?.phase === 'ready' && !connectionStatus ? (
+        <InlineNotice appearance='plain' severity='info'>
+          {name} is installed.
+        </InlineNotice>
+      ) : null}
+      {error ? (
+        <InlineNotice
+          appearance='plain'
+          severity='error'
+          action={{ label: 'Try again', onClick: () => void start() }}
+        >
+          {error}
+        </InlineNotice>
+      ) : null}
+    </div>
+  );
+  if (installHeader) {
+    return (
+      <>
+        {installHeader({
+          disabled: disabled || progress !== null,
+          onClick: () => {
+            onOpenChange?.(true);
+            void start();
+          },
+        })}
+        {!disabled && open ? (
+          <div className={connectorClassName}>{panel}</div>
+        ) : null}
+      </>
+    );
+  }
   if (disabled)
     return (
-      <div className={cn('text-caption text-foreground-muted', className)}>
-        {summary ?? `Connect ${name}`}
-      </div>
+      <div className={connectorClassName}>{summary ?? `Connect ${name}`}</div>
     );
   return (
     <details
-      className={cn('text-caption text-foreground-muted', className)}
+      className={connectorClassName}
       open={open}
       onToggle={(event) => {
         const expanded = event.currentTarget.open;
@@ -124,127 +268,7 @@ export function ProviderConnector<
       >
         {summary ?? `Connect ${name}`}
       </summary>
-      <div className='mt-2 flex flex-col gap-3'>
-        {unavailableMessage ? (
-          <InlineNotice appearance='plain' severity='error'>
-            {unavailableMessage}
-          </InlineNotice>
-        ) : null}
-        {terminalCommand ? (
-          <TerminalLoginNotice command={terminalCommand} />
-        ) : connect || (connectAgent && methods.length > 0) ? (
-          <>
-            <fieldset className='grid grid-cols-2 gap-2' disabled={pending}>
-              <legend className='mb-2'>Connection method</legend>
-              {methods.map((option) => (
-                <label
-                  key={option.id}
-                  className='flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--panel-border)] p-3 text-label text-foreground has-[:checked]:border-foreground has-[:checked]:bg-app-control'
-                >
-                  <input
-                    type='radio'
-                    className='accent-foreground'
-                    name={`connection-${provider}`}
-                    checked={method === option.id}
-                    onChange={() => {
-                      setMethod(option.id);
-                    }}
-                  />
-                  {option.label}
-                </label>
-              ))}
-            </fieldset>
-            {method === keyMethod?.id ? (
-              <label className='flex flex-col gap-2'>
-                {apiKeyLabel}
-                <input
-                  className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-label text-foreground outline-none focus:border-foreground disabled:opacity-50'
-                  type='password'
-                  autoComplete='off'
-                  value={apiKey}
-                  onChange={(event) => setApiKey(event.target.value)}
-                  disabled={pending}
-                />
-              </label>
-            ) : null}
-            <Button
-              variant='primary'
-              disabled={pending || !canConnect}
-              onClick={() => void connectNow()}
-            >
-              {methods.find((option) => option.id === method)?.connectLabel}
-            </Button>
-            {connectionStatus ? (
-              <InlineNotice appearance='plain' severity='info'>
-                {connectionStatus}
-              </InlineNotice>
-            ) : null}
-            {connectionError ? (
-              <InlineNotice appearance='plain' severity='error'>
-                {connectionError}
-              </InlineNotice>
-            ) : null}
-          </>
-        ) : null}
-        {progress?.phase === 'starting' ? (
-          <>
-            <InlineNotice appearance='plain' severity='info'>
-              Starting {name} download…
-            </InlineNotice>
-            <progress
-              aria-label={`Preparing ${name}`}
-              className={progressClassName}
-            />
-          </>
-        ) : null}
-        {progress?.phase === 'downloading' ? (
-          <>
-            <InlineNotice appearance='plain' severity='info'>
-              Downloading {name}…
-            </InlineNotice>
-            <progress
-              aria-label={`Downloading ${name}`}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.floor(
-                (progress.receivedBytes / progress.totalBytes) * 100,
-              )}
-              value={progress.receivedBytes}
-              max={progress.totalBytes}
-              className={progressClassName}
-            />
-            <span aria-hidden='true'>
-              {Math.floor((progress.receivedBytes / progress.totalBytes) * 100)}
-              %
-            </span>
-          </>
-        ) : null}
-        {progress?.phase === 'verifying' ? (
-          <>
-            <InlineNotice appearance='plain' severity='info'>
-              Verifying {name}…
-            </InlineNotice>
-            <progress
-              aria-label={`Verifying ${name}`}
-              className={progressClassName}
-            />
-          </>
-        ) : null}
-        {progress?.phase === 'ready' && !connectionStatus ? (
-          <InlineNotice appearance='plain' severity='info'>
-            {name} is installed.
-          </InlineNotice>
-        ) : null}
-        {error ? (
-          <InlineNotice
-            appearance='plain'
-            severity='error'
-            action={{ label: 'Try again', onClick: () => void start() }}
-          >
-            {error}
-          </InlineNotice>
-        ) : null}
-      </div>
+      {panel}
     </details>
   );
 }

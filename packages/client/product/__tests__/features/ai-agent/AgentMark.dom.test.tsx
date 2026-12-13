@@ -65,6 +65,7 @@ it('keeps the monogram until the icon loads, then displays the same image', () =
   const img = container.querySelector('img');
   expect(img?.getAttribute('src')).toBe(url);
   expect(img?.getAttribute('alt')).toBe('');
+  expect(img?.getAttribute('loading')).toBe('eager');
   expect(queryByText('G')).not.toBeNull();
   expect(img?.className).toContain('opacity-0');
 

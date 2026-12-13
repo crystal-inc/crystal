@@ -308,7 +308,24 @@ function AgentRow<
           label: READINESS_LABEL[readiness],
           className: READINESS_TONE[readiness],
         };
-  const connectionAction = needsInstall ? 'Install' : 'Connect';
+  const renderRow = (
+    action: Parameters<typeof AgentSettingsRow>[0]['action'],
+  ) => (
+    <AgentSettingsRow
+      mark={
+        <AgentMark
+          agentId={provider}
+          displayName={name}
+          iconUrl={entry?.iconUrl}
+          size='row'
+        />
+      }
+      name={name}
+      company={company}
+      status={status}
+      action={action}
+    />
+  );
   return (
     <div className='border-b border-[var(--dashboard-border-subtle)] last:border-b-0'>
       <ProviderConnector
@@ -349,34 +366,28 @@ function AgentRow<
         onConnected={onConnected}
         onPrepared={onPrepared}
         className='[&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mb-5 [&>div]:max-w-[380px]'
+        installHeader={
+          needsInstall
+            ? (action) => renderRow({ ...action, label: 'Install' })
+            : undefined
+        }
         summary={
-          <AgentSettingsRow
-            mark={
-              <AgentMark
-                agentId={provider}
-                displayName={name}
-                iconUrl={entry?.iconUrl}
-                size='row'
-              />
-            }
-            name={name}
-            company={company}
-            status={status}
-            action={
-              terminalOnly
-                ? undefined
-                : {
-                    label: reconnectable
-                      ? pending
-                        ? 'Reconnecting…'
-                        : 'Reconnect'
-                      : readiness === 'ready'
-                        ? 'Change connection'
-                        : connectionAction,
-                    disabled: unavailable || pending,
-                  }
-            }
-          />
+          needsInstall
+            ? undefined
+            : renderRow(
+                terminalOnly
+                  ? undefined
+                  : {
+                      label: reconnectable
+                        ? pending
+                          ? 'Reconnecting…'
+                          : 'Reconnect'
+                        : readiness === 'ready'
+                          ? 'Change connection'
+                          : 'Connect',
+                      disabled: unavailable || pending,
+                    },
+              )
         }
       />
       {terminalOnly && entry?.loginCommand && !(acp && open) ? (

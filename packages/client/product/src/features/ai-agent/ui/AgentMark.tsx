@@ -47,7 +47,7 @@ export function AgentMark({
           key={iconUrl}
           src={iconUrl}
           alt=''
-          loading='lazy'
+          loading='eager'
           className={cn(
             glyph,
             'object-contain brightness-0 dark:invert',

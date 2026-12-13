@@ -722,30 +722,30 @@ it('offers to install an uninstalled ACP agent without a Setup needed pill', asy
     },
   );
   const user = userEvent.setup();
-  await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
-  const row = within(rowOf('Gemini'));
+  const install = await screen.findByRole('button', { name: 'Install' });
+  const row = within(install.parentElement!.parentElement!);
   expect(row.queryByText('Setup needed')).toBeNull();
   expect(row.getByText('Google’s coding agent')).toBeTruthy();
-  await user.click(row.getByText('Install'));
+  await user.click(install);
   await waitFor(() => expect(prepareAgent).toHaveBeenCalledTimes(1));
   expect(prepareAgent.mock.calls[0]?.[0]).toBe('acp:gemini');
   act(() =>
     report({ phase: 'downloading', receivedBytes: 50, totalBytes: 100 }),
   );
-  expect(row.getByText('Downloading Gemini…')).toBeTruthy();
+  expect(screen.getByText('Downloading Gemini…')).toBeTruthy();
   expect(
-    row
+    screen
       .getByRole('progressbar', { name: 'Downloading Gemini' })
       .getAttribute('aria-valuenow'),
   ).toBe('50');
-  expect(row.getByText('50%')).toBeTruthy();
+  expect(screen.getByText('50%')).toBeTruthy();
   act(() => report({ phase: 'verifying' }));
-  expect(row.getByText('Verifying Gemini…')).toBeTruthy();
+  expect(screen.getByText('Verifying Gemini…')).toBeTruthy();
   await act(async () => {
     report({ phase: 'ready' });
     finish();
   });
-  expect(row.getByText('Gemini is installed.')).toBeTruthy();
+  expect(screen.getByText('Gemini is installed.')).toBeTruthy();
 });
 
 it('offers an installed ACP agent’s own sign-in methods beside Direct API and connects with the key', async () => {
@@ -1010,6 +1010,28 @@ it('keeps an agent’s connector open in the dialog after installing it', async 
       'Gemini',
     ),
   ).toBeTruthy();
+});
+
+it('waits for the Install button before preparing an agent in the catalog dialog', async () => {
+  const { prepareAgent } = setUpAcp([
+    acpEntry('cline', 'Cline', { tier: 'other' }),
+  ]);
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole('button', { name: 'Show 1 more agent' }),
+  );
+  const dialog = within(screen.getByRole('dialog', { name: 'Browse agents' }));
+  await user.type(dialog.getByRole('searchbox'), 'cline');
+  await user.click(dialog.getByText('Cline'));
+  expect(prepareAgent).not.toHaveBeenCalled();
+  expect(dialog.queryByRole('progressbar')).toBeNull();
+
+  dialog.getByRole('button', { name: 'Install' }).focus();
+  await user.keyboard('{Enter}');
+  expect(prepareAgent).toHaveBeenCalledExactlyOnceWith(
+    'acp:cline',
+    expect.any(Function),
+  );
 });
 
 it('leads with the user’s own agents, a signed-out one outside Popular included, without Show more', async () => {
