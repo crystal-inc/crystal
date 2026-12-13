@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
 import { nodeSceneTargets, type SceneGraph } from '@repo/engine/scene';
 import {
+  flipTransform,
   getNodeRotatedVisualBounds,
   PLACE_RIGHT_GAP,
 } from '@repo/engine/geometry';
@@ -301,6 +302,43 @@ describe('Cmd+D repeats a turn, clear of what is there', () => {
     const drawn = getNodeRotatedVisualBounds(graph, second!);
     expect(drawn.x).toBeCloseTo(600 + 80 + PLACE_RIGHT_GAP, 6);
     expect(at(graph, second!)).toEqual({ x: 780, y: 0 });
+  });
+
+  it('does not take a flip of the copy for a turn', async () => {
+    const { doc, graph } = await editor((g) => {
+      const tile = node('rect', 'tile', 20, 30);
+      tile.components.transform.rotation = 30;
+      g.addNode(tile);
+    });
+    select('tile');
+    let [latest] = await duplicate(doc);
+    for (const axis of ['horizontal', 'vertical'] as const) {
+      const id = latest!;
+      await doc.atomic('Flip', () => {
+        const { transform } = graph.getNode(id)!.components;
+        graph.updateComponent(
+          id,
+          'transform',
+          flipTransform(
+            {
+              flipHorizontal: transform.flipHorizontal ?? false,
+              rotation: transform.rotation,
+            },
+            axis,
+          ),
+        );
+      });
+      doc.undo.stopCapturing();
+      const flipped = graph.getNode(id)!.components.transform;
+
+      [latest] = await duplicate(doc);
+
+      const copy = graph.getNode(latest!)!.components.transform;
+      expect(copy.rotation).toBe(flipped.rotation);
+      expect(copy.flipHorizontal ?? false).toBe(
+        flipped.flipHorizontal ?? false,
+      );
+    }
   });
 
   it('steps a moved and turned repeat past a frame by its turned box', async () => {
