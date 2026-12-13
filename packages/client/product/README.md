@@ -440,7 +440,10 @@ file and its own tools to it (`McpWorkspaceAttachment`). The host is admitted
 for the account's library, never a file, so a file opening or closing only
 changes where a call without `fileId` goes (`McpHostRun.adopt`): the relay
 connection, agents' sessions and calls in flight carry on, and the relay is
-told the tools changed. A file admitted otherwise (hosted) gets a host of its
+told the tools changed. The owner has no lifetime of its own: a session runs
+exactly while a library or a file is provided, and `close()` ends it without
+retiring the owner, so React mounting the effects again (StrictMode in every
+dev build and in the DOM tests) leaves one live session. A file admitted otherwise (hosted) gets a host of its
 own in place of the library's; two hosts never compete for the relay.
 
 **Files with no file open.** Where the account's library is local and the host

@@ -1,4 +1,8 @@
-import { createServer } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFileResourceRuntime } from './fileResources.js';
@@ -11,8 +15,8 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { isJsonObject, McpToolError } from '@repo/api-contracts/mcp-host/relay';
 import { createHostBridge } from './hostBridge.js';
 import { createHostAuthority } from './access.js';
-import { createMcpRequestHandler } from './handleRequest.js';
-import { relayClientToken } from './relayAuthentication.js';
+import { createMcpRequestHandler, sameLoopbackHost } from './handleRequest.js';
+import { relayClientToken, relayYieldToken } from './relayAuthentication.js';
 import { RELAY_PROTOCOL_VERSION } from './relayProtocol.js';
 export async function startLocalServer(options: {
   port: number;
@@ -24,8 +28,18 @@ export async function startLocalServer(options: {
   /** Agents may connect by address alone (`createMcpRequestHandler`). */
   allowAnonymous?: boolean;
   onDescription?: (catalog: ToolCatalog) => Promise<void>;
+  /**
+   * A stdio bridge's relay: it gives its address back (`POST /relay/yield`) to this
+   * installation's desktop start with other settings, while no editor is registered here.
+   */
+  yieldable?: boolean;
 }) {
   let origin = '';
+  let closed: Promise<void> | undefined;
+  let announceYield = () => {};
+  const yielded = new Promise<void>((resolve) => {
+    announceYield = resolve;
+  });
   const bridge = createHostBridge({
     origin: () => origin,
     allowedOrigins: () => options.hostOrigins,
@@ -146,6 +160,10 @@ export async function startLocalServer(options: {
       );
       return;
     }
+    if (path === '/relay/yield') {
+      yieldAddress(request, response);
+      return;
+    }
     if (!work) {
       response.writeHead(404).end();
       return;
@@ -174,9 +192,8 @@ export async function startLocalServer(options: {
     await handle.close();
     throw error;
   }
-  return {
-    origin,
-    async close() {
+  function close() {
+    closed ??= (async () => {
       bridge.close();
       images.close();
       await handle.close();
@@ -184,6 +201,52 @@ export async function startLocalServer(options: {
         http.close((error) => (error ? reject(error) : resolve()));
         http.closeAllConnections();
       });
-    },
+    })();
+    return closed;
+  }
+  /**
+   * This installation's desktop, started with other settings (another backend), takes the
+   * address back from a stdio bridge's relay that serves no editor, so agents configured by
+   * address reach the desktop there: their next request is answered 404 and they initialize again.
+   * A listener of another installation never proves the credential, so it is never asked.
+   */
+  function yieldAddress(request: IncomingMessage, response: ServerResponse) {
+    if (
+      !options.yieldable ||
+      !options.credential ||
+      request.method !== 'POST' ||
+      !sameLoopbackHost(request.headers.host, origin) ||
+      request.headers.origin !== undefined
+    ) {
+      response.writeHead(404).end();
+      return;
+    }
+    const expected = createHash('sha256')
+      .update('Bearer ' + relayYieldToken(options.credential, bridge.relayId))
+      .digest();
+    const received = createHash('sha256')
+      .update(request.headers.authorization ?? '')
+      .digest();
+    if (!timingSafeEqual(expected, received)) {
+      response.writeHead(401).end();
+      return;
+    }
+    // An editor registered here holds this relay, and every call in flight goes through it.
+    if (bridge.serving() || closed) {
+      response.writeHead(409).end();
+      return;
+    }
+    response.once('finish', () => {
+      void close().finally(announceYield);
+    });
+    response
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ yielded: true }));
+  }
+  return {
+    origin,
+    close,
+    /** Settles once this relay gave its address back and closed (`yieldable`). */
+    yielded,
   };
 }

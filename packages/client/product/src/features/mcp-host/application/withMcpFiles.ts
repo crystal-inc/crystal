@@ -81,25 +81,45 @@ const FILE_ID_JSON_SCHEMA = (() => {
 const NO_OPEN_FILE =
   'no-open-file: no file is open in Crystal. Pass fileId: list_files answers the user’s files, create_file makes a new one.';
 
-/** `descriptor` with an optional `fileId`, when its input is a plain object it can extend. */
+/**
+ * An object input schema that also takes an optional `fileId`: a plain object (with or without
+ * listed properties) gains the property, and a union of objects gains it on every branch, so a
+ * schema-following agent can name a file on every document tool the executor accepts it on.
+ */
+function objectSchemaWithFileId(
+  schema: JsonObject,
+  depth = 0,
+): JsonObject | undefined {
+  for (const key of ['anyOf', 'oneOf'] as const) {
+    const branches = schema[key];
+    if (depth === 0 && Array.isArray(branches) && branches.length) {
+      const extended = branches.map((branch) =>
+        isJsonObject(branch)
+          ? objectSchemaWithFileId(branch, depth + 1)
+          : undefined,
+      );
+      if (extended.every((branch) => branch !== undefined))
+        return { ...schema, [key]: extended };
+      return undefined;
+    }
+  }
+  if (schema.type !== 'object' && !isJsonObject(schema.properties))
+    return undefined;
+  const properties = isJsonObject(schema.properties) ? schema.properties : {};
+  if (FILE_ID_PARAMETER in properties) return schema;
+  return {
+    ...schema,
+    properties: { ...properties, [FILE_ID_PARAMETER]: FILE_ID_JSON_SCHEMA },
+  };
+}
+
+/** `descriptor` with an optional `fileId`, when its input is an object it can extend. */
 function withFileId(descriptor: JsonObject): JsonObject {
   const schema = descriptor.inputJsonSchema;
-  if (
-    !isJsonObject(schema) ||
-    !isJsonObject(schema.properties) ||
-    FILE_ID_PARAMETER in schema.properties
-  )
-    return descriptor;
-  return {
-    ...descriptor,
-    inputJsonSchema: {
-      ...schema,
-      properties: {
-        ...schema.properties,
-        [FILE_ID_PARAMETER]: FILE_ID_JSON_SCHEMA,
-      },
-    },
-  };
+  const extended = isJsonObject(schema)
+    ? objectSchemaWithFileId(schema)
+    : undefined;
+  return extended ? { ...descriptor, inputJsonSchema: extended } : descriptor;
 }
 
 function catalogResult(

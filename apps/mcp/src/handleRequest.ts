@@ -17,7 +17,10 @@ import type { ToolCatalog } from './localConfiguration.js';
 const MAX_SESSIONS = 64;
 
 /** The request names this relay's own loopback address, by IP or as `localhost`. */
-function sameLoopbackHost(host: string | undefined, origin: string): boolean {
+export function sameLoopbackHost(
+  host: string | undefined,
+  origin: string,
+): boolean {
   if (!host || !origin) return false;
   const { port } = new URL(origin);
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;

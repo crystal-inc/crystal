@@ -7,10 +7,11 @@ import {
   type WorkspaceSummary,
 } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
-import type {
-  JsonObject,
-  McpExecutionPort,
-  McpToolResult,
+import {
+  isJsonObject,
+  type JsonObject,
+  type McpExecutionPort,
+  type McpToolResult,
 } from '@repo/api-contracts/mcp-host/relay';
 import { createLocalAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 import { createHelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
@@ -495,7 +496,7 @@ it('keeps an agent working on a file while the user opens and closes another: on
     { id: 'y', name: 'Y', updatedAt: 2_000 },
   ]);
   const owner = createMcpHostOwner<McpLibrary>(startMcpAppHostSession);
-  cleanups.push(() => owner.dispose());
+  cleanups.push(() => owner.close());
   owner.provideLibrary(lib.value);
   expect(relay.sessions).toHaveLength(1);
   const host = relay.sessions[0]!;
@@ -552,4 +553,89 @@ it('keeps an agent working on a file while the user opens and closes another: on
       (request) => request.action === 'release' && request.documentId === 'x',
     ),
   ).toBe(false);
+});
+
+it('advertises fileId on every document tool that takes it, whatever shape its input schema has, with a file open and without', async () => {
+  const object = (properties: JsonObject) => ({
+    type: 'object',
+    properties,
+    additionalProperties: false,
+  });
+  // The shapes the executor's document tools come in: plain, a list of op unions, no listed
+  // property at all, and a union at the top.
+  const documentTools = [
+    READ,
+    {
+      name: 'edit',
+      description: 'Change the document.',
+      inputJsonSchema: {
+        ...object({
+          ops: {
+            type: 'array',
+            items: {
+              oneOf: [
+                object({ op: { const: 'insert' } }),
+                object({ op: { const: 'set' } }),
+              ],
+            },
+          },
+        }),
+        required: ['ops'],
+      },
+      readOnly: false,
+    },
+    {
+      name: 'complete_node_work',
+      description: 'Finish.',
+      inputJsonSchema: { type: 'object', additionalProperties: false },
+      readOnly: false,
+    },
+    {
+      name: 'assets',
+      description: 'Assets.',
+      inputJsonSchema: {
+        anyOf: [
+          object({ ids: { type: 'array' } }),
+          object({ types: { type: 'array' } }),
+        ],
+      },
+      readOnly: true,
+    },
+  ];
+  const openFileOnly = [NAVIGATE, { ...NAVIGATE, name: 'comments' }];
+  const lib = await library([{ id: 'open', name: 'Open', updatedAt: 1 }]);
+  const base: McpExecutionPort = {
+    async execute(): Promise<McpToolResult> {
+      return {
+        content: [],
+        structuredContent: {
+          tools: [...documentTools, ...openFileOnly] as JsonObject[],
+          instructions: '',
+        },
+      };
+    },
+  };
+  const objectsOf = (schema: JsonObject): JsonObject[] =>
+    Array.isArray(schema.anyOf)
+      ? (schema.anyOf as JsonObject[])
+      : Array.isArray(schema.oneOf)
+        ? (schema.oneOf as JsonObject[])
+        : [schema];
+  const takesFileId = (tool: JsonObject) =>
+    objectsOf(tool.inputJsonSchema as JsonObject).every(
+      (branch) =>
+        isJsonObject(branch.properties) && 'fileId' in branch.properties,
+    );
+  for (const port of [lib.port(base, 'open'), lib.port()]) {
+    const described = await port.execute('__describe', {}, context());
+    const tools = described.structuredContent!.tools as JsonObject[];
+    const byName = new Map(tools.map((tool) => [String(tool.name), tool]));
+    for (const name of [...documentTools.map((tool) => tool.name), 'export'])
+      expect({ name, takesFileId: takesFileId(byName.get(name)!) }).toEqual({
+        name,
+        takesFileId: true,
+      });
+    for (const name of ['navigate', 'comments'])
+      if (byName.has(name)) expect(takesFileId(byName.get(name)!)).toBe(false);
+  }
 });

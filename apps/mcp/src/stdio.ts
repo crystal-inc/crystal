@@ -22,7 +22,7 @@ import {
   McpToolError,
   parseHostResult,
 } from '@repo/api-contracts/mcp-host/relay';
-import { authenticateRelay } from './relayAuthentication.js';
+import { authenticateRelay, probeRelay } from './relayAuthentication.js';
 import { readLocalClientCredential } from './clientConfiguration.js';
 import {
   parseUpstreamSession,
@@ -110,7 +110,20 @@ export async function startStdio(
     ? undefined
     : await acquireLocalRelay(connectionPath, saveCatalog);
   const ownedRelays = new Map<string, Relay>();
-  if (relay?.owned) ownedRelays.set(relay.origin, relay);
+  /**
+   * A relay this session started that gave its address back to the desktop is no longer ours:
+   * the next request rediscovers (under the installation lock) and borrows the desktop's.
+   */
+  function own(owned: Relay) {
+    ownedRelays.set(owned.origin, owned);
+    void owned.yielded?.then(() => {
+      if (ownedRelays.get(owned.origin)?.close === owned.close)
+        ownedRelays.delete(owned.origin);
+      if (relay?.owned && relay.close === owned.close)
+        relay = { ...relay, owned: false, close: async () => {} };
+    });
+  }
+  if (relay?.owned) own(relay);
   const lifetime = new AbortController();
   // One live connection and one in-flight initialization belong to this stdio
   // session. They are released when stdin closes; no shared client state.
@@ -164,7 +177,7 @@ export async function startStdio(
           owner?.credential === next.credential
             ? { ...next, owned: true, close: owner.close }
             : next;
-        if (relay.owned) ownedRelays.set(relay.origin, relay);
+        if (relay.owned && ownedRelays.get(relay.origin) !== owner) own(relay);
         // Borrowers may still be using any relay this session started. Keep
         // those listeners alive until their owning stdio lifetime ends.
       })().finally(() => {
@@ -259,9 +272,23 @@ export async function startStdio(
         if (relayFull(error)) throw new McpToolError(RELAY_FULL_MESSAGE);
       }
     }
-    throw new Error(
-      'Crystal is not ready. Open the configured application and sign in, then retry.',
-    );
+    throw new Error(await notReady(signal));
+  }
+  /** Why a call found no Crystal: nothing listens for it, or nothing signed in is connected. */
+  async function notReady(signal: AbortSignal) {
+    const current = relay;
+    const reachable =
+      current &&
+      typeof (await probeRelay(
+        current.config,
+        current.credential,
+        current.origin,
+        signal,
+      )) === 'object';
+    signal.throwIfAborted();
+    return reachable
+      ? `Crystal's MCP relay is running at ${current.origin}, but no signed-in Crystal is connected to it. Open Crystal and sign in, then retry.`
+      : `No Crystal MCP relay is reachable${current ? ` at ${current.origin}` : ''}. Open Crystal, then retry.`;
   }
   const runtime: DesignMcpRuntime = {
     async readResource(uri, context) {

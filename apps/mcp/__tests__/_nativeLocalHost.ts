@@ -116,7 +116,8 @@ export class NativeFixture {
       this.backend.listen(0, '127.0.0.1', resolve);
     });
   }
-  async start() {
+  /** `defaultPort`: start as the app does, at the installation's own address (no fixed `port`). */
+  async start(options: { defaultPort?: number } = {}) {
     this.replies = [];
     this.stderr = '';
     const child = spawn(process.execPath, [executable, '--native'], {
@@ -134,7 +135,9 @@ export class NativeFixture {
       hostOrigin,
       dataDirectory: join(this.home, 'relay'),
       clientName: 'isolated-fixture',
-      port: 0,
+      ...(options.defaultPort === undefined
+        ? { port: 0 }
+        : { defaultPort: options.defaultPort }),
       configureClients: false,
       applicationPath: join(this.home, 'fake-editor'),
     });

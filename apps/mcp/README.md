@@ -35,7 +35,21 @@ refresh discovery and authenticate the relay before reconnecting.
 Selection and publication share a lock for the installation, including when
 separate clients start simultaneously. A running desktop helper can resolve its
 connection again if a borrowed relay exits; the editor retries at the new address.
-A process closes only the relay it started. Crystal must be open and signed in
+A process closes only the relay it started, with one exception: a desktop start
+that finds this installation's own relay at its address with other settings (a
+stdio bridge started it with another backend or other editor origins, or under
+the relay protocol of the build before an update) asks it to give the address
+back (`POST /relay/yield`, a bearer derived from the installation key and that
+relay's id). Only a stdio bridge's relay that has no editor registered agrees;
+it closes, the desktop binds the address, and an agent connected by address is
+answered 404 on its next request and initializes again with the desktop's relay.
+The bridge borrows the desktop's relay from then on. A foreign listener, another
+installation, a desktop's relay or one holding an editor keeps its address, and
+a relay without the endpoint (builds before it) answers 404 and is treated as
+before, so the endpoint needs no protocol version. A stdio bridge's error tells
+"no relay reachable" apart from "relay running, no signed-in Crystal", and its
+worker's stderr goes to the client's log for the server.
+Crystal must be open and signed in
 for reads/writes; no file needs to be open (see the `@repo/product` README, "MCP
 tools the editor runs itself").
 
