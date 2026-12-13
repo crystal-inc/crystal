@@ -13,7 +13,7 @@ import {
   fillsFromAttrValue,
   type AttrDiagnostic,
 } from '../model/attrs';
-import { nodeParentKey } from '../model/document';
+import { nodeParentKey, parentKey } from '../model/document';
 import { sameCanonical } from '../model/canonical';
 import { canonicalNumber, canonicalizeValue } from '../model/numbers';
 import { programsById } from '../model/programs';
@@ -39,6 +39,17 @@ import {
   splitTextTypography,
   textLiteralsWithoutRuns,
 } from './agentDialect/typography';
+import {
+  carryLaidOutGeometry,
+  wrappedCrossAxis,
+} from './agentDialect/geometry';
+import {
+  deriveDefaultVariant,
+  lowerInstanceAttrs,
+  type ComponentLookup,
+  type InstanceAttr,
+} from './agentDialect/components';
+import type { AgentAttrError } from './agentDialect/diagnostics';
 import {
   PROGRAM_ATTRS,
   parseProgramBody,
@@ -200,6 +211,19 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     }
     return undefined;
   };
+  /**
+   * Whether the writer read `source` laid out by its parent's flow, under `parentId`: the
+   * agent view showed it with no position.
+   */
+  const readInFlow = (
+    source: CrystalNode | undefined,
+    parentId: string | null,
+  ): boolean =>
+    source !== undefined &&
+    source.parentId !== null &&
+    source.parentId === parentId &&
+    source.attrs.absolute !== true &&
+    sourceNode(source.parentId)?.attrs.layout !== undefined;
   const diagnostics: ParseDiagnostic[] = [];
   const ignored: ParseIgnored[] = [];
   // Built in place and assembled once at the end: folding through `withNode` copied both
@@ -224,6 +248,13 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       spelled?: ReadonlySet<string>;
     }
   >();
+  /** Agent-dialect components resolved once the whole text is read (sets before instances). */
+  const agentComponents: {
+    id: string;
+    tag: 'ComponentSet' | 'Instance';
+    extra: InstanceAttr[];
+    position: number;
+  }[] = [];
   let produced = 0;
   const inFragment = options.fragment !== undefined;
   // A fragment's anchor occupies stack[0] but was never opened by any text in `text`: no
@@ -321,9 +352,39 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       id = `${id}-${generateId()}`;
     }
     let attrs: Record<string, CrystalAttrValue> = {};
+    const reportAgentError = (error: AgentAttrError, pos: number): void =>
+      report(error.code ?? 'invalid-attr', error.message, pos, {
+        nodeId: id,
+        attr: error.attr,
+        ...(error.expected === undefined ? {} : { expected: error.expected }),
+        ...(error.got === undefined ? {} : { got: error.got }),
+        ...(error.detail === undefined ? {} : { detail: error.detail }),
+      });
+    // Whether the parent lays this node out: a page root has no parent layout, and a
+    // fragment's anchor may be known only to the source documents.
+    const parent =
+      at.parentId === null
+        ? undefined
+        : (nodes.get(at.parentId) ?? sourceNode(at.parentId));
+    const parentLayout =
+      at.parentId === null
+        ? false
+        : parent && parent.attrs.layout !== undefined;
+    const instanceAttrs: InstanceAttr[] = [];
     for (const [key, value] of Object.entries(tag.attrs)) {
       if (key === 'id') continue;
       if (SUMMARY_ATTRS.has(key)) continue; // a collapsed line's summary: accepted, never stored
+      // An instance's properties and text layers resolve once the whole text is read.
+      if (
+        dialect === 'agent' &&
+        tag.name === 'Instance' &&
+        key !== 'name' &&
+        !ATTR_BY_NAME.has(key) &&
+        !isAgentOnlyAttr(type, key)
+      ) {
+        instanceAttrs.push([key, finalizeNodeValue(value)]);
+        continue;
+      }
       if (
         key !== 'name' &&
         !ATTR_BY_NAME.has(key) &&
@@ -361,19 +422,17 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     const fallback = sourceNode(id);
     let agentRead: ReturnType<typeof readAgentAttrs> | undefined;
     if (dialect === 'agent') {
+      const parentCrossAxis = wrappedCrossAxis(parent?.attrs);
       agentRead = readAgentAttrs(type, attrs, {
         id,
         ...(fallback ? { source: fallback.attrs } : {}),
+        tag: tag.name,
+        parentLayout,
+        ...(parentCrossAxis ? { parentCrossAxis } : {}),
       });
       attrs = { ...agentRead.attrs };
-      for (const d of agentRead.diagnostics)
-        report('invalid-attr', d.message, tag.start, {
-          nodeId: id,
-          attr: d.attr,
-          expected: d.expected,
-          got: d.got,
-          ...(d.detail === undefined ? {} : { detail: d.detail }),
-        });
+      for (const error of agentRead.diagnostics)
+        reportAgentError(error, tag.start);
       for (const note of agentRead.notes)
         ignored.push({
           code: 'converted',
@@ -443,12 +502,17 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       attrs = { ...afterLowering(attrs) };
     if (agentRead)
       attrs = {
-        ...reconcileWithSource(
-          type,
-          attrs,
-          fallback,
-          undefined,
-          agentRead.spelled,
+        ...carryLaidOutGeometry(
+          reconcileWithSource(
+            type,
+            attrs,
+            fallback,
+            undefined,
+            agentRead.spelled,
+          ),
+          fallback?.attrs,
+          parentLayout,
+          readInFlow(fallback, at.parentId),
         ),
       };
     if (tag.name === 'Instance' && typeof attrs.of !== 'string')
@@ -547,6 +611,16 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     if (siblings) siblings.push(id);
     else childOrder.set(key, [id]);
     seenIds.add(id);
+    if (
+      dialect === 'agent' &&
+      (tag.name === 'ComponentSet' || tag.name === 'Instance')
+    )
+      agentComponents.push({
+        id,
+        tag: tag.name,
+        extra: instanceAttrs,
+        position: tag.start,
+      });
     produced += 1;
     return id;
   };
@@ -1005,6 +1079,52 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     programs: options.fragment ? new Map() : programsById(programs),
     pages: options.fragment ? [] : pages,
   };
+  if (agentComponents.length > 0) {
+    // Parsed nodes first, then the documents the writer read.
+    const lookup: ComponentLookup = {
+      node: (id) => nodes.get(id) ?? sourceNode(id),
+      children: (node) => {
+        const key = parentKey(node.pageId, node.id);
+        const parsed =
+          nodes.get(node.id) === node ? childOrder.get(key) : undefined;
+        if (parsed)
+          return parsed.flatMap((id) => {
+            const child = nodes.get(id);
+            return child ? [child] : [];
+          });
+        for (const source of options.sourceDocuments ?? []) {
+          if (source.nodes.get(node.id) !== node) continue;
+          return (source.childOrder.get(key) ?? []).flatMap((id) => {
+            const child = source.nodes.get(id);
+            return child ? [child] : [];
+          });
+        }
+        return [];
+      },
+    };
+    const ordered = [
+      ...agentComponents.filter((entry) => entry.tag === 'ComponentSet'),
+      ...agentComponents.filter((entry) => entry.tag === 'Instance'),
+    ];
+    for (const entry of ordered) {
+      const node = nodes.get(entry.id);
+      if (!node) continue;
+      if (entry.tag === 'ComponentSet') {
+        const attrs = deriveDefaultVariant(node, lookup);
+        if (attrs !== node.attrs) nodes.set(entry.id, { ...node, attrs });
+        continue;
+      }
+      const lowered = lowerInstanceAttrs(node.attrs, entry.extra, lookup);
+      for (const error of lowered.errors)
+        report(error.code ?? 'invalid-attr', error.message, entry.position, {
+          nodeId: entry.id,
+          attr: error.attr,
+          ...(error.expected === undefined ? {} : { expected: error.expected }),
+          ...(error.got === undefined ? {} : { got: error.got }),
+        });
+      nodes.set(entry.id, { ...node, attrs: lowered.attrs });
+    }
+  }
   if (compositeNodes.size > 0) {
     let context: ReturnType<typeof createTextTokenContext> | undefined;
     try {

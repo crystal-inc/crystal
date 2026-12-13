@@ -3,9 +3,13 @@ import { defaultNodeName } from '../../model/attrs';
 import { sameCanonical } from '../../model/canonical';
 import type { CrystalAttrValue, CrystalAttrs } from '../../model/types';
 
-/** What decides an agent-dialect default: the node's type and the attributes it carries. */
+/**
+ * What decides an agent-dialect default: the node's type, the tag it is written with
+ * (`ComponentSet`, `Variant`, … for frames) and the attributes it carries.
+ */
 export interface AgentDefaultContext {
   readonly type: NodeType;
+  readonly tag: string;
   readonly attrs: CrystalAttrs;
 }
 
@@ -44,6 +48,14 @@ export const AGENT_DEFAULTS: readonly AgentDefault[] = [
     value: ({ type, attrs }) =>
       writtenAsPathData(type, attrs) ? [] : undefined,
   },
+  // The tag is the marker: `<ComponentSet>` with no axes has none, `<Variant>` sits on no
+  // axis coordinate. v1 reads either tag without its marker as a plain frame, so neither
+  // entry changes what a v1 text means.
+  {
+    attr: 'axes',
+    value: ({ tag }) => (tag === 'ComponentSet' ? [] : undefined),
+  },
+  { attr: 'variant', value: ({ tag }) => (tag === 'Variant' ? {} : undefined) },
 ];
 
 function writtenAsPathData(type: NodeType, attrs: CrystalAttrs): boolean {
@@ -53,6 +65,7 @@ function writtenAsPathData(type: NodeType, attrs: CrystalAttrs): boolean {
 /** Parse side: `attrs` with every applicable default the text left out filled in, in table order. */
 export function withAgentDefaults(
   type: NodeType,
+  tag: string,
   attrs: CrystalAttrs,
   table: readonly AgentDefault[] = AGENT_DEFAULTS,
 ): CrystalAttrs {
@@ -60,7 +73,7 @@ export function withAgentDefaults(
   for (const entry of table) {
     const current = result ?? attrs;
     if (current[entry.attr] !== undefined) continue;
-    const value = entry.value({ type, attrs: current });
+    const value = entry.value({ type, tag, attrs: current });
     if (value === undefined) continue;
     result ??= { ...attrs };
     result[entry.attr] = value;
@@ -75,6 +88,7 @@ export function withAgentDefaults(
  */
 export function withoutAgentDefaults(
   type: NodeType,
+  tag: string,
   attrs: CrystalAttrs,
   table: readonly AgentDefault[] = AGENT_DEFAULTS,
 ): CrystalAttrs {
@@ -82,13 +96,13 @@ export function withoutAgentDefaults(
   for (const entry of table) {
     const value = attrs[entry.attr];
     if (value === undefined) continue;
-    const fallback = entry.value({ type, attrs });
+    const fallback = entry.value({ type, tag, attrs });
     if (fallback === undefined || !sameCanonical(value, fallback)) continue;
     shown ??= { ...attrs };
     delete shown[entry.attr];
   }
   if (!shown) return attrs;
-  const restored = withAgentDefaults(type, shown, table);
+  const restored = withAgentDefaults(type, tag, shown, table);
   for (const entry of table) {
     if (!sameCanonical(restored[entry.attr], attrs[entry.attr])) return attrs;
   }
