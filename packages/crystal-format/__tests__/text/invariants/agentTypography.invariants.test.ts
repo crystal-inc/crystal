@@ -6,6 +6,7 @@ import {
   withNode,
 } from '../../../src/model/document';
 import type {
+  CrystalAttrValue,
   CrystalDocument,
   CrystalTextDoc,
   CrystalToken,
@@ -70,56 +71,113 @@ const markArb = fc.oneof(
   fc.constant({ type: 'fills', value: [] }),
 );
 
+// Some marks bound to a Token: the view must never lift those onto the Text.
+const boundMarkArb = fc.oneof(
+  { weight: 4, arbitrary: markArb.map((m) => ({ ...m, tokenRef: null })) },
+  {
+    weight: 1,
+    arbitrary: markArb
+      .filter((m) => m.type !== 'fills')
+      .map((m) => ({ ...m, tokenRef: 'ty.bound' as string | null })),
+  },
+);
+
 const runArb = fc.record({
   text: fc.oneof(
     fc.string({ minLength: 1, maxLength: 6 }),
     fc.constant('a\nb'),
   ),
-  marks: fc.uniqueArray(markArb, { maxLength: 6, selector: (m) => m.type }),
+  marks: fc.uniqueArray(boundMarkArb, {
+    maxLength: 6,
+    selector: (m) => m.type,
+  }),
 });
 
-// Runs that often share marks, so the agent view lifts some onto the Text.
+// Runs that often share marks, so the agent view lifts some onto the Text. Paragraphs may
+// be empty or sit in a list, and a whole Text may have no run at all.
 const textArb: fc.Arbitrary<CrystalTextDoc> = fc
   .tuple(
-    fc.uniqueArray(markArb, { maxLength: 5, selector: (m) => m.type }),
-    fc.array(fc.array(runArb, { maxLength: 3 }), {
-      minLength: 1,
-      maxLength: 3,
-    }),
+    fc.uniqueArray(boundMarkArb, { maxLength: 5, selector: (m) => m.type }),
+    fc.array(
+      fc.record({
+        runs: fc.array(runArb, { maxLength: 3 }),
+        list: fc.boolean(),
+      }),
+      { minLength: 1, maxLength: 3 },
+    ),
   )
   .map(([common, paragraphs]) =>
     canonicalizeTextDoc({
       type: 'doc',
-      content: paragraphs.map((content) => ({
-        type: 'paragraph',
-        attrs: {},
-        content: content.map((run) => ({
-          type: 'text',
-          text: run.text,
-          marks: [
-            ...run.marks,
-            ...common.filter((c) => !run.marks.some((m) => m.type === c.type)),
-          ].map((mark) => ({
-            type: mark.type,
-            attrs: { value: mark.value, tokenRef: null },
+      content: paragraphs.map(({ runs, list }) => {
+        const paragraph = {
+          type: 'paragraph',
+          attrs: {},
+          content: runs.map((run) => ({
+            type: 'text',
+            text: run.text,
+            marks: [
+              ...run.marks,
+              ...common.filter(
+                (c) => !run.marks.some((m) => m.type === c.type),
+              ),
+            ].map((mark) => ({
+              type: mark.type,
+              attrs: { value: mark.value, tokenRef: mark.tokenRef },
+            })),
           })),
-        })),
-      })),
-    }),
+        };
+        return list
+          ? {
+              type: 'bullet_list',
+              attrs: { bulletStyle: 'disc' },
+              content: [
+                {
+                  type: 'list_item',
+                  attrs: { listStyle: null, listSpacing: 0 },
+                  content: [paragraph],
+                },
+              ],
+            }
+          : paragraph;
+      }),
+    } as unknown as CrystalTextDoc),
   );
 
-function textDocument(texts: readonly CrystalTextDoc[]): CrystalDocument {
+// Whole-Text typography bound to Tokens: the view must leave such a Text's runs as they are.
+const textBindArb = fc.oneof(
+  { weight: 3, arbitrary: fc.constant(undefined) },
+  {
+    weight: 1,
+    arbitrary: fc.constantFrom(
+      { 'text:fontSize': { source: '{ty.size}' } },
+      { 'text:textCase': { source: '{ty.case}' } },
+      { 'text:typography': { source: '{ty.body}' } },
+    ),
+  },
+);
+
+function textDocument(
+  texts: readonly (readonly [CrystalTextDoc, unknown])[],
+): CrystalDocument {
   let doc: CrystalDocument = {
     ...emptyDocument(),
     pages: [{ id: 'p', name: 'P' }],
   };
-  texts.forEach((text, index) => {
+  texts.forEach(([text, bind], index) => {
     doc = withNode(doc, {
       id: `t${index}`,
       type: 'text',
       pageId: 'p',
       parentId: null,
-      attrs: { name: 'Text', x: 0, y: 0, w: 10, h: 10 },
+      attrs: {
+        name: 'Text',
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        ...(bind === undefined ? {} : { bind: bind as CrystalAttrValue }),
+      },
       text,
     });
   });
@@ -127,18 +185,21 @@ function textDocument(texts: readonly CrystalTextDoc[]): CrystalDocument {
 }
 
 const documentArb = fc
-  .array(textArb, { minLength: 1, maxLength: 3 })
+  .array(fc.tuple(textArb, textBindArb), { minLength: 1, maxLength: 3 })
   .map(textDocument);
 
 // P1: the agent view of any typography reads back to the very same document.
 it.prop([documentArb], { numRuns: 200 })(
   'parse(print(doc, { agentSyntax }), { dialect: "agent" }) is doc for any typography',
   (doc) => {
-    const text = print(doc, { agentSyntax: 'css' });
-    const result = parse(text, { mode: 'strict', dialect: 'agent' });
-    expect(result.diagnostics).toEqual([]);
-    expect(documentEquals(result.doc, doc)).toBe(true);
-    expect(print(result.doc, { agentSyntax: 'css' })).toBe(text);
+    for (const inlineReferences of [false, true]) {
+      const options = { agentSyntax: 'css', inlineReferences } as const;
+      const text = print(doc, options);
+      const result = parse(text, { mode: 'strict', dialect: 'agent' });
+      expect(result.diagnostics).toEqual([]);
+      expect(documentEquals(result.doc, doc)).toBe(true);
+      expect(print(result.doc, options)).toBe(text);
+    }
   },
   PROPERTY_TIMEOUT_MS,
 );
@@ -197,24 +258,42 @@ it.prop([fc.integer({ min: -2000, max: 2000 })])(
 
 it.prop([
   fc.option(fc.constantFrom('italic', 'oblique')),
-  fc.option(fc.integer({ min: 1, max: 1000 })),
+  fc.option(
+    fc.oneof(
+      fc.integer({ min: 1, max: 1000 }).map(String),
+      fc.constantFrom('bold', 'normal'),
+    ),
+  ),
+  fc.boolean(),
   decimal(1, 200),
   fc.option(lineHeightArb.filter((v) => v.unit !== 'auto')),
-  fc.constantFrom('Inter', 'Work Sans', 'Source Serif 4'),
+  fc.constantFrom('/', ' / ', '/ ', ' /'),
+  // Families a shorthand must not misread: digits, keywords, a slash.
+  fc.constantFrom(
+    'Inter',
+    'Work Sans',
+    'Source Serif 4',
+    '1942 Report',
+    'Bold Sans',
+    'Italic 600',
+    'AC/DC Sans',
+  ),
 ])(
-  'font lowers to the same marks as its longhands',
-  (style, weight, size, lineHeight, family) => {
+  'font lowers to the same marks as its longhands, style and weight in either order',
+  (style, weight, weightFirst, size, lineHeight, slash, family) => {
+    const head = weightFirst ? [weight, style] : [style, weight];
     const font = [
-      style,
-      weight,
-      `${size}px${lineHeight ? `/${printLineHeight(lineHeight)}` : ''}`,
+      ...head,
+      `${size}px${lineHeight ? `${slash}${printLineHeight(lineHeight)}` : ''}`,
       family,
     ]
       .filter((part) => part !== null)
       .join(' ');
+    const weightValue =
+      weight === 'bold' ? 700 : weight === 'normal' ? null : weight;
     const longhands = [
       style ? `style='italic'` : '',
-      weight === null ? '' : `weight={${weight}}`,
+      weightValue === null ? '' : `weight={${weightValue}}`,
       `size={${size}}`,
       lineHeight ? `lineHeight={${JSON.stringify(lineHeight)}}` : '',
       `family='${family}'`,
@@ -243,6 +322,7 @@ const cssLike = fc.oneof(
         '-',
         '.',
         'e9',
+        'e307',
         '"',
         'bold',
       ),
@@ -298,6 +378,8 @@ const sourceArb = fc.constantFrom(
   '-0.02em',
   'a;b',
   '0',
+  '1.4',
+  'normal',
 );
 const typographyTokenArb: fc.Arbitrary<CrystalToken> = fc
   .tuple(
@@ -311,16 +393,20 @@ const typographyTokenArb: fc.Arbitrary<CrystalToken> = fc
         'letterSpacing',
         'textCase',
         'paragraphSpacing',
+        // No CSS property states it: the Token keeps its JSON form.
+        'fontStyle',
       ),
       sourceArb,
     ),
+    fc.option(fc.constantFrom('Body copy', 'a } b')),
   )
   .map(
-    ([name, parts]) =>
+    ([name, parts, description]) =>
       ({
         path: `t.${name}`,
         type: 'typography',
         value: { type: 'typography', parts },
+        ...(description === null ? {} : { description }),
       }) as CrystalToken,
   );
 const effectTokenArb: fc.Arbitrary<CrystalToken> = fc

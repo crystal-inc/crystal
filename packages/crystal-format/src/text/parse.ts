@@ -35,7 +35,10 @@ import type { TextDialect } from './values';
 import { readAgentAttrs } from './agentDialect/agentAttrs';
 import { agentExpected } from './agentDialect/keywords';
 import { reconcileWithSource } from './agentDialect/reconcile';
-import { splitTextTypography } from './agentDialect/typography';
+import {
+  splitTextTypography,
+  textLiteralsWithoutRuns,
+} from './agentDialect/typography';
 import {
   PROGRAM_ATTRS,
   parseProgramBody,
@@ -159,6 +162,15 @@ const STATUSES: readonly TokenSetStatus[] = [
   'reference-only',
   'disabled',
 ];
+
+/** Whether `doc` holds any text run (a Text's literal typography needs one to land on). */
+function hasTextRun(doc: CrystalTextDoc): boolean {
+  const visit = (node: { type?: string; content?: unknown }): boolean =>
+    node.type === 'text' ||
+    (Array.isArray(node.content) &&
+      node.content.some((child) => visit(child as never)));
+  return visit(doc as never);
+}
 
 export function parse(text: string, options: ParseOptions): ParseResult {
   const lenient = options.mode === 'lenient';
@@ -832,6 +844,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         let textBindings: Record<string, CrystalAttrValue> = {};
         let nodeTag = tag;
         let textLiterals: Record<string, CrystalAttrValue> = {};
+        let textRefused = false;
         if (type === 'text' && dialect === 'agent') {
           const split = splitTextTypography(tag.attrs);
           nodeTag = { ...tag, attrs: split.attrs };
@@ -876,8 +889,22 @@ export function parse(text: string, options: ParseOptions): ParseResult {
               ...(problem.got === undefined ? {} : { got: problem.got }),
             });
           textDoc = rich.doc;
+          textRefused = rich.problems.length > 0;
           pos = close === -1 ? text.length : close + '</Text>'.length;
           consumedClose = true;
+        }
+        if (
+          Object.keys(textLiterals).length > 0 &&
+          !textRefused &&
+          (textDoc === null || !hasTextRun(textDoc))
+        ) {
+          const refusal = textLiteralsWithoutRuns(textLiterals);
+          report('invalid-attr', refusal.error, tag.start, {
+            nodeId: str(tag, 'id'),
+            attr: refusal.attr,
+            expected: refusal.expected,
+            got: refusal.got,
+          });
         }
         const id = addNode(nodeTag, type, textDoc, textBindings);
         if (tag.kind === 'open' && !consumedClose) {

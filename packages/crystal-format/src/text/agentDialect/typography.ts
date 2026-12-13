@@ -42,6 +42,13 @@ function dimension(text: string): { n: number; unit: string } | null {
     : null;
 }
 
+/** `n` as the model stores it, or `null` when it has no finite stored value. */
+function stored(n: number): number | null {
+  if (!Number.isFinite(n)) return null;
+  const value = canonicalNumber(n);
+  return Number.isFinite(value) ? value : null;
+}
+
 function refused<T>(
   attr: string,
   expected: string,
@@ -64,15 +71,24 @@ export function readLineHeight(text: string): TypographyRead<CrystalAttrValue> {
   if (trimmed === 'auto' || trimmed === 'normal')
     return { value: { unit: 'auto' } };
   const d = dimension(trimmed);
-  if (d === null || d.unit === '' || d.n < 0)
+  if (d !== null && d.unit === '' && d.n >= 0) {
+    const read = refused<CrystalAttrValue>(
+      'lineHeight',
+      LINE_HEIGHT_EXPECTED,
+      text,
+    ) as TypographyValueError;
+    const percent = stored(d.n * 100);
+    return {
+      ...read,
+      error: `${read.error} (a bare number has no unit: "${percent ?? d.n * 100}%" is ${d.n}× the font size, "${d.n}px" is ${d.n} pixels)`,
+    };
+  }
+  if (d === null || d.n < 0)
     return refused('lineHeight', LINE_HEIGHT_EXPECTED, text);
-  if (d.unit === 'px')
-    return { value: { unit: 'px', value: canonicalNumber(d.n) } };
+  const value = stored(d.unit === 'em' ? d.n * 100 : d.n);
+  if (value === null) return refused('lineHeight', LINE_HEIGHT_EXPECTED, text);
   return {
-    value: {
-      unit: 'percent',
-      value: canonicalNumber(d.unit === 'em' ? d.n * 100 : d.n),
-    },
+    value: { unit: d.unit === 'px' ? 'px' : 'percent', value },
   };
 }
 
@@ -83,14 +99,13 @@ export function readLetterSpacing(
   const trimmed = text.trim().toLowerCase();
   if (trimmed === 'normal') return { value: { unit: 'px', value: 0 } };
   const d = dimension(trimmed);
-  if (d === null)
+  const value = d === null ? null : stored(d.unit === 'em' ? d.n * 100 : d.n);
+  if (d === null || value === null)
     return refused('letterSpacing', LETTER_SPACING_EXPECTED, text);
-  if (d.unit === 'px' || d.unit === '')
-    return { value: { unit: 'px', value: canonicalNumber(d.n) } };
   return {
     value: {
-      unit: 'percent',
-      value: canonicalNumber(d.unit === 'em' ? d.n * 100 : d.n),
+      unit: d.unit === 'px' || d.unit === '' ? 'px' : 'percent',
+      value,
     },
   };
 }
@@ -98,9 +113,15 @@ export function readLetterSpacing(
 /** `size`: px, written bare or with `px`. Relative units need a context the text does not state. */
 export function readFontSize(text: string): TypographyRead<CrystalAttrValue> {
   const d = dimension(text);
-  if (d === null || (d.unit !== 'px' && d.unit !== '') || d.n <= 0)
+  const value = d === null ? null : stored(d.n);
+  if (
+    d === null ||
+    value === null ||
+    (d.unit !== 'px' && d.unit !== '') ||
+    d.n <= 0
+  )
     return refused('size', FONT_SIZE_EXPECTED, text);
-  return { value: canonicalNumber(d.n) };
+  return { value };
 }
 
 /** `weight`: a number from 1 to 1000, `bold` (700) or `normal` (400). */
@@ -208,16 +229,33 @@ export interface FontParts {
   readonly family: string;
 }
 
-const STYLE_WORDS = new Set(['italic', 'oblique', 'normal']);
+const STYLE_WORDS = new Set(['italic', 'oblique']);
 
+/** A bare number (no unit), as a CSS `font` weight or an unstated line-height unit. */
+export function isUnitlessNumber(text: string): boolean {
+  return NUMBER.test(text.trim());
+}
+
+/** A word that reads as a `font` size, ignoring a `/<line-height>` it carries. */
 function sizeLike(word: string): boolean {
-  return dimension(word) !== null || isReference(word);
+  const head = word.split('/')[0]!;
+  return head !== '' && (dimension(head) !== null || isReference(head));
+}
+
+/** A word that reads as a `font` weight: `bold`, a bare number or a Token reference. */
+function weightLike(word: string): boolean {
+  return (
+    word.toLowerCase() === 'bold' || NUMBER.test(word) || isReference(word)
+  );
 }
 
 /**
- * Splits CSS `font`: `[italic] [<weight>] <size>[/<line-height>] <family>`. The family is
- * the rest of the value, as written (multi-word names need no quotes; a fully quoted one
- * loses its quotes). Values stay text: each part is read by the attribute it stands for.
+ * Splits CSS `font`: `[<style> || <weight>] <size>[/<line-height>] <family>`, the style
+ * (`italic`, `oblique`) and the weight (`bold`, a number, a reference) in either order and
+ * `normal` standing for either. The family is the rest of the value, as written (multi-word
+ * names need no quotes; a fully quoted one loses its quotes), so a family may hold digits,
+ * keywords or a `/`. A number is a weight only when a size and a family follow it. Values
+ * stay text: each part is read by the attribute it stands for.
  */
 export function splitFont(value: string): TypographyRead<FontParts> {
   const fail = (): TypographyRead<FontParts> =>
@@ -225,31 +263,63 @@ export function splitFont(value: string): TypographyRead<FontParts> {
   const words: { text: string; start: number }[] = [];
   for (const match of value.matchAll(/\S+/g))
     words.push({ text: match[0], start: match.index });
-  let index = 0;
+  const styleWord = (word: string | undefined): boolean =>
+    word !== undefined &&
+    (STYLE_WORDS.has(word.toLowerCase()) || word.toLowerCase() === 'normal');
+  // A number or reference is the weight when a size and then a family follow (style words between).
+  const weightAhead = (at: number): boolean => {
+    let next = at + 1;
+    while (styleWord(words[next]?.text)) next += 1;
+    return (
+      words[next] !== undefined &&
+      sizeLike(words[next]!.text) &&
+      next + 1 < words.length
+    );
+  };
   let style: string | undefined;
-  if (words[0] && STYLE_WORDS.has(words[0].text.toLowerCase())) {
-    style = words[0].text.toLowerCase();
-    index = 1;
+  let weight: string | undefined;
+  let index = 0;
+  for (; index < words.length; index += 1) {
+    const text = words[index]!.text;
+    const lower = text.toLowerCase();
+    if (STYLE_WORDS.has(lower) && style === undefined) style = lower;
+    else if (STYLE_WORDS.has(lower) && style === 'normal' && !weight) {
+      // A `normal` before the style was the weight's.
+      weight = 'normal';
+      style = lower;
+    } else if (lower === 'normal' && style === undefined) style = 'normal';
+    else if (lower === 'normal' && weight === undefined) weight = text;
+    else if (
+      weight === undefined &&
+      weightLike(text) &&
+      (lower === 'bold' || weightAhead(index))
+    )
+      weight = text;
+    else break;
   }
-  const rest = words.slice(index);
-  // The size is the word carrying `/<line-height>`, else the second word when the first
-  // two both read as sizes (a weight then a size), else the first.
-  let sizeAt = rest.findIndex((word) => word.text.includes('/'));
-  if (sizeAt === -1)
-    sizeAt =
-      rest.length >= 3 && sizeLike(rest[0]!.text) && sizeLike(rest[1]!.text)
-        ? 1
-        : 0;
-  if (sizeAt > 1 || rest.length < sizeAt + 2) return fail();
-  const weight = sizeAt === 1 ? rest[0]!.text : undefined;
-  if (weight !== undefined && weight.includes('/')) return fail();
-  const sizeWord = rest[sizeAt]!.text;
+  const sizeWord = words[index]?.text;
+  if (sizeWord === undefined || !sizeLike(sizeWord)) return fail();
+  let familyAt = index + 1;
+  // `<size>/<lh>`, `<size>/ <lh>`, `<size> /<lh>` and `<size> / <lh>` are all one line height.
+  let size = sizeWord;
+  let lineHeight: string | undefined;
   const slash = sizeWord.indexOf('/');
-  const size = slash === -1 ? sizeWord : sizeWord.slice(0, slash);
-  const lineHeight = slash === -1 ? undefined : sizeWord.slice(slash + 1);
-  if (size === '' || lineHeight === '' || lineHeight?.includes('/'))
+  const takeNext = (): string | undefined => words[familyAt++]?.text;
+  if (slash !== -1) {
+    size = sizeWord.slice(0, slash);
+    lineHeight = sizeWord.slice(slash + 1);
+    if (lineHeight === '') lineHeight = takeNext();
+  } else if (words[familyAt]?.text.startsWith('/')) {
+    lineHeight = takeNext()!.slice(1);
+    if (lineHeight === '') lineHeight = takeNext();
+  }
+  if (
+    (slash !== -1 || lineHeight !== undefined) &&
+    (lineHeight === undefined || lineHeight === '' || lineHeight.includes('/'))
+  )
     return fail();
-  let family = value.slice(rest[sizeAt + 1]!.start).trim();
+  if (words[familyAt] === undefined) return fail();
+  let family = value.slice(words[familyAt]!.start).trim();
   const quoted = /^(["'])(.*)\1$/.exec(family);
   if (quoted) family = quoted[2]!;
   if (family === '') return fail();
@@ -338,21 +408,46 @@ export function expandFontAttr(
 
 // ── typography on a Text ──────────────────────────────────────
 
-/** The typography a Text may state as literals in the agent dialect, for all its runs. */
+/**
+ * The typography a Text may state as literals in the agent dialect, for all its runs.
+ * `style` arrives only from `font` (`italic`); the view never lifts it.
+ */
 export const TEXT_LITERAL_ATTRS: readonly string[] = [
   'size',
   'family',
   'weight',
   'lineHeight',
   'letterSpacing',
+  'style',
 ];
 
 /** Mark-backed fields a Text binds to Tokens through `text:<field>` sources. */
 const TEXT_REFERENCE_ATTRS: readonly string[] = [
-  ...TEXT_LITERAL_ATTRS,
+  'size',
+  'family',
+  'weight',
+  'lineHeight',
+  'letterSpacing',
   'case',
   'decoration',
 ];
+
+/**
+ * The refusal for literal typography on a Text that has no run to carry it: a self-closing
+ * `<Text … />` or empty content. Dropping the literals would be silent, and applying them to
+ * the source's runs would leave every run that already states the mark unchanged.
+ */
+export function textLiteralsWithoutRuns(
+  literals: Readonly<Record<string, CrystalAttrValue>>,
+): TypographyValueError & { readonly attr: string } {
+  const attrs = Object.keys(literals);
+  return {
+    attr: attrs[0]!,
+    error: `${attrs.join(', ')}: a Text's typography goes to its text runs, and this Text has none; write the text inside <Text>…</Text>, or the typography on a <span>`,
+    expected: '<Text …>text</Text>',
+    got: attrs.join(', '),
+  };
+}
 
 /**
  * A Text tag's attributes in the agent dialect: `font` expanded, and the literal typography

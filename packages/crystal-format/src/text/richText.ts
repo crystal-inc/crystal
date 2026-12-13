@@ -4,6 +4,7 @@ import { lowerRichTextReferences } from './richTextReferences';
 import { fillsFromAttrValue, fillsToAttrValue } from '../model/attrs';
 import type { CrystalAttrValue, CrystalTextDoc } from '../model/types';
 import { canonicalizeAttributeValue } from '../model/numbers';
+import { sameCanonical } from '../model/canonical';
 import { SILENT_PRECISION, type PrecisionPolicy } from '../model/precision';
 import { readTag } from './tokenizer';
 import {
@@ -318,13 +319,17 @@ export function agentTypographyAttrs(
   values: Readonly<Record<string, CrystalAttrValue>>,
 ): Record<string, CrystalAttrValue> {
   const out: Record<string, CrystalAttrValue> = { ...values };
-  const lineHeight =
-    values.lineHeight === undefined ? null : printLineHeight(values.lineHeight);
+  const spelled = (
+    attr: 'lineHeight' | 'letterSpacing',
+    spell: (value: CrystalAttrValue) => string | null,
+  ): string | null => {
+    const value = values[attr];
+    const text = value === undefined ? null : spell(value);
+    return text !== null && exactRead(attr, text, value!) ? text : null;
+  };
+  const lineHeight = spelled('lineHeight', printLineHeight);
   if (lineHeight !== null) out.lineHeight = lineHeight;
-  const letterSpacing =
-    values.letterSpacing === undefined
-      ? null
-      : printLetterSpacing(values.letterSpacing);
+  const letterSpacing = spelled('letterSpacing', printLetterSpacing);
   if (letterSpacing !== null) out.letterSpacing = letterSpacing;
   if (Array.isArray(values.fill) && values.fill.length === 0) out.fill = 'none';
   const { size, family, weight } = values;
@@ -358,7 +363,9 @@ function exactRead(
   value: CrystalAttrValue,
 ): boolean {
   const read = readTypographyValue(attr, text);
-  return read !== undefined && 'value' in read && read.value === value;
+  return (
+    read !== undefined && 'value' in read && sameCanonical(read.value, value)
+  );
 }
 
 /**

@@ -96,6 +96,50 @@ describe('agent dialect: typography values', () => {
     ]);
   });
 
+  it.each([
+    ['bold 16px Inter', { fontWeight: 700, fontSize: 16, fontFamily: 'Inter' }],
+    [
+      '600 italic 18px Inter',
+      {
+        fontWeight: 600,
+        fontStyle: 'italic',
+        fontSize: 18,
+        fontFamily: 'Inter',
+      },
+    ],
+    [
+      'normal italic 18px Inter',
+      { fontStyle: 'italic', fontSize: 18, fontFamily: 'Inter' },
+    ],
+    ['16px 1942 Report', { fontSize: 16, fontFamily: '1942 Report' }],
+    ['16px Bold Sans', { fontSize: 16, fontFamily: 'Bold Sans' }],
+    [
+      '16px / 150% AC/DC Sans',
+      {
+        fontSize: 16,
+        lineHeight: { unit: 'percent', value: 150 },
+        fontFamily: 'AC/DC Sans',
+      },
+    ],
+  ])('reads font="%s" with its parts in any CSS order', (font, marks) => {
+    const result = read(
+      `<Text id="t" ${box}><span font='${font}'>a</span></Text>`,
+    );
+    expect(result.diagnostics).toEqual([]);
+    expect(runs(result.doc, 't')[0]!.marks).toEqual(marks);
+  });
+
+  it('refuses a value too large to store instead of throwing', () => {
+    const result = read(
+      `<Text id="t" ${box}><span lineHeight='1e307em' letterSpacing='1e307em'>a</span></Text>`,
+      'lenient',
+    );
+    expect(result.diagnostics.map((d) => d.got)).toEqual([
+      '1e307em',
+      '1e307em',
+    ]);
+  });
+
   it('refuses a font that conflicts with an attribute beside it', () => {
     const result = read(
       `<Text id="t" ${box}><span font='16px Inter' size={18}>a</span></Text>`,
@@ -153,6 +197,27 @@ describe('agent dialect: typography on a Text', () => {
       { text: 'small', marks: { ...common, fontSize: 12, fontWeight: 600 } },
     ]);
     expect(result.doc.nodes.get('t')?.attrs).not.toHaveProperty('size');
+  });
+
+  it('gives italic in a Text font to its runs', () => {
+    const result = read(
+      `<Text id="t" ${box} font='italic 16px Inter'>a</Text>`,
+    );
+    expect(result.diagnostics).toEqual([]);
+    expect(runs(result.doc, 't')[0]!.marks).toEqual({
+      fontSize: 16,
+      fontFamily: 'Inter',
+      fontStyle: 'italic',
+    });
+  });
+
+  it.each([
+    [`<Text id="t" ${box} font='16px Inter' />`],
+    [`<Text id="t" ${box} size='18px'></Text>`],
+  ])('refuses literals on a Text with no run to carry them: %s', (text) => {
+    expect(read(text, 'lenient').diagnostics).toMatchObject([
+      { code: 'invalid-attr', nodeId: 't', expected: '<Text …>text</Text>' },
+    ]);
   });
 
   it('says which Text attribute holds a refused value', () => {
@@ -319,6 +384,47 @@ describe('agent dialect: composite Tokens', () => {
     const file = print(doc);
     expect(file).toContain('display: {"parts":');
     expect(file).toContain('window: {"parts":');
+  });
+
+  it('refuses a unitless line height in a Token font, and prints one as line-height', () => {
+    const refused = parse(
+      `<Crystal version="1"><Tokens id="s" name="S">typography t { a { font: 16px/1.4 Inter; letter-spacing: 0; } }</Tokens></Crystal>`,
+      { mode: 'lenient', dialect: 'agent' },
+    );
+    expect(refused.diagnostics[0]?.message).toContain('needs a unit');
+    const doc = {
+      ...refused.doc,
+      tokenSets: [
+        {
+          id: 's',
+          name: 'S',
+          status: 'enabled',
+          tokens: [
+            {
+              path: 't.a',
+              type: 'typography',
+              value: {
+                type: 'typography',
+                parts: {
+                  fontFamily: 'Inter',
+                  fontSize: '16',
+                  fontWeight: '400',
+                  lineHeight: '24',
+                  letterSpacing: '0',
+                },
+              },
+            },
+          ],
+        },
+      ],
+    } as CrystalDocument;
+    const view = print(doc, { agentSyntax: 'css' });
+    expect(view).toContain(
+      'a { font: 400 16 Inter; line-height: 24; letter-spacing: 0; }',
+    );
+    const back = parse(view, { mode: 'strict', dialect: 'agent' });
+    expect(back.diagnostics).toEqual([]);
+    expect(back.doc.tokenSets).toEqual(doc.tokenSets);
   });
 
   it('refuses a nested rule in v1 and outside a typography block', () => {

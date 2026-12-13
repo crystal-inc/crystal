@@ -1,6 +1,11 @@
 import { sameCanonical } from '../../model/canonical';
 import type { CrystalAttrValue, CrystalToken } from '../../model/types';
-import { joinFont, splitFont, textKeyword } from './typography';
+import {
+  isUnitlessNumber,
+  joinFont,
+  splitFont,
+  textKeyword,
+} from './typography';
 
 /**
  * Composite Tokens in the agent view's `<Tokens>` section, in CSS. Each part stays the
@@ -96,6 +101,14 @@ export function readTypographyRule(
       if (!('value' in split)) return { error: `typography: ${split.error}` };
       if (split.value.style !== undefined && split.value.style !== 'normal')
         return { error: 'typography: a typography Token has no font style' };
+      // CSS reads `16px/1.4` as 1.4× the size, a Token's line height as 1.4px: say which.
+      if (
+        split.value.lineHeight !== undefined &&
+        isUnitlessNumber(split.value.lineHeight)
+      )
+        return {
+          error: `typography: font line height "${split.value.lineHeight}" needs a unit ("<n>%" or "<n>px"), or write it as line-height`,
+        };
       for (const [part, text] of [
         ['fontWeight', split.value.weight],
         ['fontSize', split.value.size],
@@ -201,14 +214,25 @@ function typographyRule(name: string, parts: Record<string, string>): string {
             ? {}
             : { weight: parts.fontWeight }),
           size: parts.fontSize,
-          ...(parts.lineHeight === undefined
+          ...(parts.lineHeight === undefined ||
+          isUnitlessNumber(parts.lineHeight)
             ? {}
             : { lineHeight: parts.lineHeight }),
           family: parts.fontFamily,
         })
       : null;
   const inFont = new Set(
-    font === null ? [] : ['fontWeight', 'fontSize', 'lineHeight', 'fontFamily'],
+    font === null
+      ? []
+      : [
+          'fontWeight',
+          'fontSize',
+          'fontFamily',
+          ...(parts.lineHeight !== undefined &&
+          isUnitlessNumber(parts.lineHeight)
+            ? []
+            : ['lineHeight']),
+        ],
   );
   if (font !== null) declarations.push(`font: ${font};`);
   for (const [part, value] of Object.entries(parts)) {
