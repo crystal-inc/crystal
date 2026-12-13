@@ -30,7 +30,25 @@ export interface AgentDefault {
 export const AGENT_DEFAULTS: readonly AgentDefault[] = [
   // The creation name of the node's type, the name v1 parse gives an unnamed node.
   { attr: 'name', value: ({ type, attrs }) => defaultNodeName(type, attrs) },
+  // A `Path` written as SVG path data means SVG's paint: black fill when the text states
+  // neither paint (read before the stroke entry below fills one in), and no stroke.
+  {
+    attr: 'fill',
+    value: ({ type, attrs }) =>
+      writtenAsPathData(type, attrs) && attrs.stroke === undefined
+        ? '#000000'
+        : undefined,
+  },
+  {
+    attr: 'stroke',
+    value: ({ type, attrs }) =>
+      writtenAsPathData(type, attrs) ? [] : undefined,
+  },
 ];
+
+function writtenAsPathData(type: NodeType, attrs: CrystalAttrs): boolean {
+  return type === 'path' && attrs.d !== undefined;
+}
 
 /** Parse side: `attrs` with every applicable default the text left out filled in, in table order. */
 export function withAgentDefaults(
