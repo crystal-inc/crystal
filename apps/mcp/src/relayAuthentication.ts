@@ -10,6 +10,13 @@ export function relayClientToken(credential: string, relayId: string): string {
     .digest('base64url');
 }
 
+/** Asks a relay this installation started with other settings to give its address back. */
+export function relayYieldToken(credential: string, relayId: string): string {
+  return createHmac('sha256', credential)
+    .update('crystal-mcp-yield\n' + relayId)
+    .digest('base64url');
+}
+
 /** Inspect a relay's signed identity even if it uses a different protocol.
  * This does not grant a bearer to an incompatible listener. */
 export async function probeRelay(
@@ -19,6 +26,31 @@ export async function probeRelay(
   signal?: AbortSignal,
 ): Promise<
   { protocolVersion: number; relayId: string } | 'missing' | undefined
+> {
+  const identity = await probeRelayIdentity(config, credential, origin, signal);
+  if (typeof identity !== 'object') return identity;
+  if (!identity.current) return undefined;
+  return {
+    protocolVersion: identity.protocolVersion,
+    relayId: identity.relayId,
+  };
+}
+
+/**
+ * Whether a listener proves this installation's credential and, when it does, whether it runs
+ * with `config`'s backend and editor origins (`current`). This installation's relay started with
+ * other settings (a stdio bridge from before the backend changed) proves the credential but is
+ * not current.
+ */
+export async function probeRelayIdentity(
+  config: LocalConfiguration,
+  credential: string,
+  origin: string,
+  signal?: AbortSignal,
+): Promise<
+  | { protocolVersion: number; relayId: string; current: boolean }
+  | 'missing'
+  | undefined
 > {
   try {
     const challenge = randomBytes(32).toString('base64url');
@@ -34,7 +66,8 @@ export async function probeRelay(
       !response.ok ||
       !isJsonObject(status) ||
       status.origin !== origin ||
-      status.apiOrigin !== config.apiOrigin ||
+      (status.apiOrigin !== undefined &&
+        typeof status.apiOrigin !== 'string') ||
       typeof status.protocolVersion !== 'number' ||
       !Number.isInteger(status.protocolVersion) ||
       !Array.isArray(status.hostOrigins) ||
@@ -59,14 +92,14 @@ export async function probeRelay(
           }),
       )
       .digest();
-    if (
-      !timingSafeEqual(proof, Buffer.from(status.proof, 'base64url')) ||
-      !config.hostOrigins.every((value) => origins.includes(value))
-    )
+    if (!timingSafeEqual(proof, Buffer.from(status.proof, 'base64url')))
       return undefined;
     return {
       protocolVersion: status.protocolVersion,
       relayId: status.relayId,
+      current:
+        status.apiOrigin === config.apiOrigin &&
+        config.hostOrigins.every((value) => origins.includes(value)),
     };
   } catch (error) {
     if (

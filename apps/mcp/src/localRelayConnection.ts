@@ -89,11 +89,13 @@ export async function acquireLocalRelay(
       ...requested,
       origin: savedAndServing ? saved!.origin : requested.origin,
     };
+    // Only the desktop passes its own settings: a stdio client starts from discovery.
     relay = await ensureLocalRelay(
       config,
       credential,
       onDescription,
       directory,
+      options ? 'desktop' : 'stdio',
     );
     const selected = { ...config, origin: relay.origin };
     if (!isDeepStrictEqual(saved, selected))

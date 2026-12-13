@@ -31,7 +31,12 @@ export interface McpHostOwner<Library = unknown> {
   contribute(contribution: McpHostContribution): () => void;
   /** The signed-in library the host can work on with no file open, until withdrawn. */
   provideLibrary(library: Library): () => void;
-  dispose(): void;
+  /**
+   * Ends the running session and forgets every contribution and the library. The owner
+   * stays usable: what is contributed or provided afterwards starts a new session, as when
+   * React mounts the owning component's effects again.
+   */
+  close(): void;
 }
 
 /**
@@ -40,6 +45,10 @@ export interface McpHostOwner<Library = unknown> {
  * its admission still covers it; otherwise it ends and the next one starts. The newest
  * contribution wins, and a withdrawn one gives the host back to the one before it or to the
  * library alone. `start` answers nothing when there is nothing to host.
+ *
+ * A session runs exactly while something is contributed or provided: the owner keeps no
+ * lifetime of its own, so React's mount, cleanup and mount again (StrictMode, a remounted
+ * provider) leave one live session.
  */
 export function createMcpHostOwner<Library>(
   start: (state: McpHostState<Library>) => McpHostRun<Library> | undefined,
@@ -47,14 +56,12 @@ export function createMcpHostOwner<Library>(
   const contributions: McpHostContribution[] = [];
   let library: Library | null = null;
   let run: McpHostRun<Library> | undefined;
-  let disposed = false;
   const update = () => {
     const state = { contribution: contributions.at(-1) ?? null, library };
-    if (!disposed && run?.adopt?.(state)) return;
+    if (run?.adopt?.(state)) return;
     const previous = run;
     run = undefined;
     previous?.close();
-    if (disposed) return;
     run = start(state);
   };
   return {
@@ -79,11 +86,12 @@ export function createMcpHostOwner<Library>(
         update();
       };
     },
-    dispose() {
-      disposed = true;
+    close() {
       contributions.length = 0;
       library = null;
-      update();
+      const previous = run;
+      run = undefined;
+      previous?.close();
     },
   };
 }

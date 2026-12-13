@@ -96,7 +96,8 @@ export async function startReloadableStdio(
             connectionPath,
             ...(standby ? ['--standby'] : []),
           ],
-          stderr: 'ignore',
+          // The worker's diagnostics reach the client's log for this server, beside the bridge's own.
+          stderr: 'inherit',
         }),
         {
           signal: lifetime.signal,
