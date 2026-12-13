@@ -1,5 +1,5 @@
 import { hasComponent } from '../guards';
-import type { NodeComponents, NodeType } from '../types';
+import type { BaseNode, NodeComponents, NodeType } from '../types';
 import { DEFAULT_COMPONENT_CONFIG } from './baseDefinition';
 import type { ComponentConfig, ComponentConfigMap } from './types';
 
@@ -151,8 +151,10 @@ export const COMPONENT_CONFIG: ComponentConfigMap = {
       return false;
     },
   },
-  // Cycle prevention: a subtree containing instance(s) cannot enter
-  // its source componentSet's tree.
+  // Cycle prevention: a subtree cannot enter the tree of any componentSet it
+  // renders, directly or through the instances inside the sets it renders
+  // (X into Y while X already holds an instance of Y, at any depth). Sets are
+  // followed through this graph, so a set defined on another page ends the walk.
   // Hover: instances render as a texture snapshot of the active variant,
   // so they're leaf-like for selection purposes; force `'body'`.
   instance: {
@@ -162,15 +164,19 @@ export const COMPONENT_CONFIG: ComponentConfigMap = {
     hoverBehaviorOverride: 'body',
     validate: ({ parent, child, getAncestors, getDescendants }) => {
       const referencedSetIds = new Set<string>();
-      if (hasComponent(child, 'instance')) {
-        referencedSetIds.add(child.components.instance.componentSetId);
-      }
+      const pending: string[] = [];
+      const reference = (node: BaseNode) => {
+        if (!hasComponent(node, 'instance')) return;
+        const setId = node.components.instance.componentSetId;
+        if (referencedSetIds.has(setId)) return;
+        referencedSetIds.add(setId);
+        pending.push(setId);
+      };
+      reference(child);
       if (getDescendants) {
-        for (const desc of getDescendants(child.id)) {
-          if (hasComponent(desc, 'instance')) {
-            referencedSetIds.add(desc.components.instance.componentSetId);
-          }
-        }
+        for (const desc of getDescendants(child.id)) reference(desc);
+        for (let setId = pending.pop(); setId; setId = pending.pop())
+          for (const desc of getDescendants(setId)) reference(desc);
       }
       if (referencedSetIds.size === 0) return false;
       if (referencedSetIds.has(parent.id)) return true;

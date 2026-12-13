@@ -136,4 +136,36 @@ describe('canAcceptChild', () => {
       ),
     ).toBe(false);
   });
+
+  it('rejects an instance under a set that its own set already renders, at any depth', () => {
+    // Card holds an instance of Badge; Badge holds an instance of Button.
+    // Button's "Icon slot" may take neither Card nor Badge, but takes Tag.
+    const descendants: Record<string, BaseNode[]> = {
+      card: [makeInstance('badge-in-card', 'badge')],
+      badge: [makeInstance('button-in-badge', 'button')],
+    };
+    const getDescendants = (id: string) => descendants[id] ?? [];
+    const button = makeSet('button');
+    const slot = makeFrame('icon-slot');
+    const ancestors = () => [makeVariant('button-variant', button.id), button];
+
+    for (const setId of ['card', 'badge'])
+      expect(
+        canAcceptChild(
+          slot,
+          makeInstance(`${setId}-1`, setId),
+          ancestors,
+          getDescendants,
+        ),
+        setId,
+      ).toBe(false);
+    expect(
+      canAcceptChild(
+        slot,
+        makeInstance('tag-1', 'tag'),
+        ancestors,
+        getDescendants,
+      ),
+    ).toBe(true);
+  });
 });
