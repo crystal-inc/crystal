@@ -7,7 +7,7 @@ import {
   type Operation,
 } from '../../../../src/ir/operation';
 import type { RichNodeSnapshot } from '../../../../src/ir/read';
-import { Unimplemented } from '../../../../src/errors';
+import { Unavailable, Unimplemented } from '../../../../src/errors';
 
 /** Build a neutral rich snapshot with sensible defaults for the fields a test doesn't set. */
 function rich(
@@ -146,6 +146,54 @@ describe('figma façade: component / variant properties (get + set)', () => {
       ['Size', 'Small'],
       ['Label#1:2', 'Cancel'],
     ]);
+  });
+
+  it.each([
+    ['a property the component lacks', { Size: 'Small', Color: 'Red' }],
+    ['a boolean property given text', { 'Show icon#0:0': 'no' }],
+  ])(
+    'setProperties with %s is refused at the call; the rest of the run commits',
+    async (_case, values) => {
+      const { backend, committed } = richBackend({
+        nodes: [instance],
+        selection: ['inst'],
+      });
+
+      const refusal = await runFigmaPluginRich(backend, (figma) => {
+        const node = figma.getNodeById('inst')!;
+        let error: unknown;
+        try {
+          node.setProperties(values);
+        } catch (caught) {
+          error = caught;
+        }
+        node.name = 'Renamed';
+        return { error, variants: node.variantProperties };
+      });
+
+      expect(refusal.error).toBeInstanceOf(Unavailable);
+      // Nothing of the refused record is staged, not even its valid entries.
+      expect(refusal.variants).toEqual({ Size: 'Large', State: 'Hover' });
+      const ops = committed[0]!.ops;
+      expect(ops.some((o) => o.kind === 'set-component-property')).toBe(false);
+      expect(
+        ops.some(
+          (o) =>
+            o.kind === 'set-scalar' && o.prop === 'name' && o.value === 'Renamed',
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it('setProperties on a layer that is not an instance is refused at the call', async () => {
+    const plain = rich({ id: 'plain', kind: 'rect', name: 'Box' });
+    const { backend } = richBackend({ nodes: [plain], selection: ['plain'] });
+
+    await expect(
+      runFigmaPluginRich(backend, (figma) => {
+        figma.getNodeById('plain')!.setProperties({ Size: 'Small' });
+      }),
+    ).rejects.toBeInstanceOf(Unavailable);
   });
 
   it('a plain node (no componentProperties) reading .componentProperties throws Unimplemented (never-silent)', async () => {

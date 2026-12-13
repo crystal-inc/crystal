@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { nodeSceneTargets } from '@repo/engine/scene';
+import { nodeSceneTargets, variantAxisId } from '@repo/engine/scene';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -13,6 +13,9 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createSceneReads } from '@/features/workspace-surface/reads/scene';
 import { createSelectionReads } from '@/features/workspace-surface/reads/selection';
 import * as actions from '@/features/editor/core/operations';
+import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
+import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
+import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import {
   baseNodeToCrystalRich,
   createPluginBackend,
@@ -25,6 +28,7 @@ import {
   type PluginModule,
 } from '@crystal/universal-plugin/session';
 import {
+  Unavailable,
   colorVariable,
   nodeId,
   variableRef,
@@ -476,6 +480,76 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
     expect(rect.components.fills!.fills[0]!.paint).toMatchObject({
       inputs: { origin: [1, 2] },
     });
+  });
+
+  it('refuses a property the instance lacks at the call, and commits the rest of the action', async () => {
+    const pageId = doc.getPages()[0]!.id;
+    const graph = doc.getPage(pageId)!.sceneGraph;
+    const sizeAxis = variantAxisId('axis-size');
+    const frame = createTestNode('frame');
+    graph.addNode(frame);
+    const component = await createComponent({ nodeIds: [frame.id] });
+    const setId = component.data!.setId;
+    const smallId = component.data!.variantIds[0]!;
+    const largeId = (await addVariant({ setId })).data!.variantId;
+    await doc.atomic('size axis', () => {
+      graph.updateComponent(setId, 'componentSet', {
+        defaultVariantId: smallId,
+        variantAxes: [
+          {
+            id: sizeAxis,
+            name: 'Size',
+            values: ['Small', 'Large'],
+            defaultValue: 'Small',
+          },
+        ],
+      });
+      graph.updateComponent(smallId, 'componentVariant', {
+        coordinates: { [sizeAxis]: 'Small' },
+      });
+      graph.updateComponent(largeId, 'componentVariant', {
+        coordinates: { [sizeAxis]: 'Large' },
+      });
+    });
+    const instanceId = (
+      await createInstance({ componentSetId: setId, position: { x: 900, y: 0 } })
+    ).data!.instanceId;
+    useSelectionStore.setState(selectionState([instanceId]));
+    const baseUndo = doc.undo.undoStackLength;
+
+    let refusal: unknown;
+    let seen: Record<string, string> | undefined;
+    await openPlugin(
+      {
+        main(api) {
+          const figma = api as FigmaSessionLike;
+          const node = figma.currentPage.selection[0] as unknown as {
+            variantProperties: Record<string, string>;
+            setProperties(values: Record<string, string>): void;
+          };
+          seen = node.variantProperties;
+          try {
+            node.setProperties({ Color: 'Red' });
+          } catch (error) {
+            refusal = error;
+          }
+          node.setProperties({ [sizeAxis]: 'Large' });
+          figma.createRectangle().name = 'Note';
+        },
+      },
+      'figma',
+      surface,
+      { doc },
+    );
+
+    expect(seen).toEqual({ [sizeAxis]: 'Small' });
+    expect(refusal).toBeInstanceOf(Unavailable);
+    const instance = graph.getNode(instanceId)!;
+    expect(instance.components.instance!.variantId).toBe(largeId);
+    expect(
+      [...graph.getAllNodes().values()].some((n) => n.name === 'Note'),
+    ).toBe(true);
+    expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
   });
 
   it('keeps program fills it never showed the plugin when the plugin replaces fills', async () => {

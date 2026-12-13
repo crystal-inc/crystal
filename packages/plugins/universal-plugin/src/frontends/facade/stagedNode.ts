@@ -203,3 +203,54 @@ export function stagedNodeProxy<Node, HostPaint, ExportConfig>(
   // throws), so the cast reconciles `impl` with the host's full node surface.
   return makeStrictProxy(impl, host.host, `${host.host}.node`) as Node;
 }
+
+/**
+ * Stage component/variant property writes on an instance, refusing at the call
+ * a property the instance does not have or a value of the wrong type, so the
+ * plugin learns what went wrong and its other changes still commit. Every entry
+ * is checked before any is staged. Only a rich read knows the instance's
+ * properties: without one the commit stays the judge.
+ */
+export function stageComponentProperties(
+  host: HostId,
+  staged: StagedAll,
+  rich: RichNodeSnapshot | undefined,
+  values: Readonly<Record<string, string | boolean>>,
+): void {
+  if (rich) {
+    for (const [defId, value] of Object.entries(values)) {
+      const problem = componentPropertyProblem(rich, defId, value);
+      if (problem)
+        throw new Unavailable('node.setComponentProperty', host, problem);
+    }
+  }
+  for (const [defId, value] of Object.entries(values))
+    staged.setComponentProperty(defId, value);
+}
+
+function componentPropertyProblem(
+  rich: RichNodeSnapshot,
+  defId: string,
+  value: string | boolean,
+): string | null {
+  const { variantProperties, componentProperties } = rich;
+  if (variantProperties === undefined && componentProperties === undefined)
+    return 'the layer is not a component instance';
+  const type =
+    ownEntry(componentProperties, defId)?.type ??
+    (ownEntry(variantProperties, defId) === undefined ? undefined : 'variant');
+  if (type === undefined) return `the component has no property "${defId}"`;
+  const expected = type === 'boolean' ? 'boolean' : 'string';
+  return typeof value === expected
+    ? null
+    : `the component property "${defId}" takes a ${expected} value`;
+}
+
+function ownEntry<T>(
+  record: Readonly<Record<string, T>> | undefined,
+  key: string,
+): T | undefined {
+  return record && Object.prototype.hasOwnProperty.call(record, key)
+    ? record[key]
+    : undefined;
+}

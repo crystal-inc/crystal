@@ -61,6 +61,10 @@ import {
   type SessionBackend,
 } from '@crystal/universal-plugin/session';
 import { getPluginBridge } from './bridge';
+import {
+  instancePluginProperties,
+  snapshotPageId,
+} from './instancePluginProperties';
 import { createUiHost } from './uiHost';
 import { createNotifyPort } from './ports/notifyPort';
 import { createViewportPort } from './ports/viewportPort';
@@ -488,11 +492,14 @@ function createCrystalSurface(
       arr.push(String(id));
     }
     const out = new Map<string, CrystalRichNode>();
+    const pageId = doc ? snapshotPageId(doc, snap.nodes) : undefined;
     for (const [id, node] of snap.nodes) {
-      out.set(
-        String(id),
-        baseNodeToCrystalRich(node, childrenOf.get(String(id)) ?? []),
-      );
+      out.set(String(id), {
+        ...baseNodeToCrystalRich(node, childrenOf.get(String(id)) ?? []),
+        ...(doc && pageId !== undefined
+          ? instancePluginProperties(doc, pageId, node)
+          : {}),
+      });
       if (cacheCurrentSnapshot)
         snapCache.set(String(id), baseNodeToScalar(node));
     }

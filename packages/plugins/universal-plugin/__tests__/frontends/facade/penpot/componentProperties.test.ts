@@ -113,6 +113,38 @@ describe('penpot façade: VARIANT axes map, typed component properties throw Una
     expect(String(op.ref)).toBe('inst');
   });
 
+  it('setVariantProperty for an axis the component lacks is refused at the call; the rest of the run commits', async () => {
+    const { backend, committed } = richBackend({
+      nodes: [variantInstance],
+      selection: ['inst'],
+    });
+
+    const refusal = await runPenpotPluginRich(backend, (penpot) => {
+      const shape = penpot.selection[0]!;
+      let error: unknown;
+      try {
+        shape.setVariantProperty('Color', 'Red');
+      } catch (caught) {
+        error = caught;
+      }
+      shape.name = 'Renamed';
+      return { error, variants: shape.variantProps };
+    });
+
+    expect(refusal.error).toBeInstanceOf(Unavailable);
+    expect((refusal.error as Unavailable).reason).toContain('"Color"');
+    // The refused axis never reads back as set.
+    expect(refusal.variants).toEqual({ Size: 'Large', State: 'Hover' });
+    const ops = committed[0]!.ops;
+    expect(ops.some((o) => o.kind === 'set-component-property')).toBe(false);
+    expect(
+      ops.some(
+        (o) =>
+          o.kind === 'set-scalar' && o.prop === 'name' && o.value === 'Renamed',
+      ),
+    ).toBe(true);
+  });
+
   it('reading TYPED componentProperties throws Unavailable (penpot#7518: never-silent)', async () => {
     const { backend } = richBackend({
       nodes: [variantInstance],

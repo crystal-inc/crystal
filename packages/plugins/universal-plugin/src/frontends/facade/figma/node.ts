@@ -15,6 +15,7 @@ import {
 } from '../../../convert/figma';
 import { Unavailable } from '../../../errors';
 import {
+  stageComponentProperties,
   stagedNodeProxy,
   type RichCtx,
   type StagedNodeHost,
@@ -148,9 +149,10 @@ export interface FigmaNode {
    * figma `instance.setProperties({ [name]: value })`: set one or more
    * component/variant properties on THIS instance. Each entry stages one
    * `set-component-property` op (keyed by the property's stable host key). Present
-   * on every node (a write), but only an instance can carry these properties: a
-   * non-instance target is REJECTED by the backend adapter with a typed
-   * `Unavailable` at commit, never a silent no-op at the host.
+   * on every node (a write), but only an instance can carry these properties. On
+   * a rich run a property the instance lacks, a value of the wrong type or a
+   * non-instance target throws `Unavailable` at the call, staging nothing;
+   * otherwise the backend adapter rejects it at commit, never a silent no-op.
    */
   setProperties(values: Record<string, string | boolean>): void;
   setPluginData(key: string, value: string): void;
@@ -223,8 +225,7 @@ export function figmaNodeProxy(
     setProperties(values: Record<string, string | boolean>): void {
       // figma's setProperties writes many at once; the neutral op is per-property,
       // so fan the record out into one `set-component-property` op per entry.
-      for (const [defId, value] of Object.entries(values))
-        staged.setComponentProperty(defId, value);
+      stageComponentProperties('figma', staged, richCtx?.rich, values);
     },
   };
   const rich = richCtx?.rich;

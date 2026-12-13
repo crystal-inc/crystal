@@ -19,6 +19,7 @@ import {
 } from '../../../convert/penpot';
 import { Unavailable } from '../../../errors';
 import {
+  stageComponentProperties,
   stagedNodeProxy,
   type RichCtx,
   type StagedNodeHost,
@@ -237,7 +238,9 @@ export function penpotShapeProxy(
     },
     // VARIANT axis set maps (penpot's variant model); the neutral op is per-property.
     setVariantProperty(property: string, value: string): void {
-      staged.setComponentProperty(property, value);
+      stageComponentProperties('penpot', staged, richCtx?.rich, {
+        [property]: value,
+      });
     },
     // TYPED props are unavailable on penpot: both the read and the bulk setter throw
     // `Unavailable` (never-silent) rather than exposing a shape penpot can't back.
