@@ -691,7 +691,7 @@ it('captures a runtime Cyrillic subset beside a stored canonical Latin face afte
     const b = await registerFont(family, new Uint8Array(cyrillic).buffer, {
       subsetTag: 'cyrillic',
       unicodeRange: 'U+0400-04FF',
-      axes: { wght: 400 },
+      axes: { opsz: 20 },
     });
     const text = createNode(
       'text',
@@ -787,7 +787,7 @@ it('captures a runtime Cyrillic subset beside a stored canonical Latin face afte
       (font) => font.family === family && font.subsetTag === 'cyrillic',
     )!;
     expect(restored.unicodeRanges).toEqual([[1024, 1279]]);
-    expect(restored.defaultAxes).toEqual({ wght: 400 });
+    expect(restored.defaultAxes).toEqual({ opsz: 20 });
     expect(target.page.sceneGraph.getAllNodes().size).toBe(1);
   } finally {
     await source.doc.destroy();
@@ -1010,7 +1010,7 @@ it('keeps a completed runtime replacement between authored preparation and atomi
   const hash = await registerFont(family, new Uint8Array(replacement).buffer, {
     subsetTag: 'latin',
     unicodeRange: 'U+0020-00FF',
-    axes: { wght: 650 },
+    axes: { opsz: 20 },
   });
   const current = getAllRegistered().find(
     (font) => font.family === family && font.subsetTag === 'latin',
@@ -1025,7 +1025,7 @@ it('keeps a completed runtime replacement between authored preparation and atomi
     getAllRegistered().some((font) => font === current && font.hash === hash),
   ).toBe(true);
   expect(current.unicodeRanges).toEqual([[32, 255]]);
-  expect(current.defaultAxes).toEqual({ wght: 650 });
+  expect(current.defaultAxes).toEqual({ opsz: 20 });
   expect(source.doc.getFonts().length).toBe(0);
   expect(source.page.sceneGraph.getRootIds().length).toBe(2);
 });
@@ -1096,7 +1096,7 @@ it('keeps a current runtime subset independent of its shared stored canonical bo
   const hash = await registerFont(family, new Uint8Array(b).buffer, {
     subsetTag: 'cyrillic',
     unicodeRange: 'U+0400-04FF',
-    axes: { wght: 650 },
+    axes: { opsz: 20 },
   });
   const current = getAllRegistered().find(
     (font) => font.family === family && font.subsetTag === 'cyrillic',
@@ -1130,7 +1130,7 @@ it('keeps a current runtime subset independent of its shared stored canonical bo
   expect(active.hash).toBe(hash);
   expect(active === current).toBe(true);
   expect(active.unicodeRanges).toEqual([[1024, 1279]]);
-  expect(active.defaultAxes).toEqual({ wght: 650 });
+  expect(active.defaultAxes).toEqual({ opsz: 20 });
   const body = new Uint8Array(active.buffer);
   expect(
     body.length === b.length && body.every((byte, index) => byte === b[index]),
