@@ -1,6 +1,8 @@
 import { useCallback } from 'react';
 import { useOwnedKeyDown } from '@repo/shared/react';
 import {
+  cssDegreesFromModelAngle,
+  modelAngleFromCssDegrees,
   rgbaToHsva,
   hsvaToRgba,
   type GradientPaint,
@@ -145,9 +147,15 @@ export function GradientPanel({
     ),
   );
 
+  // The Angle field speaks CSS degrees (0 = toward the top, clockwise);
+  // the paint keeps its model angle.
   const handleAngleChange = useCallback(
-    (angle: number) => {
-      if ('angle' in paint) onChange({ ...paint, angle } as GradientPaint);
+    (degrees: number) => {
+      if ('angle' in paint)
+        onChange({
+          ...paint,
+          angle: modelAngleFromCssDegrees(paint.type, degrees),
+        } as GradientPaint);
     },
     [paint, onChange],
   );
@@ -191,7 +199,9 @@ export function GradientPanel({
             type='number'
             className='h-7 min-w-0 flex-1 rounded-md px-2 text-right text-label text-foreground outline-none focus:ring-1 focus:ring-foreground'
             style={{ background: 'var(--panel-input-bg)' }}
-            value={Math.round(paint.angle)}
+            value={Math.round(
+              cssDegreesFromModelAngle(paint.type, paint.angle),
+            )}
             onChange={(e) => handleAngleChange(Number(e.target.value))}
             min={0}
             max={HUE_CYCLE_DEGREES}
