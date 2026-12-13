@@ -6,7 +6,12 @@ import { ATTR_BY_NAME, ATTR_SPECS } from '../model/attrs';
 import { childrenOf, documentPrograms, parentKey } from '../model/document';
 import { tagForNode } from '../model/tags';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
-import { printRichText } from './richText';
+import {
+  agentTypographyAttrs,
+  liftTextTypography,
+  printRichText,
+} from './richText';
+import { TEXT_LITERAL_ATTRS } from './agentDialect/typography';
 import { compactInlineReferences } from './inlineReferences';
 import { printPrograms } from './programsSection';
 import { printThemes, printTokenSets } from './tokensSection';
@@ -154,9 +159,10 @@ function printSubtreeWithReferences(
     }
     const original = doc.nodes.get(entry.id);
     if (!original) continue;
-    const node = options.inlineReferences
+    let node = options.inlineReferences
       ? (options.agentReferences?.node(original) ?? original)
       : original;
+    if (options.agentSyntax !== undefined) node = withLiftedTypography(node);
     const collapsed = options.collapse?.(original) === true;
     const open = `${entry.indent}${printOpenTag(node, { collapsed, inlineReferences: options.inlineReferences, agentSyntax: options.agentSyntax })}`;
     const tag = tagForNode(node);
@@ -179,6 +185,32 @@ function printSubtreeWithReferences(
       stack.push({ id: children[i]!, indent: childIndent });
   }
   return out;
+}
+
+/**
+ * The agent syntax's Text: typography common to all its runs stated on the Text (see
+ * `liftTextTypography`), unless its typography is bound to Tokens, where the dialect leaves
+ * literals beside the bindings undecided (`splitTextTypography`).
+ */
+function withLiftedTypography(node: CrystalNode): CrystalNode {
+  if (node.type !== 'text' || !node.text) return node;
+  const bind = node.attrs.bind;
+  if (
+    node.attrs.typography !== undefined ||
+    TEXT_LITERAL_ATTRS.some((attr) => node.attrs[attr] !== undefined) ||
+    (bind !== null &&
+      typeof bind === 'object' &&
+      !Array.isArray(bind) &&
+      Object.keys(bind).some((key) => key.startsWith('text:')))
+  )
+    return node;
+  const lifted = liftTextTypography(node.text);
+  if (Object.keys(lifted.attrs).length === 0) return node;
+  return {
+    ...node,
+    attrs: { ...node.attrs, ...agentTypographyAttrs(lifted.attrs) },
+    text: lifted.doc,
+  };
 }
 
 /** `pageIds`' own order, deduplicated, skipping any id absent from `pages`. */
@@ -237,7 +269,7 @@ function printWithReferences(
 ): string {
   let out = `<Crystal version="1" baseFontSize=${printAttrValue(doc.baseFontSize)}>\n`;
   if (!options.omitTokens) {
-    out += printTokenSets(doc.tokenSets, '  ');
+    out += printTokenSets(doc.tokenSets, '  ', dialectOf(options));
     out += printThemes(doc.themeGroups, '  ');
   }
   const programIds =

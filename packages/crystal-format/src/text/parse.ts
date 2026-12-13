@@ -35,6 +35,7 @@ import type { TextDialect } from './values';
 import { readAgentAttrs } from './agentDialect/agentAttrs';
 import { agentExpected } from './agentDialect/keywords';
 import { reconcileWithSource } from './agentDialect/reconcile';
+import { splitTextTypography } from './agentDialect/typography';
 import {
   PROGRAM_ATTRS,
   parseProgramBody,
@@ -622,7 +623,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           if (close === -1)
             report('truncated', 'input ends inside <Tokens>', tag.start);
           const body = text.slice(pos, end);
-          const parsedTokens = parseTokenBody(body);
+          const parsedTokens = parseTokenBody(body, dialect);
           tokens.push(...parsedTokens.tokens);
           for (const error of parsedTokens.errors)
             report('token', error.message, pos + error.offset);
@@ -829,6 +830,20 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         let textDoc: CrystalTextDoc | null = null;
         let consumedClose = false;
         let textBindings: Record<string, CrystalAttrValue> = {};
+        let nodeTag = tag;
+        let textLiterals: Record<string, CrystalAttrValue> = {};
+        if (type === 'text' && dialect === 'agent') {
+          const split = splitTextTypography(tag.attrs);
+          nodeTag = { ...tag, attrs: split.attrs };
+          textLiterals = split.literals;
+          for (const error of split.errors)
+            report('invalid-attr', error.error, tag.start, {
+              nodeId: str(tag, 'id'),
+              attr: error.attr,
+              expected: error.expected,
+              got: error.got,
+            });
+        }
         if (type === 'text' && tag.kind === 'open') {
           const close = text.indexOf('</Text>', pos);
           if (close === -1)
@@ -849,17 +864,22 @@ export function parse(text: string, options: ParseOptions): ParseResult {
             fallbackText ?? undefined,
             fallbackFill,
             dialect,
+            textLiterals,
           );
           textBindings = rich.bindings ?? {};
-          for (const error of rich.errors)
-            report('syntax', `text content: ${error}`, tag.start, {
+          for (const problem of rich.problems)
+            report('syntax', `text content: ${problem.message}`, tag.start, {
               nodeId: str(tag, 'id'),
+              ...(problem.expected === undefined
+                ? {}
+                : { expected: problem.expected }),
+              ...(problem.got === undefined ? {} : { got: problem.got }),
             });
           textDoc = rich.doc;
           pos = close === -1 ? text.length : close + '</Text>'.length;
           consumedClose = true;
         }
-        const id = addNode(tag, type, textDoc, textBindings);
+        const id = addNode(nodeTag, type, textDoc, textBindings);
         if (tag.kind === 'open' && !consumedClose) {
           if (id !== null) {
             const node = nodes.get(id)!;
