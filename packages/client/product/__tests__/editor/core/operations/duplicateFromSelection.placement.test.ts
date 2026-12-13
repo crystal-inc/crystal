@@ -80,6 +80,33 @@ async function move(
 }
 
 describe('Cmd+D placement', () => {
+  it('continues the last rotation and translation on every duplicate, with one undo per copy', async () => {
+    const { doc, graph } = await editor((g) =>
+      g.addNode(node('rect', 'tile', 20, 30)),
+    );
+    select('tile');
+    const [first] = await duplicate(doc);
+    await doc.atomic('Rotate and move', () => {
+      graph.updateComponent(first!, 'transform', { x: 45, rotation: 15 });
+    });
+    doc.undo.stopCapturing();
+    const [second] = await duplicate(doc);
+    const [third] = await duplicate(doc);
+    expect(graph.getNode(second!)!.components.transform).toMatchObject({
+      x: 70,
+      y: 30,
+      rotation: 30,
+    });
+    expect(graph.getNode(third!)!.components.transform).toMatchObject({
+      x: 95,
+      y: 30,
+      rotation: 45,
+    });
+    doc.undo.undo();
+    expect(graph.getNode(third!)).toBeUndefined();
+    expect(graph.getNode(second!)!.components.transform.rotation).toBe(30);
+  });
+
   it('puts a top-level frame copy to its right, a gap away', async () => {
     const { doc, graph } = await editor((g) =>
       g.addNode(node('frame', 'screen', 0, 40)),
@@ -239,6 +266,60 @@ describe('Cmd+D placement by drawn box', () => {
     const copied = getNodeRotatedVisualBounds(graph, copy!);
     expect(copied.x).toBeCloseTo(drawn.x + drawn.width + PLACE_RIGHT_GAP, 0);
     expect(copied.y).toBeCloseTo(drawn.y, 0);
+  });
+});
+
+describe('Cmd+D repeats a turn, clear of what is there', () => {
+  async function turn(
+    doc: WorkspaceDoc,
+    graph: SceneGraph,
+    id: string,
+    rotation: number,
+  ) {
+    await doc.atomic('Rotate', () => {
+      graph.updateComponent(id, 'transform', { rotation });
+    });
+    doc.undo.stopCapturing();
+  }
+
+  it('turns the copy of a copy that was only turned, beside it and past a frame its turned box would land on', async () => {
+    const { doc, graph } = await editor((g) => {
+      g.addNode(node('frame', 'bar', 0, 0, 200, 20));
+      // Clear of where the copy would land unturned, not of the turned copy.
+      g.addNode(node('frame', 'post', 600, 0, 80, 20));
+    });
+    select('bar');
+    const [first] = await duplicate(doc);
+    expect(at(graph, first!)).toEqual({ x: 300, y: 0 });
+    await turn(doc, graph, first!, 90);
+
+    const [second] = await duplicate(doc);
+
+    expect(
+      Math.abs(graph.getNode(second!)!.components.transform.rotation),
+    ).toBe(180);
+    const drawn = getNodeRotatedVisualBounds(graph, second!);
+    expect(drawn.x).toBeCloseTo(600 + 80 + PLACE_RIGHT_GAP, 6);
+    expect(at(graph, second!)).toEqual({ x: 780, y: 0 });
+  });
+
+  it('steps a moved and turned repeat past a frame by its turned box', async () => {
+    const { doc, graph } = await editor((g) => {
+      g.addNode(node('frame', 'bar', 0, 0, 200, 20));
+      g.addNode(node('frame', 'post', 950, 0, 40, 20));
+    });
+    select('bar');
+    const [first] = await duplicate(doc);
+    await move(doc, graph, first!, 100, 0);
+    await turn(doc, graph, first!, 90);
+
+    const [second] = await duplicate(doc);
+
+    // 400 on, turned flat again, the copy would cover 800 to 1000: past `post`.
+    expect(at(graph, second!)).toEqual({ x: 990 + PLACE_RIGHT_GAP, y: 0 });
+    expect(
+      Math.abs(graph.getNode(second!)!.components.transform.rotation),
+    ).toBe(180);
   });
 });
 

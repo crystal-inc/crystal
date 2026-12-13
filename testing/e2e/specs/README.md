@@ -290,6 +290,7 @@ published handle accessibility names, panel fields, and final document bounds.
 
 - An edge guide appears while a dragged layer snaps, disappears on release, and Control lets the layer land at the pointer position.
 - Option-hover reveals the gap to a neighbour until key release. Dragging between equally spaced neighbours reveals both matching distances.
+- Repeating a duplicate with Cmd/Ctrl+D carries forward both the last translation and the last rotation.
 
 These journeys run unchanged on `web-chromium` and `macos-embedded`. Embedded
 reads the same public document bounds while delivering native pointer events

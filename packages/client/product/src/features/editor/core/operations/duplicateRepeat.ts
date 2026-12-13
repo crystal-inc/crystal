@@ -1,4 +1,4 @@
-import type { Point } from '@repo/engine/geometry';
+import { wrapSignedDegrees, type Point } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 
 /** One copy and the layer it was made from. */
@@ -17,6 +17,8 @@ interface DuplicateRecord {
   readonly copiesAt: readonly Point[];
   /** The offset the copies were placed by; `null` when placed automatically. */
   readonly offset: Point | null;
+  /** Each original's rotation when the copies were made. */
+  readonly sourceRotations: readonly number[];
 }
 
 /**
@@ -29,6 +31,9 @@ interface DuplicateRecord {
  * replacing the last.
  */
 const lastDuplicate = new WeakMap<SceneGraphLike, DuplicateRecord>();
+
+const rotationOf = (graph: SceneGraphLike, id: string): number =>
+  graph.getNode(id)?.components.transform.rotation ?? 0;
 
 const at = (graph: SceneGraphLike, id: string): Point | null => {
   const node = graph.getNode(id);
@@ -64,6 +69,7 @@ export function rememberDuplicate(
     parentId: graph.getNode(first.copyId)!.parentId,
     sourceAt,
     copiesAt: copiesAt as Point[],
+    sourceRotations: pairs.map((pair) => rotationOf(graph, pair.sourceId)),
     offset:
       offset === undefined
         ? { x: firstCopy.x - sourceAt.x, y: firstCopy.y - sourceAt.y }
@@ -125,6 +131,26 @@ export function repeatDuplicatePlacement(
     };
   }
   return record.offset ? { repeat: record.offset } : 'auto';
+}
+
+/**
+ * The turn each copy of the last duplicate has gained over its original,
+ * keyed by the copy: duplicating the copies again turns each new copy by as
+ * much. Empty when nothing turned. Read right after `repeatDuplicatePlacement`
+ * answered a repeat, against the same selection.
+ */
+export function repeatDuplicateTurns(
+  graph: SceneGraphLike,
+): ReadonlyMap<string, number> {
+  const turns = new Map<string, number>();
+  const record = lastDuplicate.get(graph);
+  record?.pairs.forEach((pair, i) => {
+    const turn = wrapSignedDegrees(
+      rotationOf(graph, pair.copyId) - record.sourceRotations[i]!,
+    );
+    if (turn !== 0) turns.set(pair.copyId, turn);
+  });
+  return turns;
 }
 
 /** The selected layers none of whose ancestors is also selected. */

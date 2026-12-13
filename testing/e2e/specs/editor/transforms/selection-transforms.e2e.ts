@@ -237,6 +237,23 @@ describe('editor selection transform contracts', () => {
     await harness.editor.waitForPosition({ x: 497, y: 120 });
   });
 
+  it('repeats the last translation and rotation when duplicating the selected copy', async () => {
+    await prepare(harness, { x: 0, y: 0, scale: 1 });
+    await harness.editor.selectLayerPath([MODIFIER_RESIZE_RECT]);
+    await harness.input.keyboard.press('Meta+d');
+    await harness.editor.waitForSelectedNames([`${MODIFIER_RESIZE_RECT} 1`]);
+    await harness.editor.waitForPosition({ x: 300, y: 120 });
+    await harness.input.keyboard.press('Shift+ArrowRight');
+    await harness.editor.waitForPosition({ x: 310, y: 120 });
+    const rotation = await harness.editor.property('Rotation');
+    await rotation.setNumber(15);
+    await rotation.waitForValue('15');
+    await harness.input.keyboard.press('Meta+d');
+    await harness.editor.waitForSelectedNames([`${MODIFIER_RESIZE_RECT} 2`]);
+    await harness.editor.waitForPosition({ x: 320, y: 120 });
+    await rotation.waitForValue('30');
+  });
+
   it('modifier resize applies Shift, Alt, and Shift+Alt from one exact baseline with one-step undo/redo', async () => {
     await prepare(harness);
     await (await harness.editor.node(MODIFIER_RESIZE_RECT)).click();
