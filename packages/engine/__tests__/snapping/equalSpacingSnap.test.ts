@@ -103,4 +103,33 @@ describe.each([
     );
     expect({ x: result.x, y: result.y }).toEqual({ x: 62, y: -4 });
   });
+
+  it.each([
+    // Centred at x = 40.4: two 0.4 gaps, under the half-unit mark tolerance.
+    {
+      name: 'a gap under the tolerance',
+      x: 40.5,
+      b: 60.8,
+      written: 40.4,
+      error: 0,
+    },
+    // Centred at x = 41.5, written at 42: gaps of 2 and 1, the tolerance
+    // widened to 1.5 by the half-unit write.
+    { name: 'a rounded write', x: 41.8, b: 63, written: 42, error: 0.5 },
+  ])(
+    'marks the equal gaps it snapped to, after $name',
+    ({ x, b, written, error }) => {
+      const targets = [target('a', 0, 0, 40, 40), target('b', b, 0, 40, 40)];
+      const box = { x, y: 10, width: 20, height: 20 };
+      const index = new SnapTargetIndex(targets);
+      const snapped = snap(box, targets, 1, MOVE);
+      expect(snapped.x).toBeCloseTo(written - error);
+      // What `DragSnapSession.equalSpacing` measures the drawn box with.
+      const marks = index.equalSpacing(
+        { ...box, x: written, y: snapped.y },
+        { x: 0.5 + 2 * error, y: 0.5 },
+      );
+      expect(marks.map((m) => m.targetId).sort()).toEqual(['a', 'b']);
+    },
+  );
 });

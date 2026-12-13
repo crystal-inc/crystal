@@ -1,4 +1,5 @@
 import type { Bounds } from '../geometry/types';
+import { SNAP_RELATION_EPSILON } from './collectSnapRelations';
 import type { SnapTarget } from './types';
 
 /**
@@ -156,12 +157,17 @@ export function computeEqualSpacing(
   const epsilonX = typeof epsilon === 'number' ? epsilon : epsilon.x;
   const epsilonY = typeof epsilon === 'number' ? epsilon : epsilon.y;
 
+  // A pair needs two real gaps (a touching neighbour is no gap) that match
+  // within the tolerance. The tolerance does not set how small a gap may be:
+  // an equal-gap snap centres the box in whatever room there is, and a write
+  // that rounds it widens the tolerance, so either would hide the marks of a
+  // snap that was made.
   // Horizontal pair: both gaps present, non-zero, equal within epsilonX.
   if (
     left !== null &&
     right !== null &&
-    left.gap > epsilonX &&
-    right.gap > epsilonX &&
+    left.gap > SNAP_RELATION_EPSILON &&
+    right.gap > SNAP_RELATION_EPSILON &&
     Math.abs(left.gap - right.gap) <= epsilonX
   ) {
     const lt = targets.find((t) => t.id === left.id)!;
@@ -202,8 +208,8 @@ export function computeEqualSpacing(
   if (
     top !== null &&
     bottom !== null &&
-    top.gap > epsilonY &&
-    bottom.gap > epsilonY &&
+    top.gap > SNAP_RELATION_EPSILON &&
+    bottom.gap > SNAP_RELATION_EPSILON &&
     Math.abs(top.gap - bottom.gap) <= epsilonY
   ) {
     const tt = targets.find((t) => t.id === top.id)!;

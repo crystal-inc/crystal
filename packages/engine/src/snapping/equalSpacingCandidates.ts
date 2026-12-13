@@ -74,7 +74,8 @@ function centredBetween(
   if (!before || !after) return null;
   const size = axis === 'x' ? bounds.width : bounds.height;
   const value = (before.edge + after.edge - size) / 2;
-  return value > before.edge ? value : null;
+  // Two real gaps, as `computeEqualSpacing` requires to mark them.
+  return value - before.edge > SNAP_RELATION_EPSILON ? value : null;
 }
 
 /** The neighbours before and after a box on one axis. */
