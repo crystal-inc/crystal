@@ -222,12 +222,15 @@ prints `null`. Where the text and CSS differ:
   helpers the inspector uses. `to <corner>` is the diagonal (`to top right`
   45, `to bottom right` 135, `to bottom left` 225, `to top left` 315). The
   printer writes those eight angles as keywords and others as `<n>deg`. The
-  meaning is the renderer's untransformed path: a line
-  through the centre at that angle in the element's box, axis lines edge to
-  edge as in CSS. A diagonal or oblique line is shorter than CSS's
-  corner-to-corner one, so its ramp is steeper, and `to <corner>` runs along
-  the diagonal where CSS runs perpendicular to the other diagonal (the same
-  only on a square). A linear gradient carrying a
+  meaning is the renderer's untransformed path: a line through the centre at
+  that angle in the element's box stretched to a unit square, axis lines edge
+  to edge as in CSS. On a box that is not square the stretch turns an
+  off-axis line toward the box's long side (`135deg` on a wide box runs along
+  its diagonal, flatter than CSS's 45° line), and `to <corner>` runs along
+  the diagonal where CSS runs perpendicular to the other diagonal; only the
+  four axis angles match CSS on every box. A diagonal or oblique line is also
+  shorter than CSS's corner-to-corner one, so its ramp is steeper. A linear
+  gradient carrying a
   `transform` (from import or a free transform) prints `null`.
 - **Conic `from` is CSS's.** `conic-gradient(from <angle>)` starts the sweep
   at 12 o'clock at 0 and turns clockwise, as the angular paint does, so the

@@ -108,16 +108,6 @@ export function cssAngle(word: string): number | undefined {
   return factor === undefined ? undefined : d.value * factor;
 }
 
-/**
- * `value` in [0, modulus), with `-0` folded to 0. A value already in range
- * comes back unchanged (no float noise from adding the modulus).
- */
-export function wrap(value: number, modulus: number): number {
-  let r = value % modulus;
-  if (r < 0) r += modulus;
-  return r === 0 || r === modulus ? 0 : r;
-}
-
 /** Shortest decimal form with at most `decimals` places: `12.5`, `0`, `-3`. */
 export function formatCssNumber(value: number, decimals = 4): string {
   const n = Number(value.toFixed(decimals));
