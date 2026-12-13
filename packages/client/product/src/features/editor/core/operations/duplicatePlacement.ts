@@ -1,8 +1,16 @@
 import {
+  concatAffine,
+  getEffectPadding,
   getIntersectionArea,
   getNodeRotatedVisualBounds,
+  getNodeStrokeOutset,
+  IDENTITY_AFFINE,
+  mapAffineBoxBounds,
+  nodeLocalAffine,
   PLACE_RIGHT_GAP,
+  transformAffine,
   unionBounds,
+  wrapSignedDegrees,
   type Bounds,
   type Point,
 } from '@repo/engine/geometry';
@@ -45,11 +53,17 @@ export type DuplicatePlacement = Point | 'auto' | { readonly repeat: Point };
  * (`growSectionsToHold`). Anything else is copied in place, on top of the
  * original, where its context is. Boxes are the rotated, visual ones: what is
  * drawn, stroke and shadow included.
+ *
+ * `turns` turns the copy of each original (keyed by the original) that many
+ * degrees about its centre, as a repeat does after the last copy was turned.
+ * A turned copy is cleared of its neighbours by the box it is drawn in once
+ * turned, exactly as an unturned copy is by its own.
  */
 export function planDuplicatePlacement(
   graph: SceneGraphLike,
   forest: PreparedDuplicateForest,
   placement: DuplicatePlacement,
+  turns: ReadonlyMap<string, number> = NO_TURNS,
 ): DuplicateForestPlacement {
   const roots = forest.rootsInInsertionOrder;
   const points = insertionPointsAfter(
@@ -60,6 +74,7 @@ export function planDuplicatePlacement(
     graph,
     roots.map((root) => root.sourceId),
     placement,
+    turns,
   );
   const placed = new Map<string, DuplicateRootPlacement>();
   roots.forEach((root, i) => {
@@ -68,43 +83,50 @@ export function planDuplicatePlacement(
     const source = graph.getNode(root.sourceId);
     // A variant's copy stands beside its Component Set, as an instance: its
     // place is the set's to decide, not an offset from the variant.
-    const offsetApplies =
-      offset !== null &&
-      source !== undefined &&
-      root.anchorId === root.sourceId &&
-      !isPlacedByFlow(graph, source);
-    placed.set(
-      root.resultId,
-      offsetApplies
-        ? {
-            ...point,
-            transform: {
-              x: source.components.transform.x + offset.x,
-              y: source.components.transform.y + offset.y,
-            },
-          }
-        : point,
-    );
+    if (!source || root.anchorId !== root.sourceId) {
+      placed.set(root.resultId, point);
+      return;
+    }
+    const moved = offset !== null && !isPlacedByFlow(graph, source);
+    // A repeat also turns the copy as much as the last copy was turned.
+    const turn = turns.get(source.id) ?? 0;
+    if (!moved && turn === 0) {
+      placed.set(root.resultId, point);
+      return;
+    }
+    const { x, y, rotation } = source.components.transform;
+    placed.set(root.resultId, {
+      ...point,
+      transform: {
+        x: moved ? x + offset.x : x,
+        y: moved ? y + offset.y : y,
+        ...(turn === 0 ? {} : { rotation: wrapSignedDegrees(rotation + turn) }),
+      },
+    });
   });
   return placed;
 }
+
+const NO_TURNS: ReadonlyMap<string, number> = new Map();
 
 function resolveOffset(
   graph: SceneGraphLike,
   sourceIds: readonly string[],
   placement: DuplicatePlacement,
+  turns: ReadonlyMap<string, number>,
 ): Point | null {
   if (placement === 'auto') {
-    const free = freeStanding(graph, sourceIds);
+    const free = freeStanding(graph, sourceIds, turns);
+    // The copies' left edge a gap past the originals' right edge.
     return free
       ? clearOfNeighbours(free, {
-          x: free.block.width + PLACE_RIGHT_GAP,
+          x: free.block.x + free.block.width + PLACE_RIGHT_GAP - free.copies.x,
           y: 0,
         })
       : null;
   }
   if ('repeat' in placement) {
-    const free = freeStanding(graph, sourceIds);
+    const free = freeStanding(graph, sourceIds, turns);
     return free ? clearOfNeighbours(free, placement.repeat) : placement.repeat;
   }
   return placement;
@@ -123,6 +145,8 @@ function isPlacedByFlow(graph: SceneGraphLike, node: BaseNode): boolean {
 interface FreeStanding {
   /** The originals' drawn box, in world space. */
   readonly block: Bounds;
+  /** The copies' drawn box where the originals stand: `block`, turned. */
+  readonly copies: Bounds;
   /** The drawn boxes of every other layer of their parent. */
   readonly neighbours: readonly Bounds[];
 }
@@ -135,6 +159,7 @@ interface FreeStanding {
 function freeStanding(
   graph: SceneGraphLike,
   sourceIds: readonly string[],
+  turns: ReadonlyMap<string, number>,
 ): FreeStanding | null {
   const sources = sourceIds.map((id) => graph.getNode(id));
   const parentId = sources[0]?.parentId ?? null;
@@ -154,12 +179,16 @@ function freeStanding(
   const block = unionBounds(
     sourceIds.map((id) => getNodeRotatedVisualBounds(graph, id)),
   );
-  if (!block) return null;
+  const copies = unionBounds(
+    sourceIds.map((id) => turnedVisualBounds(graph, id, turns.get(id) ?? 0)),
+  );
+  if (!block || !copies) return null;
   const sourceSet = new Set(sourceIds);
   const siblings =
     parentId === null ? graph.getRootIds() : graph.getChildIds(parentId);
   return {
     block,
+    copies,
     neighbours: siblings
       .filter((id) => !sourceSet.has(id))
       .map((id) => getNodeRotatedVisualBounds(graph, id)),
@@ -167,12 +196,45 @@ function freeStanding(
 }
 
 /**
- * `offset`, lengthened along its main axis until the block it moves lands on
- * no neighbour, `PLACE_RIGHT_GAP` past each one it would. Every step moves the
- * same way, so this ends after at most one step per neighbour.
+ * The box a node is drawn in once turned by `turn` degrees about its centre,
+ * where it stands: `getNodeRotatedVisualBounds` of the turned node.
+ */
+function turnedVisualBounds(
+  graph: SceneGraphLike,
+  id: string,
+  turn: number,
+): Bounds {
+  const node = graph.getNode(id);
+  if (!node || turn === 0) return getNodeRotatedVisualBounds(graph, id);
+  const { transform } = node.components;
+  let world = concatAffine(
+    transformAffine({ ...transform, rotation: transform.rotation + turn }),
+    IDENTITY_AFFINE,
+  );
+  for (
+    let parent = node.parentId ? graph.getNode(node.parentId) : undefined;
+    parent;
+    parent = parent.parentId ? graph.getNode(parent.parentId) : undefined
+  )
+    world = concatAffine(nodeLocalAffine(parent), world);
+  const box = mapAffineBoxBounds(world, transform.width, transform.height);
+  if (!box) return getNodeRotatedVisualBounds(graph, id);
+  const pad = getNodeStrokeOutset(node) + getEffectPadding(node);
+  return {
+    x: box.x - pad,
+    y: box.y - pad,
+    width: box.width + pad * 2,
+    height: box.height + pad * 2,
+  };
+}
+
+/**
+ * `offset`, lengthened along its main axis until the copies it moves land on
+ * no neighbour, `PLACE_RIGHT_GAP` past each one they would. Every step moves
+ * the same way, so this ends after at most one step per neighbour.
  */
 function clearOfNeighbours(
-  { block, neighbours }: FreeStanding,
+  { copies: block, neighbours }: FreeStanding,
   offset: Point,
 ): Point {
   const horizontal = Math.abs(offset.x) >= Math.abs(offset.y);
