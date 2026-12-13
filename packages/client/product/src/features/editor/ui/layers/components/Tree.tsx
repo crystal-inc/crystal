@@ -20,6 +20,7 @@ import { useRevealSelection } from '../hooks/useRevealSelection';
 import { useLayerTreeProjector } from '../hooks/useLayerTreeProjector';
 import { LayersDragRow } from './DragRow';
 import { LayersRow } from './Row';
+import { rowsLockedByAncestor } from '../lockedByAncestor';
 import { SelectionReveal } from './SelectionReveal';
 import { LAYER_ROW_SLOT_PX } from '../layerRowMetrics';
 
@@ -87,14 +88,18 @@ function LayersTreeContent({
   );
 
   const staged = useStagedLayers();
-  const flatItems = useMemo(
+  const { flatItems, lockedByAncestor } = useMemo(
     () => {
       const items = projector.project(rootIds, collapsedKeys);
+      const held = rowsLockedByAncestor(items);
       // A landing's new rows appear with it on the canvas; its containers
       // arrive collapsed, so their own rows are the only ones to leave out.
-      return items.some((item) => staged.isStaged(item.node.id))
-        ? items.filter((item) => !staged.isStaged(item.node.id))
-        : items;
+      return {
+        flatItems: items.some((item) => staged.isStaged(item.node.id))
+          ? items.filter((item) => !staged.isStaged(item.node.id))
+          : items,
+        lockedByAncestor: held,
+      };
     },
     // `revision` names the projector's invalidations; rootIds is reference-stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -246,6 +251,7 @@ function LayersTreeContent({
                         depth={depth}
                         hasChildren={hasChildren}
                         isDropTarget={isIntoFrame}
+                        lockedByAncestor={lockedByAncestor.has(key)}
                         insertLineBefore={
                           insertLineBefore || isFirstChildOfTargetFrame
                         }
@@ -257,6 +263,7 @@ function LayersTreeContent({
                         node={node}
                         depth={depth}
                         hasChildren={hasChildren}
+                        lockedByAncestor={lockedByAncestor.has(key)}
                       />
                     )}
                   </div>

@@ -6,30 +6,13 @@ import {
 import {
   collectTopLevelSceneTargets,
   findClickTarget,
+  isLockedOnCanvas,
   isRootSelectionContainer,
   type SceneGraphLike,
   type SceneTarget,
 } from '@repo/engine/scene';
 
 const DEFAULT_SELECTION: ReadonlySet<string> = new Set();
-
-/**
- * A lock on a layer, or on any layer around it, keeps the canvas from picking
- * it: neither a click (`hitTest`'s `'pass-through'`) nor a marquee takes it.
- * It stays selectable from the Layers panel.
- */
-export function isLockedOnCanvas(
-  graph: SceneGraphLike,
-  node: BaseNode,
-): boolean {
-  for (
-    let current: BaseNode | undefined = node;
-    current;
-    current = current.parentId ? graph.getNode(current.parentId) : undefined
-  )
-    if (current.components.appearance.locked) return true;
-  return false;
-}
 
 /**
  * An ordinary marquee starts at default depth, independently of prior or
@@ -40,7 +23,8 @@ export function getMarqueeSelectionMode(
   graph: SceneGraphLike,
   node: BaseNode,
 ): 'overlap' | 'enclosure' | null {
-  if (isLockedOnCanvas(graph, node)) return null;
+  // The engine's lock rule: a locked layer, or one inside it, is never taken.
+  if (isLockedOnCanvas(graph, node.id)) return null;
   if (isRootSelectionContainer(graph, node))
     return graph.getChildIds(node.id).length > 0 ? 'enclosure' : 'overlap';
   return findClickTarget(graph, node.id, DEFAULT_SELECTION) === node.id
@@ -94,7 +78,7 @@ function isDeepMarqueeSelectable(
   graph: SceneGraphLike,
   node: BaseNode,
 ): boolean {
-  if (isInertContainer(node) || isLockedOnCanvas(graph, node)) return false;
+  if (isInertContainer(node) || isLockedOnCanvas(graph, node.id)) return false;
   for (
     let current: BaseNode | undefined = node;
     current;

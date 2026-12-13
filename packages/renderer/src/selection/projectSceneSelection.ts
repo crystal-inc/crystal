@@ -7,6 +7,7 @@ import {
 import { countedResolveSceneTarget } from '../interactions/helpers/countedResolveSceneTarget';
 import type { Bounds } from '@repo/engine/geometry';
 import {
+  isTargetLockedOnCanvas,
   type ComponentIndexReader,
   type EffectiveNodeBox,
   type ResolvedSceneTarget,
@@ -231,9 +232,15 @@ export function hoveredNodeId(
 }
 
 /**
- * Commands and inspector properties share lock/read-only permission. Check at
- * execution, not keydown capture. `allowLocked` is for a command that edits
- * only the lock itself: a lock refuses every edit but its own removal.
+ * Permission for a COMMAND on the selection (a keyboard shortcut, a canvas
+ * menu, a clipboard act). Check at execution, not keydown capture. It is the
+ * property permission (read-only) plus the canvas lock rule: a layer that is
+ * locked, or inside a locked layer (`isTargetLockedOnCanvas`), is protected
+ * from accidental changes from the canvas, so a nudge, a delete or any other
+ * command refuses it. `allowLocked` is for a command that edits only the lock
+ * itself, so a locked layer can always be unlocked. A property edit in the
+ * panel asks the engine's property decision instead, which a lock never
+ * refuses.
  */
 export function resolveSelectionEditDecision(
   selection: Pick<RendererSceneSelection, 'targets'>,
@@ -245,8 +252,10 @@ export function resolveSelectionEditDecision(
   const { contexts } = projectSelectedTargets(selection, input);
   if (contexts.length === 0) return { enabled: false, reason: 'unsupported' };
   for (const context of contexts) {
-    const decision = resolveTargetEditDecision(context, allowLocked);
+    const decision = resolveTargetEditDecision(context);
     if (!decision.enabled) return decision;
+    if (!allowLocked && isTargetLockedOnCanvas(input.graph, context.target))
+      return { enabled: false, reason: 'locked' };
   }
   return { enabled: true };
 }

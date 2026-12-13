@@ -62,8 +62,8 @@ async function setupLastInteracted(
 }
 
 describe('layers multi-rename', () => {
-  it('keeps rename disabled for a locked row through F2 and double click', async () => {
-    const { user } = await renderWithDoc(<LayersHarness />, {
+  it('renames a locked row through F2 and double click: a lock protects the canvas only', async () => {
+    const { user, doc } = await renderWithDoc(<LayersHarness />, {
       setup: (doc) => {
         const graph = doc.getPages()[0]!.sceneGraph;
         attachSceneGraph(graph);
@@ -77,11 +77,17 @@ describe('layers multi-rename', () => {
     });
 
     await user.keyboard('{F2}');
-    expect(screen.queryByRole('textbox')).toBeNull();
+    const input = await screen.findByRole('textbox');
+    await user.clear(input);
+    await user.type(input, 'Renamed{Enter}');
+    await waitFor(() =>
+      expect(doc.getPages()[0]!.sceneGraph.getNode('locked')!.name).toBe(
+        'Renamed',
+      ),
+    );
 
-    await user.dblClick(screen.getByText('Locked row'));
-    expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.getByRole('treeitem', { name: 'Locked row' })).toBeDefined();
+    await user.dblClick(await screen.findByText('Renamed'));
+    expect(await screen.findByRole('textbox')).toBeDefined();
   });
 
   it('cancels a pattern, then commits explicit and automatic ordinals in DFS order', async () => {

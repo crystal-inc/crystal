@@ -1002,7 +1002,7 @@ selected subtrees or a component source they render.
   written. Adding stops at 32 entries.
 - Every add, update and remove (`core/operations/behavior/`) commits the whole
   list as one `Edit behavior` action through a property intent, so the
-  engine's property decision (slice, instance layer, locked node) is the only
+  engine's property decision (slice, instance layer, read-only document) is the only
   editability rule.
 - **Open in browser** exports the selection as a standalone document whose
   extra pages are `collectNavigateClosure` of it, so navigate entries work
@@ -1052,6 +1052,19 @@ definition's order (`ProgramFillRow`, `ProgramEffectRow`, `useProgramKnobs`).
   shows a **Missing program** placeholder with no knobs; they appear as soon
   as the definition arrives (it may sync later than the layer), and a
   redefined program shows its new inputs live.
+
+## Locked layers
+
+A lock protects a layer, and everything inside it, from accidental changes on
+the canvas only (the engine's `isLockedOnCanvas`; see the renderer README for
+the canvas gates). Arrow-key nudges and the canvas's keyboard and menu commands
+refuse it (`isSceneSelectionEditable`, except Shift+Cmd/Ctrl+L, which toggles
+the lock). The Layers panel still selects and renames it, and the properties
+panel still edits it. A row whose ancestor is locked shows a dimmed padlock;
+its padlock toggles the row's own lock. An instance layer's lock comes from its
+main component, so its row shows the lock without a button
+(`toggleLayerAppearance`, the one owner of the padlock and eye toggles, also
+behind the selection's).
 
 ## The three layers, and the rule that keeps them apart
 

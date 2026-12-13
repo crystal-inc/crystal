@@ -1,6 +1,10 @@
 import type { OperationResult } from '@repo/workspace/operations';
 import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
-import { resolveSceneTarget, type SceneTarget } from '@repo/engine/scene';
+import {
+  isTargetLockedOnCanvas,
+  resolveSceneTarget,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
@@ -27,6 +31,9 @@ import {
  *
  * A selection that includes flow children reorders those and leaves its other
  * members alone, so one press is always ONE kind of edit and ONE undo entry.
+ *
+ * An arrow key is a canvas act: a layer that is locked, or inside a locked
+ * layer (the engine's `isTargetLockedOnCanvas`), stays where it is.
  */
 export async function nudgeFromSelection(
   direction: NudgeDirection,
@@ -49,6 +56,7 @@ export async function nudgeFromSelection(
   const flowChildIds: string[] = [];
   const pixelTargets: SceneTarget[] = [];
   for (const target of targets) {
+    if (isTargetLockedOnCanvas(graph, target)) continue;
     const resolved = resolveSceneTarget({ ...source, target });
     if (!resolved) continue;
     const parent =

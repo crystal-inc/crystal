@@ -2,6 +2,7 @@ import type { Point } from '@repo/engine/geometry';
 import { getHitTestConfig, isInertContainer } from '@repo/engine/nodes';
 import {
   createInstanceClipTest,
+  instanceLayersLockedOnCanvas,
   nodeBoxDistance,
   nodeShapeDistance,
   onNodeOutlineBand,
@@ -77,13 +78,24 @@ function instanceLayerHitDistance(
  * first and the smallest distance is kept, so an exact tie (which is every
  * pointer that is actually ON something, at distance 0) still goes to the
  * topmost, and the walk stops there because nothing can beat zero.
+ *
+ * `lockedLayers` is `hitTest`'s policy, inside the instance: a caller that
+ * samples what is drawn (the eyedropper) keeps a locked layer hittable, and a
+ * caller that picks a layer to act on passes `'pass-through'`, so a layer the
+ * main component locks, and everything inside it, is skipped
+ * (`instanceLayersLockedOnCanvas`, the engine's lock rule).
  */
 export function findInstanceLayerHit(
   tree: Pick<KeyedResolvedInstanceTree, 'layers'>,
   worldPoint: Point,
   outlineTolerance = 0,
   grabTolerance = 0,
+  lockedLayers: 'hit' | 'pass-through' = 'hit',
 ): { layer: ResolvedSceneTarget; distance: number } | null {
+  const locked =
+    lockedLayers === 'pass-through'
+      ? instanceLayersLockedOnCanvas(tree.layers)
+      : undefined;
   let survivesClips: ReturnType<typeof createInstanceClipTest> | undefined;
   let nearest: ResolvedSceneTarget | null = null;
   let nearestDistance = Infinity;
@@ -91,6 +103,7 @@ export function findInstanceLayerHit(
     const target = tree.layers[index]!;
     const node = target.node;
     if (!node.components.appearance.visible || isInertContainer(node)) continue;
+    if (locked?.has(target)) continue;
     if (target.clipAncestor) {
       survivesClips ??= createInstanceClipTest(worldPoint);
       if (!survivesClips(target.clipAncestor)) continue;
@@ -116,12 +129,14 @@ export function hitTestInstanceTree(
   worldPoint: Point,
   outlineTolerance = 0,
   grabTolerance = 0,
+  lockedLayers: 'hit' | 'pass-through' = 'hit',
 ): ResolvedSceneTarget | null {
   const hit = findInstanceLayerHit(
     tree,
     worldPoint,
     outlineTolerance,
     grabTolerance,
+    lockedLayers,
   );
   return hit?.layer ?? null;
 }

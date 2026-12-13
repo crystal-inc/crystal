@@ -87,7 +87,7 @@ export function useToolShortcuts() {
               !isSceneSelectionEditable(
                 source.selection,
                 source.context,
-                match.scope === 'selection-lock' ? 'lock' : 'any',
+                match.scope === 'selection-lock' ? 'admit' : 'refuse',
               )
             )
               return;
