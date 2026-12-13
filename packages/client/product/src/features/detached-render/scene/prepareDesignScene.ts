@@ -7,9 +7,10 @@ import type { ProgramRegistry } from '@repo/engine/programs';
 import type { SceneGraph } from '@repo/engine/scene';
 import { rootPaintsNothing, subtreeIds } from '@repo/design-render/rasterScene';
 import {
-  encodeNativeSceneSnapshot,
+  encodeRenderableNativeSceneSnapshot,
   hashNativeSceneSnapshot,
   type NativeSceneSnapshotV4,
+  type OmittedSnapshotNode,
 } from '@repo/engine/serialization';
 import {
   CANDIDATE_RENDER_LIMITS,
@@ -94,6 +95,8 @@ export type PreparedDesignScene =
       readonly usesPrograms: boolean;
       /** Programs this render draws nothing for before any renderer runs. */
       readonly unrendered: readonly ProgramNotDrawn[];
+      /** Elements left out because the renderer cannot take them, each named. */
+      readonly notRendered: readonly OmittedSnapshotNode[];
       readonly diagnostics: Set<string>;
       /** The snapshot with its resources, bundled for the rasterizer of this realm. */
       materialize(): Promise<{
@@ -178,6 +181,7 @@ export async function prepareDesignScene(
   let snapshotHash: string;
   let programs: ScenePrograms;
   const unrendered: ProgramNotDrawn[] = [];
+  let notRendered: readonly OmittedSnapshotNode[] = [];
   try {
     const prepared = scene.snapshot;
     snapshot = keepTilePeriods(
@@ -185,9 +189,18 @@ export async function prepareDesignScene(
         snapshotRoots.length === prepared.rootIds.length &&
         snapshotRoots.every((id, index) => id === prepared.rootIds[index])
         ? prepared
-        : measureDevWork('agent.look.encode-snapshot', () =>
-            encodeNativeSceneSnapshot(graph, snapshotRoots),
-          ),
+        : measureDevWork('agent.look.encode-snapshot', () => {
+            // One element the renderer cannot take is left out and named,
+            // rather than failing the whole picture.
+            const encoded = encodeRenderableNativeSceneSnapshot(
+              graph,
+              snapshotRoots,
+            );
+            notRendered = encoded.omitted;
+            for (const { id } of encoded.omitted)
+              diagnostics.add(`node-not-rendered:${id}`);
+            return encoded.snapshot;
+          }),
       scaled,
     );
     programs = measureDevWork('agent.look.program-resources', () =>
@@ -229,6 +242,7 @@ export async function prepareDesignScene(
     usesPrograms:
       scenePrograms.programs.length > 0 || scenePrograms.omittedIds.length > 0,
     unrendered,
+    notRendered,
     diagnostics,
     async materialize() {
       work.start('snapshot', 'async', { itemCount: nodeIds.length });

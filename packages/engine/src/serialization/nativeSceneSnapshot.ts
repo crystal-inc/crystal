@@ -116,10 +116,14 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
       throw new Error(`Node "${candidate.id}" has invalid name`);
     if (candidate.parentId !== null && typeof candidate.parentId !== 'string')
       throw new Error(`Node "${candidate.id}" has invalid parent`);
-    validateComponents(
-      candidate.components,
-      `snapshot.nodes[${index}].components`,
-    );
+    try {
+      validateComponents(
+        candidate.components,
+        `snapshot.nodes[${index}].components`,
+      );
+    } catch (error) {
+      throw new UnrenderableSnapshotNodeError(candidate.id, error);
+    }
     byId.set(candidate.id, candidate as unknown as NativeSceneNodeSnapshot);
   }
 
@@ -353,10 +357,113 @@ export function collectNativeSceneSelectedNodeIds(
   );
 }
 
+/**
+ * A node whose own data the snapshot contract refuses. The message names the
+ * element, so whoever reads the failure can find it in the document.
+ */
+export class UnrenderableSnapshotNodeError extends Error {
+  readonly nodeId: string;
+
+  constructor(nodeId: string, cause: unknown) {
+    super(
+      `Node "${nodeId}" cannot be rendered: ${
+        cause instanceof Error ? cause.message : String(cause)
+      }`,
+      { cause },
+    );
+    this.nodeId = nodeId;
+    this.name = 'UnrenderableSnapshotNodeError';
+  }
+}
+
+export interface OmittedSnapshotNode {
+  readonly id: string;
+  /** Why the node was left out; names the element it was left out for. */
+  readonly reason: string;
+}
+
 export function encodeNativeSceneSnapshot(
   graph: SceneGraph,
   rootIds: readonly string[],
 ): NativeSceneSnapshotV4 {
+  return validateAndCloneSnapshot(encodeSnapshotInput(graph, rootIds));
+}
+
+/**
+ * {@link encodeNativeSceneSnapshot} for a render that should still draw when one
+ * element cannot be: a node whose own data the snapshot contract refuses is left
+ * out with its subtree, and so is every node that draws it (an instance of it),
+ * each reported in `omitted` with its id. The snapshot itself is validated as
+ * strictly as ever. A requested root that cannot be drawn still throws an
+ * {@link UnrenderableSnapshotNodeError} naming it.
+ */
+export function encodeRenderableNativeSceneSnapshot(
+  graph: SceneGraph,
+  rootIds: readonly string[],
+): {
+  readonly snapshot: NativeSceneSnapshotV4;
+  readonly omitted: readonly OmittedSnapshotNode[];
+} {
+  const omitted = new Map<string, string>();
+  const requested = new Set(rootIds);
+  const omit = (id: string, reason: string, cause: unknown): void => {
+    if (requested.has(id)) throw new UnrenderableSnapshotNodeError(id, cause);
+    omitted.set(id, reason);
+  };
+  // Each pass omits at least one more node, so this ends within the node count.
+  for (;;) {
+    let input: { nodes: NativeSceneNodeSnapshot[]; rootIds: string[] };
+    try {
+      input = encodeSnapshotInput(graph, rootIds, omitted);
+    } catch (error) {
+      if (!(error instanceof OmittedReferenceError)) throw error;
+      omit(
+        error.nodeId,
+        `draws "${error.referenceId}", which cannot be rendered`,
+        error,
+      );
+      continue;
+    }
+    try {
+      return {
+        snapshot: validateAndCloneSnapshot(input),
+        omitted: [...omitted].map(([id, reason]) => ({ id, reason })),
+      };
+    } catch (error) {
+      if (!(error instanceof UnrenderableSnapshotNodeError)) throw error;
+      omit(
+        error.nodeId,
+        error.cause instanceof Error ? error.cause.message : String(error),
+        error,
+      );
+    }
+  }
+}
+
+class OmittedReferenceError extends Error {
+  readonly nodeId: string;
+  readonly referenceId: string;
+
+  constructor(nodeId: string, referenceId: string) {
+    super(`Node "${nodeId}" draws omitted node "${referenceId}"`);
+    this.nodeId = nodeId;
+    this.referenceId = referenceId;
+  }
+}
+
+function encodeSnapshotInput(
+  graph: SceneGraph,
+  rootIds: readonly string[],
+  omitted: ReadonlyMap<string, string> = new Map(),
+): {
+  schemaVersion: 4;
+  nodes: NativeSceneNodeSnapshot[];
+  rootIds: string[];
+} {
+  const isOmitted = (id: string): boolean =>
+    omitted.has(id) ||
+    (omitted.size > 0 &&
+      graph.getAncestors(id).some((ancestor) => omitted.has(ancestor.id)));
   if (rootIds.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots)
     throw new Error('Too many snapshot roots');
   const selected = new Set<string>();
@@ -414,7 +521,7 @@ export function encodeNativeSceneSnapshot(
   };
   const includeSubtree = (rootId: string): void => {
     visitSceneHierarchy([rootId], (id) => {
-      if (included.has(id)) return;
+      if (included.has(id) || omitted.has(id)) return;
       const runtime = graph.getNode(id);
       if (!runtime) throw new Error(`Missing scene node "${id}"`);
       included.add(id);
@@ -436,6 +543,7 @@ export function encodeNativeSceneSnapshot(
           throw new Error(
             `Node "${id}" has missing component reference "${ref}"`,
           );
+        if (isOmitted(ref)) throw new OmittedReferenceError(id, ref);
         const root = dependencyRoot(graph, ref);
         dependencyCandidates.add(root);
         pending.push(root);
@@ -501,7 +609,7 @@ export function encodeNativeSceneSnapshot(
         selectedRootParentIds.get(id) !== parentId
       )
         return;
-      if (emitted.has(id)) return;
+      if (emitted.has(id) || omitted.has(id)) return;
       emitted.add(id);
       const properties = portableInstanceRanges(runtime, false);
       nodes.push(
@@ -527,11 +635,7 @@ export function encodeNativeSceneSnapshot(
   }
   for (const id of dependencies) emit(id, null);
 
-  return validateAndCloneSnapshot({
-    schemaVersion: 4,
-    nodes,
-    rootIds: [...rootIds],
-  });
+  return { schemaVersion: 4, nodes, rootIds: [...rootIds] };
 }
 
 function runtimeNodeToSnapshot(

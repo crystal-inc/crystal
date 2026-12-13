@@ -83,4 +83,28 @@ describe('exportDesign', () => {
     expect(admitted.value.framing).toBeUndefined();
     expect(output).toEqual({ format: 'pdf' });
   });
+
+  it('exports the rest of the root and names an element the renderer cannot take', async () => {
+    const { realm: owned } = realm();
+    const result = await exportDesign(
+      job(
+        `    <Frame id="email" w={200} h={120}>
+      <Rect id="band" w={200} h={40} ${RED} />
+      <Text id="broken" y={60} w={200} h={40}><span lineHeight={24}>Footer</span></Text>
+    </Frame>`,
+        'email',
+      ),
+      owned,
+    );
+
+    expect(result).toMatchObject({ op: 'export', ok: true });
+    if (!result.ok) throw new Error(result.detail);
+    expect(result.report.outcomes).toEqual([
+      {
+        kind: 'omitted',
+        nodeId: 'broken',
+        reason: expect.objectContaining({ code: 'unsupported-node' }),
+      },
+    ]);
+  });
 });
