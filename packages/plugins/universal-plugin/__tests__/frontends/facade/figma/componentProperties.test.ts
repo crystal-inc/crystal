@@ -7,7 +7,7 @@ import {
   type Operation,
 } from '../../../../src/ir/operation';
 import type { RichNodeSnapshot } from '../../../../src/ir/read';
-import { Unavailable, Unimplemented } from '../../../../src/errors';
+import { Unimplemented } from '../../../../src/errors';
 
 /** Build a neutral rich snapshot with sensible defaults for the fields a test doesn't set. */
 function rich(
@@ -149,51 +149,77 @@ describe('figma façade: component / variant properties (get + set)', () => {
   });
 
   it.each([
-    ['a property the component lacks', { Size: 'Small', Color: 'Red' }],
-    ['a boolean property given text', { 'Show icon#0:0': 'no' }],
+    [
+      'a property the component lacks',
+      { Size: 'Small', Color: 'Red' },
+      { Size: 'Small', State: 'Hover' },
+    ],
+    [
+      'a boolean property given text',
+      { 'Show icon#0:0': 'no' },
+      { Size: 'Large', State: 'Hover' },
+    ],
   ])(
-    'setProperties with %s is refused at the call; the rest of the run commits',
-    async (_case, values) => {
+    'setProperties with %s never throws: the entry is left to the commit to skip and never reads back',
+    async (_case, values, shown) => {
       const { backend, committed } = richBackend({
         nodes: [instance],
         selection: ['inst'],
       });
 
-      const refusal = await runFigmaPluginRich(backend, (figma) => {
+      const run = await runFigmaPluginRich(backend, (figma) => {
         const node = figma.getNodeById('inst')!;
-        let error: unknown;
-        try {
-          node.setProperties(values);
-        } catch (caught) {
-          error = caught;
-        }
+        node.setProperties(values);
         node.name = 'Renamed';
-        return { error, variants: node.variantProperties };
+        return {
+          variants: node.variantProperties,
+          typed: node.componentProperties,
+        };
       });
 
-      expect(refusal.error).toBeInstanceOf(Unavailable);
-      // Nothing of the refused record is staged, not even its valid entries.
-      expect(refusal.variants).toEqual({ Size: 'Large', State: 'Hover' });
+      // Valid entries read back; the one the instance cannot take does not.
+      expect(run.variants).toEqual(shown);
+      expect(run.typed).not.toHaveProperty('Color');
+      expect(run.typed['Show icon#0:0']).toEqual({
+        type: 'boolean',
+        value: true,
+      });
+      // Every entry is staged: the backend skips what the instance cannot take
+      // with a degrade warning, and the rest of the run commits.
       const ops = committed[0]!.ops;
-      expect(ops.some((o) => o.kind === 'set-component-property')).toBe(false);
+      expect(
+        ops.flatMap((o) =>
+          o.kind === 'set-component-property' ? [[o.defId, o.value]] : [],
+        ),
+      ).toEqual(Object.entries(values));
       expect(
         ops.some(
           (o) =>
-            o.kind === 'set-scalar' && o.prop === 'name' && o.value === 'Renamed',
+            o.kind === 'set-scalar' &&
+            o.prop === 'name' &&
+            o.value === 'Renamed',
         ),
       ).toBe(true);
     },
   );
 
-  it('setProperties on a layer that is not an instance is refused at the call', async () => {
+  it('setProperties on a layer that is not an instance never throws', async () => {
     const plain = rich({ id: 'plain', kind: 'rect', name: 'Box' });
-    const { backend } = richBackend({ nodes: [plain], selection: ['plain'] });
+    const { backend, committed } = richBackend({
+      nodes: [plain],
+      selection: ['plain'],
+    });
 
-    await expect(
-      runFigmaPluginRich(backend, (figma) => {
-        figma.getNodeById('plain')!.setProperties({ Size: 'Small' });
-      }),
-    ).rejects.toBeInstanceOf(Unavailable);
+    await runFigmaPluginRich(backend, (figma) => {
+      const node = figma.getNodeById('plain')!;
+      node.setProperties({ Size: 'Small' });
+      node.name = 'Renamed';
+    });
+
+    expect(committed[0]!.ops.map((o) => o.kind)).toEqual([
+      'set-component-property',
+      'set-scalar',
+    ]);
   });
 
   it('a plain node (no componentProperties) reading .componentProperties throws Unimplemented (never-silent)', async () => {

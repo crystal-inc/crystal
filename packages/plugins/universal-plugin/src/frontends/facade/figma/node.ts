@@ -15,7 +15,7 @@ import {
 } from '../../../convert/figma';
 import { Unavailable } from '../../../errors';
 import {
-  stageComponentProperties,
+  acceptedComponentPropertyWrites,
   stagedNodeProxy,
   type RichCtx,
   type StagedNodeHost,
@@ -149,10 +149,11 @@ export interface FigmaNode {
    * figma `instance.setProperties({ [name]: value })`: set one or more
    * component/variant properties on THIS instance. Each entry stages one
    * `set-component-property` op (keyed by the property's stable host key). Present
-   * on every node (a write), but only an instance can carry these properties. On
-   * a rich run a property the instance lacks, a value of the wrong type or a
-   * non-instance target throws `Unavailable` at the call, staging nothing;
-   * otherwise the backend adapter rejects it at commit, never a silent no-op.
+   * on every node (a write), but only an instance can carry these properties. An
+   * entry the instance cannot take (a property its component lacks, a value of the
+   * wrong type, a non-instance target) never throws: the commit skips it with a
+   * `componentProperty` degrade warning and the rest of the action lands. It never
+   * reads back as set.
    */
   setProperties(values: Record<string, string | boolean>): void;
   setPluginData(key: string, value: string): void;
@@ -225,7 +226,8 @@ export function figmaNodeProxy(
     setProperties(values: Record<string, string | boolean>): void {
       // figma's setProperties writes many at once; the neutral op is per-property,
       // so fan the record out into one `set-component-property` op per entry.
-      stageComponentProperties('figma', staged, richCtx?.rich, values);
+      for (const [defId, value] of Object.entries(values))
+        staged.setComponentProperty(defId, value);
     },
   };
   const rich = richCtx?.rich;
@@ -241,7 +243,10 @@ export function figmaNodeProxy(
   const variantMembers = variants && {
     get variantProperties(): Record<string, string> {
       const values = { ...variants };
-      for (const [key, value] of staged.componentPropertyWrites()) {
+      for (const [key, value] of acceptedComponentPropertyWrites(
+        staged,
+        rich!,
+      )) {
         if (key in values && typeof value === 'string') values[key] = value;
       }
       return values;
@@ -251,7 +256,10 @@ export function figmaNodeProxy(
   const componentMembers = properties && {
     get componentProperties(): Record<string, ComponentPropertyValue> {
       const values = { ...properties };
-      for (const [key, value] of staged.componentPropertyWrites()) {
+      for (const [key, value] of acceptedComponentPropertyWrites(
+        staged,
+        rich!,
+      )) {
         const previous = values[key];
         values[key] = previous
           ? { ...previous, value }

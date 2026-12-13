@@ -113,30 +113,33 @@ describe('penpot façade: VARIANT axes map, typed component properties throw Una
     expect(String(op.ref)).toBe('inst');
   });
 
-  it('setVariantProperty for an axis the component lacks is refused at the call; the rest of the run commits', async () => {
+  it('setVariantProperty for an axis the component lacks never throws and never reads back as set', async () => {
     const { backend, committed } = richBackend({
       nodes: [variantInstance],
       selection: ['inst'],
     });
 
-    const refusal = await runPenpotPluginRich(backend, (penpot) => {
+    const variants = await runPenpotPluginRich(backend, (penpot) => {
       const shape = penpot.selection[0]!;
-      let error: unknown;
-      try {
-        shape.setVariantProperty('Color', 'Red');
-      } catch (caught) {
-        error = caught;
-      }
+      shape.setVariantProperty('Color', 'Red');
+      shape.setVariantProperty('Size', 'Small');
       shape.name = 'Renamed';
-      return { error, variants: shape.variantProps };
+      return shape.variantProps;
     });
 
-    expect(refusal.error).toBeInstanceOf(Unavailable);
-    expect((refusal.error as Unavailable).reason).toContain('"Color"');
-    // The refused axis never reads back as set.
-    expect(refusal.variants).toEqual({ Size: 'Large', State: 'Hover' });
+    // The valid axis reads back; the one the instance lacks does not.
+    expect(variants).toEqual({ Size: 'Small', State: 'Hover' });
+    // Both are staged: the backend skips Color with a degrade warning, and the
+    // rest of the run commits.
     const ops = committed[0]!.ops;
-    expect(ops.some((o) => o.kind === 'set-component-property')).toBe(false);
+    expect(
+      ops.flatMap((o) =>
+        o.kind === 'set-component-property' ? [[o.defId, o.value]] : [],
+      ),
+    ).toEqual([
+      ['Color', 'Red'],
+      ['Size', 'Small'],
+    ]);
     expect(
       ops.some(
         (o) =>

@@ -2,6 +2,27 @@ import type { HostId } from './host';
 import type { NodeId } from './ir/operation';
 
 /**
+ * Every nuance a degrade can report, the one list both the type and the wire
+ * check (a Crystal RPC response) read, so a new producer is accepted everywhere.
+ * `componentProperty` is a component/variant property write an instance cannot
+ * take (a property its component lacks, a value of the wrong type, a layer that
+ * is not an instance): that write is skipped and the rest of the action lands.
+ */
+export const DEGRADE_FIELDS = [
+  'gradientShear',
+  'gradientGeometry',
+  'strokeDash',
+  'imageScaleMode',
+  'textStructure',
+  'perSideStrokeWidth',
+  'layoutStrokeParticipation',
+  'programItem',
+  'componentProperty',
+] as const;
+
+export type DegradeField = (typeof DEGRADE_FIELDS)[number];
+
+/**
  * A lossy-but-continue conversion loss, reported by a converter at the boundary.
  *
  * Distinct from {@link import('./errors').Unavailable}: an `Unavailable` is a HARD
@@ -12,19 +33,11 @@ import type { NodeId } from './ir/operation';
  * OR lands-with-maybe-a-warning, never both.
  *
  * A NEW degrade producer is a converter that returns a non-empty `degrades` array:
- * no engine change needed; the `field` union just grows.
+ * no engine change needed; {@link DEGRADE_FIELDS} just grows.
  */
 export interface DegradeDetail {
-  /** Which nuance was lost. Extensible: a new producer adds a member. */
-  field:
-    | 'gradientShear'
-    | 'gradientGeometry'
-    | 'strokeDash'
-    | 'imageScaleMode'
-    | 'textStructure'
-    | 'perSideStrokeWidth'
-    | 'layoutStrokeParticipation'
-    | 'programItem';
+  /** Which nuance was lost. Extensible: a new producer adds a member to {@link DEGRADE_FIELDS}. */
+  field: DegradeField;
   /** Human-readable reason, same voice as {@link import('./errors').Unavailable}'s `reason`. */
   reason: string;
   /** The lossy neutral input that couldn't cross faithfully. */

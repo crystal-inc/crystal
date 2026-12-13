@@ -9,6 +9,7 @@ import {
   nodeId,
 } from '../../ir/operation';
 import type { RichNodeSnapshot } from '../../ir/read';
+import { componentPropertyProblem } from '../../ir/componentProperty';
 import type { ExportNodeOptions, PluginExport } from '../session/types';
 import type { StagedAll } from '../universal/recorder';
 import { assertExportTargetSupported } from '../runtime/export';
@@ -205,52 +206,17 @@ export function stagedNodeProxy<Node, HostPaint, ExportConfig>(
 }
 
 /**
- * Stage component/variant property writes on an instance, refusing at the call
- * a property the instance does not have or a value of the wrong type, so the
- * plugin learns what went wrong and its other changes still commit. Every entry
- * is checked before any is staged. Only a rich read knows the instance's
- * properties: without one the commit stays the judge.
+ * The component/variant property writes staged on this node in the current
+ * action that the instance can take, for its property reads. A write the instance
+ * cannot take (a property its component lacks, a value of the wrong type) is
+ * still staged, so the commit skips it with a `componentProperty` degrade
+ * warning, but it never reads back as set.
  */
-export function stageComponentProperties(
-  host: HostId,
+export function acceptedComponentPropertyWrites(
   staged: StagedAll,
-  rich: RichNodeSnapshot | undefined,
-  values: Readonly<Record<string, string | boolean>>,
-): void {
-  if (rich) {
-    for (const [defId, value] of Object.entries(values)) {
-      const problem = componentPropertyProblem(rich, defId, value);
-      if (problem)
-        throw new Unavailable('node.setComponentProperty', host, problem);
-    }
-  }
-  for (const [defId, value] of Object.entries(values))
-    staged.setComponentProperty(defId, value);
-}
-
-function componentPropertyProblem(
   rich: RichNodeSnapshot,
-  defId: string,
-  value: string | boolean,
-): string | null {
-  const { variantProperties, componentProperties } = rich;
-  if (variantProperties === undefined && componentProperties === undefined)
-    return 'the layer is not a component instance';
-  const type =
-    ownEntry(componentProperties, defId)?.type ??
-    (ownEntry(variantProperties, defId) === undefined ? undefined : 'variant');
-  if (type === undefined) return `the component has no property "${defId}"`;
-  const expected = type === 'boolean' ? 'boolean' : 'string';
-  return typeof value === expected
-    ? null
-    : `the component property "${defId}" takes a ${expected} value`;
-}
-
-function ownEntry<T>(
-  record: Readonly<Record<string, T>> | undefined,
-  key: string,
-): T | undefined {
-  return record && Object.prototype.hasOwnProperty.call(record, key)
-    ? record[key]
-    : undefined;
+): [string, string | boolean][] {
+  return [...staged.componentPropertyWrites()].filter(
+    ([defId, value]) => componentPropertyProblem(rich, defId, value) === null,
+  );
 }

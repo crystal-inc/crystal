@@ -32,11 +32,11 @@ import {
   type PluginModule,
 } from '@crystal/universal-plugin/session';
 import {
-  Unavailable,
   colorVariable,
   nodeId,
   variableRef,
   variableSetRef,
+  type DegradeWarning,
   type HostId,
 } from '@crystal/universal-plugin';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
@@ -486,7 +486,7 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
     });
   });
 
-  it('refuses a property the instance lacks at the call, and commits the rest of the action', async () => {
+  it('skips a property the instance lacks with a warning, and commits the rest of the action', async () => {
     const pageId = doc.getPages()[0]!.id;
     const graph = doc.getPage(pageId)!.sceneGraph;
     const sizeAxis = variantAxisId('axis-size');
@@ -516,13 +516,17 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
       });
     });
     const instanceId = (
-      await createInstance({ componentSetId: setId, position: { x: 900, y: 0 } })
+      await createInstance({
+        componentSetId: setId,
+        position: { x: 900, y: 0 },
+      })
     ).data!.instanceId;
     useSelectionStore.setState(selectionState([instanceId]));
     const baseUndo = doc.undo.undoStackLength;
 
-    let refusal: unknown;
     let seen: Record<string, string> | undefined;
+    let shown: Record<string, string> | undefined;
+    const warnings: DegradeWarning[] = [];
     await openPlugin(
       {
         main(api) {
@@ -534,12 +538,10 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
             setProperties(values: Record<string, string>): void;
           };
           seen = node.variantProperties;
-          try {
-            node.setProperties({ Color: 'Red' });
-          } catch (error) {
-            refusal = error;
-          }
-          node.setProperties({ [sizeAxis]: 'Large' });
+          // One call mixing a property the component lacks with a valid one:
+          // nothing throws, the valid entry lands, the other is skipped.
+          node.setProperties({ Color: 'Red', [sizeAxis]: 'Large' });
+          shown = node.variantProperties;
           node.name = 'Big button';
           node.opacity = 0.5;
           figma.createRectangle().name = 'Note';
@@ -547,11 +549,18 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
       },
       'figma',
       surface,
-      { doc },
+      { doc, onDegrade: (warning) => warnings.push(warning) },
     );
 
     expect(seen).toEqual({ [sizeAxis]: 'Small' });
-    expect(refusal).toBeInstanceOf(Unavailable);
+    expect(shown).toEqual({ [sizeAxis]: 'Large' });
+    expect(warnings).toEqual([
+      expect.objectContaining({
+        field: 'componentProperty',
+        reason: 'the component has no property "Color"',
+        host: 'crystal',
+      }),
+    ]);
     // An instance's own edits are overrides: read the instance as it shows.
     const instance = resolveSceneTarget({
       pageId,

@@ -76,6 +76,31 @@ describe('createCrystalRpcBackend', () => {
     });
   });
 
+  it('accepts every degrade field the host can report, a skipped component property included', async () => {
+    const warning = {
+      host: 'crystal',
+      ref: 'node_1',
+      field: 'componentProperty',
+      reason: 'the component has no property "Color"',
+      from: { defId: 'Color', value: 'Red' },
+      to: null,
+    };
+    const backend = createCrystalRpcBackend(async () => ({
+      warnings: [warning],
+    }));
+
+    await expect(
+      backend.commit('Set', [
+        {
+          kind: 'set-component-property',
+          ref: nodeId('node_1'),
+          defId: 'Color',
+          value: 'Red',
+        },
+      ]),
+    ).resolves.toEqual([{ ...warning, ref: nodeId('node_1') }]);
+  });
+
   it('fails closed on malformed host responses', async () => {
     const backend = createCrystalRpcBackend(async () => ({
       nodes: [{ id: 'node_1' }],

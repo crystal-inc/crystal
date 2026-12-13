@@ -1,5 +1,5 @@
 import type { JsonValue, PluginOperationKind } from '@crystal/plugin-runtime';
-import type { DegradeWarning } from '../../degrade';
+import { DEGRADE_FIELDS, type DegradeWarning } from '../../degrade';
 import {
   nodeId,
   type NodeId,
@@ -38,12 +38,7 @@ const NODE_KINDS = new Set<ReadableNodeKind>([
   'slice',
   'section',
 ]);
-const DEGRADE_FIELDS = new Set<DegradeWarning['field']>([
-  'gradientShear',
-  'strokeDash',
-  'imageScaleMode',
-  'textStructure',
-]);
+const DEGRADE_FIELD_SET = new Set<string>(DEGRADE_FIELDS);
 
 function record(
   value: JsonValue,
@@ -98,7 +93,7 @@ function warning(value: JsonValue): DegradeWarning | undefined {
     candidate.host !== 'crystal' ||
     typeof candidate.ref !== 'string' ||
     typeof candidate.field !== 'string' ||
-    !DEGRADE_FIELDS.has(candidate.field as DegradeWarning['field']) ||
+    !DEGRADE_FIELD_SET.has(candidate.field) ||
     typeof candidate.reason !== 'string' ||
     !Object.hasOwn(candidate, 'from') ||
     !Object.hasOwn(candidate, 'to')

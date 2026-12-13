@@ -86,10 +86,12 @@ interface StagedBase {
    * node (`defId` = the property's stable host key). NOT a settable field (it has
    * no create-config route): a dedicated emit method, so it lives on the handle
    * for the façade's `setProperties`/`setVariantProperty` to call. The op is ALWAYS
-   * staged here; whether the TARGET is a valid carrier is a HOST-adapter decision at
-   * commit: only an instance carries these properties, so figma / crystal reject a
-   * non-instance target with a typed `Unavailable`, and penpot rejects typed props
-   * outright (penpot#7518). It is NEVER a silent no-op at the host.
+   * staged here; whether the TARGET can take it is a HOST-adapter decision at
+   * commit. Crystal skips a write the instance cannot take (a property its
+   * component lacks, a value of the wrong type, a non-instance target) with a
+   * `componentProperty` degrade warning and lands the rest of the action; figma
+   * rejects a non-instance target with a typed `Unavailable`, and penpot rejects
+   * typed props outright (penpot#7518). It is NEVER a silent no-op at the host.
    */
   setComponentProperty(defId: string, value: string | boolean): void;
   setPrivatePluginData(key: string, value: string): void;

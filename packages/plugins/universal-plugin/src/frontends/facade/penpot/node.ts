@@ -19,7 +19,7 @@ import {
 } from '../../../convert/penpot';
 import { Unavailable } from '../../../errors';
 import {
-  stageComponentProperties,
+  acceptedComponentPropertyWrites,
   stagedNodeProxy,
   type RichCtx,
   type StagedNodeHost,
@@ -238,9 +238,9 @@ export function penpotShapeProxy(
     },
     // VARIANT axis set maps (penpot's variant model); the neutral op is per-property.
     setVariantProperty(property: string, value: string): void {
-      stageComponentProperties('penpot', staged, richCtx?.rich, {
-        [property]: value,
-      });
+      // An axis the instance lacks never throws: the commit skips it with a
+      // `componentProperty` degrade warning, and it never reads back as set.
+      staged.setComponentProperty(property, value);
     },
     // TYPED props are unavailable on penpot: both the read and the bulk setter throw
     // `Unavailable` (never-silent) rather than exposing a shape penpot can't back.
@@ -279,8 +279,11 @@ export function penpotShapeProxy(
   const variantMembers = variants && {
     get variantProps(): Record<string, string> {
       const values = { ...variants };
-      for (const [key, value] of staged.componentPropertyWrites()) {
-        if (typeof value === 'string') values[key] = value;
+      for (const [key, value] of acceptedComponentPropertyWrites(
+        staged,
+        rich!,
+      )) {
+        if (key in values && typeof value === 'string') values[key] = value;
       }
       return values;
     },

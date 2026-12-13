@@ -16,7 +16,8 @@ import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../../flexLayout';
 import { Unavailable } from '../../errors';
 import { assertScalarValue } from '../scalarValue';
 import { crystalConverter } from '../../convert/crystal';
-import type { DegradeSink } from '../../degrade';
+import type { DegradeSink, DegradeWarning } from '../../degrade';
+import { componentPropertyProblem } from '../../ir/componentProperty';
 import type {
   CrystalCornerRadius,
   CrystalFill,
@@ -353,21 +354,47 @@ export function crystalAdapter(
    * dedicated `surface.setInstanceProperty` (one call per `defId → value`). Shared
    * by the new- and existing-node flush paths so an instance created + configured
    * in one stream, or an existing instance re-configured, both land the same way.
+   * A write the instance cannot take (a property its component lacks, a value of
+   * the wrong type, a layer that is not an instance) is skipped with a
+   * `componentProperty` degrade, judged against the node's rich read before the
+   * call and by the host's own refusal after it, so the rest of the action lands.
    */
   const drainComponentProperties = async (
+    ref: NodeId,
     id: string,
     handle: CrystalHandle,
-  ): Promise<void> => {
-    if (!handle.componentProperties) return;
+  ): Promise<DegradeWarning[]> => {
+    if (!handle.componentProperties) return [];
+    const skipped: DegradeWarning[] = [];
+    const skip = (
+      defId: string,
+      value: string | boolean,
+      reason: string,
+    ): void => {
+      skipped.push({
+        field: 'componentProperty',
+        reason,
+        from: { defId, value },
+        to: null,
+        host: 'crystal',
+        ref,
+      });
+    };
+    const current =
+      handle.refKind === 'existing' ? await surface.getNodeRich(id) : null;
     for (const [defId, value] of Object.entries(handle.componentProperties)) {
+      const problem = current
+        ? componentPropertyProblem(current, defId, value)
+        : null;
+      if (problem) {
+        skip(defId, value, problem);
+        continue;
+      }
       const r = await surface.setInstanceProperty({ nodeId: id, defId, value });
       if (!r.ok)
-        throw new Unavailable(
-          'flush',
-          'crystal',
-          r.error?.message ?? 'setInstanceProperty failed',
-        );
+        skip(defId, value, r.error?.message ?? 'setInstanceProperty failed');
     }
+    return skipped;
   };
 
   return {
@@ -755,7 +782,8 @@ export function crystalAdapter(
         if (!handle.removed || handle.groupMembers) await materialize(handle);
       }
 
-      for (const handle of ctx.nodes.values()) {
+      const warnings: DegradeWarning[] = [];
+      for (const [ref, handle] of ctx.nodes) {
         if (handle.removed) {
           if (handle.realId !== undefined) {
             const result = await surface.removeNode({
@@ -831,7 +859,7 @@ export function crystalAdapter(
           if (!result.ok)
             fail(result.error?.message ?? 'setTextContent failed');
         }
-        await drainComponentProperties(id, handle);
+        warnings.push(...(await drainComponentProperties(ref, id, handle)));
         for (const [key, value] of handle.privatePluginData ?? []) {
           const result = await surface.setPrivatePluginData({
             targetId: id,
@@ -888,6 +916,7 @@ export function crystalAdapter(
           'createVariable returned no variable id',
         );
       }
+      return warnings;
     },
     rollback: async (ctx) => {
       // A deferred flush can fail after earlier creates have materialized. Remove
