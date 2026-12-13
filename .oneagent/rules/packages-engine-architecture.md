@@ -1407,6 +1407,14 @@ hitTest(graph, worldPoint, sliceOutlineTolerance?, fullHitIds?, candidateIds?, g
   // picks a layer to act on passes 'pass-through': a locked layer and its
   // subtree are skipped like hidden ones, so the point resolves to what lies
   // beneath or to the parent.
+isLockedOnCanvas(graph, nodeId)              // the lock rule: the node or an ancestor is locked
+isTargetLockedOnCanvas(graph, target)        // the same, for a scene target (an instance layer asks its instance)
+instanceLayersLockedOnCanvas(layers)         // the layers of a resolved instance tree a lock holds, from its main component
+  // ONE rule for every canvas gate (`scene/canvasLock.ts`): a lock protects a
+  // layer, and everything inside it, from the canvas only: pointing, the
+  // marquee, a label press, a drag, a nudge, a canvas command. The Layers
+  // panel still selects it and the properties panel and agents still edit it;
+  // the property decision does not consult the lock.
 nodeHitDistance(graph, id, worldPoint, sliceOutlineTolerance?, fullHitIds?, maxDistance?, effectiveBox?)
   // the smallest grabTolerance at which hitTest would take the point for this
   // node; 0 when the pointer is on it, Infinity when no tolerance ever will.

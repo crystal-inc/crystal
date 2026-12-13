@@ -518,6 +518,29 @@ describe('NodeDragInteraction: translation via presence', () => {
     }
   });
 
+  it('refuses a layer selected from the Layers panel inside a locked frame', () => {
+    const { drag, graph, presence, rec, canvasRect } = setup();
+    try {
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+        }),
+        id: 'lf',
+      });
+      graph.moveNode('r1', 'lf');
+      graph.updateComponent('lf', 'appearance', { locked: true });
+      expect(graph.getNode('r1')!.components.appearance.locked).toBe(false);
+
+      expect(press(drag, 'r1', 50, 50)).toBe(false);
+      drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+      expect(presence.current).toBeNull();
+      expect(rec.commits).toEqual([]);
+    } finally {
+      drag.destroy();
+      graph.destroy();
+    }
+  });
+
   it('keeps selection chrome through a click that moves and writes nothing', async () => {
     const { drag, context, graph, presence, rec, canvasRect } = setup({
       select: ['r1'],

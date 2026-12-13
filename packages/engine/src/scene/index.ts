@@ -146,6 +146,11 @@ export { collectionItemIndexByIdentity } from './collectionItemIdentity';
 export { mintCollectionItemId } from './collectionItems';
 export { hitTest, nodeHitDistance, type EffectiveNodeBox } from './traversal';
 export {
+  instanceLayersLockedOnCanvas,
+  isLockedOnCanvas,
+  isTargetLockedOnCanvas,
+} from './canvasLock';
+export {
   distanceToPlacedBox,
   nodeClipContainsPoint,
   nodeBoxDistance,

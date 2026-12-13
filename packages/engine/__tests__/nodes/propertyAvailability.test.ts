@@ -11,13 +11,15 @@ it('visits a homogeneous selection once before repeated property decisions', () 
   let reads = 0;
   const targets = Array.from({ length: 400 }, () => {
     const node = createNode('rect');
-    Object.defineProperty(node.components.appearance, 'locked', {
+    const target = { node, target: nodeSceneTarget(node.id) };
+    Object.defineProperty(target, 'readOnly', {
+      enumerable: true,
       get() {
         reads++;
         return false;
       },
     });
-    return { node, target: nodeSceneTarget(node.id) };
+    return target;
   });
   const resolve = preparePropertyAvailability(targets);
   expect(reads).toBe(400);
@@ -39,7 +41,7 @@ it('keeps the empty selection unavailable', () => {
   });
 });
 
-it('keeps distinct lock, read-only and occurrence decisions in one shape kind', () => {
+it('keeps distinct read-only and occurrence decisions in one shape kind, whatever the lock', () => {
   const make = () => {
     const node = createNode('rect');
     return { node, target: nodeSceneTarget(node.id) };

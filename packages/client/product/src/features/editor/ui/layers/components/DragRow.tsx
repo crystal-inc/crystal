@@ -11,6 +11,7 @@ export interface LayersDragRowProps {
   depth: number;
   hasChildren: boolean;
   isDropTarget?: boolean;
+  lockedByAncestor?: boolean;
   insertLineBefore?: boolean;
   insertLineAfter?: boolean;
 }
@@ -26,6 +27,7 @@ export const LayersDragRow = memo(function LayersDragRow({
   depth,
   hasChildren,
   isDropTarget,
+  lockedByAncestor,
   insertLineBefore,
   insertLineAfter,
 }: LayersDragRowProps) {
@@ -45,6 +47,7 @@ export const LayersDragRow = memo(function LayersDragRow({
         depth={depth}
         hasChildren={hasChildren}
         isDropTarget={isDropTarget}
+        lockedByAncestor={lockedByAncestor}
       />
     </DraggableRow>
   );

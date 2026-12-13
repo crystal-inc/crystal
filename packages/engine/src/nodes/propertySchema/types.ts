@@ -53,7 +53,7 @@ export interface EditTargetContext {
   readonly readOnly?: boolean;
   /**
    * The write re-resolves a value the document already declares (a bound
-   * Token re-evaluated), not an edit of the layer: a lock does not stop it.
+   * Token re-evaluated), not an edit of the layer.
    */
   readonly reevaluation?: boolean;
 }

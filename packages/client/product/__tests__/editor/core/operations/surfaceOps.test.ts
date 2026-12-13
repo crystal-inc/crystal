@@ -63,7 +63,7 @@ function rectAt(id: string, x: number, y: number, w = 10, h = 10): BaseNode {
 }
 
 describe('updateComponent (plugin surface)', () => {
-  it('keeps the canonical node lock on component and legacy node writes', async () => {
+  it('writes a locked node: a lock protects the canvas, not the document', async () => {
     const { doc, graph } = await setup();
     await doc.atomic('seed', () => {
       graph.addNode({
@@ -72,26 +72,22 @@ describe('updateComponent (plugin surface)', () => {
         name: 'Original',
       });
     });
-    const baseline = doc.undo.undoStackLength;
 
     const result = await updateComponent({
       nodeId: 'locked',
       key: 'transform',
       patch: { x: 40 },
     });
-
-    expect(result.ok).toBe(false);
-    expect(graph.getNode('locked')!.components.transform.x).toBe(0);
-    expect(doc.undo.undoStackLength).toBe(baseline);
+    expect(result.ok).toBe(true);
+    expect(graph.getNode('locked')!.components.transform.x).toBe(40);
 
     const rename = await updateNode({
       nodeId: 'locked',
-      patch: { name: 'Bypassed' },
+      patch: { name: 'Renamed' },
     });
-    expect(rename.ok).toBe(false);
-    expect(graph.getNode('locked')!.name).toBe('Original');
-    expect(graph.getNode('locked')!.components.transform.x).toBe(0);
-    expect(doc.undo.undoStackLength).toBe(baseline);
+    expect(rename.ok).toBe(true);
+    expect(graph.getNode('locked')!.name).toBe('Renamed');
+    expect(graph.getNode('locked')!.components.appearance.locked).toBe(true);
   });
 });
 

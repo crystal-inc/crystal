@@ -8,13 +8,16 @@ import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
 
 /**
  * Shared command/menu permission for the captured scene and exact selection.
- * `edit: 'lock'` is a command that changes only the selection's lock, which a
- * lock never refuses (otherwise a locked layer could never be unlocked).
+ * A lock protects a layer, and everything inside it, from the canvas, so a
+ * command refuses a locked selection by default. `lockedLayers: 'admit'` is
+ * for a command a lock does not stop: one that changes only the lock (or a
+ * locked layer could never be unlocked), or a deliberate edit from the Layers
+ * panel such as a rename.
  */
 export function isSceneSelectionEditable(
   selection: SceneSelection,
   context?: WorkspaceSceneContext,
-  edit: 'any' | 'lock' = 'any',
+  lockedLayers: 'refuse' | 'admit' = 'refuse',
 ): boolean {
   const doc = context?.doc ?? getCurrentDoc();
   const graph = context?.graph ?? useSceneStore.getState().graph;
@@ -30,7 +33,7 @@ export function isSceneSelectionEditable(
         components: doc.componentIndex,
       },
       false,
-      edit === 'lock',
+      lockedLayers === 'admit',
     ).enabled
   );
 }

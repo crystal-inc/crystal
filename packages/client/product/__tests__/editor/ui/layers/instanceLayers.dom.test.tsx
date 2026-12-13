@@ -76,6 +76,30 @@ describe('instance layers hierarchy', () => {
     expect(graph.getAllNodes().size).toBe(physicalNodeCount);
   });
 
+  it('offers no padlock to press on an instance layer, and shows the lock its main component sets', async () => {
+    const { graph } = await renderInstanceLayers();
+
+    // An instance's layers take the lock from their main component.
+    expect(
+      screen.queryAllByRole('button', { name: 'Lock layer Card body' }),
+    ).toEqual([]);
+    expect(screen.queryAllByRole('img', { name: 'Card body is locked' })).toEqual(
+      [],
+    );
+
+    act(() => {
+      graph.updateComponent('source-child', 'appearance', { locked: true });
+    });
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('img', { name: 'Card body is locked' }),
+      ).toHaveLength(2),
+    );
+    expect(
+      screen.queryAllByRole('button', { name: 'Unlock layer Card body' }),
+    ).toEqual([]);
+  });
+
   it('renames an instance root through its semantic empty-path name override', async () => {
     const { user, graph, firstInstanceId } = await renderInstanceLayers();
     const rawName = graph.getNode(firstInstanceId)!.name;

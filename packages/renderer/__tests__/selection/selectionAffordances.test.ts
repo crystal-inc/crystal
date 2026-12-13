@@ -173,6 +173,82 @@ describe('resolveSelectionAffordances', () => {
     expect(accessibility).toEqual([]);
   });
 
+  it('hides the controls of a layer inside a locked frame, which the Layers panel can still select', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      }),
+      id: 'parent',
+    });
+    const locked = { ...rect, id: 'locked', parentId: 'parent' };
+    graph.addNode(locked, 'parent');
+    graph.updateComponent('parent', 'appearance', { locked: true });
+    const selectedIds = new Set([locked.id]);
+    const presence = {
+      getLocalPresence: () => null,
+      getRemotePresences: () => new Map(),
+      setLocalPresence: () => undefined,
+      subscribe: () => () => undefined,
+    } as never;
+    const worldTransformCache = new WorldTransformCache();
+
+    const drawing = collectSelectionChrome({
+      viewportScale: 1,
+      selectedIds,
+      dropTargetFrameId: null,
+      graph,
+      presence,
+      worldTransformCache,
+    });
+    const hit = buildSelectionHitGeometry({
+      selectedIds,
+      graph,
+      presence,
+      worldTransformCache,
+      viewport: { x: 0, y: 0, scale: 1 },
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const accessibility = projectSelectionHandleControls(
+      graph,
+      locked.id,
+      { x: 0, y: 0, scale: 1 },
+      8,
+    );
+    const drawnCorners = collectCornerHandlesChrome({
+      selectedIds,
+      transformActive: false,
+      scale: 1,
+      graph,
+      presence,
+      worldTransformCache,
+    });
+    const hitCorners = buildCornerRadiusHitHandles({
+      selectedIds,
+      graph,
+      presence,
+      worldTransformCache,
+      viewport: { x: 0, y: 0, scale: 1 },
+    });
+    const accessibleCorners = projectCornerRadiusControls(
+      graph,
+      locked.id,
+      { x: 0, y: 0, scale: 1 },
+      8,
+    );
+
+    expect(drawing.selection).toHaveLength(1);
+    expect(drawing.selection[0]!.showHandles).toBe(false);
+    expect(drawing.sizeBadges).toHaveLength(1);
+    expect(hit.handles).toEqual([]);
+    expect(hit.corners).toEqual([]);
+    expect(accessibility).toEqual([]);
+    expect(drawnCorners).toBeNull();
+    expect(hitCorners).toEqual([]);
+    expect(accessibleCorners).toEqual([]);
+  });
+
   it('hides locked and text-edit controls consistently across drawing, hit testing and accessibility', () => {
     const graph = createStandaloneSceneGraph();
     const locked = { ...rect, id: 'locked' };

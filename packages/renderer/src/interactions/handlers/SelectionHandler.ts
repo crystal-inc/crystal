@@ -16,6 +16,7 @@ import {
 } from '@repo/engine/geometry';
 import {
   findClickTarget,
+  isLockedOnCanvas,
   resolveClickTarget,
   nodeHitDistance,
   nodeSceneTarget,
@@ -580,6 +581,7 @@ export class SelectionHandler extends BaseInputHandler {
       worldPoint,
       screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, state.getViewport()),
       screenDistanceToWorld(GRAB_HIT_PADDING, state.getViewport()),
+      'pass-through',
     );
     if (!hit) return null;
     return {
@@ -597,6 +599,8 @@ export class SelectionHandler extends BaseInputHandler {
    * A name label is the weakest grab surface: content drawn under the pointer
    * wins over it, except the label's owner and its ancestors, which the label
    * sits on by construction. Content within grab reach only still loses.
+   * A locked container's label is no surface at all (the engine's lock rule):
+   * the press and the hover fall through to what lies under it.
    */
   private labelHitAt(
     canvasPoint: Point,
@@ -607,7 +611,9 @@ export class SelectionHandler extends BaseInputHandler {
   ): LabelHit | null {
     const labels =
       this.context.getPlugin<ContainerLabelHitProvider>('containerLabels');
-    const label = labels?.hitTestLabel(canvasPoint.x, canvasPoint.y) ?? null;
+    const hit = labels?.hitTestLabel(canvasPoint.x, canvasPoint.y) ?? null;
+    const label =
+      hit && isLockedOnCanvas(graph, hit.nodeId) ? null : hit;
     if (label === null || rawHitId === null || rawHitId === label.nodeId)
       return label;
     if (graph.getAncestors(label.nodeId).some((node) => node.id === rawHitId))
