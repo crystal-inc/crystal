@@ -154,7 +154,8 @@ export const COMPONENT_CONFIG: ComponentConfigMap = {
   // Cycle prevention: a subtree cannot enter the tree of any componentSet it
   // renders, directly or through the instances inside the sets it renders
   // (X into Y while X already holds an instance of Y, at any depth). Sets are
-  // followed through this graph, so a set defined on another page ends the walk.
+  // followed through `getDescendants`, which `canAcceptChildInGraph` extends to
+  // sets on other pages when the document supplies them.
   // Hover: instances render as a texture snapshot of the active variant,
   // so they're leaf-like for selection purposes; force `'body'`.
   instance: {

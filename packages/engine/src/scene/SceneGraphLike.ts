@@ -104,6 +104,15 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   getNodeLive(id: string): BaseNode | undefined;
   getParent(id: string): BaseNode | null;
   getChildren(id: string): BaseNode[];
+  /**
+   * The layers of a component set defined on ANOTHER page, as its own page
+   * holds them, or `undefined` when no set by that id is reachable from this
+   * graph's page. Supplied by the document that owns the page; a standalone
+   * graph has no other pages.
+   */
+  getComponentSourceDescendants?(
+    componentSetId: string,
+  ): readonly BaseNode[] | undefined;
   /** Immutable authored sibling order. Unavailable for transaction-local or projected hierarchies. */
   captureSettledChildOrder?():
     ReadonlyMap<string | null, readonly string[]> | undefined;

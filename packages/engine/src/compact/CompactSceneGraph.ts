@@ -324,6 +324,23 @@ export class CompactSceneGraph
     this.classifySource = classifier ?? this.classifyOwnWrites;
   }
 
+  private componentSources:
+    ((componentSetId: string) => readonly BaseNode[] | undefined) | null = null;
+
+  /** See `SceneGraph.setComponentSources`. */
+  setComponentSources(
+    lookup:
+      ((componentSetId: string) => readonly BaseNode[] | undefined) | null,
+  ): void {
+    this.componentSources = lookup;
+  }
+
+  getComponentSourceDescendants(
+    componentSetId: string,
+  ): readonly BaseNode[] | undefined {
+    return this.componentSources?.(componentSetId);
+  }
+
   setHooks(hooks: NodeLifecycleHooks): void {
     this.hooks = hooks;
   }

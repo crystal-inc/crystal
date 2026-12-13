@@ -445,6 +445,9 @@ export function canAcceptChildInGraph(
   graph: {
     getAncestors(id: string): BaseNode[];
     getDescendants(id: string): BaseNode[];
+    getComponentSourceDescendants?(
+      componentSetId: string,
+    ): readonly BaseNode[] | undefined;
   },
   parent: BaseNode,
   child: BaseNode,
@@ -453,7 +456,14 @@ export function canAcceptChildInGraph(
     parent,
     child,
     () => graph.getAncestors(parent.id),
-    (id) => graph.getDescendants(id),
+    (id) => {
+      // A component set on another page is not in this graph: the document
+      // supplies its layers, so a cycle through it is still seen.
+      const local = graph.getDescendants(id);
+      if (local.length > 0) return local;
+      const elsewhere = graph.getComponentSourceDescendants?.(id);
+      return elsewhere ? [...elsewhere] : local;
+    },
   );
 }
 

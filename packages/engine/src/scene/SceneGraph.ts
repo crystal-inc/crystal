@@ -445,6 +445,27 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     this.classifySource = classifier ?? this.classifyOwnWrites;
   }
 
+  private componentSources:
+    ((componentSetId: string) => readonly BaseNode[] | undefined) | null = null;
+
+  /**
+   * Install the document's lookup of component sets on other pages, so the
+   * placement rule follows an instance whose set lives elsewhere (see
+   * `SceneGraphLike.getComponentSourceDescendants`). `null` removes it.
+   */
+  setComponentSources(
+    lookup:
+      ((componentSetId: string) => readonly BaseNode[] | undefined) | null,
+  ): void {
+    this.componentSources = lookup;
+  }
+
+  getComponentSourceDescendants(
+    componentSetId: string,
+  ): readonly BaseNode[] | undefined {
+    return this.componentSources?.(componentSetId);
+  }
+
   private readonly classifyOwnWrites: SceneChangeSourceClassifier = ({
     local,
     origin,
