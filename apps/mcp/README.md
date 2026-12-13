@@ -45,8 +45,27 @@ it closes, the desktop binds the address, and an agent connected by address is
 answered 404 on its next request and initializes again with the desktop's relay.
 The bridge borrows the desktop's relay from then on. A foreign listener, another
 installation, a desktop's relay or one holding an editor keeps its address, and
-a relay without the endpoint (builds before it) answers 404 and is treated as
-before, so the endpoint needs no protocol version. A stdio bridge's error tells
+the endpoint needs no protocol version. A relay without it (builds before it)
+answers 404; when that relay is older (another protocol or other settings) and
+the process listening there is a stdio bridge's worker staged for this
+installation's connection file (`<tmp>/crystal-mcp-worker-*/mcp-worker.mjs
+<connection.json>`, the form of every build with fixed addresses), the desktop
+ends it with SIGTERM (`src/retireOlderWorker.ts`): it closes its sessions and
+relay as when its client quits, and its bridge starts a worker of the installed
+build on its next request, which borrows the desktop's relay. The bridge
+process itself, which the agent app talks to, is never ended.
+
+A desktop that still cannot bind its own address serves on another port, and
+publishes it in `connection.json` for stdio clients. While this
+installation's own relay holds the address (one too old to end, or serving an
+editor), agent apps keep the address: a running agent keeps the address it
+started with, so moving them would strand it on a port nobody else uses. Only
+a listener that is not this installation's moves them, as before. Either way
+the desktop takes its address back as soon as it can, without a restart
+(`claimLocalAddress`, tried every 2 s and on every `resolve`, since nothing
+announces a port's release): it binds there, republishes discovery, closes
+the relay it used meanwhile so its editor resolves again, and moves agent apps
+back. A stdio bridge's error tells
 "no relay reachable" apart from "relay running, no signed-in Crystal", and its
 worker's stderr goes to the client's log for the server.
 Crystal must be open and signed in
