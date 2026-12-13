@@ -179,10 +179,23 @@ describe('linear-gradient', () => {
     for (const text of [
       'linear-gradient(#ff0000, #0000ff)',
       'linear-gradient(90deg, #ff0000, #0000ff)',
-      'linear-gradient(45deg, #ff0000, #0000ff)',
+      'linear-gradient(to top right, #ff0000, #0000ff)',
       'linear-gradient(200.5deg, #ff0000 10%, #0000ff 90%)',
     ]) {
       expect(printCssGradient(read(text))).toBe(text);
+    }
+  });
+
+  it('prints a corner angle as its keyword, which says what the model draws', () => {
+    for (const [degrees, corner] of [
+      [45, 'top right'],
+      [135, 'bottom right'],
+      [225, 'bottom left'],
+      [315, 'top left'],
+    ] as const) {
+      expect(
+        printCssGradient(read(`linear-gradient(${degrees}deg, red, blue)`)),
+      ).toBe(`linear-gradient(to ${corner}, #ff0000, #0000ff)`);
     }
   });
 

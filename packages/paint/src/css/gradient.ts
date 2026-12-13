@@ -103,6 +103,14 @@ const SIDE_DEGREES: Record<string, number> = {
   'left top': 315,
 };
 
+/** The corner keyword CSS writes for each corner angle, as printed. */
+const CORNER_KEYWORDS: Record<number, string> = {
+  45: 'top right',
+  135: 'bottom right',
+  225: 'bottom left',
+  315: 'top left',
+};
+
 function readDirection(text: string): number | undefined {
   const words = splitCssWords(text.toLowerCase());
   if (words[0] !== 'to') return cssAngle(text);
@@ -542,7 +550,15 @@ function candidate(paint: GradientPaint): string | null {
   switch (paint.type) {
     case 'linear-gradient': {
       const degrees = wrap(paint.angle + 90, 360);
-      const head = degrees === 180 ? '' : `${formatCssNumber(degrees)}deg, `;
+      // The model draws a corner angle corner to corner on any element, which
+      // CSS says with the keyword; `45deg` would mean another line off a square.
+      const corner = CORNER_KEYWORDS[degrees];
+      const head =
+        degrees === 180
+          ? ''
+          : corner
+            ? `to ${corner}, `
+            : `${formatCssNumber(degrees)}deg, `;
       return `linear-gradient(${head}${stops})`;
     }
     case 'radial-gradient':
