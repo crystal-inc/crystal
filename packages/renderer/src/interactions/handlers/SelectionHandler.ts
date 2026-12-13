@@ -518,9 +518,35 @@ export class SelectionHandler extends BaseInputHandler {
     };
     const offKeydown = context.keyboard.onKeydown(onModifierKey);
     const offKeyup = context.keyboard.onKeyup(onModifierKey);
+    // A window that loses focus never hears a held modifier come up: forget
+    // the modifiers, so an Option measurement or a nested hover does not stay
+    // on screen until the pointer next moves.
+    const onWindowBlur = () => {
+      const event = this.lastHoverEvent;
+      const point = this.lastHoverPoint;
+      if (!event || !point) return;
+      const primary = normalizeCanvasModifiers(event).primary;
+      if (!event.altKey && !primary) return;
+      this.lastHoverEvent = null;
+      if (this.isHoverSuppressed) return;
+      this.context.requestRender();
+      if (primary)
+        this.updateHover(
+          point.canvasX,
+          point.canvasY,
+          screenToWorld(
+            point.canvasX,
+            point.canvasY,
+            context.state.getViewport(),
+          ),
+          false,
+        );
+    };
+    window.addEventListener('blur', onWindowBlur);
     this.unsubscribeModifierKeys = () => {
       offKeydown();
       offKeyup();
+      window.removeEventListener('blur', onWindowBlur);
     };
     this.marqueeInteraction = new MarqueeInteraction(context);
     this.transformInteraction = new TransformInteraction(

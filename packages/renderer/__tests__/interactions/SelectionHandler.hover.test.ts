@@ -304,6 +304,21 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(handler.measureOnHover).toBe(false);
   });
 
+  it('stops measuring when the window loses focus with Option held', () => {
+    const graph = createStandaloneSceneGraph();
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    handler.onPointerMove(move(100, 90), makeCanvas());
+    h.keydown(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }));
+    expect(handler.measureOnHover).toBe(true);
+    // The keyup goes to whichever window took focus.
+    window.dispatchEvent(new Event('blur'));
+    expect(handler.measureOnHover).toBe(false);
+    handler.destroy();
+    h.keydown(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }));
+    window.dispatchEvent(new Event('blur'));
+  });
+
   it('retargets an Option measurement to a nested child without moving or changing the selection', () => {
     const graph = createStandaloneSceneGraph();
     const host = createTestNode('frame', {

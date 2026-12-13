@@ -14,19 +14,39 @@ import type {
   FlatChromeSelection,
   FlatMeasureLine,
 } from './encodeChrome';
-import { EQUAL_SPACING_COLOR, MEASURE_COLOR } from '../../config';
+import {
+  CONTAINER_LABEL_LINE_BOX_EM,
+  EQUAL_SPACING_COLOR,
+  MEASURE_COLOR,
+} from '../../config';
 
 type Dimension = Pick<
   EqualSpacingSegment,
   'x1' | 'y1' | 'x2' | 'y2' | 'distance'
 >;
 
+const MEASURE_FONT_PX = 11;
+
+/**
+ * The dimension lines and their numbers, in world space.
+ *
+ * A label reads horizontally and is pushed off its line across the reading
+ * direction only, so a horizontal gap's number sits above its line. A vertical
+ * gap's number has to sit beside its line instead: it starts `gap` CSS px to
+ * the right of it, centred on the line's midpoint by its line box. Those two
+ * offsets run along the text, which the wire cannot express in screen pixels,
+ * so they are converted at `viewportScale`; chrome is rebuilt on every scale
+ * change, as container labels are.
+ */
 export function measurementChrome(
   dimensions: readonly Dimension[],
+  viewportScale: number,
   equalMark = false,
 ) {
   const measureLines: FlatMeasureLine[] = [];
   const measureLabels: FlatChromeLabel[] = [];
+  const gapPx = equalMark ? 7 : 4;
+  const halfLinePx = (MEASURE_FONT_PX * CONTAINER_LABEL_LINE_BOX_EM) / 2;
   for (const { x1, x2, y1, y2, distance } of dimensions) {
     measureLines.push({
       x1,
@@ -37,19 +57,32 @@ export function measurementChrome(
       endTick: true,
       equalMark,
     });
-    const vertical = x1 === x2;
+    const vertical = x1 === x2 && y1 !== y2;
+    const midX = (x1 + x2) / 2;
+    const midY = (y1 + y2) / 2;
     measureLabels.push({
       text: String(Math.round(distance * 100) / 100),
-      anchorX: (x1 + x2) / 2,
-      anchorY: (y1 + y2) / 2,
+      ...(vertical
+        ? {
+            anchorX: midX + gapPx / viewportScale,
+            anchorY: midY - halfLinePx / viewportScale,
+            normalX: 0,
+            normalY: 1,
+            gapPx: 0,
+            align: 'start' as const,
+          }
+        : {
+            anchorX: midX,
+            anchorY: midY,
+            normalX: 0,
+            normalY: -1,
+            gapPx,
+            align: 'center' as const,
+          }),
       tangentX: 1,
       tangentY: 0,
-      normalX: vertical ? 1 : 0,
-      normalY: vertical ? 0 : -1,
-      gapPx: equalMark ? 7 : 4,
-      fontSize: 11,
+      fontSize: MEASURE_FONT_PX,
       color: equalMark ? EQUAL_SPACING_COLOR : MEASURE_COLOR,
-      align: 'center',
     });
   }
   return { measureLines, measureLabels };
@@ -67,6 +100,7 @@ function contains(outer: Bounds, inner: Bounds): boolean {
 export function collectHoverMeasurements(
   selection: readonly FlatChromeSelection[],
   hovered: ResolvedSceneTarget,
+  viewportScale: number,
 ) {
   // Reuse the prepared shared box. An Option hover must not traverse all
   // selected layers again, even for an aggregate or a projected instance.
@@ -95,7 +129,8 @@ export function collectHoverMeasurements(
         [{ kind: 'frame', id: hovered.node.id, bounds: outer }],
         0,
       ),
+      viewportScale,
     );
   }
-  return measurementChrome(computeAltMeasure(selected, target));
+  return measurementChrome(computeAltMeasure(selected, target), viewportScale);
 }

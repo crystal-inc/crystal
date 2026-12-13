@@ -97,6 +97,7 @@ import {
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_HOVER_ALPHA,
+  CONTAINER_LABEL_LINE_BOX_EM,
   GRAB_HIT_PADDING,
 } from '../../../src/config';
 import { CONTAINER_NAME_PLACEMENT } from '../../../src/rendering/helpers/containerLabelLayout';
@@ -552,6 +553,78 @@ describe('ChromeProducer: Option measurements', () => {
       producer.dispose();
     }
   });
+
+  it.each([0.25, 1, 4])(
+    'puts each number beside its line, not across it, at %sx',
+    (scale) => {
+      const graph = createStandaloneSceneGraph();
+      // b is right of a (a horizontal gap) and c is below it (a vertical one).
+      const a = createTestNode('rect', {
+        transform: { x: 0, y: 0, width: 40, height: 40 },
+      });
+      const b = createTestNode('rect', {
+        transform: { x: 100, y: 0, width: 40, height: 40 },
+      });
+      const c = createTestNode('rect', {
+        transform: { x: 0, y: 100, width: 40, height: 40 },
+      });
+      for (const node of [a, b, c]) graph.addNode(node);
+      const viewport = { x: 13, y: -7, scale };
+      const screen = (x: number, y: number) => ({
+        x: x * scale + viewport.x,
+        y: y * scale + viewport.y,
+      });
+      const footprint = (label: FlatChromeLabel) => {
+        const height = label.fontSize * CONTAINER_LABEL_LINE_BOX_EM;
+        return boxLabelBounds(
+          {
+            anchor: screen(label.anchorX, label.anchorY),
+            tangent: { x: label.tangentX, y: label.tangentY },
+            normal: { x: label.normalX, y: label.normalY },
+            angleRad: 0,
+            align: label.align,
+            gapPx: label.gapPx,
+            edgeLengthPx: 0,
+          },
+          { width: 6 * label.text.length, height },
+        ).aabb;
+      };
+      for (const hovered of [b, c]) {
+        const producer = new ChromeProducer(
+          makeContext(
+            { measureOnHover: true },
+            {
+              graph,
+              selectedIds: new Set([a.id]),
+              hoveredId: hovered.id,
+              getViewport: () => viewport,
+            },
+          ),
+        );
+        try {
+          const frame = producer.build();
+          const [line] = frame.measureLines;
+          const label = frame.labels.find((l) => l.text === '60')!;
+          const box = footprint(label);
+          const from = screen(line!.x1, line!.y1);
+          const to = screen(line!.x2, line!.y2);
+          const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+          if (hovered === b) {
+            // Above the horizontal line, centred on its middle.
+            expect(box.y + box.height).toBeLessThan(from.y);
+            expect(box.x + box.width / 2).toBeCloseTo(mid.x);
+          } else {
+            // Right of the vertical line, centred on its middle.
+            expect(box.x).toBeGreaterThan(from.x);
+            expect(box.x - from.x).toBeCloseTo(4);
+            expect(box.y + box.height / 2).toBeCloseTo(mid.y);
+          }
+        } finally {
+          producer.dispose();
+        }
+      }
+    },
+  );
 
   it('measures all four insets inside the hovered parent', () => {
     const graph = createStandaloneSceneGraph();
