@@ -91,14 +91,33 @@ export const FRAME_ENTER_DELAY = 30;
 export { DROP_OVERLAP_THRESHOLD } from '@repo/engine/geometry';
 
 // Snapping
-export const SNAP_GUIDE_COLOR = 0xff3366;
 /**
- * Distance marks (`0xRRGGBBAA` straight): a measured gap and an equal gap.
- * render-core paints their lines in the same colours (`SNAP_RED`,
- * `MEASURE_MAGENTA`), so a number reads as part of its line.
+ * Everything a snap shows, `0xRRGGBBAA` straight: the snap line and the
+ * equal-spacing gaps it marks, numbers included. render-core paints the lines
+ * in the same colour (`SNAP_GUIDE_RED`), so one snap reads as one colour.
+ */
+export const SNAP_GUIDE_COLOR = 0xff3366ff;
+/**
+ * An Option-hover measurement, `0xRRGGBBAA` straight: a different action from
+ * a snap, so its own colour. render-core paints its lines in it (`SNAP_RED`).
  */
 export const MEASURE_COLOR = 0xff0000ff;
-export const EQUAL_SPACING_COLOR = 0xff00ffff;
+/**
+ * A distance number's plate: the line's colour filled behind white digits, so
+ * no line or content runs through them. Inset and radius in CSS px.
+ */
+export const MEASURE_LABEL_INK = 0xffffffff;
+export const MEASURE_LABEL_PILL_PAD_X_PX = 4;
+export const MEASURE_LABEL_PILL_PAD_Y_PX = 1;
+export const MEASURE_LABEL_PILL_RADIUS_PX = 3;
+/**
+ * Clearance, CSS px, from a dimension line to the near side of its number's
+ * plate. An equal gap's line carries an `=` mark 2.5 px either side of it
+ * (render-core's `EQUAL_MARK_GAP_PX` plus half a hairline), so its number sits
+ * further out to leave a clear gap after the mark.
+ */
+export const MEASURE_LABEL_GAP_PX = 4;
+export const EQUAL_SPACING_LABEL_GAP_PX = 8;
 
 // Selection size badge: the "W × H" chrome centred outside a selected box.
 //

@@ -575,7 +575,9 @@ describe('ChromeProducer: Option measurements', () => {
         y: y * scale + viewport.y,
       });
       const footprint = (label: FlatChromeLabel) => {
-        const height = label.fontSize * CONTAINER_LABEL_LINE_BOX_EM;
+        const padX = label.pill?.padXPx ?? 0;
+        const padY = label.pill?.padYPx ?? 0;
+        const height = label.fontSize * CONTAINER_LABEL_LINE_BOX_EM + 2 * padY;
         return boxLabelBounds(
           {
             anchor: screen(label.anchorX, label.anchorY),
@@ -586,7 +588,7 @@ describe('ChromeProducer: Option measurements', () => {
             gapPx: label.gapPx,
             edgeLengthPx: 0,
           },
-          { width: 6 * label.text.length, height },
+          { width: 6 * label.text.length + 2 * padX, height },
         ).aabb;
       };
       for (const hovered of [b, c]) {

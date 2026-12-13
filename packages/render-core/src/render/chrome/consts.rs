@@ -12,15 +12,14 @@ pub(super) const HAIRLINE_PX: f32 = 1.0;
 pub(super) const HOVER_STROKE_PX: f32 = 1.5;
 /// Auto Layout content-boundary dash width in CSS px, independent of zoom.
 pub(super) const AUTO_LAYOUT_CONTENT_DASH_STROKE_PX: f32 = 0.7;
-/// Snap-guide accent (skia ARGB), the pink-red `#FF3366` snap line.
+/// Snap accent (skia ARGB), the pink-red `#FF3366`. Everything a snap shows
+/// draws in it: the snap line, its contact crosses, and the equal-spacing
+/// segments with their `=` marks, so one snap reads as one colour.
 pub(super) const SNAP_GUIDE_RED: u32 = 0xFFFF3366;
-/// Live-measurement accent (skia ARGB): distance red `#FF0000`. Used by
-/// the measurement dimension lines.
+/// On-demand measurement accent (skia ARGB): distance red `#FF0000`, for the
+/// Option-hover dimension lines. A different action from a snap, so a
+/// different colour.
 pub(super) const SNAP_RED: u32 = 0xFFFF0000;
-/// Equal-distribution accent (skia ARGB), equal-spacing magenta `#FF00FF`.
-/// Equal-spacing markers (segment + `=` glyph) draw in this instead of `SNAP_RED`
-/// so they read distinctly from plain red distance measurements.
-pub(super) const MEASURE_MAGENTA: u32 = 0xFFFF00FF;
 /// Marquee fill alpha (over the selection color).
 pub(super) const MARQUEE_FILL_ALPHA: u8 = 0x1A; // ~0.1
 /// Drop-target outline stroke multiplier: reads thicker than a plain selection.
