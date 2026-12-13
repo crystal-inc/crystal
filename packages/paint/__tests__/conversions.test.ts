@@ -10,6 +10,7 @@ import {
   rgbaToCss,
   cssToRgb24,
   cssToRgba32,
+  cssToRgba,
 } from '../src/conversions';
 import { oklchToRgba, rgbaToOklch } from '../src/conversions/oklch';
 import type { RGBA } from '../src/types/rgba';
@@ -131,5 +132,16 @@ describe('gamut clamping + rounding (edge cases)', () => {
     expect(hexToRgba('#zzz')).toEqual({ r: 0, g: 0, b: 0, a: 1 });
     // The explicit alpha arg is honoured even on the not-a-colour fallback.
     expect(hexToRgba('nonsense', 0.25)).toEqual({ r: 0, g: 0, b: 0, a: 0.25 });
+  });
+});
+
+describe('malformed colour strings', () => {
+  // culori's parser throws on some malformed text instead of returning
+  // undefined; every string conversion must answer "not a colour" instead.
+  it.each(['blr(4px)'])('%s is not a colour, never an exception', (text) => {
+    expect(cssToRgba(text)).toBeUndefined();
+    expect(hexToRgba(text)).toEqual({ r: 0, g: 0, b: 0, a: 1 });
+    expect(cssToRgb24(text)).toBe(0x000000);
+    expect(cssToRgba32(text)).toBe(0x000000ff);
   });
 });

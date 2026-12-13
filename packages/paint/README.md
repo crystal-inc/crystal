@@ -24,7 +24,17 @@ src/
 │   ├── hsv.ts              # rgbaToHsva, hsvaToRgba
 │   ├── hsl.ts              # rgbaToHsla, hslaToRgba
 │   ├── oklch.ts            # rgbaToOklch, oklchToRgba
-│   └── output.ts           # rgbaToCss, cssToRgb24, cssToRgba32
+│   ├── output.ts           # rgbaToCss, cssToRgb24, cssToRgba32
+│   └── parse.ts            # parseColorString: the one total CSS-string reader
+├── css/                    # CSS value codecs: read and print CSS syntax exactly
+│   ├── result.ts           # CssParseResult, CssDiagnostic (expected/got/at/hint), CssNote
+│   ├── syntax.ts           # list/word splitting, numbers and units, model precision
+│   ├── exact.ts            # print-only-when-exact check shared by every printer
+│   ├── color.ts            # parseCssColor, printCssColor
+│   ├── stops.ts            # CSS stop resolution, premultiplied match, clipping
+│   ├── gradient.ts         # linear/radial/conic/diamond gradients
+│   ├── fill.ts             # fill layer lists with opacity/blend/hidden modifiers
+│   └── effect.ts           # box-shadow, blur(), backdrop-blur()
 ├── gradient.ts             # interpolateColor, sampleGradient
 ├── colorStop.ts            # stable-id color-stop construction
 └── equality.ts             # structural paint/fill/stroke equality
@@ -162,6 +172,48 @@ uniform/per-side operations come from `@repo/shared`; `strokeWeight.ts` contains
 only stroke-specific semantics.
 
 `referenceId` is a lazy handle generated when an external system (Token binding, animation, component override) first needs to refer to this specific fill/stroke/effect inside its parent's array. It's not entity identity: moving the fill to a different node keeps the same handle.
+
+## CSS value codecs (`css/`)
+
+Pure functions between CSS value syntax and the paint model, for readers and
+writers of text (the `.crystal` agent dialect). Every reader returns a
+`CssParseResult`: the value plus `notes` for things read inexactly, or **all**
+diagnostics as `{ expected, got, at?, hint? }`, never an exception. The caller
+adds its own context (op, node, attribute). Every printer returns `null` unless
+reading its text back gives exactly the same model value (stop `id`s and
+`referenceId`s aside, which the caller carries over), so a caller falls back to
+its JSON form rather than print something lossy.
+
+| Reader / printer                        | Syntax                                                                                |
+| --------------------------------------- | ------------------------------------------------------------------------------------- |
+| `parseCssColor` / `printCssColor`       | any CSS Color 4 colour in; hex out when exact, else `color(srgb r g b / a)`           |
+| `parseCssGradient` / `printCssGradient` | `linear-`, `radial-`, `conic-gradient()` and Crystal's `diamond-gradient()`           |
+| `parseCssFills` / `printCssFills`       | layer list, **first on top**, each `<paint> [<n>%] [<blend>] [hidden]`; `none`        |
+| `parseCssEffects` / `printCssEffects`   | `[inset] x y [blur [spread]] <color> [<blend>] [hidden]`, `blur()`, `backdrop-blur()` |
+
+Numbers are lowered to 4 decimals, the `.crystal` canonical precision.
+Where CSS and the paint model differ:
+
+- **Gamut.** A colour outside sRGB is clipped per channel, with a note.
+- **Linear angles** are read in the element's normalised box, as CSS lays them
+  out on a square. Axis angles and `to <corner>` are exact on any element; an
+  oblique angle on a non-square element is stretched with it. The model's
+  untransformed linear line is unit length, which only matches CSS on axis
+  angles, so an oblique angle is stored with the `transform` CSS implies
+  (`cssLinearTransform`). An untransformed oblique gradient prints `null`.
+- **Interpolation.** CSS interpolates premultiplied, the renderer straight.
+  A fully transparent stop takes its visible neighbour's colour (a lone one
+  between two colours becomes a hard pair), which makes the two identical;
+  between partly transparent stops of different colours they still differ.
+- **Stops outside 0–100%** are replaced by the ramp colour at the end
+  (linear, conic). A radial or diamond stop past 100% grows the shape instead.
+- **Circles and px sizes** need the element size (`options.box`); without
+  it the reader asks for ellipse percentages.
+- **Blur.** `blur(n)` is the standard deviation, as in CSS `filter`; the
+  model radius is `2n`. Shadow blur is 1:1, as in `convertEffects`.
+- **Not readable here:** images, programs, repeating gradients, interpolation
+  hints, px stop positions, `currentColor`, tokens. Free-transformed
+  gradients print `null`.
 
 ## Usage
 
