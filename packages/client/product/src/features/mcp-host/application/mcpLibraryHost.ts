@@ -87,9 +87,15 @@ export function createMcpLibrary(
   };
 }
 
-/** The library's files as metadata, and new ones made in its drafts. */
+/**
+ * The library's files as metadata, and new ones made in its drafts. A file the user's agent
+ * creates or writes is work the user did on it, so it counts as their visit and joins their
+ * Recents (newest first) as a file they opened would, though nothing opens it.
+ */
 function catalogFileLibrary(library: McpLibrarySource): McpFileLibrary {
   const userId = library.identity.userId;
+  const worked = (fileId: string, at: number) =>
+    library.catalog.recordVisit(fileId as WorkspaceId, userId, at);
   return {
     async list() {
       library.assertActive();
@@ -102,15 +108,18 @@ function catalogFileLibrary(library: McpLibrarySource): McpFileLibrary {
         location: { kind: 'draft', userId },
         ...(name ? { name } : {}),
       });
+      // The file exists either way: a visit that could not be kept costs it only its place
+      // in Recents.
+      await worked(workspace.id, Date.now()).catch(() => undefined);
       return { id: workspace.id, name: workspace.name };
     },
     async markEdited(fileId) {
       library.assertActive();
-      await library.catalog.markEdited?.(
-        fileId as WorkspaceId,
-        userId,
-        Date.now(),
-      );
+      const at = Date.now();
+      await Promise.all([
+        library.catalog.markEdited?.(fileId as WorkspaceId, userId, at),
+        worked(fileId, at),
+      ]);
     },
   };
 }

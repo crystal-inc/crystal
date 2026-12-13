@@ -35,7 +35,10 @@ export interface McpFileLibrary {
   >;
   /** A new empty file, never opened for the user. */
   create(name: string | undefined): Promise<{ id: string; name: string }>;
-  /** An agent changed the file's content in the background: its modified time moves. */
+  /**
+   * An agent changed the file's content in the background: its modified time moves and the
+   * file joins the user's Recents.
+   */
   markEdited?(fileId: string): Promise<void>;
 }
 

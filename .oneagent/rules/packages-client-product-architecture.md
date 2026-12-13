@@ -463,7 +463,8 @@ runs the on-device agent (macOS), the host serves the library itself
   trash), newest first, with `id`, `name`, `updatedAt` and whether the file is
   the one open; `create_file` (`name`) makes an empty file in the drafts and
   answers its `fileId`. The file appears in the file list like any other and is
-  not opened. No tool deletes a file.
+  not opened. A file the agent creates or writes (below) is the user's own work
+  on it: it counts as their visit, so it joins their Recents, newest first. No tool deletes a file.
 - Every document tool takes an optional `fileId`. Without it a call means the
   file open in Crystal, exactly as before (the open editor's port receives the
   same name and arguments); with the open file's id it goes there too. Any
