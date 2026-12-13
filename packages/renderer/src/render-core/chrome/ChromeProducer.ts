@@ -581,6 +581,7 @@ export class ChromeProducer {
             heldSelection.selection,
             resolvedHover,
             viewport.scale,
+            this.measure,
           )
         : undefined;
     const resolvedHoverUsesComponentGeometry =
@@ -948,7 +949,7 @@ export class ChromeProducer {
       marquee,
       snapLines,
       ...(equalSpacing?.length
-        ? measurementChrome(equalSpacing, viewport.scale, true)
+        ? measurementChrome(equalSpacing, viewport.scale, true, this.measure)
         : measurements),
       theme,
       selectionColor,

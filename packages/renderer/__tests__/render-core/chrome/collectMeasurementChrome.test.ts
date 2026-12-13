@@ -54,11 +54,13 @@ describe('measurementChrome', () => {
   it.each([0.1, 1, 8])(
     'leaves a clear gap between the = mark and the plate at %sx',
     (scale) => {
-      const [above, beside] = measurementChrome(
-        [horizontal, vertical],
+      // Measured apart: at a low zoom these two would share their plates' room.
+      const [above] = measurementChrome(
+        [horizontal],
         scale,
         true,
       ).measureLabels;
+      const [beside] = measurementChrome([vertical], scale, true).measureLabels;
       // Above a horizontal line: the plate's near side is `gapPx` off the line.
       expect(above).toMatchObject({ anchorY: horizontal.y1, normalY: -1 });
       expect(above!.gapPx).toBe(EQUAL_SPACING_LABEL_GAP_PX);
@@ -86,6 +88,40 @@ describe('measurementChrome', () => {
       expect((label!.anchorX - vertical.x1) * scale).toBeCloseTo(
         MEASURE_LABEL_GAP_PX,
       );
+    },
+  );
+
+  // A 20-wide box with 8 px gaps either side, as `computeEqualSpacing` pairs it.
+  const left = { x1: 92, y1: 50, x2: 100, y2: 50, distance: 8 };
+  const right = { x1: 120, y1: 50, x2: 128, y2: 50, distance: 8 };
+  const digits = (text: string, fontSize: number) => ({
+    width: text.length * fontSize * 0.6,
+    height: fontSize,
+  });
+
+  it('shows both numbers of an equal pair that has room for them', () => {
+    const { measureLines, measureLabels } = measurementChrome(
+      [left, right],
+      1,
+      true,
+      digits,
+    );
+    expect(measureLines).toHaveLength(2);
+    expect(measureLabels).toHaveLength(2);
+  });
+
+  it.each([0.1, 0.25])(
+    'keeps one number where an equal pair’s plates would cover each other at %sx',
+    (scale) => {
+      const { measureLines, measureLabels } = measurementChrome(
+        [left, right],
+        scale,
+        true,
+        digits,
+      );
+      // Every line and its = mark still draws; only the repeated number goes.
+      expect(measureLines).toHaveLength(2);
+      expect(measureLabels.map((label) => label.text)).toEqual(['8']);
     },
   );
 });

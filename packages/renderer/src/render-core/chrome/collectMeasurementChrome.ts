@@ -9,6 +9,7 @@ import {
   computeMeasurements,
   type EqualSpacingSegment,
 } from '@repo/engine/snapping';
+import type { LabelMeasure } from '../../rendering/helpers/containerLabelLayout';
 import type {
   FlatChromeLabel,
   FlatChromeSelection,
@@ -33,6 +34,28 @@ type Dimension = Pick<
 
 const MEASURE_FONT_PX = 11;
 
+/** Text extent in CSS px, as `ChromeProducer`'s label measurer answers it. */
+export type MeasureLabelText = (text: string, fontSize: number) => LabelMeasure;
+
+/** Inter's digits are about 0.6 em wide: the extent where no measurer is given. */
+const estimateLabelText: MeasureLabelText = (text, fontSize) => ({
+  width: text.length * fontSize * 0.6,
+  height: fontSize,
+});
+
+interface ScreenRect {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+function overlaps(a: ScreenRect, b: ScreenRect): boolean {
+  return (
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  );
+}
+
 /**
  * The dimension lines and their numbers, in world space.
  *
@@ -48,11 +71,18 @@ const MEASURE_FONT_PX = 11;
  * run along the text, which the wire cannot express in screen pixels, so they
  * are converted at `viewportScale`; chrome is rebuilt on every scale change,
  * as container labels are.
+ *
+ * Every line is drawn, but a number whose plate would cover one already placed
+ * is left out: two gaps that are small on screen (an equal pair around a small
+ * box, or anything at a low zoom) would otherwise stack their plates into one
+ * unreadable blot. An equal pair reads the same number twice, so its first
+ * plate still says it. `measure` gives the digits' width in CSS px.
  */
 export function measurementChrome(
   dimensions: readonly Dimension[],
   viewportScale: number,
   equalMark = false,
+  measure: MeasureLabelText = estimateLabelText,
 ) {
   const measureLines: FlatMeasureLine[] = [];
   const measureLabels: FlatChromeLabel[] = [];
@@ -68,6 +98,7 @@ export function measurementChrome(
   const halfPlatePx =
     (MEASURE_FONT_PX * CONTAINER_LABEL_LINE_BOX_EM) / 2 +
     MEASURE_LABEL_PILL_PAD_Y_PX;
+  const placed: ScreenRect[] = [];
   for (const { x1, x2, y1, y2, distance } of dimensions) {
     measureLines.push({
       x1,
@@ -81,8 +112,26 @@ export function measurementChrome(
     const vertical = x1 === x2 && y1 !== y2;
     const midX = (x1 + x2) / 2;
     const midY = (y1 + y2) / 2;
+    const text = String(Math.round(distance * 100) / 100);
+    const plateWidthPx =
+      measure(text, MEASURE_FONT_PX).width + 2 * MEASURE_LABEL_PILL_PAD_X_PX;
+    const plate: ScreenRect = vertical
+      ? {
+          left: midX * viewportScale + gapPx,
+          right: midX * viewportScale + gapPx + plateWidthPx,
+          top: midY * viewportScale - halfPlatePx,
+          bottom: midY * viewportScale + halfPlatePx,
+        }
+      : {
+          left: midX * viewportScale - plateWidthPx / 2,
+          right: midX * viewportScale + plateWidthPx / 2,
+          top: midY * viewportScale - gapPx - 2 * halfPlatePx,
+          bottom: midY * viewportScale - gapPx,
+        };
+    if (placed.some((other) => overlaps(plate, other))) continue;
+    placed.push(plate);
     measureLabels.push({
-      text: String(Math.round(distance * 100) / 100),
+      text,
       ...(vertical
         ? {
             anchorX: midX + gapPx / viewportScale,
@@ -127,6 +176,7 @@ export function collectHoverMeasurements(
   selection: readonly FlatChromeSelection[],
   hovered: ResolvedSceneTarget,
   viewportScale: number,
+  measure?: MeasureLabelText,
 ) {
   // Reuse the prepared shared box. An Option hover must not traverse all
   // selected layers again, even for an aggregate or a projected instance.
@@ -156,7 +206,14 @@ export function collectHoverMeasurements(
         0,
       ),
       viewportScale,
+      false,
+      measure,
     );
   }
-  return measurementChrome(computeAltMeasure(selected, target), viewportScale);
+  return measurementChrome(
+    computeAltMeasure(selected, target),
+    viewportScale,
+    false,
+    measure,
+  );
 }
