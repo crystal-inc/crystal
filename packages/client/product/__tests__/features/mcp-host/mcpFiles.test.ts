@@ -1,10 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createCacheScope } from '@repo/shared';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { selectRecentWorkspaces } from '@repo/workspace/catalog';
 import {
   workspaceDbName,
   type WorkspaceDoc,
   type WorkspaceSummary,
+  type WorkspaceVisit,
 } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
 import {
@@ -128,6 +130,13 @@ async function library(
       actorId: fakeUserId,
       at: file.updatedAt,
     });
+  // Visits are kept as the catalog keeps them, and Recent is the catalog's own selection.
+  const visits: WorkspaceVisit[] = [];
+  vi.mocked(fake.catalog.recordVisit).mockImplementation(
+    async (workspaceId, userId, lastOpenedAt) => {
+      visits.push({ workspaceId, userId, lastOpenedAt });
+    },
+  );
   vi.mocked(fake.catalog.listWorkspaces).mockImplementation(async (query) =>
     query.kind === 'drafts'
       ? fake.workspaces.map((row): WorkspaceSummary => ({
@@ -135,7 +144,9 @@ async function library(
           lastOpenedAt: null,
           thumbnail: null,
         }))
-      : [],
+      : query.kind === 'recent'
+        ? selectRecentWorkspaces(fake.workspaces, visits, query)
+        : [],
   );
   // The local catalog's own markEdited is tested in @repo/workspace; this one records it.
   fake.catalog.markEdited = vi.fn(async (id, actorId, at) => {
@@ -508,6 +519,48 @@ it('moves a file’s modified time when the agent writes to it in the background
     'worked',
     fakeUserId,
     expect.any(Number),
+  );
+});
+
+it('puts a file the agent creates or writes in the background in the user’s Recents, not one it only reads', async () => {
+  const lib = await library([
+    { id: 'opened', name: 'Opened', updatedAt: 1_000 },
+    { id: 'read', name: 'Read', updatedAt: 2_000 },
+    { id: 'worked', name: 'Worked', updatedAt: 3_000 },
+  ]);
+  await lib.fake.catalog.recordVisit('opened' as never, fakeUserId, 1);
+  const port = lib.port();
+  await port.execute('__describe', {}, context());
+  const recents = async () =>
+    (
+      await lib.fake.catalog.listWorkspaces({
+        kind: 'recent',
+        teamId: null,
+        userId: fakeUserId,
+      })
+    ).map((file) => file.id);
+  expect(await recents()).toEqual(['opened']);
+
+  const created = await port.execute(
+    'create_file',
+    { name: 'Agent draft' },
+    context(),
+  );
+  const fileId = String(created.structuredContent?.fileId);
+  cleanups.push(async () => {
+    claimImportHandoff(fileId);
+    indexedDB.deleteDatabase(workspaceDbName(fileId));
+  });
+  expect(await recents()).toEqual([fileId, 'opened']);
+
+  await port.execute('read', { fileId: 'read' }, context());
+  await port.execute('edit', { fileId: 'worked', ops: [] }, context());
+  await vi.waitFor(async () =>
+    expect(await recents()).toEqual(['worked', fileId, 'opened']),
+  );
+  // Nothing was opened for the user.
+  expect(lib.open.mock.calls.map(([ref]) => ref.workspaceId)).not.toContain(
+    fileId,
   );
 });
 
