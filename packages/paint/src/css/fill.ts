@@ -21,7 +21,6 @@ import {
 import {
   cssPercent,
   formatCssPercent,
-  roundCss,
   splitCssList,
   splitCssWords,
 } from './syntax';
@@ -130,7 +129,7 @@ export function parseCssFillLayer(
   if (!paint.ok) return paint;
   const fill: Fill = {
     paint: paint.value,
-    opacity: roundCss(opacity),
+    opacity,
     visible: !modifiers.hidden,
   };
   if (modifiers.blendMode) fill.blendMode = modifiers.blendMode;

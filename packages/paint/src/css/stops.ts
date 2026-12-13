@@ -12,7 +12,6 @@ import {
   cssAngle,
   cssPercent,
   formatCssPercent,
-  roundCss,
   splitCssWords,
 } from './syntax';
 
@@ -171,7 +170,7 @@ export function matchPremultipliedRamp(stops: readonly LineStop[]): LineStop[] {
 }
 
 function lerpColor(a: RGBA, b: RGBA, t: number): RGBA {
-  const mix = (x: number, y: number) => roundCss(x + (y - x) * t);
+  const mix = (x: number, y: number) => x + (y - x) * t;
   return {
     r: mix(a.r, b.r),
     g: mix(a.g, b.g),
@@ -225,7 +224,7 @@ export function clipStops(stops: readonly LineStop[]): LineStop[] {
 /** Evenly spaced positions CSS gives a list that names none. */
 function autoPositions(count: number): number[] {
   return Array.from({ length: count }, (_, i) =>
-    roundCss(count === 1 ? 0 : i / (count - 1)),
+    count === 1 ? 0 : i / (count - 1),
   );
 }
 

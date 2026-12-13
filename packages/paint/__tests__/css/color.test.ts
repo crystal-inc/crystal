@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hexToRgba } from '../../src/conversions/hex';
 import { parseCssColor, printCssColor } from '../../src/css';
 
 function read(text: string) {
@@ -10,16 +11,15 @@ function read(text: string) {
 describe('parseCssColor', () => {
   it.each([
     ['#f00', { r: 1, g: 0, b: 0, a: 1 }],
-    ['#f008', { r: 1, g: 0, b: 0, a: 0.5333 }],
+    ['#f008', { r: 1, g: 0, b: 0, a: 0x88 / 255 }],
     ['#FF0000', { r: 1, g: 0, b: 0, a: 1 }],
-    ['#ff000080', { r: 1, g: 0, b: 0, a: 0.502 }],
+    ['#ff000080', { r: 1, g: 0, b: 0, a: 0x80 / 255 }],
     ['rgb(255 0 0)', { r: 1, g: 0, b: 0, a: 1 }],
     ['rgb(255, 0, 0, 0.5)', { r: 1, g: 0, b: 0, a: 0.5 }],
     ['rgba(0 0 255 / 25%)', { r: 0, g: 0, b: 1, a: 0.25 }],
     ['hsl(120deg 100% 50%)', { r: 0, g: 1, b: 0, a: 1 }],
     ['hwb(240 0% 0%)', { r: 0, g: 0, b: 1, a: 1 }],
     ['color(srgb 0.5 0.25 1 / 0.5)', { r: 0.5, g: 0.25, b: 1, a: 0.5 }],
-    ['oklch(1 0 0)', { r: 1, g: 1, b: 1, a: 1 }],
     ['rebeccapurple', { r: 0.4, g: 0.2, b: 0.6, a: 1 }],
     ['transparent', { r: 0, g: 0, b: 0, a: 0 }],
   ])('reads %s', (text, expected) => {
@@ -27,11 +27,20 @@ describe('parseCssColor', () => {
     expect(read(text).notes).toEqual([]);
   });
 
-  it('rounds every channel to the model precision of 4 decimals', () => {
+  it('reads a converted colour at full precision', () => {
+    const { r, g, b, a } = read('oklch(1 0 0)').value;
+    for (const channel of [r, g, b]) expect(channel).toBeCloseTo(1, 12);
+    expect(a).toBe(1);
+  });
+
+  it('keeps full precision: a hex reads as the .crystal v1 reader stores it', () => {
+    // Rounding to 4 decimals is the text format's job, not the codec's: the
+    // same text must give the same model on every path.
+    expect(read('#121212').value).toEqual(hexToRgba('#121212'));
     expect(read('#0b1020').value).toEqual({
-      r: 0.0431,
-      g: 0.0627,
-      b: 0.1255,
+      r: 11 / 255,
+      g: 16 / 255,
+      b: 32 / 255,
       a: 1,
     });
   });
@@ -88,10 +97,15 @@ describe('printCssColor', () => {
     expect(printCssColor({ r: 0.123456, g: 0, b: 0, a: 1 })).toBeNull();
   });
 
-  it('an 8-digit hex alpha that has no 4-decimal twin still round-trips', () => {
-    // #…D9 is 217/255 = 0.85098…, stored as 0.851, printed back as D9.
+  it('an 8-digit hex alpha round-trips at full precision', () => {
     const value = read('#8CA6F7D9').value;
-    expect(value.a).toBe(0.851);
+    expect(value.a).toBe(217 / 255);
     expect(printCssColor(value)).toBe('#8ca6f7d9');
+  });
+
+  it('prints a 4-decimal colour as color(srgb …), since its hex twin is another value', () => {
+    expect(printCssColor({ r: 0.0706, g: 0.0706, b: 0.0706, a: 1 })).toBe(
+      'color(srgb 0.0706 0.0706 0.0706)',
+    );
   });
 });

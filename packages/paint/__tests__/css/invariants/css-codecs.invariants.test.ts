@@ -23,6 +23,7 @@ import {
   printCssGradient,
   type CssParseResult,
 } from '../../../src/css';
+import { hexToRgba } from '../../../src/conversions/hex';
 import { isFiniteModelValue, sameModelValue } from '../../../src/css/exact';
 import {
   byteColor,
@@ -30,6 +31,7 @@ import {
   cssFill,
   cssLikeText,
   cssShapedGradient,
+  grid,
   modelColor,
 } from './_arbitraries';
 
@@ -98,21 +100,23 @@ describe('P3: equivalent CSS lowers to the same model value', () => {
       'bottom left',
       'left top',
     ),
-  ])('a side or corner keyword equals its angle', (side) => {
+  ])('a side or corner keyword equals its model angle', (side) => {
+    // The inspector's Angle field: 0 = to right, clockwise.
     const degrees = {
-      top: 0,
-      right: 90,
-      bottom: 180,
-      left: 270,
-      'top right': 45,
-      'right bottom': 135,
-      'bottom left': 225,
-      'left top': 315,
+      top: 270,
+      right: 0,
+      bottom: 90,
+      left: 180,
+      'top right': 315,
+      'right bottom': 45,
+      'bottom left': 135,
+      'left top': 225,
     }[side]!;
     const swapped = side.split(' ').reverse().join(' ');
     const expected = value(
       parseCssGradient(`linear-gradient(${degrees}deg, red, blue)`),
     );
+    expect(expected).toMatchObject({ angle: degrees });
     for (const text of [
       `linear-gradient(to ${side}, red, blue)`,
       `linear-gradient(to ${swapped}, red, blue)`,
@@ -136,6 +140,45 @@ describe('P3: equivalent CSS lowers to the same model value', () => {
       expect(value(parseCssGradient(implicit))).toEqual(
         value(parseCssGradient(explicit)),
       );
+    },
+  );
+});
+
+describe('P3: the text means what the inspector shows', () => {
+  it.prop([grid(0, 359.9999)])(
+    'a linear angle is the Angle field, with no transform',
+    (angle) => {
+      const paint = value(
+        parseCssGradient(`linear-gradient(${angle}deg, red, blue)`),
+      );
+      expect(paint).toMatchObject({ type: 'linear-gradient', angle });
+      expect('transform' in paint).toBe(false);
+    },
+  );
+
+  it.prop([byteColor, fc.integer({ min: 0, max: 255 })])(
+    'a hex colour reads as the .crystal v1 hex reader stores it',
+    ({ r, g, b }, alpha) => {
+      const hex = `#${[r, g, b, alpha].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+      expect(value(parseCssColor(hex))).toEqual(hexToRgba(hex));
+    },
+  );
+
+  it.prop([grid(0, 500), fc.constantFrom('blur', 'backdrop-blur')])(
+    'blur(n) is the Blur field n',
+    (n, name) => {
+      expect(value(parseCssEffect(`${name}(${n}px)`))).toMatchObject({
+        radius: n,
+      });
+    },
+  );
+
+  it.prop([grid(-500, 500), grid(-500, 500), grid(0, 500), grid(-500, 500)])(
+    'shadow lengths are the X, Y, Blur and Spread fields',
+    (x, y, blur, spread) => {
+      expect(
+        value(parseCssEffect(`${x}px ${y}px ${blur}px ${spread}px red`)),
+      ).toMatchObject({ offset: { x, y }, radius: blur, spread });
     },
   );
 });

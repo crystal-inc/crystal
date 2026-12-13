@@ -4,7 +4,6 @@ import type { BuiltinEffect } from '../../../src/types/effect';
 import type { Fill } from '../../../src/types/fill';
 import type { ColorStop, GradientPaint, Paint } from '../../../src/types/paint';
 import type { RGBA } from '../../../src/types/rgba';
-import { cssLinearTransform } from '../../../src/css';
 
 /** A number on the model's 4-decimal grid in [min, max]. */
 export const grid = (min: number, max: number) =>
@@ -53,20 +52,11 @@ const radius = fc.record({ x: grid(0.0001, 2), y: grid(0.0001, 2) });
 
 /** Gradients whose shape CSS can state exactly. */
 export const cssShapedGradient: fc.Arbitrary<GradientPaint> = fc.oneof(
-  fc.tuple(fc.constantFrom(0, 90, 180, 270), stops).map(([angle, s]) => ({
+  fc.tuple(grid(0, 359.9999), stops).map(([angle, s]) => ({
     type: 'linear-gradient' as const,
     angle,
     stops: s,
   })),
-  fc.tuple(grid(0, 359.9999), stops).map(([angle, s]) => {
-    const degrees = (angle + 90) % 360;
-    return {
-      type: 'linear-gradient' as const,
-      angle,
-      stops: s,
-      ...(degrees % 90 === 0 ? {} : { transform: cssLinearTransform(degrees) }),
-    };
-  }),
   fc.tuple(point, radius, stops).map(([center, r, s]) => ({
     type: 'radial-gradient' as const,
     center,

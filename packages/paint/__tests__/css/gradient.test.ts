@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-  cssLinearTransform,
   parseCssGradient,
   printCssGradient,
   type CssGradientOptions,
 } from '../../src/css';
 import type {
   GradientPaint,
-  GradientTransform,
   LinearGradientPaint,
+  RadialGradientPaint,
 } from '../../src/types/paint';
 
 const RED = { r: 1, g: 0, b: 0, a: 1 };
@@ -23,41 +22,12 @@ function read(text: string, options?: CssGradientOptions): GradientPaint {
 const stopsOf = (paint: GradientPaint) =>
   paint.stops.map((s) => [s.position, s.color]);
 
-/** Position along the gradient line of a point in the normalised box. */
-function lineAt(paint: LinearGradientPaint, x: number, y: number): number {
-  const t: GradientTransform = paint.transform ?? [1, 0, 0, 0, 1, 0];
-  if (paint.transform) return t[0] * x + t[1] * y + t[2];
-  // The untransformed engine line: unit length through the centre at `angle`.
-  const rad = (paint.angle * Math.PI) / 180;
-  return 0.5 + Math.cos(rad) * (x - 0.5) + Math.sin(rad) * (y - 0.5);
-}
-
-type Matrix3 = readonly [number, number, number, number, number, number];
-
-/** Inverse of an affine row-major 2×3 matrix (Skia `Matrix::invert`). */
-function invert([a, b, c, d, e, f]: Matrix3): Matrix3 {
-  const det = a * e - b * d;
-  return [
-    e / det,
-    -b / det,
-    (b * f - c * e) / det,
-    -d / det,
-    a / det,
-    (c * d - a * f) / det,
-  ];
-}
-
-const apply = ([a, b, c, d, e, f]: Matrix3, x: number, y: number) => ({
-  x: a * x + b * y + c,
-  y: d * x + e * y + f,
-});
-
 /**
  * Ramp position render-core paints at local pixel `(px, py)` of a `w`×`h`
- * box, following `render-core/src/render/paints/shaders.rs` `linear_shader`:
- * with a transform, the unit line (0,0)→(1,0) placed by the local matrix
- * `scale(w, h) · T⁻¹`; without one, the line between
- * `((0.5 ∓ cos/2)·w, (0.5 ∓ sin/2)·h)`. Skia clamps the result to 0–1.
+ * box for an untransformed linear gradient, following
+ * `render-core/src/render/paints/shaders.rs` `linear_shader`'s axis-aligned
+ * angle path: the line between `((0.5 ∓ cos/2)·w, (0.5 ∓ sin/2)·h)`. Skia
+ * clamps the result to 0–1.
  */
 function renderedAt(
   paint: LinearGradientPaint,
@@ -66,63 +36,25 @@ function renderedAt(
   px: number,
   py: number,
 ): number {
-  let t: number;
-  if (paint.transform) {
-    const [a, b, c, d, e, f] = invert(paint.transform);
-    const local: Matrix3 = [a * w, b * w, c * w, d * h, e * h, f * h];
-    t = apply(invert(local), px, py).x;
-  } else {
-    const rad = (paint.angle * Math.PI) / 180;
-    const [cos, sin] = [Math.cos(rad), Math.sin(rad)];
-    const start = { x: (0.5 - cos * 0.5) * w, y: (0.5 - sin * 0.5) * h };
-    const end = { x: (0.5 + cos * 0.5) * w, y: (0.5 + sin * 0.5) * h };
-    const [dx, dy] = [end.x - start.x, end.y - start.y];
-    t = ((px - start.x) * dx + (py - start.y) * dy) / (dx * dx + dy * dy);
-  }
+  const rad = (paint.angle * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(rad), Math.sin(rad)];
+  const start = { x: (0.5 - cos * 0.5) * w, y: (0.5 - sin * 0.5) * h };
+  const end = { x: (0.5 + cos * 0.5) * w, y: (0.5 + sin * 0.5) * h };
+  const [dx, dy] = [end.x - start.x, end.y - start.y];
+  const t = ((px - start.x) * dx + (py - start.y) * dy) / (dx * dx + dy * dy);
   return Math.min(1, Math.max(0, t));
 }
 
 /**
- * Ramp position CSS paints at `(px, py)` (CSS Images 3, linear gradients):
- * the line runs through the centre at `degrees` (0 = up, clockwise), and its
- * length `|w·sin| + |h·cos|` puts 0% and 100% through the corners.
+ * What the inspector's Angle field does to a linear gradient: it shows
+ * `paint.angle` and writes the typed number back to it, leaving everything
+ * else alone (`ui-kit/src/color/GradientPanel.tsx` `handleAngleChange`).
  */
-function cssAt(degrees: number, w: number, h: number, px: number, py: number) {
-  const rad = (degrees * Math.PI) / 180;
-  const [sin, cos] = [Math.sin(rad), Math.cos(rad)];
-  const length = Math.abs(w * sin) + Math.abs(h * cos);
-  const t = 0.5 + ((px - w / 2) * sin - (py - h / 2) * cos) / length;
-  return Math.min(1, Math.max(0, t));
-}
-
-/** CSS's angle for `to <corner>`: perpendicular to the diagonal joining the other two corners. */
-function cornerDegrees(corner: string, w: number, h: number): number {
-  const right = corner.includes('right');
-  const top = corner.includes('top');
-  const deg = (Math.atan2(h, w) * 180) / Math.PI;
-  if (top) return right ? deg : 360 - deg;
-  return right ? 180 - deg : 180 + deg;
-}
-
-/** Largest gap between the two ramps over a grid of pixels in the box. */
-function worstGap(
+const inspectorAngle = (paint: LinearGradientPaint) => Math.round(paint.angle);
+const inspectorSetAngle = (
   paint: LinearGradientPaint,
-  degrees: number,
-  w: number,
-  h: number,
-): number {
-  let worst = 0;
-  for (let i = 0; i <= 10; i++) {
-    for (let j = 0; j <= 10; j++) {
-      const [px, py] = [(w * i) / 10, (h * j) / 10];
-      const gap = Math.abs(
-        renderedAt(paint, w, h, px, py) - cssAt(degrees, w, h, px, py),
-      );
-      worst = Math.max(worst, gap);
-    }
-  }
-  return worst;
-}
+  angle: number,
+): LinearGradientPaint => ({ ...paint, angle });
 
 const BOXES = [
   [100, 100],
@@ -135,122 +67,123 @@ describe('linear-gradient', () => {
     ['linear-gradient(red, blue)', 90],
     ['linear-gradient(to bottom, red, blue)', 90],
     ['linear-gradient(to right, red, blue)', 0],
-    ['linear-gradient(90deg, red, blue)', 0],
-    ['linear-gradient(0.25turn, red, blue)', 0],
     ['linear-gradient(to top, red, blue)', 270],
     ['linear-gradient(to left, red, blue)', 180],
-    ['linear-gradient(-90deg, red, blue)', 180],
-  ])('%s is an axis gradient at angle %d, with no transform', (text, angle) => {
+    ['linear-gradient(to bottom right, red, blue)', 45],
+    ['linear-gradient(to left bottom, red, blue)', 135],
+    ['linear-gradient(to top left, red, blue)', 225],
+    ['linear-gradient(to right top, red, blue)', 315],
+    ['linear-gradient(0deg, red, blue)', 0],
+    ['linear-gradient(90deg, red, blue)', 90],
+    ['linear-gradient(0.25turn, red, blue)', 90],
+    ['linear-gradient(30deg, red, blue)', 30],
+    ['linear-gradient(-90deg, red, blue)', 270],
+    ['linear-gradient(450deg, red, blue)', 90],
+  ])('%s is the model angle %d, with no transform', (text, angle) => {
     const paint = read(text) as LinearGradientPaint;
     expect(paint.angle).toBe(angle);
-    expect(paint.transform).toBeUndefined();
+    expect('transform' in paint).toBe(false);
     expect(stopsOf(paint)).toEqual([
       [0, RED],
       [1, BLUE],
     ]);
   });
 
-  it('a corner keyword runs corner to corner, as CSS does on any box', () => {
-    const paint = read('linear-gradient(to top right, red, blue)');
-    expect(paint).toEqual(read('linear-gradient(45deg, red, blue)'));
-    const line = paint as LinearGradientPaint;
-    expect(line.angle).toBe(315);
-    // 0% through the bottom-left corner, 100% through the top-right one, and
-    // the 50% iso-line through the other two corners: in the normalised box
-    // that is independent of the element's aspect ratio.
-    expect(lineAt(line, 0, 1)).toBeCloseTo(0);
-    expect(lineAt(line, 1, 0)).toBeCloseTo(1);
-    expect(lineAt(line, 0, 0)).toBeCloseTo(0.5);
-    expect(lineAt(line, 1, 1)).toBeCloseTo(0.5);
+  describe('agrees with the inspector', () => {
+    it.each([0, 17, 45, 90, 135, 200, 270, 315, 359])(
+      'the Angle field shows the number the text was written with: %d',
+      (angle) => {
+        const paint = read(
+          `linear-gradient(${angle}deg, red, blue)`,
+        ) as LinearGradientPaint;
+        expect(inspectorAngle(paint)).toBe(angle);
+      },
+    );
+
+    it.each([0, 17, 45, 90, 135, 200, 270, 315, 359])(
+      'an angle typed into the inspector prints and reads back as itself: %d',
+      (angle) => {
+        const made = read('linear-gradient(red, blue)') as LinearGradientPaint;
+        const edited = inspectorSetAngle(made, angle);
+        const text = printCssGradient(edited);
+        expect(text).not.toBeNull();
+        const back = read(text!) as LinearGradientPaint;
+        expect(back).toEqual(edited);
+        expect(inspectorAngle(back)).toBe(angle);
+      },
+    );
+
+    it('an agent-written oblique gradient can be rotated in the inspector', () => {
+      const paint = read(
+        'linear-gradient(30deg, red, blue)',
+      ) as LinearGradientPaint;
+      const rotated = inspectorSetAngle(paint, 60);
+      expect(printCssGradient(rotated)).toBe(
+        'linear-gradient(60deg, #ff0000, #0000ff)',
+      );
+    });
   });
 
-  it('an oblique angle reaches the corners, which the untransformed line does not', () => {
-    const paint = read(
-      'linear-gradient(135deg, red, blue)',
-    ) as LinearGradientPaint;
-    expect(paint.transform).toEqual(cssLinearTransform(135));
-    expect(lineAt(paint, 0, 0)).toBeCloseTo(0);
-    expect(lineAt(paint, 1, 1)).toBeCloseTo(1);
-    const untransformed = { ...paint, transform: undefined };
-    expect(lineAt(untransformed, 0, 0)).toBeLessThan(0);
-  });
-
-  it('prints axis and CSS-shaped oblique gradients back exactly', () => {
-    for (const text of [
-      'linear-gradient(#ff0000, #0000ff)',
-      'linear-gradient(90deg, #ff0000, #0000ff)',
-      'linear-gradient(to top right, #ff0000, #0000ff)',
-      'linear-gradient(200.5deg, #ff0000 10%, #0000ff 90%)',
-    ]) {
-      expect(printCssGradient(read(text))).toBe(text);
-    }
-  });
-
-  it('prints a corner angle as its keyword, which says what the model draws', () => {
-    for (const [degrees, corner] of [
-      [45, 'top right'],
-      [135, 'bottom right'],
-      [225, 'bottom left'],
-      [315, 'top left'],
+  it('prints keyword angles as keywords and others as the model number', () => {
+    for (const [angle, head] of [
+      [90, ''],
+      [0, 'to right, '],
+      [45, 'to bottom right, '],
+      [135, 'to bottom left, '],
+      [180, 'to left, '],
+      [225, 'to top left, '],
+      [270, 'to top, '],
+      [315, 'to top right, '],
+      [30, '30deg, '],
+      [200.5, '200.5deg, '],
     ] as const) {
-      expect(
-        printCssGradient(read(`linear-gradient(${degrees}deg, red, blue)`)),
-      ).toBe(`linear-gradient(to ${corner}, #ff0000, #0000ff)`);
+      const paint: LinearGradientPaint = {
+        type: 'linear-gradient',
+        angle,
+        stops: read('linear-gradient(red, blue)').stops,
+      };
+      expect(printCssGradient(paint)).toBe(
+        `linear-gradient(${head}#ff0000, #0000ff)`,
+      );
     }
   });
 
-  it('keeps JSON for an oblique gradient without its CSS transform', () => {
+  it('keeps JSON for a linear gradient that carries a transform', () => {
     const paint = read(
       'linear-gradient(45deg, red, blue)',
     ) as LinearGradientPaint;
-    expect(printCssGradient({ ...paint, transform: undefined })).toBeNull();
+    expect(
+      printCssGradient({ ...paint, transform: [1, 0, 0, 0, 1, 0] }),
+    ).toBeNull();
     expect(
       printCssGradient({ ...paint, transform: [1, 0.2, 0, 0, 1, 0] }),
     ).toBeNull();
   });
 
-  describe('paints as CSS, through render-core’s shader math', () => {
-    // Model precision is 4 decimals, so the transform is off by at most ~1e-4.
-    const TOLERANCE = 1e-3;
-
-    it.each(['top right', 'bottom right', 'bottom left', 'top left'])(
-      'to %s on any box',
-      (corner) => {
-        const paint = read(
-          `linear-gradient(to ${corner}, red, blue)`,
-        ) as LinearGradientPaint;
-        for (const [w, h] of BOXES) {
-          const degrees = cornerDegrees(corner, w, h);
-          expect(worstGap(paint, degrees, w, h)).toBeLessThan(TOLERANCE);
-        }
-      },
-    );
-
-    it.each([0, 90, 180, 270])('%ddeg on any box', (degrees) => {
+  it.each([
+    ['right', [0, 0.5], [1, 0.5]],
+    ['bottom', [0.5, 0], [0.5, 1]],
+    ['left', [1, 0.5], [0, 0.5]],
+    ['top', [0.5, 1], [0.5, 0]],
+    ['bottom right', [0, 0], [1, 1]],
+    ['bottom left', [1, 0], [0, 1]],
+    ['top left', [1, 1], [0, 0]],
+    ['top right', [0, 1], [1, 0]],
+  ] as const)(
+    'to %s runs toward that side on any box, through the renderer',
+    (keyword, from, to) => {
       const paint = read(
-        `linear-gradient(${degrees}deg, red, blue)`,
+        `linear-gradient(to ${keyword}, red, blue)`,
       ) as LinearGradientPaint;
-      for (const [w, h] of BOXES)
-        expect(worstGap(paint, degrees, w, h)).toBeLessThan(TOLERANCE);
-    });
-
-    it.each([45, 135, 30, 200.5, 315])('%ddeg on a square', (degrees) => {
-      const paint = read(
-        `linear-gradient(${degrees}deg, red, blue)`,
-      ) as LinearGradientPaint;
-      expect(worstGap(paint, degrees, 100, 100)).toBeLessThan(TOLERANCE);
-      // Without its transform the engine line is too short to reach the corners.
-      const bare = { ...paint, transform: undefined };
-      expect(worstGap(bare, degrees, 100, 100)).toBeGreaterThan(0.05);
-    });
-
-    it('stretches other oblique angles with a non-square element', () => {
-      const paint = read(
-        'linear-gradient(30deg, red, blue)',
-      ) as LinearGradientPaint;
-      expect(worstGap(paint, 30, 320, 80)).toBeGreaterThan(0.05);
-    });
-  });
+      for (const [w, h] of BOXES) {
+        expect(renderedAt(paint, w, h, from[0] * w, from[1] * h)).toBeCloseTo(
+          0,
+          9,
+        );
+        expect(renderedAt(paint, w, h, to[0] * w, to[1] * h)).toBeCloseTo(1, 9);
+      }
+    },
+  );
 
   it('replaces stops outside the line by the colour at its ends', () => {
     const paint = read('linear-gradient(90deg, red -50%, blue 150%)');
@@ -356,7 +289,10 @@ describe('radial-gradient', () => {
       { x: 0.2, y: 0.3 },
     ],
   ])('%s sizes the ellipse in the normalised box', (text, radius, center) => {
-    expect(read(text)).toMatchObject({ radius, center });
+    const paint = read(text) as RadialGradientPaint;
+    expect(paint.center).toEqual(center);
+    expect(paint.radius.x).toBeCloseTo(radius.x, 4);
+    expect(paint.radius.y).toBeCloseTo(radius.y, 4);
   });
 
   it('grows the shape to a stop past 100%', () => {
@@ -483,31 +419,35 @@ describe('diagnostics', () => {
   });
 
   it('reports a number that overflows the model instead of returning it', () => {
-    for (const text of [
-      'radial-gradient(1e308% 1e308%, red, blue)',
-      'radial-gradient(50% 50%, red, blue 1e308%)',
-      'conic-gradient(at 1e308% 0%, red, blue)',
-    ]) {
-      expect(parseCssGradient(text)).toEqual({
+    for (const [text, width] of [
+      ['radial-gradient(circle 1e308px, red, blue)', 1e-300],
+      ['radial-gradient(1e308px 50%, red, blue)', 1e-300],
+    ] as const) {
+      expect(
+        parseCssGradient(text, { box: { width, height: 1 } }),
+      ).toMatchObject({
         ok: false,
         errors: [
           {
             expected: 'numbers the model can hold',
-            got: text,
             hint: 'a number is too large',
           },
         ],
       });
     }
-    expect(
-      parseCssGradient('radial-gradient(circle 1e308px, red, blue)', {
-        box: { width: 1e-300, height: 1 },
-      }).ok,
-    ).toBe(false);
   });
 
-  it('rejects a shape whose size rounds to zero, naming the size', () => {
-    for (const spec of ['0.004% 50%', 'closest-side at 0% 50%']) {
+  it('keeps a small or large size exactly as written', () => {
+    expect(read('radial-gradient(0.004% 50%, red, blue)')).toMatchObject({
+      radius: { x: 0.00004, y: 0.5 },
+    });
+    expect(read('radial-gradient(1e308% 50%, red, blue)')).toMatchObject({
+      radius: { x: 1e306, y: 0.5 },
+    });
+  });
+
+  it('rejects a shape with a zero size, naming the size', () => {
+    for (const spec of ['0% 50%', 'closest-side at 0% 50%']) {
       expect(parseCssGradient(`radial-gradient(${spec}, red, blue)`)).toEqual({
         ok: false,
         errors: [

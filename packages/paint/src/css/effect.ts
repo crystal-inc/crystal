@@ -17,7 +17,6 @@ import {
   cssFunction,
   cssPx,
   formatCssPx,
-  roundCss,
   splitCssList,
   splitCssWords,
 } from './syntax';
@@ -26,14 +25,6 @@ export const EXPECTED_EFFECT =
   '[inset] <x> <y> [<blur> [<spread>]] <color> | blur(<px>) | backdrop-blur(<px>)';
 
 const EXPECTED_SHADOW = '[inset] <x> <y> [<blur> [<spread>]] <color>';
-
-/**
- * `blur()` takes the Gaussian standard deviation, as CSS `filter: blur()`
- * does; the model's blur `radius` is twice that (the renderer draws with
- * sigma = radius / 2). Shadows keep CSS's blur radius 1:1. Same rule as the
- * web importer's `convertEffects`.
- */
-const BLUR_RADIUS_PER_CSS_PX = 2;
 
 function parseBlur(
   type: 'blur' | 'backgroundBlur',
@@ -48,7 +39,7 @@ function parseBlur(
   return ok({
     type,
     visible: !hidden,
-    radius: roundCss(px * BLUR_RADIUS_PER_CSS_PX),
+    radius: px,
   });
 }
 
@@ -101,10 +92,10 @@ function parseShadow(
     type: inset ? 'innerShadow' : 'dropShadow',
     visible: !hidden,
     color,
-    offset: { x: roundCss(x), y: roundCss(y) },
-    radius: roundCss(blur ?? 0),
+    offset: { x, y },
+    radius: blur ?? 0,
   };
-  if (spread !== undefined) effect.spread = roundCss(spread);
+  if (spread !== undefined) effect.spread = spread;
   if (blendMode) effect.blendMode = blendMode;
   return ok(effect, notes);
 }
@@ -112,7 +103,9 @@ function parseShadow(
 /**
  * Reads one effect: a `box-shadow` item (`inset` makes an inner shadow),
  * `blur(<px>)` or `backdrop-blur(<px>)`, then optional modifiers: a blend
- * mode (shadows only) and `hidden`.
+ * mode (shadows only) and `hidden`. Every number is the one the inspector
+ * shows: `blur(n)` is the effect's Blur field (the model `radius`), not CSS
+ * `filter`'s standard deviation, and a shadow's blur is its Blur field too.
  */
 export function parseCssEffect(text: string): CssParseResult<Effect> {
   return requireFinite(readEffect(text), text);
@@ -189,9 +182,8 @@ function candidates(effect: Effect): string[] {
     case 'blur':
     case 'backgroundBlur': {
       const name = effect.type === 'blur' ? 'blur' : 'backdrop-blur';
-      const px = formatCssPx(effect.radius / BLUR_RADIUS_PER_CSS_PX, 5);
       return [
-        `${name}(${px === '0' ? '0' : px})${printLayerModifiers(effect)}`,
+        `${name}(${formatCssPx(effect.radius)})${printLayerModifiers(effect)}`,
       ];
     }
     default:

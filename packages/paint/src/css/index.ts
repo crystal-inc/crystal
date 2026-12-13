@@ -5,7 +5,6 @@ export {
   EXPECTED_GRADIENT,
   parseCssGradient,
   printCssGradient,
-  cssLinearTransform,
   type CssGradientOptions,
 } from './gradient';
 export {

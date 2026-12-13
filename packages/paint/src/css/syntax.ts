@@ -5,18 +5,6 @@
  * caller turns that into a diagnostic.
  */
 
-/**
- * Model precision for every number a codec writes: 4 decimals, matching the
- * `.crystal` text format's canonical precision. Values the codecs lower are
- * rounded to it, so printing them back is exact.
- */
-const PRECISION = 1e4;
-
-export function roundCss(value: number): number {
-  const rounded = Math.round(value * PRECISION) / PRECISION;
-  return rounded === 0 ? 0 : rounded;
-}
-
 function splitTopLevel(value: string, isSeparator: (c: string) => boolean) {
   const result: string[] = [];
   let depth = 0;
@@ -66,24 +54,33 @@ export function cssFunction(
   return { name: match[1]!.toLowerCase(), inner: match[2]! };
 }
 
-const NUMBER = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([a-z%]*)$/i;
+const NUMBER = /^([+-]?(?:\d+\.?\d*|\.\d+))(?:e([+-]?\d+))?([a-z%]*)$/i;
 
-/** A CSS dimension: finite number plus its (lower-cased) unit, `''` when unitless. */
+/**
+ * A CSS dimension: finite number plus its (lower-cased) unit, `''` when
+ * unitless. `fraction` is the number divided by 100, computed on the decimal
+ * text (`7.01` → `7.01e-2`) so it is the double nearest the written decimal,
+ * the same one `0.0701` reads as: a percentage and the fraction it names
+ * reach the same model value.
+ */
 export function cssDimension(
   word: string,
-): { value: number; unit: string } | undefined {
+): { value: number; unit: string; fraction: number } | undefined {
   const match = NUMBER.exec(word.trim());
   if (!match) return undefined;
-  const value = Number(match[1]);
+  const mantissa = match[1]!;
+  const exponent = Number(match[2] ?? 0);
+  const value = Number(`${mantissa}e${exponent}`);
   if (!Number.isFinite(value)) return undefined;
-  return { value, unit: match[2]!.toLowerCase() };
+  const fraction = Number(`${mantissa}e${exponent - 2}`);
+  return { value, unit: match[3]!.toLowerCase(), fraction };
 }
 
 /** A percentage as a fraction (`25%` → 0.25). Bare `0` counts. */
 export function cssPercent(word: string): number | undefined {
   const d = cssDimension(word);
   if (!d) return undefined;
-  if (d.unit === '%') return d.value / 100;
+  if (d.unit === '%') return d.fraction;
   if (d.unit === '' && d.value === 0) return 0;
   return undefined;
 }
@@ -111,9 +108,13 @@ export function cssAngle(word: string): number | undefined {
   return factor === undefined ? undefined : d.value * factor;
 }
 
-/** `value` in [0, modulus), with `-0` folded to 0. */
+/**
+ * `value` in [0, modulus), with `-0` folded to 0. A value already in range
+ * comes back unchanged (no float noise from adding the modulus).
+ */
 export function wrap(value: number, modulus: number): number {
-  const r = ((value % modulus) + modulus) % modulus;
+  let r = value % modulus;
+  if (r < 0) r += modulus;
   return r === 0 || r === modulus ? 0 : r;
 }
 

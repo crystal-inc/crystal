@@ -37,7 +37,7 @@ src/
 │   └── parse.ts            # parseColorString: the one total CSS-string reader
 ├── css/                    # CSS value codecs: read and print CSS syntax exactly
 │   ├── result.ts           # CssParseResult, CssDiagnostic (expected/got/at/hint), CssNote
-│   ├── syntax.ts           # list/word splitting, numbers and units, model precision
+│   ├── syntax.ts           # list/word splitting, numbers and units, number printing
 │   ├── exact.ts            # print-only-when-exact check shared by every printer
 │   ├── color.ts            # parseCssColor, printCssColor
 │   ├── stops.ts            # CSS stop resolution, premultiplied match, clipping
@@ -200,16 +200,32 @@ its JSON form rather than print something lossy.
 | `parseCssFills` / `printCssFills`       | layer list, **first on top**, each `<paint> [<n>%] [<blend>] [hidden]`; `none`        |
 | `parseCssEffects` / `printCssEffects`   | `[inset] x y [blur [spread]] <color> [<blend>] [hidden]`, `blur()`, `backdrop-blur()` |
 
-Numbers are lowered to 4 decimals, the `.crystal` canonical precision.
-Where CSS and the paint model differ:
+A number in the text means what the same number means in Crystal's
+inspector, so an agent writing the text and a person reading the property
+panel never disagree. Readers do not round: a value is the one the text
+names, at full precision (`#121212` is 18/255, as the `.crystal` v1 hex
+reader stores it; `7.01%` is the double nearest 0.0701). Rounding to a text
+format's precision is that format's concern (`canonicalNumber` in
+`@repo/crystal-format`). Printers write at most 4 decimals (2 in a
+percentage), so a value with more precision that is not an 8-bit hex channel
+prints `null`. Where the text and CSS differ:
 
 - **Gamut.** A colour outside sRGB is clipped per channel, with a note.
-- **Linear angles** are read in the element's normalised box, as CSS lays them
-  out on a square. Axis angles and `to <corner>` are exact on any element; an
-  oblique angle on a non-square element is stretched with it. The model's
-  untransformed linear line is unit length, which only matches CSS on axis
-  angles, so an oblique angle is stored with the `transform` CSS implies
-  (`cssLinearTransform`). An untransformed oblique gradient prints `null`.
+- **Linear angles are the inspector's.** `linear-gradient(<angle>, …)` sets
+  only the model `angle`, never a `transform`, and the number is the one the
+  Angle field shows: 0 runs left to right, turning clockwise (90 = top to
+  bottom). CSS's `<angle>` starts at up (CSS `90deg` is the text's `0deg`).
+  The keywords keep their CSS direction: `to right` 0, `to bottom` 90 (also
+  the default), `to left` 180, `to top` 270, and `to <corner>` the diagonal
+  (`to bottom right` 45, `to bottom left` 135, `to top left` 225,
+  `to top right` 315). The printer writes those eight angles as keywords and
+  others as `<n>deg`. The meaning is the renderer's untransformed path: a line
+  through the centre at that angle in the element's box, axis lines edge to
+  edge as in CSS. A diagonal or oblique line is shorter than CSS's
+  corner-to-corner one, so its ramp is steeper, and `to <corner>` runs along
+  the diagonal where CSS runs perpendicular to the other diagonal (the same
+  only on a square). A linear gradient carrying a
+  `transform` (from import or a free transform) prints `null`.
 - **Interpolation.** CSS interpolates premultiplied, the renderer straight.
   A fully transparent stop takes its visible neighbour's colour (a lone one
   between two colours becomes a hard pair), which makes the two identical;
@@ -218,8 +234,11 @@ Where CSS and the paint model differ:
   (linear, conic). A radial or diamond stop past 100% grows the shape instead.
 - **Circles and px sizes** need the element size (`options.box`); without
   it the reader asks for ellipse percentages.
-- **Blur.** `blur(n)` is the standard deviation, as in CSS `filter`; the
-  model radius is `2n`. Shadow blur is 1:1, as in `convertEffects`.
+- **Blur is the inspector's.** `blur(n)` and `backdrop-blur(n)` are the
+  effect's Blur field (model `radius`) 1:1, not CSS `filter`'s standard
+  deviation (the web importer's `convertEffects`, which reads real CSS, still
+  doubles it). A shadow's x, y, blur and spread are its X, Y, Blur and Spread
+  fields 1:1.
 - **Not readable here:** images, programs, repeating gradients, interpolation
   hints, px stop positions, `currentColor`, tokens. Free-transformed
   gradients print `null`.

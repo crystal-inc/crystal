@@ -4,7 +4,6 @@ import type {
   ColorStop,
   DiamondGradientPaint,
   GradientPaint,
-  GradientTransform,
   LinearGradientPaint,
   RadialGradientPaint,
 } from '../types/paint';
@@ -33,7 +32,6 @@ import {
   cssPx,
   formatCssNumber,
   formatCssPercent,
-  roundCss,
   splitCssList,
   splitCssWords,
   wrap,
@@ -68,7 +66,7 @@ function toColorStops(
   return stops.map((stop, index) =>
     createColorStop({
       id: id(index),
-      position: roundCss(stop.position),
+      position: stop.position,
       color: stop.color,
     }),
   );
@@ -84,72 +82,66 @@ function readStops(
     : result;
 }
 
-/** An angle as the model stores it: in [0, 360), at model precision. */
+/** An angle as the model stores it: in [0, 360). */
 function modelDegrees(degrees: number): number {
-  const rounded = roundCss(wrap(degrees, 360));
-  return rounded === 360 ? 0 : rounded;
+  return wrap(degrees, 360);
 }
 
 // ── linear ──────────────────────────────────────────────────────────────
 
-const SIDE_DEGREES: Record<string, number> = {
-  top: 0,
-  right: 90,
-  bottom: 180,
-  left: 270,
-  'right top': 45,
-  'bottom right': 135,
-  'bottom left': 225,
-  'left top': 315,
+/**
+ * Model angles of the keyword directions. The model angle is the number the
+ * inspector's Angle field shows: 0 runs left to right and it turns clockwise
+ * (90 = top to bottom), so the dialect's `<angle>` is that number too, not
+ * CSS's (0deg = up). The keywords keep their CSS direction.
+ */
+const KEYWORD_ANGLES: Record<string, number> = {
+  right: 0,
+  'bottom right': 45,
+  bottom: 90,
+  'bottom left': 135,
+  left: 180,
+  'left top': 225,
+  top: 270,
+  'right top': 315,
 };
 
-/** The corner keyword CSS writes for each corner angle, as printed. */
-const CORNER_KEYWORDS: Record<number, string> = {
-  45: 'top right',
-  135: 'bottom right',
-  225: 'bottom left',
-  315: 'top left',
+/** The keyword printed for each keyword angle, in the order CSS writes it. */
+const ANGLE_KEYWORDS: Record<number, string> = {
+  0: 'right',
+  45: 'bottom right',
+  135: 'bottom left',
+  180: 'left',
+  225: 'top left',
+  270: 'top',
+  315: 'top right',
 };
+
+/** No direction is `to bottom`, as in CSS. */
+const DEFAULT_LINEAR_ANGLE = 90;
 
 function readDirection(text: string): number | undefined {
   const words = splitCssWords(text.toLowerCase());
-  if (words[0] !== 'to') return cssAngle(text);
+  if (words[0] !== 'to') {
+    const degrees = cssAngle(text);
+    return degrees === undefined ? undefined : modelDegrees(degrees);
+  }
   const sides = words.slice(1).sort();
   if (sides.length < 1 || sides.length > 2) return undefined;
   const key = sides.length === 2 ? `${sides[0]} ${sides[1]}` : sides[0]!;
-  return SIDE_DEGREES[key];
-}
-
-/**
- * The CSS gradient line at `degrees`, laid out in the element's normalised
- * box: the line through the centre whose 0% and 100% iso-lines pass through
- * the corners, as CSS lays it out on a square. The model's untransformed
- * linear gradient runs a unit-length line, which matches CSS only for axis
- * angles, so an oblique angle carries this as its `transform` (normalised
- * box → gradient unit space, x = position along the line).
- */
-export function cssLinearTransform(degrees: number): GradientTransform {
-  const rad = (degrees * Math.PI) / 180;
-  const s = Math.sin(rad);
-  const c = -Math.cos(rad);
-  const k = Math.abs(s) + Math.abs(c);
-  const a = s / k;
-  const b = c / k;
-  return [a, b, 0.5 - 0.5 * a - 0.5 * b, -b, a, 0.5 + 0.5 * b - 0.5 * a].map(
-    roundCss,
-  ) as GradientTransform;
+  return KEYWORD_ANGLES[key];
 }
 
 function parseLinear(
   args: string[],
   options: CssGradientOptions,
 ): CssParseResult<LinearGradientPaint> {
-  let degrees = 180;
+  let angle = DEFAULT_LINEAR_ANGLE;
   const head = args[0] ?? '';
   const direction = readDirection(head);
   let directionError: CssDiagnostic | undefined;
   if (direction !== undefined) {
-    degrees = direction;
+    angle = direction;
     args = args.slice(1);
   } else if (/^to\b/i.test(head) || cssDimension(head)) {
     const bare = cssDimension(head);
@@ -161,8 +153,6 @@ function parseLinear(
     );
     args = args.slice(1);
   }
-  const angle = modelDegrees(degrees - 90);
-  const cssDegrees = wrap(angle + 90, 360);
   const stops = readStops(args, 'percent');
   if (directionError || !stops.ok) {
     return fail(
@@ -170,13 +160,14 @@ function parseLinear(
       ...(stops.ok ? [] : stops.errors),
     );
   }
-  const paint: LinearGradientPaint = {
-    type: 'linear-gradient',
-    angle,
-    stops: toColorStops(clipStops(stops.value), options),
-  };
-  if (cssDegrees % 90 !== 0) paint.transform = cssLinearTransform(cssDegrees);
-  return ok(paint, stops.notes);
+  return ok(
+    {
+      type: 'linear-gradient',
+      angle,
+      stops: toColorStops(clipStops(stops.value), options),
+    },
+    stops.notes,
+  );
 }
 
 // ── shared radial / diamond / conic geometry ────────────────────────────
@@ -380,11 +371,6 @@ function fitRadius(
   };
 }
 
-const roundPoint = (p: Point): Point => ({
-  x: roundCss(p.x),
-  y: roundCss(p.y),
-});
-
 function parseRadialLike<T extends 'radial-gradient' | 'diamond-gradient'>(
   type: T,
   args: string[],
@@ -424,14 +410,13 @@ function parseRadialLike<T extends 'radial-gradient' | 'diamond-gradient'>(
       ...(stops.ok ? [] : stops.errors),
     );
   const fitted = fitRadius(stops.value, shape.value.radius);
-  const radius = roundPoint(fitted.radius);
-  // Checked at model precision: a radius that rounds to 0 is no shape.
+  const radius = fitted.radius;
   if (!(radius.x > 0 && radius.y > 0)) {
     return fail(cssError('a shape with a nonzero size', spec, 'argument 1'));
   }
   const paint = {
     type,
-    center: roundPoint(shape.value.center),
+    center: shape.value.center,
     radius,
     stops: toColorStops(fitted.stops, options),
   };
@@ -475,7 +460,7 @@ function parseConic(
     {
       type: 'angular-gradient',
       angle: modelDegrees(from),
-      center: roundPoint(center),
+      center,
       stops: toColorStops(clipStops(stops.value), options),
     },
     stops.notes,
@@ -485,9 +470,11 @@ function parseConic(
 /**
  * Reads one CSS gradient into the paint model, in the element's normalised
  * box:
- * - `linear-gradient(<angle> | to <side-or-corner>, stops)`: exact for axis
- *   angles and corner keywords on any element; other angles are laid out as
- *   on a square and stretched with the element.
+ * - `linear-gradient(<angle> | to <side-or-corner>, stops)`: the model's
+ *   linear gradient at that angle, with no `transform`. `<angle>` is the
+ *   model angle the inspector shows (0 = to right, 90 = to bottom), not
+ *   CSS's; the keywords keep their CSS direction, and `to <corner>` is the
+ *   diagonal model angle (45, 135, 225, 315).
  * - `radial-gradient([ellipse] [size] [at <position>], stops)`: exact;
  *   `circle` and px sizes need `options.box`.
  * - `conic-gradient([from <angle>] [at <position>], stops)`: exact.
@@ -549,16 +536,15 @@ function candidate(paint: GradientPaint): string | null {
   if (stops === null) return null;
   switch (paint.type) {
     case 'linear-gradient': {
-      const degrees = wrap(paint.angle + 90, 360);
-      // The model draws a corner angle corner to corner on any element, which
-      // CSS says with the keyword; `45deg` would mean another line off a square.
-      const corner = CORNER_KEYWORDS[degrees];
+      // A transform places the line freely, which no angle says.
+      if (paint.transform) return null;
+      const keyword = ANGLE_KEYWORDS[paint.angle];
       const head =
-        degrees === 180
+        paint.angle === DEFAULT_LINEAR_ANGLE
           ? ''
-          : corner
-            ? `to ${corner}, `
-            : `${formatCssNumber(degrees)}deg, `;
+          : keyword
+            ? `to ${keyword}, `
+            : `${formatCssNumber(paint.angle)}deg, `;
       return `linear-gradient(${head}${stops})`;
     }
     case 'radial-gradient':
@@ -578,9 +564,9 @@ function candidate(paint: GradientPaint): string | null {
 
 /**
  * Prints a gradient as CSS when that reads back to exactly the same model
- * value, else `null` (the caller keeps JSON). Gradients edited with a free
- * transform, untransformed oblique linear gradients and values carrying more
- * precision than the model keeps all print `null`.
+ * value, else `null` (the caller keeps JSON). Gradients carrying a
+ * `transform` (imported, or edited with a free transform) and values with
+ * more precision than the text writes print `null`.
  */
 export function printCssGradient(paint: GradientPaint): string | null {
   return firstExact(paint, [candidate(paint)], (text) =>

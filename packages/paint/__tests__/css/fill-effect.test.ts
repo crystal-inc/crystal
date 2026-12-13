@@ -5,6 +5,7 @@ import {
   printCssEffects,
   printCssFills,
 } from '../../src/css';
+import { hexToRgba } from '../../src/conversions/hex';
 import type { Effect } from '../../src/types/effect';
 import type { Fill } from '../../src/types/fill';
 
@@ -129,7 +130,7 @@ describe('effect lists', () => {
       {
         type: 'dropShadow',
         visible: true,
-        color: { r: 0.051, g: 0.0706, b: 0.1294, a: 0.1804 },
+        color: hexToRgba('#0D12212E'),
         offset: { x: 0, y: 12 },
         radius: 32,
         spread: -8,
@@ -137,7 +138,7 @@ describe('effect lists', () => {
       {
         type: 'innerShadow',
         visible: true,
-        color: { r: 1, g: 1, b: 1, a: 0.102 },
+        color: hexToRgba('#FFFFFF1A'),
         offset: { x: 0, y: 1 },
         radius: 0,
       },
@@ -150,10 +151,10 @@ describe('effect lists', () => {
     );
   });
 
-  it('reads blur() as the standard deviation: the model radius is twice it', () => {
+  it("reads blur() as the inspector's Blur field, 1:1", () => {
     expect(effects('blur(4px), backdrop-blur(10px) hidden')).toEqual([
-      { type: 'blur', visible: true, radius: 8 },
-      { type: 'backgroundBlur', visible: false, radius: 20 },
+      { type: 'blur', visible: true, radius: 4 },
+      { type: 'backgroundBlur', visible: false, radius: 10 },
     ]);
   });
 
@@ -185,7 +186,7 @@ describe('effect lists', () => {
     );
   });
 
-  it('keeps JSON for program effects, and halves the smallest blur radius exactly', () => {
+  it('keeps JSON for program effects, and prints the smallest blur radius exactly', () => {
     expect(
       printCssEffects([
         {
@@ -198,7 +199,7 @@ describe('effect lists', () => {
     ).toBeNull();
     expect(
       printCssEffects([{ type: 'blur', visible: true, radius: 0.0001 }]),
-    ).toBe('blur(0.00005px)');
+    ).toBe('blur(0.0001px)');
   });
 
   it('reports every bad effect, located', () => {
@@ -229,17 +230,9 @@ describe('effect lists', () => {
     });
   });
 
-  it('reports a length that overflows the model, located', () => {
-    expect(
-      parseCssEffects('1e308px 0 red, 0 0 1e308px 1e308px red, blur(1e308px)'),
-    ).toEqual({
-      ok: false,
-      errors: ['effect 1', 'effect 2', 'effect 3'].map((at, i) => ({
-        expected: 'numbers the model can hold',
-        got: ['1e308px 0 red', '0 0 1e308px 1e308px red', 'blur(1e308px)'][i],
-        at,
-        hint: 'a number is too large',
-      })),
-    });
+  it('keeps a large length as written: there is nothing to overflow', () => {
+    expect(effects('blur(1e308px)')).toEqual([
+      { type: 'blur', visible: true, radius: 1e308 },
+    ]);
   });
 });
