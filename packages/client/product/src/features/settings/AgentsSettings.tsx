@@ -31,15 +31,10 @@ import {
   AgentTerminalLine,
 } from './components/AgentSettingsRow';
 import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
-import {
-  SUCCESS_STATUS_TONE,
-  WARNING_STATUS_TONE,
-} from './components/StatusPill';
 import { UserMcpServersSettings } from './UserMcpServersSettings';
 import { ShowMoreButton } from './components/ShowMoreButton';
 import { orderAgentList } from './agentListOrder';
 import { AgentCatalogDialog } from './components/AgentCatalogDialog';
-import { AgentConnectionButton } from './components/AgentConnectionButton';
 
 const TITLE = 'Integrated agents';
 
@@ -64,16 +59,6 @@ type AgentListRow =
       entry: AgentCatalogEntry | undefined;
     }
   | { acp: true; definition: AcpConnectorDefinition; entry: AgentCatalogEntry };
-
-/** The status pill's tone: `color.success.*`, `color.warning.*`, or the quiet well. */
-const READINESS_TONE: Record<ProviderReadiness, string> = {
-  ready: SUCCESS_STATUS_TONE,
-  'setup-needed': WARNING_STATUS_TONE,
-  'signed-out': WARNING_STATUS_TONE,
-  checking: 'bg-[var(--dashboard-well)] text-[var(--dashboard-text-tertiary)]',
-  unavailable:
-    'bg-[var(--dashboard-well)] text-[var(--dashboard-text-tertiary)]',
-};
 
 export function AgentsSettings() {
   const localAi = getClientHost().localAi;
@@ -236,7 +221,7 @@ function ManagedAgentsSettings({
         <AgentCatalogDialog
           agents={more.map((row) => ({
             name: row.definition.name,
-            description: row.definition.company,
+            description: row.definition.description,
             row: renderRow(row),
           }))}
           onClose={() => {
@@ -254,7 +239,7 @@ function ManagedAgentsSettings({
   );
 }
 
-/** One agent's row: native provider or ACP agent, the same pill, button and expanded connector. */
+/** One agent's row, with the shared connection control and provider-specific connector. */
 function AgentRow<
   Provider extends ManagedProvider | AcpAgentId,
   Method extends string,
@@ -292,7 +277,7 @@ function AgentRow<
   onConnected(): void;
   onPrepared(): void;
 }) {
-  const { provider, name, company } = definition;
+  const { provider, name, description } = definition;
   const acp = isAcpAgentId(provider);
   const needsInstall = acp && !entry?.installed;
   const open = expanded.has(provider);
@@ -310,10 +295,9 @@ function AgentRow<
   const status =
     needsInstall && readiness === 'setup-needed'
       ? undefined
-      : {
-          label: pending ? 'Reconnecting…' : READINESS_LABEL[readiness],
-          className: READINESS_TONE[readiness],
-        };
+      : pending
+        ? 'Reconnecting…'
+        : READINESS_LABEL[readiness];
   const toggleConnection = () => setOpen(provider, !open);
   const activateConnection = () => {
     if (!reconnectable || open) {
@@ -336,11 +320,27 @@ function AgentRow<
       : readiness === 'ready'
         ? 'Change connection'
         : 'Connect';
+  const connection =
+    !needsInstall && !terminalOnly && status
+      ? {
+          statusLabel: status,
+          disabled: unavailable || pending,
+          expanded: open,
+          primaryAction: {
+            label: connectionAction,
+            onSelect: activateConnection,
+          },
+          menuActions: [
+            {
+              label: open ? 'Hide connection options' : 'Change connection',
+              onSelect: toggleConnection,
+            },
+            { label: 'Refresh status', onSelect: refresh },
+          ],
+        }
+      : undefined;
   const renderRow = (
-    props: Pick<
-      Parameters<typeof AgentSettingsRow>[0],
-      'action' | 'connectionControl'
-    >,
+    action?: Parameters<typeof AgentSettingsRow>[0]['action'],
   ) => (
     <AgentSettingsRow
       mark={
@@ -352,9 +352,10 @@ function AgentRow<
         />
       }
       name={name}
-      company={company}
+      description={description}
       status={status}
-      {...props}
+      connection={connection}
+      action={action}
     />
   );
   return (
@@ -385,28 +386,10 @@ function AgentRow<
         className='[&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mb-5 [&>div]:max-w-[380px]'
         installHeader={
           needsInstall
-            ? (action) => renderRow({ action: { ...action, label: 'Install' } })
+            ? (action) => renderRow({ ...action, label: 'Install' })
             : undefined
         }
-        header={
-          needsInstall
-            ? undefined
-            : renderRow({
-                connectionControl:
-                  !terminalOnly && status ? (
-                    <AgentConnectionButton
-                      agentName={name}
-                      statusLabel={status.label}
-                      action={connectionAction}
-                      disabled={unavailable || pending}
-                      open={open}
-                      onAction={activateConnection}
-                      onConnectionOptions={toggleConnection}
-                      onRefresh={refresh}
-                    />
-                  ) : null,
-              })
-        }
+        header={needsInstall ? undefined : renderRow()}
       />
       {terminalOnly && entry?.loginCommand && !(acp && open) ? (
         <AgentTerminalLine command={entry.loginCommand} />

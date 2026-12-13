@@ -21,7 +21,7 @@ interface ProviderConnectorBase<
 > {
   readonly provider: Provider;
   readonly name: string;
-  readonly company: string;
+  readonly description?: string;
   readonly apiKeyLabel: string;
   readonly defaultMethod: Method;
   readonly methods: readonly ProviderConnectorMethod<Method>[];
@@ -58,17 +58,18 @@ const CONNECTION_METHODS = [
 const PRESENTATION = {
   codex: {
     name: 'Codex',
-    company: 'OpenAI',
+    description: 'OpenAI’s coding agent for the terminal',
     apiKeyLabel: 'OpenAI API key',
   },
   claude: {
     name: 'Claude Code',
-    company: 'Anthropic',
+    description:
+      'Anthropic’s coding agent for editing code and running commands',
     apiKeyLabel: 'Anthropic API key',
   },
 } satisfies Record<
   ManagedProvider,
-  Pick<ProviderConnectorDefinition, 'name' | 'company' | 'apiKeyLabel'>
+  Pick<ProviderConnectorDefinition, 'name' | 'description' | 'apiKeyLabel'>
 >;
 
 export const PROVIDER_CONNECTORS: readonly ProviderConnectorDefinition[] =
@@ -107,7 +108,7 @@ export function acpConnectorDefinition(
   return {
     provider: entry.id,
     name: entry.displayName,
-    company: entry.description ?? '',
+    description: entry.description,
     apiKeyLabel: `${entry.displayName} API key`,
     defaultMethod: methods[0]?.id ?? '',
     methods,

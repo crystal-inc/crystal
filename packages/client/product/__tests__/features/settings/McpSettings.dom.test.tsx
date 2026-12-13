@@ -93,7 +93,7 @@ it('lists the popular apps first, the rest on a click, and adds Crystal to the t
   expect(within(apps).getByText('Claude Code')).toBeTruthy();
   expect(within(apps).getByText('Codex')).toBeTruthy();
   expect(within(apps).queryByText('Zed')).toBeNull();
-  expect(within(apps).getByText('Added')).toBeTruthy();
+  expect(within(apps).getByRole('status').textContent).toBe('Added');
   expect(
     screen.getByRole('button', { name: 'Show 2 more apps' }).className,
   ).toContain('border-b border-[var(--dashboard-border-subtle)]');

@@ -7,41 +7,43 @@ import {
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
 
-export function AgentConnectionButton({
-  agentName,
-  statusLabel,
-  action,
-  disabled,
-  open,
-  onAction,
-  onConnectionOptions,
-  onRefresh,
-}: {
-  agentName: string;
+type ConnectionAction = { label: string; onSelect(): void };
+
+export interface ConnectionStatusControl {
   statusLabel: string;
-  action: string;
-  disabled: boolean;
-  open: boolean;
-  onAction(): void;
-  onConnectionOptions(): void;
-  onRefresh(): void;
-}) {
+  primaryAction: ConnectionAction;
+  menuActions: readonly ConnectionAction[];
+  disabled?: boolean;
+  expanded?: boolean;
+}
+
+export function ConnectionStatusButton({
+  name,
+  statusLabel,
+  primaryAction,
+  menuActions,
+  disabled,
+  expanded,
+}: ConnectionStatusControl & { name: string }) {
   return (
     <div className='inline-flex rounded-[8px]' style={SURFACE_BUTTON_STYLE}>
       <button
         type='button'
-        aria-label={`${statusLabel} · ${action} for ${agentName}`}
-        aria-expanded={open}
-        title={action}
+        aria-label={`${statusLabel} · ${primaryAction.label} for ${name}`}
+        aria-expanded={expanded}
+        title={primaryAction.label}
         disabled={disabled}
-        className={cn(SURFACE_BUTTON_CLASS, 'rounded-r-none focus-visible:z-10')}
-        onClick={onAction}
+        className={cn(
+          SURFACE_BUTTON_CLASS,
+          'rounded-r-none focus-visible:z-10',
+        )}
+        onClick={primaryAction.onSelect}
       >
         {statusLabel}
       </button>
       <ContextMenu appearance='toolbar'>
         <ContextMenu.ButtonTrigger
-          label={`Manage ${agentName}`}
+          label={`Manage ${name}`}
           disabled={disabled}
           className={cn(
             SURFACE_BUTTON_CLASS,
@@ -51,12 +53,11 @@ export function AgentConnectionButton({
           <ChevronDown size={12} aria-hidden='true' />
         </ContextMenu.ButtonTrigger>
         <ContextMenu.Content className={DASHBOARD_MENU_CLASS}>
-          <ContextMenu.Item onSelect={onConnectionOptions}>
-            {open ? 'Hide connection options' : 'Change connection'}
-          </ContextMenu.Item>
-          <ContextMenu.Item onSelect={onRefresh}>
-            Refresh status
-          </ContextMenu.Item>
+          {menuActions.map(({ label, onSelect }) => (
+            <ContextMenu.Item key={label} onSelect={onSelect}>
+              {label}
+            </ContextMenu.Item>
+          ))}
         </ContextMenu.Content>
       </ContextMenu>
     </div>

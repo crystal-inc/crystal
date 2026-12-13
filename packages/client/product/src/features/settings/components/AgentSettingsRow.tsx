@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
-import { cn } from '@repo/ui-kit/utils/cn';
 import {
   SURFACE_BUTTON_CLASS,
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
 import { TerminalLoginNotice } from '@/features/ai-agent/ui/TerminalLoginNotice';
-import { StatusPill } from './StatusPill';
+import {
+  ConnectionStatusButton,
+  type ConnectionStatusControl,
+} from './ConnectionStatusButton';
 
 /**
  * One agent or MCP server row in Settings → Agents.
@@ -13,25 +15,23 @@ import { StatusPill } from './StatusPill';
 export function AgentSettingsRow({
   mark,
   name,
-  company,
+  description,
   status,
   action,
-  connectionControl,
+  connection,
 }: {
   readonly mark: ReactNode;
   readonly name: string;
-  /** The company, or the registry's description of an ACP agent; left out when there is none. */
-  readonly company?: string;
-  readonly status?: { readonly label: string; readonly className: string };
-  readonly connectionControl?: ReactNode;
+  readonly description?: string;
+  readonly status?: string;
+  readonly connection?: ConnectionStatusControl;
   readonly action?: {
     readonly label: string;
     readonly disabled?: boolean;
-    /** Rows inside a connector summary leave this to the summary. */
-    readonly onClick?: () => void;
+    readonly onClick: () => void;
   };
 }) {
-  const row = (
+  return (
     <div className='flex items-center justify-between gap-4 py-4'>
       <div className='flex min-w-0 flex-1 items-center gap-3'>
         {mark}
@@ -39,16 +39,25 @@ export function AgentSettingsRow({
           <h2 className='text-[13px] font-medium leading-5 text-[var(--dashboard-text)]'>
             {name}
           </h2>
-          {company ? (
+          {description ? (
             <p className='truncate text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
-              {company}
+              {description}
             </p>
           ) : null}
         </div>
       </div>
       <div className='flex shrink-0 items-center gap-3'>
-        {connectionControl ?? (status ? <StatusPill {...status} /> : null)}
-        {action?.onClick ? (
+        {connection ? (
+          <ConnectionStatusButton name={name} {...connection} />
+        ) : status ? (
+          <span
+            role='status'
+            className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'
+          >
+            {status}
+          </span>
+        ) : null}
+        {action ? (
           <button
             type='button'
             disabled={action.disabled}
@@ -58,22 +67,10 @@ export function AgentSettingsRow({
           >
             {action.label}
           </button>
-        ) : action ? (
-          <span
-            aria-disabled={action.disabled || undefined}
-            className={cn(
-              SURFACE_BUTTON_CLASS,
-              action.disabled && 'opacity-50',
-            )}
-            style={SURFACE_BUTTON_STYLE}
-          >
-            {action.label}
-          </span>
         ) : null}
       </div>
     </div>
   );
-  return row;
 }
 
 /**

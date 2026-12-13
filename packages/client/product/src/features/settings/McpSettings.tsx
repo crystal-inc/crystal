@@ -271,8 +271,10 @@ function AppRow({
         </span>
       </div>
       {added ? (
-        <span className='flex h-[22px] items-center gap-1 rounded-full bg-[var(--dashboard-success-bg)] px-2 text-[11px] font-medium leading-4 text-[var(--dashboard-success)]'>
-          <Check aria-hidden='true' className='size-3' />
+        <span
+          role='status'
+          className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'
+        >
           Added
         </span>
       ) : failed ? (

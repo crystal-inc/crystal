@@ -125,7 +125,9 @@ it('reads provider readiness and refreshes shared model discovery after a connec
   const codex = rowOf('Codex');
   await user.click(primaryOf('Codex'));
   await waitFor(() => expect(within(codex).getByText('Ready')).toBeTruthy());
-  expect(primaryOf('Codex').className).toContain('text-[var(--dashboard-text)]');
+  expect(primaryOf('Codex').className).toContain(
+    'text-[var(--dashboard-text)]',
+  );
   const previousClass = document.documentElement.className;
   try {
     for (const dark of [false, true]) {
@@ -323,21 +325,24 @@ const mcpServers = [
 ] satisfies UserMcpServer[];
 
 it('lists the user’s MCP servers with their state and available actions', async () => {
+  const user = userEvent.setup();
+  const userMcpServers = vi.fn(async () => ({ servers: mcpServers }));
+  const connectUserMcp = vi.fn(async () => 'connected' as const);
   setUpSignedOut({
     mcp: {
-      userMcpServers: async () => ({ servers: mcpServers }),
-      connectUserMcp: async () => 'connected',
+      userMcpServers,
+      connectUserMcp,
     },
   });
   const region = within(
     await screen.findByRole('region', { name: 'Your MCP servers' }),
   );
+  expect(region.queryByRole('status')).toBeNull();
   expect(
-    region.getAllByRole('status').map((status) => status.textContent),
+    region
+      .getAllByRole('button', { name: / · / })
+      .map((button) => button.textContent),
   ).toEqual(['Ready', 'Setup needed', 'Signed out', 'Ready']);
-  expect(
-    region.getAllByRole('button').map((button) => button.textContent),
-  ).toEqual(['Change connection', 'Connect', 'Reconnect']);
   for (const subtitle of [
     'mcp.linear.app',
     'mcp.notion.com',
@@ -346,6 +351,26 @@ it('lists the user’s MCP servers with their state and available actions', asyn
   ]) {
     expect(region.getByText(subtitle)).toBeTruthy();
   }
+  await user.click(region.getByRole('button', { name: 'Manage linear' }));
+  const initialReads = userMcpServers.mock.calls.length;
+  await user.click(screen.getByRole('menuitem', { name: 'Refresh status' }));
+  await waitFor(() =>
+    expect(userMcpServers.mock.calls.length).toBeGreaterThan(initialReads),
+  );
+
+  const readsBeforeLocalRefresh = userMcpServers.mock.calls.length;
+  await user.click(
+    region.getByRole('button', { name: 'Ready · Refresh status for github' }),
+  );
+  await waitFor(() =>
+    expect(userMcpServers.mock.calls.length).toBeGreaterThan(
+      readsBeforeLocalRefresh,
+    ),
+  );
+  await user.click(region.getByRole('button', { name: 'Manage github' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Copy server name' }));
+  await expect(navigator.clipboard.readText()).resolves.toBe('github');
+  expect(connectUserMcp).not.toHaveBeenCalled();
 });
 
 it('refreshes the MCP server after its browser sign-in settles', async () => {
@@ -367,7 +392,9 @@ it('refreshes the MCP server after its browser sign-in settles', async () => {
   );
   await userEvent
     .setup()
-    .click(region.getByRole('button', { name: 'Connect' }));
+    .click(
+      region.getByRole('button', { name: 'Setup needed · Connect for notion' }),
+    );
   expect(await region.findByText('Ready')).toBeTruthy();
   expect(connectUserMcp).toHaveBeenCalledExactlyOnceWith(
     'a2',
@@ -530,11 +557,19 @@ it('keeps Setup needed out of view until the catalog has said whether the agent 
   expect(connectProvider).not.toHaveBeenCalled();
 });
 
-it('renders the row marks through AgentMark', async () => {
+it('shows descriptions and the shared marks for both native agents', async () => {
   setUpSignedOut({});
   await signedOutShown('Codex');
   const mark = rowOf('Codex').querySelector('[data-agent-mark]');
   expect(mark?.getAttribute('data-agent-mark')).toBe('codex:row');
+  expect(
+    within(rowOf('Codex')).getByText('OpenAI’s coding agent for the terminal'),
+  ).toBeTruthy();
+  expect(
+    within(rowOf('Claude Code')).getByText(
+      'Anthropic’s coding agent for editing code and running commands',
+    ),
+  ).toBeTruthy();
   expect(
     rowOf('Claude Code')
       .querySelector('[data-agent-mark]')
