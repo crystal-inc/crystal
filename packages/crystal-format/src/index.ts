@@ -17,6 +17,14 @@ export {
   type RenderScope,
 } from './model/document';
 export { canonicalNumber, canonicalizeValue } from './model/numbers';
+export {
+  restoreShownGeometry,
+  shownGeometry,
+  withShownGeometry,
+  type ResolvedBox,
+  type ShownGeometry,
+  type WroteField,
+} from './model/shownGeometry';
 export type { ProjectionPrecision } from './model/precision';
 export { nodeProgramIds, canonicalProgramDefinition } from './model/programs';
 export {
