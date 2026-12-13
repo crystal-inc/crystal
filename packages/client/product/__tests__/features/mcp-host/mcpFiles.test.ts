@@ -222,6 +222,7 @@ async function library(
       background: value.background,
       described: value.described,
       describeWithoutFile: value.describeTools,
+      callWithoutFile: value.callWithoutFile,
     });
   return { value, port, fake, requests, gate, open, host, docs };
 }
@@ -320,6 +321,26 @@ it('works on the library with no file open: lists, creates without opening, and 
 
   const missing = await port.execute('read', { fileId: 'nope' }, context());
   expect(JSON.stringify(missing.content)).toContain('no-file');
+});
+
+it('answers guide with no file open and no fileId, through a blank document, opening none of the user’s files', async () => {
+  const lib = await library([{ id: 'older', name: 'Older', updatedAt: 1_000 }]);
+  const guide = await lib
+    .port()
+    .execute('guide', { topic: 'crystal/format' }, context());
+  expect(guide.isError).toBeFalsy();
+  expect(lib.open).not.toHaveBeenCalled();
+  const [request] = lib.requests;
+  expect(request).toMatchObject({
+    action: 'call',
+    name: 'guide',
+    args: { topic: 'crystal/format' },
+  });
+  expect(request!.documentId).not.toBe('older');
+  expect(lib.host.closeDocument).toHaveBeenCalledWith(
+    request!.documentId,
+    'library',
+  );
 });
 
 it('describes the tools with no file open without opening any of the user’s files, with fileId and the file tools, and offers no way to delete a file', async () => {

@@ -58,6 +58,12 @@ export interface McpFilesDeps {
   readonly described: CacheSlot<DescribedTools | null>;
   /** The document tools' catalog from their executor, without opening any of the user's files. */
   describeWithoutFile(context: McpCallContext): Promise<McpToolResult>;
+  /** Runs one of `DOCUMENT_FREE_TOOLS` without opening any of the user's files. */
+  callWithoutFile(
+    name: string,
+    input: JsonObject,
+    context: McpCallContext,
+  ): Promise<McpToolResult>;
 }
 
 /**
@@ -71,6 +77,11 @@ const OPEN_FILE_ONLY: ReadonlySet<string> = new Set([
   'code_project',
   'browser',
 ]);
+/**
+ * Tools that read only reference text, never a document: with no file open and no `fileId`
+ * they still answer, so an agent can read the format before it has a file.
+ */
+const DOCUMENT_FREE_TOOLS: ReadonlySet<string> = new Set(['guide']);
 const FILE_TOOLS = [LIST_FILES_TOOL, CREATE_FILE_TOOL];
 const FILE_ID_JSON_SCHEMA = (() => {
   const { $schema: _dialect, ...schema } = z.toJSONSchema(FileIdSchema, {
@@ -229,7 +240,10 @@ export function withMcpFiles(
         if (name === CREATE_FILE_TOOL.name) return await createFile(input);
         const { [FILE_ID_PARAMETER]: requested, ...rest } = input;
         if (requested === undefined) {
-          if (!base) return toolError(NO_OPEN_FILE);
+          if (!base)
+            return DOCUMENT_FREE_TOOLS.has(name)
+              ? await deps.callWithoutFile(name, input, context)
+              : toolError(NO_OPEN_FILE);
           return await base.execute(name, input, context);
         }
         const parsed = FileIdSchema.safeParse(requested);
