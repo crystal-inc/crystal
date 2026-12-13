@@ -3,6 +3,7 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import { useConnectUserMcp } from '@/features/agent/hooks/useConnectUserMcp';
 import { useUserMcpServers } from '@/features/agent/queries/useUserMcpServers';
 import { getClientHost } from '@/platform';
+import { mcpServerMarkId } from './mcpServerMark';
 
 const serverCopy = {
   ready: { label: 'Ready', action: 'Change connection' },
@@ -36,6 +37,7 @@ export function useMcpServerSettings() {
     return {
       id,
       name,
+      markId: mcpServerMarkId({ name, transport, host }),
       description: remote ? host : 'Local command',
       connection: {
         statusLabel: pending ? 'Connecting…' : copy.label,
