@@ -43,6 +43,7 @@ e2e-runtime = [
     "dep:tauri-plugin-wdio",
     "dep:tauri-plugin-wdio-webdriver",
     "dep:tauri-plugin-crystal-e2e-runtime",
+    "tauri-plugin-crystal-credentials/e2e-memory-store",
 ]
 
 [build-dependencies]
