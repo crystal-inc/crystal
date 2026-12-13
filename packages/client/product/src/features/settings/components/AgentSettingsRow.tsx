@@ -8,8 +8,7 @@ import { TerminalLoginNotice } from '@/features/ai-agent/ui/TerminalLoginNotice'
 import { StatusPill } from './StatusPill';
 
 /**
- * One agent's row in Settings → Agents. Installed agents use their connector's summary as the
- * target. Uninstalled agents have a separate Install button.
+ * One agent or MCP server row in Settings → Agents.
  */
 export function AgentSettingsRow({
   mark,
@@ -17,12 +16,14 @@ export function AgentSettingsRow({
   company,
   status,
   action,
+  connectionControl,
 }: {
   readonly mark: ReactNode;
   readonly name: string;
   /** The company, or the registry's description of an ACP agent; left out when there is none. */
   readonly company?: string;
   readonly status?: { readonly label: string; readonly className: string };
+  readonly connectionControl?: ReactNode;
   readonly action?: {
     readonly label: string;
     readonly disabled?: boolean;
@@ -46,7 +47,7 @@ export function AgentSettingsRow({
         </div>
       </div>
       <div className='flex shrink-0 items-center gap-3'>
-        {status ? <StatusPill {...status} /> : null}
+        {connectionControl ?? (status ? <StatusPill {...status} /> : null)}
         {action?.onClick ? (
           <button
             type='button'

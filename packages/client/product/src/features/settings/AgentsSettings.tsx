@@ -39,6 +39,7 @@ import { UserMcpServersSettings } from './UserMcpServersSettings';
 import { ShowMoreButton } from './components/ShowMoreButton';
 import { orderAgentList } from './agentListOrder';
 import { AgentCatalogDialog } from './components/AgentCatalogDialog';
+import { AgentConnectionButton } from './components/AgentConnectionButton';
 
 const TITLE = 'Integrated agents';
 
@@ -120,7 +121,9 @@ function ManagedAgentsSettings({
   const { unavailable, readinessOf, refetch } = useProviderReadiness();
   const catalog = useAgentCatalog();
   const { reconnect, cancel, refresh, pendingAgentId } = useReconnectAgent();
-  const [previewIds, setPreviewIds] = useState<ReadonlySet<string> | null>(null);
+  const [previewIds, setPreviewIds] = useState<ReadonlySet<string> | null>(
+    null,
+  );
   const browseTrigger = useRef<HTMLButtonElement>(null);
   // D3 (owner-open): Reconnect repeats the last sign-in in one click; when it fails, the row
   // expands with the connection methods and the last-used one chosen. The only place. A
@@ -143,6 +146,7 @@ function ManagedAgentsSettings({
     setOpen,
     reconnect,
     pendingAgentId,
+    refresh,
   };
   // Standing order: Claude Code and Codex, the Popular ACP agents, the rest (gate G3); then the
   // user's own agents first and at most AGENT_LIST_LIMIT rows before Show more (decision D).
@@ -263,6 +267,7 @@ function AgentRow<
   setOpen,
   reconnect,
   pendingAgentId,
+  refresh,
   prepare,
   connect,
   connectAgent,
@@ -277,6 +282,7 @@ function AgentRow<
   setOpen(agentId: string, open: boolean): void;
   reconnect: ReturnType<typeof useReconnectAgent>['reconnect'];
   pendingAgentId: string | null;
+  refresh(): void;
   prepare: (
     provider: Provider,
     onProgress: Parameters<NonNullable<LocalAiHost['prepareProvider']>>[1],
@@ -305,11 +311,36 @@ function AgentRow<
     needsInstall && readiness === 'setup-needed'
       ? undefined
       : {
-          label: READINESS_LABEL[readiness],
+          label: pending ? 'Reconnecting…' : READINESS_LABEL[readiness],
           className: READINESS_TONE[readiness],
         };
+  const toggleConnection = () => setOpen(provider, !open);
+  const activateConnection = () => {
+    if (!reconnectable || open) {
+      toggleConnection();
+      return;
+    }
+    void reconnect(provider).then((outcome) => {
+      if (
+        outcome === 'failed' ||
+        outcome === 'not-signed-in' ||
+        outcome === 'needs-api-key'
+      )
+        setOpen(provider, true);
+    });
+  };
+  const connectionAction = open
+    ? 'Hide connection options'
+    : reconnectable
+      ? 'Reconnect'
+      : readiness === 'ready'
+        ? 'Change connection'
+        : 'Connect';
   const renderRow = (
-    action: Parameters<typeof AgentSettingsRow>[0]['action'],
+    props: Pick<
+      Parameters<typeof AgentSettingsRow>[0],
+      'action' | 'connectionControl'
+    >,
   ) => (
     <AgentSettingsRow
       mark={
@@ -323,11 +354,14 @@ function AgentRow<
       name={name}
       company={company}
       status={status}
-      action={action}
+      {...props}
     />
   );
   return (
-    <div className='border-b border-[var(--dashboard-border-subtle)] last:border-b-0'>
+    <div
+      data-agent-row={provider}
+      className='border-b border-[var(--dashboard-border-subtle)] last:border-b-0'
+    >
       <ProviderConnector
         prepare={prepare}
         connect={connect}
@@ -346,48 +380,32 @@ function AgentRow<
             ? entry.unavailableMessage
             : undefined
         }
-        summaryBusy={pending}
-        onSummaryClick={
-          reconnectable && !open
-            ? (event) => {
-                event.preventDefault();
-                if (pending) return;
-                void reconnect(provider).then((outcome) => {
-                  if (
-                    outcome === 'failed' ||
-                    outcome === 'not-signed-in' ||
-                    outcome === 'needs-api-key'
-                  )
-                    setOpen(provider, true);
-                });
-              }
-            : undefined
-        }
         onConnected={onConnected}
         onPrepared={onPrepared}
         className='[&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mb-5 [&>div]:max-w-[380px]'
         installHeader={
           needsInstall
-            ? (action) => renderRow({ ...action, label: 'Install' })
+            ? (action) => renderRow({ action: { ...action, label: 'Install' } })
             : undefined
         }
-        summary={
+        header={
           needsInstall
             ? undefined
-            : renderRow(
-                terminalOnly
-                  ? undefined
-                  : {
-                      label: reconnectable
-                        ? pending
-                          ? 'Reconnecting…'
-                          : 'Reconnect'
-                        : readiness === 'ready'
-                          ? 'Change connection'
-                          : 'Connect',
-                      disabled: unavailable || pending,
-                    },
-              )
+            : renderRow({
+                connectionControl:
+                  !terminalOnly && status ? (
+                    <AgentConnectionButton
+                      agentName={name}
+                      status={status}
+                      action={connectionAction}
+                      disabled={unavailable || pending}
+                      open={open}
+                      onAction={activateConnection}
+                      onConnectionOptions={toggleConnection}
+                      onRefresh={refresh}
+                    />
+                  ) : null,
+              })
         }
       />
       {terminalOnly && entry?.loginCommand && !(acp && open) ? (

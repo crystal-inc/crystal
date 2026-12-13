@@ -6,7 +6,7 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useProviderConnection } from '../core/hooks/useProviderConnection';
 import { useProviderPreparation } from '../core/hooks/useProviderPreparation';
-import type { MouseEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 
 const progressClassName =
@@ -29,14 +29,13 @@ export function ProviderConnector<
   onConnected,
   onPrepared,
   summary,
+  header,
   installHeader,
   disabled = false,
   className,
   open,
   onOpenChange,
   initialMethod,
-  onSummaryClick,
-  summaryBusy = false,
 }: {
   prepare: (
     provider: Provider,
@@ -52,6 +51,8 @@ export function ProviderConnector<
   onConnected?(): void;
   onPrepared?(): void;
   summary?: ReactNode;
+  /** A separate header with its own controls for a controlled connector. */
+  header?: ReactNode;
   /** Renders the explicit install action for an agent that is not installed yet. */
   installHeader?(action: { onClick(): void; disabled: boolean }): ReactNode;
   /** Agents can't be reached: the row shows, but nothing opens. */
@@ -63,10 +64,6 @@ export function ProviderConnector<
   onOpenChange?(open: boolean): void;
   /** The connection method chosen until the user picks one; forgotten when the row closes. */
   initialMethod?: Method;
-  /** Runs when the row's summary is activated (click, Enter, Space); `preventDefault` keeps it from toggling. */
-  onSummaryClick?(event: MouseEvent<HTMLElement>): void;
-  /** The summary's action is running: it is marked `aria-disabled`. */
-  summaryBusy?: boolean;
 }) {
   const { provider, name, apiKeyLabel, methods } = definition;
   const keyMethod = methods.find((option) => option.takesApiKey);
@@ -243,9 +240,11 @@ export function ProviderConnector<
   }
   if (disabled)
     return (
-      <div className={connectorClassName}>{summary ?? `Connect ${name}`}</div>
+      <div className={connectorClassName}>
+        {header ?? summary ?? `Connect ${name}`}
+      </div>
     );
-  return (
+  const disclosure = (
     <details
       className={connectorClassName}
       open={open}
@@ -262,13 +261,20 @@ export function ProviderConnector<
       }}
     >
       <summary
-        onClick={onSummaryClick}
-        aria-disabled={summaryBusy || undefined}
+        hidden={header != null}
         className='cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
       >
         {summary ?? `Connect ${name}`}
       </summary>
       {panel}
     </details>
+  );
+  return header == null ? (
+    disclosure
+  ) : (
+    <>
+      {header}
+      {disclosure}
+    </>
   );
 }

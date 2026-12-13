@@ -122,9 +122,8 @@ it('reads provider readiness and refreshes shared model discovery after a connec
   await waitFor(() =>
     expect(screen.getAllByText('Setup needed')).toHaveLength(2),
   );
-  const codex = screen.getByText('Codex').closest('details');
-  if (!codex) throw new Error('Missing Codex connector');
-  await user.click(within(codex).getByText('Connect'));
+  const codex = rowOf('Codex');
+  await user.click(primaryOf('Codex'));
   await waitFor(() => expect(within(codex).getByText('Ready')).toBeTruthy());
   expect(within(codex).getByText('Ready').className).toContain(
     'text-[var(--dashboard-success)]',
@@ -156,10 +155,9 @@ it('reads provider readiness and refreshes shared model discovery after a connec
   }
 
   expect(connectProvider).not.toHaveBeenCalled();
-  const claude = screen.getByText('Claude Code').closest('details');
-  if (!claude) throw new Error('Missing Claude connector');
+  const claude = rowOf('Claude Code');
   expect(within(claude).getByText('Setup needed')).toBeTruthy();
-  await user.click(within(claude).getByText('Connect'));
+  await user.click(primaryOf('Claude Code'));
   await waitFor(() => expect(prepareProvider).toHaveBeenCalledTimes(2));
   expect(prepareProvider.mock.calls[1]?.[0]).toBe('claude');
   await user.click(
@@ -206,10 +204,8 @@ it('shows ready Codex while Claude is still being checked', async () => {
   } as LocalAiHost;
   const queries = renderManagedSettings(discover);
   try {
-    const codex = within(screen.getByText('Codex').closest('details')!);
-    const claudeRow = within(
-      screen.getByText('Claude Code').closest('details')!,
-    );
+    const codex = within(rowOf('Codex')!);
+    const claudeRow = within(rowOf('Claude Code')!);
     await waitFor(() => expect(codex.getByText('Ready')).toBeTruthy());
     refresh = true;
     void queries.invalidateModels();
@@ -389,17 +385,18 @@ it('hides the MCP group when the helper returns no servers', async () => {
 });
 
 const rowOf = (name: string) => {
-  const row = screen.getByText(name).closest('details');
+  const row = screen.getByText(name).closest<HTMLElement>('[data-agent-row]');
   if (!row) throw new Error(`Missing ${name} connector`);
   return row;
 };
+const primaryOf = (name: string) =>
+  within(rowOf(name)).getByRole<HTMLButtonElement>('button', { name: / · / });
 const reconnectOf = (name: string) =>
-  within(rowOf(name)).getByText('Reconnect');
-const summaryOf = (name: string) => {
-  const summary = rowOf(name).querySelector('summary');
-  if (!summary) throw new Error('Missing summary');
-  return summary;
-};
+  within(rowOf(name)).getByRole('button', {
+    name: `Signed out · Reconnect for ${name}`,
+  });
+const connectorOpen = (name: string) =>
+  rowOf(name).querySelector('details')?.open;
 const signedOutShown = (name: string) =>
   waitFor(() =>
     expect(within(rowOf(name)).getByText('Signed out')).toBeTruthy(),
@@ -414,8 +411,6 @@ it('shows a signed-out agent with one Reconnect that repeats the last sign-in', 
   expect(within(rowOf('Codex')).getByText('Signed out').className).toContain(
     'text-[var(--dashboard-warning)]',
   );
-  expect(reconnectOf('Codex').tagName).toBe('SPAN');
-  expect(rowOf('Codex').querySelector('summary button')).toBeNull();
   await user.click(reconnectOf('Codex'));
   await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
   expect(connectProvider.mock.calls[0]?.[0]).toBe('codex');
@@ -426,25 +421,23 @@ it('shows a signed-out agent with one Reconnect that repeats the last sign-in', 
   await waitFor(() =>
     expect(within(rowOf('Codex')).getByText('Ready')).toBeTruthy(),
   );
-  expect(rowOf('Codex').open).toBe(false);
+  expect(connectorOpen('Codex')).toBe(false);
 });
 
-// A browser turns Enter and Space on a focused <summary> into a click; jsdom's keyboard
-// simulation does not, so the test sends that click to the focused summary.
-it('reconnects when the focused row is activated without toggling it', async () => {
+it('reconnects from the focused status button without opening the connection panel', async () => {
   const { connectProvider } = setUpSignedOut({});
   await signedOutShown('Codex');
   await signedOutShown('Claude Code');
-  summaryOf('Codex').focus();
-  expect(document.activeElement).toBe(summaryOf('Codex'));
-  act(() => summaryOf('Codex').click());
+  const user = userEvent.setup();
+  primaryOf('Codex').focus();
+  await user.keyboard('{Enter}');
   await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
-  expect(rowOf('Codex').open).toBe(false);
-  summaryOf('Claude Code').focus();
-  act(() => summaryOf('Claude Code').click());
+  expect(connectorOpen('Codex')).toBe(false);
+  primaryOf('Claude Code').focus();
+  await user.keyboard(' ');
   await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(2));
   expect(connectProvider.mock.calls[1]?.[0]).toBe('claude');
-  expect(rowOf('Claude Code').open).toBe(false);
+  expect(connectorOpen('Claude Code')).toBe(false);
 });
 
 it('expands the row, with the last method chosen, when a reconnect fails', async () => {
@@ -455,7 +448,7 @@ it('expands the row, with the last method chosen, when a reconnect fails', async
   const user = userEvent.setup();
   await signedOutShown('Codex');
   await user.click(reconnectOf('Codex'));
-  await waitFor(() => expect(rowOf('Codex').open).toBe(true));
+  await waitFor(() => expect(connectorOpen('Codex')).toBe(true));
   expect(connectProvider).toHaveBeenCalledTimes(1);
   expect(
     (
@@ -473,7 +466,7 @@ it('expands with Direct API chosen, and connects nothing, for an agent last sign
   const user = userEvent.setup();
   await signedOutShown('Codex');
   await user.click(reconnectOf('Codex'));
-  await waitFor(() => expect(rowOf('Codex').open).toBe(true));
+  await waitFor(() => expect(connectorOpen('Codex')).toBe(true));
   expect(
     (
       within(rowOf('Codex')).getByRole('radio', {
@@ -493,7 +486,7 @@ it('leaves the row as it was when the reconnect is cancelled', async () => {
   await user.click(reconnectOf('Codex'));
   await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
   await act(async () => undefined);
-  expect(rowOf('Codex').open).toBe(false);
+  expect(connectorOpen('Codex')).toBe(false);
 });
 
 it('does not open a row whose reconnect another row aborted', async () => {
@@ -506,7 +499,7 @@ it('does not open a row whose reconnect another row aborted', async () => {
   await user.click(reconnectOf('Codex'));
   await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(2));
   await act(async () => undefined);
-  expect(rowOf('Claude Code').open).toBe(false);
+  expect(connectorOpen('Claude Code')).toBe(false);
 });
 
 it('shows a pending reconnect as Reconnecting…, disabled, and ignores clicks on it', async () => {
@@ -516,12 +509,10 @@ it('shows a pending reconnect as Reconnecting…, disabled, and ignores clicks o
   await user.click(reconnectOf('Codex'));
   const pending = await within(rowOf('Codex')).findByText('Reconnecting…');
   expect(within(rowOf('Codex')).queryByText('Reconnect')).toBeNull();
-  expect(pending.getAttribute('aria-disabled')).toBe('true');
-  expect(pending.className).toContain('opacity-50');
-  expect(summaryOf('Codex').getAttribute('aria-disabled')).toBe('true');
+  expect(primaryOf('Codex').disabled).toBe(true);
   await user.click(pending);
   expect(connectProvider).toHaveBeenCalledTimes(1);
-  expect(rowOf('Codex').open).toBe(false);
+  expect(connectorOpen('Codex')).toBe(false);
 });
 
 it('keeps Setup needed out of view until the catalog has said whether the agent was signed in', async () => {
@@ -567,10 +558,12 @@ it('shows a terminal-only agent’s command below the collapsed row, outside its
   await signedOutShown('Codex');
   const row = rowOf('Codex');
   expect(within(row).queryByText('Reconnect')).toBeNull();
-  expect(row.open).toBe(false);
+  expect(connectorOpen('Codex')).toBe(false);
+  expect(
+    within(row).queryByRole('button', { name: 'Manage Codex' }),
+  ).toBeNull();
   const command = screen.getByText('codex login');
-  expect(row.contains(command)).toBe(false);
-  expect(summaryOf('Codex').contains(command)).toBe(false);
+  expect(row.querySelector('details')?.contains(command)).toBe(false);
   const line = command.closest('.command-chip-on-dashboard') as HTMLElement;
   expect(line).toBeTruthy();
   expect(line.className).toContain('mt-2');
@@ -588,10 +581,10 @@ it('closes an open signed-out row from its header without connecting again', asy
   });
   const user = userEvent.setup();
   await signedOutShown('Codex');
-  await user.click(summaryOf('Codex'));
-  await waitFor(() => expect(rowOf('Codex').open).toBe(true));
-  await user.click(summaryOf('Codex'));
-  await waitFor(() => expect(rowOf('Codex').open).toBe(false));
+  await user.click(primaryOf('Codex'));
+  await waitFor(() => expect(connectorOpen('Codex')).toBe(true));
+  await user.click(primaryOf('Codex'));
+  await waitFor(() => expect(connectorOpen('Codex')).toBe(false));
   expect(connectProvider).not.toHaveBeenCalled();
 });
 
@@ -599,10 +592,10 @@ it('closes a row opened by a failed reconnect with one connect only', async () =
   const { connectProvider } = setUpSignedOut({ phases: { codex: 'throws' } });
   const user = userEvent.setup();
   await signedOutShown('Codex');
-  await user.click(summaryOf('Codex'));
-  await waitFor(() => expect(rowOf('Codex').open).toBe(true));
-  await user.click(summaryOf('Codex'));
-  await waitFor(() => expect(rowOf('Codex').open).toBe(false));
+  await user.click(primaryOf('Codex'));
+  await waitFor(() => expect(connectorOpen('Codex')).toBe(true));
+  await user.click(primaryOf('Codex'));
+  await waitFor(() => expect(connectorOpen('Codex')).toBe(false));
   expect(connectProvider).toHaveBeenCalledTimes(1);
 });
 
@@ -612,14 +605,14 @@ it('keeps a hand-picked method on a ready row after closing and reopening it', a
   await waitFor(() =>
     expect(within(rowOf('Codex')).getByText('Ready')).toBeTruthy(),
   );
-  await user.click(summaryOf('Codex'));
+  await user.click(primaryOf('Codex'));
   await user.click(
     within(rowOf('Codex')).getByRole('radio', { name: 'Direct API' }),
   );
-  await user.click(summaryOf('Codex'));
-  await waitFor(() => expect(rowOf('Codex').open).toBe(false));
-  await user.click(summaryOf('Codex'));
-  await waitFor(() => expect(rowOf('Codex').open).toBe(true));
+  await user.click(primaryOf('Codex'));
+  await waitFor(() => expect(connectorOpen('Codex')).toBe(false));
+  await user.click(primaryOf('Codex'));
+  await waitFor(() => expect(connectorOpen('Codex')).toBe(true));
   expect(
     (
       within(rowOf('Codex')).getByRole('radio', {
@@ -759,7 +752,7 @@ it('offers an installed ACP agent’s own sign-in methods beside Direct API and 
   const user = userEvent.setup();
   await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
   const row = within(rowOf('Gemini'));
-  await user.click(row.getByText('Connect'));
+  await user.click(primaryOf('Gemini'));
   expect(row.getByRole('radio', { name: 'Sign in with Google' })).toBeTruthy();
   expect(
     (
@@ -796,7 +789,7 @@ it('keeps Connect with API off until the key is one the helper could store', asy
   const user = userEvent.setup();
   await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
   const row = within(rowOf('Gemini'));
-  await user.click(row.getByText('Connect'));
+  await user.click(primaryOf('Gemini'));
   await user.click(row.getByRole('radio', { name: 'Direct API' }));
   const button = row.getByRole('button', {
     name: 'Connect with API',
@@ -818,7 +811,7 @@ it('signs in with the agent’s own method, named on its button', async () => {
   const user = userEvent.setup();
   await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
   const row = within(rowOf('Gemini'));
-  await user.click(row.getByText('Connect'));
+  await user.click(primaryOf('Gemini'));
   await user.click(row.getByRole('button', { name: 'Sign in with Google' }));
   await waitFor(() => expect(connectAgent).toHaveBeenCalledTimes(1));
   expect(connectAgent).toHaveBeenCalledWith(
@@ -866,9 +859,9 @@ it('reconnects a signed-out ACP agent with its last method, reading Reconnecting
   await waitFor(() =>
     expect(within(rowOf('Gemini')).getByText('Signed out')).toBeTruthy(),
   );
-  await user.click(within(rowOf('Gemini')).getByText('Reconnect'));
+  await user.click(reconnectOf('Gemini'));
   const pending = await within(rowOf('Gemini')).findByText('Reconnecting…');
-  expect(pending.getAttribute('aria-disabled')).toBe('true');
+  expect(primaryOf('Gemini').disabled).toBe(true);
   expect(connectAgent).toHaveBeenCalledWith(
     'acp:gemini',
     'oauth',
@@ -892,8 +885,8 @@ it('expands a key-signed ACP agent’s row with Direct API chosen when Reconnect
   await waitFor(() =>
     expect(within(rowOf('Gemini')).getByText('Signed out')).toBeTruthy(),
   );
-  await user.click(within(rowOf('Gemini')).getByText('Reconnect'));
-  await waitFor(() => expect(rowOf('Gemini').open).toBe(true));
+  await user.click(reconnectOf('Gemini'));
+  await waitFor(() => expect(connectorOpen('Gemini')).toBe(true));
   expect(
     (
       within(rowOf('Gemini')).getByRole('radio', {
@@ -904,14 +897,28 @@ it('expands a key-signed ACP agent’s row with Direct API chosen when Reconnect
   expect(connectAgent).not.toHaveBeenCalled();
 });
 
-it('shows a ready ACP agent as Ready with Change connection', async () => {
-  setUpAcp([
+it('offers a ready agent’s management actions from its chevron', async () => {
+  const { connectAgent, catalogCalls } = setUpAcp([
     acpEntry('gemini', 'Gemini', { installed: 'user', signIn: 'signed-in' }),
   ]);
   await waitFor(() =>
     expect(within(rowOf('Gemini')).getByText('Ready')).toBeTruthy(),
   );
-  expect(within(rowOf('Gemini')).getByText('Change connection')).toBeTruthy();
+  const user = userEvent.setup();
+  const manage = within(rowOf('Gemini')).getByRole('button', {
+    name: 'Manage Gemini',
+  });
+  await user.click(manage);
+  expect(connectorOpen('Gemini')).toBe(false);
+  const catalogReads = catalogCalls.mock.calls.length;
+  await user.click(screen.getByRole('menuitem', { name: 'Refresh status' }));
+  await waitFor(() =>
+    expect(catalogCalls.mock.calls.length).toBeGreaterThan(catalogReads),
+  );
+  expect(connectAgent).not.toHaveBeenCalled();
+  await user.click(manage);
+  await user.click(screen.getByRole('menuitem', { name: 'Change connection' }));
+  await waitFor(() => expect(connectorOpen('Gemini')).toBe(true));
 });
 
 it('keeps an agent that is still being checked at Checking…', async () => {
@@ -936,7 +943,7 @@ it('shows a failed check as Setup needed and the agent’s own message in the ex
     expect(within(rowOf('Gemini')).getByText('Setup needed')).toBeTruthy(),
   );
   expect(within(rowOf('Gemini')).queryByText(/missing runtime/)).toBeNull();
-  await user.click(within(rowOf('Gemini')).getByText('Connect'));
+  await user.click(primaryOf('Gemini'));
   expect(
     within(rowOf('Gemini')).getByText(
       'Gemini could not start: missing runtime.',
@@ -1073,7 +1080,7 @@ it('refreshes the agent catalog and the models once an ACP agent connects', asyn
   const user = userEvent.setup();
   await waitFor(() => expect(screen.getByText('Gemini')).toBeTruthy());
   const row = within(rowOf('Gemini'));
-  await user.click(row.getByText('Connect'));
+  await user.click(primaryOf('Gemini'));
   const models = discover.mock.calls.length;
   const catalogs = catalogCalls.mock.calls.length;
   await user.click(row.getByRole('button', { name: 'Sign in with Google' }));
@@ -1100,7 +1107,7 @@ it('shows an agent with an API-key method Direct API and the key field, with no 
   const user = userEvent.setup();
   await waitFor(() => expect(screen.getByText('OpenCode')).toBeTruthy());
   const row = within(rowOf('OpenCode'));
-  await user.click(row.getByText('Connect'));
+  await user.click(primaryOf('OpenCode'));
   expect(
     (row.getByRole('radio', { name: 'Direct API' }) as HTMLInputElement)
       .checked,

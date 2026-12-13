@@ -56,7 +56,7 @@ export function AgentCatalogDialog({
     <DashboardDialog
       title='Browse agents'
       onClose={onClose}
-      className='max-h-[min(640px,calc(100dvh-32px))] w-[700px]'
+      className='max-h-[min(640px,calc(100dvh-32px))] w-[840px]'
       initialFocus={searchField}
       returnFocus={returnFocus}
     >
