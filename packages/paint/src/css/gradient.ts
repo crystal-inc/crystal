@@ -1,4 +1,8 @@
 import { createColorStop } from '../colorStop';
+import {
+  cssDegreesFromModelAngle,
+  modelAngleFromCssDegrees,
+} from '../gradientAngle';
 import type {
   AngularGradientPaint,
   ColorStop,
@@ -34,7 +38,6 @@ import {
   formatCssPercent,
   splitCssList,
   splitCssWords,
-  wrap,
 } from './syntax';
 
 export interface CssGradientOptions {
@@ -82,18 +85,13 @@ function readStops(
     : result;
 }
 
-/** An angle as the model stores it: in [0, 360). */
-function modelDegrees(degrees: number): number {
-  return wrap(degrees, 360);
-}
-
 // ── linear ──────────────────────────────────────────────────────────────
 
 /**
- * Model angles of the keyword directions. The model angle is the number the
- * inspector's Angle field shows: 0 runs left to right and it turns clockwise
- * (90 = top to bottom), so the dialect's `<angle>` is that number too, not
- * CSS's (0deg = up). The keywords keep their CSS direction.
+ * Model angles of the keyword directions. The model angle runs from left to
+ * right (0) and turns clockwise (90 = top to bottom); `<angle>` is in CSS
+ * degrees (0deg = to top), the number the inspector's Angle field shows, and
+ * {@link modelAngleFromCssDegrees} turns it into the model angle.
  */
 const KEYWORD_ANGLES: Record<string, number> = {
   right: 0,
@@ -124,7 +122,9 @@ function readDirection(text: string): number | undefined {
   const words = splitCssWords(text.toLowerCase());
   if (words[0] !== 'to') {
     const degrees = cssAngle(text);
-    return degrees === undefined ? undefined : modelDegrees(degrees);
+    return degrees === undefined
+      ? undefined
+      : modelAngleFromCssDegrees('linear-gradient', degrees);
   }
   const sides = words.slice(1).sort();
   if (sides.length < 1 || sides.length > 2) return undefined;
@@ -459,7 +459,7 @@ function parseConic(
   return ok(
     {
       type: 'angular-gradient',
-      angle: modelDegrees(from),
+      angle: modelAngleFromCssDegrees('angular-gradient', from),
       center,
       stops: toColorStops(clipStops(stops.value), options),
     },
@@ -471,13 +471,14 @@ function parseConic(
  * Reads one CSS gradient into the paint model, in the element's normalised
  * box:
  * - `linear-gradient(<angle> | to <side-or-corner>, stops)`: the model's
- *   linear gradient at that angle, with no `transform`. `<angle>` is the
- *   model angle the inspector shows (0 = to right, 90 = to bottom), not
- *   CSS's; the keywords keep their CSS direction, and `to <corner>` is the
- *   diagonal model angle (45, 135, 225, 315).
+ *   linear gradient at that angle, with no `transform`. `<angle>` is CSS
+ *   degrees, the number the inspector's Angle field shows (0deg = to top,
+ *   90deg = to right, 180deg = to bottom); `to <corner>` is the diagonal
+ *   (CSS 45, 135, 225, 315), not CSS's box-dependent corner angle.
  * - `radial-gradient([ellipse] [size] [at <position>], stops)`: exact;
  *   `circle` and px sizes need `options.box`.
- * - `conic-gradient([from <angle>] [at <position>], stops)`: exact.
+ * - `conic-gradient([from <angle>] [at <position>], stops)`: exact; `from`
+ *   is the inspector's Angle field, and equals the model angle.
  * - `diamond-gradient(<rx%> <ry%> [at <position>], stops)`: Crystal's own
  *   gradient, written in the same shape as `radial-gradient`.
  */
@@ -544,7 +545,7 @@ function candidate(paint: GradientPaint): string | null {
           ? ''
           : keyword
             ? `to ${keyword}, `
-            : `${formatCssNumber(paint.angle)}deg, `;
+            : `${formatCssNumber(cssDegreesFromModelAngle('linear-gradient', paint.angle))}deg, `;
       return `linear-gradient(${head}${stops})`;
     }
     case 'radial-gradient':
@@ -553,8 +554,8 @@ function candidate(paint: GradientPaint): string | null {
       return `${paint.type}(${size}${centerSuffix(paint.center, ' ')}, ${stops})`;
     }
     case 'angular-gradient': {
-      const from =
-        paint.angle === 0 ? '' : `from ${formatCssNumber(paint.angle)}deg`;
+      const degrees = cssDegreesFromModelAngle('angular-gradient', paint.angle);
+      const from = degrees === 0 ? '' : `from ${formatCssNumber(degrees)}deg`;
       const at = centerSuffix(paint.center, from ? ' ' : '');
       const head = from || at ? `${from}${at}, ` : '';
       return `conic-gradient(${head}${stops})`;

@@ -45,6 +45,7 @@ src/
 │   ├── fill.ts             # fill layer lists with opacity/blend/hidden modifiers
 │   └── effect.ts           # box-shadow, blur(), backdrop-blur()
 ├── gradient.ts             # interpolateColor, sampleGradient
+├── gradientAngle.ts        # cssDegreesFromModelAngle, modelAngleFromCssDegrees
 ├── colorStop.ts            # stable-id color-stop construction
 └── equality.ts             # structural paint/fill/stroke equality
 ```
@@ -80,7 +81,7 @@ type GradientPaint =
 interface LinearGradientPaint {
   type: 'linear-gradient';
   stops: ColorStop[];
-  angle: number; // degrees
+  angle: number; // degrees: 0 = left to right, clockwise (90 = top to bottom)
   transform?: GradientTransform;
 }
 
@@ -95,7 +96,7 @@ interface AngularGradientPaint {
   type: 'angular-gradient';
   stops: ColorStop[];
   center: Point;
-  angle: number;
+  angle: number; // degrees: the sweep starts at 12 o'clock at 0, clockwise
 }
 
 interface DiamondGradientPaint {
@@ -211,21 +212,27 @@ percentage), so a value with more precision that is not an 8-bit hex channel
 prints `null`. Where the text and CSS differ:
 
 - **Gamut.** A colour outside sRGB is clipped per channel, with a note.
-- **Linear angles are the inspector's.** `linear-gradient(<angle>, …)` sets
-  only the model `angle`, never a `transform`, and the number is the one the
-  Angle field shows: 0 runs left to right, turning clockwise (90 = top to
-  bottom). CSS's `<angle>` starts at up (CSS `90deg` is the text's `0deg`).
-  The keywords keep their CSS direction: `to right` 0, `to bottom` 90 (also
-  the default), `to left` 180, `to top` 270, and `to <corner>` the diagonal
-  (`to bottom right` 45, `to bottom left` 135, `to top left` 225,
-  `to top right` 315). The printer writes those eight angles as keywords and
-  others as `<n>deg`. The meaning is the renderer's untransformed path: a line
+- **Linear angles are CSS degrees, as the inspector shows them.**
+  `linear-gradient(<angle>, …)` sets only the model `angle`, never a
+  `transform`. The number is CSS's and the Angle field's: `0deg` toward the
+  top, turning clockwise, so `90deg` is `to right` and `180deg` `to bottom`
+  (also the default). The stored model angle runs from left to right
+  instead, a quarter turn behind: model = CSS − 90, through
+  `modelAngleFromCssDegrees` and `cssDegreesFromModelAngle`, the same
+  helpers the inspector uses. `to <corner>` is the diagonal (`to top right`
+  45, `to bottom right` 135, `to bottom left` 225, `to top left` 315). The
+  printer writes those eight angles as keywords and others as `<n>deg`. The
+  meaning is the renderer's untransformed path: a line
   through the centre at that angle in the element's box, axis lines edge to
   edge as in CSS. A diagonal or oblique line is shorter than CSS's
   corner-to-corner one, so its ramp is steeper, and `to <corner>` runs along
   the diagonal where CSS runs perpendicular to the other diagonal (the same
   only on a square). A linear gradient carrying a
   `transform` (from import or a free transform) prints `null`.
+- **Conic `from` is CSS's.** `conic-gradient(from <angle>)` starts the sweep
+  at 12 o'clock at 0 and turns clockwise, as the angular paint does, so the
+  number equals the model `angle` and the inspector's Angle field with no
+  shift.
 - **Interpolation.** CSS interpolates premultiplied, the renderer straight.
   A fully transparent stop takes its visible neighbour's colour (a lone one
   between two colours becomes a hard pair), which makes the two identical;

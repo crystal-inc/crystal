@@ -24,6 +24,7 @@ import {
   type CssParseResult,
 } from '../../../src/css';
 import { hexToRgba } from '../../../src/conversions/hex';
+import { cssDegreesFromModelAngle } from '../../../src/gradientAngle';
 import { isFiniteModelValue, sameModelValue } from '../../../src/css/exact';
 import {
   byteColor,
@@ -100,23 +101,22 @@ describe('P3: equivalent CSS lowers to the same model value', () => {
       'bottom left',
       'left top',
     ),
-  ])('a side or corner keyword equals its model angle', (side) => {
-    // The inspector's Angle field: 0 = to right, clockwise.
+  ])('a side or corner keyword equals its CSS degrees', (side) => {
+    // CSS degrees, the inspector's Angle field: 0 = to top, clockwise.
     const degrees = {
-      top: 270,
-      right: 0,
-      bottom: 90,
-      left: 180,
-      'top right': 315,
-      'right bottom': 45,
-      'bottom left': 135,
-      'left top': 225,
+      top: 0,
+      right: 90,
+      bottom: 180,
+      left: 270,
+      'top right': 45,
+      'right bottom': 135,
+      'bottom left': 225,
+      'left top': 315,
     }[side]!;
     const swapped = side.split(' ').reverse().join(' ');
     const expected = value(
       parseCssGradient(`linear-gradient(${degrees}deg, red, blue)`),
     );
-    expect(expected).toMatchObject({ angle: degrees });
     for (const text of [
       `linear-gradient(to ${side}, red, blue)`,
       `linear-gradient(to ${swapped}, red, blue)`,
@@ -147,12 +147,34 @@ describe('P3: equivalent CSS lowers to the same model value', () => {
 describe('P3: the text means what the inspector shows', () => {
   it.prop([grid(0, 359.9999)])(
     'a linear angle is the Angle field, with no transform',
-    (angle) => {
+    (degrees) => {
       const paint = value(
-        parseCssGradient(`linear-gradient(${angle}deg, red, blue)`),
+        parseCssGradient(`linear-gradient(${degrees}deg, red, blue)`),
       );
-      expect(paint).toMatchObject({ type: 'linear-gradient', angle });
+      expect(paint.type).toBe('linear-gradient');
       expect('transform' in paint).toBe(false);
+      expect(
+        cssDegreesFromModelAngle(
+          'linear-gradient',
+          (paint as { angle: number }).angle,
+        ),
+      ).toBe(degrees);
+    },
+  );
+
+  it.prop([grid(0, 359.9999)])(
+    'a conic from angle is the Angle field',
+    (degrees) => {
+      const paint = value(
+        parseCssGradient(`conic-gradient(from ${degrees}deg, red, blue)`),
+      );
+      expect(paint.type).toBe('angular-gradient');
+      expect(
+        cssDegreesFromModelAngle(
+          'angular-gradient',
+          (paint as { angle: number }).angle,
+        ),
+      ).toBe(degrees);
     },
   );
 

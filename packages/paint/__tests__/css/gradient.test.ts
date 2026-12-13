@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cssDegreesFromModelAngle,
+  modelAngleFromCssDegrees,
+} from '../../src/gradientAngle';
+import {
   parseCssGradient,
   printCssGradient,
   type CssGradientOptions,
@@ -47,14 +51,19 @@ function renderedAt(
 
 /**
  * What the inspector's Angle field does to a linear gradient: it shows
- * `paint.angle` and writes the typed number back to it, leaving everything
- * else alone (`ui-kit/src/color/GradientPanel.tsx` `handleAngleChange`).
+ * `paint.angle` in CSS degrees and writes the typed CSS degrees back as the
+ * model angle, leaving everything else alone
+ * (`ui-kit/src/color/GradientPanel.tsx`).
  */
-const inspectorAngle = (paint: LinearGradientPaint) => Math.round(paint.angle);
+const inspectorAngle = (paint: LinearGradientPaint) =>
+  Math.round(cssDegreesFromModelAngle('linear-gradient', paint.angle));
 const inspectorSetAngle = (
   paint: LinearGradientPaint,
-  angle: number,
-): LinearGradientPaint => ({ ...paint, angle });
+  degrees: number,
+): LinearGradientPaint => ({
+  ...paint,
+  angle: modelAngleFromCssDegrees('linear-gradient', degrees),
+});
 
 const BOXES = [
   [100, 100],
@@ -73,12 +82,13 @@ describe('linear-gradient', () => {
     ['linear-gradient(to left bottom, red, blue)', 135],
     ['linear-gradient(to top left, red, blue)', 225],
     ['linear-gradient(to right top, red, blue)', 315],
-    ['linear-gradient(0deg, red, blue)', 0],
-    ['linear-gradient(90deg, red, blue)', 90],
-    ['linear-gradient(0.25turn, red, blue)', 90],
-    ['linear-gradient(30deg, red, blue)', 30],
-    ['linear-gradient(-90deg, red, blue)', 270],
-    ['linear-gradient(450deg, red, blue)', 90],
+    ['linear-gradient(0deg, red, blue)', 270],
+    ['linear-gradient(90deg, red, blue)', 0],
+    ['linear-gradient(180deg, red, blue)', 90],
+    ['linear-gradient(0.25turn, red, blue)', 0],
+    ['linear-gradient(30deg, red, blue)', 300],
+    ['linear-gradient(-90deg, red, blue)', 180],
+    ['linear-gradient(450deg, red, blue)', 0],
   ])('%s is the model angle %d, with no transform', (text, angle) => {
     const paint = read(text) as LinearGradientPaint;
     expect(paint.angle).toBe(angle);
@@ -87,6 +97,15 @@ describe('linear-gradient', () => {
       [0, RED],
       [1, BLUE],
     ]);
+  });
+
+  it('90deg is to right and 180deg to bottom, as in CSS', () => {
+    expect(read('linear-gradient(90deg, red, blue)')).toEqual(
+      read('linear-gradient(to right, red, blue)'),
+    );
+    expect(read('linear-gradient(180deg, red, blue)')).toEqual(
+      read('linear-gradient(red, blue)'),
+    );
   });
 
   describe('agrees with the inspector', () => {
@@ -124,7 +143,7 @@ describe('linear-gradient', () => {
     });
   });
 
-  it('prints keyword angles as keywords and others as the model number', () => {
+  it('prints keyword angles as keywords and others in CSS degrees', () => {
     for (const [angle, head] of [
       [90, ''],
       [0, 'to right, '],
@@ -134,8 +153,9 @@ describe('linear-gradient', () => {
       [225, 'to top left, '],
       [270, 'to top, '],
       [315, 'to top right, '],
-      [30, '30deg, '],
-      [200.5, '200.5deg, '],
+      [30, '120deg, '],
+      [200.5, '290.5deg, '],
+      [0.1, '90.1deg, '],
     ] as const) {
       const paint: LinearGradientPaint = {
         type: 'linear-gradient',
