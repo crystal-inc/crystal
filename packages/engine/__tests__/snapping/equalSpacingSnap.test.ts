@@ -86,4 +86,21 @@ describe.each([
     );
     expect(result.x).toBe(30);
   });
+
+  it('does not centre a box that a snap on the other axis gives a nearer neighbour', () => {
+    // Centred between `a` and `b` is x = 65, three units away. The y snap to
+    // `near`'s bottom then puts `near` beside the box, nearer than `a`, so
+    // the landed box is not centred and nothing would show why it moved.
+    const result = snap(
+      { x: 62, y: -1, width: 50, height: 30 },
+      [
+        target('a', 0, -20, 40, 60),
+        target('b', 140, -20, 40, 60),
+        target('near', 45, -30, 5, 26),
+      ],
+      5,
+      MOVE,
+    );
+    expect({ x: result.x, y: result.y }).toEqual({ x: 62, y: -4 });
+  });
 });

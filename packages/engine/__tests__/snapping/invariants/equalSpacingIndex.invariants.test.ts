@@ -73,14 +73,17 @@ describe('snapping to equal spacing', () => {
       scene,
       fc.integer({ min: 1, max: 8 }),
       fc.constantFrom<SnapAxis>('x', 'y'),
+      fc.boolean(),
     ],
-    { numRuns: 2000 },
+    { numRuns: 4000 },
   )(
     'a move snapped with no guide on its axis lands with both gaps equal',
-    (moving, targets, threshold, axis) => {
+    (moving, targets, threshold, axis, locked) => {
+      // Free, the other axis snaps too and can bring a nearer neighbour
+      // alongside the box where it lands.
       const result = new SnapTargetIndex(targets).compute(moving, threshold, {
         equalSpacing: true,
-        allowedAxes: [axis],
+        ...(locked && { allowedAxes: [axis] }),
       });
       const moved = result[axis] !== moving[axis];
       if (!moved || result.guides.some((guide) => guide.axis === axis)) return;

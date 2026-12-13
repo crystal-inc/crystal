@@ -173,12 +173,16 @@ export class SnapTargetIndex {
         }
       }
     }
+    const neighborsOf = (box: Bounds) => this.spacingNeighbors(box);
     candidates.push(
-      ...equalSpacingCandidates(bounds, threshold, constraints, (box) =>
-        this.spacingNeighbors(box),
-      ),
+      ...equalSpacingCandidates(bounds, threshold, constraints, neighborsOf),
     );
-    const decision = resolveCandidateSet(bounds, candidates, constraints);
+    const decision = resolveCandidateSet(
+      bounds,
+      candidates,
+      constraints,
+      neighborsOf,
+    );
     const final = {
       ...bounds,
       x: bounds.x + decision.dx,

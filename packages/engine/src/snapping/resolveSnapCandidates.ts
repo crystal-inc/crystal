@@ -2,7 +2,11 @@ import type { Bounds } from '../geometry/types';
 import { X_TARGET_KEYS, Y_TARGET_KEYS } from './constants';
 import { getSnapPoints } from './getSnapPoints';
 import { findSpacingNeighbors } from './computeEqualSpacing';
-import { equalSpacingCandidates } from './equalSpacingCandidates';
+import {
+  equalSpacingCandidates,
+  isCentredBetweenNeighbors,
+  type SpacingNeighborsOf,
+} from './equalSpacingCandidates';
 import type {
   SnapAxis,
   SnapCandidate,
@@ -46,8 +50,42 @@ function stableOrder(a: SnapCandidate, b: SnapCandidate): number {
   );
 }
 
-/** Both direct and indexed queries feed this one ranker. */
+/**
+ * Both direct and indexed queries feed this one ranker. With `neighborsOf`,
+ * an equal-gap winner stands only if the box is still centred between its
+ * neighbours where it lands on both axes; otherwise it is dropped and the
+ * move ranked again without it.
+ */
 export function resolveCandidateSet(
+  bounds: Bounds,
+  candidates: readonly SnapCandidate[],
+  constraints?: SnapConstraints,
+  neighborsOf?: SpacingNeighborsOf,
+): SnapDecision {
+  const decision = rankCandidateSet(bounds, candidates, constraints);
+  if (!neighborsOf || !decision.matches.some((m) => m.equalSpacing))
+    return decision;
+  const landed = {
+    ...bounds,
+    x: bounds.x + decision.dx,
+    y: bounds.y + decision.dy,
+  };
+  const around = neighborsOf(landed);
+  const stale = decision.matches.filter(
+    (match) =>
+      match.equalSpacing &&
+      !isCentredBetweenNeighbors(landed, match.axis, around),
+  );
+  if (stale.length === 0) return decision;
+  return resolveCandidateSet(
+    bounds,
+    candidates.filter((candidate) => !stale.includes(candidate)),
+    constraints,
+    neighborsOf,
+  );
+}
+
+function rankCandidateSet(
   bounds: Bounds,
   candidates: readonly SnapCandidate[],
   constraints?: SnapConstraints,
@@ -202,10 +240,10 @@ export function resolveSnapCandidates(
       }
     }
   }
+  const neighborsOf: SpacingNeighborsOf = (box) =>
+    findSpacingNeighbors(box, targets);
   candidates.push(
-    ...equalSpacingCandidates(bounds, threshold, constraints, (box) =>
-      findSpacingNeighbors(box, targets),
-    ),
+    ...equalSpacingCandidates(bounds, threshold, constraints, neighborsOf),
   );
-  return resolveCandidateSet(bounds, candidates, constraints);
+  return resolveCandidateSet(bounds, candidates, constraints, neighborsOf);
 }
