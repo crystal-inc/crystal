@@ -7,11 +7,7 @@ import {
   type Operation,
 } from '../../../../src/ir/operation';
 import type { Effect, RichNodeSnapshot } from '../../../../src/ir/read';
-import {
-  linearGradient,
-  radialGradient,
-  solid,
-} from '../../../../src/paint';
+import { linearGradient, radialGradient, solid } from '../../../../src/paint';
 import { penpotConverter } from '../../../../src/convert/penpot';
 import { stroke } from '../../../../src/stroke';
 import { Unimplemented, Unavailable } from '../../../../src/errors';
@@ -183,17 +179,14 @@ describe('penpot façade: rich reads over a stubbed rich backend', () => {
         stops: [{ color: '#ff0000', position: 0 }],
       }),
     ],
-  ])(
-    'refuses to read %s it would write back changed',
-    async (_, paint) => {
-      const box = rich({ id: 'b', fills: [paint] });
-      const { backend } = richBackend({ nodes: [box], selection: ['b'] });
+  ])('refuses to read %s it would write back changed', async (_, paint) => {
+    const box = rich({ id: 'b', fills: [paint] });
+    const { backend } = richBackend({ nodes: [box], selection: ['b'] });
 
-      await runPenpotPluginRich(backend, (penpot) => {
-        expect(() => penpot.selection[0]!.fills).toThrow(Unavailable);
-      });
-    },
-  );
+    await runPenpotPluginRich(backend, (penpot) => {
+      expect(() => penpot.selection[0]!.fills).toThrow(Unavailable);
+    });
+  });
 
   it('rich fills and borderRadius read back staged writes within the same action', async () => {
     const box = rich({ id: 'b', fills: [solid('#ff0000')], cornerRadius: 2 });
