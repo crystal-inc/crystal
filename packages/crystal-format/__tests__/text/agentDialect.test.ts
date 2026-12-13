@@ -87,8 +87,16 @@ describe('agent dialect: reading', () => {
       'lenient',
     ).diagnostics.find((d) => d.attr === 'fill');
     expect(fill).toMatchObject({
-      expected: '"#rrggbb", "#rrggbbaa" or [fill, …] or "none"',
+      expected: expect.stringContaining('<color> | linear-gradient()'),
       got: 'nope',
+      detail: 'layer 1',
+    });
+    const list = read(
+      `<Rect id="r" x={0} y={0} w={1} h={1} fill={{}} />`,
+      'lenient',
+    ).diagnostics.find((d) => d.attr === 'fill');
+    expect(list).toMatchObject({
+      expected: '"#rrggbb", "#rrggbbaa" or [fill, …] or "none"',
     });
     const v1Stroke = parse(
       `<Rect id="r" x={0} y={0} w={1} h={1} stroke="nope" />`,

@@ -1,0 +1,422 @@
+import type { NodeType } from '@repo/engine/nodes';
+import {
+  createDefaultStroke,
+  hexToRgba,
+  type Effect,
+  type Fill,
+  type Stroke,
+} from '@repo/paint';
+import { uniformValue } from '@repo/shared';
+import { HEX, fillsToAttrValue, strokesToAttrs } from '../../../model/attrs';
+import { sameCanonical } from '../../../model/canonical';
+import { listError, strokeError } from '../../../model/paintShape';
+import type { CrystalAttrValue, CrystalAttrs } from '../../../model/types';
+import { lowerInlineReferences } from '../../inlineReferences';
+import { reconcileWithSource } from '../reconcile';
+import { printEffects, readEffects } from './effects';
+import { canonicalModel, paintDiagnostic, type PaintDiagnostic } from './exact';
+import {
+  isPureReference,
+  printLayers,
+  readLayers,
+  sourceItemsOf,
+  type PaintKind,
+} from './layers';
+import {
+  printStrokeCompanions,
+  readStrokeCompanions,
+  withStrokeCompanions,
+  type StrokeCompanions,
+} from './strokes';
+
+/**
+ * `fill`, `stroke*` and `effects` in the agent dialect, both directions. Reading lowers a
+ * CSS spelling to the v1 value v1 would hold for the same paint (a single plain solid back
+ * to `"#hex"`, everything else the canonical JSON list), so the rest of the parse is v1's.
+ * Printing spells a v1 value in CSS only when reading that spelling back gives the very same
+ * attributes: otherwise the attribute keeps its JSON form.
+ */
+
+type Attrs = Record<string, CrystalAttrValue>;
+
+export interface PaintReadContext {
+  readonly nodeId: string;
+  /** The attributes of the node the writer read, when it read one. */
+  readonly source?: CrystalAttrs;
+}
+
+export interface PaintRead {
+  readonly attrs: CrystalAttrs;
+  readonly diagnostics: readonly PaintDiagnostic[];
+  /** The attributes this text spelled in the dialect: only they are reconciled with source. */
+  readonly spelled: ReadonlySet<string>;
+  /**
+   * Stroke attributes written beside a `stroke="{token}"`, which apply to the stroke the
+   * token lowers to: run once the reference is lowered (`compositeNodes` in `parse`).
+   */
+  readonly afterLowering?: (attrs: CrystalAttrs) => CrystalAttrs;
+}
+
+function object(
+  value: CrystalAttrValue | undefined,
+): value is Readonly<Record<string, CrystalAttrValue>> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isCssList(value: CrystalAttrValue | undefined): value is string {
+  return (
+    typeof value === 'string' && !HEX.test(value) && !isPureReference(value)
+  );
+}
+
+function addBindings(
+  attrs: Attrs,
+  attr: string,
+  bindings: Readonly<Record<string, CrystalAttrValue>>,
+  diagnostics: PaintDiagnostic[],
+): void {
+  if (Object.keys(bindings).length === 0) return;
+  const bind: Attrs = object(attrs.bind) ? { ...attrs.bind } : {};
+  for (const [key, value] of Object.entries(bindings)) {
+    if (Object.hasOwn(bind, key) && !sameCanonical(bind[key], value)) {
+      diagnostics.push({
+        attr,
+        message: `${attr}: conflicts with explicit bind target "${key}"`,
+        expected: `no other bind for "${key}"`,
+        got: JSON.stringify(bind[key]),
+      });
+      continue;
+    }
+    bind[key] = value;
+  }
+  attrs.bind = bind;
+}
+
+function readList(
+  attrs: Attrs,
+  kind: PaintKind,
+  context: PaintReadContext,
+  diagnostics: PaintDiagnostic[],
+): readonly Fill[] | undefined {
+  const read = readLayers(attrs[kind] as string, {
+    kind,
+    nodeId: context.nodeId,
+    sourceItems: sourceItemsOf(context.source?.[kind]),
+  });
+  if (!read.ok) {
+    diagnostics.push(...read.errors.map((e) => paintDiagnostic(kind, e)));
+    delete attrs[kind];
+    return undefined;
+  }
+  addBindings(attrs, kind, read.value.bindings, diagnostics);
+  return read.value.items;
+}
+
+/** Stroke companions the text wrote, with a `strokeWidth="{token}"` left to v1's lowering. */
+function takeCompanions(
+  attrs: Attrs,
+  diagnostics: PaintDiagnostic[],
+): StrokeCompanions {
+  const widthReference = isPureReference(attrs.strokeWidth);
+  const written: Attrs = {};
+  for (const attr of [
+    'strokeWidth',
+    'strokeAlign',
+    'strokeDash',
+    'strokeCap',
+  ]) {
+    if (attr === 'strokeWidth' && widthReference) continue;
+    if (attrs[attr] === undefined) continue;
+    written[attr] = attrs[attr]!;
+    delete attrs[attr];
+  }
+  const { companions, errors } = readStrokeCompanions(written);
+  for (const error of errors)
+    diagnostics.push({
+      ...error,
+      message: `${error.attr}: expected ${error.expected}; got "${error.got}"`,
+    });
+  return companions;
+}
+
+/** `strokes` with `companions` as attributes, v1's form for the same strokes. */
+function storeStrokes(
+  attrs: Attrs,
+  strokes: readonly Stroke[],
+  companions: StrokeCompanions,
+): void {
+  const shown = strokesToAttrs(
+    canonicalModel(strokes.map((s) => withStrokeCompanions(s, companions))),
+  );
+  attrs.stroke = shown.stroke;
+  if (!isPureReference(attrs.strokeWidth)) {
+    if (shown.strokeWidth === undefined) delete attrs.strokeWidth;
+    else attrs.strokeWidth = shown.strokeWidth;
+  }
+  if (shown.strokeAlign === undefined) delete attrs.strokeAlign;
+  else attrs.strokeAlign = shown.strokeAlign;
+}
+
+function hasDialectCompanion(attrs: CrystalAttrs): boolean {
+  return (
+    attrs.strokeDash !== undefined ||
+    attrs.strokeCap !== undefined ||
+    (typeof attrs.strokeWidth === 'string' &&
+      !isPureReference(attrs.strokeWidth))
+  );
+}
+
+function readStroke(
+  attrs: Attrs,
+  context: PaintReadContext,
+  diagnostics: PaintDiagnostic[],
+  spelled: Set<string>,
+): PaintRead['afterLowering'] {
+  const stroke = attrs.stroke;
+  const dialect = hasDialectCompanion(attrs);
+  const anyCompanion =
+    dialect ||
+    attrs.strokeAlign !== undefined ||
+    (attrs.strokeWidth !== undefined && !isPureReference(attrs.strokeWidth));
+  if (isCssList(stroke) || (typeof stroke === 'string' && dialect)) {
+    if (isPureReference(stroke)) {
+      // The token lowers later (a stroke Token is composite): apply the companions then.
+      const companions = takeCompanions(attrs, diagnostics);
+      spelled.add('stroke');
+      return (lowered) => {
+        const next: Attrs = { ...lowered };
+        const current = next.stroke;
+        const strokes: Stroke[] = Array.isArray(current)
+          ? (current as unknown as Stroke[])
+          : typeof current === 'string' && HEX.test(current)
+            ? [
+                {
+                  ...createDefaultStroke(),
+                  paint: { type: 'solid', color: hexToRgba(current) },
+                  weight: uniformValue(
+                    typeof next.strokeWidth === 'number' ? next.strokeWidth : 1,
+                  ),
+                  position:
+                    next.strokeAlign === 'inside' ||
+                    next.strokeAlign === 'outside'
+                      ? next.strokeAlign
+                      : 'center',
+                },
+              ]
+            : [];
+        if (strokes.length > 0) storeStrokes(next, strokes, companions);
+        return next;
+      };
+    }
+    const layers = readList(attrs, 'stroke', context, diagnostics);
+    const companions = takeCompanions(attrs, diagnostics);
+    if (!layers) {
+      delete attrs.stroke;
+      return undefined;
+    }
+    storeStrokes(
+      attrs,
+      layers.map((layer) => ({ ...createDefaultStroke(), ...layer })),
+      companions,
+    );
+    spelled.add('stroke');
+    return undefined;
+  }
+  if (Array.isArray(stroke) && anyCompanion) {
+    // v1 refuses a companion beside a list; the dialect applies it to every item.
+    if (listError(stroke, 'stroke', strokeError) !== undefined)
+      return undefined;
+    const companions = takeCompanions(attrs, diagnostics);
+    storeStrokes(attrs, stroke as unknown as Stroke[], companions);
+    spelled.add('stroke');
+    return undefined;
+  }
+  if (stroke === undefined && dialect) {
+    for (const attr of ['strokeWidth', 'strokeDash', 'strokeCap']) {
+      const value = attrs[attr];
+      if (
+        value === undefined ||
+        (attr === 'strokeWidth' && typeof value !== 'string')
+      )
+        continue;
+      diagnostics.push({
+        attr,
+        message: `${attr}: requires stroke`,
+        expected: 'a stroke on the same element',
+        got: typeof value === 'string' ? value : JSON.stringify(value),
+      });
+      delete attrs[attr];
+    }
+  }
+  return undefined;
+}
+
+/** Parse side: the dialect's `fill`, `stroke*` and `effects` spellings as v1 values. */
+export function readAgentPaints(
+  attrs: CrystalAttrs,
+  context: PaintReadContext,
+): PaintRead {
+  const out: Attrs = { ...attrs };
+  const diagnostics: PaintDiagnostic[] = [];
+  const spelled = new Set<string>();
+  if (isCssList(out.fill)) {
+    const fills = readList(out, 'fill', context, diagnostics);
+    if (fills) {
+      out.fill = fillsToAttrValue(fills);
+      spelled.add('fill');
+    }
+  }
+  const afterLowering = readStroke(out, context, diagnostics, spelled);
+  if (typeof out.effects === 'string' && !isPureReference(out.effects)) {
+    const read = readEffects(out.effects);
+    if (read.ok) {
+      out.effects = read.value as unknown as CrystalAttrValue;
+      spelled.add('effects');
+    } else {
+      diagnostics.push(
+        ...read.errors.map((e) => paintDiagnostic('effects', e)),
+      );
+      delete out.effects;
+    }
+  }
+  if (spelled.size === 0 && diagnostics.length === 0)
+    return { attrs, diagnostics, spelled };
+  return {
+    attrs: out,
+    diagnostics,
+    spelled,
+    ...(afterLowering ? { afterLowering } : {}),
+  };
+}
+
+// ── printing ────────────────────────────────────────────────────
+
+export interface PaintPrintContext {
+  readonly type: NodeType;
+  readonly nodeId: string;
+  /**
+   * The agent view, read back with its source (`sourceDocuments`): `{token}` layers and item
+   * identities come back from the node it was printed from.
+   */
+  readonly inlineReferences: boolean;
+}
+
+const GROUPS: Readonly<Record<string, readonly string[]>> = {
+  fill: ['fill', 'bind'],
+  stroke: [
+    'stroke',
+    'strokeWidth',
+    'strokeAlign',
+    'strokeDash',
+    'strokeCap',
+    'bind',
+  ],
+  effects: ['effects', 'bind'],
+};
+
+function withoutKeys(attrs: Attrs, keys: readonly string[]): void {
+  if (keys.length === 0 || !object(attrs.bind)) return;
+  const bind: Attrs = { ...attrs.bind };
+  for (const key of keys) delete bind[key];
+  if (Object.keys(bind).length === 0) delete attrs.bind;
+  else attrs.bind = bind;
+}
+
+/** Whether reading `candidate` back gives `attrs` in every attribute of `group`. */
+function readsBack(
+  candidate: CrystalAttrs,
+  attrs: CrystalAttrs,
+  group: string,
+  context: PaintPrintContext,
+): boolean {
+  const source = context.inlineReferences ? attrs : undefined;
+  const read = readAgentPaints(candidate, { nodeId: context.nodeId, source });
+  if (read.diagnostics.length > 0) return false;
+  let lowered = read.attrs;
+  if (read.afterLowering) {
+    // A one-layer `stroke="{token}"` lowers as v1 lowers it, then takes its companions.
+    const inline = lowerInlineReferences(lowered, source);
+    if (inline.errors.length > 0) return false;
+    lowered = read.afterLowering(inline.attrs);
+  }
+  const back = source
+    ? reconcileWithSource(
+        context.type,
+        lowered,
+        { type: context.type, attrs: source },
+        undefined,
+        read.spelled,
+      )
+    : lowered;
+  return GROUPS[group]!.every((key) => sameCanonical(back[key], attrs[key]));
+}
+
+function fillCandidate(attrs: Attrs, context: PaintPrintContext): Attrs | null {
+  const fills = attrs.fill;
+  if (!Array.isArray(fills) || fills.length === 0) return null;
+  const printed = printLayers(fills as unknown as Fill[], {
+    kind: 'fill',
+    bind: object(attrs.bind) ? attrs.bind : undefined,
+    inlineReferences: context.inlineReferences,
+  });
+  if (!printed) return null;
+  const candidate: Attrs = { ...attrs, fill: printed.text };
+  withoutKeys(candidate, printed.usedKeys);
+  return candidate;
+}
+
+function strokeCandidate(
+  attrs: Attrs,
+  context: PaintPrintContext,
+): Attrs | null {
+  const value = attrs.stroke;
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const strokes = value as unknown as Stroke[];
+  const companions = printStrokeCompanions(strokes);
+  if (!companions) return null;
+  const printed = printLayers(strokes, {
+    kind: 'stroke',
+    bind: object(attrs.bind) ? attrs.bind : undefined,
+    inlineReferences: context.inlineReferences,
+  });
+  if (!printed) return null;
+  const candidate: Attrs = { ...attrs, stroke: printed.text, ...companions };
+  withoutKeys(candidate, printed.usedKeys);
+  return candidate;
+}
+
+function effectsCandidate(
+  attrs: Attrs,
+  context: PaintPrintContext,
+): Attrs | null {
+  const value = attrs.effects;
+  if (!Array.isArray(value)) return null;
+  const text = printEffects(
+    value as unknown as Effect[],
+    context.inlineReferences,
+  );
+  return text === null ? null : { ...attrs, effects: text };
+}
+
+/**
+ * Print side: `fill`, `stroke` (with its companions) and `effects` spelled in CSS wherever
+ * that is exact, each decided on its own. A single plain solid keeps its v1 `"#hex"`.
+ */
+export function printAgentPaints(
+  attrs: CrystalAttrs,
+  context: PaintPrintContext,
+): CrystalAttrs {
+  let out: Attrs | undefined;
+  const steps: [string, typeof fillCandidate][] = [
+    ['fill', fillCandidate],
+    ['stroke', strokeCandidate],
+    ['effects', effectsCandidate],
+  ];
+  for (const [group, candidateOf] of steps) {
+    const current = out ?? attrs;
+    const candidate = candidateOf({ ...current }, context);
+    if (candidate && readsBack(candidate, current, group, context))
+      out = candidate;
+  }
+  return out ?? attrs;
+}
