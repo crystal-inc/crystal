@@ -21,7 +21,7 @@ import {
   isAutoFittingContainer,
   type NodeComponents,
 } from '@repo/engine/nodes';
-import { isCurrentFlexFlowChild } from '@repo/engine/layout';
+import { constraintFrameOf, isCurrentFlexFlowChild } from '@repo/engine/layout';
 import {
   EditIntentRejectedError,
   editIntentKey,
@@ -2786,8 +2786,12 @@ export class SceneGeometrySystem implements EngineSystem {
       if (candidates && frameDirty) {
         for (const id of [...examined!, ...frameDirty.nodes]) {
           candidates.add(id);
-          const parentId = graph.getNode(id)?.parentId;
-          if (parentId) candidates.add(parentId);
+          const node = graph.getNode(id);
+          if (node?.parentId) candidates.add(node.parentId);
+          // A layer inside groups is reflowed by the frame around them.
+          const frame =
+            node && constraintFrameOf(node, (n) => graph.getNode(n));
+          if (frame) candidates.add(frame.frame.id);
         }
       }
       this.pendingConstraints.capture(

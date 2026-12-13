@@ -418,3 +418,124 @@ describe('a frame nested in a group inside a resized frame', () => {
       }
     });
 });
+
+describe('a resize written together with its reflowed layers', () => {
+  // A collaborator's committed resize, an undo or a redo writes the frame's
+  // size and the answer for every layer it reflowed in one transaction. A
+  // layer inside a group carries that answer as well: it is not reflowed a
+  // second time from the size the frame had before.
+  function scene(inGroup: boolean) {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const group = createNode('group', {
+      transform: { x: 60, y: 60, width: 30, height: 30, rotation: 0 },
+    });
+    const anchor = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      constraints: { horizontal: 'max', vertical: 'min' },
+    });
+    const pinned = createNode('rect', {
+      transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
+      constraints: { horizontal: 'max', vertical: 'min' },
+    });
+    const stretched = createNode('rect', {
+      transform: { x: 0, y: 20, width: 30, height: 10, rotation: 0 },
+      constraints: { horizontal: 'stretch', vertical: 'min' },
+    });
+    g.addNode(frame);
+    if (inGroup) g.addNode(group, frame.id);
+    const parentId = inGroup ? group.id : frame.id;
+    for (const node of [anchor, pinned, stretched]) {
+      if (!inGroup) {
+        node.components.transform.x += 60;
+        node.components.transform.y += 60;
+      }
+      g.addNode(node, parentId);
+    }
+    const system = new SceneGeometrySystem();
+    system.init(makeContext(g));
+    system.update(emptyDirty());
+    const world = (id: string) => {
+      const view = geometryTestScene(g);
+      const node = view.getEffectiveNode(id)!;
+      const parent = view.getEffectiveNode(node.parentId!)!;
+      const t = node.components.transform;
+      return {
+        x: t.x + (inGroup ? parent.components.transform.x : 0),
+        width: t.width,
+      };
+    };
+    return {
+      g,
+      system,
+      frame,
+      group,
+      anchor,
+      pinned,
+      stretched,
+      world,
+    };
+  }
+
+  for (const inGroup of [false, true])
+    it(`keeps the written answer ${inGroup ? 'inside a group' : 'for a direct child'}`, () => {
+      const { g, system, frame, group, anchor, pinned, stretched, world } =
+        scene(inGroup);
+      try {
+        // Widened by 100: max layers move by 100, the stretched one grows by
+        // 100. Inside the group the writer refits the group and keeps the
+        // layers' local boxes where it can.
+        g.batchUpdate(() => {
+          g.updateComponent(frame.id, 'transform', { width: 200 });
+          if (inGroup) {
+            g.updateComponent(group.id, 'transform', { width: 130 });
+            g.updateComponent(anchor.id, 'transform', { x: 100 });
+            g.updateComponent(pinned.id, 'transform', { x: 110 });
+            g.updateComponent(stretched.id, 'transform', { width: 130 });
+          } else {
+            g.updateComponent(anchor.id, 'transform', { x: 160 });
+            g.updateComponent(pinned.id, 'transform', { x: 170 });
+            g.updateComponent(stretched.id, 'transform', { width: 130 });
+          }
+        });
+        system.update(emptyDirty());
+        system.update(emptyDirty());
+        expect(world(anchor.id)).toEqual({ x: 160, width: 10 });
+        expect(world(pinned.id)).toEqual({ x: 170, width: 20 });
+        expect(world(stretched.id)).toEqual({ x: 60, width: 130 });
+      } finally {
+        system.destroy();
+        g.destroy();
+      }
+    });
+
+  it('keeps the answer a writer gave by moving the group around a layer', () => {
+    const { g, system, frame, group, anchor, pinned, stretched, world } =
+      scene(true);
+    try {
+      // Narrowed by 50 with every layer pinned right: the writer moves the
+      // group and leaves the layers' local boxes alone.
+      g.batchUpdate(() => {
+        g.updateComponent(stretched.id, 'constraints', {
+          horizontal: 'max',
+          vertical: 'min',
+        });
+      });
+      system.update(emptyDirty());
+      g.batchUpdate(() => {
+        g.updateComponent(frame.id, 'transform', { width: 50 });
+        g.updateComponent(group.id, 'transform', { x: 10 });
+      });
+      system.update(emptyDirty());
+      system.update(emptyDirty());
+      expect(world(anchor.id)).toEqual({ x: 10, width: 10 });
+      expect(world(pinned.id)).toEqual({ x: 20, width: 20 });
+      expect(world(stretched.id)).toEqual({ x: 10, width: 30 });
+    } finally {
+      system.destroy();
+      g.destroy();
+    }
+  });
+});

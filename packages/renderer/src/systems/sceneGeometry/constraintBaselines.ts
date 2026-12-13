@@ -1,5 +1,9 @@
-import { getParentingConfig } from '@repo/engine/nodes';
-import { getNodeConstraints, hasAutoLayout } from '@repo/engine/layout';
+import { getParentingConfig, type BaseNode } from '@repo/engine/nodes';
+import {
+  collectConstraintParticipants,
+  hasAutoLayout,
+  passesConstraintsThrough,
+} from '@repo/engine/layout';
 import type {
   SceneChangeFact,
   SceneGraphLike,
@@ -34,6 +38,43 @@ interface PendingAxis {
   projectedExtent: number;
   readonly children: Map<string, PendingChild>;
 }
+
+/**
+ * Where `id` sits as a participant of `frameId`'s constraint reflow: its box in
+ * the frame's space, through the groups passing constraints through between
+ * them (outermost first). `null` when it is not reached that way. Baselines
+ * are kept in the frame's space, as the constraints stage resolves them.
+ */
+function participantBox(
+  read: { getNode(id: string): BaseNode | undefined },
+  id: string,
+  frameId: string,
+): {
+  readonly box: { x: number; y: number; width: number; height: number };
+  readonly via: readonly string[];
+} | null {
+  const node = read.getNode(id);
+  if (!node) return null;
+  const { x, y, width, height } = node.components.transform;
+  const box = { x, y, width, height };
+  const via: string[] = [];
+  for (let parentId = node.parentId; parentId !== frameId;) {
+    const group = parentId ? read.getNode(parentId) : undefined;
+    if (!group || !passesConstraintsThrough(group)) return null;
+    box.x += group.components.transform.x;
+    box.y += group.components.transform.y;
+    via.unshift(group.id);
+    parentId = group.parentId;
+  }
+  return { box, via };
+}
+
+/** A constraining container reflows its absolute children only under auto layout. */
+const reflowedBy =
+  (frame: BaseNode) =>
+  (child: BaseNode): boolean =>
+    !hasAutoLayout(frame) ||
+    child.components.layoutChild?.participation === 'absolute';
 
 /** Numeric work-in-progress for private constraint axes. One branch per live
  * parent/axis; no transaction identities or histories. Incoming ambiguous child
@@ -76,16 +117,21 @@ export class PendingConstraintBaselines {
       const position = axis.dimension === 'width' ? 'x' : 'y';
       const currentExtent = parent.components.transform[axis.dimension];
       for (const [id, child] of axis.children) {
-        const node = graph.getNode(id);
-        if (!node || node.parentId !== axis.parentId) {
+        const at = participantBox(graph, id, axis.parentId);
+        if (!at) {
           axis.children.delete(id);
           continue;
         }
+        // A group it sits in moving moves it in the frame's space too.
         const fields = touches.get(id);
-        if (
-          fields?.has(transformFieldLabel(position)) ||
-          fields?.has(transformFieldLabel(axis.dimension))
-        ) {
+        const positionTouched =
+          fields?.has(transformFieldLabel(position)) === true ||
+          at.via.some((groupId) =>
+            touches.get(groupId)?.has(transformFieldLabel(position)),
+          );
+        const extentTouched =
+          fields?.has(transformFieldLabel(axis.dimension)) === true;
+        if (positionTouched || extentTouched) {
           const joint =
             touches
               .get(axis.parentId)
@@ -99,31 +145,29 @@ export class PendingConstraintBaselines {
             const parentExtent = currentExtent;
             child.baseline = {
               ...child.baseline,
-              ...(fields?.has(transformFieldLabel(position))
+              ...(positionTouched
                 ? {
-                    position: node.components.transform[position],
+                    position: at.box[position],
                     positionParentExtent: parentExtent,
                   }
                 : {}),
-              ...(fields?.has(transformFieldLabel(axis.dimension))
+              ...(extentTouched
                 ? {
-                    extent: node.components.transform[axis.dimension],
+                    extent: at.box[axis.dimension],
                     extentParentExtent: parentExtent,
                   }
                 : {}),
             };
-            if (fields?.has(transformFieldLabel(position)))
-              child.predictedPosition = node.components.transform[position];
-            if (fields?.has(transformFieldLabel(axis.dimension)))
-              child.predictedExtent = node.components.transform[axis.dimension];
+            if (positionTouched) child.predictedPosition = at.box[position];
+            if (extentTouched) child.predictedExtent = at.box[axis.dimension];
           } else {
             child.baseline = {
               parentExtent: owned ? currentExtent : axis.projectedExtent,
-              position: node.components.transform[position],
-              extent: node.components.transform[axis.dimension],
+              position: at.box[position],
+              extent: at.box[axis.dimension],
             };
-            child.predictedPosition = node.components.transform[position];
-            child.predictedExtent = node.components.transform[axis.dimension];
+            child.predictedPosition = at.box[position];
+            child.predictedExtent = at.box[axis.dimension];
           }
         }
       }
@@ -133,10 +177,10 @@ export class PendingConstraintBaselines {
         !owned &&
         currentExtent === axis.projectedExtent &&
         [...axis.children].every(([id, child]) => {
-          const transform = graph.getNode(id)!.components.transform;
+          const box = participantBox(graph, id, axis.parentId)!.box;
           return (
-            transform[position] === child.predictedPosition &&
-            transform[axis.dimension] === child.predictedExtent
+            box[position] === child.predictedPosition &&
+            box[axis.dimension] === child.predictedExtent
           );
         })
       ) {
@@ -151,72 +195,83 @@ export class PendingConstraintBaselines {
     // A joint canonical parent/child write already supplies that child's answer.
     // Remember its per-field parent extent, irrespective of publication authority.
     // Parent-only input still derives every constraint field from its old basis.
-    for (const [id, fields] of touches) {
-      const node = graph.getNode(id);
-      if (!node?.parentId) continue;
-      const parent = graph.getNode(node.parentId);
+    // The children are the frame's reflow participants: a layer inside groups
+    // passing constraints through is answered by the same write, in the frame's
+    // space, whether the writer moved it or the group around it.
+    for (const [frameId, frameFields] of touches) {
+      const frame = graph.getNode(frameId);
+      const old = previous.get(frameId);
       if (
-        !parent ||
-        !getParentingConfig(parent).constrainsChildren ||
-        (hasAutoLayout(parent) &&
-          node.components.layoutChild?.participation !== 'absolute')
+        !frame ||
+        !old ||
+        !getParentingConfig(frame).acceptsChildren ||
+        !getParentingConfig(frame).constrainsChildren
       )
         continue;
-      const parentFields = touches.get(node.parentId);
-      const old = previous.get(node.parentId);
-      if (!parentFields || !old) continue;
-      const constraints = getNodeConstraints(node);
-      for (const dimension of ['width', 'height'] as const) {
-        const position = dimension === 'width' ? 'x' : 'y';
-        const mode =
-          dimension === 'width' ? constraints.horizontal : constraints.vertical;
-        const currentExtent = parent.components.transform[dimension];
-        if (
-          !parentFields.has(transformFieldLabel(dimension)) ||
-          currentExtent === old[dimension]
-        )
-          continue;
-        const positionWritten =
-          fields.has(transformFieldLabel(position)) &&
-          (mode === 'max' || mode === 'center' || mode === 'scale');
-        const extentWritten =
-          fields.has(transformFieldLabel(dimension)) &&
-          (mode === 'stretch' || mode === 'scale');
-        if (!positionWritten && !extentWritten) continue;
-        const key = node.parentId + '\0' + dimension;
-        const axis = this.axes.get(key) ?? {
-          parentId: node.parentId,
-          dimension,
-          projectedExtent: old[dimension],
-          children: new Map<string, PendingChild>(),
-        };
-        const transform = node.components.transform;
-        const child = axis.children.get(id) ?? {
-          baseline: {
-            parentExtent: old[dimension],
-            position: transform[position],
-            extent: transform[dimension],
-          },
-          predictedPosition: transform[position],
-          predictedExtent: transform[dimension],
-        };
-        child.baseline = {
-          ...child.baseline,
-          ...(positionWritten
-            ? {
-                position: transform[position],
-                positionParentExtent: currentExtent,
-              }
-            : {}),
-          ...(extentWritten
-            ? {
-                extent: transform[dimension],
-                extentParentExtent: currentExtent,
-              }
-            : {}),
-        };
-        axis.children.set(id, child);
-        this.axes.set(key, axis);
+      const resized = (['width', 'height'] as const).filter(
+        (dimension) =>
+          frameFields.has(transformFieldLabel(dimension)) &&
+          frame.components.transform[dimension] !== old[dimension],
+      );
+      if (resized.length === 0) continue;
+      for (const participant of collectConstraintParticipants(
+        graph,
+        frameId,
+        reflowedBy(frame),
+      )) {
+        const fields = touches.get(participant.id);
+        for (const dimension of resized) {
+          const position = dimension === 'width' ? 'x' : 'y';
+          const mode =
+            dimension === 'width'
+              ? participant.constraints.horizontal
+              : participant.constraints.vertical;
+          const currentExtent = frame.components.transform[dimension];
+          const positionWritten =
+            (fields?.has(transformFieldLabel(position)) === true ||
+              participant.via.some((groupId) =>
+                touches.get(groupId)?.has(transformFieldLabel(position)),
+              )) &&
+            (mode === 'max' || mode === 'center' || mode === 'scale');
+          const extentWritten =
+            fields?.has(transformFieldLabel(dimension)) === true &&
+            (mode === 'stretch' || mode === 'scale');
+          if (!positionWritten && !extentWritten) continue;
+          const key = frameId + '\0' + dimension;
+          const axis = this.axes.get(key) ?? {
+            parentId: frameId,
+            dimension,
+            projectedExtent: old[dimension],
+            children: new Map<string, PendingChild>(),
+          };
+          const box = participant.transform;
+          const child = axis.children.get(participant.id) ?? {
+            baseline: {
+              parentExtent: old[dimension],
+              position: box[position],
+              extent: box[dimension],
+            },
+            predictedPosition: box[position],
+            predictedExtent: box[dimension],
+          };
+          child.baseline = {
+            ...child.baseline,
+            ...(positionWritten
+              ? {
+                  position: box[position],
+                  positionParentExtent: currentExtent,
+                }
+              : {}),
+            ...(extentWritten
+              ? {
+                  extent: box[dimension],
+                  extentParentExtent: currentExtent,
+                }
+              : {}),
+          };
+          axis.children.set(participant.id, child);
+          this.axes.set(key, axis);
+        }
       }
     }
   }
@@ -248,21 +303,23 @@ export class PendingConstraintBaselines {
         const extent = parent.components.transform[dimension];
         const key = `${parentId}\0${dimension}`;
         const existing = this.axes.get(key);
-        const children = graph.getChildIds(parentId).filter((id) => {
-          const child = graph.getNode(id);
-          return (
-            child &&
-            (!hasAutoLayout(parent) ||
-              child.components.layoutChild?.participation === 'absolute')
-          );
-        });
+        const children = collectConstraintParticipants(
+          graph,
+          parentId,
+          reflowedBy(parent),
+        );
         const pending =
           privatePatches.get(parentId)?.transform?.[dimension] !== undefined ||
-          children.some((id) => {
+          children.some(({ id, via }) => {
             const patch = privatePatches.get(id)?.transform;
             return (
               patch?.[position] !== undefined ||
-              patch?.[dimension] !== undefined
+              patch?.[dimension] !== undefined ||
+              via.some(
+                (groupId) =>
+                  privatePatches.get(groupId)?.transform?.[position] !==
+                  undefined,
+              )
             );
           });
         if (!pending) {
@@ -277,9 +334,9 @@ export class PendingConstraintBaselines {
           children: new Map<string, PendingChild>(),
         };
         axis.projectedExtent = extent;
-        for (const id of children) {
-          const canonical = graph.getNode(id)!.components.transform;
-          const solved = projected.getNode(id)!.components.transform;
+        for (const { id, transform: canonical } of children) {
+          const solved =
+            participantBox(projected, id, parentId)?.box ?? canonical;
           const child = axis.children.get(id) ?? {
             baseline: {
               parentExtent: old[dimension],

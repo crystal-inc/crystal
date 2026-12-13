@@ -693,15 +693,10 @@ function* constraintsSteps(
     const previous =
       previousContainerSizes.get(id) ??
       (base && { width: base.width, height: base.height });
-    if (
-      !previous ||
-      (previous.width === current.width &&
-        previous.height === current.height &&
-        !baseRead
-          .getChildIds(id)
-          .some((childId) => context.constraintBaselines?.has(childId)))
-    )
-      continue;
+    if (!previous) continue;
+    const resized =
+      previous.width !== current.width || previous.height !== current.height;
+    if (!resized && !context.constraintBaselines?.size) continue;
     // The frame's children and, through any group passing constraints
     // through, that group's children, boxed in the frame's own space.
     const children = collectConstraintParticipants(
@@ -711,6 +706,11 @@ function* constraintsSteps(
         !hasAutoLayout(frame) ||
         child.components.layoutChild?.participation === 'absolute',
     );
+    if (
+      !resized &&
+      !children.some((child) => context.constraintBaselines?.has(child.id))
+    )
+      continue;
     if (context.reportOutput)
       for (const child of children) {
         for (const [axis, dimension, position] of [
