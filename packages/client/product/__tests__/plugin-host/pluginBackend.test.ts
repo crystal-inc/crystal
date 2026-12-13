@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
-import { nodeSceneTargets, variantAxisId } from '@repo/engine/scene';
+import {
+  nodeSceneTargets,
+  resolveSceneTarget,
+  variantAxisId,
+} from '@repo/engine/scene';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -524,6 +528,8 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
         main(api) {
           const figma = api as FigmaSessionLike;
           const node = figma.currentPage.selection[0] as unknown as {
+            name: string;
+            opacity: number;
             variantProperties: Record<string, string>;
             setProperties(values: Record<string, string>): void;
           };
@@ -534,6 +540,8 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
             refusal = error;
           }
           node.setProperties({ [sizeAxis]: 'Large' });
+          node.name = 'Big button';
+          node.opacity = 0.5;
           figma.createRectangle().name = 'Note';
         },
       },
@@ -544,8 +552,16 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
 
     expect(seen).toEqual({ [sizeAxis]: 'Small' });
     expect(refusal).toBeInstanceOf(Unavailable);
-    const instance = graph.getNode(instanceId)!;
+    // An instance's own edits are overrides: read the instance as it shows.
+    const instance = resolveSceneTarget({
+      pageId,
+      graph,
+      components: doc.componentIndex,
+      target: { kind: 'node', nodeId: instanceId },
+    })!.node;
     expect(instance.components.instance!.variantId).toBe(largeId);
+    expect(instance.name).toBe('Big button');
+    expect(instance.components.appearance.opacity).toBe(0.5);
     expect(
       [...graph.getAllNodes().values()].some((n) => n.name === 'Note'),
     ).toBe(true);
