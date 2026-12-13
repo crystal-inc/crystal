@@ -254,6 +254,54 @@ describe('editor selection transform contracts', () => {
     await rotation.waitForValue('30');
   });
 
+  it('retains the local position on paste into a frame and centres a copy that cannot fit', async () => {
+    await prepare(harness, { x: 0, y: 0, scale: 1 });
+    await harness.editor.selectLayerPath([
+      'Scoped Flip Parent A',
+      'Scoped Flip A Small',
+    ]);
+    await harness.input.keyboard.press('Meta+c');
+    await harness.editor.selectLayerPath(['Scoped Flip Parent B']);
+    await harness.input.keyboard.press('Meta+v');
+    await harness.editor.waitForSelectedNames(['Scoped Flip A Small 1']);
+    await harness.editor.waitForPosition({ x: 10, y: 20 });
+    await harness.input.keyboard.press('Meta+z');
+    await harness.editor.canvas.waitForNodeCount('Scoped Flip A Small 1', 0);
+    await harness.editor.selectLayerPath([MODIFIER_RESIZE_RECT]);
+    await harness.input.keyboard.press('Meta+c');
+    await harness.editor.selectLayerPath(['Scoped Flip Parent A']);
+    await harness.input.keyboard.press('Meta+v');
+    await harness.editor.waitForSelectedNames([`${MODIFIER_RESIZE_RECT} 1`]);
+    await harness.editor.waitForPosition({ x: -60, y: 55 });
+  });
+
+  it('centres a multi-layer paste as a block in a smaller frame and undoes the entire paste once', async () => {
+    await harness.app.prepareScenario('auto-layout-conformance', {
+      viewport: { x: 0, y: 120, scale: 1 },
+    });
+    await harness.editor.setPanels('open');
+    const sources = ['AL Loose One', 'AL Loose Two', 'AL Loose Three'] as const;
+    await harness.editor.selectLayerPath([sources[2]]);
+    await harness.editor.addLayerPathToSelection([sources[0]]);
+    await harness.editor.addLayerPathToSelection([sources[1]]);
+    await harness.editor.waitForSelectedNames(sources);
+    await harness.input.keyboard.press('Meta+c');
+    await harness.editor.selectLayerPath(['AL Plain Frame']);
+    await harness.editor.waitForSelectedNames(['AL Plain Frame']);
+    await harness.input.keyboard.press('Meta+v');
+    const copies = sources.map((name) => `${name} 1`);
+    await harness.editor.waitForSelectedNames(copies);
+    // The 190 × 30 selection overflows a 150 × 100 frame by 20 on each side.
+    for (const [index, copy] of copies.entries()) {
+      await harness.editor.selectLayerPath(['AL Plain Frame', copy]);
+      await harness.editor.waitForPosition({ x: -20 + index * 70, y: 35 });
+    }
+    await harness.input.keyboard.press('Meta+z');
+    for (const copy of copies) {
+      await harness.editor.canvas.waitForNodeCount(copy, 0);
+    }
+  });
+
   it('modifier resize applies Shift, Alt, and Shift+Alt from one exact baseline with one-step undo/redo', async () => {
     await prepare(harness);
     await (await harness.editor.node(MODIFIER_RESIZE_RECT)).click();
