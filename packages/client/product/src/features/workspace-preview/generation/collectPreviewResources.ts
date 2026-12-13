@@ -6,7 +6,11 @@ import {
   nodeImageSources,
   scanDocFontUsages,
 } from '@repo/engine/nodes';
-import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
+import type {
+  WorkspaceDoc,
+  WorkspaceFontResource,
+  WorkspacePage,
+} from '@repo/workspace';
 import {
   createInstanceTreeWorkBudget,
   resolveEffectiveInstanceBody,
@@ -157,24 +161,30 @@ async function readImage(
   }
 }
 
+/**
+ * The faces a page's text draws with. A stored face is chosen by the same rule
+ * the canvas draws by (`findDocumentFonts`): a face stored under a weight its
+ * bytes are not is passed over, and of two binaries for one subset of a tuple
+ * one is picked by its documented precedence, so a thumbnail never differs
+ * from the canvas or fails over the document's resources.
+ */
 async function collectFonts(
   document: PreviewResourceDocument,
   page: PreviewResourcePage,
   fonts: PreviewFontSource,
 ): Promise<readonly PreviewFontResource[]> {
-  const embedded = embeddedFontsByTuple(document);
+  const stored = document.getFonts();
   const used = scanDocFontUsages(page.sceneGraph);
-  const sourceFaces = [...embedded.values()].flat();
+  const embedded = new Map<string, readonly (typeof stored)[number][]>();
   for (const font of used) {
-    const key = fontTupleKey(font.family, font.weight, font.italic);
-    if (embedded.has(key)) continue;
-    const source = findDocumentFonts(
-      sourceFaces,
+    const faces = findDocumentFonts(
+      stored,
       font.family,
       font.weight,
       font.italic,
     );
-    if (source.length) embedded.set(key, [...source]);
+    if (faces.length)
+      embedded.set(fontTupleKey(font.family, font.weight, font.italic), faces);
   }
   const missing = used.filter(
     (font) =>
@@ -210,7 +220,7 @@ async function collectFonts(
       });
     }
   }
-  const embeddedFallbacks = sourceFaces.filter((font) => font.isFallback);
+  const embeddedFallbacks = storedFallbacks(stored);
   const fallbacks = [
     ...embeddedFallbacks,
     ...(fonts.findFallbacks?.() ?? []).filter(
@@ -242,33 +252,16 @@ async function collectFonts(
   return resolved;
 }
 
-function embeddedFontsByTuple(
-  document: PreviewResourceDocument,
-): Map<string, ReturnType<PreviewResourceDocument['getFonts']>[number][]> {
-  const byTuple = new Map<
-    string,
-    ReturnType<PreviewResourceDocument['getFonts']>[number][]
-  >();
-  for (const font of document.getFonts()) {
-    const key = fontTupleKey(font.family, font.weight, font.italic);
-    const existing = byTuple.get(key);
-    const sameSubset = existing?.find(
-      (face) => face.subsetTag === font.subsetTag,
-    );
-    if (sameSubset && !equalBytes(sameSubset.bytes, font.bytes)) {
-      throw new Error(
-        `Workspace preview found conflicting font resources for "${font.family}" ${font.weight}${font.italic ? ' italic' : ''}.`,
-      );
-    }
-    if (!sameSubset) byTuple.set(key, [...(existing ?? []), font]);
-  }
-  return byTuple;
-}
-
-function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return (
-    a.byteLength === b.byteLength &&
-    a.every((value, index) => value === b[index])
+/** The document's saved fallback faces, one per subset of each tuple, by the same rule. */
+function storedFallbacks(
+  stored: readonly WorkspaceFontResource[],
+): readonly WorkspaceFontResource[] {
+  const fallbacks = stored.filter((font) => font.isFallback);
+  const tuples = new Map<string, WorkspaceFontResource>();
+  for (const font of fallbacks)
+    tuples.set(fontTupleKey(font.family, font.weight, font.italic), font);
+  return [...tuples.values()].flatMap((font) =>
+    findDocumentFonts(fallbacks, font.family, font.weight, font.italic),
   );
 }
 

@@ -91,6 +91,42 @@ describe('findDocumentFonts', () => {
     ]);
   });
 
+  describe('two binaries stored for one subset of a tuple', () => {
+    const near = staticFace('z-near', 400, {
+      bytes: syntheticFontFace({ weightClass: 400, marker: 1 }),
+    });
+    const off = staticFace('a-off', 400, {
+      bytes: syntheticFontFace({ weightClass: 450, marker: 2 }),
+    });
+    const opaqueA = staticFace('a-opaque', 400, {
+      bytes: new Uint8Array([1]),
+    });
+    const opaqueB = staticFace('b-opaque', 400, {
+      bytes: new Uint8Array([2]),
+    });
+    const extended = staticFace('latin-ext', 400, { subsetTag: 'latin-ext' });
+
+    it.each([
+      ['bytes closest to the weight win over the id', [off, near], ['z-near']],
+      ['readable bytes win over unreadable ones', [opaqueA, near], ['z-near']],
+      [
+        'an equal pair goes to the smaller id',
+        [opaqueB, opaqueA],
+        ['a-opaque'],
+      ],
+      [
+        'other subsets of the tuple are kept',
+        [extended, off, near],
+        ['latin-ext', 'z-near'],
+      ],
+    ] as const)('%s, in either stored order', (_, fonts, expected) => {
+      for (const order of [[...fonts], [...fonts].reverse()])
+        expect(
+          ids(findDocumentFonts(order, 'Inter', 400, false)).sort(),
+        ).toEqual([...expected].sort());
+    });
+  });
+
   describe('a damaged document', () => {
     // Earlier builds stored static Bold bytes as "Inter 300".
     const damaged = staticFace('bold-as-light', 300, {
