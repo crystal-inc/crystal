@@ -1,7 +1,9 @@
+import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
-import type { ReactNode } from 'react';
+import { useAlignmentAvailability } from '@/features/editor/core/hooks/useAlignmentAvailability';
+import type { MouseEventHandler, ReactNode } from 'react';
 import {
   AlignStartVertical,
   AlignCenterVertical,
@@ -19,7 +21,7 @@ import {
 
 /**
  * Toolbar-style strip of alignment + distribution actions shown above the
- * property panel for any multi-selection (`ids.length >= 2`).
+ * property panel for a child or multi-selection.
  *
  * Each button delegates to the matching interactive wrapper in
  * `core/operations/interactive/`, which reads the current selection and
@@ -35,8 +37,23 @@ export function AlignDistributeSection({
 }) {
   const submit = useWorkspaceCommand();
   const selection = useSceneSelection();
-  if (ids.length < 2) return null;
-  const canDistribute = ids.length >= 3;
+  const { canAlign, canDistribute } = useAlignmentAvailability(ids);
+  if (!canAlign && !action) return null;
+  const align =
+    (
+      axis: AlignAxis,
+      anchor: AlignAnchor,
+    ): MouseEventHandler<HTMLButtonElement> =>
+    ({ shiftKey }) =>
+      void submit((context) =>
+        alignFromSelection(
+          axis,
+          anchor,
+          context,
+          selection,
+          shiftKey ? 'parent' : undefined,
+        ),
+      );
 
   return (
     <div
@@ -45,56 +62,38 @@ export function AlignDistributeSection({
     >
       <AlignButton
         label='Align left'
-        onClick={() =>
-          void submit((context) =>
-            alignFromSelection('horizontal', 'start', context, selection),
-          )
-        }
+        disabled={!canAlign}
+        onClick={align('horizontal', 'start')}
         icon={<AlignStartVertical size={14} />}
       />
       <AlignButton
         label='Align center horizontally'
-        onClick={() =>
-          void submit((context) =>
-            alignFromSelection('horizontal', 'center', context, selection),
-          )
-        }
+        disabled={!canAlign}
+        onClick={align('horizontal', 'center')}
         icon={<AlignCenterVertical size={14} />}
       />
       <AlignButton
         label='Align right'
-        onClick={() =>
-          void submit((context) =>
-            alignFromSelection('horizontal', 'end', context, selection),
-          )
-        }
+        disabled={!canAlign}
+        onClick={align('horizontal', 'end')}
         icon={<AlignEndVertical size={14} />}
       />
       <AlignButton
         label='Align top'
-        onClick={() =>
-          void submit((context) =>
-            alignFromSelection('vertical', 'start', context, selection),
-          )
-        }
+        disabled={!canAlign}
+        onClick={align('vertical', 'start')}
         icon={<AlignStartHorizontal size={14} />}
       />
       <AlignButton
         label='Align center vertically'
-        onClick={() =>
-          void submit((context) =>
-            alignFromSelection('vertical', 'center', context, selection),
-          )
-        }
+        disabled={!canAlign}
+        onClick={align('vertical', 'center')}
         icon={<AlignCenterHorizontal size={14} />}
       />
       <AlignButton
         label='Align bottom'
-        onClick={() =>
-          void submit((context) =>
-            alignFromSelection('vertical', 'end', context, selection),
-          )
-        }
+        disabled={!canAlign}
+        onClick={align('vertical', 'end')}
         icon={<AlignEndHorizontal size={14} />}
       />
       <AlignButton
@@ -130,7 +129,7 @@ function AlignButton({
 }: {
   label: string;
   icon: ReactNode;
-  onClick: () => void;
+  onClick: MouseEventHandler<HTMLButtonElement>;
   disabled?: boolean;
 }) {
   return (

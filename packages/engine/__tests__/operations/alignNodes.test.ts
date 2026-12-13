@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
-import { alignNodes } from '../../src/operations/alignNodes';
+import { alignNodes, canAlignNodes } from '../../src/operations/alignNodes';
 import { createNode } from '../../src/nodes/factory';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '../../src/layout';
 
 function setup() {
   const graph = createStandaloneSceneGraph();
@@ -30,6 +34,146 @@ function setup() {
 }
 
 describe('alignNodes', () => {
+  it('moves a layer selected with its ancestor only once, with that ancestor', () => {
+    const graph = setup();
+    const frame = {
+      ...createNode('frame', {
+        transform: { x: 300, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'frame',
+    };
+    graph.addNode(frame);
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 30, y: 30, width: 20, height: 20, rotation: 0 },
+        }),
+        id: 'inner',
+      },
+      frame.id,
+    );
+    const ids = ['a', 'frame', 'inner'];
+    const moves = alignNodes(graph, ids, 'horizontal', 'start');
+    expect(moves.get('frame')).toEqual({ x: 10 });
+    // The frame carries `inner`; its own x stays as it is.
+    expect(moves.has('inner')).toBe(false);
+    expect(
+      alignNodes(graph, ids, 'horizontal', 'start', 'parent').has('inner'),
+    ).toBe(false);
+
+    // With only the frame and its child, the alignment set is the root frame
+    // alone: it has no parent to align to, so nothing moves.
+    expect(canAlignNodes(graph, ['frame', 'inner'])).toBe(false);
+    expect(
+      alignNodes(graph, ['frame', 'inner'], 'horizontal', 'end').size,
+    ).toBe(0);
+  });
+
+  it('judges a flow child selected under its ancestor by that ancestor alone', () => {
+    const graph = createStandaloneSceneGraph();
+    const page = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 300, rotation: 0 },
+    });
+    graph.addNode(page);
+    const stack = {
+      ...createNode('frame', {
+        transform: { x: 20, y: 20, width: 100, height: 100, rotation: 0 },
+        children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
+      }),
+      id: 'stack',
+    };
+    graph.addNode(stack, page.id);
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+        }),
+        id: 'item',
+      },
+      stack.id,
+    );
+    // `item` is placed by the stack's layout, but it travels with the stack.
+    expect(canAlignNodes(graph, ['item'])).toBe(false);
+    expect(canAlignNodes(graph, ['stack', 'item'])).toBe(true);
+    expect(alignNodes(graph, ['stack', 'item'], 'horizontal', 'end')).toEqual(
+      new Map([['stack', { x: 300 }]]),
+    );
+  });
+
+  it('aligns a single rotated child in the local axes of its rotated parent', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 300, y: 120, width: 200, height: 100, rotation: 90 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 30, y: 15, width: 40, height: 20, rotation: 90 },
+    });
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+    const ids = [child.id];
+    // Rotation about the centre gives a visual box (40,5) – (60,45).
+    for (const [anchor, x, y] of [
+      ['start', -10, 10],
+      ['center', 80, 40],
+      ['end', 170, 70],
+    ] as const) {
+      expect(
+        alignNodes(graph, ids, 'horizontal', anchor).get(child.id)?.x,
+      ).toBeCloseTo(x);
+      expect(
+        alignNodes(graph, ids, 'vertical', anchor).get(child.id)?.y,
+      ).toBeCloseTo(y);
+    }
+    expect(alignNodes(graph, [frame.id], 'horizontal', 'end').size).toBe(0);
+  });
+
+  it('keeps the selected siblings together separately in each parent', () => {
+    const graph = createStandaloneSceneGraph();
+    for (const width of [200, 300]) {
+      const frame = createNode('frame', {
+        transform: { x: width, y: 20, width, height: 100 },
+      });
+      graph.addNode(frame);
+      for (const x of [10, 70]) {
+        graph.addNode(
+          {
+            ...createNode('rect', {
+              transform: { x, y: 0, width: 20, height: 10 },
+            }),
+            id: `${width}-${x}`,
+          },
+          frame.id,
+        );
+      }
+    }
+    const ids = ['200-10', '300-70', '200-70', '300-10'];
+    const moves = alignNodes(graph, ids, 'horizontal', 'end', 'parent');
+    expect(ids.map((id) => moves.get(id))).toEqual([
+      { x: 120 },
+      { x: 280 },
+      { x: 180 },
+      { x: 220 },
+    ]);
+  });
+
+  it('leaves flow positioning to auto layout and aligns absolute children', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    graph.addNode(frame);
+    for (const participation of ['flow', 'absolute'] as const) {
+      const child = createNode('rect', {
+        transform: { x: 15, y: 20, width: 10, height: 10 },
+        layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation },
+      });
+      graph.addNode(child, frame.id);
+      expect(
+        alignNodes(graph, [child.id], 'horizontal', 'start').get(child.id),
+      ).toEqual(participation === 'absolute' ? { x: 0 } : undefined);
+    }
+  });
+
   it('aligns horizontal=start (left) to bbox left', () => {
     const graph = setup();
     const r = alignNodes(graph, ['a', 'b', 'c'], 'horizontal', 'start');

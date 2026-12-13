@@ -4,7 +4,7 @@ import type {
 } from '@repo/api-contracts/local-ai/helper';
 import type { UsedFontUsage } from '@repo/engine/nodes';
 import type { ProgramRegistry } from '@repo/engine/programs';
-import type { SceneGraph } from '@repo/engine/scene';
+import { filterToTopLevel, type SceneGraph } from '@repo/engine/scene';
 import { rootPaintsNothing, subtreeIds } from '@repo/design-render/rasterScene';
 import {
   encodeRenderableNativeSceneSnapshot,
@@ -160,10 +160,11 @@ export async function prepareDesignScene(
   deps.signal?.throwIfAborted();
   deps.trace('collect-images');
   work.start('snapshot', 'sync', { itemCount: nodeIds.length });
-  const selectedRoots = canonicalRoots(graph, paintedRoots);
+  // A snapshot root may not nest inside another one.
+  const selectedRoots = filterToTopLevel(graph, paintedRoots);
   // Keep the page's ancestor and sibling layout until the candidate session has
   // prepared canonical geometry. Extracting roots here loses parent Flex placement.
-  const layoutRoots = canonicalRoots(graph, [
+  const layoutRoots = filterToTopLevel(graph, [
     ...new Set(
       selectedRoots.map((id) => {
         let root = id;
@@ -319,14 +320,5 @@ function withComponentSources(
     }
   }
   // A set reached before one that encloses it is subsumed by the outer one.
-  return canonicalRoots(graph, roots);
-}
-
-/** Painted roots minus those inside another one: a snapshot root may not nest. */
-function canonicalRoots(graph: SceneGraph, roots: readonly string[]): string[] {
-  const selected = new Set(roots);
-  return roots.filter(
-    (id) =>
-      !graph.getAncestors(id).some((ancestor) => selected.has(ancestor.id)),
-  );
+  return filterToTopLevel(graph, roots);
 }

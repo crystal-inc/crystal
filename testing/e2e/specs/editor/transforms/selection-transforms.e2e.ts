@@ -302,6 +302,50 @@ describe('editor selection transform contracts', () => {
     }
   });
 
+  it('aligns a child to its frame from the keyboard and inspector, with separate undo steps', async () => {
+    await prepare(harness);
+    await harness.editor.selectLayerPath([
+      'Scoped Flip Parent A',
+      'Scoped Flip A Small',
+    ]);
+    await harness.editor.waitForPosition({ x: 10, y: 20 });
+    await harness.input.keyboard.press('Alt+d');
+    await harness.editor.waitForPosition({ x: 160, y: 20 });
+    await (await harness.editor.property('Align center vertically')).click();
+    await harness.editor.waitForPosition({ x: 160, y: 80 });
+    await harness.input.keyboard.press('Meta+z');
+    await harness.editor.waitForPosition({ x: 160, y: 20 });
+    await harness.input.keyboard.press('Meta+z');
+    await harness.editor.waitForPosition({ x: 10, y: 20 });
+  });
+
+  it('Shift-click aligns each sibling block to its own frame in one undo step', async () => {
+    await prepare(harness);
+    const [first, ...rest] = FLIP_MEMBERS;
+    await harness.editor.selectLayerPath([FLIP_PARENT[first], first]);
+    for (const member of rest) {
+      await harness.editor.addLayerPathToSelection([
+        FLIP_PARENT[member],
+        member,
+      ]);
+    }
+    await harness.editor.waitForSelectedNames(FLIP_MEMBERS);
+    const right = await waitForUniqueByAccessibleName(
+      harness.target,
+      harness.automationProfile,
+      'Align right',
+    );
+    await harness.input.clickControl(right, { whileHolding: ['Shift'] });
+    await waitForLocalPositions(harness, {
+      'Scoped Flip A Small': { x: 60, y: 20 },
+      'Scoped Flip A Large': { x: 140, y: 110 },
+      'Scoped Flip B Small': { x: 70, y: 40 },
+      'Scoped Flip B Large': { x: 170, y: 80 },
+    });
+    await harness.input.keyboard.press('Meta+z');
+    await waitForLocalPositions(harness, FLIP_BASELINE);
+  });
+
   it('modifier resize applies Shift, Alt, and Shift+Alt from one exact baseline with one-step undo/redo', async () => {
     await prepare(harness);
     await (await harness.editor.node(MODIFIER_RESIZE_RECT)).click();

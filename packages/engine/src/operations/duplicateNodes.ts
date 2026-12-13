@@ -1,5 +1,6 @@
 import { assignNumberedNodeNames } from './assignNumberedNodeNames';
 import { orderedSiblingNodes } from '../scene/orderedSiblingNodes';
+import { filterToTopLevel } from '../scene/hierarchy';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { OwnedLocalScene } from '../scene/LocalSceneView';
 import type { BaseNode } from '../nodes/types';
@@ -501,14 +502,11 @@ function normalizeDuplicateRoots(
   if (missingIndex >= 0) {
     return { kind: 'missing-source', sourceId: unique[missingIndex]! };
   }
-  const selected = new Set(unique);
-  return sources.filter((source): source is BaseNode => {
-    for (let parentId = source!.parentId; parentId;) {
-      if (selected.has(parentId)) return false;
-      parentId = graph.getNode(parentId)?.parentId ?? null;
-    }
-    return true;
-  });
+  const roots = new Set(filterToTopLevel(graph, unique));
+  return sources.filter(
+    (source): source is BaseNode =>
+      source !== undefined && roots.has(source.id),
+  );
 }
 
 function prepareRoot(
