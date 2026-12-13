@@ -5,6 +5,36 @@ import {
   DashboardDialog,
   DASHBOARD_FIELD_CLASS,
 } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
+
+const RESULTS_FADE_MASK = edgeFadeMask(
+  'to bottom',
+  'var(--agent-results-fade-top, 0px)',
+  'var(--agent-results-fade-bottom, 0px)',
+);
+
+function updateResultsFade(viewport: HTMLDivElement) {
+  const { scrollTop, scrollHeight, clientHeight } = viewport;
+  const maximum = Math.min(20, clientHeight / 2);
+  const top = Math.min(maximum, Math.max(0, scrollTop));
+  const bottom = Math.min(
+    maximum,
+    Math.max(0, scrollHeight - clientHeight - scrollTop),
+  );
+  viewport.style.setProperty('--agent-results-fade-top', `${top}px`);
+  viewport.style.setProperty('--agent-results-fade-bottom', `${bottom}px`);
+}
+
+function observeResults(viewport: HTMLDivElement | null) {
+  const content = viewport?.firstElementChild;
+  if (!viewport || !content) return;
+  updateResultsFade(viewport);
+  if (typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(() => updateResultsFade(viewport));
+  observer.observe(viewport);
+  observer.observe(content);
+  return () => observer.disconnect();
+}
 
 export function AgentCatalogDialog({
   agents,
@@ -26,7 +56,7 @@ export function AgentCatalogDialog({
     <DashboardDialog
       title='Browse agents'
       onClose={onClose}
-      className='max-h-[min(640px,calc(100dvh-32px))] w-[560px]'
+      className='max-h-[min(640px,calc(100dvh-32px))] w-[700px]'
       initialFocus={searchField}
       returnFocus={returnFocus}
     >
@@ -46,17 +76,27 @@ export function AgentCatalogDialog({
           onChange={(event) => setSearch(event.currentTarget.value)}
         />
       </div>
-      <div className='min-h-0 overflow-y-auto overscroll-contain'>
-        {matches.length > 0 ? (
-          matches.map(({ row }) => row)
-        ) : (
-          <p
-            role='status'
-            className='py-6 text-center text-caption text-[var(--dashboard-text-tertiary)]'
-          >
-            No agents match your search.
-          </p>
-        )}
+      <div
+        ref={observeResults}
+        className='min-h-0 overflow-y-auto overscroll-contain'
+        style={{
+          maskImage: RESULTS_FADE_MASK,
+          WebkitMaskImage: RESULTS_FADE_MASK,
+        }}
+        onScroll={(event) => updateResultsFade(event.currentTarget)}
+      >
+        <div>
+          {matches.length > 0 ? (
+            matches.map(({ row }) => row)
+          ) : (
+            <p
+              role='status'
+              className='py-6 text-center text-caption text-[var(--dashboard-text-tertiary)]'
+            >
+              No agents match your search.
+            </p>
+          )}
+        </div>
       </div>
     </DashboardDialog>
   );
