@@ -31,6 +31,7 @@ const PNG = Buffer.from(
 );
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
+  '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
 };
@@ -198,6 +199,14 @@ describe('capturePage', () => {
     expect(
       walk(r.layerTree).some(({ node }) => node.name.includes(' · scroll ')),
     ).toBe(false);
+  });
+
+  it('captures a standalone SVG file, which has no body, as one vector layer', async () => {
+    const { host } = await open('logo.svg');
+    const r = await capturePage(host, { viewport: V });
+    const vectors = walk(r.layerTree).filter(({ node }) => node.kind === 'svg');
+    expect(vectors).toHaveLength(1);
+    expect(vectors[0]!.node.rect).toMatchObject({ width: 240, height: 120 });
   });
 
   it('captures only the element root.selector names', async () => {

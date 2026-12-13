@@ -490,10 +490,15 @@ async function captureLookScene(
           programsNotDrawn.set(refused.programId, { ...refused });
       } else if (warning) {
         diagnostics.add(`program ${warning.programId}: ${warning.reason}`);
-      } else
+      } else {
+        // What was drawn lossily, and where: `missing-resource:image:<id> on <nodeId>`.
+        const nodeId = (entry as { nodeId?: unknown }).nodeId;
         diagnostics.add(
-          `render:${(entry as { code?: string }).code ?? 'diagnostic'}`,
+          `render:${typeof feature === 'string' ? feature : 'diagnostic'}${
+            typeof nodeId === 'string' ? ` on ${nodeId}` : ''
+          }`,
         );
+      }
     }
 
     work.end('completed', { itemCount: nodeIds.length });
