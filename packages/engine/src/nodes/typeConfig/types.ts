@@ -87,6 +87,11 @@ export interface ParentingConfig {
    *  drag creation uses `creation.interaction.drag.captureContainedSiblings`.
    *  Used by section to capture content on non-direct placement paths. */
   absorbsSiblingsOnPlace: boolean;
+  /** Its children stand free, side by side, as the page's roots do: a
+   *  container placed in it is laid out among its siblings rather than within
+   *  a design. Where Cmd/Ctrl+D puts a copy of a container beside its
+   *  original instead of on top of it. True for section. */
+  holdsFreeStandingChildren: boolean;
   /** Right-click "Ungroup" / Cmd+Backspace shortcut removes this node and
    *  promotes its children to the grandparent (positions preserved). True
    *  for frames and sections. Can be flipped on for any container type

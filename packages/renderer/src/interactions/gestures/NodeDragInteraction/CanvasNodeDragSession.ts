@@ -855,13 +855,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         });
         if (plan.mode === 'Duplicate' && result.failure === null) {
           this.duplicateCommitted = true;
-          if (frame)
-            state.rememberDuplicate?.(
-              frame.rootIds.map((copyId) => ({
-                sourceId: frame.sourceByResult.get(copyId) ?? copyId,
-                copyId,
-              })),
-            );
+          if (frame) {
+            // A copy whose original is unknown has no offset to repeat: the
+            // duplicate is not remembered rather than remembered wrong.
+            const pairs: { sourceId: string; copyId: string }[] = [];
+            for (const copyId of frame.rootIds) {
+              const sourceId = frame.sourceByResult.get(copyId);
+              if (sourceId !== undefined) pairs.push({ sourceId, copyId });
+            }
+            if (pairs.length === frame.rootIds.length)
+              state.rememberDuplicate?.(pairs);
+          }
         }
       } finally {
         state.tryReleaseLock(nodeId);

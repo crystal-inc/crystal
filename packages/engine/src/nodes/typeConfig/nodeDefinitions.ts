@@ -251,6 +251,7 @@ export const NODE_TYPE_DEFINITIONS = {
         constrainsChildren: false,
         clipsContent: false,
         absorbsSiblingsOnPlace: true,
+        holdsFreeStandingChildren: true,
         unwrappable: true,
         // Its body selects it, like its name tag; it adds no selection scope,
         // so the content inside stays directly reachable.
