@@ -185,7 +185,6 @@ export {
   isInsideComponent,
   isInsideComponentByLookup,
   isInComponentDefinitionByLookup,
-  isValidInstanceParent,
   isComponentSetVariant,
   deepCloneSubtree,
   deepCloneForest,

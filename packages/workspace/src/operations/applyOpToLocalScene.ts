@@ -15,7 +15,6 @@ import {
   deepCloneSubtree,
   indexBetween,
   indicesBetween,
-  isValidInstanceParent,
   type LocalSceneComponentPatch,
   type OwnedLocalScene,
   type SceneGraphLike,
@@ -190,8 +189,8 @@ export function applyOpToLocalScene(
       }
       const { width, height } = activeVariant.components.transform;
       // Real createInstance treats `position` as a WORLD point placed by
-      // insertAtWorldPoint, skipping component-system parents. Share its
-      // placement so the preview lands where the committed op will.
+      // insertAtWorldPoint. Share its placement so the preview lands where
+      // the committed op will.
       const base = createInstanceNode({
         transform: { ...op.input.position, width, height, rotation: 0 },
         componentSetId: op.input.componentSetId,
@@ -201,12 +200,6 @@ export function applyOpToLocalScene(
         mainScene,
         base,
         op.input.position,
-        (parent) =>
-          isValidInstanceParent(
-            parent,
-            (id) => getEffectiveNode(localScene, mainScene, id),
-            (id) => localScene.getEffectiveParent(id),
-          ),
       );
       base.components.transform = { ...base.components.transform, ...position };
       const ghost = patchOpacity(base, 0.5);

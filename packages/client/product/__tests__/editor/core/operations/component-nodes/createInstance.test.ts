@@ -245,4 +245,64 @@ describe('createInstance', () => {
       },
     ]);
   });
+
+  describe('inside a component', () => {
+    /** "Button": a component whose variant holds an empty "Icon slot" frame. */
+    async function buttonWithIconSlot() {
+      const {
+        doc,
+        graph,
+        setId: cardSetId,
+      } = await componentWithInstance('Card');
+      const button = createTestNode('frame', {
+        transform: { x: 2000, y: 0, width: 300, height: 200, rotation: 0 },
+      });
+      graph.addNode({ ...button, name: 'Button' });
+      const slot = createTestNode('frame', {
+        transform: { x: 100, y: 50, width: 100, height: 100, rotation: 0 },
+      });
+      graph.addNode({ ...slot, name: 'Icon slot' }, button.id);
+      const component = await createComponent({ nodeIds: [button.id] });
+      expect(component.ok).toBe(true);
+      const world = getWorldTransform(graph, slot.id);
+      return {
+        doc,
+        graph,
+        cardSetId,
+        buttonSetId: component.data!.setId,
+        slotId: slot.id,
+        slotCentre: { x: world.x + 50, y: world.y + 50 },
+      };
+    }
+
+    it('lands another component in the frame under the point', async () => {
+      const { graph, cardSetId, slotId, slotCentre } =
+        await buttonWithIconSlot();
+
+      const result = await createInstance({
+        componentSetId: cardSetId,
+        position: slotCentre,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(graph.getNode(result.data!.instanceId)!.parentId).toBe(slotId);
+    });
+
+    it('never puts a component inside itself, landing above it instead', async () => {
+      const { graph, buttonSetId, slotCentre } = await buttonWithIconSlot();
+
+      const result = await createInstance({
+        componentSetId: buttonSetId,
+        position: slotCentre,
+      });
+
+      expect(result.ok).toBe(true);
+      const parentId = graph.getNode(result.data!.instanceId)!.parentId;
+      const inside = new Set([
+        buttonSetId,
+        ...graph.getDescendants(buttonSetId).map((node) => node.id),
+      ]);
+      expect(inside.has(parentId ?? '')).toBe(false);
+    });
+  });
 });
