@@ -4,8 +4,12 @@ import type {
   ConstraintsComponent,
   TransformComponent,
 } from '../nodes/types';
-import { visitSceneHierarchy } from '../scene/visitSceneHierarchy';
 import { getNodeConstraints } from './constraints';
+import {
+  collectScaledContents,
+  scaleGroupContents,
+  type ScaledContent,
+} from './scaleGroupContents';
 import {
   resolveConstraints,
   type ConstraintChildInput,
@@ -16,15 +20,6 @@ import {
 export interface ConstraintTreeReader {
   getNode(id: string): BaseNode | undefined;
   getChildIds(parentId: string): readonly string[];
-}
-
-type Box = Pick<TransformComponent, 'x' | 'y' | 'width' | 'height'>;
-
-/** A descendant carried by a participant that resizes as one unit. */
-export interface ConstraintContent {
-  readonly id: string;
-  /** Its LOCAL box, relative to its own parent. */
-  readonly transform: Box;
 }
 
 /**
@@ -46,7 +41,7 @@ export interface ConstraintParticipant extends ConstraintChildInput {
    * turned, skewed or mirrored, so its children's boxes do not lie on the
    * frame's axes): its descendants, which scale with its box.
    */
-  readonly contents?: readonly ConstraintContent[];
+  readonly contents?: readonly ScaledContent[];
 }
 
 const isAxisAligned = (t: TransformComponent): boolean =>
@@ -74,7 +69,7 @@ export function resolveNodeConstraints(
   node: BaseNode,
   getNode: (id: string) => BaseNode | undefined,
 ): ConstraintsComponent {
-  for (let current: BaseNode | undefined = node; current; ) {
+  for (let current: BaseNode | undefined = node; current;) {
     if (current.components.constraints) return getNodeConstraints(current);
     const parent: BaseNode | undefined = current.parentId
       ? getNode(current.parentId)
@@ -110,46 +105,6 @@ export function constraintFrameOf(
       ? { frame: parent, child }
       : null;
   }
-}
-
-/**
- * Every descendant of `rootId`, with its local box, in hierarchy order: what
- * scales with a container that resizes as one unit.
- */
-export function collectScaledContents(
-  read: ConstraintTreeReader,
-  rootId: string,
-): ConstraintContent[] {
-  const contents: ConstraintContent[] = [];
-  visitSceneHierarchy(read.getChildIds(rootId), (id) => {
-    const node = read.getNode(id);
-    if (!node) return;
-    const { x, y, width, height } = node.components.transform;
-    contents.push({ id, transform: { x, y, width, height } });
-    return read.getChildIds(id);
-  });
-  return contents;
-}
-
-/**
- * Scale each content box by the container's own resize ratio, in its local
- * space: position and size together, so the subtree keeps its proportions.
- */
-export function scaleContents(
-  contents: readonly ConstraintContent[],
-  scaleX: number,
-  scaleY: number,
-): Map<string, Box> {
-  const patches = new Map<string, Box>();
-  for (const { id, transform } of contents) {
-    patches.set(id, {
-      x: transform.x * scaleX,
-      y: transform.y * scaleY,
-      width: transform.width * scaleX,
-      height: transform.height * scaleY,
-    });
-  }
-  return patches;
 }
 
 /**
@@ -230,7 +185,11 @@ export function localizeConstraintPatch(
   const scaleY =
     patch.height === undefined || height === 0 ? 1 : patch.height / height;
   if (scaleX === 1 && scaleY === 1) return;
-  for (const [id, box] of scaleContents(participant.contents, scaleX, scaleY))
+  for (const [id, box] of scaleGroupContents(
+    participant.contents,
+    scaleX,
+    scaleY,
+  ))
     into.set(id, box);
 }
 

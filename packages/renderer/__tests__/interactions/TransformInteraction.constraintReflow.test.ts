@@ -641,7 +641,10 @@ describe('TransformInteraction: constraints reach children inside groups', () =>
     const overrides = getPresence()!.overrides;
     const previewWorld = (id: string) => {
       const node = graph.getNode(id)!;
-      const box = { ...node.components.transform, ...overrides.get(id)?.transform };
+      const box = {
+        ...node.components.transform,
+        ...overrides.get(id)?.transform,
+      };
       let committedOffset = { x: 0, y: 0 };
       let previewOffset = { x: 0, y: 0 };
       for (let p = node.parentId; p; p = graph.getNode(p)!.parentId) {
@@ -670,7 +673,11 @@ describe('TransformInteraction: constraints reach children inside groups', () =>
 
     await t.onPointerUp(ptr('pointerup', 151, 177));
     // The frame the commit wrote, as the engine's dirty tracking hands it on.
-    system.update({ ...emptyDirty(), ...drainNodeChanges(graph), isEmpty: false });
+    system.update({
+      ...emptyDirty(),
+      ...drainNodeChanges(graph),
+      isEmpty: false,
+    });
     const scene = ctx.localScene as LocalScene;
     const committed = {
       scaled: worldBox(scene, 'scaled'),
@@ -683,7 +690,110 @@ describe('TransformInteraction: constraints reach children inside groups', () =>
     expect(committed.pinned).toEqual({ x: 121, y: 137, width: 20, height: 20 });
     expect(preview).toEqual(committed);
     // The groups hug their children again.
-    expect(worldBox(scene, 'outer')).toEqual({ x: 23, y: 44, width: 118, height: 113 });
+    expect(worldBox(scene, 'outer')).toEqual({
+      x: 23,
+      y: 44,
+      width: 118,
+      height: 113,
+    });
+  });
+
+  it('lets a frame inside a turned group place its own layers, once, in preview and commit alike', async () => {
+    const graph = createStandaloneSceneGraph();
+    seedFrame(graph);
+    const box = (x: number, y: number, width: number, height: number) => ({
+      x,
+      y,
+      width,
+      height,
+      rotation: 0,
+    });
+    graph.addNode(
+      {
+        ...createNode('group', {
+          transform: { ...box(0, 0, 100, 100), rotation: 90 },
+          constraints: { horizontal: 'scale', vertical: 'scale' },
+        }),
+        id: 'turned',
+      },
+      'f',
+    );
+    graph.addNode(
+      {
+        ...createNode('frame', { transform: box(0, 0, 50, 50) }),
+        id: 'nested',
+      },
+      'turned',
+    );
+    graph.addNode(
+      {
+        ...createNode('rect', { transform: box(80, 80, 20, 20) }),
+        id: 'corner',
+      },
+      'turned',
+    );
+    graph.addNode(
+      { ...createNode('rect', { transform: box(10, 10, 10, 10) }), id: 'pin' },
+      'nested',
+    );
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: box(10, 30, 10, 10),
+          constraints: { horizontal: 'scale', vertical: 'scale' },
+        }),
+        id: 'grow',
+      },
+      'nested',
+    );
+    const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
+    const system = new SceneGeometrySystem();
+    system.init(ctx);
+    system.update(emptyDirty());
+    drainNodeChanges(graph);
+
+    const t = new TransformInteraction(ctx);
+    t.onPointerDown(ptr('pointerdown', 100, 100), { x: 100, y: 100 }, RECT);
+    t.onPointerMove(ptr('pointermove', 200, 200), { x: 200, y: 200 }, RECT);
+    const overrides = getPresence()!.overrides;
+    const size = (id: string) => {
+      const { width, height } = {
+        ...graph.getNode(id)!.components.transform,
+        ...overrides.get(id)?.transform,
+      };
+      return { width, height };
+    };
+    const preview = Object.fromEntries(
+      ['nested', 'corner', 'pin', 'grow'].map((id) => [id, size(id)]),
+    );
+
+    await t.onPointerUp(ptr('pointerup', 200, 200));
+    system.update({
+      ...emptyDirty(),
+      ...drainNodeChanges(graph),
+      isEmpty: false,
+    });
+    const scene = ctx.localScene as LocalScene;
+    const local = (id: string) => {
+      const { x, y, width, height } =
+        scene.getEffectiveNode(id)!.components.transform;
+      return { x, y, width, height };
+    };
+
+    // The turned group scales as one unit ×2, the nested frame with it.
+    expect(local('nested')).toEqual({ x: 0, y: 0, width: 100, height: 100 });
+    expect(local('corner')).toEqual({ x: 160, y: 160, width: 40, height: 40 });
+    // The nested frame's own constraints place its layers, applied once.
+    expect(local('pin')).toEqual({ x: 10, y: 10, width: 10, height: 10 });
+    expect(local('grow')).toEqual({ x: 20, y: 60, width: 20, height: 20 });
+    expect(preview).toEqual(
+      Object.fromEntries(
+        ['nested', 'corner', 'pin', 'grow'].map((id) => {
+          const { width, height } = local(id);
+          return [id, { width, height }];
+        }),
+      ),
+    );
   });
 });
 

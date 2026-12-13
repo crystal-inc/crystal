@@ -454,6 +454,84 @@ describe('LayoutLiveEditSession', () => {
     session.cancel();
   });
 
+  it('lets a frame inside a fill group place its own layers when the group scales', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 300, height: 100, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...CURRENT_LAYOUT,
+          distribution: { mode: 'packed', gap: 0 },
+        },
+      },
+    });
+    const group = createNode('group', {
+      transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+      },
+    });
+    const first = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
+    });
+    const nested = createNode('frame', {
+      transform: { x: 60, y: 0, width: 40, height: 40, rotation: 0 },
+    });
+    const pinned = createNode('rect', {
+      transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
+    });
+    const scaled = createNode('rect', {
+      transform: { x: 20, y: 5, width: 10, height: 10, rotation: 0 },
+      constraints: { horizontal: 'scale', vertical: 'min' },
+    });
+    graph.addNode(frame);
+    graph.addNode(group, frame.id);
+    graph.addNode(first, group.id);
+    graph.addNode(nested, group.id);
+    graph.addNode(pinned, nested.id);
+    graph.addNode(scaled, nested.id);
+    const localScene = new LocalScene(graph);
+    const state = {
+      getGraph: () => graph,
+      getActivePageId: () => 'page',
+      getComponentIndex: () => EMPTY_COMPONENT_INDEX,
+      commit: vi.fn(),
+      subscribe: () => () => {},
+    } as unknown as CanvasStateProvider;
+    const session = new LayoutLiveEditSession({ state, localScene });
+    session.begin();
+
+    session.preview([
+      createSetPropertyIntent(
+        { kind: 'node', nodeId: frame.id },
+        {
+          kind: 'component-field',
+          component: 'children',
+          path: ['flexLayout'],
+        },
+        {
+          ...CURRENT_LAYOUT,
+          distribution: { mode: 'packed', gap: 0 },
+          padding: { top: 0, right: 50, bottom: 0, left: 50 },
+        },
+      ),
+    ]);
+
+    const box = (id: string) => {
+      const { x, y, width, height } =
+        localScene.getEffectiveNode(id)!.components.transform;
+      return { x, y, width, height };
+    };
+    // The group doubles in width; the nested frame scales with it.
+    expect(box(nested.id)).toEqual({ x: 120, y: 0, width: 80, height: 40 });
+    // Inside it, the frame's own constraints decide, once.
+    expect(box(pinned.id)).toEqual({ x: 5, y: 5, width: 10, height: 10 });
+    expect(box(scaled.id)).toEqual({ x: 40, y: 5, width: 20, height: 10 });
+    session.cancel();
+  });
+
   it('reflows wrapped siblings when a fill child becomes absolute', async () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {

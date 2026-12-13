@@ -8,6 +8,7 @@ export * from './access';
 export * from './constraints';
 export * from './resolveConstraints';
 export * from './frameConstraints';
+export * from './scaleGroupContents';
 export * from './layoutGrid';
 export * from './parentOwnedTransformFields';
 export * from './stacking';

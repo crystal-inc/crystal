@@ -148,7 +148,7 @@ it('reflows children inside groups against the frame when the frame is resized b
     const view = geometryTestScene(g);
     const world = (id: string) => {
       const t = { ...view.getEffectiveNode(id)!.components.transform };
-      for (let p = view.getEffectiveNode(id)!.parentId; p; ) {
+      for (let p = view.getEffectiveNode(id)!.parentId; p;) {
         const parent = view.getEffectiveNode(p)!;
         t.x += parent.components.transform.x;
         t.y += parent.components.transform.y;
@@ -339,4 +339,82 @@ describe('SceneGeometrySystem: skips a constraint-less container (group)', () =>
     expect(t?.x).toBe(0);
     expect(t?.y).toBe(0);
   });
+});
+
+describe('a frame nested in a group inside a resized frame', () => {
+  for (const [label, rotation] of [
+    ['an axis-aligned group', 0],
+    ['a turned group', 90],
+  ] as const)
+    it(`places the nested frame's layers by its own constraints, once, in ${label}`, () => {
+      const g = createStandaloneSceneGraph();
+      const box = (x: number, y: number, width: number, height: number) => ({
+        x,
+        y,
+        width,
+        height,
+        rotation: 0,
+      });
+      const outer = createNode('frame', { transform: box(0, 0, 100, 100) });
+      const group = createNode('group', {
+        transform: { ...box(0, 0, 100, 100), rotation },
+        constraints: { horizontal: 'scale', vertical: 'scale' },
+      });
+      const nested = createNode('frame', { transform: box(0, 0, 50, 50) });
+      const pinned = createNode('rect', { transform: box(10, 10, 10, 10) });
+      const scaled = createNode('rect', {
+        transform: box(10, 30, 10, 10),
+        constraints: { horizontal: 'scale', vertical: 'scale' },
+      });
+      const corner = createNode('rect', { transform: box(80, 80, 20, 20) });
+      g.addNode(outer);
+      g.addNode(group, outer.id);
+      g.addNode(nested, group.id);
+      g.addNode(pinned, nested.id);
+      g.addNode(scaled, nested.id);
+      g.addNode(corner, group.id);
+      const system = new SceneGeometrySystem();
+      system.init(makeContext(g));
+      try {
+        system.update(emptyDirty());
+        g.updateComponent(outer.id, 'transform', { width: 200, height: 200 });
+        system.update(emptyDirty());
+        const view = geometryTestScene(g);
+        const local = (id: string) => {
+          const { x, y, width, height } =
+            view.getEffectiveNode(id)!.components.transform;
+          return { x, y, width, height };
+        };
+        // The group's layers scale ×2 with it: the nested frame among them.
+        expect(local(nested.id)).toEqual({
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 100,
+        });
+        expect(local(corner.id)).toEqual({
+          x: 160,
+          y: 160,
+          width: 40,
+          height: 40,
+        });
+        // Inside the nested frame its own constraints decide: the default pin
+        // keeps its place, a scaled layer is scaled ×2 exactly once.
+        expect(local(pinned.id)).toEqual({
+          x: 10,
+          y: 10,
+          width: 10,
+          height: 10,
+        });
+        expect(local(scaled.id)).toEqual({
+          x: 20,
+          y: 60,
+          width: 20,
+          height: 20,
+        });
+      } finally {
+        system.destroy();
+        g.destroy();
+      }
+    });
 });

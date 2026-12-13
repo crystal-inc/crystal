@@ -1,4 +1,3 @@
-import { visitSceneHierarchy } from '@repo/engine/scene';
 import {
   getParentingConfig,
   hasComponent,
@@ -14,7 +13,9 @@ import {
   settleNestedFlexLayoutSteps,
   type FlexBoxChange,
   collectConstraintParticipants,
+  collectScaledContents,
   localizeConstraintPatch,
+  scaleGroupContents,
   resolveConstraints,
   type ConstraintParticipant,
   type ConstraintPatch,
@@ -614,10 +615,13 @@ function* groupResizeSteps(
         ? transform.height / baseTransform.height
         : 1;
     if (scaleX === 1 && scaleY === 1) continue;
-    visitSceneHierarchy(baseRead.getChildIds(id), (childId) => {
+    for (const [childId, box] of scaleGroupContents(
+      collectScaledContents(baseRead, id),
+      scaleX,
+      scaleY,
+    )) {
       const baseChild = baseRead.getNode(childId);
-      if (!baseChild) return;
-      const childTransform = baseChild.components.transform;
+      if (!baseChild) continue;
       if (context.reportOutput)
         for (const [axis, dimension, position] of [
           ['inline', 'width', 'x'],
@@ -635,14 +639,10 @@ function* groupResizeSteps(
           );
         }
       setDesiredTransform(plan, childId, {
-        ...childTransform,
-        x: childTransform.x * scaleX,
-        y: childTransform.y * scaleY,
-        width: childTransform.width * scaleX,
-        height: childTransform.height * scaleY,
+        ...baseChild.components.transform,
+        ...box,
       });
-      return baseRead.getChildIds(childId);
-    });
+    }
   }
   return plan;
 }
