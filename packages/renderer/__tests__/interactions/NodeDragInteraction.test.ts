@@ -600,6 +600,75 @@ describe('NodeDragInteraction: translation via presence', () => {
   });
 });
 
+describe('NodeDragInteraction: equal-gap marks', () => {
+  const marks = (s: Setup) =>
+    s.snapGuides
+      .getEqualSpacing()
+      .map(({ targetId, distance }) => [targetId, distance]);
+
+  it.each([
+    { turned: false, right: 200, centred: 0 },
+    // 60 × 100 turned 90° about its centre (230, 60): drawn from x = 180.
+    { turned: true, right: 180, centred: -10 },
+  ])(
+    'marks both gaps once the dragged layer sits centred, by drawn boxes (turned neighbour=$turned)',
+    ({ turned, right, centred }) => {
+      const s = setup({ second: true, select: ['r1'] });
+      s.graph.addNode({
+        ...createNode('rect', {
+          transform: { x: -200, y: 10, width: 100, height: 100, rotation: 0 },
+        }),
+        id: 'left',
+      });
+      if (turned)
+        s.graph.updateComponent('r2', 'transform', { width: 60, rotation: 90 });
+      const drag = startSession(s, 'r1', { x: 50, y: 50 });
+      try {
+        // r1 starts at x = 10; the pointer carries it by the same amount.
+        drag.sample(at(40 + centred + 3, 50));
+        expect(marks(s)).toEqual([]);
+        drag.sample(at(40 + centred, 50));
+        const gap = right - (centred + 100);
+        expect(marks(s)).toEqual([
+          ['left', gap],
+          ['r2', gap],
+        ]);
+      } finally {
+        drag.cancel('pointer-cancel');
+      }
+      expect(marks(s)).toEqual([]);
+    },
+  );
+
+  it.each(['flow', 'absolute'] as const)(
+    'marks equal insets only for a freely positioned Auto Layout child (participation=%s)',
+    (participation) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      if (participation === 'absolute') {
+        s.graph.updateComponent('c1', 'layoutChild', {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          participation,
+        });
+      }
+      const drag = startSession(s, 'c1', { x: 50, y: 50 });
+      try {
+        // Centred in the 200-tall frame: 50 above, 50 below.
+        drag.sample(at(50, 100));
+        expect(marks(s)).toEqual(
+          participation === 'absolute'
+            ? [
+                ['al', 50],
+                ['al', 50],
+              ]
+            : [],
+        );
+      } finally {
+        drag.cancel('pointer-cancel');
+      }
+    },
+  );
+});
+
 describe('NodeDragInteraction: drop-aware snap guides', () => {
   it('uses the shrunken Hug frame for snap on departure and later samples', () => {
     const s = setup({ autoLayout: true, select: ['c1'] });
@@ -649,6 +718,7 @@ describe('NodeDragInteraction: drop-aware snap guides', () => {
       s.graph.updateComponent('c2', 'transform', { width: 130 });
     });
     expect(s.graph.getNode('al')?.components.transform.width).toBe(227);
+    s.snapGuides.update();
     expect(xGuides()).toEqual([]);
     drag.cancel('pointer-cancel');
   });
@@ -718,6 +788,7 @@ describe('NodeDragInteraction: drop-aware snap guides', () => {
       drag.sample(at(540, 140));
       expect(s.localScene.getEffectiveParentId('r1')).toBeNull();
       expect(s.snapGuides.getGuides().length > 0).toBe(showsGuides);
+      if (!showsGuides) expect(s.snapGuides.getEqualSpacing()).toEqual([]);
       expect((await drag.finish()).kind).toBe('committed');
       expect(s.graph.getNode('r1')?.parentId).toBe('f1');
     },
@@ -5559,8 +5630,10 @@ it('drops a projected Hug guide when another owner resizes a layout input', () =
     drag.sample(at(166, 165));
     expect(guides()).toEqual([117]);
     remote.overrideNode('c1', { appearance: { opacity: 0.9 } });
+    s.snapGuides.update();
     expect(guides()).toEqual([117]);
     remote.overrideNode('c2', { transform: { width: 130 } });
+    s.snapGuides.update();
     const immediatelyAfterResize = guides();
     drag.sample(at(196, 165));
     expect(guides()).toEqual([147]);
@@ -5692,6 +5765,7 @@ describe('NodeDragInteraction: a snap shows its guide', () => {
       ]);
       // Without a pointer move, r2's left edge goes to 301: still in reach.
       s.graph.updateComponent('r2', 'transform', { x: 301 });
+      s.snapGuides.update();
       expect(xGuides(s)).toEqual([
         expect.objectContaining({ sourceId: 'r2', value: 301 }),
       ]);

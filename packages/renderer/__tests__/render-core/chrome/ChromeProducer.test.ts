@@ -126,6 +126,7 @@ import { uniformValue } from '@repo/shared';
 interface Plugins {
   autoLayoutPointer?: AutoLayoutPointer | null;
   marquee?: MarqueeState | null;
+  measureOnHover?: boolean;
   isHoverSuppressed?: boolean;
   snapGuides?: readonly SnapLine[];
   pen?: PenPreviewState | null;
@@ -203,6 +204,9 @@ function makeContext(
   const selection = {
     get marquee() {
       return plugins.marquee ?? null;
+    },
+    get measureOnHover() {
+      return plugins.measureOnHover;
     },
     isHoverSuppressed: plugins.isHoverSuppressed ?? false,
     autoLayoutPointer: plugins.autoLayoutPointer ?? null,
@@ -484,6 +488,96 @@ describe('ChromeProducer: path edit projection', () => {
       ax: 100,
       ay: 200,
     });
+  });
+});
+
+describe('ChromeProducer: Option measurements', () => {
+  it('draws the selected gap on demand and drops it on release', () => {
+    const graph = createStandaloneSceneGraph();
+    const a = createTestNode('rect', {
+      transform: { x: 10, y: 15, width: 40, height: 30 },
+    });
+    const b = createTestNode('rect', {
+      transform: { x: 70, y: 15, width: 40, height: 30 },
+    });
+    graph.addNode(a);
+    graph.addNode(b);
+    const plugins = { measureOnHover: false };
+    const producer = new ChromeProducer(
+      makeContext(plugins, {
+        graph,
+        selectedIds: new Set([a.id]),
+        hoveredId: b.id,
+      }),
+    );
+    try {
+      expect(producer.build().measureLines).toEqual([]);
+      plugins.measureOnHover = true;
+      const frame = producer.build();
+      expect(frame.measureLines).toMatchObject([
+        { x1: 50, x2: 70, y1: 30, y2: 30, startTick: true, endTick: true },
+      ]);
+      expect(frame.labels).toContainEqual(
+        expect.objectContaining({ anchorX: 60, anchorY: 30, text: '20' }),
+      );
+      plugins.measureOnHover = false;
+      expect(producer.build().measureLines).toEqual([]);
+    } finally {
+      producer.dispose();
+    }
+  });
+
+  it('measures from the box a turned selection is drawn in', () => {
+    const graph = createStandaloneSceneGraph();
+    // 40 × 40 turned 45° about its centre (30, 35): drawn to x = 30 + 20√2.
+    const a = createTestNode('rect', {
+      transform: { x: 10, y: 15, width: 40, height: 40, rotation: 45 },
+    });
+    const b = createTestNode('rect', {
+      transform: { x: 70, y: 15, width: 40, height: 40 },
+    });
+    graph.addNode(a);
+    graph.addNode(b);
+    const producer = new ChromeProducer(
+      makeContext(
+        { measureOnHover: true },
+        { graph, selectedIds: new Set([a.id]), hoveredId: b.id },
+      ),
+    );
+    try {
+      const [line] = producer.build().measureLines;
+      expect(line!.x1).toBeCloseTo(30 + 20 * Math.SQRT2);
+      expect(line!.x2).toBeCloseTo(70);
+    } finally {
+      producer.dispose();
+    }
+  });
+
+  it('measures all four insets inside the hovered parent', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame', {
+      transform: { x: 200, y: 40, width: 150, height: 90 },
+    });
+    const a = createTestNode('rect', {
+      transform: { x: 10, y: 15, width: 40, height: 30 },
+    });
+    graph.addNode(parent);
+    graph.addNode(a, parent.id);
+    const producer = new ChromeProducer(
+      makeContext(
+        { measureOnHover: true },
+        { graph, selectedIds: new Set([a.id]), hoveredId: parent.id },
+      ),
+    );
+    try {
+      const frame = producer.build();
+      expect(frame.measureLines).toHaveLength(4);
+      expect(frame.labels.map((l) => l.text)).toEqual(
+        expect.arrayContaining(['10', '100', '15', '45']),
+      );
+    } finally {
+      producer.dispose();
+    }
   });
 });
 

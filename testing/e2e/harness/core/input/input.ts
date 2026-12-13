@@ -11,6 +11,7 @@ import {
 } from './controlActivation.ts';
 import {
   beginDragByGesture,
+  beginHoverGesture,
   dragAndCancelGesture,
   dragByGesture,
   dragGesture,
@@ -38,6 +39,7 @@ import {
 } from './encoding/w3c.ts';
 import {
   requiredCapabilities,
+  type HeldKey,
   viewportPoint,
   type InputProgram,
 } from './program.ts';
@@ -170,6 +172,10 @@ export interface PointerInput {
     options?: ControlActivationOptions,
   ): Promise<void>;
   movePointerTo(bounds: Rect, at?: RelativePoint): Promise<void>;
+  beginHover(
+    bounds: Rect,
+    ...keys: [HeldKey, ...HeldKey[]]
+  ): Promise<HeldPointerGesture>;
   clickBounds(bounds: Rect, options?: ClickOptions): Promise<void>;
   doubleClick(bounds: Rect, options?: ClickOptions): Promise<void>;
   rightClick(bounds: Rect, options?: ClickOptions): Promise<void>;
@@ -308,7 +314,7 @@ export function createInput(
     program: InputProgram,
   ): Promise<HeldPointerGesture> => {
     try {
-      // `held`: this program ENDS with its button and modifiers still down, so
+      // `held`: this program ends with a button or modifier still down, so
       // it would fail the complete-program rule.
       const transport = createInputProgramTransport(
         target,
@@ -368,6 +374,12 @@ export function createInput(
       at: RelativePoint = CENTER,
     ): Promise<void> {
       await executeNamed(movePointerGesture(pointInBounds(bounds, at)));
+    },
+    async beginHover(
+      bounds: Rect,
+      ...keys: [HeldKey, ...HeldKey[]]
+    ): Promise<HeldPointerGesture> {
+      return beginHeldProgram(beginHoverGesture(pointInBounds(bounds), keys));
     },
     async clickBounds(bounds: Rect, options: ClickOptions = {}): Promise<void> {
       const point = pointInBounds(bounds, options.at);

@@ -51,7 +51,11 @@ import {
   isCurrentFlexFlowChild,
   resolveFlexLayout,
 } from '@repo/engine/layout';
-import { reconcileSnapGuides, type SnapLine } from '@repo/engine/snapping';
+import {
+  reconcileSnapGuides,
+  type SnapLine,
+  type SnapWriteError,
+} from '@repo/engine/snapping';
 import type { SnapGuideStore } from '../../../render-core/chrome/SnapGuideStore';
 import {
   createCacheScope,
@@ -156,6 +160,16 @@ export interface DragSample {
   readonly pointerWorld: Point;
   /** What the held keys MEAN; see `normalizeCanvasModifiers`. */
   readonly modifiers: CanvasModifiers;
+}
+
+/**
+ * What one sample's snap shows: its alignment guides, and the session that
+ * measured them, which also measures equal gaps. No session: snapping is off
+ * for this sample, so nothing is shown.
+ */
+interface DragGuides {
+  readonly guides: SnapLine[];
+  readonly session?: DragSnapSession;
 }
 
 /**
@@ -1218,7 +1232,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private applySample(
     sample: DragSample,
     recheckDeparture = true,
-  ): SnapLine[] | null {
+  ): DragGuides | null {
     const active = this.active;
     if (!active) return null;
     publishAutoLayoutInsertion(this.context, null);
@@ -1256,10 +1270,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // A Duplicate excludes nothing, so a copy can snap against its original.
     let guides: SnapLine[] = [];
     const snapped = { dx: 0, dy: 0 };
-    if (!sample.modifiers.snapBypass) {
+    const session = sample.modifiers.snapBypass
+      ? undefined
+      : this.snapSession(graph);
+    if (session) {
       const combinedBounds =
         this.multiSelect.computeCombinedBounds(lockedCursor);
-      const snapDelta = this.snapSession(graph).computeSnap(
+      const snapDelta = session.computeSnap(
         combinedBounds,
         graph,
         sample.modifiers.axisLock
@@ -1442,7 +1459,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     } else {
       this.dwell.cancel();
     }
-    if (guides.length === 0 && snapped.dx === 0 && snapped.dy === 0) return [];
+    if (!session) return { guides: [] };
     // A snap is shown or not made: where the guide would not be honest (a
     // flow slot places the layer, or the drop re-bases it in a turned or
     // scaled parent), the snap's correction is taken back with it.
@@ -1460,9 +1477,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     ) {
       active.lastTargetX -= snapped.dx;
       active.lastTargetY -= snapped.dy;
-      return [];
+      return { guides: [] };
     }
-    return guides;
+    return { guides, session };
   }
 
   /** Compare the axes of the preview and terminal parents, ignoring translation. */
@@ -1797,14 +1814,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
    * Publish the plan as presence overrides: the full transform component with
    * the plan's WORLD x/y.
    */
-  private publishPreview(guides: SnapLine[]): void {
+  private publishPreview({ guides, session }: DragGuides): void {
     const active = this.active;
     if (!active) return;
-    if (guides.length === 0) this.snap.clearGuides();
-    const guideStore =
-      guides.length > 0
-        ? this.context.getPlugin<SnapGuideStore>('snap')
-        : undefined;
+    if (!session) this.snap.clearGuides();
+    const guideStore = session
+      ? this.context.getPlugin<SnapGuideStore>('snap')
+      : undefined;
     // Guides measured against a departure projection go stale with it: the
     // store checks this token on read, including after another owner edits a layout input.
     const departure = guideStore && this.departureProjection.current;
@@ -1821,8 +1837,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       if (!this.ended && sample) this.previewSample(sample);
     };
     const setGuides = guideStore
-      ? (aligned: SnapLine[]) =>
-          guideStore.setGuides(aligned, { sourcesAreCurrent, refresh })
+      ? (bounds: Bounds, writeError?: SnapWriteError) => {
+          const aligned = reconcileSnapGuides(bounds, guides, writeError);
+          const equalSpacing = session?.equalSpacing(bounds);
+          if (!aligned.length && !equalSpacing?.length)
+            guideStore.clearGuides();
+          else
+            guideStore.setGuides(aligned, {
+              sourcesAreCurrent,
+              refresh,
+              equalSpacing,
+            });
+        }
       : undefined;
     const graph = this.effectiveGraph();
     const sourceCurrent =
@@ -1895,14 +1921,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             'drag.guide-bounds',
             () =>
               setGuides(
-                reconcileSnapGuides(
-                  this.drawnGuideBounds(
-                    active,
-                    frame.presence.overrides.get(active.nodeId)?.transform,
-                  ),
-                  guides,
-                  frame.writeError,
+                this.drawnGuideBounds(
+                  active,
+                  frame.presence.overrides.get(active.nodeId)?.transform,
                 ),
+                frame.writeError,
               ),
             () => ({
               roots: active.sourceRootIds.length,
@@ -1998,14 +2021,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         }
         if (hasRoots)
           setGuides(
-            reconcileSnapGuides(
-              this.drawnGuideBounds(
-                active,
-                plan.worldTargets.get(this.carriedPrimaryId()),
-              ),
-              guides,
-              writeError,
+            this.drawnGuideBounds(
+              active,
+              plan.worldTargets.get(this.carriedPrimaryId()),
             ),
+            writeError,
           );
         else guideStore?.clearGuides();
       },

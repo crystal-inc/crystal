@@ -92,6 +92,13 @@ export { DROP_OVERLAP_THRESHOLD } from '@repo/engine/geometry';
 
 // Snapping
 export const SNAP_GUIDE_COLOR = 0xff3366;
+/**
+ * Distance marks (`0xRRGGBBAA` straight): a measured gap and an equal gap.
+ * render-core paints their lines in the same colours (`SNAP_RED`,
+ * `MEASURE_MAGENTA`), so a number reads as part of its line.
+ */
+export const MEASURE_COLOR = 0xff0000ff;
+export const EQUAL_SPACING_COLOR = 0xff00ffff;
 
 // Selection size badge: the "W × H" chrome centred outside a selected box.
 //

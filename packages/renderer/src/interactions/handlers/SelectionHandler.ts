@@ -417,6 +417,23 @@ export class SelectionHandler extends BaseInputHandler {
   /** Where hover was last asked, so a modifier key can re-ask it without a move. */
   private lastHoverPoint: { canvasX: number; canvasY: number } | null = null;
   private lastHoverEvent: PointerEvent | KeyboardEvent | null = null;
+  get measureOnHover(): boolean {
+    return (
+      this.lastHoverPoint !== null &&
+      this.lastHoverEvent?.altKey === true &&
+      !this.isHoverSuppressed
+    );
+  }
+
+  private rememberHoverEvent(event: PointerEvent | KeyboardEvent): void {
+    const changed =
+      Boolean(this.lastHoverEvent?.altKey) !== Boolean(event.altKey);
+    this.lastHoverEvent = event;
+    // The target may be unchanged when Option is pressed or released.
+    if (changed && this.lastHoverPoint && !this.isHoverSuppressed)
+      this.context.requestRender();
+  }
+
   private marqueeInteraction!: MarqueeInteraction;
   private nodeDrag!: NodeDragInteraction;
   private lastPointerDownTime = 0;
@@ -490,7 +507,7 @@ export class SelectionHandler extends BaseInputHandler {
     );
     const onModifierKey = (e: KeyboardEvent) => {
       if (!isModifierKeyEvent(e) || this.lastHoverPoint === null) return;
-      this.lastHoverEvent = e;
+      this.rememberHoverEvent(e);
       const { canvasX, canvasY } = this.lastHoverPoint;
       this.updateHover(
         canvasX,
@@ -612,8 +629,7 @@ export class SelectionHandler extends BaseInputHandler {
     const labels =
       this.context.getPlugin<ContainerLabelHitProvider>('containerLabels');
     const hit = labels?.hitTestLabel(canvasPoint.x, canvasPoint.y) ?? null;
-    const label =
-      hit && isLockedOnCanvas(graph, hit.nodeId) ? null : hit;
+    const label = hit && isLockedOnCanvas(graph, hit.nodeId) ? null : hit;
     if (label === null || rawHitId === null || rawHitId === label.nodeId)
       return label;
     if (graph.getAncestors(label.nodeId).some((node) => node.id === rawHitId))
@@ -1278,7 +1294,7 @@ export class SelectionHandler extends BaseInputHandler {
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (this.disposed) return;
-    this.lastHoverEvent = event;
+    this.rememberHoverEvent(event);
     if (this.terminalTask !== null) {
       // New input cannot start an interaction while its predecessor commits.
       // Retain only the latest hover point; do not rebuild the selection's

@@ -1,3 +1,4 @@
+import type { Bounds } from '@repo/engine/geometry';
 import { withStagedRoots } from '../../../core/arrivalStaging/snapExclusions';
 import { createCacheScope, measureDevWork } from '@repo/shared';
 import {
@@ -5,7 +6,9 @@ import {
   getSnapTargetsForParent,
   getSnapTarget,
   getObjectSnapThreshold,
+  getEqualSpacingTolerance,
   SnapTargetIndex,
+  type EqualSpacingSegment,
   type SnapConstraints,
   type SnapLine,
 } from '@repo/engine/snapping';
@@ -118,6 +121,22 @@ export class DragSnapSession {
           guides: snapResult.guides,
         };
       },
+      () => ({ anchors: this.anchorIds.length }),
+    );
+  }
+
+  /**
+   * The equal gaps around the box actually drawn, measured on the index this
+   * sample's snap prepared (so against the same drop projection).
+   */
+  equalSpacing(bounds: Bounds): EqualSpacingSegment[] {
+    return measureDevWork(
+      'drag.equal-spacing',
+      () =>
+        this.prepared.current?.index.equalSpacing(
+          bounds,
+          getEqualSpacingTolerance(this.context.state.getViewport()),
+        ) ?? [],
       () => ({ anchors: this.anchorIds.length }),
     );
   }

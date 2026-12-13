@@ -402,6 +402,7 @@ test('public pointer input exposes only the approved physical day-zero surface',
       'clickBounds',
       'clickControl',
       'beginDragBoundsBy',
+      'beginHover',
       'doubleClick',
       'dragBounds',
       'dragBoundsAndCancel',
@@ -621,6 +622,50 @@ test('web named gestures each submit exactly one complete compiled sequence', as
   }
   assert.deepEqual(recording.classicCalls, []);
   assert.deepEqual(recording.executeCalls, []);
+});
+
+test('held hover moves with Option down and no pointer button pressed', async () => {
+  const recording = installWebBrowser();
+  const input = createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  const held = await input.beginHover(BOUNDS, 'Alt');
+  const sources = recording.performCalls[0]?.actions;
+  assert.ok(sources);
+  const pointer = sources.find((source) => source.type === 'pointer');
+  const key = sources.find((source) => source.type === 'key');
+  assert.deepEqual(
+    pointer?.actions.map((action) => action.type),
+    ['pause', 'pointerMove'],
+  );
+  assert.deepEqual(
+    key?.actions.map((action) => action.type),
+    ['keyDown', 'pause'],
+  );
+  assert.deepEqual(recording.releaseCalls, []);
+  await held.release();
+  assert.equal(recording.releaseCalls.length, 1);
+});
+
+test('nested hover holds both modifiers before moving the pointer and releases them together', async () => {
+  const recording = installWebBrowser();
+  const input = createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  const held = await input.beginHover(BOUNDS, 'Alt', 'Meta');
+  const sources = recording.performCalls[0]?.actions;
+  assert.ok(sources);
+  assert.deepEqual(
+    sources
+      .find((source) => source.type === 'pointer')
+      ?.actions.map((action) => action.type),
+    ['pause', 'pause', 'pointerMove'],
+  );
+  assert.deepEqual(
+    sources
+      .find((source) => source.type === 'key')
+      ?.actions.map((action) => action.type),
+    ['keyDown', 'keyDown', 'pause'],
+  );
+  assert.deepEqual(recording.releaseCalls, []);
+  await held.release();
+  assert.equal(recording.releaseCalls.length, 1);
 });
 
 test('web beginDragBoundsBy leaves the button and modifier held for a probe, then releases once', async () => {

@@ -292,6 +292,52 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(child.id);
   });
 
+  it('changes measurement mode for a stationary pointer on Option down and up', () => {
+    const graph = createStandaloneSceneGraph();
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    handler.onPointerMove(move(100, 90), makeCanvas());
+    expect(handler.measureOnHover).toBe(false);
+    h.keydown(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }));
+    expect(handler.measureOnHover).toBe(true);
+    h.keyup(new KeyboardEvent('keyup', { key: 'Alt' }));
+    expect(handler.measureOnHover).toBe(false);
+  });
+
+  it('retargets an Option measurement to a nested child without moving or changing the selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const host = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 500, height: 300 },
+    });
+    const inner = createTestNode('frame', {
+      transform: { x: 99, y: 126, width: 100, height: 40 },
+    });
+    const leaf = createTestNode('rect', {
+      transform: { x: 10, y: 10, width: 20, height: 10 },
+    });
+    graph.addNode(host);
+    graph.addNode(inner, host.id);
+    graph.addNode(leaf, inner.id);
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    h.selection.selectedIds.add(host.id);
+    handler.onPointerMove(move(119, 141), makeCanvas());
+    h.keydown(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }));
+    expect(h.selection.hoveredId).toBe(inner.id);
+    const key = primaryFlags().metaKey ? 'Meta' : 'Control';
+    h.keydown(
+      new KeyboardEvent('keydown', { key, altKey: true, ...primaryFlags() }),
+    );
+    expect(handler.measureOnHover).toBe(true);
+    expect(h.selection.hoveredId).toBe(leaf.id);
+    h.keyup(new KeyboardEvent('keyup', { key, altKey: true }));
+    expect(handler.measureOnHover).toBe(true);
+    expect(h.selection.hoveredId).toBe(inner.id);
+    h.keyup(new KeyboardEvent('keyup', { key: 'Alt' }));
+    expect(handler.measureOnHover).toBe(false);
+    expect(h.selection.selectedIds).toEqual(new Set([host.id]));
+  });
+
   it('follows the primary modifier being pressed and released without moving', () => {
     const graph = createStandaloneSceneGraph();
     const group = createNode('group', {

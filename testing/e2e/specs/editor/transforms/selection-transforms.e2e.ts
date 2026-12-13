@@ -118,6 +118,125 @@ async function waitForLocalPositions(
 describe('editor selection transform contracts', () => {
   const harness = createHarness();
 
+  it('measures a gap while hovering with Option, then clears the guide on key release', async () => {
+    await harness.app.prepareScenario('auto-layout-conformance', {
+      viewport: { x: -450, y: 0, scale: 1 },
+    });
+    await harness.editor.setPanels('open');
+    await harness.editor.selectLayerPath(['AL Loose One']);
+    const neighbor = await (await harness.editor.node('AL Loose Two')).bounds();
+    const gap = await markCanvas(harness, {
+      x: neighbor.x - 5,
+      y: neighbor.y + neighbor.height / 2,
+    });
+    const hover = await harness.input.beginHover(neighbor, 'Alt');
+    try {
+      const guide = await waitForCanvasChange(harness, gap);
+      expect(guide.r).toBeGreaterThan(guide.g);
+    } finally {
+      await hover.release();
+    }
+    await waitForCanvasRestored(harness, gap);
+  });
+
+  it('measures the nested leaf with Command-Option and the inner frame with Option at the same point', async () => {
+    await harness.app.prepareScenario('auto-layout-conformance', {
+      viewport: { x: -800, y: 120, scale: 1 },
+    });
+    await harness.editor.setPanels('open');
+    // The controls example overlaps the leaf at (1319, 161) in the shared
+    // fixture. Remove it from this fresh test document before hit-testing.
+    await harness.editor.selectLayerPath(['AL Controls']);
+    await harness.editor.waitForSelectedNames(['AL Controls']);
+    await harness.input.keyboard.press('Backspace');
+    await harness.editor.canvas.waitForNodeCount('AL Controls', 0);
+    await harness.editor.selectLayerPath(['AL Inferred Host']);
+    await harness.editor.waitForSelectedNames(['AL Inferred Host']);
+    const host = await (await harness.editor.node('AL Inferred Host')).bounds();
+    const inner = await (
+      await harness.editor.node('AL Inferred Inner')
+    ).bounds();
+    const leaf = await (await harness.editor.node('AL Inferred Leaf')).bounds();
+    // Both guides cross the empty space on the left. Their midlines differ
+    // by 5 px, so observing each line also checks which object was measured.
+    const sample = (box: Rect) =>
+      markCanvas(harness, {
+        x: host.x + 25,
+        y: box.y + box.height / 2,
+      });
+    const frameMark = await sample(inner);
+    const leafMark = await sample(leaf);
+    for (const [modifiers, expected, other] of [
+      [[], frameMark, leafMark],
+      [['Meta'], leafMark, frameMark],
+    ] as const) {
+      const hover = await harness.input.beginHover(leaf, 'Alt', ...modifiers);
+      try {
+        const guide = await waitForCanvasChange(harness, expected);
+        expect(guide.r).toBeGreaterThan(guide.g);
+        await waitForCanvasRestored(harness, other);
+      } finally {
+        await hover.release();
+      }
+      await waitForCanvasRestored(harness, expected);
+    }
+  });
+
+  it('shows matching distance marks in both equal gaps during a drag', async () => {
+    await harness.app.prepareScenario('auto-layout-conformance', {
+      viewport: { x: -450, y: 0, scale: 1 },
+    });
+    await harness.editor.setPanels('open');
+    await harness.editor.selectLayerPath(['AL Loose Two']);
+    const layer = await harness.editor.node('AL Loose Two');
+    const box = await layer.bounds();
+    // At 100% the 10 px drag snaps to a 5 px displacement in this fixture.
+    // Both dimensions run halfway down the overlap of the 30 px neighbours.
+    const overlapMidpoint = Math.floor((box.height + 5) / 2);
+    const marks = await Promise.all(
+      [box.x - 6, box.x + box.width + 6].map((x) =>
+        markCanvas(harness, { x, y: box.y + overlapMidpoint }),
+      ),
+    );
+    const drag = await layer.beginDragBy({ x: 0, y: 10 });
+    try {
+      for (const mark of marks) {
+        const guide = await waitForCanvasChange(harness, mark);
+        expect(guide.r).toBeGreaterThan(guide.g);
+        expect(guide.b).toBeGreaterThan(guide.g);
+      }
+    } finally {
+      await drag.release();
+    }
+    for (const mark of marks) await waitForCanvasRestored(harness, mark);
+  });
+
+  it('shows a live edge guide, clears it on release and respects Control', async () => {
+    await prepare(harness, { x: 0, y: 0, scale: 1 });
+    await harness.editor.selectLayerPath([MODIFIER_RESIZE_RECT]);
+    const target = await (
+      await harness.editor.node('Scoped Flip Parent A')
+    ).bounds();
+    // Sample the empty span between the rectangle and the target, away
+    // from either outline. The unassisted left edge misses by three pixels.
+    const mark = await markCanvas(harness, { x: target.x, y: target.y - 70 });
+    const delta = { x: 197, y: 0 };
+    const rect = await harness.editor.node(MODIFIER_RESIZE_RECT);
+    const drag = await rect.beginDragBy(delta);
+    try {
+      const guide = await waitForCanvasChange(harness, mark);
+      expect(guide.r).toBeGreaterThan(guide.g);
+    } finally {
+      await drag.release();
+    }
+    await harness.editor.waitForPosition({ x: 500, y: 120 });
+    await waitForCanvasRestored(harness, mark);
+    await harness.input.keyboard.press('Meta+z');
+    await harness.editor.waitForPosition({ x: 300, y: 120 });
+    await rect.dragBy(delta, { whileHolding: ['Control'] });
+    await harness.editor.waitForPosition({ x: 497, y: 120 });
+  });
+
   it('modifier resize applies Shift, Alt, and Shift+Alt from one exact baseline with one-step undo/redo', async () => {
     await prepare(harness);
     await (await harness.editor.node(MODIFIER_RESIZE_RECT)).click();
