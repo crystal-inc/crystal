@@ -14,6 +14,7 @@ import {
   captureNativeGeometryFonts,
   createNativeGeometryFontSource,
   createWorkerGeometryFonts,
+  releaseSceneGeometryFonts,
   type NativeGeometryFontCursor,
 } from '../../src/host/render-core/nativeGeometryFonts';
 
@@ -199,5 +200,85 @@ it('sends only new faces to a warm worker, and starts a fresh replay once the fa
   expect(second.module).toBeDefined();
   expect(second.installations.map((entry) => entry.familyId)).toEqual(
     Array.from({ length: half }, (_, index) => index + 1),
+  );
+});
+
+it('keeps canvas and background replays apart on one warm worker', async () => {
+  vi.stubGlobal(
+    'fetch',
+    async () =>
+      new Response(wasm, { headers: { 'content-type': 'application/wasm' } }),
+  );
+  const core = createNativeTextMeasurementCore();
+  const source = createNativeGeometryFontSource(core);
+  const ids = new Map<string, number>();
+  const provider: TextLayoutMetricsProvider = createTextLayoutMetricsChannel(
+    core.textLayoutMetrics,
+    (family, weight, italic) => {
+      const key = fontTupleKey(family, weight, italic);
+      if (!ids.has(key)) ids.set(key, ids.size + 1);
+      return ids.get(key)!;
+    },
+  );
+  source.bind(provider, () => ids);
+  // The canvas numbers Lobster first, the background scene Inter first.
+  for (const face of [...residentFonts.faces].reverse()) {
+    const id = provider.internFont(face.family, face.weight, face.italic);
+    source.install(id, id, face.bytes, {
+      ...regular,
+      ...(face.isFallback ? { isFallback: true } : {}),
+    });
+  }
+  const fonts = createWorkerGeometryFonts();
+  const session = createIsolatedGeometrySession();
+  const measure = (owner: TextLayoutMetricsProvider | null) =>
+    session.measure(REQUEST, {
+      loadFonts: async (usages) =>
+        fonts.prepare(
+          structuredClone(
+            (await captureNativeGeometryFonts(
+              owner,
+              usages,
+              residentFonts,
+              fonts.cursor(),
+            ))!,
+          ),
+        ),
+    });
+  try {
+    const canvas = boxesOf(await measure(provider));
+    const canvasSource = fonts.cursor()!.source;
+    // Each switch starts the worker's core again from that output's own replay.
+    expect(boxesOf(await measure(null))).toEqual(canvas);
+    expect(fonts.cursor()!.source).not.toBe(canvasSource);
+    expect(boxesOf(await measure(provider))).toEqual(canvas);
+    expect(fonts.cursor()!.source).toBe(canvasSource);
+  } finally {
+    session.dispose();
+    fonts.dispose();
+    source.dispose();
+    core.teardown();
+  }
+}, 30_000);
+
+it('replays only the current scene once the worker that held the log retires', async () => {
+  const bytes = new Uint8Array([1, 2, 3]);
+  const scene = (family: string): SceneFonts => ({
+    faces: [{ family, ...regular, hash: family, bytes }],
+    missing: [],
+  });
+  const first = (await captureNativeGeometryFonts(null, [], scene('First')))!;
+  releaseSceneGeometryFonts();
+  const second = (await captureNativeGeometryFonts(
+    null,
+    [],
+    scene('Second'),
+    first.cursor,
+  ))!;
+  expect(second.cursor.source).not.toBe(first.cursor.source);
+  expect(second.fromRevision).toBe(0);
+  expect(second.installations).toHaveLength(1);
+  expect(second.fontIds).toEqual(
+    new Map([[fontTupleKey('Second', 400, false), 1]]),
   );
 });

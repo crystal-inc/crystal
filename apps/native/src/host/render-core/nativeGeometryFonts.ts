@@ -175,13 +175,20 @@ interface SceneFontLog {
  * Owner: this module, one per realm. Valid until a scene's faces no longer fit the replay
  * budget beside the faces already logged; the log then starts again with only that scene's
  * faces, under a new id, so the worker rebuilds its core; likewise once it names more than
- * `MAX_SCENE_FONT_IDS` tuples. Capacity: the candidate render's resource budget for
- * registrations and bytes, and that many ids.
+ * `MAX_SCENE_FONT_IDS` tuples. Released when the geometry worker holding its replay retires
+ * (`releaseSceneGeometryFonts`): a new worker replays from the start anyway, and the log
+ * would otherwise keep font buffers the registry has since evicted. Capacity: the candidate
+ * render's resource budget for registrations and bytes, and that many ids.
  */
 const sceneFontScope = createCacheScope();
 /** Tuples a log may name, missing ones included, before it starts again. */
 const MAX_SCENE_FONT_IDS = 4 * CANDIDATE_RENDER_LIMITS.maxResources;
 const sceneFonts = sceneFontScope.slot<SceneFontLog | null>(null);
+
+/** The worker that replayed the scene faces is gone: drop their log and the bytes it holds. */
+export function releaseSceneGeometryFonts(): void {
+  sceneFontScope.clear();
+}
 
 function freshSceneFontLog(): SceneFontLog {
   return {
