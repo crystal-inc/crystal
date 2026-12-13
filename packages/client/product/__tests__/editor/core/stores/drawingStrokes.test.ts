@@ -74,6 +74,8 @@ describe('drawing strokes', () => {
     store.getState().update('pen', { weight: uniformValue(8) });
     store.getState().reset();
     expect(store.getState().strokes.pen.weight).toEqual(uniformValue(1));
-    expect(window.sessionStorage.getItem('editor:drawingStroke:pen')).toBeNull();
+    expect(
+      window.sessionStorage.getItem('editor:drawingStroke:pen'),
+    ).toBeNull();
   });
 });

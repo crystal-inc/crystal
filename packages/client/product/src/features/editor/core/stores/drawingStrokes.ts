@@ -25,7 +25,10 @@ export interface DrawingStrokeProperties {
 }
 
 const isUnit = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
+  typeof value === 'number' &&
+  Number.isFinite(value) &&
+  value >= 0 &&
+  value <= 1;
 
 function parseColor(value: unknown): RGBA | null {
   if (typeof value !== 'object' || value === null) return null;
