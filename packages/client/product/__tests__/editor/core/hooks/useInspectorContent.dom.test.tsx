@@ -118,6 +118,17 @@ describe('useInspectorContent', () => {
     rendered.unmount();
   });
 
+  it('shows drawing controls before the first vertex, even with an existing selection', () => {
+    const { result } = renderHook(() => useInspectorContent());
+    act(() => useToolStore.getState().setSubTool('pen', 'pen'));
+    expect(result.current).toBe('drawing');
+    act(() => useSelectionStore.getState().select(nodeSceneTarget('node-1')));
+    act(() => useToolStore.getState().setSubTool('pen', 'pencil'));
+    expect(result.current).toBe('drawing');
+    act(() => useToolStore.getState().setTool('move'));
+    expect(result.current).toBe('selection');
+  });
+
   it('uses the settled selection for Move and Slice and gives path editing priority', () => {
     useSelectionStore.getState().select(nodeSceneTarget('node-1'));
     const { result } = renderHook(() => useInspectorContent());

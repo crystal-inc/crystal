@@ -346,6 +346,48 @@ describe('editor selection transform contracts', () => {
     await waitForLocalPositions(harness, FLIP_BASELINE);
   });
 
+  it('updates the live Pen stroke, commits that colour and keeps Pencil independent', async () => {
+    await prepare(harness, { x: -3500, y: 0, scale: 1 });
+    const canvas = await harness.editor.canvas.bounds();
+    const origin = {
+      x: Math.round(canvas.x + canvas.width / 2),
+      y: Math.round(canvas.y + canvas.height / 2),
+    };
+    const middle = { x: origin.x + 50, y: origin.y };
+    const empty = await markCanvas(harness, middle);
+    await harness.input.keyboard.press('p');
+    const color = await harness.editor.property(
+      'Hex color: Drawing stroke color',
+    );
+    await color.setValue('356AE6');
+    await (await harness.editor.property('Drawing stroke width')).setNumber(6);
+    await harness.editor.clickCanvas(origin);
+    await harness.editor.clickCanvas({ x: origin.x + 100, y: origin.y });
+    await harness.editor.clickCanvas({ x: origin.x + 100, y: origin.y - 80 });
+    expect(await waitForCanvasChange(harness, empty)).toMatchObject({
+      r: 53,
+      g: 106,
+      b: 230,
+    });
+    const first = await markCanvas(harness, middle);
+    await color.setValue('7357EA');
+    expect(await waitForCanvasChange(harness, first)).toMatchObject({
+      r: 115,
+      g: 87,
+      b: 234,
+    });
+    await harness.editor.clickCanvas({ x: origin.x + 160, y: origin.y - 80 });
+    await harness.input.keyboard.press('Enter');
+    await harness.editor.waitForSelectedNames(['Path 1']);
+    await (
+      await harness.editor.property('Hex color: Stroke 1 color')
+    ).waitForValue('#7357EA');
+    await harness.input.keyboard.press('Shift+p');
+    await (
+      await harness.editor.property('Drawing stroke width')
+    ).waitForValue('3');
+  });
+
   it('modifier resize applies Shift, Alt, and Shift+Alt from one exact baseline with one-step undo/redo', async () => {
     await prepare(harness);
     await (await harness.editor.node(MODIFIER_RESIZE_RECT)).click();
