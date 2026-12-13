@@ -1,7 +1,12 @@
 import { useMemo } from 'react';
-import { getParentingConfig, type ConstraintValue } from '@repo/engine/nodes';
-import { getNodeConstraints, hasAutoLayout } from '@repo/engine/layout';
+import type { ConstraintValue } from '@repo/engine/nodes';
+import {
+  constraintFrameOf,
+  hasAutoLayout,
+  resolveNodeConstraints,
+} from '@repo/engine/layout';
 import { useSceneNodes } from '@/features/editor/core/hooks/useCanvasSceneNodes';
+import { useSceneActions } from '@/features/editor/core/hooks/useScene';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import type { WithMixed } from '@/features/editor/core/utils/mixed';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
@@ -12,8 +17,8 @@ import { PROPERTY_TARGET } from '../propertyTargets';
 /**
  * Reactive constraint bindings for a selection.
  *
- * `canConstrain` self-gates the section: constraints only apply to a child whose
- * parent is a resizable container. An auto-layout parent exposes constraints
+ * `canConstrain` self-gates the section: constraints only apply to a node a
+ * resizable container reflows (its parent, or the frame around its groups). An auto-layout parent exposes constraints
  * only for absolute children because flow positions remain solver-owned.
  * Reactive on both the child's `constraints` component AND the
  * parent's current Flex configuration (toggling it flips the gate
@@ -24,68 +29,73 @@ export function useConstraints(targets: readonly ResolvedSceneTarget[]) {
   const nodes = targets.map(({ node }) => node);
   const read = useNodeReader(nodes);
 
-  // Subscribe to the parents so a parent's layout toggle re-derives the gate.
-  const parentIds = useMemo(
+  // Subscribe to the ancestors up to the constraining frame, so a parent's
+  // layout toggle or a group's turn re-derives the gate without a re-selection.
+  const { getAncestors } = useSceneActions();
+  const ancestorIds = useMemo(
     () =>
       Array.from(
-        new Set(
-          nodes.map((n) => n.parentId).filter((p): p is string => p !== null),
-        ),
+        new Set(nodes.flatMap((n) => getAncestors(n.id).map((a) => a.id))),
       ),
-    [nodes],
+    [nodes, getAncestors],
   );
-  const parents = useSceneNodes(parentIds);
-  const parentById = useMemo(
-    () => new Map(parents.map((p) => [p.id, p])),
-    [parents],
+  const ancestors = useSceneNodes(ancestorIds);
+  const ancestorById = useMemo(
+    () => new Map(ancestors.map((a) => [a.id, a])),
+    [ancestors],
   );
+  const getNode = (id: string) => ancestorById.get(id);
 
-  // A node is constrainable only when EVERY selected node's parent is a
-  // resizable container that CONSTRAINS its children (a frame; a root node has
-  // no resizing parent to pin against). A group scales its children and a
-  // section leaves them put (`constrainsChildren === false`), so their
-  // children show no Constraints section.
+  // A node is constrainable only when EVERY selected node is reflowed by a
+  // resizable container that CONSTRAINS its children: its parent frame, or
+  // through groups passing constraints through, the frame around them (a root
+  // node has no resizing parent to pin against). A section leaves its
+  // children put and a turned group resizes as one unit
+  // (`constraintFrameOf` answers null), so they show no Constraints section.
   const canConstrain =
     nodes.length > 0 &&
     nodes.every((n) => {
-      if (!n.parentId) return false;
-      const parent = parentById.get(n.parentId);
-      if (!parent) return false;
-      const parenting = getParentingConfig(parent);
+      const found = constraintFrameOf(n, getNode);
       return (
-        parenting.acceptsChildren &&
-        parenting.constrainsChildren &&
-        (!hasAutoLayout(parent) ||
-          n.components.layoutChild?.participation === 'absolute')
+        found !== null &&
+        (!hasAutoLayout(found.frame) ||
+          found.child.components.layoutChild?.participation === 'absolute')
       );
     });
 
+  // A child that sets none shows the constraints its group passes it.
   const horizontal: WithMixed<ConstraintValue> | undefined = read(
-    (n) => getNodeConstraints(n).horizontal,
+    (n) => resolveNodeConstraints(n, getNode).horizontal,
   );
   const vertical: WithMixed<ConstraintValue> | undefined = read(
-    (n) => getNodeConstraints(n).vertical,
+    (n) => resolveNodeConstraints(n, getNode).vertical,
   );
+
+  // A node that inherits its group's constraints keeps the other axis it
+  // showed: the first edit writes both, so the node then carries its own.
+  const setAxis = (axis: 'horizontal' | 'vertical', value: ConstraintValue) =>
+    edit('Update constraints', ({ target, node }) => {
+      const intents = [
+        createSetPropertyIntent(target, PROPERTY_TARGET.constraints[axis], value),
+      ];
+      if (!node.components.constraints) {
+        const other = axis === 'horizontal' ? 'vertical' : 'horizontal';
+        intents.push(
+          createSetPropertyIntent(
+            target,
+            PROPERTY_TARGET.constraints[other],
+            resolveNodeConstraints(node, getNode)[other],
+          ),
+        );
+      }
+      return intents;
+    });
 
   return {
     canConstrain,
     horizontal,
     vertical,
-    setHorizontal: (value: ConstraintValue) =>
-      edit('Update constraints', ({ target }) =>
-        createSetPropertyIntent(
-          target,
-          PROPERTY_TARGET.constraints.horizontal,
-          value,
-        ),
-      ),
-    setVertical: (value: ConstraintValue) =>
-      edit('Update constraints', ({ target }) =>
-        createSetPropertyIntent(
-          target,
-          PROPERTY_TARGET.constraints.vertical,
-          value,
-        ),
-      ),
+    setHorizontal: (value: ConstraintValue) => setAxis('horizontal', value),
+    setVertical: (value: ConstraintValue) => setAxis('vertical', value),
   };
 }

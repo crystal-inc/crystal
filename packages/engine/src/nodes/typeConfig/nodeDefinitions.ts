@@ -135,6 +135,7 @@ export const NODE_TYPE_DEFINITIONS = {
       unwrappable: true,
       removeWhenEmpty: true,
       constrainsChildren: false,
+      passesConstraintsThrough: true,
       resizeScalesContents: true,
       boxless: true,
       autoFitsToChildren: true,

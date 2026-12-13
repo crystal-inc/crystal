@@ -45,15 +45,15 @@ import {
   clampLayoutChildSize,
   getNodeAutoLayout,
   hasAutoLayout,
-  getNodeConstraints,
+  collectConstraintParticipants,
   isCurrentFlexFlowChild,
   manualResizeSizing,
-  resolveConstraints,
+  resolveFrameConstraints,
   textAutoResizeHugging,
   scaleFlexItemBounds,
   scaleFlexItemWrapBasis,
   scaleFlexLayoutLengths,
-  type ConstraintChildInput,
+  type ConstraintParticipant,
   type ConstraintPatch,
   type FlexItemLayout,
   type FlexLayout,
@@ -166,8 +166,12 @@ const EMPTY_HIT_GEOMETRY: SelectionHitGeometry = {
 interface ConstraintFrameSnapshot {
   /** The frame's OLD inner size: the reflow basis (immutable, captured at start). */
   oldSize: { width: number; height: number };
-  /** Direct children's committed LOCAL transforms + resolved constraints. */
-  children: ConstraintChildInput[];
+  /**
+   * What the frame reflows: its children, and through each group passing
+   * constraints through, that group's children (committed boxes in the
+   * frame's space + resolved constraints).
+   */
+  children: ConstraintParticipant[];
 }
 
 interface TransformState {
@@ -255,14 +259,15 @@ interface TransformState {
 
 /**
  * Walk a constraining frame subtree from `rootFrameId`, capturing each
- * constraining (frame/section), non-auto-layout frame's OLD inner size + its
- * direct children's committed LOCAL transforms + constraints. Keyed by frame
- * id; the root plus every nested constraining frame are recorded so the gesture
- * can cascade the reflow into grandchildren. A child that is itself a
- * constraining frame is recorded BOTH as its parent's `ConstraintChildInput`
- * AND as its own map entry; a group / auto-layout / leaf child is only an input
- * (no map entry → the cascade stops there). Data-driven: reads
- * `getParentingConfig`, never `node.type ===`.
+ * constraining (frame/section), non-auto-layout frame's OLD inner size + the
+ * participants its resize reflows (`collectConstraintParticipants`: its
+ * children, and the children of any group passing constraints through, in the
+ * frame's space). Keyed by frame id; the root plus every nested constraining
+ * frame are recorded so the gesture can cascade the reflow into grandchildren.
+ * A participant that is itself a constraining frame is recorded BOTH as its
+ * frame's participant AND as its own map entry; an auto-layout frame or a leaf
+ * is only a participant (no map entry: the cascade stops there). Data-driven:
+ * reads `getParentingConfig`, never `node.type ===`.
  */
 function captureConstraintFrames(
   graph: SceneGraphLike,
@@ -280,18 +285,7 @@ function captureConstraintFrames(
     if (!cfg.acceptsChildren || !cfg.constrainsChildren || hasAutoLayout(node))
       return;
 
-    const children: ConstraintChildInput[] = [];
-    for (const childId of graph.getChildIds(frameId)) {
-      const child = graph.getNode(childId);
-      if (!child) continue;
-      const t = child.components.transform;
-      children.push({
-        id: childId,
-        transform: { x: t.x, y: t.y, width: t.width, height: t.height },
-        constraints: getNodeConstraints(child),
-      });
-    }
-
+    const children = collectConstraintParticipants(graph, frameId);
     frames.set(frameId, {
       oldSize: {
         width: node.components.transform.width,
@@ -969,7 +963,10 @@ export class TransformInteraction implements CanvasInteraction {
     }
     if (constraintFrames) {
       for (const snap of constraintFrames.values()) {
-        for (const child of snap.children) nodeIdSet.add(child.id);
+        for (const child of snap.children) {
+          nodeIdSet.add(child.id);
+          for (const content of child.contents ?? []) nodeIdSet.add(content.id);
+        }
       }
     }
     const nodeIds = [...nodeIdSet];
@@ -1253,6 +1250,9 @@ export class TransformInteraction implements CanvasInteraction {
         });
         for (const child of rootSnap.children) {
           if (!selectedIds.has(child.id)) constraintResetIds.add(child.id);
+          for (const content of child.contents ?? [])
+            if (!selectedIds.has(content.id))
+              constraintResetIds.add(content.id);
         }
       }
     } else if (this.state.constraintFrames) {
@@ -1268,7 +1268,7 @@ export class TransformInteraction implements CanvasInteraction {
         const snap = frames.get(frameId);
         if (!snap) return;
         constraintSizes.set(frameId, newSize);
-        const patches = resolveConstraints(
+        const patches = resolveFrameConstraints(
           snap.oldSize,
           newSize,
           snap.children,

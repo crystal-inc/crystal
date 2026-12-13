@@ -9,13 +9,15 @@ import {
   canonicalizeFlexState,
   createRuntimeFlexState,
   isCurrentFlexFlowChild,
-  getNodeConstraints,
   hasAutoLayout,
   resolveFlexLayout,
   settleNestedFlexLayoutSteps,
   type FlexBoxChange,
+  collectConstraintParticipants,
+  localizeConstraintPatch,
   resolveConstraints,
-  type ConstraintChildInput,
+  type ConstraintParticipant,
+  type ConstraintPatch,
 } from '@repo/engine/layout';
 import { transformAffine } from '@repo/engine/geometry';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
@@ -657,6 +659,30 @@ function* constraintsSteps(
 ): Generator<void, SceneGeometryPlan, void> {
   const { baseRead, read, previousContainerSizes } = context;
   const plan = new Map<string, NodeComponentOverride>();
+  // A frame-space patch, back in each written node's own parent space: under
+  // the groups as this pass places them, which auto-fit may have moved since
+  // the frame's old geometry was read, so a settled pass reproduces itself.
+  const applyParticipantPatch = (
+    participant: ConstraintParticipant,
+    patch: ConstraintPatch,
+  ): void => {
+    const offset = { x: 0, y: 0 };
+    for (const groupId of participant.via) {
+      const group = read.getNode(groupId)?.components.transform;
+      offset.x += group?.x ?? 0;
+      offset.y += group?.y ?? 0;
+    }
+    const local = new Map<string, ConstraintPatch>();
+    localizeConstraintPatch({ ...participant, offset }, patch, local);
+    for (const [nodeId, box] of local) {
+      const node = read.getNode(nodeId);
+      if (node)
+        setDesiredTransform(plan, nodeId, {
+          ...node.components.transform,
+          ...box,
+        });
+    }
+  };
   for (const id of orderedAffectedIds(context, 'top-down')) {
     if (pause()) yield;
     const frame = read.getNode(id);
@@ -676,27 +702,15 @@ function* constraintsSteps(
           .some((childId) => context.constraintBaselines?.has(childId)))
     )
       continue;
-    const children: ConstraintChildInput[] = [];
-    for (const childId of baseRead.getChildIds(id)) {
-      const child = baseRead.getNode(childId);
-      if (
-        !child ||
-        (hasAutoLayout(frame) &&
-          child.components.layoutChild?.participation !== 'absolute')
-      )
-        continue;
-      const transform = child.components.transform;
-      children.push({
-        id: childId,
-        transform: {
-          x: transform.x,
-          y: transform.y,
-          width: transform.width,
-          height: transform.height,
-        },
-        constraints: getNodeConstraints(child),
-      });
-    }
+    // The frame's children and, through any group passing constraints
+    // through, that group's children, boxed in the frame's own space.
+    const children = collectConstraintParticipants(
+      baseRead,
+      id,
+      (child) =>
+        !hasAutoLayout(frame) ||
+        child.components.layoutChild?.participation === 'absolute',
+    );
     if (context.reportOutput)
       for (const child of children) {
         for (const [axis, dimension, position] of [
@@ -713,11 +727,25 @@ function* constraintsSteps(
                 : constraint === 'min'
                   ? []
                   : [position];
-          reportFields(context.reportOutput, child.id, fields, [
-            { nodeId: id, quantity: `allocated-${axis}` },
-            { nodeId: child.id, quantity: `allocated-${axis}` },
-            { nodeId: child.id, quantity: `position-${axis}` },
-          ]);
+          const inputs = [
+            { nodeId: id, quantity: `allocated-${axis}` } as const,
+            ...child.via.map(
+              (groupId) =>
+                ({ nodeId: groupId, quantity: `position-${axis}` }) as const,
+            ),
+            { nodeId: child.id, quantity: `allocated-${axis}` } as const,
+            { nodeId: child.id, quantity: `position-${axis}` } as const,
+          ];
+          reportFields(context.reportOutput, child.id, fields, inputs);
+          for (const content of child.contents ?? [])
+            reportFields(
+              context.reportOutput,
+              content.id,
+              constraint === 'scale' || constraint === 'stretch'
+                ? [dimension, position]
+                : [],
+              inputs,
+            );
         }
       }
     for (const input of children) {
@@ -741,16 +769,8 @@ function* constraintsSteps(
         baselines?.height?.positionParentExtent === undefined &&
         baselines?.height?.extentParentExtent === undefined
       ) {
-        for (const [childId, patch] of resolveConstraints(old, current, [
-          source,
-        ])) {
-          const child = read.getNode(childId);
-          if (child)
-            setDesiredTransform(plan, childId, {
-              ...child.components.transform,
-              ...patch,
-            });
-        }
+        const patch = resolveConstraints(old, current, [source]).get(input.id);
+        if (patch) applyParticipantPatch(input, patch);
         continue;
       }
       const positionBasis = {
@@ -809,12 +829,7 @@ function* constraintsSteps(
             : {}),
       };
       if (!Object.keys(patch).length) continue;
-      const child = read.getNode(input.id);
-      if (child)
-        setDesiredTransform(plan, input.id, {
-          ...child.components.transform,
-          ...patch,
-        });
+      applyParticipantPatch(input, patch);
     }
   }
   return plan;

@@ -96,6 +96,84 @@ it('seeds authored children and re-feeds each resize policy', () => {
   expect(dirty.nodeTouches.get(pinned.id)?.has('transform')).toBe(true);
 });
 
+it('reflows children inside groups against the frame when the frame is resized by a write', () => {
+  const g = createStandaloneSceneGraph();
+  const frame = createNode('frame', {
+    transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+  });
+  const outer = createNode('group', {
+    transform: { x: 10, y: 10, width: 80, height: 80, rotation: 0 },
+  });
+  const inner = createNode('group', {
+    transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+  });
+  const scaled = createNode('path', {
+    transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
+    constraints: { horizontal: 'scale', vertical: 'scale' },
+    path: {
+      fillRule: 'nonzero',
+      subPaths: [
+        {
+          closed: true,
+          vertices: [
+            [0, 0],
+            [40, 0],
+            [40, 40],
+          ].map(([x, y]) => ({
+            x: x!,
+            y: y!,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'disconnected' as const,
+          })),
+        },
+      ],
+    },
+  });
+  const pinned = createNode('rect', {
+    transform: { x: 60, y: 60, width: 20, height: 20, rotation: 0 },
+    constraints: { horizontal: 'max', vertical: 'center' },
+  });
+  g.addNode(frame);
+  g.addNode(outer, frame.id);
+  g.addNode(inner, outer.id);
+  g.addNode(scaled, inner.id);
+  g.addNode(pinned, inner.id);
+  const system = new SceneGeometrySystem();
+  system.init(makeContext(g));
+  try {
+    system.update(emptyDirty());
+    g.updateComponent(frame.id, 'transform', { width: 300, height: 200 });
+    system.update(emptyDirty());
+    const view = geometryTestScene(g);
+    const world = (id: string) => {
+      const t = { ...view.getEffectiveNode(id)!.components.transform };
+      for (let p = view.getEffectiveNode(id)!.parentId; p; ) {
+        const parent = view.getEffectiveNode(p)!;
+        t.x += parent.components.transform.x;
+        t.y += parent.components.transform.y;
+        p = parent.parentId;
+      }
+      return { x: t.x, y: t.y, width: t.width, height: t.height };
+    };
+    // Scale ×3 / ×2 against the frame, not the group: (10,10,40,40).
+    expect(world(scaled.id)).toEqual({ x: 30, y: 20, width: 120, height: 80 });
+    // Its path data follows the box.
+    expect(
+      view.getEffectiveNode(scaled.id)!.components.path!.subPaths[0]!
+        .vertices[2],
+    ).toMatchObject({ x: 120, y: 80 });
+    // Max keeps the 10px right margin; center keeps its offset from the middle.
+    expect(world(pinned.id)).toEqual({ x: 270, y: 120, width: 20, height: 20 });
+    // Both groups hug the result.
+    expect(world(outer.id)).toEqual({ x: 30, y: 20, width: 260, height: 120 });
+    expect(world(inner.id)).toEqual(world(outer.id));
+  } finally {
+    system.destroy();
+    g.destroy();
+  }
+});
+
 it('seeds a recreated frame without applying the previous size under the same id', () => {
   const g = createStandaloneSceneGraph();
   const frameTransform = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
