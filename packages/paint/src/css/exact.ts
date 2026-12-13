@@ -1,4 +1,4 @@
-import type { CssParseResult } from './result';
+import { cssError, fail, type CssParseResult } from './result';
 
 /**
  * Keys that identify an item rather than describe it. Stop `id`s and item
@@ -35,6 +35,33 @@ export function sameModelValue(a: unknown, b: unknown): boolean {
     sameModelValue(
       (a as Record<string, unknown>)[k],
       (b as Record<string, unknown>)[k],
+    ),
+  );
+}
+
+/**
+ * Whether every number in a lowered model value is finite. A reader checks
+ * this before returning: CSS text holds finite numbers that the lowering can
+ * still overflow (`1e308%` scaled to the model, `blur(1e308px)` doubled).
+ */
+export function isFiniteModelValue(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value !== 'object' || value === null) return true;
+  return Object.values(value).every(isFiniteModelValue);
+}
+
+/** `result`, or a diagnostic when its value holds a number the model cannot. */
+export function requireFinite<T>(
+  result: CssParseResult<T>,
+  text: string,
+): CssParseResult<T> {
+  if (!result.ok || isFiniteModelValue(result.value)) return result;
+  return fail(
+    cssError(
+      'numbers the model can hold',
+      text,
+      undefined,
+      'a number is too large',
     ),
   );
 }

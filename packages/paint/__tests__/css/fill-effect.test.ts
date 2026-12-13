@@ -228,4 +228,18 @@ describe('effect lists', () => {
       ],
     });
   });
+
+  it('reports a length that overflows the model, located', () => {
+    expect(
+      parseCssEffects('1e308px 0 red, 0 0 1e308px 1e308px red, blur(1e308px)'),
+    ).toEqual({
+      ok: false,
+      errors: ['effect 1', 'effect 2', 'effect 3'].map((at, i) => ({
+        expected: 'numbers the model can hold',
+        got: ['1e308px 0 red', '0 0 1e308px 1e308px red', 'blur(1e308px)'][i],
+        at,
+        hint: 'a number is too large',
+      })),
+    });
+  });
 });

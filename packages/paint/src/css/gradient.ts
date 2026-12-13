@@ -8,7 +8,7 @@ import type {
   LinearGradientPaint,
   RadialGradientPaint,
 } from '../types/paint';
-import { firstExact } from './exact';
+import { firstExact, requireFinite } from './exact';
 import {
   cssError,
   fail,
@@ -388,6 +388,7 @@ function parseRadialLike<T extends 'radial-gradient' | 'diamond-gradient'>(
     center: { x: 0.5, y: 0.5 },
     radius: radiusFor('farthest-corner', { x: 0.5, y: 0.5 }),
   });
+  const spec = args[0] ?? '';
   if (args[0] !== undefined && isSpec(args[0])) {
     shape = within(
       'argument 1',
@@ -414,16 +415,16 @@ function parseRadialLike<T extends 'radial-gradient' | 'diamond-gradient'>(
       ...(shape.ok ? [] : shape.errors),
       ...(stops.ok ? [] : stops.errors),
     );
-  if (!(shape.value.radius.x > 0 && shape.value.radius.y > 0)) {
-    return fail(
-      cssError('a shape with a nonzero size', args.join(', '), 'argument 1'),
-    );
-  }
   const fitted = fitRadius(stops.value, shape.value.radius);
+  const radius = roundPoint(fitted.radius);
+  // Checked at model precision: a radius that rounds to 0 is no shape.
+  if (!(radius.x > 0 && radius.y > 0)) {
+    return fail(cssError('a shape with a nonzero size', spec, 'argument 1'));
+  }
   const paint = {
     type,
     center: roundPoint(shape.value.center),
-    radius: roundPoint(fitted.radius),
+    radius,
     stops: toColorStops(fitted.stops, options),
   };
   return ok(paint as never, stops.notes);
@@ -488,6 +489,13 @@ function parseConic(
 export function parseCssGradient(
   text: string,
   options: CssGradientOptions = {},
+): CssParseResult<GradientPaint> {
+  return requireFinite(readGradient(text, options), text);
+}
+
+function readGradient(
+  text: string,
+  options: CssGradientOptions,
 ): CssParseResult<GradientPaint> {
   const fn = cssFunction(text);
   if (!fn) return fail(cssError(EXPECTED_GRADIENT, text));

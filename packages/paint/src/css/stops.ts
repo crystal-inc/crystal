@@ -211,6 +211,14 @@ export function clipStops(stops: readonly LineStop[]): LineStop[] {
     inside[inside.length - 1]?.position !== 1
   )
     out.push({ position: 1, color: colorAt(stops, 1) });
+  // Every stop but at most one beyond an end: one colour fills the line,
+  // still written as the two stops a gradient is read with.
+  if (out.length < 2) {
+    return [
+      { position: 0, color: colorAt(stops, 0) },
+      { position: 1, color: colorAt(stops, 1) },
+    ];
+  }
   return out;
 }
 

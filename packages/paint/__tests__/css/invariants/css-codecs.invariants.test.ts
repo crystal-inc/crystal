@@ -5,7 +5,8 @@
  *   value it printed, and the printers emit for every value CSS can state;
  *   equivalent CSS spellings lower to the same model value.
  * P5, fuzz: no input makes a reader throw; it returns a value or structured
- *   diagnostics (`expected` / `got`).
+ *   diagnostics (`expected` / `got`). A value holds only finite numbers, and
+ *   a gradient at least two stops.
  */
 import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
@@ -22,7 +23,7 @@ import {
   printCssGradient,
   type CssParseResult,
 } from '../../../src/css';
-import { sameModelValue } from '../../../src/css/exact';
+import { isFiniteModelValue, sameModelValue } from '../../../src/css/exact';
 import {
   byteColor,
   cssEffect,
@@ -160,7 +161,12 @@ describe('P5: readers never throw', () => {
   })('any text yields a value or structured diagnostics', (text) => {
     for (const read of readers) {
       const result = read(text);
-      if (result.ok) continue;
+      if (result.ok) {
+        expect(isFiniteModelValue(result.value)).toBe(true);
+        const stops = (result.value as { stops?: unknown[] }).stops;
+        if (stops) expect(stops.length).toBeGreaterThanOrEqual(2);
+        continue;
+      }
       expect(result.errors.length).toBeGreaterThan(0);
       for (const error of result.errors) {
         expect(typeof error.expected).toBe('string');

@@ -1,7 +1,7 @@
 import type { BuiltinEffect, Effect } from '../types/effect';
 import type { RGBA } from '../types/rgba';
 import { parseCssColor, printCssColor } from './color';
-import { firstExact } from './exact';
+import { firstExact, requireFinite } from './exact';
 import { printLayerModifiers, readLayerModifiers } from './fill';
 import {
   collect,
@@ -115,6 +115,10 @@ function parseShadow(
  * mode (shadows only) and `hidden`.
  */
 export function parseCssEffect(text: string): CssParseResult<Effect> {
+  return requireFinite(readEffect(text), text);
+}
+
+function readEffect(text: string): CssParseResult<Effect> {
   const { words, modifiers } = readLayerModifiers(splitCssWords(text), {
     opacity: false,
   });
