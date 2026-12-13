@@ -292,14 +292,36 @@ describe('agent dialect: printing d', () => {
     expect(documentEquals(back.doc, doc)).toBe(true);
   });
 
-  it('prints subPaths as they are when d would not read back to them', () => {
-    const closedAtStart = pathDoc({
+  it('prints d for a path that returns to its start, as SVG import stores one', () => {
+    // `M0 0C4-4 8-4 8 0C8 4 4 4 0 0Z` imported: a last vertex on the first, joined by a
+    // zero-length straight segment. Its `d` reads back folded, so only the source keeps it.
+    const doc = pathDoc({
       subPaths: [
-        { closed: true, vertices: [v(0, 0), v(4, 0), v(0, 0)] },
+        {
+          closed: true,
+          vertices: [
+            v(0, 0, null, { x: 4, y: -4 }),
+            v(8, 0, { x: 0, y: -4 }, { x: 0, y: 4 }),
+            v(0, 0, { x: 4, y: 4 }, null),
+          ],
+        },
       ] as unknown as CrystalAttrValue,
       stroke: [],
+      fill: '#0A1F7A',
     });
-    expect(agentLine(closedAtStart)).toContain('subPaths=');
+    expect(agentLine(doc)).toBe(
+      `<Path id='m' x={0} y={0} w={24} h={24} fill='#0A1F7A' d='M0 0C4-4 8-4 8 0C8 4 4 4 0 0Z' />`,
+    );
+    const back = parse(print(doc, { agentSyntax: 'css' }), {
+      mode: 'strict',
+      dialect: 'agent',
+      sourceDocuments: [doc],
+    });
+    expect(back.diagnostics).toEqual([]);
+    expect(documentEquals(back.doc, doc)).toBe(true);
+  });
+
+  it('prints subPaths as they are when d would not read back to them', () => {
     const empty = pathDoc({
       subPaths: [
         { closed: false, vertices: [] },

@@ -268,6 +268,36 @@ function sameHandle(
   return sameNumber(a?.x ?? 0, b?.x ?? 0) && sameNumber(a?.y ?? 0, b?.y ?? 0);
 }
 
+const isZeroHandle = (handle: { x: number; y: number } | null): boolean =>
+  sameHandle(handle, null);
+
+/**
+ * A closed subpath whose last vertex sits on its first, joined to it by a zero-length
+ * straight segment, drawn with that vertex folded into the first: what `readPathD` reads
+ * for `… C … x0 y0 Z`. SVG import stores such a path whenever the data returns to its start
+ * with a curve, so without this its `d` never reads back to it.
+ */
+function withoutClosingDuplicate(subPath: SubPath): SubPath {
+  const { vertices } = subPath;
+  const first = vertices[0];
+  const last = vertices[vertices.length - 1];
+  if (
+    !subPath.closed ||
+    vertices.length < 2 ||
+    !first ||
+    !last ||
+    !sameNumber(first.x, last.x) ||
+    !sameNumber(first.y, last.y) ||
+    !isZeroHandle(last.handleOut) ||
+    !isZeroHandle(first.handleIn)
+  )
+    return subPath;
+  return {
+    ...subPath,
+    vertices: [{ ...first, handleIn: last.handleIn }, ...vertices.slice(1, -1)],
+  };
+}
+
 /**
  * Whether `a` and `b` draw the same path at the format's 4 decimals: what `d` keeps. It
  * cannot say a vertex's type, a missing handle from a zero one, or the handles an open
@@ -275,8 +305,9 @@ function sameHandle(
  */
 function sameDrawnPath(a: readonly SubPath[], b: readonly SubPath[]): boolean {
   if (a.length !== b.length) return false;
-  return a.every((pa, i) => {
-    const pb = b[i]!;
+  return a.every((sa, i) => {
+    const pa = withoutClosingDuplicate(sa);
+    const pb = withoutClosingDuplicate(b[i]!);
     if (pa.closed !== pb.closed || pa.vertices.length !== pb.vertices.length)
       return false;
     const lastIndex = pa.vertices.length - 1;
@@ -318,9 +349,8 @@ function printPathD(subPaths: readonly SubPath[]): string {
 
 /**
  * The `d` the agent view prints for `subPaths`, or `undefined` when `d` would not read back
- * to them: an empty subpath, a closed one ending where it starts, anything `sameDrawnPath`
- * tells apart. What `d` cannot say (`sameDrawnPath`), `subPathsReconciler` takes back from
- * the node the writer read.
+ * to them: an empty subpath, anything `sameDrawnPath` tells apart. What `d` cannot say
+ * (`sameDrawnPath`), `subPathsReconciler` takes back from the node the writer read.
  */
 export function pathDOf(value: CrystalAttrValue): string | undefined {
   const subPaths = storedSubPaths(value);

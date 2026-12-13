@@ -29,11 +29,20 @@ const vertex = fc.record({
     'disconnected',
   ),
 });
+/** A subpath, sometimes ending on its first vertex, as SVG import stores `… x0 y0 Z`. */
 const subPaths = fc.array(
-  fc.record({
-    closed: fc.boolean(),
-    vertices: fc.array(vertex, { minLength: 1, maxLength: 5 }),
-  }),
+  fc
+    .record({
+      closed: fc.boolean(),
+      vertices: fc.array(vertex, { minLength: 1, maxLength: 5 }),
+      returnsTo: fc.option(vertex, { nil: undefined }),
+    })
+    .map(({ closed, vertices, returnsTo }) => ({
+      closed,
+      vertices: returnsTo
+        ? [...vertices, { ...returnsTo, x: vertices[0]!.x, y: vertices[0]!.y }]
+        : vertices,
+    })),
   { minLength: 1, maxLength: 3 },
 );
 /** The paint a path carries: absent (its type's), none, or one colour. */
@@ -98,26 +107,18 @@ it.prop([pathDoc], { numRuns: 200 })(
   PROPERTY_TIMEOUT_MS,
 );
 
-// P3 for d: reading a d and printing it is a fixed point after the first pass.
+// P3 for d: every path prints as d, and reading a d and printing it is a fixed point after
+// the first pass (a closed path whose last vertex sits on its first reads back folded).
 it.prop([subPaths], { numRuns: 200 })(
   'print(read(d)) is a fixed point',
   (written) => {
-    const once = print(docWith(written, '#336699', []), { agentSyntax: 'css' });
-    const d = / d='([^']*)'/.exec(once)?.[1];
-    // d says every path but a closed one whose last vertex sits on its first.
-    const foldsOntoStart = (
-      written as { closed: boolean; vertices: { x: number; y: number }[] }[]
-    ).some(
-      ({ closed, vertices }) =>
-        closed &&
-        vertices.length > 1 &&
-        vertices[0]!.x === vertices.at(-1)!.x &&
-        vertices[0]!.y === vertices.at(-1)!.y,
+    const dOf = (text: string) => / d='([^']*)'/.exec(text)?.[1];
+    const d = dOf(
+      print(docWith(written, '#336699', []), { agentSyntax: 'css' }),
     );
-    expect(d === undefined).toBe(foldsOntoStart);
-    if (d === undefined) return;
-    const read = (text: string) =>
-      parse(
+    expect(d).toBeDefined();
+    const reprint = (text: string) => {
+      const read = parse(
         `<Path id="m" x={0} y={0} w={24} h={24} fill="#336699" d="${text}" />`,
         {
           mode: 'strict',
@@ -125,12 +126,14 @@ it.prop([subPaths], { numRuns: 200 })(
           fragment: { pageId: 'p', parentId: null },
         },
       );
-    const first = read(d);
-    expect(first.diagnostics).toEqual([]);
-    const again = / d='([^']*)'/.exec(
-      printOpenTag(first.doc.nodes.get('m')!, { agentSyntax: 'css' }),
-    )?.[1];
-    expect(again).toBe(d);
+      expect(read.diagnostics).toEqual([]);
+      return dOf(
+        printOpenTag(read.doc.nodes.get('m')!, { agentSyntax: 'css' }),
+      );
+    };
+    const once = reprint(d!);
+    expect(once).toBeDefined();
+    expect(reprint(once!)).toBe(once);
   },
   PROPERTY_TIMEOUT_MS,
 );
