@@ -1,6 +1,7 @@
 import {
   hexToRgba,
   type CssDiagnostic,
+  type CssNote,
   type CssParseResult,
 } from '@repo/paint';
 import { sameCanonical } from '../../../model/canonical';
@@ -109,5 +110,21 @@ export function paintDiagnostic(
     expected: error.expected,
     got: error.got,
     ...(error.at ? { detail: error.at } : {}),
+  };
+}
+
+/** A CSS value read, but not exactly as written (a colour clipped into sRGB). */
+export interface PaintNote {
+  readonly attr: string;
+  readonly message: string;
+  readonly detail?: string;
+}
+
+export function paintNote(attr: string, note: CssNote): PaintNote {
+  const at = note.at ? ` (${note.at})` : '';
+  return {
+    attr,
+    message: `${attr}${at}: ${note.message}`,
+    ...(note.at ? { detail: note.at } : {}),
   };
 }

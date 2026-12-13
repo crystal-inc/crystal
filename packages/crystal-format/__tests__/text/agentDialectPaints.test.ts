@@ -185,6 +185,30 @@ describe('agent dialect: fill', () => {
     expect(sameCanonical(echo(bound), bound.nodes.get('n')!.attrs)).toBe(true);
   });
 
+  it('gives a moved {token} layer the identity and paint of the item bound to it', () => {
+    const bound = docWith({
+      fill: [
+        { ...SOLID(1, 0, 0), referenceId: 'plain' },
+        { ...SOLID(0, 0, 1), referenceId: 'accent' },
+      ],
+      bind: { 'fill:accent:paint': { source: '{brand.accent}' } },
+    });
+    // Read as `{brand.accent}, #ff0000`; the writer moves the token layer to the bottom.
+    const moved = read(
+      `<Rect id="n" x={0} y={0} w={100} h={50} fill="#ff0000, {brand.accent}" />`,
+      { sources: [bound] },
+    );
+    expect(moved.diagnostics).toEqual([]);
+    const attrs = moved.doc.nodes.get('n')!.attrs;
+    expect(attrs.fill).toEqual([
+      { ...SOLID(0, 0, 1), referenceId: 'accent' },
+      SOLID(1, 0, 0),
+    ]);
+    expect(attrs.bind).toEqual({
+      'fill:accent:paint': { source: '{brand.accent}' },
+    });
+  });
+
   it('keeps JSON for what CSS does not say exactly', () => {
     const transformed = docWith({
       fill: [
@@ -219,6 +243,28 @@ describe('agent dialect: fill', () => {
       ],
     });
     expect(agentLine(cropped)).toContain('fill={[');
+  });
+
+  it('stores an out-of-gamut colour clipped and says so in ignored, without refusing it', () => {
+    const result = read(
+      `<Rect id="n" x={0} y={0} w={1} h={1} fill="#fff, color(display-p3 1 0 0)" stroke="oklch(0.9 0.4 140)" effects="0 1px 2px oklch(0.9 0.4 140)" />`,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.ignored).toEqual([
+      expect.objectContaining({
+        code: 'converted',
+        nodeId: 'n',
+        attr: 'fill',
+        detail: 'layer 2',
+        message: expect.stringContaining('sRGB gamut'),
+      }),
+      expect.objectContaining({ attr: 'stroke', detail: 'layer 1' }),
+      expect.objectContaining({ attr: 'effects', detail: 'effect 1' }),
+    ]);
+    expect(
+      read(`<Rect id="n" x={0} y={0} w={1} h={1} fill="red" />`).ignored,
+    ).toBeUndefined();
   });
 
   it('reports every refused layer with what it expected and where', () => {

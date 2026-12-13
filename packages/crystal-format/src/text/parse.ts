@@ -124,10 +124,27 @@ export interface ParseOptions {
   };
 }
 
+/**
+ * A value the agent dialect read, but not exactly as written: it does not refuse the text or
+ * count against `ok`, and a writer is told what was stored instead (plan: `ignored`).
+ */
+export interface ParseIgnored {
+  readonly code: 'converted';
+  readonly message: string;
+  readonly nodeId: string;
+  readonly attr: string;
+  /** Which part of the value, e.g. `layer 2, stop 1`. */
+  readonly detail?: string;
+  readonly line: number;
+  readonly column: number;
+}
+
 export interface ParseResult {
   readonly doc: CrystalDocument;
   readonly diagnostics: readonly ParseDiagnostic[];
   readonly ok: boolean;
+  /** Agent dialect only, and only when non-empty: values stored other than as written. */
+  readonly ignored?: readonly ParseIgnored[];
 }
 
 type Frame =
@@ -184,6 +201,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     return undefined;
   };
   const diagnostics: ParseDiagnostic[] = [];
+  const ignored: ParseIgnored[] = [];
   // Built in place and assembled once at the end: folding through `withNode` copied both
   // Maps per node, which made a parse quadratic in the node count.
   const nodes = new Map<string, CrystalNode>();
@@ -355,6 +373,15 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           expected: d.expected,
           got: d.got,
           ...(d.detail === undefined ? {} : { detail: d.detail }),
+        });
+      for (const note of agentRead.notes)
+        ignored.push({
+          code: 'converted',
+          message: note.message,
+          nodeId: id,
+          attr: note.attr,
+          ...(note.detail === undefined ? {} : { detail: note.detail }),
+          ...lineColumn(text, tag.start),
         });
     }
     if (Object.keys(textBindings).length > 0) {
@@ -1043,5 +1070,5 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     }
   }
   const ok = diagnostics.length === 0 || (lenient && produced > 0);
-  return { doc, diagnostics, ok };
+  return { doc, diagnostics, ok, ...(ignored.length > 0 ? { ignored } : {}) };
 }

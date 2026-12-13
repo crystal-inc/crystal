@@ -6,6 +6,7 @@ import {
   printCssFillLayer,
   splitCssList,
   type CssDiagnostic,
+  type CssNote,
   type Fill,
   type Paint,
 } from '@repo/paint';
@@ -35,6 +36,8 @@ export interface LayerReadContext {
   readonly nodeId: string;
   /** The items the writer read on this node (model order), when it read one. */
   readonly sourceItems: readonly Json[];
+  /** The `bind` of the node the writer read: which source item each `{token}` stood for. */
+  readonly sourceBind?: Json;
 }
 
 export const EXPECTED_PAINT_LAYER = `${EXPECTED_FILL_LAYER} | url(<image>) [cover|contain] | {token}`;
@@ -116,7 +119,12 @@ function readModifiers(
 }
 
 type LayerRead =
-  | { ok: true; item: PaintLayer; token?: string }
+  | {
+      ok: true;
+      item: PaintLayer;
+      token?: string;
+      notes: readonly CssNote[];
+    }
   | { ok: false; error: CssDiagnostic };
 
 function readLayer(
@@ -134,15 +142,12 @@ function readLayer(
       };
     const modifiers = readModifiers(trimmed.slice(token[0].length), trimmed);
     if (!modifiers.ok) return modifiers;
-    // The paint is the value the token had when the writer read it; the write resolves it.
-    const previous = context.sourceItems[layer]?.paint;
-    const paint = object(previous)
-      ? (previous as unknown as Paint)
-      : STAND_IN_PAINT;
+    // The paint comes from the source item the layer stands for (`readLayers`).
     return {
       ok: true,
-      item: { ...modifiers.fill, paint },
+      item: { ...modifiers.fill, paint: STAND_IN_PAINT },
       token: token[1]!,
+      notes: [],
     };
   }
   const url = URL_LAYER.exec(trimmed);
@@ -159,6 +164,7 @@ function readLayer(
         ...modifiers.fill,
         paint: { type: 'image', imageHash, scaleMode },
       },
+      notes: [],
     };
   }
   const read = parseCssFillLayer(trimmed, {
@@ -174,7 +180,7 @@ function readLayer(
           : error,
     };
   }
-  return { ok: true, item: read.value };
+  return { ok: true, item: read.value, notes: read.notes };
 }
 
 export interface LayersRead {
@@ -182,12 +188,58 @@ export interface LayersRead {
   readonly items: readonly PaintLayer[];
   /** `bind` entries of the `{token}` layers, by target key. */
   readonly bindings: Readonly<Record<string, CrystalAttrValue>>;
+  /** What was read, but not exactly as written (a colour clipped into sRGB), with its layer. */
+  readonly notes: readonly CssNote[];
+}
+
+/**
+ * The source item each `{token}` layer stands for, by position (model order): first the
+ * item the source bound to that very token, so a token layer moved or with layers inserted
+ * around it keeps its own item's identity and paint; else the item at the layer's position,
+ * as `applyPatch` carries identities; else none.
+ */
+function tokenSources(
+  tokens: readonly (string | undefined)[],
+  context: LayerReadContext,
+): (number | undefined)[] {
+  const boundTo = (index: number): string | null => {
+    const id = context.sourceItems[index]?.referenceId;
+    if (typeof id !== 'string' || id === '') return null;
+    const target = context.sourceBind?.[`${context.kind}:${id}:paint`];
+    return object(target) && typeof target.source === 'string'
+      ? target.source
+      : null;
+  };
+  const taken = new Set<number>();
+  const chosen: (number | undefined)[] = tokens.map(() => undefined);
+  tokens.forEach((token, position) => {
+    if (token === undefined) return;
+    const candidates = context.sourceItems
+      .map((_, index) => index)
+      .filter((index) => !taken.has(index) && boundTo(index) === token);
+    if (candidates.length === 0) return;
+    // Several items bound to one token: the nearest to the layer's position.
+    const index = candidates.reduce((best, next) =>
+      Math.abs(next - position) < Math.abs(best - position) ? next : best,
+    );
+    chosen[position] = index;
+    taken.add(index);
+  });
+  tokens.forEach((token, position) => {
+    if (token === undefined || chosen[position] !== undefined) return;
+    if (position < context.sourceItems.length && !taken.has(position)) {
+      chosen[position] = position;
+      taken.add(position);
+    }
+  });
+  return chosen;
 }
 
 /**
  * Reads a layer list into canonical items in model order, with every diagnostic. A `{token}`
- * layer keeps the identity (`referenceId`) of the source item at its position, so its binding
- * addresses the item the writer read; a new one gets `<kind>-<position>`.
+ * layer keeps the identity (`referenceId`) and paint of the source item it stands for
+ * (`tokenSources`), so its binding addresses the item the writer read; a new one gets
+ * `<kind>-<position>`.
  */
 export function readLayers(
   text: string,
@@ -200,12 +252,18 @@ export function readLayers(
   const items: PaintLayer[] = new Array<PaintLayer>(count);
   const tokens: (string | undefined)[] = new Array<string | undefined>(count);
   const errors: CssDiagnostic[] = [];
+  const notes: CssNote[] = [];
   layers.forEach((layer, index) => {
     const position = count - 1 - index;
     const read = readLayer(layer, position, context);
     if (read.ok) {
       items[position] = read.item;
       tokens[position] = read.token;
+      for (const note of read.notes)
+        notes.push({
+          ...note,
+          at: note.at ? `layer ${index + 1}, ${note.at}` : `layer ${index + 1}`,
+        });
     } else {
       const at = read.error.at
         ? `layer ${index + 1}, ${read.error.at}`
@@ -216,9 +274,20 @@ export function readLayers(
   if (errors.length > 0) return { ok: false, errors };
   const bindings: Record<string, CrystalAttrValue> = {};
   const used = new Set<string>();
+  const sources = tokenSources(tokens, context);
   tokens.forEach((token, position) => {
     if (token === undefined) return;
-    const previous = context.sourceItems[position]?.referenceId;
+    const source =
+      sources[position] === undefined
+        ? undefined
+        : context.sourceItems[sources[position]];
+    // The paint is the value the token had when the writer read it; the write resolves it.
+    if (object(source?.paint))
+      items[position] = {
+        ...items[position]!,
+        paint: source.paint as unknown as Paint,
+      };
+    const previous = source?.referenceId;
     let id =
       typeof previous === 'string' && previous !== '' && !used.has(previous)
         ? previous
@@ -228,7 +297,10 @@ export function readLayers(
     items[position] = { ...items[position]!, referenceId: id };
     bindings[`${context.kind}:${id}:paint`] = { source: token };
   });
-  return { ok: true, value: { items: canonicalModel(items), bindings } };
+  return {
+    ok: true,
+    value: { items: canonicalModel(items), bindings, notes },
+  };
 }
 
 // ── printing ────────────────────────────────────────────────────

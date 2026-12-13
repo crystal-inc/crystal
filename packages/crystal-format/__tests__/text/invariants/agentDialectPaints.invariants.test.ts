@@ -234,6 +234,111 @@ it.prop([paintAttrsArb], { numRuns: 200 })(
   PROPERTY_TIMEOUT_MS,
 );
 
+// Everything else a stored paint can hold, which no CSS spelling says: a gradient's
+// transform, an image's crop, tile, adjustments, a stroke's dash phase, the fields an effect
+// keeps after its type was switched in the inspector. The print must keep each exactly, in
+// JSON where CSS cannot say it.
+const transformArb = fc
+  .tuple(
+    ...[0, 1, 2, 3, 4, 5].map(() => fc.integer({ min: -20_000, max: 20_000 })),
+  )
+  .map((values) => values.map((v) => v / 10_000));
+const richPaintArb: fc.Arbitrary<Record<string, CrystalAttrValue>> = fc.oneof(
+  fc
+    .tuple(paintArb, transformArb)
+    .filter(([paint]) => String(paint.type).endsWith('gradient'))
+    .map(([paint, transform]) => ({ ...paint, transform })),
+  fc
+    .record({
+      imageHash: fc.constantFrom('abc123', 'a b', "it's"),
+      scaleMode: fc.constantFrom('fill', 'fit', 'crop', 'tile'),
+      extra: fc.constantFrom(
+        {},
+        { cropTransform: [1, 0, 0.1, 0, 1, 0.2] },
+        { tileScale: 0.5 },
+        {
+          adjustments: {
+            exposure: 0.2,
+            contrast: 0,
+            saturation: 0,
+            temperature: 0,
+            tint: 0,
+            highlights: 0,
+            shadows: 0,
+          },
+        },
+      ),
+    })
+    .map(({ extra, ...image }): Record<string, CrystalAttrValue> => ({
+      type: 'image',
+      ...image,
+      ...(extra as Record<string, CrystalAttrValue>),
+    })),
+);
+const richItemArb = fc
+  .record({ paint: richPaintArb, opacity: unit, visible: fc.boolean() })
+  .map((item) => item as Record<string, CrystalAttrValue>);
+const richAttrsArb: fc.Arbitrary<CrystalAttrs> = fc
+  .record({
+    base: paintAttrsArb,
+    fill: fc.option(fc.array(richItemArb, { minLength: 1, maxLength: 2 }), {
+      nil: undefined,
+    }),
+    dashOffset: fc.option(fc.integer({ min: 1, max: 4 }), { nil: undefined }),
+    strayEffect: fc.option(
+      fc.record({
+        type: fc.constantFrom('blur', 'backgroundBlur'),
+        visible: fc.constant(true),
+        radius: fc.integer({ min: 0, max: 8 }),
+        color,
+        offset: fc.record({ x: offset, y: offset }),
+      }),
+      { nil: undefined },
+    ),
+  })
+  .map(({ base, fill, dashOffset, strayEffect }) => {
+    const attrs: Record<string, CrystalAttrValue> = { ...base };
+    if (fill)
+      attrs.fill = [
+        ...((Array.isArray(base.fill) ? base.fill : []) as CrystalAttrValue[]),
+        ...fill,
+      ];
+    if (dashOffset !== undefined && Array.isArray(attrs.stroke))
+      attrs.stroke = attrs.stroke.map((stroke) => ({
+        ...(stroke as Record<string, CrystalAttrValue>),
+        dashPattern: [2, 1],
+        dashOffset,
+      }));
+    if (strayEffect)
+      attrs.effects = [
+        ...((Array.isArray(base.effects)
+          ? base.effects
+          : []) as CrystalAttrValue[]),
+        strayEffect,
+      ];
+    return attrs;
+  });
+
+// P1 and P2 over what CSS cannot say: the agent view, with or without its sources, reads
+// back to the very node, never to a near one.
+it.prop([richAttrsArb, fc.boolean()], { numRuns: 300 })(
+  'the agent view never prints a paint it cannot read back exactly',
+  (attrs, inlineReferences) => {
+    const doc = docWith(attrs);
+    const back = parse(print(doc, { agentSyntax: 'css', inlineReferences }), {
+      mode: 'strict',
+      dialect: 'agent',
+      ...(inlineReferences ? { sourceDocuments: [doc] } : {}),
+    });
+    expect(back.diagnostics).toEqual([]);
+    expect(back.ignored).toBeUndefined();
+    expect(
+      sameCanonical(back.doc.nodes.get('n')!.attrs, doc.nodes.get('n')!.attrs),
+    ).toBe(true);
+  },
+  PROPERTY_TIMEOUT_MS,
+);
+
 const hex2 = fc
   .integer({ min: 0, max: 255 })
   .map((n) => n.toString(16).padStart(2, '0'));

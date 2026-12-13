@@ -14,7 +14,13 @@ import type { CrystalAttrValue, CrystalAttrs } from '../../../model/types';
 import { lowerInlineReferences } from '../../inlineReferences';
 import { reconcileWithSource } from '../reconcile';
 import { printEffects, readEffects } from './effects';
-import { canonicalModel, paintDiagnostic, type PaintDiagnostic } from './exact';
+import {
+  canonicalModel,
+  paintDiagnostic,
+  paintNote,
+  type PaintDiagnostic,
+  type PaintNote,
+} from './exact';
 import {
   isPureReference,
   printLayers,
@@ -48,6 +54,8 @@ export interface PaintReadContext {
 export interface PaintRead {
   readonly attrs: CrystalAttrs;
   readonly diagnostics: readonly PaintDiagnostic[];
+  /** Values read, but not exactly as written (a colour clipped into sRGB): not refused. */
+  readonly notes: readonly PaintNote[];
   /** The attributes this text spelled in the dialect: only they are reconciled with source. */
   readonly spelled: ReadonlySet<string>;
   /**
@@ -97,11 +105,14 @@ function readList(
   kind: PaintKind,
   context: PaintReadContext,
   diagnostics: PaintDiagnostic[],
+  notes: PaintNote[],
 ): readonly Fill[] | undefined {
+  const sourceBind = context.source?.bind;
   const read = readLayers(attrs[kind] as string, {
     kind,
     nodeId: context.nodeId,
     sourceItems: sourceItemsOf(context.source?.[kind]),
+    ...(object(sourceBind) ? { sourceBind } : {}),
   });
   if (!read.ok) {
     diagnostics.push(...read.errors.map((e) => paintDiagnostic(kind, e)));
@@ -109,6 +120,7 @@ function readList(
     return undefined;
   }
   addBindings(attrs, kind, read.value.bindings, diagnostics);
+  notes.push(...read.value.notes.map((n) => paintNote(kind, n)));
   return read.value.items;
 }
 
@@ -170,6 +182,7 @@ function readStroke(
   attrs: Attrs,
   context: PaintReadContext,
   diagnostics: PaintDiagnostic[],
+  notes: PaintNote[],
   spelled: Set<string>,
 ): PaintRead['afterLowering'] {
   const stroke = attrs.stroke;
@@ -208,7 +221,7 @@ function readStroke(
         return next;
       };
     }
-    const layers = readList(attrs, 'stroke', context, diagnostics);
+    const layers = readList(attrs, 'stroke', context, diagnostics, notes);
     const companions = takeCompanions(attrs, diagnostics);
     if (!layers) {
       delete attrs.stroke;
@@ -258,19 +271,21 @@ export function readAgentPaints(
 ): PaintRead {
   const out: Attrs = { ...attrs };
   const diagnostics: PaintDiagnostic[] = [];
+  const notes: PaintNote[] = [];
   const spelled = new Set<string>();
   if (isCssList(out.fill)) {
-    const fills = readList(out, 'fill', context, diagnostics);
+    const fills = readList(out, 'fill', context, diagnostics, notes);
     if (fills) {
       out.fill = fillsToAttrValue(fills);
       spelled.add('fill');
     }
   }
-  const afterLowering = readStroke(out, context, diagnostics, spelled);
+  const afterLowering = readStroke(out, context, diagnostics, notes, spelled);
   if (typeof out.effects === 'string' && !isPureReference(out.effects)) {
     const read = readEffects(out.effects);
     if (read.ok) {
       out.effects = read.value as unknown as CrystalAttrValue;
+      notes.push(...read.notes.map((n) => paintNote('effects', n)));
       spelled.add('effects');
     } else {
       diagnostics.push(
@@ -280,10 +295,11 @@ export function readAgentPaints(
     }
   }
   if (spelled.size === 0 && diagnostics.length === 0)
-    return { attrs, diagnostics, spelled };
+    return { attrs, diagnostics, notes, spelled };
   return {
     attrs: out,
     diagnostics,
+    notes,
     spelled,
     ...(afterLowering ? { afterLowering } : {}),
   };
@@ -331,7 +347,7 @@ function readsBack(
 ): boolean {
   const source = context.inlineReferences ? attrs : undefined;
   const read = readAgentPaints(candidate, { nodeId: context.nodeId, source });
-  if (read.diagnostics.length > 0) return false;
+  if (read.diagnostics.length > 0 || read.notes.length > 0) return false;
   let lowered = read.attrs;
   if (read.afterLowering) {
     // A one-layer `stroke="{token}"` lowers as v1 lowers it, then takes its companions.

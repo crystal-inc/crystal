@@ -4,6 +4,7 @@ import {
   printCssEffect,
   splitCssList,
   type CssDiagnostic,
+  type CssNote,
   type Effect,
 } from '@repo/paint';
 import { canonicalModel, printCanonical } from './exact';
@@ -17,7 +18,7 @@ import { canonicalModel, printCanonical } from './exact';
 export function readEffects(
   text: string,
 ):
-  | { ok: true; value: readonly Effect[] }
+  | { ok: true; value: readonly Effect[]; notes: readonly CssNote[] }
   | { ok: false; errors: readonly CssDiagnostic[] } {
   const tokens = splitCssList(text)
     .map((item, index) => ({ item: item.trim(), index }))
@@ -34,7 +35,9 @@ export function readEffects(
       })),
     };
   const read = parseCssEffects(text);
-  return read.ok ? { ok: true, value: canonicalModel(read.value) } : read;
+  return read.ok
+    ? { ok: true, value: canonicalModel(read.value), notes: read.notes }
+    : read;
 }
 
 /**

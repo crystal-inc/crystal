@@ -50,6 +50,7 @@ export {
   type ParseOptions,
   type ParseResult,
   type ParseDiagnostic,
+  type ParseIgnored,
 } from './text/parse';
 export {
   print,
