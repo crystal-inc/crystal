@@ -42,6 +42,7 @@ import {
   createWorkSpacePresentation,
   restoreAgentsPanels,
   restoreWorkSpaceView,
+  withChatOpen,
   type WorkSpacePresentation,
   type WorkSpaceView,
 } from '@/features/editor/core/workspace/workSpacePresentation';
@@ -66,8 +67,11 @@ export interface WorkSpaceValue {
   /** The Components panel, docked on the left in the Tokens panel's place. */
   readonly componentsOpen: boolean;
   readonly leftView: LeftWorkSpaceView;
-  /** The Agents panel's chat list. */
+  /** The standalone or pinned chat list. */
   readonly listOpen: boolean;
+  readonly listPreview: boolean;
+  previewList(): void;
+  dismissListPreview(): void;
   /** The Agents panel's chat column. Either column can be open without the other. */
   readonly chatOpen: boolean;
   /** Whether any of the Agents panel is on screen. */
@@ -166,11 +170,10 @@ export function useWorkSpaceValue({
   const [presentationOwner, setPresentationOwner] = useState(() =>
     createWorkSpacePresentation(
       service && initialSessionId
-        ? {
-            ...restoredPresentation(documentKey, available),
-            chatOpen: true,
-            view: { kind: 'chat', sessionId: initialSessionId },
-          }
+        ? withChatOpen(restoredPresentation(documentKey, available), {
+            kind: 'chat',
+            sessionId: initialSessionId,
+          })
         : restoredPresentation(documentKey, available),
     ),
   );
@@ -192,7 +195,7 @@ export function useWorkSpaceValue({
   /** Show `view` in the chat column, opening it. */
   const setView = useCallback(
     (view: WorkSpaceView) => {
-      setPresentation((current) => ({ ...current, view, chatOpen: true }));
+      setPresentation((current) => withChatOpen(current, view));
     },
     [setPresentation],
   );
@@ -211,6 +214,11 @@ export function useWorkSpaceValue({
   const refetchModels = modelsQuery.refetch;
   const listed = service ? sessionsQuery.data : undefined;
   const [leftView, setLeftView] = useState<LeftWorkSpaceView>('tokens');
+  // Hover belongs to the current chat presentation only. Picking a chat or
+  // toggling either panel ends it without saving a hover as a preference.
+  const [previewFor, setPreviewFor] = useState<WorkSpacePresentation | null>(
+    null,
+  );
 
   return useMemo((): WorkSpaceValue => {
     const { listOpen, chatOpen } = presentation;
@@ -235,6 +243,13 @@ export function useWorkSpaceValue({
       componentsOpen: open && leftView === 'components',
       leftView,
       listOpen: listOpen && !!service,
+      listPreview: previewFor === presentation && !!service,
+      previewList() {
+        if (service && chatOpen && !listOpen) setPreviewFor(presentation);
+      },
+      dismissListPreview() {
+        setPreviewFor(null);
+      },
       chatOpen: chatOpen && !!service,
       agentsOpen: (listOpen || chatOpen) && !!service,
       view,
@@ -253,7 +268,7 @@ export function useWorkSpaceValue({
       },
       openChat() {
         if (!service) return;
-        setPresentation((current) => ({ ...current, chatOpen: true }));
+        setPresentation(withChatOpen);
       },
       toggleAgents() {
         if (!service) return;
@@ -273,10 +288,11 @@ export function useWorkSpaceValue({
       },
       toggleChat() {
         if (!service) return;
-        setPresentation((current) => ({
-          ...current,
-          chatOpen: !current.chatOpen,
-        }));
+        setPresentation((current) =>
+          current.chatOpen
+            ? { ...current, chatOpen: false }
+            : withChatOpen(current),
+        );
       },
       newChat(modelId = null) {
         if (!service) return;
@@ -322,12 +338,10 @@ export function useWorkSpaceValue({
           notify(IMAGES_NOT_VISIBLE_NOTICE);
         // Admission includes the opening requested by this command. That initial
         // false -> true transition is valid; later close/reopen changes the owner.
-        const admission: WorkSpacePresentation = {
-          listOpen,
-          chatOpen: true,
-          documentKey,
-          view: { kind: 'new-chat', modelId: model.id },
-        };
+        const admission = withChatOpen(presentation, {
+          kind: 'new-chat',
+          modelId: model.id,
+        });
         setPresentation(admission);
         const editorContext = captureEditorContext();
         void (async () => {
@@ -409,6 +423,7 @@ export function useWorkSpaceValue({
     queryCache,
     captureEditorContext,
     presentation,
+    previewFor,
     setView,
     publishView,
     setPresentation,

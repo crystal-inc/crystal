@@ -266,7 +266,7 @@ describe('editor work space', () => {
       '[data-work-surface-frame]',
     );
     // The list sits outside the canvas's container, after it.
-    expect(list.parentElement).toBe(canvasFrame?.parentElement);
+    expect(canvasFrame?.contains(list)).toBe(false);
     expect(
       canvasFrame!.compareDocumentPosition(list) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -288,7 +288,7 @@ describe('editor work space', () => {
     expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
   });
 
-  it('opens a picked chat beside the list, and keeps either one alone', async () => {
+  it('replaces the Agents list with the picked chat and previews history until the pointer leaves', async () => {
     const fake = createFakeAgentSessionService();
     fake.setSessions([
       {
@@ -308,57 +308,115 @@ describe('editor work space', () => {
     });
     await user.click(row);
     const chat = screen.getByRole('region', { name: 'Chat' });
-    // The chat shares the canvas's container.
-    expect(
-      document.querySelector('[data-work-surface-frame]')?.contains(chat),
-    ).toBe(true);
+    // Only the chat shares the canvas frame.
+    const canvasFrame = document.querySelector('[data-work-surface-frame]');
+    expect(canvasFrame?.contains(chat)).toBe(true);
     expect(
       within(chat).getByRole('log', { name: 'Agent conversation' }),
     ).toBeTruthy();
-    expect(row.getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
 
-    const toggleHistory = screen.getByRole('button', { name: 'Hide chats' });
-    const controlRail = toggleHistory.parentElement;
+    const toggleHistory = screen.getByRole('button', { name: 'Show chats' });
     const composer = within(chat).getByRole('textbox', { name: 'Ask AI' });
     expect(chat.contains(toggleHistory)).toBe(false);
-    expect(controlRail?.parentElement).toBe(list.parentElement);
-    expect(toggleHistory.getAttribute('aria-expanded')).toBe('true');
+    expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
     expect(toggleHistory.getAttribute('aria-controls')).toBe(list.id);
 
-    await user.click(toggleHistory);
+    await user.hover(toggleHistory);
+    expect(toggleHistory.getAttribute('aria-expanded')).toBe('true');
+    expect(canvasFrame?.contains(chat)).toBe(true);
+    const preview = screen.getByRole('navigation', { name: 'Chats' });
+    expect(canvasFrame?.contains(preview)).toBe(false);
+    const current = within(preview).getByRole('button', {
+      name: /Account: Emails Review checkout/,
+    });
+    expect(current.getAttribute('aria-current')).toBe('page');
+    await user.unhover(toggleHistory);
     expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
-    expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Show chats' })).toBe(
-      toggleHistory,
-    );
-    expect(toggleHistory.parentElement).toBe(controlRail);
-    expect(document.activeElement).toBe(toggleHistory);
     expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
     expect(within(chat).getByRole('textbox', { name: 'Ask AI' })).toBe(
       composer,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Show chats' }));
-    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
+    await user.hover(toggleHistory);
+    fireEvent.click(within(preview).getByRole('button', { name: 'New chat' }));
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    expect(
+      within(chat).getByRole('heading', { name: 'New chat' }),
+    ).toBeTruthy();
+  });
+
+  it('pins the list on click, keeps it across chat changes and hides it on the next click', async () => {
+    const { user } = await renderEditor();
+    await user.click(screen.getByRole('button', { name: 'Agents' }));
+    const list = screen.getByRole('navigation', { name: 'Chats' });
+    const newChat = within(list).getByRole<HTMLButtonElement>('button', {
+      name: 'New chat',
+    });
+    await waitFor(() => expect(newChat.disabled).toBe(false));
+    await user.click(newChat);
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    const chat = screen.getByRole('region', { name: 'Chat' });
+    const composer = within(chat).getByRole('textbox', { name: 'Ask AI' });
+    const toggleHistory = screen.getByRole('button', { name: 'Show chats' });
+    await user.hover(toggleHistory);
+    await user.click(toggleHistory);
     expect(screen.getByRole('button', { name: 'Hide chats' })).toBe(
       toggleHistory,
     );
-    expect(toggleHistory.parentElement).toBe(controlRail);
     expect(document.activeElement).toBe(toggleHistory);
+    await user.hover(composer);
+    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
+    const canvasFrame = document.querySelector('[data-work-surface-frame]');
+    expect(canvasFrame?.contains(chat)).toBe(true);
+    expect(canvasFrame?.contains(list)).toBe(false);
+    await user.click(within(list).getByRole('button', { name: 'New chat' }));
+    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
+    await user.click(toggleHistory);
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show chats' })).toBe(
+      toggleHistory,
+    );
+    // Swapping the icon under a stationary pointer can fire another pointerover.
+    fireEvent.pointerOver(toggleHistory.querySelector('svg')!, {
+      pointerType: 'mouse',
+    });
+    expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
+    await user.unhover(toggleHistory);
+    await user.hover(toggleHistory);
+    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
+    await user.unhover(toggleHistory);
+    expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(toggleHistory);
+    expect(within(chat).getByRole('textbox', { name: 'Ask AI' })).toBe(
+      composer,
+    );
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
     await user.click(screen.getByRole('button', { name: 'Hide chat' }));
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
+  });
 
-    const newChat = within(
-      screen.getByRole('navigation', { name: 'Chats' }),
-    ).getByRole<HTMLButtonElement>('button', { name: 'New chat' });
+  it('ignores touch and dragging for previews and lets a tap toggle the list directly', async () => {
+    const { user } = await renderEditor();
+    await user.click(screen.getByRole('button', { name: 'Agents' }));
+    const newChat = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'New chat',
+    });
     await waitFor(() => expect(newChat.disabled).toBe(false));
     await user.click(newChat);
-    expect(
-      within(screen.getByRole('region', { name: 'Chat' })).getByRole('log', {
-        name: 'Agent conversation',
-      }),
-    ).toBeTruthy();
+    const toggle = screen.getByRole('button', { name: 'Show chats' });
+    fireEvent.pointerOver(toggle, { pointerType: 'mouse', buttons: 1 });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.pointerOut(toggle);
+    fireEvent.pointerOver(toggle, { pointerType: 'touch' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await user.pointer({ target: toggle, keys: '[TouchA]' });
+    expect(screen.getByRole('button', { name: 'Hide chats' })).toBe(toggle);
+    await user.pointer({ target: toggle, keys: '[TouchA]' });
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
   });
 
   it('toggles the chat on Cmd+E with its draft focused, leaving canvas text editing alone', async () => {

@@ -67,7 +67,6 @@ import {
   AGENTS_LIST_WIDTH,
   AgentsChatColumn,
   AgentsList,
-  AgentsListToggle,
 } from './AgentsSidePanel';
 import { Comment, Component, SelectPoint3d } from '@repo/ui-kit/icons';
 import { Tooltip } from '@repo/ui-kit/overlays';
@@ -695,8 +694,10 @@ function PrimaryEditorBody({
                         </div>
                       </div>
                     </PageTabConnectedWorkSurfaceFrame>
-                    <AgentsList reveal={agentsListReveal} />
-                    <AgentsListToggle agentsTrigger={chatTrigger} />
+                    <AgentsList
+                      reveal={agentsListReveal}
+                      agentsTrigger={chatTrigger}
+                    />
                   </div>
                 </div>
               </PageTabWorkSurfaceBridge>

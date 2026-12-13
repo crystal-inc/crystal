@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import { useRef, type RefObject } from 'react';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { isApplePlatform } from '@/shared/utils/keyboard';
@@ -52,13 +52,14 @@ const HEADER_BUTTON_CLASS =
   'flex size-[30px] shrink-0 items-center justify-center rounded-[9px] text-app-label-muted transition-colors hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
 
 /** The work row owns this control so hiding its list never moves the button. */
-export function AgentsListToggle({
+function AgentsListToggle({
   agentsTrigger,
 }: {
   agentsTrigger: RefObject<HTMLButtonElement | null>;
 }) {
-  const { agentsOpen, listOpen, chatOpen, toggleList } = useWorkSpace();
-  if (!agentsOpen) return null;
+  const { listOpen, listPreview, chatOpen, toggleList, previewList } =
+    useWorkSpace();
+  const pointerInside = useRef(false);
   const Icon = listOpen ? PanelRightClose : PanelRightOpen;
   const label = listOpen ? 'Hide chats' : 'Show chats';
   return (
@@ -73,15 +74,29 @@ export function AgentsListToggle({
       <Tooltip label={label}>
         <button
           type='button'
-          aria-expanded={listOpen}
+          aria-expanded={listOpen || listPreview}
           aria-controls={AGENTS_LIST_ID}
           className={HEADER_BUTTON_CLASS}
+          onPointerEnter={(event) => {
+            // Replacing the icon on click can send another enter without a leave.
+            if (event.pointerType === 'touch' || pointerInside.current) return;
+            pointerInside.current = true;
+            if (event.buttons === 0) previewList();
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType !== 'touch') pointerInside.current = false;
+          }}
           onClick={() => {
             toggleList();
             if (!chatOpen) agentsTrigger.current?.focus();
           }}
         >
-          <Icon aria-hidden='true' size={16} strokeWidth={1.5} />
+          <Icon
+            aria-hidden='true'
+            className='pointer-events-none'
+            size={16}
+            strokeWidth={1.5}
+          />
         </button>
       </Tooltip>
     </div>
@@ -98,24 +113,34 @@ export function AgentsListToggle({
  *   its right edge as the dashboard's sidebar runs along its left: the same rows, no surface
  *   of its own.
  *
- * The Agents button opens the list alone; picking a chat brings the column in; either can then
- * be put away while the other stays.
+ * The toggle and list share one pointer boundary. Hover uses exactly the same
+ * space as a pinned list, outside the canvas and chat.
  */
-export function AgentsList({ reveal }: { reveal: PanelRevealMotion }) {
-  const { listOpen } = useWorkSpace();
+export function AgentsList({
+  reveal,
+  agentsTrigger,
+}: {
+  reveal: PanelRevealMotion;
+  agentsTrigger: RefObject<HTMLButtonElement | null>;
+}) {
+  const { agentsOpen, listOpen, listPreview, dismissListPreview } =
+    useWorkSpace();
   return (
-    <PanelReveal
-      as='nav'
-      id={AGENTS_LIST_ID}
-      aria-label='Chats'
-      open={listOpen}
-      size={AGENTS_LIST_WIDTH}
-      reveal={reveal}
-      {...REPLAY_PRIVATE}
-      className='pointer-events-auto'
-    >
-      <AgentsListContent />
-    </PanelReveal>
+    <div className='contents' onPointerLeave={dismissListPreview}>
+      <PanelReveal
+        as='nav'
+        id={AGENTS_LIST_ID}
+        aria-label='Chats'
+        open={listOpen || listPreview}
+        size={AGENTS_LIST_WIDTH}
+        reveal={reveal}
+        {...REPLAY_PRIVATE}
+        className='pointer-events-auto'
+      >
+        <AgentsListContent />
+      </PanelReveal>
+      {agentsOpen && <AgentsListToggle agentsTrigger={agentsTrigger} />}
+    </div>
   );
 }
 
@@ -225,7 +250,7 @@ function AgentsChat({
   editorRef: RefObject<AiPromptEditorHandle | null>;
 }) {
   const workSpace = useWorkSpace();
-  const { view, listOpen } = workSpace;
+  const { view, listOpen, listPreview } = workSpace;
   const title =
     view.kind === 'chat'
       ? (workSpace.sessions.find((session) => session.id === view.sessionId)
@@ -242,9 +267,10 @@ function AgentsChat({
           style={{
             // The same inset below the controls as above them.
             paddingBlock: HEADER_TOP,
-            paddingRight: listOpen
-              ? HEADER_SIDE_INSET
-              : HEADER_SIDE_INSET + HISTORY_CONTROL_SPACE,
+            paddingRight:
+              listOpen || listPreview
+                ? HEADER_SIDE_INSET
+                : HEADER_SIDE_INSET + HISTORY_CONTROL_SPACE,
             height: HEADER_TOP * 2 + CONTROL_HEIGHT,
           }}
         >
