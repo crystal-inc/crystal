@@ -7,9 +7,11 @@ import type { ProgramRegistry } from '@repo/engine/programs';
 import type { SceneGraph } from '@repo/engine/scene';
 import { rootPaintsNothing, subtreeIds } from '@repo/design-render/rasterScene';
 import {
-  encodeNativeSceneSnapshot,
+  encodeRenderableNativeSceneSnapshot,
   hashNativeSceneSnapshot,
   type NativeSceneSnapshotV4,
+  type OmittedSnapshotNode,
+  UnrenderableSnapshotNodeError,
 } from '@repo/engine/serialization';
 import {
   CANDIDATE_RENDER_LIMITS,
@@ -94,6 +96,8 @@ export type PreparedDesignScene =
       readonly usesPrograms: boolean;
       /** Programs this render draws nothing for before any renderer runs. */
       readonly unrendered: readonly ProgramNotDrawn[];
+      /** Elements left out because the renderer cannot take them, each named. */
+      readonly notRendered: readonly OmittedSnapshotNode[];
       readonly diagnostics: Set<string>;
       /** The snapshot with its resources, bundled for the rasterizer of this realm. */
       materialize(): Promise<{
@@ -178,6 +182,7 @@ export async function prepareDesignScene(
   let snapshotHash: string;
   let programs: ScenePrograms;
   const unrendered: ProgramNotDrawn[] = [];
+  let notRendered: readonly OmittedSnapshotNode[] = [];
   try {
     const prepared = scene.snapshot;
     snapshot = keepTilePeriods(
@@ -185,9 +190,37 @@ export async function prepareDesignScene(
         snapshotRoots.length === prepared.rootIds.length &&
         snapshotRoots.every((id, index) => id === prepared.rootIds[index])
         ? prepared
-        : measureDevWork('agent.look.encode-snapshot', () =>
-            encodeNativeSceneSnapshot(graph, snapshotRoots),
-          ),
+        : measureDevWork('agent.look.encode-snapshot', () => {
+            // One element the renderer cannot take is left out and named,
+            // rather than failing the whole picture.
+            const encoded = encodeRenderableNativeSceneSnapshot(
+              graph,
+              snapshotRoots,
+            );
+            notRendered = encoded.omitted;
+            const reasons = new Map(
+              encoded.omitted.map(({ id, reason }) => [id, reason]),
+            );
+            // The snapshot roots are the selection's page roots: a selected
+            // root that was left out (or sits inside a node that was) is not
+            // drawable, and the render fails naming it.
+            for (const root of selectedRoots) {
+              const lost = [
+                root,
+                ...graph.getAncestors(root).map((n) => n.id),
+              ].find((id) => reasons.has(id));
+              if (lost !== undefined)
+                throw new UnrenderableSnapshotNodeError(
+                  root,
+                  lost === root
+                    ? reasons.get(lost)
+                    : `it is inside "${lost}": ${reasons.get(lost)}`,
+                );
+            }
+            for (const { id, reason } of encoded.omitted)
+              diagnostics.add(`node-not-rendered:${id}: ${reason}`);
+            return encoded.snapshot;
+          }),
       scaled,
     );
     programs = measureDevWork('agent.look.program-resources', () =>
@@ -229,6 +262,7 @@ export async function prepareDesignScene(
     usesPrograms:
       scenePrograms.programs.length > 0 || scenePrograms.omittedIds.length > 0,
     unrendered,
+    notRendered,
     diagnostics,
     async materialize() {
       work.start('snapshot', 'async', { itemCount: nodeIds.length });
