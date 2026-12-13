@@ -107,4 +107,23 @@ describe('exportDesign', () => {
       },
     ]);
   });
+
+  it('fails naming the element when the root asked for cannot be drawn', async () => {
+    const { realm: owned } = realm();
+    const body = `    <Frame id="email" w={200} h={120}>
+      <Frame id="footer" y={60} w={200} h={40}>
+        <Text id="broken" w={200} h={40}><span lineHeight={24}>Footer</span></Text>
+      </Frame>
+    </Frame>`;
+
+    expect(await exportDesign(job(body, 'broken'), owned)).toMatchObject({
+      ok: false,
+      reason: 'render-failed',
+      detail: expect.stringMatching(/^Node "broken" cannot be rendered: /),
+    });
+    expect(await exportDesign(job(body, 'footer'), owned)).toMatchObject({
+      ok: true,
+      report: { outcomes: [expect.objectContaining({ nodeId: 'broken' })] },
+    });
+  });
 });

@@ -147,6 +147,26 @@ describe('an element the renderer cannot take', () => {
     }
   });
 
+  it('names every element that repeats the mistake', async () => {
+    const built = await scene(
+      UNRENDERABLE.replace(
+        '</Frame>',
+        `  <Text id="again" x={0} y={120} w={400} h={40}><span lineHeight={18}>Legal</span></Text>
+    </Frame>`,
+      ),
+    );
+    try {
+      const { snapshot, omitted } = encodeRenderableNativeSceneSnapshot(
+        built.graph,
+        ['email'],
+      );
+      expect(omitted.map(({ id }) => id).sort()).toEqual(['again', 'broken']);
+      expect(snapshot.nodes.map(({ id }) => id)).toEqual(['email', 'headline']);
+    } finally {
+      await built.dispose();
+    }
+  });
+
   it('leaves out an instance whose component holds it, and keeps the rest', async () => {
     const built = await scene(`<Crystal version="1">
   <Page id="p1" name="Mail">

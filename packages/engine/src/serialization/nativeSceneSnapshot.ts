@@ -410,6 +410,20 @@ export function encodeRenderableNativeSceneSnapshot(
     if (requested.has(id)) throw new UnrenderableSnapshotNodeError(id, cause);
     omitted.set(id, reason);
   };
+  // Every node whose own data is refused is found in one sweep, so a design that
+  // repeats one mistake in many elements costs two encodes rather than one per
+  // element.
+  for (const node of encodeSnapshotInput(graph, rootIds).nodes) {
+    try {
+      validateComponents(node.components, 'components');
+    } catch (error) {
+      omit(
+        node.id,
+        error instanceof Error ? error.message : String(error),
+        error,
+      );
+    }
+  }
   // Each pass omits at least one more node, so this ends within the node count.
   for (;;) {
     let input: { nodes: NativeSceneNodeSnapshot[]; rootIds: string[] };

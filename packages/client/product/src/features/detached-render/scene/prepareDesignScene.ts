@@ -11,6 +11,7 @@ import {
   hashNativeSceneSnapshot,
   type NativeSceneSnapshotV4,
   type OmittedSnapshotNode,
+  UnrenderableSnapshotNodeError,
 } from '@repo/engine/serialization';
 import {
   CANDIDATE_RENDER_LIMITS,
@@ -197,8 +198,27 @@ export async function prepareDesignScene(
               snapshotRoots,
             );
             notRendered = encoded.omitted;
-            for (const { id } of encoded.omitted)
-              diagnostics.add(`node-not-rendered:${id}`);
+            const reasons = new Map(
+              encoded.omitted.map(({ id, reason }) => [id, reason]),
+            );
+            // The snapshot roots are the selection's page roots: a selected
+            // root that was left out (or sits inside a node that was) is not
+            // drawable, and the render fails naming it.
+            for (const root of selectedRoots) {
+              const lost = [
+                root,
+                ...graph.getAncestors(root).map((n) => n.id),
+              ].find((id) => reasons.has(id));
+              if (lost !== undefined)
+                throw new UnrenderableSnapshotNodeError(
+                  root,
+                  lost === root
+                    ? reasons.get(lost)
+                    : `it is inside "${lost}": ${reasons.get(lost)}`,
+                );
+            }
+            for (const { id, reason } of encoded.omitted)
+              diagnostics.add(`node-not-rendered:${id}: ${reason}`);
             return encoded.snapshot;
           }),
       scaled,
