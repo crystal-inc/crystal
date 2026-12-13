@@ -219,7 +219,12 @@ async function withoutFile(
     workspaceId: documentId,
     origin: library.origin,
   });
-  const unregister = library.agentDocuments.register(doc, library.agent);
+  // Offered on the host the library's files are offered on: the host has one editor-request
+  // handler, so a document on another host would take the agent's looks at those files over.
+  const unregister = library.agentDocuments.register(
+    doc,
+    library.documents.localAgent ?? library.agent,
+  );
   const lifetime = new AbortController();
   library.agentDocuments.retainEditor(doc, lifetime.signal);
   const tools = documentTools(library, documentId);
