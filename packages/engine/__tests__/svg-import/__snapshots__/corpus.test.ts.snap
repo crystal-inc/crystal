@@ -1199,10 +1199,6 @@ exports[`SVG corpus snapshots > parses multi-path-transform.svg to a stable tree
                 "opacity": 1,
                 "visible": true,
               },
-              "constraints": {
-                "horizontal": "scale",
-                "vertical": "scale",
-              },
               "effects": {
                 "effects": [],
               },
@@ -1285,10 +1281,6 @@ exports[`SVG corpus snapshots > parses multi-path-transform.svg to a stable tree
                 "locked": false,
                 "opacity": 1,
                 "visible": true,
-              },
-              "constraints": {
-                "horizontal": "scale",
-                "vertical": "scale",
               },
               "effects": {
                 "effects": [],

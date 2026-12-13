@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseSvg } from '../../src/svg-import';
+import { resolveNodeConstraints } from '../../src/layout/frameConstraints';
+import type { BaseNode } from '../../src/nodes/types';
 
 describe('parseSvg: declared size', () => {
   it('reports the intrinsic size and the viewBox, negative origins included', async () => {
@@ -361,19 +363,29 @@ describe('parseSvg', () => {
 });
 
 describe('parseSvg: the imported artwork scales with its frame', () => {
-  it('gives every layer, groups and their children included, scale constraints', async () => {
+  type Parsed = BaseNode & { _children?: Parsed[] };
+  async function importLayers() {
     const { tree } = await parseSvg(
       `<svg width="100" height="50" xmlns="http://www.w3.org/2000/svg"><path d="M0 0H10V10Z"/><g><rect width="5" height="5"/><g><circle r="3" cx="20" cy="20"/></g></g></svg>`,
     );
-    type Parsed = typeof tree & { _children?: Parsed[] };
+    // The parsed tree links layers by `_children` alone; give each its parent
+    // as the document will once it is placed.
     const layers: Parsed[] = [];
+    const byId = new Map<string, Parsed>([[tree.id, tree as Parsed]]);
     const visit = (node: Parsed) => {
       for (const child of node._children ?? []) {
+        child.parentId = node.id;
         layers.push(child);
+        byId.set(child.id, child);
         visit(child);
       }
     };
     visit(tree as Parsed);
+    return { tree, layers, getNode: (id: string) => byId.get(id) };
+  }
+
+  it('scales every layer the frame holds, groups passing it to their layers', async () => {
+    const { tree, layers, getNode } = await importLayers();
 
     expect(layers.map((node) => node.type)).toEqual([
       'path',
@@ -382,11 +394,31 @@ describe('parseSvg: the imported artwork scales with its frame', () => {
       'group',
       'path',
     ]);
+    // Set on the frame's own layers; a group's layers inherit it.
+    expect(layers.map((node) => node.components.constraints)).toEqual([
+      { horizontal: 'scale', vertical: 'scale' },
+      { horizontal: 'scale', vertical: 'scale' },
+      undefined,
+      undefined,
+      undefined,
+    ]);
     for (const node of layers)
-      expect(node.components.constraints).toEqual({
+      expect(resolveNodeConstraints(node, getNode)).toEqual({
         horizontal: 'scale',
         vertical: 'scale',
       });
     expect(tree.components.constraints).toBeUndefined();
+  });
+
+  it("lets a later change to a group's constraints reach the layers in it", async () => {
+    const { layers, getNode } = await importLayers();
+    const group = layers[1]!;
+    group.components.constraints = { horizontal: 'max', vertical: 'center' };
+
+    for (const node of layers.slice(2))
+      expect(resolveNodeConstraints(node, getNode)).toEqual({
+        horizontal: 'max',
+        vertical: 'center',
+      });
   });
 });
