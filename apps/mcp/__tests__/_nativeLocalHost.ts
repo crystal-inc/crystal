@@ -126,8 +126,10 @@ export class NativeFixture {
   ) {
     this.replies = [];
     this.stderr = '';
+    // The app starts its helper with a cleared environment: no PATH (`local_mcp.rs`).
+    const { PATH: _path, ...env } = this.env;
     const child = spawn(process.execPath, [executable, '--native'], {
-      env: this.env,
+      env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.child = child;

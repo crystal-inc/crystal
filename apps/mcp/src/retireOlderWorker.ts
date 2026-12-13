@@ -1,16 +1,28 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-const run = promisify(execFile);
+const execute = promisify(execFile);
+
+/**
+ * The app starts its helper with a cleared environment (no `PATH`), where a bare name would
+ * resolve only in `/usr/bin:/bin` and miss `/usr/sbin/lsof`. The system tools are looked up in
+ * the system directories, and never in a `PATH` someone else controls.
+ */
+const run = (command: string, args: readonly string[]) =>
+  execute(command, args, {
+    timeout: 2000,
+    env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LC_ALL: 'C' },
+  });
 
 /** The one process listening on `port` at loopback, as `lsof` reports it. */
 async function listenerOf(port: number): Promise<number | undefined> {
   try {
-    const { stdout } = await run(
-      'lsof',
-      ['-nP', `-iTCP@127.0.0.1:${port}`, '-sTCP:LISTEN', '-Fp'],
-      { timeout: 2000 },
-    );
+    const { stdout } = await run('lsof', [
+      '-nP',
+      `-iTCP@127.0.0.1:${port}`,
+      '-sTCP:LISTEN',
+      '-Fp',
+    ]);
     const pids = [
       ...new Set(
         stdout
@@ -28,13 +40,13 @@ async function listenerOf(port: number): Promise<number | undefined> {
 
 async function commandOf(pid: number): Promise<string | undefined> {
   try {
-    const { stdout } = await run(
-      'ps',
-      ['-ww', '-o', 'command=', '-p', String(pid)],
-      {
-        timeout: 2000,
-      },
-    );
+    const { stdout } = await run('ps', [
+      '-ww',
+      '-o',
+      'command=',
+      '-p',
+      String(pid),
+    ]);
     return stdout.trim() || undefined;
   } catch {
     return undefined;

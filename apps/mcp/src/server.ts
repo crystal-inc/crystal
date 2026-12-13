@@ -266,9 +266,6 @@ async function start() {
       await away.close().catch(() => undefined);
       await followRelay();
     };
-    setInterval(() => {
-      refreshing = refreshing.then(reclaim).catch(() => undefined);
-    }, RECLAIM_MS).unref();
     // The desktop asks again after losing its host connection. Its helper may
     // still be alive while a borrowed stdio-owned relay has exited or moved.
     let refreshing: Promise<unknown> =
@@ -280,6 +277,19 @@ async function start() {
             'existing',
             places,
           ).catch(() => undefined);
+    // One attempt can outlast the period (the installation lock, probes, a worker closing), so
+    // ticks never pile up in front of the editor's control requests.
+    let reclaimQueued = false;
+    setInterval(() => {
+      if (reclaimQueued) return;
+      reclaimQueued = true;
+      refreshing = refreshing
+        .then(reclaim)
+        .catch(() => undefined)
+        .finally(() => {
+          reclaimQueued = false;
+        });
+    }, RECLAIM_MS).unref();
     nativeLines!.on('line', (line) => {
       refreshing = refreshing
         .then(async () => {
