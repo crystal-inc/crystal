@@ -22,32 +22,66 @@ export interface AlignDelta {
 }
 
 /**
- * Whether an align has anything to move. Measured on the alignment set, so a
- * descendant of a selected layer neither counts nor blocks.
+ * Why an align can or cannot move the alignment set:
+ * - `available`: it can;
+ * - `placed-by-layout`: several layers, at least one placed by its auto layout
+ *   frame, whose own alignment governs it;
+ * - `unavailable`: nothing to align (an empty set, a lone page-level layer, or
+ *   a lone layer placed by its layout).
  */
+export type AlignStatus = 'available' | 'placed-by-layout' | 'unavailable';
+
+/** Whether an align's resolved target is the selection box or each parent. */
+function resolvedTarget(
+  roots: readonly string[],
+  target: AlignTarget | undefined,
+): AlignTarget {
+  return target ?? (roots.length === 1 ? 'parent' : 'selection');
+}
+
+function alignRootsStatus(
+  graph: SceneGraphLike,
+  roots: readonly string[],
+  target: AlignTarget | undefined,
+): AlignStatus {
+  if (roots.length === 0) return 'unavailable';
+  let placedByLayout = false;
+  let hasParent = false;
+  for (const id of roots) {
+    const node = graph.getNode(id);
+    if (!node) return 'unavailable';
+    const parent = graph.getParent(id);
+    if (parent) hasParent = true;
+    if (flowContainerOf(node, parent)) placedByLayout = true;
+  }
+  if (placedByLayout)
+    return roots.length > 1 ? 'placed-by-layout' : 'unavailable';
+  // Aligning to parents needs a parent: page-level layers have none.
+  if (resolvedTarget(roots, target) === 'parent' && !hasParent)
+    return 'unavailable';
+  return 'available';
+}
+
+/**
+ * Whether an align would move anything, and if not, why. Measured on the
+ * alignment set, so a descendant of a selected layer neither counts nor
+ * blocks. `target` is the one `alignNodes` would receive.
+ */
+export function alignStatus(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+  target?: AlignTarget,
+): AlignStatus {
+  return alignRootsStatus(graph, resolveAlignmentSet(graph, ids), target);
+}
+
+/** Whether an align has anything to move (see `alignStatus`). */
 export function canAlignNodes(
   graph: SceneGraphLike,
   ids: readonly string[],
+  target?: AlignTarget,
 ): boolean {
-  return canAlignRoots(graph, resolveAlignmentSet(graph, ids));
-}
-
-/** A lone root has no reference box. Flow children are placed by their layout. */
-function canAlignRoots(
-  graph: SceneGraphLike,
-  roots: readonly string[],
-): boolean {
-  return (
-    roots.length > 0 &&
-    roots.every((id) => {
-      const node = graph.getNode(id);
-      if (!node) return false;
-      const parent = graph.getParent(id);
-      return (
-        (roots.length > 1 || parent !== null) && !flowContainerOf(node, parent)
-      );
-    })
-  );
+  return alignStatus(graph, ids, target) === 'available';
 }
 
 function anchorPosition(
@@ -147,8 +181,8 @@ export function alignNodes(
 ): Map<string, AlignDelta> {
   const out = new Map<string, AlignDelta>();
   const ids = resolveAlignmentSet(graph, selectedIds);
-  if (!canAlignRoots(graph, ids)) return out;
-  if ((target ?? (ids.length === 1 ? 'parent' : 'selection')) === 'parent')
+  if (alignRootsStatus(graph, ids, target) !== 'available') return out;
+  if (resolvedTarget(ids, target) === 'parent')
     return alignToParents(graph, ids, axis, anchor);
 
   const bbox = computeCombinedBounds(graph, new Set(ids));

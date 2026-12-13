@@ -60,6 +60,8 @@ export {
 export {
   alignNodes,
   canAlignNodes,
+  alignStatus,
+  type AlignStatus,
   type AlignTarget,
   type AlignDelta,
   type AlignAxis,

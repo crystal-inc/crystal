@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
-import { alignNodes, canAlignNodes } from '../../src/operations/alignNodes';
+import {
+  alignNodes,
+  alignStatus,
+  canAlignNodes,
+} from '../../src/operations/alignNodes';
 import { createNode } from '../../src/nodes/factory';
 import { nodeVisualWorldBounds } from '../../src/operations/shiftAlongAxis';
 import {
@@ -219,6 +223,47 @@ describe('alignNodes', () => {
         alignNodes(graph, [child.id], 'horizontal', 'start').get(child.id),
       ).toEqual(participation === 'absolute' ? { x: 0 } : undefined);
     }
+  });
+
+  it('tells a set with a layout-placed layer apart from one with nothing to align', () => {
+    const graph = createStandaloneSceneGraph();
+    const stack = createNode('frame', {
+      children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    graph.addNode(stack);
+    const [flowA, flowB, free] = (['flow', 'flow', 'absolute'] as const).map(
+      (participation) => {
+        const child = createNode('rect', {
+          transform: { x: 0, y: 0, width: 10, height: 10 },
+          layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation },
+        });
+        graph.addNode(child, stack.id);
+        return child.id;
+      },
+    );
+    expect(alignStatus(graph, [flowA!])).toBe('unavailable');
+    expect(alignStatus(graph, [flowA!, flowB!])).toBe('placed-by-layout');
+    expect(alignStatus(graph, [flowA!, free!])).toBe('placed-by-layout');
+    expect(alignStatus(graph, [free!])).toBe('available');
+  });
+
+  it('has nothing to align to parents when every layer is at page level', () => {
+    const graph = setup();
+    expect(alignStatus(graph, ['a', 'b'])).toBe('available');
+    expect(alignStatus(graph, ['a', 'b'], 'parent')).toBe('unavailable');
+    expect(canAlignNodes(graph, ['a', 'b'], 'parent')).toBe(false);
+    expect(
+      alignNodes(graph, ['a', 'b'], 'horizontal', 'end', 'parent').size,
+    ).toBe(0);
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+    });
+    graph.addNode(frame);
+    const child = createNode('rect', {
+      transform: { x: 10, y: 10, width: 10, height: 10 },
+    });
+    graph.addNode(child, frame.id);
+    expect(alignStatus(graph, ['a', child.id], 'parent')).toBe('available');
   });
 
   it('aligns horizontal=start (left) to bbox left', () => {
