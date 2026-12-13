@@ -18,6 +18,13 @@ import { printThemes, printTokenSets } from './tokensSection';
 import { inertJson, printAttrValue, type TextDialect } from './values';
 import { printAgentAttrs } from './agentDialect/agentAttrs';
 import { AGENT_STROKE_ATTRS } from './agentDialect/paints/strokes';
+import { wrappedCrossAxis, type SizeAxis } from './agentDialect/geometry';
+import {
+  printDefaultVariant,
+  printInstanceAttrs,
+  type ComponentLookup,
+  type InstanceAttr,
+} from './agentDialect/components';
 
 export interface PrintOptions {
   /** @internal Shared by the window budget calculation and its final render. */
@@ -76,6 +83,16 @@ export function printOpenTag(
     readonly collapsed?: boolean;
     readonly inlineReferences?: boolean;
     readonly agentSyntax?: 'css';
+    /**
+     * The agent syntax only: whether the node's parent has a layout (a flow child leaves
+     * out `x y`, a hug / fill size prints as its keyword), and the document the node is
+     * printed from (an instance's derived `ofSet`, properties and text layers, a set's
+     * derived default variant). Without them those print as v1.
+     */
+    readonly parentLayout?: boolean;
+    /** The axis the parent's wrapped layout gives no Fill (`wrappedCrossAxis`). */
+    readonly parentCrossAxis?: SizeAxis;
+    readonly components?: ComponentLookup;
   } = {},
 ): string {
   // The tag is decided by the stored markers, before any spelling changes the attributes.
@@ -83,14 +100,28 @@ export function printOpenTag(
   if (options.inlineReferences)
     node = { ...node, attrs: compactInlineReferences(node.attrs) };
   const dialect = dialectOf(options);
-  if (dialect === 'agent')
-    node = {
-      ...node,
-      attrs: printAgentAttrs(node.type, node.attrs, {
-        id: node.id,
-        inlineReferences: options.inlineReferences === true,
-      }),
-    };
+  let extra: readonly InstanceAttr[] = [];
+  if (dialect === 'agent') {
+    let attrs = node.attrs;
+    if (options.components) {
+      if (tag === 'Instance') {
+        const spelled = printInstanceAttrs(attrs, options.components);
+        attrs = spelled.attrs;
+        extra = spelled.extra;
+      } else if (tag === 'ComponentSet')
+        attrs = printDefaultVariant(node, attrs, options.components);
+    }
+    attrs = printAgentAttrs(node.type, attrs, {
+      id: node.id,
+      inlineReferences: options.inlineReferences === true,
+      tag,
+      parentLayout: options.parentLayout === true,
+      ...(options.parentCrossAxis
+        ? { parentCrossAxis: options.parentCrossAxis }
+        : {}),
+    });
+    node = { ...node, attrs };
+  }
   const parts = [`<${tag} id=${printAttrValue(node.id, dialect)}`];
   if (node.attrs.name !== undefined)
     parts.push(`name=${printAttrValue(node.attrs.name, dialect)}`);
@@ -106,7 +137,22 @@ export function printOpenTag(
     const value = printAttrValue(node.attrs[key]!, dialect);
     parts.push(`${key}=${spec?.printInert ? inertJson(value) : value}`);
   }
+  // An instance's properties and text layers, in the order parsing applies them.
+  for (const [key, value] of extra)
+    parts.push(`${key}=${printAttrValue(value, dialect)}`);
   return parts.join(' ');
+}
+
+/** The printed document as a `ComponentLookup`. */
+export function documentComponents(doc: CrystalDocument): ComponentLookup {
+  return {
+    node: (id) => doc.nodes.get(id),
+    children: (node) =>
+      childrenOf(doc, parentKey(node.pageId, node.id)).flatMap((id) => {
+        const child = doc.nodes.get(id);
+        return child ? [child] : [];
+      }),
+  };
 }
 
 function dialectOf(options: { readonly agentSyntax?: 'css' }): TextDialect {
@@ -165,6 +211,8 @@ function printSubtreeWithReferences(
 ): string {
   type Entry = { id: string; indent: string } | { closing: string };
   const stack: Entry[] = [{ id, indent }];
+  const components =
+    options.agentSyntax === undefined ? undefined : documentComponents(doc);
   let out = '';
   while (stack.length) {
     if (out.length > budget) break;
@@ -180,7 +228,20 @@ function printSubtreeWithReferences(
       : original;
     if (options.agentSyntax !== undefined) node = withLiftedTypography(node);
     const collapsed = options.collapse?.(original) === true;
-    const open = `${entry.indent}${printOpenTag(node, { collapsed, inlineReferences: options.inlineReferences, agentSyntax: options.agentSyntax })}`;
+    const parent =
+      original.parentId === null ? undefined : doc.nodes.get(original.parentId);
+    const open = `${entry.indent}${printOpenTag(node, {
+      collapsed,
+      inlineReferences: options.inlineReferences,
+      agentSyntax: options.agentSyntax,
+      ...(options.agentSyntax === undefined
+        ? {}
+        : {
+            parentLayout: parent?.attrs.layout !== undefined,
+            parentCrossAxis: wrappedCrossAxis(parent?.attrs),
+            components,
+          }),
+    })}`;
     const tag = tagForNode(node);
     if (node.type === 'text') {
       out += `${open}>${node.text ? printRichText(node.text, dialectOf(options)) : ''}</${tag}>\n`;
