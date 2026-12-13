@@ -1839,7 +1839,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const setGuides = guideStore
       ? (bounds: Bounds, writeError?: SnapWriteError) => {
           const aligned = reconcileSnapGuides(bounds, guides, writeError);
-          const equalSpacing = session?.equalSpacing(bounds);
+          const equalSpacing = session?.equalSpacing(bounds, writeError);
           if (!aligned.length && !equalSpacing?.length)
             guideStore.clearGuides();
           else

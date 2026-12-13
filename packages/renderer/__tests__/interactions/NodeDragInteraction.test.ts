@@ -606,12 +606,15 @@ describe('NodeDragInteraction: equal-gap marks', () => {
       .getEqualSpacing()
       .map(({ targetId, distance }) => [targetId, distance]);
 
+  const writtenX = (s: Setup) =>
+    s.presence.current!.overrides.get('r1')!.transform!.x;
+
   it.each([
     { turned: false, right: 200, centred: 0 },
     // 60 × 100 turned 90° about its centre (230, 60): drawn from x = 180.
     { turned: true, right: 180, centred: -10 },
   ])(
-    'marks both gaps once the dragged layer sits centred, by drawn boxes (turned neighbour=$turned)',
+    'snaps a layer near the middle to equal gaps and marks both, by drawn boxes (turned neighbour=$turned)',
     ({ turned, right, centred }) => {
       const s = setup({ second: true, select: ['r1'] });
       s.graph.addNode({
@@ -625,20 +628,56 @@ describe('NodeDragInteraction: equal-gap marks', () => {
       const drag = startSession(s, 'r1', { x: 50, y: 50 });
       try {
         // r1 starts at x = 10; the pointer carries it by the same amount.
-        drag.sample(at(40 + centred + 3, 50));
+        // Out of snapping reach, it stays where the pointer puts it, unmarked.
+        drag.sample(at(40 + centred + 30, 50));
+        expect(writtenX(s)).toBe(centred + 30);
         expect(marks(s)).toEqual([]);
-        drag.sample(at(40 + centred, 50));
+        // Within reach, it lands centred, and both gaps are marked.
+        drag.sample(at(40 + centred + 3, 50));
+        expect(writtenX(s)).toBe(centred);
         const gap = right - (centred + 100);
         expect(marks(s)).toEqual([
           ['left', gap],
           ['r2', gap],
         ]);
+        // Snapping bypassed, nothing is centred or marked.
+        drag.sample({
+          ...at(40 + centred + 3, 50),
+          modifiers: { ...MOVE_MODIFIERS, snapBypass: true },
+        });
+        expect(writtenX(s)).toBe(centred + 3);
+        expect(marks(s)).toEqual([]);
       } finally {
         drag.cancel('pointer-cancel');
       }
       expect(marks(s)).toEqual([]);
     },
   );
+
+  it('marks gaps a whole-pixel write leaves one pixel apart', () => {
+    const s = setup({ second: true, select: ['r1'] });
+    s.graph.addNode({
+      ...createNode('rect', {
+        transform: { x: -200, y: 10, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'left',
+    });
+    // Between -100 and 201, a 100-wide layer is centred at x = 0.5.
+    s.graph.updateComponent('r2', 'transform', { x: 201 });
+    const drag = startSession(s, 'r1', { x: 50, y: 50 });
+    try {
+      drag.sample(at(42, 50));
+      const x = writtenX(s);
+      expect(Number.isInteger(x)).toBe(true);
+      expect(Math.abs(x - 0.5)).toBe(0.5);
+      expect(marks(s)).toEqual([
+        ['left', x + 100],
+        ['r2', 201 - (x + 100)],
+      ]);
+    } finally {
+      drag.cancel('pointer-cancel');
+    }
+  });
 
   it.each(['flow', 'absolute'] as const)(
     'marks equal insets only for a freely positioned Auto Layout child (participation=%s)',
