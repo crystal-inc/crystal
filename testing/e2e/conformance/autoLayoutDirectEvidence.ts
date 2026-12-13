@@ -21,7 +21,7 @@ export const AUTO_LAYOUT_DIRECT_EVIDENCE = {
   // Approved algorithmic permutations stay below the release journeys.
   'AL-CREATION-AXES': [
     'packages/client/product/__tests__/editor/core/operations/autoLayout.dom.test.tsx',
-    'distributes unequal gaps through actual Auto on the $direction axis',
+    'spaces unequal gaps by their mean, keeping the outer children and the size, on the $direction axis',
     'integration',
     'exact-geometry',
   ],

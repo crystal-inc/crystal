@@ -19,7 +19,7 @@ test('builds composed input from canonical program ticks and wait ticks', () => 
     'utf8',
   );
 
-  assert.match(source, /from "\.\/program\.ts"/);
+  assert.match(source, /from ['"]\.\/program\.ts['"]/);
   assert.match(source, /\bcreateInputProgram\b/);
   assert.match(source, /\bwaitTick\(intent\.durationMs\)/);
 });

@@ -595,9 +595,9 @@ export async function selectInstances(
   for (const name of names.slice(1)) {
     await harness.input.clickBounds(
       await elementBounds(await topLevelLayerRow(harness, name)),
-      {
-        whileHolding: ['Shift'],
-      },
+      // Shift on a Layers row selects the range from the anchor, so add each
+      // row on its own with Cmd/Ctrl.
+      { whileHolding: ['Meta'] },
     );
   }
   await harness.editor.waitForSelectedNames(names);
