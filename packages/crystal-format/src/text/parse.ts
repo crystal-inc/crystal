@@ -32,7 +32,7 @@ import type {
 import { emptyTextDoc, parseRichText } from './richText';
 import { lineColumn, readTag, skipComment, type TagToken } from './tokenizer';
 import type { TextDialect } from './values';
-import { AGENT_ONLY_ATTRS, readAgentAttrs } from './agentDialect/agentAttrs';
+import { isAgentOnlyAttr, readAgentAttrs } from './agentDialect/agentAttrs';
 import { agentExpected } from './agentDialect/keywords';
 import { reconcileWithSource } from './agentDialect/reconcile';
 import {
@@ -327,7 +327,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       if (
         key !== 'name' &&
         !ATTR_BY_NAME.has(key) &&
-        !(dialect === 'agent' && AGENT_ONLY_ATTRS.has(key)) &&
+        !(dialect === 'agent' && isAgentOnlyAttr(type, key)) &&
         !(
           type === 'text' &&
           (Object.hasOwn(INLINE_TEXT_FIELDS, key) || key === 'typography')

@@ -1,0 +1,431 @@
+import type { NodeType, PathVertex, SubPath } from '@repo/engine/nodes';
+import { computeSubPathsBounds } from '@repo/engine/paths';
+import {
+  validatePathSubPaths,
+  withPathSubPathDefaults,
+} from '@repo/engine/serialization';
+import { subPathsToPathD } from '@repo/engine/svg-export';
+import {
+  computeViewBoxTransform,
+  convertPathD,
+  parsePreserveAspectRatio,
+  parseViewBox,
+  pathDataError,
+} from '@repo/engine/svg-import';
+import { attrGroupDefaults, excerptValue } from '../../model/attrs';
+import { sameCanonical } from '../../model/canonical';
+import { canonicalNumber } from '../../model/numbers';
+import type { CrystalAttrValue, CrystalAttrs } from '../../model/types';
+import type { SourceReconciler } from './reconcile';
+
+/**
+ * A `Path`'s geometry as SVG writes it: `d` (path data in the element's own px), and with
+ * `viewBox` the data is scaled into `w h` as an `<svg>` scales its content, by
+ * `preserveAspectRatio`. Parse lowers them to `subPaths` (`lowerPathData`) and never stores
+ * them; the agent view prints `d` wherever it reads back to the same `subPaths`.
+ */
+export const PATH_DATA_ATTRS: readonly string[] = [
+  'd',
+  'viewBox',
+  'preserveAspectRatio',
+];
+
+/** Whether `attr` is a path-data attribute the agent dialect reads on a `type` node. */
+export function isPathDataAttr(type: NodeType, attr: string): boolean {
+  return type === 'path' && PATH_DATA_ATTRS.includes(attr);
+}
+
+/** A path-data value the dialect refuses, reported under `attr`. */
+export interface PathDataProblem {
+  readonly attr: string;
+  readonly message: string;
+  readonly expected: string;
+  readonly got: string;
+}
+
+const D_EXPECTED = 'SVG path data, e.g. "M5 12L10 17L20 7"';
+const VIEW_BOX_EXPECTED = '"minX minY width height" with width and height > 0';
+const PAR_VALUES = ['xMidYMid meet', 'none'] as const;
+const PAR_EXPECTED = PAR_VALUES.map((v) => `"${v}"`).join(' or ');
+
+/** The digits `subPathsToPathD` prints: the format's canonical 4 decimals. */
+const PRECISION = 4;
+
+function withoutPathData(attrs: CrystalAttrs): CrystalAttrs {
+  const out: Record<string, CrystalAttrValue> = { ...attrs };
+  for (const attr of PATH_DATA_ATTRS) delete out[attr];
+  return out;
+}
+
+/**
+ * Parse side: `subPaths` lowered from `d` (through `viewBox` into `w h`), with a missing
+ * `w` / `h` taken from the viewBox, or without one from the right / bottom edge of the
+ * path's bounds. The path-data attributes stay, so `AGENT_DEFAULTS` can see the path was
+ * written as `d`; `stripPathData` removes them after. A refused value leaves every
+ * path-data attribute out and is reported.
+ */
+export function lowerPathData(
+  type: NodeType,
+  attrs: CrystalAttrs,
+): { readonly attrs: CrystalAttrs; readonly problems: PathDataProblem[] } {
+  if (type !== 'path' || !PATH_DATA_ATTRS.some((a) => attrs[a] !== undefined))
+    return { attrs, problems: [] };
+  const refuse = (
+    attr: string,
+    message: string,
+    expected: string,
+  ): { attrs: CrystalAttrs; problems: PathDataProblem[] } => ({
+    attrs: withoutPathData(attrs),
+    problems: [
+      {
+        attr,
+        message: `${attr}: ${message}`,
+        expected,
+        got: excerptValue(attrs[attr] ?? ''),
+      },
+    ],
+  });
+
+  const d = attrs.d;
+  if (d === undefined)
+    return refuse(
+      attrs.viewBox !== undefined ? 'viewBox' : 'preserveAspectRatio',
+      'requires d',
+      D_EXPECTED,
+    );
+  if (typeof d !== 'string')
+    return refuse('d', 'expected a string', D_EXPECTED);
+  if (attrs.subPaths !== undefined)
+    return refuse('d', 'write either d or subPaths, not both', D_EXPECTED);
+  if (d.trim() === '') return refuse('d', 'empty path data', D_EXPECTED);
+  const syntax = pathDataError(d);
+  if (syntax !== undefined) return refuse('d', syntax, D_EXPECTED);
+
+  let transform = '';
+  let w = attrs.w;
+  let h = attrs.h;
+  if (attrs.viewBox !== undefined) {
+    const viewBox =
+      typeof attrs.viewBox === 'string' ? parseViewBox(attrs.viewBox) : null;
+    if (!viewBox) return refuse('viewBox', 'not a viewBox', VIEW_BOX_EXPECTED);
+    const par = attrs.preserveAspectRatio;
+    const parText =
+      typeof par === 'string' ? par.trim().split(/\s+/).join(' ') : undefined;
+    if (
+      par !== undefined &&
+      !PAR_VALUES.includes(parText as (typeof PAR_VALUES)[number])
+    )
+      return refuse('preserveAspectRatio', 'not supported', PAR_EXPECTED);
+    if (
+      (w !== undefined && typeof w !== 'number') ||
+      (h !== undefined && typeof h !== 'number')
+    )
+      return refuse('viewBox', 'needs a numeric w and h', VIEW_BOX_EXPECTED);
+    const aspect = viewBox.width / viewBox.height;
+    if (w === undefined && h === undefined) {
+      w = viewBox.width;
+      h = viewBox.height;
+    } else if (w === undefined) {
+      w = (h as number) * aspect;
+    } else if (h === undefined) {
+      h = w / aspect;
+    }
+    w = finiteCanonical(w as number);
+    h = finiteCanonical(h as number);
+    if (w === undefined || h === undefined)
+      return refuse('viewBox', 'gives no finite size', VIEW_BOX_EXPECTED);
+    transform = computeViewBoxTransform(
+      viewBox,
+      { width: w, height: h },
+      parsePreserveAspectRatio(parText),
+    );
+  }
+
+  const subPaths = readPathD(d, transform);
+  if (subPaths === undefined)
+    return refuse('d', 'coordinates must be finite', D_EXPECTED);
+  if (subPaths.length === 0) return refuse('d', 'draws nothing', D_EXPECTED);
+
+  if (w === undefined || h === undefined) {
+    const bounds = computeSubPathsBounds(subPaths);
+    w ??= finiteCanonical(Math.max(0, bounds.maxX));
+    h ??= finiteCanonical(Math.max(0, bounds.maxY));
+    if (w === undefined || h === undefined)
+      return refuse('d', 'coordinates must be finite', D_EXPECTED);
+  }
+  return {
+    attrs: {
+      ...attrs,
+      w,
+      h,
+      subPaths: subPaths as unknown as CrystalAttrValue,
+    },
+    problems: [],
+  };
+}
+
+/** Parse side, after `AGENT_DEFAULTS`: the path-data attributes, already lowered, removed. */
+export function stripPathData(
+  type: NodeType,
+  attrs: CrystalAttrs,
+): CrystalAttrs {
+  return type === 'path' && PATH_DATA_ATTRS.some((a) => attrs[a] !== undefined)
+    ? withoutPathData(attrs)
+    : attrs;
+}
+
+function finiteCanonical(value: number): number | undefined {
+  if (!Number.isFinite(value)) return undefined;
+  const rounded = canonicalNumber(value);
+  return Number.isFinite(rounded) ? rounded : undefined;
+}
+
+function canonicalHandle(
+  handle: { x: number; y: number } | null,
+): { x: number; y: number } | null | undefined {
+  if (handle === null) return null;
+  const x = finiteCanonical(handle.x);
+  const y = finiteCanonical(handle.y);
+  return x === undefined || y === undefined ? undefined : { x, y };
+}
+
+/**
+ * `d` through `transform` as the format stores a path: `convertPathD` (arcs and quadratics
+ * as cubics), every number at the canonical 4 decimals, a closed subpath's explicit return
+ * to its start (`… C … x0 y0 Z`, what `subPathsToPathD` prints for a curved closing
+ * segment) folded into its first vertex, and each vertex typed by its handles (`straight`
+ * without any, else `disconnected`). `undefined` when a coordinate is not finite.
+ */
+function readPathD(d: string, transform: string): SubPath[] | undefined {
+  let converted: SubPath[];
+  try {
+    converted = convertPathD(d, transform).subPaths;
+  } catch {
+    return undefined;
+  }
+  const out: SubPath[] = [];
+  for (const subPath of converted) {
+    const vertices: Omit<PathVertex, 'vertexType'>[] = [];
+    for (const vertex of subPath.vertices) {
+      const x = finiteCanonical(vertex.x);
+      const y = finiteCanonical(vertex.y);
+      const handleIn = canonicalHandle(vertex.handleIn);
+      const handleOut = canonicalHandle(vertex.handleOut);
+      if (
+        x === undefined ||
+        y === undefined ||
+        handleIn === undefined ||
+        handleOut === undefined
+      )
+        return undefined;
+      vertices.push({ x, y, handleIn, handleOut });
+    }
+    const first = vertices[0];
+    const last = vertices[vertices.length - 1];
+    if (
+      subPath.closed &&
+      first &&
+      last &&
+      vertices.length > 1 &&
+      first.x === last.x &&
+      first.y === last.y
+    ) {
+      first.handleIn = last.handleIn;
+      vertices.pop();
+    }
+    out.push({
+      closed: subPath.closed,
+      vertices: vertices.map((vertex) => ({
+        ...vertex,
+        vertexType:
+          vertex.handleIn === null && vertex.handleOut === null
+            ? 'straight'
+            : 'disconnected',
+      })),
+    });
+  }
+  return out;
+}
+
+/** `subPaths` with the engine's defaults filled in, or `undefined` when they are not valid. */
+function storedSubPaths(value: CrystalAttrValue): SubPath[] | undefined {
+  const subPaths = withPathSubPathDefaults(value);
+  try {
+    validatePathSubPaths(subPaths, 'subPaths');
+  } catch {
+    return undefined;
+  }
+  return subPaths;
+}
+
+const sameNumber = (a: number, b: number): boolean =>
+  canonicalNumber(a) === canonicalNumber(b);
+
+function sameHandle(
+  a: { x: number; y: number } | null,
+  b: { x: number; y: number } | null,
+): boolean {
+  return sameNumber(a?.x ?? 0, b?.x ?? 0) && sameNumber(a?.y ?? 0, b?.y ?? 0);
+}
+
+const isZeroHandle = (handle: { x: number; y: number } | null): boolean =>
+  sameHandle(handle, null);
+
+/**
+ * A closed subpath whose last vertex sits on its first, joined to it by a zero-length
+ * straight segment, drawn with that vertex folded into the first: what `readPathD` reads
+ * for `… C … x0 y0 Z`. SVG import stores such a path whenever the data returns to its start
+ * with a curve, so without this its `d` never reads back to it.
+ */
+function withoutClosingDuplicate(subPath: SubPath): SubPath {
+  const { vertices } = subPath;
+  const first = vertices[0];
+  const last = vertices[vertices.length - 1];
+  if (
+    !subPath.closed ||
+    vertices.length < 2 ||
+    !first ||
+    !last ||
+    !sameNumber(first.x, last.x) ||
+    !sameNumber(first.y, last.y) ||
+    !isZeroHandle(last.handleOut) ||
+    !isZeroHandle(first.handleIn)
+  )
+    return subPath;
+  return {
+    ...subPath,
+    vertices: [{ ...first, handleIn: last.handleIn }, ...vertices.slice(1, -1)],
+  };
+}
+
+/**
+ * Whether `a` and `b` draw the same path at the format's 4 decimals: what `d` keeps. It
+ * cannot say a vertex's type, a missing handle from a zero one, or the handles an open
+ * subpath's ends carry past its first and last segment, so those are not compared.
+ */
+function sameDrawnPath(a: readonly SubPath[], b: readonly SubPath[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((sa, i) => {
+    const pa = withoutClosingDuplicate(sa);
+    const pb = withoutClosingDuplicate(b[i]!);
+    if (pa.closed !== pb.closed || pa.vertices.length !== pb.vertices.length)
+      return false;
+    const lastIndex = pa.vertices.length - 1;
+    return pa.vertices.every((va, j) => {
+      const vb = pb.vertices[j]!;
+      return (
+        sameNumber(va.x, vb.x) &&
+        sameNumber(va.y, vb.y) &&
+        (!pa.closed && j === 0 ? true : sameHandle(va.handleIn, vb.handleIn)) &&
+        (!pa.closed && j === lastIndex
+          ? true
+          : sameHandle(va.handleOut, vb.handleOut))
+      );
+    });
+  });
+}
+
+/**
+ * `subPathsToPathD` at the format's precision in its shortest spelling: absolute `M L C Z`,
+ * no space around a command, `0.5` as `.5`, and `-` as a separator (`M19.542 .038C23-.362`).
+ */
+function printPathD(subPaths: readonly SubPath[]): string {
+  let out = '';
+  let previous: 'command' | 'number' | undefined;
+  for (const token of subPathsToPathD(subPaths, PRECISION).split(' ')) {
+    if (token === '') continue;
+    if (/^[A-Za-z]$/.test(token)) {
+      out += token;
+      previous = 'command';
+      continue;
+    }
+    const number = token.replace(/^(-?)0\./, '$1.');
+    if (previous === 'number' && !number.startsWith('-')) out += ' ';
+    out += number;
+    previous = 'number';
+  }
+  return out;
+}
+
+/**
+ * The `d` the agent view prints for `subPaths`, or `undefined` when `d` would not read back
+ * to them: an empty subpath, anything `sameDrawnPath` tells apart. What `d` cannot say
+ * (`sameDrawnPath`), `subPathsReconciler` takes back from the node the writer read.
+ */
+export function pathDOf(value: CrystalAttrValue): string | undefined {
+  const subPaths = storedSubPaths(value);
+  if (!subPaths || subPaths.length === 0) return undefined;
+  const d = printPathD(subPaths);
+  if (d === '') return undefined;
+  const read = readPathD(d, '');
+  return read && sameDrawnPath(read, subPaths) ? d : undefined;
+}
+
+/** The paint groups a `Path` written as `d` reads with SVG's defaults rather than its type's. */
+const PATH_PAINTS = ['fill', 'stroke'] as const;
+
+/**
+ * Print side of `lowerPathData`: `subPaths` spelled as `d` when it draws them, with the
+ * fill and stroke stated (a group the attributes leave out at its type default), since a
+ * `Path` written as `d` means SVG's paint where a v1 one means its type's. The caller
+ * keeps it only when it reads back exactly (`printAgentAttrs`).
+ */
+export function printPathData(
+  type: NodeType,
+  attrs: CrystalAttrs,
+): CrystalAttrs {
+  if (type !== 'path' || attrs.subPaths === undefined) return attrs;
+  const d = pathDOf(attrs.subPaths);
+  if (d === undefined) return attrs;
+  const out: Record<string, CrystalAttrValue> = { ...attrs };
+  delete out.subPaths;
+  out.d = d;
+  for (const attr of PATH_PAINTS) {
+    const { members, defaults } = attrGroupDefaults(type, attr);
+    if (members.every((member) => out[member] === undefined))
+      Object.assign(out, defaults);
+  }
+  return out;
+}
+
+/**
+ * Parse side, after `AGENT_DEFAULTS` gave a `d` path SVG's paint: a paint group that ends
+ * up exactly at the type's default is left out, as a node read from the workspace leaves
+ * it, so the agent view's stated default reads back to the same model.
+ */
+export function withoutTypeDefaultPaints(
+  type: NodeType,
+  attrs: CrystalAttrs,
+): CrystalAttrs {
+  let out: Record<string, CrystalAttrValue> | undefined;
+  for (const attr of PATH_PAINTS) {
+    const { members, defaults } = attrGroupDefaults(type, attr);
+    const present = members.filter((member) => attrs[member] !== undefined);
+    if (
+      present.length === 0 ||
+      present.length !== Object.keys(defaults).length ||
+      !present.every((member) => sameCanonical(attrs[member], defaults[member]))
+    )
+      continue;
+    out ??= { ...attrs };
+    for (const member of present) delete out[member];
+  }
+  return out ?? attrs;
+}
+
+/**
+ * `subPaths` read from `d` that draw what the source's draw take the source's back, with
+ * its vertex types and its exact handles (`null` or zero), so an unchanged `d` written back
+ * is no change. Only for a `d` (`reconcileWithSource` runs it only when the text spelled
+ * `subPaths` that way): subPaths written as JSON say all of that themselves.
+ */
+export const subPathsReconciler: SourceReconciler = {
+  attr: 'subPaths',
+  reconcile(written, source) {
+    const read = storedSubPaths(written);
+    const previous = storedSubPaths(source);
+    return read && previous && sameDrawnPath(read, previous)
+      ? source
+      : undefined;
+  },
+};

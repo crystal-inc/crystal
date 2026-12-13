@@ -1429,6 +1429,30 @@ function typeDefaults(
   return cached;
 }
 
+/**
+ * `attr`'s print group (`stroke` with `strokeWidth` / `strokeAlign`) on a `type` node: its
+ * members, and what the text means by leaving the whole group out, the creation default of
+ * each member that reads one.
+ */
+export function attrGroupDefaults(
+  type: NodeType,
+  attr: string,
+): { readonly members: readonly string[]; readonly defaults: CrystalAttrs } {
+  const spec = ATTR_BY_NAME.get(attr);
+  if (!spec) return { members: [], defaults: {} };
+  const group = spec.group ?? spec.attr;
+  const typeDefault = typeDefaults(type, false);
+  const members: string[] = [];
+  const defaults: Record<string, CrystalAttrValue> = {};
+  for (const member of ATTR_SPECS as readonly AttrSpec[]) {
+    if ((member.group ?? member.attr) !== group) continue;
+    members.push(member.attr);
+    const value = typeDefault.get(member.attr);
+    if (value !== undefined) defaults[member.attr] = value;
+  }
+  return { members, defaults };
+}
+
 /** One attribute's canonical value. For geometry a paint's colour counts only through its visibility. */
 function projectAttributeValue(
   spec: AttrSpec,

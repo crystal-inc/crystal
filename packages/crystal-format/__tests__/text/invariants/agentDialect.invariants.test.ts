@@ -39,12 +39,17 @@ it.prop([documentArb], { numRuns: 80 })(
 );
 
 // Parser and printer read one AGENT_DEFAULTS table and one keyword list: what the agent
-// syntax prints, the dialect reads back as the very same document.
+// syntax prints, the dialect reads back, against the document it was printed from (the
+// source a writer always has), as the very same document.
 it.prop([documentArb], { numRuns: 120 })(
   'parse(print(doc, { agentSyntax }), { dialect: "agent" }) is doc, strictly and without diagnostics',
   (doc) => {
     const text = print(doc, { agentSyntax: 'css' });
-    const result = parse(text, { mode: 'strict', dialect: 'agent' });
+    const result = parse(text, {
+      mode: 'strict',
+      dialect: 'agent',
+      sourceDocuments: [doc],
+    });
     expect(result.diagnostics).toEqual([]);
     expect(documentEquals(result.doc, doc)).toBe(true);
     expect(print(result.doc, { agentSyntax: 'css' })).toBe(text);

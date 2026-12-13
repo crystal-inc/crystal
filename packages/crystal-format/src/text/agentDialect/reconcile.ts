@@ -1,6 +1,7 @@
 import type { NodeType } from '@repo/engine/nodes';
 import type { CrystalAttrValue, CrystalAttrs } from '../../model/types';
 import { PAINT_RECONCILERS } from './paints/reconcilers';
+import { subPathsReconciler } from './pathData';
 
 /**
  * One attribute whose agent spelling can lose representation details that do not change
@@ -18,11 +19,13 @@ export interface SourceReconciler {
 }
 
 /**
- * THE reconcilers the agent dialect applies, each arriving with the spelling it reconciles:
- * `fill`, `stroke` and `effects` written as CSS lists (`paints/`).
+ * THE reconcilers the agent dialect applies, each arriving with the spelling that loses
+ * the details it takes back: `fill`, `stroke` and `effects` written as CSS lists
+ * (`paints/`), `subPaths` written as `d` (`pathData.ts`).
  */
 export const SOURCE_RECONCILERS: readonly SourceReconciler[] = [
   ...PAINT_RECONCILERS,
+  subPathsReconciler,
 ];
 
 /**
@@ -31,20 +34,22 @@ export const SOURCE_RECONCILERS: readonly SourceReconciler[] = [
  * view back is no change. Like `lowerInlineReferences(attrs, fallbackAttrs)`, it needs the
  * node the writer read; without one (a new node, another type) `attrs` stands.
  *
- * `only`, when given, limits it to the attributes the text spelled in the dialect: a value
- * written in v1 already says everything it means and is read exactly as v1 reads it.
+ * `spelled` is the attributes the text spelled in the dialect (`fill` in CSS, `subPaths` as
+ * `d`); when given, only their reconcilers run: a value written in v1 already says
+ * everything it means and is read exactly as v1 reads it. Every caller reading text passes
+ * it; omitted, every reconciler runs.
  */
 export function reconcileWithSource(
   type: NodeType,
   attrs: CrystalAttrs,
   source: { readonly type: NodeType; readonly attrs: CrystalAttrs } | undefined,
   reconcilers: readonly SourceReconciler[] = SOURCE_RECONCILERS,
-  only?: ReadonlySet<string>,
+  spelled?: ReadonlySet<string>,
 ): CrystalAttrs {
   if (!source || source.type !== type || reconcilers.length === 0) return attrs;
   let result: Record<string, CrystalAttrValue> | undefined;
   for (const reconciler of reconcilers) {
-    if (only && !only.has(reconciler.attr)) continue;
+    if (spelled && !spelled.has(reconciler.attr)) continue;
     const written = attrs[reconciler.attr];
     const previous = source.attrs[reconciler.attr];
     if (written === undefined || previous === undefined) continue;
