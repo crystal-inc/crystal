@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import {
+  absorbAfterPlacing,
   absorbOverlappingNodes,
   prepareSiblingAbsorption,
+  prepareSiblingAbsorptions,
 } from '../../src/operations/absorbOverlappingNodes';
 import {
   applyPreparedSiblingReparent,
@@ -337,5 +339,41 @@ describe('absorbOverlappingNodes', () => {
 
     expect(getParentingConfig(frame).absorbsSiblingsOnPlace).toBe(false);
     expect(prepareSiblingAbsorption(graph, frame.id)).toBeNull();
+  });
+});
+
+describe('prepareSiblingAbsorptions: layers placed together', () => {
+  const box = (x: number, size: number) => ({
+    transform: { x, y: 0, width: size, height: size, rotation: 0 },
+  });
+
+  it('lets every placed section absorb, never a layer placed with it', () => {
+    const graph = createStandaloneSceneGraph();
+    const a = createNode('section', box(0, 200));
+    const b = createNode('section', box(500, 200));
+    const placedRect = createNode('rect', box(20, 20));
+    const stillA = createNode('rect', box(60, 20));
+    const stillB = createNode('rect', box(560, 20));
+    for (const node of [a, b, placedRect, stillA, stillB]) graph.addNode(node);
+
+    absorbAfterPlacing(graph, [placedRect.id, a.id, b.id]);
+
+    expect(graph.getNode(stillA.id)!.parentId).toBe(a.id);
+    expect(graph.getNode(stillB.id)!.parentId).toBe(b.id);
+    expect(graph.getNode(placedRect.id)!.parentId).toBeNull();
+  });
+
+  it('gives an overlapped layer to one section only and skips the excluded', () => {
+    const graph = createStandaloneSceneGraph();
+    const a = createNode('section', box(0, 200));
+    const b = createNode('section', box(100, 200));
+    const shared = createNode('rect', box(120, 20));
+    const source = createNode('rect', box(140, 20));
+    for (const node of [a, b, shared, source]) graph.addNode(node);
+
+    const plans = prepareSiblingAbsorptions(graph, [a.id, b.id], [source.id]);
+
+    expect(plans.map((plan) => plan.targetParentId)).toEqual([a.id]);
+    expect(plans[0]!.children.map((child) => child.id)).toEqual([shared.id]);
   });
 });

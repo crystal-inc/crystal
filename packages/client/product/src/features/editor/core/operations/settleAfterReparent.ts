@@ -1,5 +1,5 @@
 import {
-  maybeAbsorbAfterPlace,
+  absorbAfterPlacing,
   pruneEmptyAncestors,
 } from '@repo/engine/operations';
 import type { SceneGraph } from '@repo/engine/scene';
@@ -13,7 +13,8 @@ import {
  * after the nodes have moved and inside the caller's workspace action so they
  * are one undo step with it:
  *
- *  1. a placed section absorbs the siblings it now overlaps,
+ *  1. every placed section absorbs the siblings it now overlaps, never a node
+ *     moved with it,
  *  2. a departed parent that cannot exist empty (a group) is pruned, cascading up,
  *  3. the geometry of both ancestor chains settles (auto layout, hug sizing).
  *
@@ -39,7 +40,7 @@ export function settleAfterReparent(
       currentId = graph.getNode(currentId)?.parentId ?? null;
     }
   }
-  for (const id of input.movedIds) maybeAbsorbAfterPlace(graph, id);
+  absorbAfterPlacing(graph, input.movedIds);
   for (const parentId of departed) pruneEmptyAncestors(graph, parentId);
   materializeSceneGeometry(
     graph,

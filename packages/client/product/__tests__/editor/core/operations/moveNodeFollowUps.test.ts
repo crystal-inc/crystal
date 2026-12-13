@@ -8,6 +8,7 @@ import type { NodeId } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { _moveNode } from '@/features/editor/core/operations/moveNode';
+import { _moveSelection } from '@/features/editor/core/operations/moveSelection';
 
 /**
  * `moveNode` is what plugins and `WorkspaceActions.moveNode` reach. It runs the
@@ -56,6 +57,49 @@ describe('moveNode follow-ups', () => {
     expect(result.ok).toBe(true);
     expect(graph.getNode('section')!.parentId).toBeNull();
     expect(graph.getNode('rect')!.parentId).toBe('section');
+  });
+
+  it('lets every section moved together absorb, but never a layer moved with it', async () => {
+    graph.addNode({
+      ...createTestNode('frame', {
+        transform: { x: 0, y: 0, width: 2000, height: 1000 },
+      }),
+      id: 'holder',
+    });
+    const add = (
+      type: 'section' | 'rect',
+      id: string,
+      x: number,
+      size: number,
+      parentId?: string,
+    ) =>
+      graph.addNode(
+        {
+          ...createTestNode(type, {
+            transform: { x, y: 100, width: size, height: size },
+          }),
+          id,
+        },
+        parentId,
+      );
+    // Inside the frame: two sections and a rectangle over the first one.
+    add('section', 'secA', 100, 400, 'holder');
+    add('section', 'secB', 1000, 400, 'holder');
+    add('rect', 'carried', 150, 50, 'holder');
+    // On the page, where the sections arrive.
+    add('rect', 'stillA', 150, 50);
+    add('rect', 'stillB', 1050, 50);
+
+    await _moveSelection({
+      nodeIds: ['carried', 'secA', 'secB'],
+      anchorId: 'carried',
+      targetParentId: null,
+      dropIndex: graph.getChildIds(null).length,
+    });
+
+    expect(graph.getNode('stillA')!.parentId).toBe('secA');
+    expect(graph.getNode('stillB')!.parentId).toBe('secB');
+    expect(graph.getNode('carried')!.parentId).toBeNull();
   });
 
   it('prunes a group left empty by the move', async () => {

@@ -33,11 +33,11 @@ import {
   type BaseNode,
 } from '@repo/engine/nodes';
 import {
+  absorbAfterPlacing,
   applyPreparedSiblingReparent,
   fixFillOutsideAutoLayout,
-  maybeAbsorbAfterPlace,
   prepareDuplicateForest,
-  prepareSiblingAbsorption,
+  prepareSiblingAbsorptions,
   pruneEmptyAncestors,
   type DuplicateForestFailure,
   type DuplicateForestPlacement,
@@ -832,7 +832,6 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             applyDragPlacementPlan(graph, {
               plan,
               state,
-              nodeId,
               placementFor,
               drawnSize: (id) =>
                 this.multiSelect.getStartBox(
@@ -1770,23 +1769,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     for (const [id, placement] of rootPlacements) {
       if (placement.transform) rootTransforms.set(id, placement.transform);
     }
-    const terminalGraph = this.effectiveGraph(rootTransforms);
-    const unavailableChildIds = new Set([
-      ...frame.rootIds,
-      ...this.active!.sourceRootIds,
-    ]);
-    const absorptions: PreparedSiblingReparent[] = [];
-    for (const resultId of frame.rootIds) {
-      const prepared = prepareSiblingAbsorption(terminalGraph, resultId);
-      if (!prepared) continue;
-      const children = prepared.children.filter(({ id }) => {
-        if (unavailableChildIds.has(id)) return false;
-        unavailableChildIds.add(id);
-        return true;
-      });
-      if (children.length > 0) absorptions.push({ ...prepared, children });
-    }
-    return absorptions;
+    return prepareSiblingAbsorptions(
+      this.effectiveGraph(rootTransforms),
+      frame.rootIds,
+      this.active!.sourceRootIds,
+    );
   }
 
   /**
@@ -2640,7 +2627,6 @@ function applyDragPlacementPlan(
   input: {
     readonly plan: DragPlacementPlan;
     readonly state: SharedEngineContext['state'];
-    readonly nodeId: string;
     readonly placementFor: (parentId: string | null) => ParentPlacement;
     /** The size a carried root (or a copy's source) was drawn at on press. */
     readonly drawnSize: (
@@ -2650,7 +2636,7 @@ function applyDragPlacementPlan(
     readonly materializeDuplicates: ((graph: SceneGraphLike) => boolean) | null;
   },
 ): void {
-  const { plan, state, nodeId } = input;
+  const { plan, state } = input;
   const duplicating = plan.mode === 'Duplicate';
   const departedParents = new Set<string>();
   // Roots that land under a new parent (every copy does).
@@ -2704,7 +2690,9 @@ function applyDragPlacementPlan(
   for (const prepared of plan.absorptions) {
     applyPreparedSiblingReparent(graph, prepared);
   }
-  if (!duplicating) maybeAbsorbAfterPlace(graph, nodeId);
+  // Every carried section absorbs, whichever layer the pointer grabbed, and
+  // none takes a layer carried with it.
+  if (!duplicating) absorbAfterPlacing(graph, plan.parentTargets.keys());
 }
 
 /** Begin one canvas drag from a resolved {@link NodeDragOrigin}; never hit-tests. */

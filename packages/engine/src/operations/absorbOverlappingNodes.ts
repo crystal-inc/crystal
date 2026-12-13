@@ -74,6 +74,45 @@ export function prepareSiblingAbsorption(
   return children.length > 0 ? { targetParentId: absorberId, children } : null;
 }
 
+/**
+ * Prepare the absorptions owed by layers placed together in one action (a
+ * multi-layer drag, a duplicate, a Layers-panel move): every placed absorber
+ * plans its own, and a layer placed in the same action is never absorbed by
+ * one of them, since it was put where it is on purpose. `alsoExclude` names
+ * further layers no absorber may take (a duplicate's sources). Each layer is
+ * taken by at most one absorber, the first placed one that overlaps it. All
+ * plans read the graph as it is, so apply them only after preparing all.
+ */
+export function prepareSiblingAbsorptions(
+  graph: SceneGraphLike,
+  placedIds: Iterable<string>,
+  alsoExclude: Iterable<string> = [],
+): readonly PreparedSiblingReparent[] {
+  const placed = [...placedIds];
+  const unavailable = new Set([...placed, ...alsoExclude]);
+  const absorptions: PreparedSiblingReparent[] = [];
+  for (const id of placed) {
+    const prepared = prepareSiblingAbsorption(graph, id);
+    if (!prepared) continue;
+    const children = prepared.children.filter((child) => {
+      if (unavailable.has(child.id)) return false;
+      unavailable.add(child.id);
+      return true;
+    });
+    if (children.length > 0) absorptions.push({ ...prepared, children });
+  }
+  return absorptions;
+}
+
+/** Apply {@link prepareSiblingAbsorptions} for layers placed together. */
+export function absorbAfterPlacing(
+  graph: SceneGraphLike,
+  placedIds: Iterable<string>,
+): void {
+  for (const prepared of prepareSiblingAbsorptions(graph, placedIds))
+    applyPreparedSiblingReparent(graph, prepared);
+}
+
 export function absorbOverlappingNodes(
   graph: SceneGraphLike,
   absorberId: string,
