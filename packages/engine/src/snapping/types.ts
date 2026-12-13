@@ -33,6 +33,12 @@ export interface SnapConstraints {
   readonly freeEdges?: FreeEdges;
   readonly resizeCoupling?: 'free' | 'uniform';
   readonly minimumSize?: { readonly width: number; readonly height: number };
+  /**
+   * Also snap a moved box to where its gaps to the nearest neighbours on an
+   * axis are equal. Only a move asks for it: a resize or a placement has no
+   * box to centre between its neighbours.
+   */
+  readonly equalSpacing?: boolean;
 }
 export interface SnapMatch {
   readonly axis: SnapAxis;
@@ -41,6 +47,12 @@ export interface SnapMatch {
   readonly sourceId: string;
   readonly movingKey: XKey | YKey;
   readonly targetKey: XKey | YKey;
+  /**
+   * The box's `movingKey` edge lands where its two gaps on `axis` are equal,
+   * between `sourceId` and another neighbour: no target edge is aligned, so
+   * this relation draws no guide line (`computeEqualSpacing` marks it).
+   */
+  readonly equalSpacing?: true;
 }
 export interface SnapCandidate extends SnapMatch {
   readonly delta: number;

@@ -1,6 +1,8 @@
 import type { Bounds } from '../geometry/types';
 import { X_TARGET_KEYS, Y_TARGET_KEYS } from './constants';
 import { getSnapPoints } from './getSnapPoints';
+import { findSpacingNeighbors } from './computeEqualSpacing';
+import { equalSpacingCandidates } from './equalSpacingCandidates';
 import type {
   SnapAxis,
   SnapCandidate,
@@ -36,6 +38,8 @@ export function getMovingSnapKeys(
 const keyOrder = ['left', 'right', 'centerX', 'top', 'bottom', 'centerY'];
 function stableOrder(a: SnapCandidate, b: SnapCandidate): number {
   return (
+    // An aligned edge wins an exact tie: its guide explains the position.
+    Number(a.equalSpacing === true) - Number(b.equalSpacing === true) ||
     (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0) ||
     keyOrder.indexOf(a.movingKey) - keyOrder.indexOf(b.movingKey) ||
     keyOrder.indexOf(a.targetKey) - keyOrder.indexOf(b.targetKey)
@@ -198,5 +202,10 @@ export function resolveSnapCandidates(
       }
     }
   }
+  candidates.push(
+    ...equalSpacingCandidates(bounds, threshold, constraints, (box) =>
+      findSpacingNeighbors(box, targets),
+    ),
+  );
   return resolveCandidateSet(bounds, candidates, constraints);
 }
