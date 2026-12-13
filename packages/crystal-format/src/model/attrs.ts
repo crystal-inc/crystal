@@ -63,6 +63,17 @@ export interface AttrDiagnostic {
    */
   readonly loss?: 'part' | 'value';
   readonly partId?: string;
+  /** What the attribute accepts, when the value was refused (e.g. `"#rrggbb" or [fill, …]`). */
+  readonly expected?: string;
+  /** A short excerpt of the refused value. */
+  readonly got?: string;
+}
+
+/** A refused value with what the attribute accepts (`expected`) and what it was given (`got`). */
+export interface AttrWriteError {
+  readonly message: string;
+  readonly expected: string;
+  readonly got: string;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -133,12 +144,15 @@ export interface AttrSpec<
   ) => readonly { readonly paint: Paint }[] | undefined;
   /** `undefined` = nothing to print for this attribute. */
   read(components: NodeComponents): CrystalAttrValue | undefined;
-  /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */
+  /**
+   * Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an
+   * error message, or an `AttrWriteError` that also says what was expected, to reject.
+   */
   write(
     value: CrystalAttrValue,
     draft: Draft,
     attrs: CrystalAttrs,
-  ): string | undefined;
+  ): string | AttrWriteError | undefined;
 }
 
 // ── value codecs ────────────────────────────────────────────────
@@ -398,6 +412,20 @@ function hexRoundTrips(color: {
 
 const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
+/** What `fill` / `stroke` accept, for a diagnostic's `expected`. */
+export const FILL_EXPECTED = '"#rrggbb", "#rrggbbaa" or [fill, …]';
+export const STROKE_EXPECTED = '"#rrggbb", "#rrggbbaa" or [stroke, …]';
+
+const EXCERPT_CHARS = 40;
+
+/** A short, single-line excerpt of a refused value for a diagnostic's `got`. */
+export function excerptValue(value: CrystalAttrValue): string {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length > EXCERPT_CHARS
+    ? `${text.slice(0, EXCERPT_CHARS - 1)}…`
+    : text;
+}
+
 /** Shared node/span Fill syntax. Rich spans preserve item ids for range bindings. */
 export function fillsToAttrValue(fills: readonly Fill[]): CrystalAttrValue {
   const only = fills.length === 1 ? fills[0]! : null;
@@ -435,7 +463,14 @@ const fillSpec: AttrSpec<'fills'> = {
   },
   write(value, draft) {
     const parsed = fillsFromAttrValue(value);
-    if (parsed.error !== undefined) return parsed.error;
+    if (parsed.error !== undefined)
+      return isArr(value)
+        ? parsed.error
+        : {
+            message: parsed.error,
+            expected: FILL_EXPECTED,
+            got: excerptValue(value),
+          };
     draft.fills = { fills: parsed.fills };
     return undefined;
   },
@@ -470,7 +505,12 @@ const strokeSpec: AttrSpec<'strokes'> = {
   },
   write(value, draft, attrs) {
     if (isStr(value)) {
-      if (!HEX.test(value)) return `stroke: not a hex color: ${value}`;
+      if (!HEX.test(value))
+        return {
+          message: `stroke: not a hex color: ${value}`,
+          expected: STROKE_EXPECTED,
+          got: excerptValue(value),
+        };
       // An invalid companion reports under its OWN name (see `strokeCompanion`); the
       // shorthand itself still builds, with that companion's default in its place.
       const width = isStrokeWidth(attrs.strokeWidth) ? attrs.strokeWidth : 1;
@@ -492,7 +532,11 @@ const strokeSpec: AttrSpec<'strokes'> = {
       draft.strokes = { strokes: value as unknown as Stroke[] };
       return undefined;
     }
-    return 'stroke: expected a hex string or an array of strokes';
+    return {
+      message: 'stroke: expected a hex string or an array of strokes',
+      expected: STROKE_EXPECTED,
+      got: excerptValue(value),
+    };
   },
 };
 
@@ -1315,6 +1359,25 @@ function createAttrNode(type: NodeType, instance: boolean) {
     : base;
 }
 
+/** Finite node/instance default-name catalogue, valid for the process lifetime. */
+const defaultNamesByType = new Map<NodeType | 'instance', string>();
+
+/**
+ * The name a node of `type` gets when its text leaves `name` out: the creation default
+ * `validateNodeAttrs` falls back to (an instance's when `attrs` carries `of` / `ofSet`).
+ */
+export function defaultNodeName(type: NodeType, attrs: CrystalAttrs): string {
+  const instance =
+    type === 'frame' && (attrs.of !== undefined || attrs.ofSet !== undefined);
+  const key = instance ? 'instance' : type;
+  let name = defaultNamesByType.get(key);
+  if (name === undefined) {
+    name = createAttrNode(type, instance).name;
+    defaultNamesByType.set(key, name);
+  }
+  return name;
+}
+
 /** Canonical creation defaults keyed by attribute name. */
 function typeDefaults(
   type: NodeType,
@@ -1491,11 +1554,19 @@ function applyNodeAttrs(
       continue;
     }
     const error = spec.write(value, draft, attrs);
-    if (error)
+    if (typeof error === 'string')
       diagnostics.push({
         code: 'invalid-attr',
         attr: spec.attr,
         message: error,
+      });
+    else if (error)
+      diagnostics.push({
+        code: 'invalid-attr',
+        attr: spec.attr,
+        message: error.message,
+        expected: error.expected,
+        got: error.got,
       });
   }
   for (const key of Object.keys(attrs)) {
