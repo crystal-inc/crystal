@@ -2,7 +2,7 @@
   "appVersion": "1.0.0",
   "sourceCommit": "fb96bb468f46d715b8927ec60e8d1642c7b068a6",
   "file": "canonical.crystal",
-  "sha256": "e6aa5675a694c8558522594ac13643985ef2bc6499991514b2d7bad014f5b1ed",
+  "sha256": "5a233508ab563dcac0a2ac8b5dc48991c442222f6e7367527f9ebe8d536b5cb8",
   "writer": "@repo/crystal-format at sourceCommit (with @repo/engine, @repo/paint, @repo/shared, @repo/workspace at the same commit): print(parse(handwrittenSource, { mode: 'strict' }).doc), no diagnostics, a fixed point of that printer",
   "consumer": "packages/crystal-format/__tests__/text/releasedCanonical.test.ts",
   "synthetic": true

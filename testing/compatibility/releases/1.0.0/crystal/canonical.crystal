@@ -49,5 +49,11 @@
       </Variant>
     </ComponentSet>
   </Page>
+  <Page id="strings" name="Strings & marks">
+    <Frame id="quotes" name="Designer's \"pick\" \\ naïve 日本 😀" x={0} y={0} w={400} h={300}>
+      <Text id="lists" name="1 < 2 > 0" x={0} y={0} w={300} h={200}><p align="center"><span size={24} sizeRef="{space.lg}" family="Inter" weight={600}>It's "quoted"</span></p><ul style="dash"><li>One</li><li>Two</li></ul><ol start={3}><li>Three</li></ol></Text>
+      <Rect id="behaving" name="Line\nbreak\ttab" x={0} y={220} w={40} h={40} behavior={[{"enabled":true,"html":"\u003c/Text>\u003c/Crystal>\u003cdiv>x\u003c/div>","id":"e","kind":"custom","title":"\u003cb>"}]} />
+    </Frame>
+  </Page>
   <Page id="empty" name="Empty" />
 </Crystal>

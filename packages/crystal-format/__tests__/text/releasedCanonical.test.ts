@@ -38,4 +38,20 @@ describe('canonical text written by the 1.0.0 printer', () => {
       expect(documentEquals(agent.doc, v1.doc)).toBe(true);
     }
   });
+
+  // The released strings include `'`, `"`, `\`, control characters, `<` / `>` and non-ASCII,
+  // which decide whether the agent syntax may print a value as `'…'`.
+  it('reads back through the dialect when spelled in the agent syntax', () => {
+    const doc = parse(released, { mode: 'strict' }).doc;
+    for (const inlineReferences of [false, true]) {
+      const spelled = print(doc, { agentSyntax: 'css', inlineReferences });
+      const read = parse(spelled, {
+        mode: 'strict',
+        dialect: 'agent',
+        sourceDocuments: [doc],
+      });
+      expect(read.diagnostics).toEqual([]);
+      expect(documentEquals(read.doc, doc)).toBe(true);
+    }
+  });
 });
