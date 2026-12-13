@@ -71,9 +71,12 @@ it.prop([documentArb], { numRuns: 80 })(
 it.prop([documentArb], { numRuns: 80 })(
   'without agentSyntax the print is canonical v1',
   (doc) => {
+    // v1 alone reads it back to the very document: no attribute needs the dialect. (A
+    // pattern over the text misfires on a `='` inside a JSON string value.)
     const text = print(doc);
-    expect(text).not.toMatch(/ [A-Za-z][A-Za-z0-9_.-]*='/);
-    expect(parse(text, { mode: 'strict' }).diagnostics).toEqual([]);
+    const v1 = parse(text, { mode: 'strict' });
+    expect(v1.diagnostics).toEqual([]);
+    expect(documentEquals(v1.doc, doc)).toBe(true);
   },
   PROPERTY_TIMEOUT_MS,
 );

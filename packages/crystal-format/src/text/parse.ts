@@ -32,7 +32,7 @@ import type {
 import { emptyTextDoc, parseRichText } from './richText';
 import { lineColumn, readTag, skipComment, type TagToken } from './tokenizer';
 import type { TextDialect } from './values';
-import { readAgentAttrs } from './agentDialect/agentAttrs';
+import { AGENT_ONLY_ATTRS, readAgentAttrs } from './agentDialect/agentAttrs';
 import { agentExpected } from './agentDialect/keywords';
 import { reconcileWithSource } from './agentDialect/reconcile';
 import {
@@ -124,10 +124,27 @@ export interface ParseOptions {
   };
 }
 
+/**
+ * A value the agent dialect read, but not exactly as written: it does not refuse the text or
+ * count against `ok`, and a writer is told what was stored instead (plan: `ignored`).
+ */
+export interface ParseIgnored {
+  readonly code: 'converted';
+  readonly message: string;
+  readonly nodeId: string;
+  readonly attr: string;
+  /** Which part of the value, e.g. `layer 2, stop 1`. */
+  readonly detail?: string;
+  readonly line: number;
+  readonly column: number;
+}
+
 export interface ParseResult {
   readonly doc: CrystalDocument;
   readonly diagnostics: readonly ParseDiagnostic[];
   readonly ok: boolean;
+  /** Agent dialect only, and only when non-empty: values stored other than as written. */
+  readonly ignored?: readonly ParseIgnored[];
 }
 
 type Frame =
@@ -184,6 +201,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     return undefined;
   };
   const diagnostics: ParseDiagnostic[] = [];
+  const ignored: ParseIgnored[] = [];
   // Built in place and assembled once at the end: folding through `withNode` copied both
   // Maps per node, which made a parse quadratic in the node count.
   const nodes = new Map<string, CrystalNode>();
@@ -198,7 +216,13 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const seenIds = new Set<string>();
   const compositeNodes = new Map<
     string,
-    { attrs: CrystalAttrs; position: number }
+    {
+      attrs: CrystalAttrs;
+      position: number;
+      /** Agent dialect: what runs on the lowered node before it is reconciled with source. */
+      afterLowering?: (attrs: CrystalAttrs) => CrystalAttrs;
+      spelled?: ReadonlySet<string>;
+    }
   >();
   let produced = 0;
   const inFragment = options.fragment !== undefined;
@@ -303,6 +327,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       if (
         key !== 'name' &&
         !ATTR_BY_NAME.has(key) &&
+        !(dialect === 'agent' && AGENT_ONLY_ATTRS.has(key)) &&
         !(
           type === 'text' &&
           (Object.hasOwn(INLINE_TEXT_FIELDS, key) || key === 'typography')
@@ -333,7 +358,32 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       }
       attrs[key] = finalizeNodeValue(value);
     }
-    if (dialect === 'agent') attrs = { ...readAgentAttrs(type, attrs) };
+    const fallback = sourceNode(id);
+    let agentRead: ReturnType<typeof readAgentAttrs> | undefined;
+    if (dialect === 'agent') {
+      agentRead = readAgentAttrs(type, attrs, {
+        id,
+        ...(fallback ? { source: fallback.attrs } : {}),
+      });
+      attrs = { ...agentRead.attrs };
+      for (const d of agentRead.diagnostics)
+        report('invalid-attr', d.message, tag.start, {
+          nodeId: id,
+          attr: d.attr,
+          expected: d.expected,
+          got: d.got,
+          ...(d.detail === undefined ? {} : { detail: d.detail }),
+        });
+      for (const note of agentRead.notes)
+        ignored.push({
+          code: 'converted',
+          message: note.message,
+          nodeId: id,
+          attr: note.attr,
+          ...(note.detail === undefined ? {} : { detail: note.detail }),
+          ...lineColumn(text, tag.start),
+        });
+    }
     if (Object.keys(textBindings).length > 0) {
       const explicit = attrs.bind;
       if (
@@ -361,7 +411,6 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         ...textBindings,
       };
     }
-    const fallback = sourceNode(id);
     const deferred: Record<string, CrystalAttrValue> = {};
     for (const attr of ['typography', 'effects', 'stroke']) {
       const value = attrs[attr];
@@ -375,18 +424,33 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       if (attr === 'stroke') attrs.stroke = '#000000';
       else delete attrs[attr];
     }
+    const afterLowering = agentRead?.afterLowering;
     if (Object.keys(deferred).length > 0)
-      compositeNodes.set(id, { attrs: deferred, position: tag.start });
+      compositeNodes.set(id, {
+        attrs: deferred,
+        position: tag.start,
+        ...(afterLowering && 'stroke' in deferred ? { afterLowering } : {}),
+        ...(agentRead ? { spelled: agentRead.spelled } : {}),
+      });
     const lowered = lowerInlineReferences(attrs, fallback?.attrs);
     for (const error of lowered.errors)
       report('syntax', error.message, tag.start, {
         nodeId: id,
         attr: error.attr,
       });
-    attrs =
-      dialect === 'agent'
-        ? { ...reconcileWithSource(type, lowered.attrs, fallback) }
-        : lowered.attrs;
+    attrs = lowered.attrs;
+    if (afterLowering && !('stroke' in deferred))
+      attrs = { ...afterLowering(attrs) };
+    if (agentRead)
+      attrs = {
+        ...reconcileWithSource(
+          type,
+          attrs,
+          fallback,
+          undefined,
+          agentRead.spelled,
+        ),
+      };
     if (tag.name === 'Instance' && typeof attrs.of !== 'string')
       report('invalid-attr', 'Instance requires of="<variantId>"', tag.start, {
         nodeId: id,
@@ -970,7 +1034,20 @@ export function parse(text: string, options: ParseOptions): ParseResult {
             nodeId: id,
             attr: error.attr,
           });
-        const node = { ...composite.node, attrs: lowered.attrs };
+        // Agent dialect: stroke attributes written beside a stroke Token apply to the stroke
+        // it lowered to, and the lowered values are reconciled with source only now.
+        let loweredAttrs = deferred.afterLowering
+          ? deferred.afterLowering(lowered.attrs)
+          : lowered.attrs;
+        if (deferred.spelled)
+          loweredAttrs = reconcileWithSource(
+            current.type,
+            loweredAttrs,
+            fallback,
+            undefined,
+            deferred.spelled,
+          );
+        const node = { ...composite.node, attrs: loweredAttrs };
         for (const error of componentsFromAttrs(
           node.type,
           node.attrs,
@@ -993,5 +1070,5 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     }
   }
   const ok = diagnostics.length === 0 || (lenient && produced > 0);
-  return { doc, diagnostics, ok };
+  return { doc, diagnostics, ok, ...(ignored.length > 0 ? { ignored } : {}) };
 }

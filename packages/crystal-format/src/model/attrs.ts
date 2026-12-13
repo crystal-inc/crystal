@@ -410,7 +410,22 @@ function hexRoundTrips(color: {
   );
 }
 
-const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
+/**
+ * The hex a colour prints as, judged on its canonical value (see `hexRoundTrips`): the hex
+ * of `canonicalColor(color)` when it reads back to that same canonical colour, else `null`.
+ */
+export function exactHex(color: {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}): string | null {
+  const canonical = canonicalColor(color);
+  return hexRoundTrips(canonical) ? hexOf(canonical) : null;
+}
+
+/** A hex colour the v1 `fill` / `stroke` shorthand reads: `#rrggbb` or `#rrggbbaa`. */
+export const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /** What `fill` / `stroke` accept, for a diagnostic's `expected`. */
 export const FILL_EXPECTED = '"#rrggbb", "#rrggbbaa" or [fill, …]';
@@ -430,8 +445,8 @@ export function excerptValue(value: CrystalAttrValue): string {
 export function fillsToAttrValue(fills: readonly Fill[]): CrystalAttrValue {
   const only = fills.length === 1 ? fills[0]! : null;
   if (only && only.paint.type === 'solid' && isPlainSolid(only)) {
-    const canonical = canonicalColor(only.paint.color);
-    if (hexRoundTrips(canonical)) return hexOf(canonical);
+    const hex = exactHex(only.paint.color);
+    if (hex !== null) return hex;
   }
   return fills as unknown as CrystalAttrValue;
 }
@@ -476,6 +491,33 @@ const fillSpec: AttrSpec<'fills'> = {
   },
 };
 
+/** The attributes a stroke list prints as, exactly as `stroke` and its companions read it. */
+export interface StrokeAttrs {
+  readonly stroke: CrystalAttrValue;
+  readonly strokeWidth?: number;
+  readonly strokeAlign?: Stroke['position'];
+}
+
+/**
+ * Stroke items as their attributes: `stroke="#hex"` with `strokeWidth` / `strokeAlign`
+ * (each left out at its default) for one plain solid whose canonical colour round-trips
+ * through hex, the JSON list otherwise. `strokes` are the items the text shows.
+ */
+export function strokesToAttrs(strokes: readonly Stroke[]): StrokeAttrs {
+  const only = strokes.length === 1 ? strokes[0]! : null;
+  if (only && only.paint.type === 'solid' && isPlainStroke(only)) {
+    const hex = exactHex(only.paint.color);
+    if (hex !== null && only.weight.kind === 'uniform') {
+      return {
+        stroke: hex,
+        ...(only.weight.value === 1 ? {} : { strokeWidth: only.weight.value }),
+        ...(only.position === 'center' ? {} : { strokeAlign: only.position }),
+      };
+    }
+  }
+  return { stroke: strokes as unknown as CrystalAttrValue };
+}
+
 function isPlainStroke(stroke: Stroke): boolean {
   return (
     stroke.paint.type === 'solid' &&
@@ -495,13 +537,7 @@ const strokeSpec: AttrSpec<'strokes'> = {
   read(components) {
     const stored = components.strokes?.strokes;
     if (stored === undefined) return undefined;
-    const strokes = printedItems(components, 'stroke', stored);
-    const only = strokes.length === 1 ? strokes[0]! : null;
-    if (only && only.paint.type === 'solid' && isPlainStroke(only)) {
-      const canonical = canonicalColor(only.paint.color);
-      if (hexRoundTrips(canonical)) return hexOf(canonical);
-    }
-    return strokes as unknown as CrystalAttrValue;
+    return strokesToAttrs(printedItems(components, 'stroke', stored)).stroke;
   },
   write(value, draft, attrs) {
     if (isStr(value)) {
@@ -566,15 +602,9 @@ function strokeCompanion(
     read(components) {
       const stored = components.strokes?.strokes;
       const strokes = stored && printedItems(components, 'stroke', stored);
-      const only = strokes?.length === 1 ? strokes[0]! : null;
-      if (
-        !only ||
-        only.paint.type !== 'solid' ||
-        !isPlainStroke(only) ||
-        !hexRoundTrips(canonicalColor(only.paint.color))
-      )
+      if (!strokes || typeof strokesToAttrs(strokes).stroke !== 'string')
         return undefined;
-      const value = pick(only);
+      const value = pick(strokes[0]!);
       return value === defaultValue ? undefined : value;
     },
     write(value, _draft, attrs) {

@@ -17,6 +17,7 @@ import { printPrograms } from './programsSection';
 import { printThemes, printTokenSets } from './tokensSection';
 import { inertJson, printAttrValue, type TextDialect } from './values';
 import { printAgentAttrs } from './agentDialect/agentAttrs';
+import { AGENT_STROKE_ATTRS } from './agentDialect/paints/strokes';
 
 export interface PrintOptions {
   /** @internal Shared by the window budget calculation and its final render. */
@@ -43,9 +44,18 @@ export interface PrintOptions {
   readonly programIds?: readonly string[];
 }
 
-const ATTR_ORDER: ReadonlyMap<string, number> = new Map(
-  ATTR_SPECS.map((spec, index) => [spec.attr, index]),
-);
+const ATTR_ORDER: ReadonlyMap<string, number> = new Map([
+  ...ATTR_SPECS.map((spec, index) => [spec.attr, index] as const),
+  // The agent dialect's own stroke attributes print beside the stroke they shape.
+  ...AGENT_STROKE_ATTRS.map(
+    (attr, index) =>
+      [
+        attr,
+        ATTR_SPECS.findIndex((spec) => spec.attr === 'strokeAlign') +
+          (index + 1) / (AGENT_STROKE_ATTRS.length + 1),
+      ] as const,
+  ),
+]);
 
 function orderedAttrKeys(node: CrystalNode): string[] {
   const keys = Object.keys(node.attrs).filter((key) => key !== 'name');
@@ -74,7 +84,13 @@ export function printOpenTag(
     node = { ...node, attrs: compactInlineReferences(node.attrs) };
   const dialect = dialectOf(options);
   if (dialect === 'agent')
-    node = { ...node, attrs: printAgentAttrs(node.type, node.attrs) };
+    node = {
+      ...node,
+      attrs: printAgentAttrs(node.type, node.attrs, {
+        id: node.id,
+        inlineReferences: options.inlineReferences === true,
+      }),
+    };
   const parts = [`<${tag} id=${printAttrValue(node.id, dialect)}`];
   if (node.attrs.name !== undefined)
     parts.push(`name=${printAttrValue(node.attrs.name, dialect)}`);
