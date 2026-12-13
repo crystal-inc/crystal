@@ -117,11 +117,19 @@ export class NativeFixture {
     });
   }
   /** `defaultPort`: start as the app does, at the installation's own address (no fixed `port`). */
-  async start(options: { defaultPort?: number } = {}) {
+  async start(
+    options: {
+      defaultPort?: number;
+      /** Keep this installation's entries in the agent apps under `home` working. */
+      clientName?: string;
+    } = {},
+  ) {
     this.replies = [];
     this.stderr = '';
+    // The app starts its helper with a cleared environment: no PATH (`local_mcp.rs`).
+    const { PATH: _path, ...env } = this.env;
     const child = spawn(process.execPath, [executable, '--native'], {
-      env: this.env,
+      env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.child = child;
@@ -134,11 +142,13 @@ export class NativeFixture {
       apiOrigin: `http://127.0.0.1:${portOf(this.backend)}`,
       hostOrigin,
       dataDirectory: join(this.home, 'relay'),
-      clientName: 'isolated-fixture',
+      clientName: options.clientName ?? 'isolated-fixture',
       ...(options.defaultPort === undefined
         ? { port: 0 }
         : { defaultPort: options.defaultPort }),
-      configureClients: false,
+      configureClients: options.clientName !== undefined,
+      // Agent apps are found only under `home`, never on this Mac.
+      searchPlaces: { applications: [], commands: [] },
       applicationPath: join(this.home, 'fake-editor'),
     });
     this.connection = (await this.next()) as typeof this.connection;
