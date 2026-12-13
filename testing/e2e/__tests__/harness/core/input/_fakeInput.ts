@@ -51,6 +51,9 @@ export function noopPointerInput(): PointerInput {
     async clickControl() {},
     async rightClickControl() {},
     async movePointerTo() {},
+    async beginHover() {
+      return { async release() {} };
+    },
     async clickBounds() {},
     async doubleClick() {},
     async rightClick() {},
@@ -81,6 +84,7 @@ export function noopInput(): Input {
 }
 
 export type RecordedPointerCall =
+  | Readonly<{ method: 'beginHover'; bounds: Rect; keys: readonly string[] }>
   | Readonly<{
       method: 'movePointerTo';
       bounds: Rect;
@@ -145,6 +149,10 @@ export function recordingPointerInput(): RecordingPointerInput {
       async rightClickControl() {},
       async movePointerTo(bounds, at) {
         record({ method: 'movePointerTo', bounds, at });
+      },
+      async beginHover(bounds, ...keys) {
+        record({ method: 'beginHover', bounds, keys });
+        return { async release() {} };
       },
       async clickBounds(bounds, options) {
         record({ method: 'clickBounds', bounds, options });

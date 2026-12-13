@@ -288,10 +288,12 @@ selected explicitly through Layers: Shift-click on the canvas does not enter
 another closed branch. These tests use only public node names,
 published handle accessibility names, panel fields, and final document bounds.
 
+- An edge guide appears while a dragged layer snaps, disappears on release, and Control lets the layer land at the pointer position.
+- Option-hover reveals the gap to a neighbour until key release. Dragging between equally spaced neighbours reveals both matching distances.
+
 These journeys run unchanged on `web-chromium` and `macos-embedded`. Embedded
 reads the same public document bounds while delivering native pointer events
-and keyboard modifiers; no native dialogs, file imports, or pixel comparisons
-are involved.
+and keyboard modifiers. The guide check also samples the rendered canvas.
 
 `option-drag-duplication` covers carrying a copy out from under the
 pointer with Option held.

@@ -4,6 +4,7 @@ export { getSnapPoints } from './getSnapPoints';
 export type { SnapPoints } from './getSnapPoints';
 export { SNAP_THRESHOLD } from './constants';
 export { getObjectSnapThreshold } from './getObjectSnapThreshold';
+export { getEqualSpacingTolerance } from './getEqualSpacingTolerance';
 export type { SnapAxis, SnapLine, SnapResult, SnapTarget } from './types';
 export { computeResizeSnap } from './computeResizeSnap';
 export { getFreeEdges } from './getFreeEdges';

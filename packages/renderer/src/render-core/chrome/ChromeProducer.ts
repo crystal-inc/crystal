@@ -1,3 +1,7 @@
+import {
+  collectHoverMeasurements,
+  measurementChrome,
+} from './collectMeasurementChrome';
 import { holdsStaged } from '../../core/arrivalStaging/holdsStaged';
 import {
   collectRemoteTextChrome,
@@ -23,7 +27,7 @@ import { ContainerLabelPreparation } from './ContainerLabelPreparation';
 import { HoverContourCache } from './hoverContour';
 // packages/renderer/src/render-core/chrome/ChromeProducer.ts
 import { createCacheScope, type CacheSlot } from '@repo/shared';
-import type { SnapLine } from '@repo/engine/snapping';
+import type { EqualSpacingSegment, SnapLine } from '@repo/engine/snapping';
 import type { NodeComponents } from '@repo/engine/nodes';
 import { resolveSceneTarget, sceneTargetKey } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
@@ -102,11 +106,13 @@ interface SelectionInteractionSource {
   readonly autoLayoutPointer?: AutoLayoutPointer | null;
   readonly marquee: MarqueeState | null;
   readonly isHoverSuppressed: boolean;
+  readonly measureOnHover?: boolean;
 }
 
 /** The snap-guides getter exposed by the `'snap'` plugin (`SnapGuideStore`). */
 interface SnapGuideSource {
   getGuides(): readonly SnapLine[];
+  getEqualSpacing?(): readonly EqualSpacingSegment[];
 }
 
 /** The pen-state getter the `'pen-creation'` plugin (PenCreationHandler) exposes. */
@@ -219,9 +225,6 @@ const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
  * AND zoom-invariant world rects so a pure pan / zoom / non-grid edit reuses the
  * cache). The bounded chrome stays per-frame (the marquee / pen rubber-band wakes
  * the loop with an EMPTY dirty, so it must not be gated off).
- *
- * Live-measurement chrome has no gesture producer yet (no gesture computes
- * `Measurement[]` today), so it is not gathered here.
  */
 function createSelectionWorldSummaryReader(
   owner: CacheSlot<SelectionChromePreparation | null>,
@@ -474,11 +477,12 @@ export class ChromeProducer {
     const stagedHover =
       holdsStaged(staging) &&
       staging.isStaged(hoveredNodeId(sceneSelection) ?? '');
+    const selectionInteraction =
+      ctx.getPlugin<SelectionInteractionSource>('selection');
     const hoverSuppressed =
       local !== null ||
       stagedHover ||
-      ctx.getPlugin<SelectionInteractionSource>('selection')
-        ?.isHoverSuppressed === true;
+      selectionInteraction?.isHoverSuppressed === true;
     const hoveredId = hoverSuppressed ? null : hoveredNodeId(sceneSelection);
     const transformActive =
       local !== null &&
@@ -565,6 +569,20 @@ export class ChromeProducer {
     const resolvedHover =
       !suppressHover && hoveredTarget
         ? resolveSceneTarget({ ...sceneRead, target: hoveredTarget })
+        : undefined;
+    const measurements =
+      selectionInteraction?.measureOnHover &&
+      activeTool === 'move' &&
+      !editingPathId &&
+      heldSelection &&
+      resolvedHover &&
+      !sceneSelection.targets.has(sceneTargetKey(resolvedHover.target))
+        ? collectHoverMeasurements(
+            heldSelection.selection,
+            resolvedHover,
+            viewport.scale,
+            this.measure,
+          )
         : undefined;
     const resolvedHoverUsesComponentGeometry =
       resolvedHover !== undefined &&
@@ -760,7 +778,9 @@ export class ChromeProducer {
         }
       : null;
 
-    const snapLines = ctx.getPlugin<SnapGuideSource>('snap')?.getGuides() ?? [];
+    const snap = ctx.getPlugin<SnapGuideSource>('snap');
+    const snapLines = snap?.getGuides() ?? [];
+    const equalSpacing = snap?.getEqualSpacing?.();
 
     const penState =
       ctx.getPlugin<PenPreviewSource>('pen-creation')?.getPenPreviewState() ??
@@ -928,6 +948,9 @@ export class ChromeProducer {
       containerLabels: this.cachedLabels ?? [],
       marquee,
       snapLines,
+      ...(equalSpacing?.length
+        ? measurementChrome(equalSpacing, viewport.scale, true, this.measure)
+        : measurements),
       theme,
       selectionColor,
       componentSelectionColor: COMPONENT_SELECTION_COLOR,
