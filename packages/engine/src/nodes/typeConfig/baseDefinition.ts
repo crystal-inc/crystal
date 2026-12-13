@@ -42,6 +42,7 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
     allowedParentTypes: null,
     scalesDescendants: true,
     constrainsChildren: true,
+    passesConstraintsThrough: false,
     resizeScalesContents: false,
     clipsContent: true,
     boxless: false,

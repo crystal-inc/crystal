@@ -15,6 +15,10 @@ exports[`SVG corpus snapshots > parses heroicons-style-solid.svg to a stable tre
             "opacity": 1,
             "visible": true,
           },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
+          },
           "effects": {
             "effects": [],
           },
@@ -259,6 +263,10 @@ exports[`SVG corpus snapshots > parses inkscape-with-stylesheet.svg to a stable 
             "opacity": 1,
             "visible": true,
           },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
+          },
           "effects": {
             "effects": [],
           },
@@ -378,6 +386,10 @@ exports[`SVG corpus snapshots > parses inkscape-with-stylesheet.svg to a stable 
             "opacity": 1,
             "visible": true,
           },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
+          },
           "effects": {
             "effects": [],
           },
@@ -453,6 +465,10 @@ exports[`SVG corpus snapshots > parses inkscape-with-stylesheet.svg to a stable 
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -594,6 +610,10 @@ exports[`SVG corpus snapshots > parses linear-gradient.svg to a stable tree 1`] 
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -746,6 +766,10 @@ exports[`SVG corpus snapshots > parses lucide-style-stroke.svg to a stable tree 
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -950,6 +974,10 @@ exports[`SVG corpus snapshots > parses material-symbols-filled.svg to a stable t
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -1371,6 +1399,10 @@ exports[`SVG corpus snapshots > parses multi-path-transform.svg to a stable tree
           "children": {
             "clipContent": false,
           },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
+          },
           "effects": {
             "effects": [],
           },
@@ -1447,6 +1479,10 @@ exports[`SVG corpus snapshots > parses phosphor-style-duotone.svg to a stable tr
             "opacity": 1,
             "visible": true,
           },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
+          },
           "effects": {
             "effects": [],
           },
@@ -1522,6 +1558,10 @@ exports[`SVG corpus snapshots > parses phosphor-style-duotone.svg to a stable tr
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -1670,6 +1710,10 @@ exports[`SVG corpus snapshots > parses radial-gradient.svg to a stable tree 1`] 
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],
@@ -1860,6 +1904,10 @@ exports[`SVG corpus snapshots > parses with-clip-path.svg to a stable tree 1`] =
             "locked": false,
             "opacity": 1,
             "visible": true,
+          },
+          "constraints": {
+            "horizontal": "scale",
+            "vertical": "scale",
           },
           "effects": {
             "effects": [],

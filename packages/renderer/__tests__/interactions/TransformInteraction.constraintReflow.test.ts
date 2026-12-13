@@ -41,6 +41,7 @@ import { TransformInteraction } from '../../src/interactions/gestures/TransformI
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { nodeSelection } from '../_sceneSelection';
 import { testCanvasStateProvider } from './_testCanvasStateProvider';
+import { drainNodeChanges } from '../_nodeChanges';
 
 interface TransformOverride {
   x: number;
@@ -573,6 +574,226 @@ describe('TransformInteraction: constraint reflow preview matches commit exactly
     expect(committed.width).toBe(23);
     expect(preview.width).toBe(committed.width);
     expect(preview.x).toBe(committed.x);
+  });
+});
+
+describe('TransformInteraction: constraints reach children inside groups', () => {
+  /** frame f ⊃ group outer(10,20) ⊃ group inner(5,5) ⊃ leaves. */
+  function seedGroups(graph: ReturnType<typeof createStandaloneSceneGraph>) {
+    seedFrame(graph);
+    for (const [id, parentId, transform] of [
+      ['outer', 'f', { x: 10, y: 20, width: 80, height: 60 }],
+      ['inner', 'outer', { x: 5, y: 5, width: 75, height: 55 }],
+    ] as const) {
+      graph.addNode(
+        {
+          ...createNode('group', { transform: { ...transform, rotation: 0 } }),
+          id,
+        },
+        parentId,
+      );
+    }
+    addChild(
+      graph,
+      'scaled',
+      'inner',
+      { x: 0, y: 0, width: 33, height: 20 },
+      { horizontal: 'scale', vertical: 'scale' },
+    );
+    addChild(
+      graph,
+      'pinned',
+      'inner',
+      { x: 55, y: 35, width: 20, height: 20 },
+      { horizontal: 'max', vertical: 'max' },
+    );
+  }
+
+  /** Effective world box of a node, from its effective local chain. */
+  function worldBox(scene: LocalScene, id: string) {
+    let { x, y } = scene.getEffectiveNode(id)!.components.transform;
+    const { width, height } = scene.getEffectiveNode(id)!.components.transform;
+    let parentId = scene.getEffectiveNode(id)!.parentId;
+    while (parentId) {
+      const parent = scene.getEffectiveNode(parentId)!;
+      x += parent.components.transform.x;
+      y += parent.components.transform.y;
+      parentId = parent.parentId;
+    }
+    return { x, y, width, height };
+  }
+
+  it('previews exactly the geometry the commit settles, groups refitting around it', async () => {
+    const graph = createStandaloneSceneGraph();
+    seedGroups(graph);
+    const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
+    const system = new SceneGeometrySystem();
+    system.init(ctx);
+    system.update(emptyDirty());
+    drainNodeChanges(graph);
+
+    const t = new TransformInteraction(ctx);
+    t.onPointerDown(ptr('pointerdown', 100, 100), { x: 100, y: 100 }, RECT);
+    t.onPointerMove(ptr('pointermove', 151, 177), { x: 151, y: 177 }, RECT);
+
+    // Preview: each override is local + the COMMITTED parent offset; decode it
+    // against the previewed parent chain.
+    const overrides = getPresence()!.overrides;
+    const previewWorld = (id: string) => {
+      const node = graph.getNode(id)!;
+      const box = {
+        ...node.components.transform,
+        ...overrides.get(id)?.transform,
+      };
+      let committedOffset = { x: 0, y: 0 };
+      let previewOffset = { x: 0, y: 0 };
+      for (let p = node.parentId; p; p = graph.getNode(p)!.parentId) {
+        const committed = graph.getNode(p)!.components.transform;
+        committedOffset = {
+          x: committedOffset.x + committed.x,
+          y: committedOffset.y + committed.y,
+        };
+      }
+      const parent = node.parentId && graph.getNode(node.parentId);
+      if (parent) {
+        const parentBox = previewWorld(parent.id);
+        previewOffset = { x: parentBox.x, y: parentBox.y };
+      }
+      return {
+        x: box.x - committedOffset.x + previewOffset.x,
+        y: box.y - committedOffset.y + previewOffset.y,
+        width: box.width,
+        height: box.height,
+      };
+    };
+    const preview = {
+      scaled: previewWorld('scaled'),
+      pinned: previewWorld('pinned'),
+    };
+
+    await t.onPointerUp(ptr('pointerup', 151, 177));
+    // The frame the commit wrote, as the engine's dirty tracking hands it on.
+    system.update({
+      ...emptyDirty(),
+      ...drainNodeChanges(graph),
+      isEmpty: false,
+    });
+    const scene = ctx.localScene as LocalScene;
+    const committed = {
+      scaled: worldBox(scene, 'scaled'),
+      pinned: worldBox(scene, 'pinned'),
+    };
+
+    // Frame 100×100 → 151×177. Scale: (15,25,33,20) × (1.51, 1.77), rounded on write.
+    expect(committed.scaled).toEqual({ x: 23, y: 44, width: 50, height: 35 });
+    // Max/max keeps its 10px right and bottom margins in the FRAME.
+    expect(committed.pinned).toEqual({ x: 121, y: 137, width: 20, height: 20 });
+    expect(preview).toEqual(committed);
+    // The groups hug their children again.
+    expect(worldBox(scene, 'outer')).toEqual({
+      x: 23,
+      y: 44,
+      width: 118,
+      height: 113,
+    });
+  });
+
+  it('lets a frame inside a turned group place its own layers, once, in preview and commit alike', async () => {
+    const graph = createStandaloneSceneGraph();
+    seedFrame(graph);
+    const box = (x: number, y: number, width: number, height: number) => ({
+      x,
+      y,
+      width,
+      height,
+      rotation: 0,
+    });
+    graph.addNode(
+      {
+        ...createNode('group', {
+          transform: { ...box(0, 0, 100, 100), rotation: 90 },
+          constraints: { horizontal: 'scale', vertical: 'scale' },
+        }),
+        id: 'turned',
+      },
+      'f',
+    );
+    graph.addNode(
+      {
+        ...createNode('frame', { transform: box(0, 0, 50, 50) }),
+        id: 'nested',
+      },
+      'turned',
+    );
+    graph.addNode(
+      {
+        ...createNode('rect', { transform: box(80, 80, 20, 20) }),
+        id: 'corner',
+      },
+      'turned',
+    );
+    graph.addNode(
+      { ...createNode('rect', { transform: box(10, 10, 10, 10) }), id: 'pin' },
+      'nested',
+    );
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: box(10, 30, 10, 10),
+          constraints: { horizontal: 'scale', vertical: 'scale' },
+        }),
+        id: 'grow',
+      },
+      'nested',
+    );
+    const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
+    const system = new SceneGeometrySystem();
+    system.init(ctx);
+    system.update(emptyDirty());
+    drainNodeChanges(graph);
+
+    const t = new TransformInteraction(ctx);
+    t.onPointerDown(ptr('pointerdown', 100, 100), { x: 100, y: 100 }, RECT);
+    t.onPointerMove(ptr('pointermove', 200, 200), { x: 200, y: 200 }, RECT);
+    const overrides = getPresence()!.overrides;
+    const size = (id: string) => {
+      const { width, height } = {
+        ...graph.getNode(id)!.components.transform,
+        ...overrides.get(id)?.transform,
+      };
+      return { width, height };
+    };
+    const preview = Object.fromEntries(
+      ['nested', 'corner', 'pin', 'grow'].map((id) => [id, size(id)]),
+    );
+
+    await t.onPointerUp(ptr('pointerup', 200, 200));
+    system.update({
+      ...emptyDirty(),
+      ...drainNodeChanges(graph),
+      isEmpty: false,
+    });
+    const scene = ctx.localScene as LocalScene;
+    const local = (id: string) => {
+      const { x, y, width, height } =
+        scene.getEffectiveNode(id)!.components.transform;
+      return { x, y, width, height };
+    };
+
+    // The turned group scales as one unit ×2, the nested frame with it.
+    expect(local('nested')).toEqual({ x: 0, y: 0, width: 100, height: 100 });
+    expect(local('corner')).toEqual({ x: 160, y: 160, width: 40, height: 40 });
+    // The nested frame's own constraints place its layers, applied once.
+    expect(local('pin')).toEqual({ x: 10, y: 10, width: 10, height: 10 });
+    expect(local('grow')).toEqual({ x: 20, y: 60, width: 20, height: 20 });
+    expect(preview).toEqual(
+      Object.fromEntries(
+        ['nested', 'corner', 'pin', 'grow'].map((id) => {
+          const { width, height } = local(id);
+          return [id, { width, height }];
+        }),
+      ),
+    );
   });
 });
 
