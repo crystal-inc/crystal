@@ -535,6 +535,16 @@ face. A static face whose OS/2 weight class differs from its stored weight by a
 CSS weight step or more (static Bold earlier builds stored as "Inter 300") is
 skipped, left in place, and never stored again under that weight.
 
+Every reader draws ONE face per Unicode subset, the same on every replica and
+whatever the stored order. When a document holds two binaries for one subset
+(earlier native builds stored a static face under every weight its text used;
+two devices can store two releases of a family), the face whose bytes are
+closest to the weight wins (a variable face covering it, else the nearest OS/2
+weight class, unreadable bytes last), then the smallest resource id. Of two
+variable faces stored equally far from a weight, the lighter one is reused.
+Saved fallback faces are chosen per tuple by the same rule
+(`selectDocumentFallbackFonts` / `findDocumentFallbackFonts`).
+
 **Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. An entry of the map may instead hold a marker (`encodeStoredImageRef`) naming the SHA-256 its bytes moved to; `getImage` / `loadImage` resolve it through the store, so references to the old key keep working without rewriting any node. `hasImage` answers whether a key is referenced at all, held or moved, and is what producers dedup on. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
 
 ## Page roles and the library page
