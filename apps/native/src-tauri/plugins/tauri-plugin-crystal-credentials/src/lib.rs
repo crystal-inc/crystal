@@ -26,6 +26,32 @@ use locked_store::LockedRefreshTokenStore;
 
 struct CredentialsState(Arc<LockedRefreshTokenStore>);
 
+#[cfg(feature = "e2e-memory-store")]
+fn volatile_session(service: &str) -> bool {
+    std::env::var("CRYSTAL_E2E_VOLATILE_SESSION").as_deref() == Ok("1")
+        && std::env::var("CRYSTAL_E2E_BACKGROUND").as_deref() == Ok("1")
+        && service.starts_with("com.crystal.design.dev.w")
+}
+
+// Only an explicitly opted-in, isolated editor test can use a process-local
+// session. Never fall back on Keychain errors or persist credentials to disk.
+fn session_store(service: String) -> Arc<dyn RefreshTokenStore> {
+    #[cfg(feature = "e2e-memory-store")]
+    if volatile_session(&service) {
+        return Arc::new(store::testing::MemoryStore::default());
+    }
+    Arc::new(KeychainStore::new(service))
+}
+
+#[must_use]
+pub fn library_identity_store(service: String) -> Arc<dyn LocalLibraryIdentityStore> {
+    #[cfg(feature = "e2e-memory-store")]
+    if volatile_session(&service) {
+        return Arc::new(store::testing::MemoryIdentityStore::default());
+    }
+    Arc::new(KeychainIdentityStore::new(service))
+}
+
 /// Keep Security.framework work off the main thread, including when the
 /// credential store is unavailable or the device is locked.
 async fn run_blocking<T: Send + 'static>(
@@ -79,7 +105,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             let directory = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&directory)?;
             app.manage(CredentialsState(Arc::new(LockedRefreshTokenStore::new(
-                Arc::new(KeychainStore::new(service)),
+                session_store(service),
                 directory.join("credentials.lock"),
             ))));
             // Granted here rather than in the app's capability files because
