@@ -102,8 +102,10 @@ export function lowerPathData(
   if (syntax !== undefined) return refuse('d', syntax, D_EXPECTED);
 
   let transform = '';
-  let w = attrs.w;
-  let h = attrs.h;
+  // Typed explicitly: an index-signature read is `CrystalAttrValue` without
+  // `noUncheckedIndexedAccess`, and consumers compile this source without it.
+  let w: CrystalAttrValue | undefined = attrs.w;
+  let h: CrystalAttrValue | undefined = attrs.h;
   if (attrs.viewBox !== undefined) {
     const viewBox =
       typeof attrs.viewBox === 'string' ? parseViewBox(attrs.viewBox) : null;
@@ -122,21 +124,19 @@ export function lowerPathData(
     )
       return refuse('viewBox', 'needs a numeric w and h', VIEW_BOX_EXPECTED);
     const aspect = viewBox.width / viewBox.height;
-    if (w === undefined && h === undefined) {
-      w = viewBox.width;
-      h = viewBox.height;
-    } else if (w === undefined) {
-      w = (h as number) * aspect;
-    } else if (h === undefined) {
-      h = w / aspect;
-    }
-    w = finiteCanonical(w as number);
-    h = finiteCanonical(h as number);
-    if (w === undefined || h === undefined)
+    const width = finiteCanonical(
+      w ?? (h === undefined ? viewBox.width : h * aspect),
+    );
+    const height = finiteCanonical(
+      h ?? (w === undefined ? viewBox.height : w / aspect),
+    );
+    if (width === undefined || height === undefined)
       return refuse('viewBox', 'gives no finite size', VIEW_BOX_EXPECTED);
+    w = width;
+    h = height;
     transform = computeViewBoxTransform(
       viewBox,
-      { width: w, height: h },
+      { width, height },
       parsePreserveAspectRatio(parText),
     );
   }
