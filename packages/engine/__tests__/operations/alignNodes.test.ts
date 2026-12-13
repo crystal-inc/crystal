@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { alignNodes, canAlignNodes } from '../../src/operations/alignNodes';
 import { createNode } from '../../src/nodes/factory';
+import { nodeVisualWorldBounds } from '../../src/operations/shiftAlongAxis';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
@@ -100,7 +101,7 @@ describe('alignNodes', () => {
     );
   });
 
-  it('aligns a single rotated child in the local axes of its rotated parent', () => {
+  it('aligns a single rotated child to the parent edge drawn on that side, under a rotated parent', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       transform: { x: 300, y: 120, width: 200, height: 100, rotation: 90 },
@@ -111,21 +112,67 @@ describe('alignNodes', () => {
     graph.addNode(frame);
     graph.addNode(child, frame.id);
     const ids = [child.id];
-    // Rotation about the centre gives a visual box (40,5) – (60,45).
-    for (const [anchor, x, y] of [
-      ['start', -10, 10],
-      ['center', 80, 40],
-      ['end', 170, 70],
+    // Rotation about the centre gives a box (40,5) – (60,45) in the parent.
+    // The parent's local x is drawn downwards and its local y leftwards, so a
+    // horizontal align moves along y (reversed) and a vertical one along x.
+    for (const [anchor, y, x] of [
+      ['start', 70, -10],
+      ['center', 40, 80],
+      ['end', 10, 170],
     ] as const) {
-      expect(
-        alignNodes(graph, ids, 'horizontal', anchor).get(child.id)?.x,
-      ).toBeCloseTo(x);
-      expect(
-        alignNodes(graph, ids, 'vertical', anchor).get(child.id)?.y,
-      ).toBeCloseTo(y);
+      const horizontal = alignNodes(graph, ids, 'horizontal', anchor);
+      expect(horizontal.get(child.id)?.x).toBeUndefined();
+      expect(horizontal.get(child.id)?.y).toBeCloseTo(y);
+      const vertical = alignNodes(graph, ids, 'vertical', anchor);
+      expect(vertical.get(child.id)?.y).toBeUndefined();
+      expect(vertical.get(child.id)?.x).toBeCloseTo(x);
     }
     expect(alignNodes(graph, [frame.id], 'horizontal', 'end').size).toBe(0);
   });
+
+  it.each([
+    ['upright', { rotation: 0 }],
+    ['flipped', { rotation: 0, flipHorizontal: true }],
+    ['rotated a quarter turn', { rotation: 90 }],
+    ['upside down', { rotation: 180 }],
+    ['rotated three quarters', { rotation: 270 }],
+  ] as const)(
+    'puts a lone child on the parent edge the button names when the parent is %s',
+    (_, pose) => {
+      const graph = createStandaloneSceneGraph();
+      const frame = createNode('frame', {
+        transform: { x: 300, y: 120, width: 200, height: 100, ...pose },
+      });
+      const child = createNode('rect', {
+        transform: { x: 30, y: 15, width: 40, height: 20, rotation: 0 },
+      });
+      graph.addNode(frame);
+      graph.addNode(child, frame.id);
+      const original = { ...child.components.transform };
+      const parentBox = nodeVisualWorldBounds(graph, frame.id)!;
+      for (const axis of ['horizontal', 'vertical'] as const) {
+        for (const anchor of ['start', 'center', 'end'] as const) {
+          const move = alignNodes(graph, [child.id], axis, anchor).get(
+            child.id,
+          );
+          graph.updateComponent(child.id, 'transform', { ...move });
+          const box = nodeVisualWorldBounds(graph, child.id)!;
+          const [start, size, parentStart, parentSize] =
+            axis === 'horizontal'
+              ? [box.x, box.width, parentBox.x, parentBox.width]
+              : [box.y, box.height, parentBox.y, parentBox.height];
+          const fraction = { start: 0, center: 0.5, end: 1 }[anchor];
+          expect(start + size * fraction).toBeCloseTo(
+            parentStart + parentSize * fraction,
+          );
+          graph.updateComponent(child.id, 'transform', {
+            x: original.x,
+            y: original.y,
+          });
+        }
+      }
+    },
+  );
 
   it('keeps the selected siblings together separately in each parent', () => {
     const graph = createStandaloneSceneGraph();

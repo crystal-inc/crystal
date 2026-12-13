@@ -3,7 +3,9 @@ import type { BaseNode } from '../nodes/types';
 import {
   computeCombinedBounds,
   getNodePositionBoundsInParent,
+  nodeWorldAffine,
   unionBounds,
+  type Affine2D,
   type Bounds,
 } from '../geometry';
 import { flowContainerOf } from '../layout/access';
@@ -60,7 +62,39 @@ function anchorPosition(
   );
 }
 
-/** Move each sibling set as one block in the parent's own coordinate system. */
+const OPPOSITE_ANCHOR: Record<AlignAnchor, AlignAnchor> = {
+  start: 'end',
+  center: 'center',
+  end: 'start',
+};
+
+/**
+ * The parent axis and anchor that carry an on-screen alignment: the parent
+ * axis drawn closest to the requested one, with its anchor swapped when that
+ * axis is drawn reversed. "Align left" thus reaches the edge drawn on the left
+ * under a rotated or flipped parent, as it does for a multi-layer selection.
+ */
+function parentAlignment(
+  parentWorld: Affine2D,
+  axis: AlignAxis,
+  anchor: AlignAnchor,
+): { axis: AlignAxis; anchor: AlignAnchor } {
+  const { a, b, c, d } = parentWorld;
+  // How far each local axis runs along the requested world axis.
+  const alongX = (axis === 'horizontal' ? a : b) / (Math.hypot(a, b) || 1);
+  const alongY = (axis === 'horizontal' ? c : d) / (Math.hypot(c, d) || 1);
+  const horizontal =
+    axis === 'horizontal'
+      ? Math.abs(alongX) >= Math.abs(alongY)
+      : Math.abs(alongX) > Math.abs(alongY);
+  const reversed = (horizontal ? alongX : alongY) < 0;
+  return {
+    axis: horizontal ? 'horizontal' : 'vertical',
+    anchor: reversed ? OPPOSITE_ANCHOR[anchor] : anchor,
+  };
+}
+
+/** Move each sibling set as one block inside its parent's box. */
 function alignToParents(
   graph: SceneGraphLike,
   ids: readonly string[],
@@ -76,15 +110,20 @@ function alignToParents(
     else siblings.set(node.parentId, [node]);
   }
   const out = new Map<string, AlignDelta>();
-  const field = axis === 'horizontal' ? 'x' : 'y';
   for (const [parentId, nodes] of siblings) {
     const parent = graph.getNode(parentId);
     const block = unionBounds(nodes.map(getNodePositionBoundsInParent));
     if (!parent || !block) continue;
+    const local = parentAlignment(
+      nodeWorldAffine(graph, parentId),
+      axis,
+      anchor,
+    );
+    const field = local.axis === 'horizontal' ? 'x' : 'y';
     const { width, height } = parent.components.transform;
     const offset =
-      anchorPosition({ x: 0, y: 0, width, height }, axis, anchor) -
-      anchorPosition(block, axis, anchor);
+      anchorPosition({ x: 0, y: 0, width, height }, local.axis, local.anchor) -
+      anchorPosition(block, local.axis, local.anchor);
     if (!Number.isFinite(offset) || Math.abs(offset) <= 1e-9) continue;
     for (const node of nodes) {
       out.set(node.id, { [field]: node.components.transform[field] + offset });
