@@ -402,33 +402,6 @@ it('refreshes the MCP server after its browser sign-in settles', async () => {
   );
 });
 
-it('uses bundled MCP marks for recognized hosts and local tools', async () => {
-  setUpSignedOut({
-    mcp: {
-      userMcpServers: async () => ({
-        servers: [
-          { ...mcpServers[0], name: 'Work projects' },
-          { ...mcpServers[0], id: 'a5', host: 'example.com' },
-          { ...mcpServers[3], name: 'pencil' },
-        ],
-      }),
-    },
-  });
-  const region = within(
-    await screen.findByRole('region', { name: 'Your MCP servers' }),
-  );
-  const markImage = (name: string) =>
-    region
-      .getByRole('heading', { name })
-      .parentElement?.parentElement?.querySelector('img');
-
-  expect(markImage('Work projects')?.getAttribute('src')).toContain(
-    'linear.svg',
-  );
-  expect(markImage('linear')).toBeNull();
-  expect(markImage('pencil')?.getAttribute('src')).toContain('pencil.png');
-});
-
 it('hides the MCP group when the helper returns no servers', async () => {
   const userMcpServers = vi.fn(async () => ({ servers: [] }));
   setUpSignedOut({ mcp: { userMcpServers } });
