@@ -24,6 +24,7 @@ src/
 │                inlineData.ts (data URLs shown as handles, and resolved back)
 │                programs.ts (canonical program definitions, which programs a node uses)
 ├── text/        values, tokenizer, parse (strict / lenient), print (canonical), richText, tokensSection, programsSection
+│   └── agentDialect/  the agent dialect: AGENT_DEFAULTS, keywords, reconcile with source
 ├── diff/        patch types, diff, applyPatchToModel (pure), merge3, reorder (sibling-order + fewest-moves)
 ├── scene/       fromWorkspace, nodeConversion, tokensConversion, applyPatch, CrystalProjection, assets
 ├── window/      readWindow(): focus + ancestors + nearest siblings expanded, the rest collapsed to one line
@@ -46,6 +47,17 @@ src/
 - `parse(…, { mode: 'lenient' })` never throws: it closes a truncated tail, generates missing ids, renames duplicates and drops invalid attributes, each with a diagnostic carrying the node id and attribute name. A `layout` / `stroke` companion (`gap`, `strokeWidth`, …) validates its own value and is reported, and dropped, under its own name, the primary keeping that companion's default; after each drop the node is re-validated (bounded by its attribute count), so a companion orphaned by a dropped primary goes too and each dropped attribute is reported once.
 - `componentsFromAttrs` checks JSON fills / strokes / effects and `blend` with a MINIMAL shape check (`model/paintShape.ts`): a known paint type with its required fields (a program paint/effect has exactly its own keys and well-formed `inputs`), a known blend mode / effect type. Full component validation is engine-owned (see Known follow-ups).
 - Canonical JSON, for equality and printing, goes through `model/canonical.ts` only: an explicit per-string budget sized to the engine's serialized-document bound (a data-URL image `src` or a long text run is an ordinary value), and `undefined` treated as absent.
+
+## The agent dialect
+
+`parse(text, { dialect: 'agent' })` reads the language an agent writes; `print(doc, { agentSyntax: 'css' })` prints the agent view in it. The `.crystal` file, the canonical `print` (no `agentSyntax`) and every text a shipped client reads (geometry, `look`, stored captures) stay v1 byte for byte, and file import never reads the dialect. The dialect is additive: every v1 text means the same read through it (`__tests__/text/invariants/agentDialect.invariants.test.ts`, and on text the 1.0.0 printer wrote, `testing/compatibility/releases/1.0.0/crystal/` via `releasedCanonical.test.ts`). What it adds:
+
+- `'…'` attribute values (any tag, `<span>` included), read verbatim up to the next `'`: no escapes. The agent syntax prints a string so when it holds no `'` and no control character, else as the JSON string. v1 keeps reading a leading `'` as part of a lenient bare literal.
+- `fill="none"` / `stroke="none"`: the empty paint list (`fill={[]}`), which the agent syntax prints that way (`agentDialect/keywords.ts`).
+- `AGENT_DEFAULTS` (`agentDialect/defaults.ts`): THE table of attributes the dialect lets a writer leave out, each with the value its omission means for a node in context. Parse fills an entry in when the text leaves it out; the agent syntax leaves an attribute out when the node holds exactly that value, and prints it after all whenever filling the defaults back in would not reproduce the node. An entry may only state what v1 already means by the omission or give meaning to syntax v1 never had. Today: `name`, the node type's creation name (what v1 parse gives an unnamed node).
+- Reconcile with source (`agentDialect/reconcile.ts`): after inline references are lowered, `reconcileWithSource` takes from the node the writer read (the first of `sourceDocuments` holding the id, the same node `lowerInlineReferences` falls back to) every attribute a `SOURCE_RECONCILERS` entry recognises as an unchanged echo that differs only in representation, so reading a view back is no change. The table is empty until a spelling that loses such a detail exists; each reconciler arrives with that spelling.
+
+A refused value's diagnostic also carries `expected` (what the reader accepts) and `got` (a short excerpt), with `detail` naming the part of the value when it has parts: tokenizer value errors, and `fill` / `stroke` values (`AttrWriteError` from `AttrSpec.write`), whose `expected` gains `"none"` in the dialect. Messages are unchanged.
 
 ## Patches
 

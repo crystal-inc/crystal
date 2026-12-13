@@ -1,0 +1,59 @@
+<Crystal version="1" baseFontSize={16}>
+  <Tokens id="core" name="Core">
+    color color {
+      brand: #5b6cff;
+      ink: #0b1020;
+      paper: #ffffff;
+    }
+    number space {
+      lg: 24;
+      md: 16;
+    }
+  </Tokens>
+  <Tokens id="dark" name="Dark" status="disabled">
+    color color {
+      paper: #11151f;
+    }
+  </Tokens>
+  <Themes>
+    <ThemeGroup id="mode" name="Mode" active="light">
+      <Theme id="light" name="Light" sets={{"core":"enabled","dark":"disabled"}} />
+      <Theme id="night" name="Night" sets={{"core":"enabled","dark":"enabled"}} />
+    </ThemeGroup>
+  </Themes>
+  <Page id="home" name="Home">
+    <Frame id="hero" name="Hero" x={0} y={0} w={1200} h={630} fill="#0b1020" clip={true} layout="column" justify="center" align="start" padding={[64,72,64,72]} gap={24} wSizing="fixed" hSizing="fixed" bind={{"fill:fill:paint":{"source":"{color.ink}"}}}>
+      <Text id="hero-title" name="Headline" x={72} y={64} w={640} h={128} sizeW="fill" autoResize="auto-height">Design <b>together</b> on one <span fill="#5b6cff">canvas</span></Text>
+      <Text id="hero-sub" name="Subhead" x={72} y={216} w={640} h={48}><p>First line</p><p>Second &amp; last &lt;line&gt;</p></Text>
+      <Frame id="hero-tags" name="Tags" x={72} y={288} w={300} h={40} layout="row" align="center" padding={0} gap={8}>
+        <Instance id="tag-free" name="Tag" x={0} y={0} w={120} h={32} of="tag-default" ofSet="tag" />
+        <Instance id="tag-mac" name="Tag" x={128} y={0} w={120} h={32} of="tag-default" ofSet="tag" overrides={[{"field":"content","kind":"text-field","layer":"tag-label","value":"macOS"}]} />
+      </Frame>
+      <Rect id="hero-card" name="Card" x={640} y={136} w={480} h={320} opacity={0.9} fill={[{"opacity":1,"paint":{"angle":45,"stops":[{"color":{"a":1,"b":0.9,"g":0.4,"r":0.2},"id":"s0","position":0},{"color":{"a":0,"b":0.9,"g":0.4,"r":0.2},"id":"s1","position":1}],"type":"linear-gradient"},"visible":true}]} stroke="#ffffff" strokeWidth={2} strokeAlign="inside" effects={[{"color":{"a":0.25,"b":0,"g":0,"r":0},"offset":{"x":0,"y":12},"radius":32,"spread":-8,"type":"dropShadow","visible":true}]} radius={[16,16,0,0]} absolute={true} />
+    </Frame>
+    <Ellipse id="dot" name="Dot" x={1300} y={40} w={24} h={24} fill="#5b6cff" />
+    <Line id="rule" name="Rule" x={1300} y={100} w={200} h={0} stroke="#0b1020" />
+    <Path id="mark" name="Mark" x={1300} y={140} w={24} h={24} fill={[]} stroke="#7dd3fc" strokeWidth={2} subPaths={[{"closed":false,"vertices":[{"handleIn":null,"handleOut":null,"vertexType":"straight","x":5,"y":12},{"handleIn":{"x":-2,"y":-1},"handleOut":{"x":2,"y":-1},"vertexType":"mirrored","x":10,"y":17},{"handleIn":null,"handleOut":null,"vertexType":"straight","x":20,"y":7}]}]} />
+    <Group id="pair" name="Pair" x={1300} y={200} w={100} h={40}>
+      <Rect id="pair-a" name="A" x={0} y={0} w={40} h={40} rotation={15} visible={false} blend="multiply" fill="#ff0000" />
+      <Rect id="pair-b" name="B" x={60} y={0} w={40} h={40} locked={true} fill="#00ff0080" />
+    </Group>
+  </Page>
+  <Page id="library" name="Library">
+    <ComponentSet id="tag" name="Tag" x={0} y={0} w={300} h={100} defaultVariant="tag-default" axes={[{"name":"Kind","values":["Default","Accent"]}]}>
+      <Variant id="tag-default" name="Kind=Default" x={20} y={20} w={120} h={32} fill="#ffffff" radius={999} layout="row" align="center" padding={[6,12,6,12]} gap={6} variant={{"Kind":"Default"}}>
+        <Text id="tag-label" name="Label" x={12} y={6} w={96} h={20}>Free</Text>
+      </Variant>
+      <Variant id="tag-accent" name="Kind=Accent" x={160} y={20} w={120} h={32} fill="#5b6cff" radius={999} layout="row" align="center" padding={[6,12,6,12]} gap={6} variant={{"Kind":"Accent"}}>
+        <Text id="tag-accent-label" name="Label" x={12} y={6} w={96} h={20}>New</Text>
+      </Variant>
+    </ComponentSet>
+  </Page>
+  <Page id="strings" name="Strings & marks">
+    <Frame id="quotes" name="Designer's \"pick\" \\ naïve 日本 😀" x={0} y={0} w={400} h={300}>
+      <Text id="lists" name="1 < 2 > 0" x={0} y={0} w={300} h={200}><p align="center"><span size={24} sizeRef="{space.lg}" family="Inter" weight={600}>It's "quoted"</span></p><ul style="dash"><li>One</li><li>Two</li></ul><ol start={3}><li>Three</li></ol></Text>
+      <Rect id="behaving" name="Line\nbreak\ttab" x={0} y={220} w={40} h={40} behavior={[{"enabled":true,"html":"\u003c/Text>\u003c/Crystal>\u003cdiv>x\u003c/div>","id":"e","kind":"custom","title":"\u003cb>"}]} />
+    </Frame>
+  </Page>
+  <Page id="empty" name="Empty" />
+</Crystal>

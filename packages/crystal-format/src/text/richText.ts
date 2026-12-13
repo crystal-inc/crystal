@@ -6,7 +6,12 @@ import type { CrystalAttrValue, CrystalTextDoc } from '../model/types';
 import { canonicalizeAttributeValue } from '../model/numbers';
 import { SILENT_PRECISION, type PrecisionPolicy } from '../model/precision';
 import { readTag } from './tokenizer';
-import { escapeText, printAttrValue, unescapeText } from './values';
+import {
+  escapeText,
+  printAttrValue,
+  unescapeText,
+  type TextDialect,
+} from './values';
 
 type Mark = {
   type: string;
@@ -286,7 +291,7 @@ export function canonicalizeNodeText(
 
 // ── print ───────────────────────────────────────────────────────
 
-function printRun(run: Run): string {
+function printRun(run: Run, dialect: TextDialect): string {
   let inner = escapeText(run.text);
   const spanAttrs: string[] = [];
   const wrappers: string[] = [];
@@ -321,10 +326,12 @@ function printRun(run: Run): string {
     else {
       const attr = MARK_TO_SPAN.get(mark.type as never)!;
       spanAttrs.push(
-        `${attr}=${printAttrValue(mark.type === 'fills' ? fillsToAttrValue(mark.attrs.value as Fill[]) : (mark.attrs.value as CrystalAttrValue))}`,
+        `${attr}=${printAttrValue(mark.type === 'fills' ? fillsToAttrValue(mark.attrs.value as Fill[]) : (mark.attrs.value as CrystalAttrValue), dialect)}`,
       );
       if (mark.attrs.tokenRef !== null)
-        spanAttrs.push(`${attr}Ref=${printAttrValue(mark.attrs.tokenRef)}`);
+        spanAttrs.push(
+          `${attr}Ref=${printAttrValue(mark.attrs.tokenRef, dialect)}`,
+        );
     }
   }
   if (spanAttrs.length) inner = `<span ${spanAttrs.join(' ')}>${inner}</span>`;
@@ -332,55 +339,71 @@ function printRun(run: Run): string {
   return inner;
 }
 
-function printParagraphAttrs(p: Paragraph): string {
+function printParagraphAttrs(p: Paragraph, dialect: TextDialect): string {
   const parts: string[] = [];
   if (p.attrs.textAlign !== 'left')
-    parts.push(`align=${printAttrValue(p.attrs.textAlign)}`);
+    parts.push(`align=${printAttrValue(p.attrs.textAlign, dialect)}`);
   if (p.attrs.paragraphSpacing !== 0)
-    parts.push(`spacing=${printAttrValue(p.attrs.paragraphSpacing)}`);
+    parts.push(`spacing=${printAttrValue(p.attrs.paragraphSpacing, dialect)}`);
   if (p.attrs.paragraphIndent !== 0)
-    parts.push(`indent=${printAttrValue(p.attrs.paragraphIndent)}`);
+    parts.push(`indent=${printAttrValue(p.attrs.paragraphIndent, dialect)}`);
   if (p.attrs.textWrapStrategy)
-    parts.push(`wrap=${printAttrValue(p.attrs.textWrapStrategy)}`);
+    parts.push(`wrap=${printAttrValue(p.attrs.textWrapStrategy, dialect)}`);
   return parts.length ? ` ${parts.join(' ')}` : '';
 }
 
-function printBlock(block: Block, inList: boolean): string {
+function printBlock(
+  block: Block,
+  inList: boolean,
+  dialect: TextDialect,
+): string {
   if (block.type === 'paragraph') {
-    const inner = (block.content ?? []).map(printRun).join('');
-    return inList && printParagraphAttrs(block) === ''
+    const inner = (block.content ?? [])
+      .map((run) => printRun(run, dialect))
+      .join('');
+    return inList && printParagraphAttrs(block, dialect) === ''
       ? inner
-      : `<p${printParagraphAttrs(block)}>${inner}</p>`;
+      : `<p${printParagraphAttrs(block, dialect)}>${inner}</p>`;
   }
   const items = block.content
     .map((item) => {
       const parts: string[] = [];
       if (item.attrs.listStyle !== null)
-        parts.push(`style=${printAttrValue(item.attrs.listStyle)}`);
+        parts.push(`style=${printAttrValue(item.attrs.listStyle, dialect)}`);
       if (item.attrs.listSpacing !== 0)
-        parts.push(`spacing=${printAttrValue(item.attrs.listSpacing)}`);
+        parts.push(
+          `spacing=${printAttrValue(item.attrs.listSpacing, dialect)}`,
+        );
       // The unwrapped (no `<p>`) paragraph shorthand is only unambiguous when it is the
       // SOLE block in the list item, parsing recovers at most one implicit leading
       // paragraph from raw `<li>` text, so a second sibling block (even an empty
       // default-attrs paragraph) must always be explicitly wrapped or it is lost on parse.
       const only = item.content.length === 1 ? item.content[0]! : null;
       const inner = only
-        ? printBlock(only, true)
-        : item.content.map((b) => printBlock(b, false)).join('');
+        ? printBlock(only, true, dialect)
+        : item.content.map((b) => printBlock(b, false, dialect)).join('');
       return `<li${parts.length ? ` ${parts.join(' ')}` : ''}>${inner}</li>`;
     })
     .join('');
   return block.type === 'bullet_list'
-    ? `<ul${block.attrs.bulletStyle === 'dot' ? '' : ` style=${printAttrValue(block.attrs.bulletStyle)}`}>${items}</ul>`
-    : `<ol${block.attrs.order === 1 ? '' : ` start=${printAttrValue(block.attrs.order)}`}>${items}</ol>`;
+    ? `<ul${block.attrs.bulletStyle === 'dot' ? '' : ` style=${printAttrValue(block.attrs.bulletStyle, dialect)}`}>${items}</ul>`
+    : `<ol${block.attrs.order === 1 ? '' : ` start=${printAttrValue(block.attrs.order, dialect)}`}>${items}</ol>`;
 }
 
-export function printRichText(doc: CrystalTextDoc): string {
+/** The markup for `doc`; `dialect` spells its attribute values (see `printAttrValue`). */
+export function printRichText(
+  doc: CrystalTextDoc,
+  dialect: TextDialect = 'v1',
+): string {
   const { content } = doc as unknown as Doc;
   const only = content.length === 1 ? content[0]! : null;
-  if (only && only.type === 'paragraph' && printParagraphAttrs(only) === '')
-    return (only.content ?? []).map(printRun).join('');
-  return content.map((block) => printBlock(block, false)).join('');
+  if (
+    only &&
+    only.type === 'paragraph' &&
+    printParagraphAttrs(only, dialect) === ''
+  )
+    return (only.content ?? []).map((run) => printRun(run, dialect)).join('');
+  return content.map((block) => printBlock(block, false, dialect)).join('');
 }
 
 // ── parse ───────────────────────────────────────────────────────
@@ -524,6 +547,7 @@ export function parseRichText(
   lenient: boolean,
   fallback?: CrystalTextDoc,
   fallbackFills?: readonly Fill[],
+  dialect: TextDialect = 'v1',
 ): {
   doc: CrystalTextDoc;
   errors: string[];
@@ -627,13 +651,13 @@ export function parseRichText(
       pos += 1;
       continue;
     }
-    const tag = readTag(raw, pos, lenient);
+    const tag = readTag(raw, pos, lenient, dialect);
     if (!tag) {
       pos += 1;
       continue;
     }
     flushText(pos, tag.kind !== 'open' || BLOCK_TAGS.has(tag.name));
-    errors.push(...tag.errors);
+    errors.push(...tag.errors.map((error) => error.message));
     if (tag.kind === 'close') {
       let depth = -1;
       for (let index = stack.length - 1; index > 0; index -= 1) {

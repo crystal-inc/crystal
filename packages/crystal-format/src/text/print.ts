@@ -10,13 +10,21 @@ import { printRichText } from './richText';
 import { compactInlineReferences } from './inlineReferences';
 import { printPrograms } from './programsSection';
 import { printThemes, printTokenSets } from './tokensSection';
-import { inertJson, printAttrValue } from './values';
+import { inertJson, printAttrValue, type TextDialect } from './values';
+import { printAgentAttrs } from './agentDialect/agentAttrs';
 
 export interface PrintOptions {
   /** @internal Shared by the window budget calculation and its final render. */
   readonly agentReferences?: AgentReferenceView;
   /** Short agent view; parse with sourceDocuments to retain hidden identities and fallback values. */
   readonly inlineReferences?: boolean;
+  /**
+   * Spell node values in the agent dialect (`text/agentDialect/`): `'…'` strings,
+   * `fill="none"` / `stroke="none"`, and attributes equal to their `AGENT_DEFAULTS` left out.
+   * Only `parse` with `dialect: 'agent'` reads it back; a file and every shipped reader get
+   * the canonical v1 text, which leaving this unset prints byte for byte.
+   */
+  readonly agentSyntax?: 'css';
   /** Print this node collapsed: attributes with a `collapsedSummary` print their summary, and a container prints as a self-closing tag followed by a "n children" JSX comment instead of its subtree. */
   readonly collapse?: (node: CrystalNode) => boolean;
   /** Restrict to these pages, printed in the given order (default: all, in document order). */
@@ -52,26 +60,36 @@ export function printOpenTag(
   options: {
     readonly collapsed?: boolean;
     readonly inlineReferences?: boolean;
+    readonly agentSyntax?: 'css';
   } = {},
 ): string {
+  // The tag is decided by the stored markers, before any spelling changes the attributes.
+  const tag = tagForNode(node);
   if (options.inlineReferences)
     node = { ...node, attrs: compactInlineReferences(node.attrs) };
-  const parts = [`<${tagForNode(node)} id=${printAttrValue(node.id)}`];
+  const dialect = dialectOf(options);
+  if (dialect === 'agent')
+    node = { ...node, attrs: printAgentAttrs(node.type, node.attrs) };
+  const parts = [`<${tag} id=${printAttrValue(node.id, dialect)}`];
   if (node.attrs.name !== undefined)
-    parts.push(`name=${printAttrValue(node.attrs.name)}`);
+    parts.push(`name=${printAttrValue(node.attrs.name, dialect)}`);
   for (const key of orderedAttrKeys(node)) {
     const spec = ATTR_BY_NAME.get(key);
     const summary = options.collapsed ? spec?.collapsedSummary : undefined;
     if (summary) {
       parts.push(
-        `${summary.attr}=${printAttrValue(summary.summarize(node.attrs[key]!))}`,
+        `${summary.attr}=${printAttrValue(summary.summarize(node.attrs[key]!), dialect)}`,
       );
       continue;
     }
-    const value = printAttrValue(node.attrs[key]!);
+    const value = printAttrValue(node.attrs[key]!, dialect);
     parts.push(`${key}=${spec?.printInert ? inertJson(value) : value}`);
   }
   return parts.join(' ');
+}
+
+function dialectOf(options: { readonly agentSyntax?: 'css' }): TextDialect {
+  return options.agentSyntax === undefined ? 'v1' : 'agent';
 }
 
 function withAgentReferences<T>(
@@ -140,10 +158,10 @@ function printSubtreeWithReferences(
       ? (options.agentReferences?.node(original) ?? original)
       : original;
     const collapsed = options.collapse?.(original) === true;
-    const open = `${entry.indent}${printOpenTag(node, { collapsed, inlineReferences: options.inlineReferences })}`;
+    const open = `${entry.indent}${printOpenTag(node, { collapsed, inlineReferences: options.inlineReferences, agentSyntax: options.agentSyntax })}`;
     const tag = tagForNode(node);
     if (node.type === 'text') {
-      out += `${open}>${node.text ? printRichText(node.text) : ''}</${tag}>\n`;
+      out += `${open}>${node.text ? printRichText(node.text, dialectOf(options)) : ''}</${tag}>\n`;
       continue;
     }
     const children = childrenOf(doc, parentKey(node.pageId, node.id));
@@ -198,16 +216,17 @@ export function print(
  */
 export function pageWrapper(
   page: CrystalPage,
-  options: Pick<PrintOptions, 'inlineReferences'>,
+  options: Pick<PrintOptions, 'inlineReferences' | 'agentSyntax'>,
 ): { head: string; close: string } {
+  const dialect = dialectOf(options);
   if (options.inlineReferences && page.role === 'library')
     return {
-      head: `  <Components id=${printAttrValue(page.id)}`,
+      head: `  <Components id=${printAttrValue(page.id, dialect)}`,
       close: '  </Components>\n',
     };
-  const role = page.role ? ` role=${printAttrValue(page.role)}` : '';
+  const role = page.role ? ` role=${printAttrValue(page.role, dialect)}` : '';
   return {
-    head: `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}${role}`,
+    head: `  <Page id=${printAttrValue(page.id, dialect)} name=${printAttrValue(page.name, dialect)}${role}`,
     close: '  </Page>\n',
   };
 }

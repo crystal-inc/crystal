@@ -31,6 +31,10 @@ import type {
 } from '../model/types';
 import { emptyTextDoc, parseRichText } from './richText';
 import { lineColumn, readTag, skipComment, type TagToken } from './tokenizer';
+import type { TextDialect } from './values';
+import { readAgentAttrs } from './agentDialect/agentAttrs';
+import { agentExpected } from './agentDialect/keywords';
+import { reconcileWithSource } from './agentDialect/reconcile';
 import {
   PROGRAM_ATTRS,
   parseProgramBody,
@@ -88,6 +92,12 @@ export interface ParseDiagnostic {
   /** A lenient repair removed a whole part (`'part'`) or the whole value (`'value'`); see `AttrDiagnostic.loss`. */
   readonly loss?: 'part' | 'value';
   readonly partId?: string;
+  /**
+   * What the reader accepts where the value was refused, and a short excerpt of what it got
+   * (`detail`, when set, says which part of the value). Set on value errors that know both.
+   */
+  readonly expected?: string;
+  readonly got?: string;
   readonly line: number;
   readonly column: number;
 }
@@ -96,6 +106,13 @@ export interface ParseOptions {
   readonly mode: 'strict' | 'lenient';
   /** Read/candidate snapshots retain identities and last valid values for short agent edits. */
   readonly sourceDocuments?: readonly CrystalDocument[];
+  /**
+   * `'agent'` reads the agent dialect (`text/agentDialect/`): every v1 text with the same
+   * meaning, plus `'…'` attribute values, `fill="none"` / `stroke="none"`, the omissions in
+   * `AGENT_DEFAULTS`, and source reconciliation against `sourceDocuments`. A `.crystal` file
+   * is v1, the default: its import never reads the dialect.
+   */
+  readonly dialect?: 'agent';
   /** Parse a bare element list (no `<Crystal>`) as children of this anchor. */
   readonly fragment?: {
     readonly pageId: string;
@@ -144,6 +161,15 @@ const STATUSES: readonly TokenSetStatus[] = [
 
 export function parse(text: string, options: ParseOptions): ParseResult {
   const lenient = options.mode === 'lenient';
+  const dialect: TextDialect = options.dialect ?? 'v1';
+  /** The node a writer read under `id`: the first source document holding it. */
+  const sourceNode = (id: string): CrystalNode | undefined => {
+    for (const doc of options.sourceDocuments ?? []) {
+      const node = doc.nodes.get(id);
+      if (node) return node;
+    }
+    return undefined;
+  };
   const diagnostics: ParseDiagnostic[] = [];
   // Built in place and assembled once at the end: folding through `withNode` copied both
   // Maps per node, which made a parse quadratic in the node count.
@@ -177,6 +203,8 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       detail?: string;
       loss?: 'part' | 'value';
       partId?: string;
+      expected?: string;
+      got?: string;
     } = {},
   ): void => {
     diagnostics.push({ code, message, ...extra, ...lineColumn(text, pos) });
@@ -292,6 +320,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       }
       attrs[key] = finalizeNodeValue(value);
     }
+    if (dialect === 'agent') attrs = { ...readAgentAttrs(type, attrs) };
     if (Object.keys(textBindings).length > 0) {
       const explicit = attrs.bind;
       if (
@@ -319,9 +348,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         ...textBindings,
       };
     }
-    const fallback = options.sourceDocuments
-      ?.map((doc) => doc.nodes.get(id!))
-      .find((node) => node !== undefined);
+    const fallback = sourceNode(id);
     const deferred: Record<string, CrystalAttrValue> = {};
     for (const attr of ['typography', 'effects', 'stroke']) {
       const value = attrs[attr];
@@ -343,7 +370,10 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         nodeId: id,
         attr: error.attr,
       });
-    attrs = lowered.attrs;
+    attrs =
+      dialect === 'agent'
+        ? { ...reconcileWithSource(type, lowered.attrs, fallback) }
+        : lowered.attrs;
     if (tag.name === 'Instance' && typeof attrs.of !== 'string')
       report('invalid-attr', 'Instance requires of="<variantId>"', tag.start, {
         nodeId: id,
@@ -388,6 +418,15 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           report('invalid-attr', d.message, tag.start, {
             nodeId: id,
             attr: d.attr,
+            ...(d.expected === undefined
+              ? {}
+              : {
+                  expected:
+                    dialect === 'agent'
+                      ? agentExpected(d.attr, d.expected)
+                      : d.expected,
+                }),
+            ...(d.got === undefined ? {} : { got: d.got }),
           });
         }
         if (lenient && d.attr in attrs) {
@@ -502,14 +541,18 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       pos += 1;
       continue;
     }
-    const tag = readTag(text, pos, lenient);
+    const tag = readTag(text, pos, lenient, dialect);
     if (!tag) {
       report('syntax', 'expected a tag', pos);
       pos += 1;
       continue;
     }
     for (const error of tag.errors)
-      report('invalid-attr', error, tag.start, { attr: error.split(':')[0] });
+      report('invalid-attr', error.message, tag.start, {
+        attr: error.attr ?? error.message.split(':')[0],
+        ...(error.expected === undefined ? {} : { expected: error.expected }),
+        ...(error.got === undefined ? {} : { got: error.got }),
+      });
     if (tag.truncated) {
       report('truncated', `input ends inside <${tag.name}>`, tag.start);
       break;
@@ -625,7 +668,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           report('structure', '<Program> outside of <Programs>', tag.start);
         const body: ProgramBodyResult =
           tag.kind === 'open'
-            ? parseProgramBody(text, pos, lenient)
+            ? parseProgramBody(text, pos, lenient, dialect)
             : { end: pos, errors: [], unknownAttrs: [], truncated: false };
         pos = body.end;
         // A truncated body ends with its truncation error; every other body error is the program's.
@@ -794,9 +837,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           const fallbackText = options.sourceDocuments
             ?.map((doc) => doc.nodes.get(str(tag, 'id') ?? '')?.text)
             .find((doc) => doc != null);
-          const fallbackNode = options.sourceDocuments
-            ?.map((doc) => doc.nodes.get(str(tag, 'id') ?? ''))
-            .find((node) => node !== undefined);
+          const fallbackNode = sourceNode(str(tag, 'id') ?? '');
           const fillAttr = fallbackNode?.attrs.fill ?? tag.attrs.fill;
           const fallbackFill =
             fillAttr === undefined
@@ -807,6 +848,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
             lenient,
             fallbackText ?? undefined,
             fallbackFill,
+            dialect,
           );
           textBindings = rich.bindings ?? {};
           for (const error of rich.errors)
@@ -863,9 +905,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       for (const [id, deferred] of compositeNodes) {
         const current = nodes.get(id);
         if (!current) continue;
-        const fallback = options.sourceDocuments
-          ?.map((source) => source.nodes.get(id))
-          .find((node) => node !== undefined);
+        const fallback = sourceNode(id);
         const composite = lowerCompositeReferences({
           node: { ...current, attrs: { ...current.attrs, ...deferred.attrs } },
           fallback,

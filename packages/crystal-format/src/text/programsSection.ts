@@ -6,7 +6,7 @@ import {
 import { canonicalProgramDefinition } from '../model/programs';
 import type { CrystalAttrValue } from '../model/types';
 import { readTag, skipComment } from './tokenizer';
-import { inertJson, printAttrValue } from './values';
+import { inertJson, printAttrValue, type TextDialect } from './values';
 
 /**
  * The `<Programs>` section: one `<Program>` per definition, its SkSL carried
@@ -96,6 +96,7 @@ export function parseProgramBody(
   text: string,
   start: number,
   lenient: boolean,
+  dialect: TextDialect = 'v1',
 ): ProgramBodyResult {
   const errors: { offset: number; message: string }[] = [];
   const unknownAttrs: { offset: number; tag: string; attr: string }[] = [];
@@ -139,7 +140,7 @@ export function parseProgramBody(
       };
     const tag =
       text.startsWith('<Source', pos) || text.startsWith('<Pass', pos)
-        ? readTag(text, pos, lenient)
+        ? readTag(text, pos, lenient, dialect)
         : null;
     if (
       tag &&
@@ -149,7 +150,10 @@ export function parseProgramBody(
     ) {
       const close = tag.name === 'Source' ? SOURCE_CLOSE : PASS_CLOSE;
       for (const error of tag.errors)
-        errors.push({ offset: pos, message: `<${tag.name}> ${error}` });
+        errors.push({
+          offset: pos,
+          message: `<${tag.name}> ${error.message}`,
+        });
       const known = PROGRAM_BODY_ATTRS[tag.name];
       const attrs: Record<string, CrystalAttrValue> = {};
       for (const [key, value] of Object.entries(tag.attrs)) {
