@@ -1408,20 +1408,21 @@ it('keeps the current runtime-only font when authored user paste navigates to an
   const original = doc.getPages()[0]!;
   const destination = doc.getPage(doc.addPage('Runtime destination'))!;
   const family = 'Authored runtime clipboard face';
+  // The current face sets wght 650, so it must be the file with a weight axis:
+  // InterVariable-Bold.ttf varies only in optical size.
   const oldBody = new Uint8Array(
     await readFile(
-      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
     ),
   );
   const currentBody = new Uint8Array(
     await readFile(
-      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
     ),
   );
   await registerFont(family, new Uint8Array(oldBody).buffer, {
     subsetTag: 'latin',
     unicodeRange: 'U+0000-00FF',
-    axes: { wght: 400 },
     bundled: true,
   });
   const text = createNode(
