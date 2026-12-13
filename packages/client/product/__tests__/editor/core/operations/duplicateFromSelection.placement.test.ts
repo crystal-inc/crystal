@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
 import { nodeSceneTargets, type SceneGraph } from '@repo/engine/scene';
-import { PLACE_RIGHT_GAP } from '@repo/engine/geometry';
+import {
+  getNodeRotatedVisualBounds,
+  PLACE_RIGHT_GAP,
+} from '@repo/engine/geometry';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { openEditorDoc } from '../../../_editorDoc';
 import { duplicateFromSelection } from '@/features/editor/core/operations/interactive/duplicateFromSelection';
-import { rememberDuplicate } from '@/features/editor/core/operations/duplicateRepeat';
+import {
+  rememberDuplicate,
+  repeatDuplicatePlacement,
+} from '@/features/editor/core/operations/duplicateRepeat';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
@@ -16,7 +22,7 @@ afterEach(() => {
 });
 
 function node(
-  type: 'frame' | 'rect',
+  type: 'frame' | 'rect' | 'section',
   id: string,
   x: number,
   y: number,
@@ -150,22 +156,146 @@ describe('Cmd+D repeats the last duplicate-and-move', () => {
     expect(at(graph, next!)).toEqual({ x: 20, y: 230 });
   });
 
-  it('forgets the offset once something unrelated is duplicated', async () => {
+  it('forgets the offset once something unrelated is selected', async () => {
+    const { graph } = await editor((g) => {
+      g.addNode(node('frame', 'screen', 0, 0, 800, 400));
+      g.addNode(node('rect', 'card', 20, 30), 'screen');
+      g.addNode(node('rect', 'copy', 140, 30), 'screen');
+      g.addNode(node('rect', 'other', 300, 30), 'screen');
+    });
+    rememberDuplicate(graph, [{ sourceId: 'card', copyId: 'copy' }]);
+
+    expect(repeatDuplicatePlacement(graph, new Set(['other']))).toBeNull();
+    // Back on the copy, the record is gone: nothing to repeat.
+    expect(repeatDuplicatePlacement(graph, new Set(['copy']))).toBeNull();
+  });
+});
+
+describe('Cmd+D repeats beside, clear of what is there', () => {
+  it('steps a repeated top-level copy past a frame it would land on', async () => {
+    const { doc, graph } = await editor((g) => {
+      g.addNode(node('frame', 'a', 0, 0));
+      g.addNode(node('frame', 'c', 400, 0));
+    });
+    select('a');
+
+    const [first] = await duplicate(doc);
+    expect(at(graph, first!)).toEqual({ x: 200, y: 0 });
+    const [second] = await duplicate(doc);
+
+    // Beside the first copy is where `c` stands: the copy goes past it.
+    expect(at(graph, second!)).toEqual({ x: 600, y: 0 });
+  });
+
+  it('repeats a moved copy by its move, still clear of what is there', async () => {
+    const { doc, graph } = await editor((g) => {
+      g.addNode(node('frame', 'a', 0, 0));
+      g.addNode(node('frame', 'c', 600, 0));
+    });
+    select('a');
+
+    const [first] = await duplicate(doc);
+    await move(doc, graph, first!, 100, 0);
+    expect(at(graph, first!)).toEqual({ x: 300, y: 0 });
+    const [second] = await duplicate(doc);
+
+    // 300 on would be 600, where `c` stands.
+    expect(at(graph, second!)).toEqual({ x: 800, y: 0 });
+  });
+
+  it('keeps the offset it was made with when someone moves the original', async () => {
     const { doc, graph } = await editor((g) => {
       g.addNode(node('frame', 'screen', 0, 0, 800, 400));
       g.addNode(node('rect', 'card', 20, 30), 'screen');
-      g.addNode(node('rect', 'other', 300, 30), 'screen');
     });
     select('card');
     const [first] = await duplicate(doc);
     await move(doc, graph, first!, 120, 0);
+    const [second] = await duplicate(doc);
+    expect(at(graph, second!)).toEqual({ x: 260, y: 30 });
 
-    select('other');
+    // Someone moves the original of the copy now selected.
+    await move(doc, graph, first!, 0, 200);
+    const [third] = await duplicate(doc);
+    expect(at(graph, third!)).toEqual({ x: 380, y: 30 });
+  });
+});
+
+describe('Cmd+D placement by drawn box', () => {
+  it('puts a rotated frame copy right of what the frame covers', async () => {
+    const { doc, graph } = await editor((g) =>
+      g.addNode({
+        ...createNode('frame', {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 45 },
+        }),
+        id: 'tilted',
+      }),
+    );
+    select('tilted');
+
     const [copy] = await duplicate(doc);
-    expect(at(graph, copy!)).toEqual({ x: 300, y: 30 });
 
-    select(first!);
-    const [again] = await duplicate(doc);
-    expect(at(graph, again!)).toEqual(at(graph, first!));
+    const drawn = getNodeRotatedVisualBounds(graph, 'tilted');
+    const copied = getNodeRotatedVisualBounds(graph, copy!);
+    expect(copied.x).toBeCloseTo(drawn.x + drawn.width + PLACE_RIGHT_GAP, 0);
+    expect(copied.y).toBeCloseTo(drawn.y, 0);
+  });
+});
+
+describe('Cmd+D in a section', () => {
+  it('puts a frame copy beside it among the section’s frames, growing the section to hold it', async () => {
+    const { doc, graph } = await editor((g) => {
+      g.addNode({
+        ...createNode('section', {
+          transform: { x: 0, y: 0, width: 500, height: 300, rotation: 0 },
+        }),
+        id: 'section',
+      });
+      g.addNode(node('frame', 'a', 40, 40), 'section');
+      g.addNode(node('frame', 'b', 240, 40), 'section');
+    });
+    select('a');
+
+    const [copy] = await duplicate(doc);
+
+    expect(graph.getNode(copy!)!.parentId).toBe('section');
+    // Right of `a` is `b`: the copy goes past it.
+    expect(at(graph, copy!)).toEqual({ x: 440, y: 40 });
+    // The section keeps the 160 it had right of its frames.
+    const { width, height } = graph.getNode('section')!.components.transform;
+    expect(width).toBe(440 + 100 + 160);
+    expect(height).toBe(300);
+  });
+});
+
+describe('Cmd+D, the rest of the selection', () => {
+  it('copies a frame and a shape at the page root in place together', async () => {
+    const { doc, graph } = await editor((g) => {
+      g.addNode(node('frame', 'screen', 0, 0));
+      g.addNode(node('rect', 'shape', 300, 0));
+    });
+    select('screen', 'shape');
+
+    const copies = await duplicate(doc);
+
+    expect(copies.map((id) => at(graph, id))).toEqual([
+      { x: 0, y: 0 },
+      { x: 300, y: 0 },
+    ]);
+  });
+
+  it('repeats the last offset when a copy is selected with a layer inside it', async () => {
+    const { graph } = await editor((g) => {
+      g.addNode(node('frame', 'screen', 0, 0, 800, 400));
+      g.addNode(node('frame', 'card', 20, 30), 'screen');
+      g.addNode(node('frame', 'copy', 140, 30), 'screen');
+      g.addNode(node('rect', 'dot', 5, 5, 10, 10), 'copy');
+    });
+    rememberDuplicate(graph, [{ sourceId: 'card', copyId: 'copy' }]);
+
+    // `dot` is duplicated with `copy`: the selection is still the copy.
+    expect(repeatDuplicatePlacement(graph, new Set(['copy', 'dot']))).toEqual({
+      repeat: { x: 120, y: 0 },
+    });
   });
 });

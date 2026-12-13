@@ -48,6 +48,7 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
     autoFitsToChildren: false,
     autoFitPadding: 0,
     absorbsSiblingsOnPlace: false,
+    holdsFreeStandingChildren: false,
     unwrappable: false,
     selectsAsUnit: false,
     createsSelectionScope: false,
