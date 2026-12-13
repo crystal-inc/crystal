@@ -36,6 +36,10 @@ import { readAgentAttrs } from './agentDialect/agentAttrs';
 import { agentExpected } from './agentDialect/keywords';
 import { reconcileWithSource } from './agentDialect/reconcile';
 import {
+  splitTextTypography,
+  textLiteralsWithoutRuns,
+} from './agentDialect/typography';
+import {
   PROGRAM_ATTRS,
   parseProgramBody,
   programFromParts,
@@ -158,6 +162,15 @@ const STATUSES: readonly TokenSetStatus[] = [
   'reference-only',
   'disabled',
 ];
+
+/** Whether `doc` holds any text run (a Text's literal typography needs one to land on). */
+function hasTextRun(doc: CrystalTextDoc): boolean {
+  const visit = (node: { type?: string; content?: unknown }): boolean =>
+    node.type === 'text' ||
+    (Array.isArray(node.content) &&
+      node.content.some((child) => visit(child as never)));
+  return visit(doc as never);
+}
 
 export function parse(text: string, options: ParseOptions): ParseResult {
   const lenient = options.mode === 'lenient';
@@ -622,7 +635,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           if (close === -1)
             report('truncated', 'input ends inside <Tokens>', tag.start);
           const body = text.slice(pos, end);
-          const parsedTokens = parseTokenBody(body);
+          const parsedTokens = parseTokenBody(body, dialect);
           tokens.push(...parsedTokens.tokens);
           for (const error of parsedTokens.errors)
             report('token', error.message, pos + error.offset);
@@ -829,6 +842,21 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         let textDoc: CrystalTextDoc | null = null;
         let consumedClose = false;
         let textBindings: Record<string, CrystalAttrValue> = {};
+        let nodeTag = tag;
+        let textLiterals: Record<string, CrystalAttrValue> = {};
+        let textRefused = false;
+        if (type === 'text' && dialect === 'agent') {
+          const split = splitTextTypography(tag.attrs);
+          nodeTag = { ...tag, attrs: split.attrs };
+          textLiterals = split.literals;
+          for (const error of split.errors)
+            report('invalid-attr', error.error, tag.start, {
+              nodeId: str(tag, 'id'),
+              attr: error.attr,
+              expected: error.expected,
+              got: error.got,
+            });
+        }
         if (type === 'text' && tag.kind === 'open') {
           const close = text.indexOf('</Text>', pos);
           if (close === -1)
@@ -849,17 +877,36 @@ export function parse(text: string, options: ParseOptions): ParseResult {
             fallbackText ?? undefined,
             fallbackFill,
             dialect,
+            textLiterals,
           );
           textBindings = rich.bindings ?? {};
-          for (const error of rich.errors)
-            report('syntax', `text content: ${error}`, tag.start, {
+          for (const problem of rich.problems)
+            report('syntax', `text content: ${problem.message}`, tag.start, {
               nodeId: str(tag, 'id'),
+              ...(problem.expected === undefined
+                ? {}
+                : { expected: problem.expected }),
+              ...(problem.got === undefined ? {} : { got: problem.got }),
             });
           textDoc = rich.doc;
+          textRefused = rich.problems.length > 0;
           pos = close === -1 ? text.length : close + '</Text>'.length;
           consumedClose = true;
         }
-        const id = addNode(tag, type, textDoc, textBindings);
+        if (
+          Object.keys(textLiterals).length > 0 &&
+          !textRefused &&
+          (textDoc === null || !hasTextRun(textDoc))
+        ) {
+          const refusal = textLiteralsWithoutRuns(textLiterals);
+          report('invalid-attr', refusal.error, tag.start, {
+            nodeId: str(tag, 'id'),
+            attr: refusal.attr,
+            expected: refusal.expected,
+            got: refusal.got,
+          });
+        }
+        const id = addNode(nodeTag, type, textDoc, textBindings);
         if (tag.kind === 'open' && !consumedClose) {
           if (id !== null) {
             const node = nodes.get(id)!;
