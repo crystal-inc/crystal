@@ -130,7 +130,6 @@ publicHoistPattern:
 overrides:
   "@types/react": "catalog:react-19"
   "@types/react-dom": "catalog:react-19"
-  "@wdio/tauri-service>@wdio/native-utils": "2.5.0"
 
 patchedDependencies:
   "yjs@13.6.30": "patches/yjs@13.6.30.patch"
