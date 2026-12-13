@@ -379,6 +379,10 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   `ClientHost.localAgent.handleEditorRequests` while a local document is
   mirrored). Geometry is measured with the main canvas's text metrics over the
   editor's own font residency (`@repo/design-render`'s `measureSceneGeometry`).
+  A file no canvas shows (one an MCP agent works on in the background) is
+  measured by the host's `measureAgentGeometry` with no canvas metrics: the
+  macOS geometry worker registers the scene's own resident faces, as a look's
+  detached render does, so `read` and lint see the laid-out boxes a look draws.
   A look is a detached render (see "Rendering away from the canvas") of a scene
   that carries the component sets the roots' instances render, limited
   in device pixels rather than world units, so a tall page is drawn at a smaller
@@ -386,7 +390,7 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   drawn as an export draws them (time 0, no pointer); a definition the session
   refuses is answered in `programsNotDrawn`. The live canvas reports no refusal,
   so a look that uses programs is never taken from it. When the editor cannot
-  answer (no canvas yet, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
+  answer (no canvas and no host geometry, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
   the stated geometry and reports `geometry-unavailable`; the turn itself ends
   cleanly either way.
 - **Failures** read as the panel's own copy: a helper that cannot take the

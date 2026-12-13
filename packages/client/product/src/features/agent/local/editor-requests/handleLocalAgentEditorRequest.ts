@@ -179,9 +179,10 @@ async function answer(
       !requestSnapshotOnly &&
       request.revision !== undefined &&
       request.crystal.length === 0;
-    if (provider && deps.measureAgentGeometry && !revisionOnly) {
+    if (deps.measureAgentGeometry && !revisionOnly) {
       // The helper supplies the design at its revision. Let the host measure
-      // that source without synchronously certifying the open canvas first.
+      // that source without synchronously certifying the open canvas first,
+      // and with no canvas at all for a file worked on in the background.
       const measured = await deps
         .measureAgentGeometry(
           request,
