@@ -2,11 +2,23 @@ import type { KeyboardEvent } from 'react';
 import { isInputOwnedEvent } from '@repo/shared';
 import type { FlexAlignment, FlexDirection } from '@repo/engine/layout';
 import { isMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
+import { isKey } from '@/shared/utils/keyboard';
 
 type Position = 'start' | 'center' | 'end';
 const POSITIONS: Position[] = ['start', 'center', 'end'];
 const HORIZONTAL_LABELS = ['Left', 'Center', 'Right'] as const;
 const VERTICAL_LABELS = ['Top', 'Center', 'Bottom'] as const;
+const GRID_KEYS = [
+  'arrowleft',
+  'arrowright',
+  'arrowup',
+  'arrowdown',
+  'w',
+  'a',
+  's',
+  'd',
+  'x',
+] as const;
 
 /**
  * The cell a navigation key moves to, as an index into the grid's cells in
@@ -126,7 +138,10 @@ export function AlignmentGrid({
     const cells = Array.from(event.currentTarget.querySelectorAll('button'));
     const index = cells.findIndex((cell) => cell === event.target);
     if (index < 0) return;
-    const key = event.key.toLowerCase();
+    // Matched like the editor's own shortcuts, so on a non-Latin layout the
+    // physical W/A/S/D/X keys stay grid keys instead of reaching a tool.
+    const key = GRID_KEYS.find((name) => isKey(event.nativeEvent, name));
+    if (key === undefined) return;
     if (onToggleAutoSpacing && key === 'x') {
       event.preventDefault();
       event.stopPropagation();

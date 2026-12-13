@@ -443,6 +443,30 @@ describe('AutoLayout distribution control', () => {
     }
   });
 
+  it('keeps the physical grid keys in the grid on a non-Latin keyboard layout', async () => {
+    const { user, readFlex } = await renderDetails();
+    const reachedWindow: string[] = [];
+    const record = (event: KeyboardEvent) => reachedWindow.push(event.code);
+    window.addEventListener('keydown', record);
+    try {
+      const cell = screen.getByRole('button', { name: 'Top Left alignment' });
+      await user.click(cell);
+      // A Russian layout reports the letters it types; the tool shortcuts
+      // still match these physical keys by their code.
+      fireEvent.keyDown(cell, { key: 'ы', code: 'KeyS' });
+      fireEvent.keyDown(document.activeElement!, { key: 'в', code: 'KeyD' });
+      await waitFor(() =>
+        expect(readFlex()?.alignment).toEqual({
+          horizontal: 'end',
+          vertical: 'end',
+        }),
+      );
+      expect(reachedWindow).toEqual([]);
+    } finally {
+      window.removeEventListener('keydown', record);
+    }
+  });
+
   it('toggles Fixed and Auto gap with X while the alignment grid has focus', async () => {
     const { user, readFlex, doc } = await renderDetails({
       layout: { ...baseLayout, direction: 'horizontal' },
