@@ -1,7 +1,6 @@
 import { getParentingConfig, type BaseNode } from '@repo/engine/nodes';
 import {
   collectConstraintParticipants,
-  hasAutoLayout,
   passesConstraintsThrough,
 } from '@repo/engine/layout';
 import type {
@@ -68,13 +67,6 @@ function participantBox(
   }
   return { box, via };
 }
-
-/** A constraining container reflows its absolute children only under auto layout. */
-const reflowedBy =
-  (frame: BaseNode) =>
-  (child: BaseNode): boolean =>
-    !hasAutoLayout(frame) ||
-    child.components.layoutChild?.participation === 'absolute';
 
 /** Numeric work-in-progress for private constraint axes. One branch per live
  * parent/axis; no transaction identities or histories. Incoming ambiguous child
@@ -214,11 +206,7 @@ export class PendingConstraintBaselines {
           frame.components.transform[dimension] !== old[dimension],
       );
       if (resized.length === 0) continue;
-      for (const participant of collectConstraintParticipants(
-        graph,
-        frameId,
-        reflowedBy(frame),
-      )) {
+      for (const participant of collectConstraintParticipants(graph, frameId)) {
         const fields = touches.get(participant.id);
         for (const dimension of resized) {
           const position = dimension === 'width' ? 'x' : 'y';
@@ -303,11 +291,7 @@ export class PendingConstraintBaselines {
         const extent = parent.components.transform[dimension];
         const key = `${parentId}\0${dimension}`;
         const existing = this.axes.get(key);
-        const children = collectConstraintParticipants(
-          graph,
-          parentId,
-          reflowedBy(parent),
-        );
+        const children = collectConstraintParticipants(graph, parentId);
         const pending =
           privatePatches.get(parentId)?.transform?.[dimension] !== undefined ||
           children.some(({ id, via }) => {

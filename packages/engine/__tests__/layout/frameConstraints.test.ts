@@ -12,6 +12,10 @@ import {
   resolveNodeConstraints,
 } from '../../src/layout/frameConstraints';
 import { resolveConstraints } from '../../src/layout/resolveConstraints';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '../../src/layout/defaults';
 
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
 const MODES: readonly ConstraintValue[] = [
@@ -173,15 +177,18 @@ describe('resolveFrameConstraints: groups pass constraints through', () => {
     expect(patches.get('a')).toEqual({ x: 25, y: 13, width: 100, height: 52 });
   });
 
-  it('applies the filter to the frame’s own children only', () => {
+  it('leaves an auto-layout frame’s flow children, and what they hold, to the layout', () => {
     const graph = nested('max');
-    expect(
-      collectConstraintParticipants(
-        graph,
-        'f',
-        (child) => child.id !== 'outer',
-      ),
-    ).toEqual([]);
+    graph.updateComponent('f', 'children', { flexLayout: DEFAULT_FLEX_LAYOUT });
+    graph.updateComponent('outer', 'layoutChild', DEFAULT_FLEX_ITEM_LAYOUT);
+    expect(collectConstraintParticipants(graph, 'f')).toEqual([]);
+
+    // An absolute group is reflowed through, as in a frame without layout.
+    graph.updateComponent('outer', 'layoutChild', {
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      participation: 'absolute',
+    });
+    expect(collectConstraintParticipants(graph, 'f')).not.toEqual([]);
   });
 
   it('gives a group’s own constraints to every child that sets none', () => {

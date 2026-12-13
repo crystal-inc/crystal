@@ -4,6 +4,7 @@ import type {
   ConstraintsComponent,
   TransformComponent,
 } from '../nodes/types';
+import { hasAutoLayout } from './access';
 import { getNodeConstraints } from './constraints';
 import {
   collectScaledContents,
@@ -108,18 +109,35 @@ export function constraintFrameOf(
 }
 
 /**
+ * Whether a constraining frame reflows its direct `child` by constraints: an
+ * auto-layout frame places its flow children itself and reflows only its
+ * absolute ones.
+ */
+export function reflowsByConstraints(
+  frame: BaseNode,
+  child: BaseNode,
+): boolean {
+  return (
+    !hasAutoLayout(frame) ||
+    child.components.layoutChild?.participation === 'absolute'
+  );
+}
+
+/**
  * The nodes a frame's resize reflows by their own constraints: its children,
  * and through any group passing constraints through, that group's children in
  * its place (nested groups included), each with the constraints
- * {@link resolveNodeConstraints} gives it. `accepts` filters the frame's DIRECT
- * children (an auto-layout frame reflows only its absolute ones).
+ * {@link resolveNodeConstraints} gives it. The frame's DIRECT children
+ * take part as {@link reflowsByConstraints} says.
  */
 export function collectConstraintParticipants(
   read: ConstraintTreeReader,
   frameId: string,
-  accepts: (child: BaseNode) => boolean = () => true,
 ): ConstraintParticipant[] {
   const participants: ConstraintParticipant[] = [];
+  const frame = read.getNode(frameId);
+  if (!frame) return participants;
+  const accepts = (child: BaseNode) => reflowsByConstraints(frame, child);
   const visit = (
     parentId: string,
     offset: { x: number; y: number },

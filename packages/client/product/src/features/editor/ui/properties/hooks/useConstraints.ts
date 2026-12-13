@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { ConstraintValue } from '@repo/engine/nodes';
 import {
   constraintFrameOf,
-  hasAutoLayout,
+  reflowsByConstraints,
   resolveNodeConstraints,
 } from '@repo/engine/layout';
 import { useSceneNodes } from '@/features/editor/core/hooks/useCanvasSceneNodes';
@@ -18,8 +18,9 @@ import { PROPERTY_TARGET } from '../propertyTargets';
  * Reactive constraint bindings for a selection.
  *
  * `canConstrain` self-gates the section: constraints only apply to a node a
- * resizable container reflows (its parent, or the frame around its groups). An auto-layout parent exposes constraints
- * only for absolute children because flow positions remain solver-owned.
+ * resizable container reflows (its parent, or the frame around its groups).
+ * An auto-layout parent exposes constraints only for absolute children
+ * because flow positions remain solver-owned.
  * Reactive on both the child's `constraints` component AND the
  * parent's current Flex configuration (toggling it flips the gate
  * without a re-selection). Writes fan out to every id through `setConstraints`.
@@ -56,11 +57,7 @@ export function useConstraints(targets: readonly ResolvedSceneTarget[]) {
     nodes.length > 0 &&
     nodes.every((n) => {
       const found = constraintFrameOf(n, getNode);
-      return (
-        found !== null &&
-        (!hasAutoLayout(found.frame) ||
-          found.child.components.layoutChild?.participation === 'absolute')
-      );
+      return found !== null && reflowsByConstraints(found.frame, found.child);
     });
 
   // A child that sets none shows the constraints its group passes it.
@@ -76,7 +73,11 @@ export function useConstraints(targets: readonly ResolvedSceneTarget[]) {
   const setAxis = (axis: 'horizontal' | 'vertical', value: ConstraintValue) =>
     edit('Update constraints', ({ target, node }) => {
       const intents = [
-        createSetPropertyIntent(target, PROPERTY_TARGET.constraints[axis], value),
+        createSetPropertyIntent(
+          target,
+          PROPERTY_TARGET.constraints[axis],
+          value,
+        ),
       ];
       if (!node.components.constraints) {
         const other = axis === 'horizontal' ? 'vertical' : 'horizontal';

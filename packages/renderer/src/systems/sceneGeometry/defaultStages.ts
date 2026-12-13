@@ -8,7 +8,6 @@ import {
   canonicalizeFlexState,
   createRuntimeFlexState,
   isCurrentFlexFlowChild,
-  hasAutoLayout,
   resolveFlexLayout,
   settleNestedFlexLayoutSteps,
   type FlexBoxChange,
@@ -699,13 +698,7 @@ function* constraintsSteps(
     if (!resized && !context.constraintBaselines?.size) continue;
     // The frame's children and, through any group passing constraints
     // through, that group's children, boxed in the frame's own space.
-    const children = collectConstraintParticipants(
-      baseRead,
-      id,
-      (child) =>
-        !hasAutoLayout(frame) ||
-        child.components.layoutChild?.participation === 'absolute',
-    );
+    const children = collectConstraintParticipants(baseRead, id);
     if (
       !resized &&
       !children.some((child) => context.constraintBaselines?.has(child.id))
