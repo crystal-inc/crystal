@@ -3,6 +3,13 @@ import { expect } from '@wdio/globals';
 import type { Harness } from '../../../harness/index.ts';
 import { createHarness } from '../../../harness/index.ts';
 import type { Rect } from '../../../harness/core/input/input.ts';
+import type { E2EViewportPrecondition } from '../../../harness/core/lifecycle/scenario.ts';
+import { waitForUniqueByAccessibleName } from '../../../harness/core/accessibility/element.ts';
+import {
+  markCanvas,
+  waitForCanvasChange,
+  waitForCanvasRestored,
+} from '../../../harness/editor/autoLayoutCanvas.ts';
 
 const VIEWPORT = { x: 20, y: 20, scale: 0.6 } as const;
 const MODIFIER_RESIZE_RECT = 'Modifier Resize Rect';
@@ -48,10 +55,11 @@ type Bounds = Readonly<{ x: number; y: number; width: number; height: number }>;
 type ResizeState = (typeof RESIZE_STATES)[keyof typeof RESIZE_STATES];
 type FlipMember = (typeof FLIP_MEMBERS)[number];
 
-async function prepare(harness: Harness): Promise<void> {
-  await harness.app.prepareScenario('selection-transforms', {
-    viewport: VIEWPORT,
-  });
+async function prepare(
+  harness: Harness,
+  viewport: E2EViewportPrecondition = VIEWPORT,
+): Promise<void> {
+  await harness.app.prepareScenario('selection-transforms', { viewport });
   await harness.editor.setPanels('open');
   await harness.editor.waitForSelectedNames([]);
 }

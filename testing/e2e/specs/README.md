@@ -281,11 +281,11 @@ pixels, because a node can be entirely correct in the model and absent on screen
 
 ## editor / transforms: public transform lifecycles
 
-`selection-transforms` owns two public lifecycle journeys: modifier resize from
+`selection-transforms` covers modifier resize from
 one exact baseline with undo/redo, and multi-parent horizontal flip around one
 shared selection frame with one-step undo/redo. The cross-parent fixture is
 selected explicitly through Layers: Shift-click on the canvas does not enter
-another closed branch. Both use only public node names,
+another closed branch. These tests use only public node names,
 published handle accessibility names, panel fields, and final document bounds.
 
 These journeys run unchanged on `web-chromium` and `macos-embedded`. Embedded
@@ -293,7 +293,7 @@ reads the same public document bounds while delivering native pointer events
 and keyboard modifiers; no native dialogs, file imports, or pixel comparisons
 are involved.
 
-`option-drag-duplication` owns a third: carrying a copy out from under the
+`option-drag-duplication` covers carrying a copy out from under the
 pointer with Option held.
 
 Exact radial live-vs-commit geometry belongs to render-core. Transform E2E owns

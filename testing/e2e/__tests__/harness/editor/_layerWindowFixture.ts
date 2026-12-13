@@ -293,17 +293,22 @@ export function layerWindowFixture(
     },
   };
   const input = noopInput();
-  const selectIndex = (index: number, shift: boolean) => {
+  // The Layers panel row: a plain click selects the row alone, Cmd/Ctrl
+  // toggles it in or out of the selection.
+  const selectIndex = (index: number, toggle: boolean) => {
     const item = state.rows[index]!;
     clicks.push(item.name);
     if (state.swallowClicks > 0) {
       state.swallowClicks--;
       return;
     }
-    if (!shift)
-      state.rows.forEach((r) => {
-        r.selected = false;
-      });
+    if (toggle) {
+      item.selected = !item.selected;
+      return;
+    }
+    state.rows.forEach((r) => {
+      r.selected = false;
+    });
     item.selected = true;
   };
   input.clickControl = async (control, options) => {
@@ -315,7 +320,7 @@ export function layerWindowFixture(
     );
     selectIndex(
       identity.index,
-      options?.whileHolding?.includes('Shift') ?? false,
+      options?.whileHolding?.includes('Meta') ?? false,
     );
   };
   input.clickBounds = async (bounds, options) => {
@@ -340,7 +345,7 @@ export function layerWindowFixture(
     );
     assert.ok(index >= 0, 'physical input maps a fresh row');
     if (!options?.at) {
-      selectIndex(index, options?.whileHolding?.includes('Shift') ?? false);
+      selectIndex(index, options?.whileHolding?.includes('Meta') ?? false);
       return;
     }
     assert.ok(at.x > 0.8, 'uses the real far-edge disclosure');
