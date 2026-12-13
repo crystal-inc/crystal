@@ -28,7 +28,8 @@ function connectionImages() {
 /**
  * Owns file access for the relay's live MCP connections: every file a tool answers (an image,
  * an exported SVG or PDF) is kept as a file and answered as its path and a resource link, the
- * same for every kind. Disk retention belongs to the artifact store.
+ * same for every kind; a result with structured output also lists them there as `artifacts`.
+ * Disk retention belongs to the artifact store.
  */
 export function createFileResourceRuntime(
   base: DesignMcpRuntime,
@@ -74,6 +75,7 @@ export function createFileResourceRuntime(
       )
         throw new McpToolError('File result exceeded the resource limit.');
       const content: McpContent[] = [];
+      const kept: { path: string; uri: string; mimeType: string }[] = [];
       for (const item of result.content) {
         if (item.type === 'resource') {
           // The bytes stay on disk; the agent gets the file, as for an image.
@@ -97,6 +99,7 @@ export function createFileResourceRuntime(
             ...artifact,
             byteLength: Buffer.byteLength(file.blob, 'base64'),
           });
+          kept.push({ path: artifact.path, uri, mimeType: artifact.mediaType });
           content.push({ type: 'text', text: 'File: ' + artifact.path });
           content.push({
             type: 'resource_link',
@@ -137,6 +140,7 @@ export function createFileResourceRuntime(
           ...artifact,
           byteLength: Buffer.byteLength(item.data, 'base64'),
         });
+        kept.push({ path: artifact.path, uri, mimeType: artifact.mediaType });
         content.push({ type: 'text', text: 'Image file: ' + artifact.path });
         content.push({
           type: 'resource_link',
@@ -145,7 +149,15 @@ export function createFileResourceRuntime(
           mimeType: artifact.mediaType,
         });
       }
-      return { ...result, content };
+      // A client given structured output may show it in place of the text, path lines
+      // included, so the paths ride there too, in content order.
+      return result.structuredContent && kept.length
+        ? {
+            ...result,
+            content,
+            structuredContent: { ...result.structuredContent, artifacts: kept },
+          }
+        : { ...result, content };
     },
     async readResource(uri, context) {
       const owner = connection(context);
