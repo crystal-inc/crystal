@@ -1,4 +1,5 @@
 import {
+  cssDegreesFromModelAngle,
   rgbaToCss,
   IMAGE_PAINT_PLACEHOLDER,
   isProgramPaint,
@@ -21,7 +22,7 @@ export function paintToCss(paint: Paint): string {
     const stops = paint.stops
       .map((s) => `${rgbaToCss(s.color)} ${s.position * 100}%`)
       .join(', ');
-    return `linear-gradient(${paint.angle}deg, ${stops})`;
+    return `linear-gradient(${cssDegreesFromModelAngle(paint.type, paint.angle)}deg, ${stops})`;
   }
   if (paint.type === 'radial-gradient') {
     const stops = paint.stops
