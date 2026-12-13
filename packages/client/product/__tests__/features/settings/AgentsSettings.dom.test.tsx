@@ -125,9 +125,7 @@ it('reads provider readiness and refreshes shared model discovery after a connec
   const codex = rowOf('Codex');
   await user.click(primaryOf('Codex'));
   await waitFor(() => expect(within(codex).getByText('Ready')).toBeTruthy());
-  expect(within(codex).getByText('Ready').className).toContain(
-    'text-[var(--dashboard-success)]',
-  );
+  expect(primaryOf('Codex').className).toContain('text-[var(--dashboard-text)]');
   const previousClass = document.documentElement.className;
   try {
     for (const dark of [false, true]) {
@@ -141,7 +139,7 @@ it('reads provider readiness and refreshes shared model discovery after a connec
       surface.className = 'dashboard-surface';
       document.body.append(surface);
       try {
-        for (const token of ['--dashboard-success', '--dashboard-success-bg'])
+        for (const token of ['--dashboard-raised', '--dashboard-shadow'])
           expect(
             getComputedStyle(surface).getPropertyValue(token).trim(),
           ).not.toBe('');
@@ -408,9 +406,7 @@ it('shows a signed-out agent with one Reconnect that repeats the last sign-in', 
   });
   const user = userEvent.setup();
   await signedOutShown('Codex');
-  expect(within(rowOf('Codex')).getByText('Signed out').className).toContain(
-    'text-[var(--dashboard-warning)]',
-  );
+  expect(reconnectOf('Codex').textContent).toBe('Signed out');
   await user.click(reconnectOf('Codex'));
   await waitFor(() => expect(connectProvider).toHaveBeenCalledTimes(1));
   expect(connectProvider.mock.calls[0]?.[0]).toBe('codex');

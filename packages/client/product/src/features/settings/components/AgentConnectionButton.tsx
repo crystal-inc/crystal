@@ -2,14 +2,14 @@ import { ChevronDown } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { DASHBOARD_MENU_CLASS } from '@/features/workspace-dashboard/shared/dashboardMenu';
-import { StatusPill } from './StatusPill';
-
-const SEGMENT_CLASS =
-  'transition-colors hover:brightness-95 dark:hover:brightness-110 disabled:opacity-50 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
+import {
+  SURFACE_BUTTON_CLASS,
+  SURFACE_BUTTON_STYLE,
+} from '@/shared/app-shell/controls/surfaceButton';
 
 export function AgentConnectionButton({
   agentName,
-  status,
+  statusLabel,
   action,
   disabled,
   open,
@@ -18,7 +18,7 @@ export function AgentConnectionButton({
   onRefresh,
 }: {
   agentName: string;
-  status: { label: string; className: string };
+  statusLabel: string;
   action: string;
   disabled: boolean;
   open: boolean;
@@ -27,29 +27,25 @@ export function AgentConnectionButton({
   onRefresh(): void;
 }) {
   return (
-    <div className='inline-flex'>
+    <div className='inline-flex rounded-[8px]' style={SURFACE_BUTTON_STYLE}>
       <button
         type='button'
-        aria-label={`${status.label} · ${action} for ${agentName}`}
+        aria-label={`${statusLabel} · ${action} for ${agentName}`}
         aria-expanded={open}
         title={action}
         disabled={disabled}
-        className={cn('rounded-l-full', SEGMENT_CLASS)}
+        className={cn(SURFACE_BUTTON_CLASS, 'rounded-r-none focus-visible:z-10')}
         onClick={onAction}
       >
-        <StatusPill
-          label={status.label}
-          className={cn(status.className, 'rounded-r-none')}
-        />
+        {statusLabel}
       </button>
       <ContextMenu appearance='toolbar'>
         <ContextMenu.ButtonTrigger
           label={`Manage ${agentName}`}
           disabled={disabled}
           className={cn(
-            'flex h-[22px] w-6 items-center justify-center rounded-r-full border-l border-current/20',
-            status.className,
-            SEGMENT_CLASS,
+            SURFACE_BUTTON_CLASS,
+            'w-8 justify-center rounded-l-none border-l border-[var(--dashboard-border-subtle)] px-0 focus-visible:z-10',
           )}
         >
           <ChevronDown size={12} aria-hidden='true' />

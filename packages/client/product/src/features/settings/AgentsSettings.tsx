@@ -396,7 +396,7 @@ function AgentRow<
                   !terminalOnly && status ? (
                     <AgentConnectionButton
                       agentName={name}
-                      status={status}
+                      statusLabel={status.label}
                       action={connectionAction}
                       disabled={unavailable || pending}
                       open={open}
