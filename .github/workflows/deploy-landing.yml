@@ -101,9 +101,9 @@ jobs:
       group: landing-development
       cancel-in-progress: true
     env:
-      # Selects wrangler.jsonc's env.development for the migrations, the
-      # build (the Cloudflare Vite plugin flattens it into the bundle) and
-      # the check of the built configuration.
+      # Selects wrangler.jsonc's env.development for the build (the
+      # Cloudflare Vite plugin flattens it into the bundle) and the check of
+      # the built configuration.
       CLOUDFLARE_ENV: development
     steps:
       - name: Checkout crystal
