@@ -1165,6 +1165,47 @@ it('names the feature and the node of a lossy-rendering diagnostic', async () =>
   expect(LocalAgentRenderResultSchema.safeParse(result).success).toBe(true);
 });
 
+it('reports no token or theme as missing: the scene draws their resolved values', async () => {
+  const { rasterizer: inner } = fakeRasterizer();
+  const rasterizer = {
+    exportFile: noExport,
+    rasterize: async (input: SceneRasterizerRequestV1) => {
+      const result = await inner.rasterize(input);
+      if (!result.ok) return result;
+      return {
+        ...result,
+        artifact: {
+          ...result.artifact,
+          diagnostics: [
+            'missing-resource:token:cr.color.ink',
+            'missing-resource:token-set:light',
+            'missing-resource:theme:theme-dark',
+            'missing-resource:theme-group:appearance',
+            'missing-resource:image:hash-1',
+          ].map((feature) => ({
+            kind: 'lossy-rendering' as const,
+            feature,
+            nodeId: 'card',
+          })) satisfies CandidateRenderDiagnosticV1[],
+        },
+      };
+    },
+  };
+  const result = await renderDetached(
+    request(`<Rect id="card" w={20} h={20} ${RED} />`, ['card']),
+    {
+      provider: fixedGlyphProvider,
+      rasterizer,
+      images: async () => undefined,
+      fonts: noFonts,
+    },
+  );
+  if (!result.ok) throw new Error(result.detail);
+  expect(
+    result.diagnostics.filter((entry) => entry.startsWith('render:')),
+  ).toEqual(['render:missing-resource:image:hash-1 on card']);
+});
+
 it('reports a used program with no definition as not drawn', async () => {
   const { rasterizer } = fakeRasterizer();
   const result = await renderDetached(

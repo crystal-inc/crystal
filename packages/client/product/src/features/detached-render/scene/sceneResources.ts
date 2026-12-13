@@ -20,6 +20,16 @@ export type SceneImageSource = Omit<
   readonly bytes: Uint8Array;
 };
 
+/**
+ * A detached scene's snapshot carries every token-bound value already resolved, theme by
+ * theme, as the editor draws it, so its bundle carries no token sets, themes or theme groups.
+ * The rasterizer still lists a binding whose token or theme the bundle lacks as missing; for
+ * this scene that names nothing drawn differently.
+ */
+export function resolvedInSceneSnapshot(feature: string): boolean {
+  return /^missing-resource:(token|token-set|theme|theme-group):/.test(feature);
+}
+
 export function sceneResourceBundle(
   fonts: readonly Awaited<ReturnType<typeof fontResource>>[],
   images: readonly Omit<NativeSceneImageResourceV1, 'contentHash'>[],
