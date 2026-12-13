@@ -4,9 +4,10 @@ import { getSnapTarget } from './getSnapTarget';
 import { isInertContainer } from '../nodes/typeConfig';
 
 /**
- * Snap targets: siblings and parents of each anchor, minus `excludeIds` and
- * inert containers. A move passes one list; a duplicate passes the sources with
- * an empty exclude set. Only the sibling walk consults `excludeIds`.
+ * Snap targets: siblings and parents of each anchor, minus `excludeIds`, inert
+ * containers and layers that are not drawn (`getSnapTarget`). A move passes one
+ * list; a duplicate passes the sources with an empty exclude set. Only the
+ * sibling walk consults `excludeIds`.
  */
 export function getSnapTargets(
   graph: SceneGraphLike,

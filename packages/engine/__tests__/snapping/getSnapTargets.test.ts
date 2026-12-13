@@ -7,6 +7,7 @@ import {
   getSnapTargets,
   getSnapTargetsForParent,
 } from '../../src/snapping/getSnapTargets';
+import { getSnapTarget } from '../../src/snapping/getSnapTarget';
 
 let counter = 0;
 beforeEach(() => {
@@ -112,6 +113,45 @@ describe('getSnapTargets', () => {
     } finally {
       graph.destroy();
     }
+  });
+});
+
+describe('hidden layers', () => {
+  it('offers no target for a layer hidden itself or by any ancestor', () => {
+    const graph = makeGraph();
+    const add = (
+      type: 'frame' | 'group' | 'rect',
+      parentId?: string,
+      visible = true,
+    ) => {
+      const node = createNode(type, {
+        transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+      });
+      node.components.appearance.visible = visible;
+      graph.addNode(node, parentId);
+      return node.id;
+    };
+    const page = add('frame');
+    const anchor = add('rect', page);
+    const shown = add('rect', page);
+    const hidden = add('rect', page, false);
+    const hiddenGroup = add('group', page, false);
+    add('rect', hiddenGroup);
+    const hiddenFrame = add('frame', undefined, false);
+    const inHiddenFrame = add('rect', hiddenFrame);
+    const deep = add('rect', add('group', hiddenFrame));
+
+    expect(
+      getSnapTargets(graph, [anchor])
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual([page, shown].sort());
+    expect(getSnapTarget(graph, hidden)).toBeNull();
+    // Hidden through its parent, and through a grandparent.
+    expect(getSnapTarget(graph, inHiddenFrame)).toBeNull();
+    expect(getSnapTarget(graph, deep)).toBeNull();
+    // Placing inside a hidden frame snaps to neither it nor its children.
+    expect(getSnapTargetsForParent(graph, hiddenFrame)).toEqual([]);
   });
 });
 

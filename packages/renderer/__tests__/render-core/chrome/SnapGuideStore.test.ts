@@ -101,6 +101,15 @@ describe('SnapGuideStore source snapshots', () => {
     store.destroy();
   });
 
+  it('drops the guide of a source that is hidden without moving', () => {
+    const { graph, store, line } = setup();
+    store.setGuides([line('a'), line('b')]);
+    graph.updateComponent('a', 'appearance', { visible: false });
+    store.update();
+    expect(store.getGuides()).toEqual([line('b')]);
+    store.destroy();
+  });
+
   it('drops former sources on republish and releases them on clear and destroy', () => {
     const { graph, store, line, requestRender } = setup();
     store.setGuides([line('a')]);
