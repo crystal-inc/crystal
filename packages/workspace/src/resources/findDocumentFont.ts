@@ -1,3 +1,4 @@
+import { fontTupleKey } from '@repo/engine/nodes';
 import { inspectFontFace, type FontFaceFacts } from '@repo/shared';
 import type {
   WorkspaceFontMetadata,
@@ -29,14 +30,22 @@ function drawsWeight(
   if (facts?.weightAxis)
     return weight >= facts.weightAxis.min && weight <= facts.weightAxis.max;
   if (font.weight !== weight) return false;
-  const weightClass = facts?.weightClass;
+  const weightClass = readableWeightClass(facts);
   return (
     weightClass === null ||
-    weightClass === undefined ||
-    weightClass < 1 ||
-    weightClass > 1000 ||
     Math.abs(weightClass - weight) < WEIGHT_CLASS_TOLERANCE
   );
+}
+
+/** The OS/2 weight class, or `null` when the bytes give none in 1–1000. */
+function readableWeightClass(facts: FontFaceFacts | null): number | null {
+  const weightClass = facts?.weightClass;
+  return weightClass === null ||
+    weightClass === undefined ||
+    weightClass < 1 ||
+    weightClass > 1000
+    ? null
+    : weightClass;
 }
 
 /**
@@ -56,6 +65,10 @@ function drawsWeight(
  *    cannot be read last;
  * 2. then the smallest resource id, in code-unit order. Ids are durable and
  *    the same on every replica; stored order is not.
+ *
+ * A variable face and a static face whose weight class is exactly `weight`
+ * are equally close, so the id decides between them. Of two variable faces
+ * stored equally far from `weight`, the lighter stored weight is reused.
  */
 export function selectDocumentFonts<T extends WorkspaceFontMetadata>(
   fonts: readonly T[],
@@ -64,31 +77,35 @@ export function selectDocumentFonts<T extends WorkspaceFontMetadata>(
   italic: boolean,
   factsOf: (font: T) => FontFaceFacts | null,
 ): readonly T[] {
-  const distance = new Map<T, number>();
   const candidates = fonts
-    .filter((font) => {
-      if (font.family !== family || font.italic !== italic) return false;
+    .flatMap((font) => {
+      if (font.family !== family || font.italic !== italic) return [];
       const facts = factsOf(font);
-      if (!drawsWeight(font, facts, weight)) return false;
-      distance.set(font, bytesWeightDistance(facts, weight));
-      return true;
+      if (!drawsWeight(font, facts, weight)) return [];
+      return [{ font, distance: bytesWeightDistance(facts, weight) }];
     })
-    .sort((a, b) => Math.abs(a.weight - weight) - Math.abs(b.weight - weight));
+    // Two variable faces stored equally far from `weight` (400 and 500 for
+    // 450): the lighter stored weight, so the pick never follows stored order.
+    .sort(
+      (a, b) =>
+        Math.abs(a.font.weight - weight) - Math.abs(b.font.weight - weight) ||
+        a.font.weight - b.font.weight,
+    );
   const selected = candidates[0];
   if (!selected) return [];
-  const bySubset = new Map<string | undefined, T>();
-  for (const font of candidates) {
-    if (font.weight !== selected.weight) continue;
-    const held = bySubset.get(font.subsetTag);
+  const bySubset = new Map<string | undefined, (typeof candidates)[number]>();
+  for (const candidate of candidates) {
+    if (candidate.font.weight !== selected.font.weight) continue;
+    const held = bySubset.get(candidate.font.subsetTag);
     if (
       held === undefined ||
-      distance.get(font)! < distance.get(held)! ||
-      (distance.get(font) === distance.get(held) && font.id < held.id)
+      candidate.distance < held.distance ||
+      (candidate.distance === held.distance && candidate.font.id < held.font.id)
     )
-      bySubset.set(font.subsetTag, font);
+      bySubset.set(candidate.font.subsetTag, candidate);
   }
-  const chosen = new Set(bySubset.values());
-  return candidates.filter((font) => chosen.has(font));
+  const chosen = new Set([...bySubset.values()].map(({ font }) => font));
+  return candidates.flatMap(({ font }) => (chosen.has(font) ? [font] : []));
 }
 
 /** How far a face's own bytes are from drawing `weight`; unreadable bytes rank last. */
@@ -97,15 +114,43 @@ function bytesWeightDistance(
   weight: number,
 ): number {
   if (facts?.weightAxis) return 0;
-  const weightClass = facts?.weightClass;
-  if (
-    weightClass === null ||
-    weightClass === undefined ||
-    weightClass < 1 ||
-    weightClass > 1000
-  )
-    return Number.POSITIVE_INFINITY;
-  return Math.abs(weightClass - weight);
+  const weightClass = readableWeightClass(facts);
+  return weightClass === null
+    ? Number.POSITIVE_INFINITY
+    : Math.abs(weightClass - weight);
+}
+
+/**
+ * The document's saved fallback faces (`isFallback`), chosen per tuple by
+ * {@link selectDocumentFonts} among the fallbacks: one face per subset of each
+ * tuple, whatever two binaries a document holds for one of them.
+ */
+export function selectDocumentFallbackFonts<T extends WorkspaceFontMetadata>(
+  fonts: readonly T[],
+  factsOf: (font: T) => FontFaceFacts | null,
+): readonly T[] {
+  const fallbacks = fonts.filter((font) => font.isFallback);
+  const tuples = new Map<string, T>();
+  for (const font of fallbacks)
+    tuples.set(fontTupleKey(font.family, font.weight, font.italic), font);
+  return [...tuples.values()].flatMap((font) =>
+    selectDocumentFonts(
+      fallbacks,
+      font.family,
+      font.weight,
+      font.italic,
+      factsOf,
+    ),
+  );
+}
+
+/** {@link selectDocumentFallbackFonts} over faces that carry their bytes. */
+export function findDocumentFallbackFonts(
+  fonts: readonly WorkspaceFontResource[],
+): readonly WorkspaceFontResource[] {
+  return selectDocumentFallbackFonts(fonts, (font) =>
+    inspectFontFace(font.bytes),
+  );
 }
 
 /** {@link selectDocumentFonts} over faces that carry their bytes. */

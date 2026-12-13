@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkspaceFontResource } from '../../src/design-document/WorkspaceDoc';
-import { findDocumentFonts } from '../../src/resources/findDocumentFont';
+import {
+  findDocumentFallbackFonts,
+  findDocumentFonts,
+} from '../../src/resources/findDocumentFont';
 import { syntheticFontFace } from '../../src/testing';
 
 // Faces as documents store them. The loader stamped `axes: { wght }` on
@@ -124,6 +127,77 @@ describe('findDocumentFonts', () => {
         expect(
           ids(findDocumentFonts(order, 'Inter', 400, false)).sort(),
         ).toEqual([...expected].sort());
+    });
+  });
+
+  describe('in either stored order', () => {
+    const both = <T>(fonts: readonly T[]) => [[...fonts], [...fonts].reverse()];
+
+    it('reuses the lighter of two variable faces stored equally far from the weight', () => {
+      const fonts = [variableFace('v-500', 500), variableFace('v-300', 300)];
+      for (const order of both(fonts))
+        expect(ids(findDocumentFonts(order, 'Inter', 400, false))).toEqual([
+          'v-300',
+        ]);
+    });
+
+    it('lets the id decide between a variable face and a static face of the exact weight', () => {
+      const fonts = [
+        variableFace('b-variable', 400),
+        staticFace('a-static', 400),
+      ];
+      for (const order of both(fonts))
+        expect(ids(findDocumentFonts(order, 'Inter', 400, false))).toEqual([
+          'a-static',
+        ]);
+    });
+
+    it('picks within the italic faces only', () => {
+      const upright = staticFace('a-upright', 400);
+      const near = staticFace('z-italic', 400, {
+        italic: true,
+        bytes: syntheticFontFace({ weightClass: 400, marker: 3 }),
+      });
+      const off = staticFace('b-italic', 400, {
+        italic: true,
+        bytes: syntheticFontFace({ weightClass: 460, marker: 4 }),
+      });
+      for (const order of both([upright, off, near]))
+        expect(ids(findDocumentFonts(order, 'Inter', 400, true))).toEqual([
+          'z-italic',
+        ]);
+    });
+
+    it('reuses a variable face whose range covers a weight no face is stored at', () => {
+      const narrow = variableFace('narrow', 400, {
+        min: 300,
+        default: 400,
+        max: 500,
+      });
+      const fonts = [narrow, staticFace('bold', 700)];
+      for (const order of both(fonts)) {
+        expect(ids(findDocumentFonts(order, 'Inter', 450, false))).toEqual([
+          'narrow',
+        ]);
+        expect(findDocumentFonts(order, 'Inter', 600, false)).toEqual([]);
+      }
+    });
+
+    it('keeps one saved fallback face per subset of each tuple', () => {
+      const fallback = (id: string, weightClass: number, marker: number) =>
+        staticFace(id, 400, {
+          family: 'Noto Sans Arabic',
+          isFallback: true,
+          bytes: syntheticFontFace({ weightClass, marker }),
+        });
+      const fonts = [
+        fallback('z-near', 400, 1),
+        fallback('a-off', 440, 2),
+        fallback('mislabeled', 700, 3),
+        staticFace('inter', 400),
+      ];
+      for (const order of both(fonts))
+        expect(ids(findDocumentFallbackFonts(order))).toEqual(['z-near']);
     });
   });
 

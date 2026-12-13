@@ -1,6 +1,9 @@
 import { decodeDataUrl } from '@repo/shared';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
-import { findDocumentFonts } from '@repo/workspace/resources';
+import {
+  findDocumentFallbackFonts,
+  findDocumentFonts,
+} from '@repo/workspace/resources';
 import {
   fontTupleKey,
   nodeImageSources,
@@ -175,7 +178,7 @@ async function collectFonts(
 ): Promise<readonly PreviewFontResource[]> {
   const stored = document.getFonts();
   const used = scanDocFontUsages(page.sceneGraph);
-  const embedded = new Map<string, readonly (typeof stored)[number][]>();
+  const embedded = new Map<string, readonly WorkspaceFontResource[]>();
   for (const font of used) {
     const faces = findDocumentFonts(
       stored,
@@ -220,17 +223,17 @@ async function collectFonts(
       });
     }
   }
-  const embeddedFallbacks = storedFallbacks(stored);
+  const embeddedFallbacks = findDocumentFallbackFonts(stored);
   const fallbacks = [
     ...embeddedFallbacks,
     ...(fonts.findFallbacks?.() ?? []).filter(
       (font) =>
         !embeddedFallbacks.some(
-          (stored) =>
-            stored.family === font.family &&
-            stored.weight === font.weight &&
-            stored.italic === font.italic &&
-            stored.subsetTag === font.subsetTag,
+          (saved) =>
+            saved.family === font.family &&
+            saved.weight === font.weight &&
+            saved.italic === font.italic &&
+            saved.subsetTag === font.subsetTag,
         ),
     ),
   ];
@@ -250,19 +253,6 @@ async function collectFonts(
     if (!mergedIntoSelectedTuple) resolved.push(fallback);
   }
   return resolved;
-}
-
-/** The document's saved fallback faces, one per subset of each tuple, by the same rule. */
-function storedFallbacks(
-  stored: readonly WorkspaceFontResource[],
-): readonly WorkspaceFontResource[] {
-  const fallbacks = stored.filter((font) => font.isFallback);
-  const tuples = new Map<string, WorkspaceFontResource>();
-  for (const font of fallbacks)
-    tuples.set(fontTupleKey(font.family, font.weight, font.italic), font);
-  return [...tuples.values()].flatMap((font) =>
-    findDocumentFonts(fallbacks, font.family, font.weight, font.italic),
-  );
 }
 
 function inlineImageBytes(src: string): Uint8Array | null {
