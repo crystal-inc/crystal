@@ -1346,6 +1346,38 @@ describe('applyOpToLocalScene', () => {
       expect(localScene.isEmpty()).toBe(true);
     });
 
+    it('previews alignment to a parent as one translation without moving the original siblings', () => {
+      const graph = createStandaloneSceneGraph();
+      const parent = createNode('frame', {
+        transform: { width: 200, height: 100 },
+      });
+      graph.addNode(parent);
+      const siblings = [20, 70].map((x) => {
+        const child = createNode('rect', {
+          transform: { x, width: 30, height: 20 },
+        });
+        graph.addNode(child, parent.id);
+        return child.id;
+      });
+      const preview = readPreview(graph, {
+        kind: 'alignSelection',
+        input: {
+          nodeIds: siblings,
+          axis: 'horizontal',
+          anchor: 'end',
+          target: 'parent',
+        },
+      });
+      expect(
+        siblings.map(
+          (id) => preview.getEffectiveNode(id)!.components.transform.x,
+        ),
+      ).toEqual([120, 170]);
+      expect(
+        siblings.map((id) => graph.getNode(id)!.components.transform.x),
+      ).toEqual([20, 70]);
+    });
+
     it('aligns, distributes, and reparents authored selections only within independent previews', () => {
       const graph = createStandaloneSceneGraph();
       const a = createNode('rect', {

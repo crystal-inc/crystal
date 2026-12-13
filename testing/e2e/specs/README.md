@@ -292,6 +292,8 @@ published handle accessibility names, panel fields, and final document bounds.
 - Option-hover reveals the gap to a neighbour until key release. Dragging between equally spaced neighbours reveals both matching distances.
 - Repeating a duplicate with Cmd/Ctrl+D carries forward both the last translation and the last rotation.
 - Pasting into a frame keeps the copy's local position when it fits, and centres a multi-layer copy that does not as one block, undone in one step.
+- Aligning one child by shortcut or inspector moves it to the edge or centre of its parent. Each action can be undone separately.
+- Shift-clicking an alignment button moves the selected siblings together inside each parent. One undo restores every block.
 
 These journeys run unchanged on `web-chromium` and `macos-embedded`. Embedded
 reads the same public document bounds while delivering native pointer events

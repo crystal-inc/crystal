@@ -1,5 +1,5 @@
 import { wrapSignedDegrees, type Point } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { filterToTopLevel, type SceneGraphLike } from '@repo/engine/scene';
 
 /** One copy and the layer it was made from. */
 export interface DuplicatePair {
@@ -114,7 +114,7 @@ export function repeatDuplicatePlacement(
 ): 'auto' | { readonly repeat: Point } | null {
   const record = lastDuplicate.get(graph);
   if (!record) return null;
-  const roots = selectionRoots(graph, selectedIds);
+  const roots = new Set(filterToTopLevel(graph, selectedIds));
   const { pairs } = record;
   if (
     pairs.length !== roots.size ||
@@ -171,22 +171,4 @@ export function repeatDuplicateTurns(
     if (turn !== 0) turns.set(pair.copyId, turn);
   });
   return turns;
-}
-
-/** The selected layers none of whose ancestors is also selected. */
-function selectionRoots(
-  graph: SceneGraphLike,
-  selectedIds: ReadonlySet<string>,
-): ReadonlySet<string> {
-  const roots = new Set<string>();
-  for (const id of selectedIds) {
-    let parentId = graph.getNode(id)?.parentId ?? null;
-    let nested = false;
-    while (parentId !== null && !nested) {
-      nested = selectedIds.has(parentId);
-      parentId = graph.getNode(parentId)?.parentId ?? null;
-    }
-    if (!nested) roots.add(id);
-  }
-  return roots;
 }

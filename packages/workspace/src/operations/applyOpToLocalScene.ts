@@ -574,6 +574,7 @@ export function applyOpToLocalScene(
         op.input.nodeIds,
         op.input.axis,
         op.input.anchor,
+        op.input.target,
       );
       for (const [id, delta] of deltas) {
         localScene.overrideNode(id, { transform: delta });

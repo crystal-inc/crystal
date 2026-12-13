@@ -141,8 +141,11 @@ src/
 │   ├── insertionPointAfter.ts # insertionPointsAfter / insertionPointAfter: the
 │   │                            (parent, index) that puts each new node directly
 │   │                            after its anchor (z-order above, next in a flow)
-│   ├── alignNodes.ts          # alignNodes (start / center / end on either axis)
+│   ├── alignNodes.ts          # alignNodes (start / center / end on either axis; a
+│   │                            lone layer, or `target: 'parent'`, aligns to its parent)
 │   ├── distributeNodes.ts     # distributeNodes (equal spacing on either axis)
+│   ├── resolveAlignmentSet.ts # the layers align / distribute move: the selection
+│   │                            without layers whose ancestor is also selected
 │   └── shiftAlongAxis.ts      # visual world bounds + world offset → local x/y,
 │                                shared by align and distribute
 ├── compact/               # the compact document model's client core (see "Compact store")

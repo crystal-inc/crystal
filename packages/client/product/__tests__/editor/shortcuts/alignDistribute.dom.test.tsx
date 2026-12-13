@@ -32,6 +32,36 @@ afterEach(() => {
 });
 
 describe('keyboard shortcuts: align/distribute', () => {
+  it('aligns a single child to its frame and undoes the move', async () => {
+    const { doc, user } = await renderWithDoc(<ShortcutHost />, {
+      setup(workspace) {
+        const graph = workspace.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        const frame = createNode('frame', {
+          transform: { x: 300, y: 120, width: 200, height: 100, rotation: 0 },
+        });
+        graph.addNode(frame);
+        graph.addNode(
+          {
+            ...createNode('rect', {
+              transform: { x: 20, y: 30, width: 40, height: 16, rotation: 0 },
+            }),
+            id: 'child',
+          },
+          frame.id,
+        );
+        useSelectionStore.setState(selectionState(['child']));
+      },
+    });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const position = () => graph.getNode('child')!.components.transform;
+    await user.keyboard('{Alt>}d{/Alt}');
+    await awaitWorkspaceActionsIdle(doc);
+    expect(position()).toMatchObject({ x: 160, y: 30 });
+    doc.undo.undo();
+    expect(position()).toMatchObject({ x: 20, y: 30 });
+  });
+
   it('uses the exact bounding-box start, end and vertical start for independent selections', async () => {
     const cases = [
       {

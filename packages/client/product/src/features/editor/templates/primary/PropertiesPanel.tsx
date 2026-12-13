@@ -153,19 +153,18 @@ function SelectionInspector({
 
   return (
     <Properties.Stack gap='0'>
-      {selection.nodeIds.length >= 2 &&
-        selection.nodeIds.length === targets.length && (
-          <AlignDistributeSection
-            ids={selection.nodeIds}
-            action={
-              isMultiInstanceSelection ? (
-                <InstanceOptionsMenu
-                  targets={targets.map(({ target }) => target)}
-                />
-              ) : undefined
-            }
-          />
-        )}
+      {selection.nodeIds.length === targets.length && (
+        <AlignDistributeSection
+          ids={selection.nodeIds}
+          action={
+            isMultiInstanceSelection ? (
+              <InstanceOptionsMenu
+                targets={targets.map(({ target }) => target)}
+              />
+            ) : undefined
+          }
+        />
+      )}
       {singleTarget && <NodeNameInput selection={selection} />}
       {showPathEdit && <PathEditSection />}
       {has('transform') && (
