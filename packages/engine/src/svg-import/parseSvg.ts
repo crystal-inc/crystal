@@ -11,6 +11,8 @@ import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
 import { resolveStyle, toInheritedStyle } from './styleResolver';
 import { relocalizeFrame } from './relocalizeFrame';
+import { visitSceneHierarchy } from '../scene/visitSceneHierarchy';
+import type { BaseNode } from '../nodes/types';
 import { parseStyleSheet, type StyleRule } from './styleSheet';
 
 /**
@@ -130,6 +132,15 @@ export async function parseSvg(
   // Root frame stays at its declared `width`/`height`, so we relocalize
   // each direct child rather than the root itself.
   for (const child of children) relocalizeFrame(child);
+
+  // The root frame is the box the artwork is drawn in: resizing it scales the
+  // artwork, as the viewBox mapped it into that box at import. Every layer
+  // scales with the frame on both axes; a group passes the frame's
+  // constraints through to its children, so nested layers scale too.
+  visitSceneHierarchy(children, (child) => {
+    child.components.constraints = { horizontal: 'scale', vertical: 'scale' };
+    return (child as { _children?: BaseNode[] })._children;
+  });
 
   // Transient: caller extracts and detaches before persisting.
   (root as { _children?: unknown })._children = children;

@@ -359,3 +359,34 @@ describe('parseSvg', () => {
     });
   });
 });
+
+describe('parseSvg: the imported artwork scales with its frame', () => {
+  it('gives every layer, groups and their children included, scale constraints', async () => {
+    const { tree } = await parseSvg(
+      `<svg width="100" height="50" xmlns="http://www.w3.org/2000/svg"><path d="M0 0H10V10Z"/><g><rect width="5" height="5"/><g><circle r="3" cx="20" cy="20"/></g></g></svg>`,
+    );
+    type Parsed = typeof tree & { _children?: Parsed[] };
+    const layers: Parsed[] = [];
+    const visit = (node: Parsed) => {
+      for (const child of node._children ?? []) {
+        layers.push(child);
+        visit(child);
+      }
+    };
+    visit(tree as Parsed);
+
+    expect(layers.map((node) => node.type)).toEqual([
+      'path',
+      'group',
+      'path',
+      'group',
+      'path',
+    ]);
+    for (const node of layers)
+      expect(node.components.constraints).toEqual({
+        horizontal: 'scale',
+        vertical: 'scale',
+      });
+    expect(tree.components.constraints).toBeUndefined();
+  });
+});
