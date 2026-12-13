@@ -1,11 +1,11 @@
 import {
   ENDPOINT_STYLES,
-  MAX_NODE_NAME_LENGTH,
   createDefaultEndpoints,
   canNodeTypeCarryComponent,
   createNode,
   createInstanceNode,
   createStandaloneTextFragment,
+  nodeNameProblem,
   type NodeComponents,
   type NodeType,
   type TransformComponent,
@@ -1513,15 +1513,15 @@ function applyNodeAttrs(
       });
     }
   }
-  const tooLong =
-    typeof attrs.name === 'string' && attrs.name.length > MAX_NODE_NAME_LENGTH;
-  if (tooLong)
+  const nameProblem =
+    typeof attrs.name === 'string' ? nodeNameProblem(attrs.name) : null;
+  if (nameProblem)
     diagnostics.push({
       code: 'invalid-attr',
       attr: 'name',
-      message: `name: at most ${MAX_NODE_NAME_LENGTH} characters`,
+      message: nameProblem,
     });
   const name =
-    typeof attrs.name === 'string' && !tooLong ? attrs.name : base.name;
+    typeof attrs.name === 'string' && !nameProblem ? attrs.name : base.name;
   return { components: draft, name, diagnostics };
 }

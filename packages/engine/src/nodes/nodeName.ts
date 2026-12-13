@@ -18,3 +18,10 @@ export function boundNodeName(name: string): string {
   const splitsPair = last >= 0xd800 && last <= 0xdbff;
   return name.slice(0, MAX_NODE_NAME_LENGTH - (splitsPair ? 1 : 0));
 }
+
+/** Why a writer must refuse `name`, or `null` when it fits. */
+export function nodeNameProblem(name: string): string | null {
+  return name.length > MAX_NODE_NAME_LENGTH
+    ? `name: at most ${MAX_NODE_NAME_LENGTH} characters`
+    : null;
+}

@@ -10,6 +10,7 @@ import type { NodeId } from '@repo/engine/nodes';
 import {
   canAcceptChildInGraph,
   createNode,
+  nodeNameProblem,
   parseNodeTransformGeometry,
 } from '@repo/engine/nodes';
 import {
@@ -35,6 +36,13 @@ export async function _insertNode(
 
   const scene = useSceneStore.getState();
   const { node: inputNode, componentOverrides, transform } = geometry.value;
+  const nameProblem =
+    inputNode.name === undefined ? null : nodeNameProblem(inputNode.name);
+  if (nameProblem)
+    return {
+      ok: false,
+      error: { code: 'insert-failed', message: nameProblem },
+    };
   const node = createNode(inputNode.type, {
     ...componentOverrides,
     transform,
