@@ -18,20 +18,12 @@
   border-radius: 18px;
   background: #e9e8f6;
 }
-.visual::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: url('/hero-background.webp') center / cover no-repeat;
-  opacity: 0.76;
-}
 .brand {
   display: inline-flex;
   align-items: center;
   min-height: 28px;
   width: fit-content;
-  color: #fff;
+  color: #17191f;
   text-decoration: none;
 }
 .brandMark {
@@ -304,9 +296,6 @@
   position: absolute;
   top: var(--access-top-padding);
   left: var(--access-inline-padding);
-}
-.accessScreen .brand {
-  color: #17191f;
 }
 .accessScreen .content {
   flex: 1;
