@@ -479,7 +479,9 @@ runs the on-device agent (macOS), the host serves the library itself
   to a host session, so a file opening or closing never gives them back. A
   write there moves the file's modified time (`WorkspaceCatalog.markEdited`,
   which the local catalog has), so `list_files` shows it first. `navigate`, `comments`, `code_project` and `browser`
-  work only on the open file.
+  work only on the open file. `guide` reads only reference text: with no file
+  open and no `fileId` it answers through a blank document, like the catalog
+  below, opening none of the user's files.
 - With no file open the catalog is the document tools' last description (kept
   for the signed-in session), else one the helper describes through a blank
   document that exists only for that question (no user file is opened); it
