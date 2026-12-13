@@ -1564,12 +1564,24 @@ importers:
         specifier: ^4.0.2
         version: 4.0.2
     devDependencies:
+      '@fast-check/vitest':
+        specifier: catalog:testing
+        version: 0.6.1(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.1(@types/node@24.12.4)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../tooling/typescript-config
       '@types/culori':
         specifier: ^4.0.1
         version: 4.0.1
+      eslint:
+        specifier: catalog:eslint-9
+        version: 9.39.4(jiti@2.7.0)(supports-color@10.2.2)
+      fast-check:
+        specifier: catalog:testing
+        version: 4.11.0
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3

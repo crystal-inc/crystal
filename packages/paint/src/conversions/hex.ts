@@ -1,5 +1,6 @@
-import { formatHex, formatHex8, parse, rgb } from 'culori';
+import { formatHex, formatHex8 } from 'culori';
 import type { RGBA } from '../types/rgba';
+import { parseColorString } from './parse';
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
@@ -23,7 +24,7 @@ export function rgbaToHex8(rgba: RGBA): string {
 }
 
 export function hexToRgba(hex: string, a?: number): RGBA {
-  const parsed = rgb(parse(hex));
+  const parsed = parseColorString(hex);
   if (!parsed) return { r: 0, g: 0, b: 0, a: a ?? 1 };
   return {
     r: parsed.r ?? 0,
@@ -39,7 +40,7 @@ export function hexToRgba(hex: string, a?: number): RGBA {
  * use this when the caller needs to distinguish "not a color" from "opaque black".
  */
 export function cssToRgba(css: string): RGBA | undefined {
-  const parsed = rgb(parse(css));
+  const parsed = parseColorString(css);
   if (!parsed) return undefined;
   return {
     r: parsed.r ?? 0,
