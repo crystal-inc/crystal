@@ -86,6 +86,38 @@ it('opening a local document mirrors nothing into the helper', async () => {
   expect(documents.status(doc.id)).toBe('detached');
 });
 
+it('answers editor requests for a file borrowed in the background, with no canvas', async () => {
+  const found: (WorkspaceDoc | undefined)[] = [];
+  const documents = createLocalAgentDocuments({
+    editorRequestHandler: (findDocument) => async (request) => {
+      found.push(findDocument(request.documentId));
+      return {
+        op: 'geometry',
+        boxes: [],
+        textExtents: [],
+        substitutedFontIds: [],
+        diagnostics: [],
+      };
+    },
+  });
+  const host = fakeHost();
+  // What the MCP library does for a `fileId` call: borrow, then hold it like an editor.
+  documents.register(bindLocalAgentTestDocument(doc), host);
+  retain(documents, doc);
+  const [request] = host.handleEditorRequests.mock.calls[0]!;
+  await request(
+    {
+      op: 'geometry',
+      documentId: doc.id,
+      libraryId: 'library',
+      crystal: '',
+      rootIds: [],
+    },
+    new AbortController().signal,
+  );
+  expect(found).toEqual([doc]);
+});
+
 it('reads the open Hosted copy without a backend request, even when sync is offline', async () => {
   const documents = createLocalAgentDocuments({
     editorRequestHandler: () => async () => {
