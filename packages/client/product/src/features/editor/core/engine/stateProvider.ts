@@ -25,6 +25,7 @@ import {
   devTraceObjectId,
 } from '@repo/shared';
 import { requireGraph } from '@/features/editor/core/stores/scene';
+import { useDrawingStrokeStore } from '@/features/editor/core/stores/drawingStrokes';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { resolveWorkSurfaceColor } from '@/shared/work-surface';
@@ -328,6 +329,13 @@ export function createStateProvider(
         activeTool: t.activeTool,
         activeSubTool,
       };
+    },
+    drawingStroke: {
+      get: (tool) => useDrawingStrokeStore.getState().strokes[tool],
+      subscribe: (tool, listener) =>
+        useDrawingStrokeStore.subscribe((next, previous) => {
+          if (next.strokes[tool] !== previous.strokes[tool]) listener();
+        }),
     },
     getCreationProperties,
     createCreationPropertyCapture: () => {

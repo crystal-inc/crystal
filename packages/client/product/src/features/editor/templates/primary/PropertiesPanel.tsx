@@ -1,3 +1,4 @@
+import { DrawingInspector } from '@/features/editor/ui/properties/sections/DrawingInspector';
 import { CanvasPropertyEditScope } from '../../core/workspace/CanvasPropertyEditScope';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useMemo } from 'react';
@@ -68,6 +69,8 @@ function PropertiesPanelContent() {
   const content = useInspectorContent();
 
   switch (content) {
+    case 'drawing':
+      return <DrawingInspector />;
     case 'path':
       return <SelectionInspector showPathEdit />;
     case 'selection':
