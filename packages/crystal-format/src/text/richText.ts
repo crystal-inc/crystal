@@ -746,6 +746,48 @@ function withTextMarks(block: Block, textMarks: readonly Mark[]): void {
   }
 }
 
+/**
+ * `doc` with every run stating `values` (span attributes: `size`, `family`, …, read in
+ * `dialect`), each replacing the run's own mark of that type: one plain value for the whole
+ * Text, as the inspector writes it when it overrides one property of a Text style.
+ */
+export function withTextRunValues(
+  doc: CrystalTextDoc,
+  values: Readonly<Record<string, CrystalAttrValue>>,
+  dialect: TextDialect = 'v1',
+): { doc: CrystalTextDoc; problems: RichTextProblem[] } {
+  const problems: RichTextProblem[] = [];
+  const marks = marksFromSpan({ ...values }, problems, dialect, 'Text');
+  if (marks.length === 0) return { doc, problems };
+  const types = new Set(marks.map((mark) => mark.type));
+  const visit = (block: Block): Block => {
+    if (block.type !== 'paragraph')
+      return {
+        ...block,
+        content: block.content.map((item) => ({
+          ...item,
+          content: item.content.map(visit),
+        })),
+      } as Block;
+    if (!block.content) return block;
+    return {
+      ...block,
+      content: block.content.map((run) => ({
+        ...run,
+        marks: [
+          ...(run.marks ?? []).filter((mark) => !types.has(mark.type)),
+          ...marks.map((mark) => ({ ...mark, attrs: { ...mark.attrs } })),
+        ],
+      })),
+    };
+  };
+  const source = doc as unknown as Doc;
+  return {
+    doc: canonicalizeTextDoc({ ...source, content: source.content.map(visit) }),
+    problems,
+  };
+}
+
 function inlineMarks(tag: string): Mark[] {
   switch (tag) {
     case 'b':

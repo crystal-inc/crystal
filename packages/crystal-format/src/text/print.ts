@@ -281,8 +281,8 @@ function printSubtreeWithReferences(
 
 /**
  * The agent syntax's Text: typography common to all its runs stated on the Text (see
- * `liftTextTypography`), unless its typography is bound to Tokens, where the dialect leaves
- * literals beside the bindings undecided (`splitTextTypography`).
+ * `liftTextTypography`), unless its typography is bound to Tokens: a property overriding its
+ * Text style prints beside the style through the agent reference view instead.
  */
 function withLiftedTypography(node: CrystalNode): CrystalNode {
   if (node.type !== 'text' || !node.text) return node;
