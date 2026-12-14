@@ -27,8 +27,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     translated(`/blog/${post.slug}`, post.publishedAt),
   );
   return [
-    ...['/', '/pricing', '/contact', '/waitlist', '/blog', '/docs'].flatMap(
-      (path) => translated(path),
+    ...['/', '/pricing', '/contact', '/blog', '/docs'].flatMap((path) =>
+      translated(path),
     ),
     // In English only.
     ...['/privacy', '/terms'].map((path) => ({ url: siteUrl(path) })),

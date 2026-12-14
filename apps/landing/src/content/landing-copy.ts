@@ -470,31 +470,6 @@ export const landingCopy = {
     unavailable: 'The Mac installers are temporarily unavailable.',
     tryAgain: 'Try again',
   },
-  /** /waitlist (waitlist-screen.tsx, waitlist-form.tsx). */
-  waitlist: {
-    metadataTitle: 'Join the waitlist — Crystal',
-    metadataDescription:
-      'Join the waitlist for Crystal, a design canvas with AI built in. Leave your email and we will contact you when your invitation is ready.',
-    label: 'Early access',
-    /** The screen's visual, one line each. */
-    visual: ['Make room for', 'your next idea.'],
-    title: 'Join the waitlist.',
-    description: 'Leave your email for an invitation to try Crystal.',
-    formLabel: 'Join the waitlist',
-    emailLabel: 'Email address',
-    newsletter: 'Send me product updates',
-    optional: '(optional)',
-    submit: 'Join the waitlist',
-    submitting: 'Joining…',
-    /** Before the privacy policy's link, which closes the sentence. */
-    privacyBefore: 'Read our',
-    privacyLink: 'privacy policy',
-    privacyAfter: '.',
-    successTitle: "You're on the list.",
-    successDescription: "We'll email you when your invitation is ready.",
-    successAction: 'Back to Crystal',
-    error: 'Something went wrong. Please try again.',
-  },
   /** /invite (access-invite-form.tsx, invite-confirmation.tsx). */
   invite: {
     metadataTitle: 'Crystal invitation',

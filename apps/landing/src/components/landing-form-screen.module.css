@@ -6,51 +6,18 @@
   background: #fff;
   color: #17191f;
 }
-.visual {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-height: calc(100svh - 32px);
-  padding: 38px 42px;
-  border-radius: 18px;
-  background: #e9e8f6;
-}
-.visual::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: url('/hero-background.webp') center / cover no-repeat;
-  opacity: 0.76;
-}
 .brand {
   display: inline-flex;
   align-items: center;
   min-height: 28px;
   width: fit-content;
-  color: #fff;
+  color: #17191f;
   text-decoration: none;
 }
 .brandMark {
   width: 24px;
   height: 24px;
   flex: none;
-}
-.visualCopy {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  padding: 60px 0;
-}
-.visualCopy p {
-  margin: 0;
-  font-size: clamp(48px, 5.4vw, 88px);
-  font-weight: 550;
-  line-height: 1.03;
-  letter-spacing: -0.065em;
 }
 .content {
   display: flex;
@@ -146,55 +113,6 @@
   border-color: #17191f;
   box-shadow: none !important;
 }
-.consent {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  margin-top: 8px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #777983;
-  cursor: pointer;
-}
-.consent input {
-  appearance: none;
-  display: grid;
-  place-content: center;
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  border: 1px solid #d5d5db;
-  border-radius: 4px;
-  background: #fff;
-  flex: none;
-  cursor: pointer;
-}
-.consent input::after {
-  content: '';
-  width: 8px;
-  height: 5px;
-  margin-top: -2px;
-  border-left: 1.5px solid #fff;
-  border-bottom: 1.5px solid #fff;
-  transform: rotate(-45deg);
-  visibility: hidden;
-}
-.consent input:checked {
-  border-color: #17191f;
-  background: #17191f;
-}
-.consent input:checked::after {
-  visibility: visible;
-}
-@media (hover: hover) and (pointer: fine) {
-  .consent:hover input:not(:checked) {
-    border-color: #8a8b93;
-  }
-}
-.optional {
-  color: #a4a4ac;
-}
 .submit {
   display: flex;
   align-items: center;
@@ -234,18 +152,6 @@
   color: #888;
   background: #fcfcfc;
 }
-.privacyNote {
-  margin: 19px 0 0;
-  font-size: 11px;
-  line-height: 1.7;
-  color: #9b9ca4;
-  text-align: center;
-}
-.privacyNote a {
-  color: #6f717a;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .error {
   margin: 8px 0 0;
   color: #b42318;
@@ -273,23 +179,6 @@
     color: #17191f;
   }
 }
-.successMark {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 24px;
-  border: 1px solid #e5e5e8;
-  border-radius: 50%;
-  color: #17191f;
-}
-.successMark svg {
-  width: 23px;
-  height: 23px;
-}
-.successAction {
-  margin-top: 36px;
-}
 .accessScreen {
   --access-inline-padding: clamp(28px, 6vw, 72px);
   --access-top-padding: clamp(24px, 4vw, 48px);
@@ -304,9 +193,6 @@
   position: absolute;
   top: var(--access-top-padding);
   left: var(--access-inline-padding);
-}
-.accessScreen .brand {
-  color: #17191f;
 }
 .accessScreen .content {
   flex: 1;
@@ -335,8 +221,7 @@
   color: #6d6e78;
 }
 .screen a:focus-visible,
-.submit:focus-visible,
-.consent input:focus-visible {
+.submit:focus-visible {
   outline: 2px solid #17191f;
   outline-offset: 5px;
 }
@@ -356,21 +241,13 @@
   }
 }
 @media (min-width: 1600px) {
-  .visual,
   .content {
     padding: 48px 64px;
   }
 }
 @media (max-width: 1000px) {
-  .visual,
   .content {
     padding: 28px;
-  }
-  .visualCopy p {
-    font-size: 54px;
-  }
-  .visualCopy {
-    padding: 60px 0;
   }
 }
 @media (max-width: 700px) {
@@ -388,18 +265,6 @@
   .brand,
   .back {
     min-height: 44px;
-  }
-  .visual {
-    min-height: 290px;
-    padding: 24px;
-    border-radius: 14px;
-  }
-  .visualCopy {
-    padding: 36px 0 2px;
-  }
-  .visualCopy p {
-    font-size: 46px;
-    letter-spacing: -0.06em;
   }
   .content {
     flex: 1;
@@ -424,10 +289,6 @@
   .submit {
     margin-top: 16px;
   }
-  .consent {
-    font-size: 14px;
-  }
-  .privacyNote,
   .footer {
     font-size: 12px;
   }

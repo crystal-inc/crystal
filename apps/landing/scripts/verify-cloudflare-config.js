@@ -55,26 +55,19 @@ for (const name of ['@cloudflare/vite-plugin', '@vitejs/plugin-rsc', 'wrangler']
 
 // Every Worker the landing deploys as. Production is the top level of
 // wrangler.jsonc; every other environment overrides only what makes it a
-// separate deployment: its Worker, its hostname, its database and its API.
+// separate deployment: its Worker, its hostname and its API.
 const ENVIRONMENTS = {
   production: {
     name: 'crystal-landing',
     hostname: 'crystal.design',
-    databaseName: 'crystal-waitlist',
     apiOrigin: 'https://api.crystal.design',
   },
   development: {
     name: 'crystal-landing-dev',
     hostname: 'dev.crystal.design',
-    databaseName: 'crystal-waitlist-dev',
     apiOrigin: 'https://dev-api.crystal.design',
   },
 };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-// A stand-in written before the real database exists. Deploying it would
-// apply migrations to, and write the waitlist into, a database nobody made.
-const PLACEHOLDER_ID = /^0{8}-0{4}-/;
 
 /** The configuration an environment deploys with, as Wrangler resolves it. */
 function resolveEnvironment(environment) {
@@ -84,7 +77,7 @@ function resolveEnvironment(environment) {
   return { ...wrangler, ...overrides };
 }
 
-function assertDeployment(config, expected, migrationsDir) {
+function assertDeployment(config, expected) {
   assert.equal(config.name, expected.name);
   assert.deepEqual(config.compatibility_flags, ['nodejs_compat']);
   assert.equal(config.workers_dev, false);
@@ -92,26 +85,8 @@ function assertDeployment(config, expected, migrationsDir) {
   assert.deepEqual(config.routes, [
     { pattern: expected.hostname, custom_domain: true },
   ]);
-  assert.equal(config.d1_databases.length, 1);
-  assert.deepEqual(
-    {
-      binding: config.d1_databases[0].binding,
-      database_name: config.d1_databases[0].database_name,
-      migrations_dir: config.d1_databases[0].migrations_dir,
-    },
-    {
-      binding: 'WAITLIST_DB',
-      database_name: expected.databaseName,
-      migrations_dir: migrationsDir,
-    },
-  );
-  const databaseId = config.d1_databases[0].database_id;
-  assert.match(databaseId, UUID);
-  assert.doesNotMatch(
-    databaseId,
-    PLACEHOLDER_ID,
-    `${expected.name}: replace the placeholder D1 database_id with the ID from \`wrangler d1 create ${expected.databaseName}\``,
-  );
+  // The landing keeps no data of its own.
+  assert.equal(config.d1_databases?.length ?? 0, 0);
   assert.equal(Object.hasOwn(config, 'secrets'), false);
   assert.deepEqual(config.observability, { enabled: true });
   assert.deepEqual(config.vars, { API_PUBLIC_ORIGIN: expected.apiOrigin });
@@ -133,15 +108,8 @@ assert.deepEqual(
 );
 
 for (const [environment, expected] of Object.entries(ENVIRONMENTS)) {
-  assertDeployment(resolveEnvironment(environment), expected, 'db/migrations');
+  assertDeployment(resolveEnvironment(environment), expected);
 }
-
-// Environments never share a database: a dev deploy must not touch the
-// production waitlist.
-const databaseIds = Object.keys(ENVIRONMENTS).map(
-  (environment) => resolveEnvironment(environment).d1_databases[0].database_id,
-);
-assert.equal(new Set(databaseIds).size, databaseIds.length);
 
 assert.match(viteSource, /from ['"]vinext['"]/);
 assert.match(viteSource, /from ['"]@cloudflare\/vite-plugin['"]/);
@@ -161,11 +129,7 @@ if (process.argv.includes('--built')) {
     process.env.CLOUDFLARE_ENV || 'production',
     'the bundle was built for a different environment than CLOUDFLARE_ENV names',
   );
-  assertDeployment(built, expected, '../../db/migrations');
-  assert.equal(
-    built.d1_databases[0].database_id,
-    resolveEnvironment(environment).d1_databases[0].database_id,
-  );
+  assertDeployment(built, expected);
 }
 
 console.log('Cloudflare landing configuration is consistent.');
