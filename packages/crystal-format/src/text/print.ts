@@ -12,6 +12,11 @@ import {
   printRichText,
 } from './richText';
 import { TEXT_LITERAL_ATTRS } from './agentDialect/typography';
+import {
+  paragraphSpacingBound,
+  TEXT_PARAGRAPH_SPACING_ATTR,
+  textParagraphSpacing,
+} from './agentDialect/paragraphSpacing';
 import { compactInlineReferences } from './inlineReferences';
 import { printPrograms } from './programsSection';
 import { printThemes, printTokenSets } from './tokensSection';
@@ -227,6 +232,16 @@ function printSubtreeWithReferences(
       ? (options.agentReferences?.node(original) ?? original)
       : original;
     if (options.agentSyntax !== undefined) node = withLiftedTypography(node);
+    const paragraphSpacing =
+      options.agentSyntax === undefined ? null : textSpacingOf(node);
+    if (paragraphSpacing !== null)
+      node = {
+        ...node,
+        attrs: {
+          ...node.attrs,
+          [TEXT_PARAGRAPH_SPACING_ATTR]: paragraphSpacing,
+        },
+      };
     const collapsed = options.collapse?.(original) === true;
     const parent =
       original.parentId === null ? undefined : doc.nodes.get(original.parentId);
@@ -244,7 +259,7 @@ function printSubtreeWithReferences(
     })}`;
     const tag = tagForNode(node);
     if (node.type === 'text') {
-      out += `${open}>${node.text ? printRichText(node.text, dialectOf(options)) : ''}</${tag}>\n`;
+      out += `${open}>${node.text ? printRichText(node.text, dialectOf(options), paragraphSpacing ?? 0) : ''}</${tag}>\n`;
       continue;
     }
     const children = childrenOf(doc, parentKey(node.pageId, node.id));
@@ -288,6 +303,16 @@ function withLiftedTypography(node: CrystalNode): CrystalNode {
     attrs: { ...node.attrs, ...agentTypographyAttrs(lifted.attrs) },
     text: lifted.doc,
   };
+}
+
+/**
+ * The agent syntax's Text: the paragraph spacing it states once for all its paragraphs
+ * (`agentDialect/paragraphSpacing.ts`), or `null` when it states none.
+ */
+function textSpacingOf(node: CrystalNode): number | null {
+  if (node.type !== 'text' || !node.text || paragraphSpacingBound(node.attrs))
+    return null;
+  return textParagraphSpacing(node.text);
 }
 
 /** `pageIds`' own order, deduplicated, skipping any id absent from `pages`. */

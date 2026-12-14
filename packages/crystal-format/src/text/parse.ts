@@ -40,6 +40,10 @@ import {
   textLiteralsWithoutRuns,
 } from './agentDialect/typography';
 import {
+  splitTextParagraphSpacing,
+  TEXT_PARAGRAPH_SPACING_ATTR,
+} from './agentDialect/paragraphSpacing';
+import {
   carryLaidOutGeometry,
   wrappedCrossAxis,
 } from './agentDialect/geometry';
@@ -995,6 +999,32 @@ export function parse(text: string, options: ParseOptions): ParseResult {
               got: error.got,
             });
         }
+        // The Text's paragraph spacing, given to every paragraph that states none.
+        let textSpacing: number | undefined;
+        if (type === 'text' && dialect === 'agent') {
+          const spacing = splitTextParagraphSpacing(nodeTag.attrs);
+          nodeTag = { ...nodeTag, attrs: spacing.attrs };
+          textSpacing = spacing.value;
+          if (spacing.error)
+            report('invalid-attr', spacing.error.error, tag.start, {
+              nodeId: str(tag, 'id'),
+              attr: TEXT_PARAGRAPH_SPACING_ATTR,
+              expected: spacing.error.expected,
+              got: spacing.error.got,
+            });
+          else if (textSpacing !== undefined && tag.kind !== 'open')
+            report(
+              'invalid-attr',
+              `${TEXT_PARAGRAPH_SPACING_ATTR}: a Text's paragraph spacing goes to its paragraphs, and this Text has none; write the text inside <Text>…</Text>`,
+              tag.start,
+              {
+                nodeId: str(tag, 'id'),
+                attr: TEXT_PARAGRAPH_SPACING_ATTR,
+                expected: '<Text …>text</Text>',
+                got: TEXT_PARAGRAPH_SPACING_ATTR,
+              },
+            );
+        }
         if (type === 'text' && tag.kind === 'open') {
           const close = text.indexOf('</Text>', pos);
           if (close === -1)
@@ -1016,6 +1046,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
             fallbackFill,
             dialect,
             textLiterals,
+            textSpacing,
           );
           textBindings = rich.bindings ?? {};
           for (const problem of rich.problems)
