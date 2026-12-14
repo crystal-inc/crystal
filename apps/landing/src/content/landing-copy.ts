@@ -5,9 +5,9 @@
  */
 export const landingCopy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal | AI UI Design Tool & Collaborative Editor',
+  metadataTitle: 'Crystal: AI design tool for Mac',
   metadataDescription:
-    'Crystal is a free, open-source design tool with an AI agent built in. Design interfaces with Claude or ChatGPT on one shared canvas. Download for Mac.',
+    'Crystal is a free, open-source design tool with an AI agent built in. Design interfaces with Claude or ChatGPT. Download for Mac.',
   navigationLabel: 'Main navigation',
   menuLabel: 'Menu',
   navigationAction: 'Download',
@@ -44,9 +44,9 @@ export const landingCopy = {
   },
   framer: {
     hero: {
-      title: 'A design tool\nwith an AI agent built in.',
+      title: 'A design tool\nwith agents built in.',
       description:
-        'Design interfaces with your team on one shared canvas.\nThe agent edits the same layers, frames and components you do.',
+        'Iterate fast with your agents while you stay in control.\nThey work in real layers, frames and components, so every change is yours to edit.',
       primaryAction: 'Download for Mac',
       secondaryAction: 'Talk to the team',
       contactHref: '/contact',
@@ -104,7 +104,7 @@ export const landingCopy = {
     ],
   },
   effects: {
-    title: 'Beyond what an editor can draw.',
+    title: 'A canvas without limits.',
     lead: 'Your agent writes GPU programs straight into Crystal’s native renderer.',
     panelsLabel: 'GPU effects',
     items: [
@@ -201,14 +201,14 @@ export const landingCopy = {
         answer: 'Yes. Crystal imports Figma files.',
       },
       {
-        question: 'Can my team design with me?',
+        question: 'Where are my files kept?',
         answer:
-          'Yes. Everyone works on one shared canvas with live multiplayer and comments, and the agent edits it the way any teammate does.',
+          'On your Mac. Crystal is a local app: your files live in a library on your disk and open without a connection. Nothing from a file is sent to Crystal’s servers; your AI provider receives only what the agent sends it.',
       },
       {
         question: 'Is it free?',
         answer:
-          'Yes. Every feature is free, for you and your whole team, with no seats and no plans, and the source is on GitHub under the GNU AGPL v3. Crystal runs on any Mac, Apple Silicon or Intel; a Windows version is in the works.',
+          'Yes. Every feature is free, with no seats and no plans, and the source is on GitHub under the GNU AGPL v3. Crystal runs on any Mac, Apple Silicon or Intel; a Windows version is in the works.',
       },
     ],
   },
@@ -453,7 +453,7 @@ export const landingCopy = {
     'introducing-crystal': {
       title: 'Introducing Crystal',
       description:
-        'A design tool with an AI agent built in: one shared canvas where you, your team and the agent edit the same layers.',
+        'A design tool with an AI agent built in: one canvas where you and the agent edit the same layers.',
       author: 'Crystal team',
     },
   },

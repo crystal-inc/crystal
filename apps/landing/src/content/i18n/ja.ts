@@ -2,9 +2,9 @@ import type { Copy } from './copy-type';
 
 export const ja: Copy = {
   brandName: 'Crystal',
-  metadataTitle: 'Crystal | AIでUIをデザインできる共同編集ツール',
+  metadataTitle: 'Crystal: Mac向けのAIデザインツール',
   metadataDescription:
-    'Crystalは、AIエージェントを内蔵した無料のオープンソースデザインツール。ClaudeやChatGPTと、ひとつのキャンバスでインターフェースをデザインできます。Mac版をダウンロード。',
+    'Crystalは、AIエージェントを内蔵した無料のオープンソースデザインツール。ClaudeやChatGPTでインターフェースをデザインできます。Mac版をダウンロード。',
   navigationLabel: 'メインナビゲーション',
   menuLabel: 'メニュー',
   navigationAction: 'ダウンロード',
@@ -38,9 +38,9 @@ export const ja: Copy = {
   },
   framer: {
     hero: {
-      title: 'AIエージェントを内蔵した、\nデザインツール。',
+      title: 'エージェントを内蔵した、\nデザインツール。',
       description:
-        'チームでひとつのキャンバスを共有して、インターフェースをデザイン。\nエージェントも、あなたと同じレイヤー、フレーム、コンポーネントを編集します。',
+        'エージェントとすばやく試行錯誤。主導権はあなたのまま。\n本物のレイヤー、フレーム、コンポーネントで作業するので、どの変更も自由に編集できます。',
       primaryAction: 'Mac版をダウンロード',
       secondaryAction: 'チームに相談する',
       contactHref: '/contact',
@@ -92,7 +92,7 @@ export const ja: Copy = {
     ],
   },
   effects: {
-    title: 'エディタで描ける、その先へ。',
+    title: '限界のないキャンバス。',
     lead: 'エージェントがGPUプログラムを書き、Crystalのネイティブレンダラーで直接動かします。',
     panelsLabel: 'GPUエフェクト',
     items: [
@@ -190,14 +190,14 @@ export const ja: Copy = {
         answer: 'はい。CrystalはFigmaのファイルを読み込めます。',
       },
       {
-        question: 'チームで一緒にデザインできる？',
+        question: 'ファイルはどこに保存される？',
         answer:
-          'はい。全員がひとつのキャンバスを共有し、リアルタイム共同編集とコメントで作業できます。エージェントも、ほかのメンバーと同じように編集します。',
+          'あなたのMacの中です。Crystalはローカルアプリで、ファイルはディスク上のライブラリに保存され、接続なしで開けます。ファイルの内容がCrystalのサーバーに送られることはありません。AIプロバイダーが受け取るのは、エージェントが送った内容だけです。',
       },
       {
         question: '無料で使える？',
         answer:
-          'はい。すべての機能が、あなたにもチーム全員にも無料です。シート数もプランもありません。ソースコードはGNU AGPL v3でGitHubに公開しています。CrystalはApple SiliconでもIntelでも、すべてのMacで動きます。Windows版も開発中です。',
+          'はい。すべての機能が無料です。シート数もプランもありません。ソースコードはGNU AGPL v3でGitHubに公開しています。CrystalはApple SiliconでもIntelでも、すべてのMacで動きます。Windows版も開発中です。',
       },
     ],
   },
@@ -422,7 +422,7 @@ export const ja: Copy = {
     'introducing-crystal': {
       title: 'Crystalのご紹介',
       description:
-        'AIエージェントを内蔵したデザインツール。あなたとチーム、そしてエージェントが、ひとつのキャンバスで同じレイヤーを編集します。',
+        'AIエージェントを内蔵したデザインツール。あなたとエージェントが、ひとつのキャンバスで同じレイヤーを編集します。',
       author: 'Crystalチーム',
     },
   },

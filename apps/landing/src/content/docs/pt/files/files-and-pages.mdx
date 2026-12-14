@@ -22,7 +22,6 @@ O dashboard é onde o Crystal abre. A barra lateral dele tem:
 - **Home**, com os atalhos **Start something** e os arquivos que você abriu recentemente.
 - **Recents**, todos os arquivos que você abriu, do mais novo ao mais antigo.
 - **Drafts**, seus arquivos que não estão em um projeto, com a contagem ao lado.
-- **Shared with me**, arquivos que outras pessoas compartilharam com você, quando sua conta trabalha com arquivos na nuvem.
 - **Projects**, seus projetos, seguidos de **New project**.
 
 ## Crie um arquivo
@@ -54,17 +53,15 @@ Você também pode começar um arquivo a partir de algo que já tem: um arquivo 
 
 Clique com o botão direito no card de um arquivo no dashboard. O menu oferece o que você tem permissão para fazer com esse arquivo:
 
-| Item                    | O que faz                                                                      |
-| ----------------------- | ------------------------------------------------------------------------------ |
-| **Rename**              | Muda o nome do arquivo.                                                        |
-| **Move…**               | Abre **Move file**, onde você escolhe um projeto para onde movê-lo.            |
-| **Share…**              | Compartilha um arquivo na nuvem com outras pessoas.                            |
-| **Duplicate to Drafts** | Cria a sua própria cópia de um arquivo que alguém compartilhou com você.       |
-| **Show in project**     | Abre o projeto ao qual o arquivo pertence.                                     |
-| **Export .crystal**     | Salva o arquivo inteiro como arquivo `.crystal`.                               |
-| **Move to trash**       | Move o arquivo para a lixeira, depois que você confirma. O conteúdo é mantido. |
+| Item                | O que faz                                                                      |
+| ------------------- | ------------------------------------------------------------------------------ |
+| **Rename**          | Muda o nome do arquivo.                                                        |
+| **Move…**           | Abre **Move file**, onde você escolhe um projeto para onde movê-lo.            |
+| **Show in project** | Abre o projeto ao qual o arquivo pertence.                                     |
+| **Export .crystal** | Salva o arquivo inteiro como arquivo `.crystal`.                               |
+| **Move to trash**   | Move o arquivo para a lixeira, depois que você confirma. O conteúdo é mantido. |
 
-Nem todo item aparece para todo arquivo. **Share…** e **Duplicate to Drafts**, por exemplo, só aparecem onde se aplicam.
+Nem todo item aparece para todo arquivo. **Show in project**, por exemplo, só aparece para um arquivo que está em um projeto.
 
 ### Encontre um arquivo
 
@@ -168,17 +165,9 @@ Clique no nome de um grupo para recolhê-lo ou expandi-lo. Clique com o botão d
 
 ## Solução de problemas
 
-### O botão New page está desativado
-
-Você ainda não pode editar o arquivo. Um arquivo na nuvem abre só para leitura até o Crystal confirmar que você pode editá-lo. Enquanto espera, o editor diz "Connecting to verify this file. Editing will be available when sync is ready." A edição é liberada sozinha quando a verificação termina.
-
 ### Delete page está indisponível
 
 A página é a única do arquivo. Adicione outra página primeiro e depois exclua esta.
-
-### Um arquivo mostra "Can't reach the server"
-
-Um arquivo na nuvem precisa de conexão para abrir. O Crystal continua tentando; clique em **Retry connection** para tentar de novo na hora. Arquivos da sua biblioteca local no Mac abrem sem conexão; veja [O app para Mac](/docs/files/mac-app).
 
 <Callout kind='tip' title='Guarde uma cópia sob seu controle'>
   Uma exportação `.crystal` guarda todas as páginas, componentes, tokens e
