@@ -138,8 +138,13 @@ export interface AuthoredFlexItemState {
   bounds?: PhysicalSizing<FlexSizeBounds>;
   /** Source width independent of the last derived Fill allocation. */
   wrapBasis?: number;
-  /** Padding and participating decoration excluded from the Fill content area. */
+  /** Padding excluded from the Fill content area. */
   nonContentInsets?: PhysicalSizing<number>;
+  /**
+   * Participating Inside stroke, painted within the item's box: part of its
+   * hard minimum, never of the Fill content share.
+   */
+  layoutStrokeInsets?: PhysicalSizing<number>;
   /** First-line baseline from the item's top edge; absent uses a synthetic baseline. */
   baselineOffset?: number;
 }
@@ -170,6 +175,7 @@ export interface CanonicalFlexItemState {
   readonly geometry: Readonly<FlexGeometry>;
   readonly bounds: Readonly<PhysicalSizing<Readonly<FlexSizeBounds>>>;
   readonly nonContentInsets: Readonly<PhysicalSizing<number>>;
+  readonly layoutStrokeInsets: Readonly<PhysicalSizing<number>>;
   readonly wrapBasis?: number;
   readonly baselineOffset?: number;
 }
