@@ -1,12 +1,13 @@
 import { notify, type ToastHandle } from '@repo/ui-kit/feedback/notify';
 import { useMountEffect } from '@repo/shared/react';
 import { getClientHost, type AppUpdatesHost } from '@/platform';
+import { whenAppNoticesFree } from '@/shared/app-notices/appNoticeHold';
 
 /**
  * Tells the reader the shell finished installing an update, with a button to
  * restart into it. Mounted only inside the product proper, past sign-in and
- * onboarding, so neither of those screens shows it; it goes when the product
- * does (sign-out). Renders nothing itself: the notice is a toast.
+ * onboarding, so neither of those screens shows it, and held while the tour
+ * runs; it goes when the product does (sign-out). Renders nothing itself.
  */
 export function AppUpdateNotice() {
   useMountEffect(() => {
@@ -24,6 +25,7 @@ export function presentAppUpdates(updates: AppUpdatesHost): () => void {
   let shownVersion: string | null = null;
   let notice: ToastHandle | undefined;
   let restarting = false;
+  let cancelWait: (() => void) | null = null;
   const restart = (): false => {
     if (!restarting) {
       restarting = true;
@@ -42,7 +44,7 @@ export function presentAppUpdates(updates: AppUpdatesHost): () => void {
     // Keep the notice: a failed restart leaves the update still waiting.
     return false;
   };
-  const show = (version: string): void => {
+  const present = (version: string): void => {
     if (!active || version === shownVersion) return;
     shownVersion = version;
     notice?.dismiss();
@@ -51,6 +53,13 @@ export function presentAppUpdates(updates: AppUpdatesHost): () => void {
       placement: 'app',
       dismissible: true,
       button: { text: 'Restart now', variant: 'primary', action: restart },
+    });
+  };
+  const show = (version: string): void => {
+    cancelWait?.();
+    cancelWait = whenAppNoticesFree(() => {
+      cancelWait = null;
+      present(version);
     });
   };
   updates.subscribeReady(show).then(
@@ -64,6 +73,7 @@ export function presentAppUpdates(updates: AppUpdatesHost): () => void {
   return () => {
     active = false;
     unsubscribe?.();
+    cancelWait?.();
     notice?.dismiss();
   };
 }
