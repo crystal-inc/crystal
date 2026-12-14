@@ -138,7 +138,7 @@ import { AuthenticatedTour } from '@/features/tour/AuthenticatedTour';
 import { useOnboardingSession } from '@/features/onboarding/core/OnboardingSession';
 import { OnboardingSurface } from '@/features/editor/templates/primary/OnboardingSurface';
 import { AppUpdateNotice } from '@/features/app-updates/AppUpdateNotice';
-import { GitHubStarPrompt } from '@/features/github-star/GitHubStarPrompt';
+import { AppNudges } from '@/features/nudges/AppNudges';
 import { env } from '@/env';
 import { WorkspaceRealtimeScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
@@ -207,7 +207,7 @@ function AppRoutes({
     <>
       {/* Past sign-in and onboarding only: neither screen shows them. */}
       <AppUpdateNotice />
-      <GitHubStarPrompt />
+      <AppNudges />
       <AuthenticatedTour />
       <ProductScreen
         screens={screens}
