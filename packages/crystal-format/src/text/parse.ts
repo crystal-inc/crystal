@@ -60,6 +60,12 @@ import { parseTokenBody } from './tokensSection';
 import { INLINE_TEXT_FIELDS, lowerInlineReferences } from './inlineReferences';
 import { LIBRARY_PAGE_NAME } from '@repo/workspace';
 import { lowerCompositeReferences } from './compositeReferences';
+import {
+  hasTypographyStyle,
+  isTextLiteral,
+  overrideTypographyFields,
+  type ParseDetached,
+} from './typographyOverrides';
 import { createTextTokenContext } from './tokenContext';
 
 // The tokenizer already sorted object keys and normalized braced numbers. Node
@@ -156,6 +162,12 @@ export interface ParseResult {
   readonly ok: boolean;
   /** Agent dialect only, and only when non-empty: values stored other than as written. */
   readonly ignored?: readonly ParseIgnored[];
+  /**
+   * Only when non-empty: each property of a Text style a plain value written beside it took
+   * over (`size={14}` on a Text with `typography="{type.body}"`), the other properties still
+   * following the Typography Token; `source: null` for a value the style defines no part for.
+   */
+  readonly detached?: readonly ParseDetached[];
 }
 
 type Frame =
@@ -238,6 +250,9 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const pages: CrystalPage[] = [];
   const stack: Frame[] = [];
   const seenIds = new Set<string>();
+  const detached: ParseDetached[] = [];
+  /** Plain typography a Text states beside its Text style, applied once the style is lowered. */
+  const textOverrides = new Map<string, Record<string, CrystalAttrValue>>();
   const compositeNodes = new Map<
     string,
     {
@@ -371,6 +386,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         ? false
         : parent && parent.attrs.layout !== undefined;
     const instanceAttrs: InstanceAttr[] = [];
+    const overrides: Record<string, CrystalAttrValue> = {};
     for (const [key, value] of Object.entries(tag.attrs)) {
       if (key === 'id') continue;
       if (SUMMARY_ATTRS.has(key)) continue; // a collapsed line's summary: accepted, never stored
@@ -398,6 +414,15 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           nodeId: id,
           attr: key,
         });
+        continue;
+      }
+      // Beside a Text style, a plain value takes over that one property of the style.
+      if (
+        type === 'text' &&
+        isTextLiteral(key, value) &&
+        hasTypographyStyle(tag.attrs)
+      ) {
+        overrides[key] = finalizeNodeValue(value);
         continue;
       }
       if (
@@ -498,6 +523,23 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         attr: error.attr,
       });
     attrs = lowered.attrs;
+    let nodeText = textDoc;
+    if (Object.keys(overrides).length > 0) {
+      // A `typography` reference lowers once the whole text is read; a stated style now.
+      if ('typography' in deferred) textOverrides.set(id, overrides);
+      else {
+        const taken = overrideTypographyFields(
+          { id, attrs, text: textDoc },
+          overrides,
+          dialect,
+        );
+        attrs = taken.attrs;
+        nodeText = taken.text;
+        detached.push(...taken.detached);
+        for (const problem of taken.problems)
+          report('syntax', problem.message, tag.start, { nodeId: id });
+      }
+    }
     if (afterLowering && !('stroke' in deferred))
       attrs = { ...afterLowering(attrs) };
     if (agentRead)
@@ -603,7 +645,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       pageId: at.pageId,
       parentId: at.parentId,
       attrs: attrs as CrystalAttrs,
-      text: type === 'text' ? (textDoc ?? emptyTextDoc()) : null,
+      text: type === 'text' ? (nodeText ?? emptyTextDoc()) : null,
     };
     nodes.set(id, node);
     const key = nodeParentKey(node);
@@ -1167,7 +1209,21 @@ export function parse(text: string, options: ParseOptions): ParseResult {
             undefined,
             deferred.spelled,
           );
-        const node = { ...composite.node, attrs: loweredAttrs };
+        let node = { ...composite.node, attrs: loweredAttrs };
+        const overrides = textOverrides.get(id);
+        if (overrides) {
+          const taken = overrideTypographyFields(node, overrides, dialect);
+          node = {
+            ...node,
+            attrs: taken.attrs as CrystalAttrs,
+            text: taken.text,
+          };
+          detached.push(...taken.detached);
+          for (const problem of taken.problems)
+            report('syntax', problem.message, deferred.position, {
+              nodeId: id,
+            });
+        }
         for (const error of componentsFromAttrs(
           node.type,
           node.attrs,
@@ -1190,5 +1246,11 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     }
   }
   const ok = diagnostics.length === 0 || (lenient && produced > 0);
-  return { doc, diagnostics, ok, ...(ignored.length > 0 ? { ignored } : {}) };
+  return {
+    doc,
+    diagnostics,
+    ok,
+    ...(ignored.length > 0 ? { ignored } : {}),
+    ...(detached.length > 0 ? { detached } : {}),
+  };
 }

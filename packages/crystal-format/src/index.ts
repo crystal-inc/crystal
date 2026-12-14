@@ -59,6 +59,10 @@ export {
   type PrintOptions,
 } from './text/print';
 export { bindKeyAttribute } from './text/inlineReferences';
+export {
+  overrideTypographyFields,
+  type ParseDetached,
+} from './text/typographyOverrides';
 export { createTextTokenContext } from './text/tokenContext';
 export {
   printRichText,

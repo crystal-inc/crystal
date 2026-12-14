@@ -454,8 +454,9 @@ export function textLiteralsWithoutRuns(
  * (`TEXT_LITERAL_ATTRS` that are no Token reference) taken out as `literals` for the runs.
  *
  * A Text whose typography is token-bound (`typography`, a field reference, a `text:` bind
- * target) keeps its literals among `attrs`, where v1 refuses them: whether a literal may
- * stand beside a Token-bound Text is not decided, so the dialect does not decide it.
+ * target) keeps its literals among `attrs`, where `parse` decides them as v1 does: beside a
+ * Text style each takes over that one property (`typographyOverrides.ts`), beside a
+ * single-field reference it is refused.
  */
 export function splitTextTypography(
   written: Readonly<Record<string, CrystalAttrValue>>,
