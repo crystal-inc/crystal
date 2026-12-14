@@ -497,11 +497,21 @@ function printRun(run: Run, dialect: TextDialect): string {
   return inner;
 }
 
-function printParagraphAttrs(p: Paragraph, dialect: TextDialect): string {
+/**
+ * `spacing` the Text states for every paragraph (the agent syntax's `paragraphSpacing`):
+ * a paragraph prints its own only where it differs. 0 in v1, where there is none.
+ */
+type InheritedSpacing = number;
+
+function printParagraphAttrs(
+  p: Paragraph,
+  dialect: TextDialect,
+  spacing: InheritedSpacing,
+): string {
   const parts: string[] = [];
   if (p.attrs.textAlign !== 'left')
     parts.push(`align=${printAttrValue(p.attrs.textAlign, dialect)}`);
-  if (p.attrs.paragraphSpacing !== 0)
+  if (p.attrs.paragraphSpacing !== spacing)
     parts.push(`spacing=${printAttrValue(p.attrs.paragraphSpacing, dialect)}`);
   if (p.attrs.paragraphIndent !== 0)
     parts.push(`indent=${printAttrValue(p.attrs.paragraphIndent, dialect)}`);
@@ -514,14 +524,14 @@ function printBlock(
   block: Block,
   inList: boolean,
   dialect: TextDialect,
+  spacing: InheritedSpacing,
 ): string {
   if (block.type === 'paragraph') {
     const inner = (block.content ?? [])
       .map((run) => printRun(run, dialect))
       .join('');
-    return inList && printParagraphAttrs(block, dialect) === ''
-      ? inner
-      : `<p${printParagraphAttrs(block, dialect)}>${inner}</p>`;
+    const attrs = printParagraphAttrs(block, dialect, spacing);
+    return inList && attrs === '' ? inner : `<p${attrs}>${inner}</p>`;
   }
   const items = block.content
     .map((item) => {
@@ -538,8 +548,10 @@ function printBlock(
       // default-attrs paragraph) must always be explicitly wrapped or it is lost on parse.
       const only = item.content.length === 1 ? item.content[0]! : null;
       const inner = only
-        ? printBlock(only, true, dialect)
-        : item.content.map((b) => printBlock(b, false, dialect)).join('');
+        ? printBlock(only, true, dialect, spacing)
+        : item.content
+            .map((b) => printBlock(b, false, dialect, spacing))
+            .join('');
       return `<li${parts.length ? ` ${parts.join(' ')}` : ''}>${inner}</li>`;
     })
     .join('');
@@ -548,20 +560,27 @@ function printBlock(
     : `<ol${block.attrs.order === 1 ? '' : ` start=${printAttrValue(block.attrs.order, dialect)}`}>${items}</ol>`;
 }
 
-/** The markup for `doc`; `dialect` spells its attribute values (see `printAttrValue`). */
+/**
+ * The markup for `doc`; `dialect` spells its attribute values (see `printAttrValue`).
+ * `paragraphSpacing` is the agent syntax's Text-level value (`textParagraphSpacing`): a
+ * paragraph states `spacing` only where its own differs from it.
+ */
 export function printRichText(
   doc: CrystalTextDoc,
   dialect: TextDialect = 'v1',
+  paragraphSpacing: number = 0,
 ): string {
   const { content } = doc as unknown as Doc;
   const only = content.length === 1 ? content[0]! : null;
   if (
     only &&
     only.type === 'paragraph' &&
-    printParagraphAttrs(only, dialect) === ''
+    printParagraphAttrs(only, dialect, paragraphSpacing) === ''
   )
     return (only.content ?? []).map((run) => printRun(run, dialect)).join('');
-  return content.map((block) => printBlock(block, false, dialect)).join('');
+  return content
+    .map((block) => printBlock(block, false, dialect, paragraphSpacing))
+    .join('');
 }
 
 // ── parse ───────────────────────────────────────────────────────
@@ -826,6 +845,8 @@ export function parseRichText(
   fallbackFills?: readonly Fill[],
   dialect: TextDialect = 'v1',
   textAttrs: Readonly<Record<string, CrystalAttrValue>> = {},
+  /** The agent dialect's Text-level `paragraphSpacing`: every paragraph without its own `spacing` takes it. */
+  textParagraphSpacing: number = 0,
 ): {
   doc: CrystalTextDoc;
   errors: string[];
@@ -888,7 +909,9 @@ export function parseRichText(
         textAlign:
           typeof frame.attrs.align === 'string' ? frame.attrs.align : 'left',
         paragraphSpacing:
-          typeof frame.attrs.spacing === 'number' ? frame.attrs.spacing : 0,
+          typeof frame.attrs.spacing === 'number'
+            ? frame.attrs.spacing
+            : textParagraphSpacing,
         paragraphIndent:
           typeof frame.attrs.indent === 'number' ? frame.attrs.indent : 0,
         ...(frame.attrs.wrap === 'balance' || frame.attrs.wrap === 'pretty'
@@ -1037,9 +1060,11 @@ export function parseRichText(
   const messages = (): string[] => problems.map((problem) => problem.message);
   if (!lenient && problems.length)
     return { doc: emptyTextDoc(), errors: messages(), problems };
-  const blocks: Block[] = root.runs.length
-    ? [closeParagraph({ ...root, attrs: {} }), ...root.blocks]
-    : root.blocks;
+  // An empty Text still holds one paragraph; with a Text-level spacing it carries it.
+  const blocks: Block[] =
+    root.runs.length || (root.blocks.length === 0 && textParagraphSpacing !== 0)
+      ? [closeParagraph({ ...root, attrs: {} }), ...root.blocks]
+      : root.blocks;
   if (textMarks.length)
     for (const block of blocks) withTextMarks(block, textMarks);
   const lowered = lowerRichTextReferences(
