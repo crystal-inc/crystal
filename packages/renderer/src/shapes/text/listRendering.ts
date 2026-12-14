@@ -4,6 +4,9 @@ const BULLET_GLYPHS = {
   circle: '○',
 } as const;
 
+// render-core's `list_indent` (render/text/lists.rs) paints a list paragraph's
+// text 24px past the origin per level, counting the top level (level 0) as one
+// gutter. This layout must agree so baselines and wrap widths match the canvas.
 const INDENT_PER_LEVEL = 24; // px
 
 interface ListPrefixContext {
@@ -18,7 +21,7 @@ export function listPrefixFor(
   ctx: ListPrefixContext,
 ): { glyph: string; indent: number } | null {
   if (ctx.listType === null) return null;
-  const indent = ctx.level * INDENT_PER_LEVEL;
+  const indent = (ctx.level + 1) * INDENT_PER_LEVEL;
   if (ctx.listType === 'bullet') {
     return {
       glyph: BULLET_GLYPHS[ctx.bulletStyle ?? 'dot'],
