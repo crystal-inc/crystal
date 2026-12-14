@@ -332,23 +332,41 @@ it('resolves composite references with inherited local themes in a fragment', ()
   expect(JSON.stringify(fragment.doc.nodes.get('copy')?.text)).toContain('32');
 });
 
-it.each(['typography="not-a-reference"', 'size={16}', 'family="Inter"'])(
-  'reports unsupported literal root typography at parse time: %s',
-  (attr) => {
-    const parsed = parse(`<Text id="t" ${attr}>Hello</Text>`, {
+it('reports a literal typography value at parse time', () => {
+  const parsed = parse(
+    `<Text id="t" typography="not-a-reference">Hello</Text>`,
+    {
       mode: 'strict',
       fragment: { pageId: 'p', parentId: null },
-    });
-    expect(parsed.diagnostics).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: 'syntax',
-          message: expect.stringContaining('expected a Token reference'),
-        }),
-      ]),
-    );
-  },
-);
+    },
+  );
+  expect(parsed.diagnostics).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        code: 'syntax',
+        message: expect.stringContaining('expected a Token reference'),
+      }),
+    ]),
+  );
+});
+
+it.each([
+  ['size={16}', 'fontSize', 16],
+  ['family="Inter"', 'fontFamily', 'Inter'],
+])('puts a plain value on a Text on every run: %s', (attr, mark, value) => {
+  const parsed = parse(`<Text id="t" ${attr}>Hello <b>there</b></Text>`, {
+    mode: 'strict',
+    fragment: { pageId: 'p', parentId: null },
+  });
+  expect(parsed.diagnostics).toEqual([]);
+  expect(parsed.detached).toBeUndefined();
+  const text = JSON.stringify(parsed.doc.nodes.get('t')?.text);
+  expect(text).toContain(
+    `{"type":"${mark}","attrs":{"value":${JSON.stringify(value)}`,
+  );
+  // The run's own weight stays.
+  expect(text).toContain('{"type":"fontWeight","attrs":{"value":700');
+});
 
 it('materializes existing tokens on a later insert in the same undo step', async () => {
   await create();

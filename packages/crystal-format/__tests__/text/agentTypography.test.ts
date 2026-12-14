@@ -229,25 +229,37 @@ describe('agent dialect: typography on a Text', () => {
     ]);
   });
 
-  // Beside a Text style a literal overrides that one property (`typographyOverrides.test.ts`);
-  // beside single-field references it stays refused, word for word.
+  // One rule on every Text: a plain value goes on every run, whatever else is bound; beside a
+  // Text style it takes over that one property (`typographyOverrides.test.ts`).
   it.each([
-    [`size={40} family="{type.family}"`, 'size'],
-    [`size={40} bind={{"text:fontWeight":{"source":"{w}"}}}`, 'size'],
-  ])('keeps refusing a literal on a token-bound Text: %s', (attrs, attr) => {
-    const text = `<Text id="t" ${box} ${attrs}>a</Text>`;
-    const refusal = read(text, 'lenient').diagnostics.find(
-      (d) => d.attr === attr,
-    );
-    expect(refusal?.message).toBe(
-      `${attr}: expected a Token reference, e.g. "{type.body}"; write literal typography on a span`,
-    );
-  });
+    [`size={40} family="{type.family}"`, 'text:fontFamily'],
+    [
+      `size={40} bind={{"text:fontWeight":{"source":"{w}"}}}`,
+      'text:fontWeight',
+    ],
+  ])(
+    'puts a literal beside a reference to another field on every run: %s',
+    (attrs, key) => {
+      const result = read(`<Text id="t" ${box} ${attrs}>a</Text>`, 'lenient');
+      expect(result.diagnostics).toEqual([]);
+      expect(runs(result.doc, 't')[0]!.marks).toMatchObject({ fontSize: 40 });
+      expect(result.doc.nodes.get('t')!.attrs.bind).toHaveProperty([key]);
+      expect(result.detached).toMatchObject([
+        { attr: 'size', field: 'fontSize', value: 40, source: null },
+      ]);
+    },
+  );
 
-  it('keeps refusing literal case and decoration on a Text', () => {
-    expect(
-      read(`<Text id="t" ${box} case='upper'>a</Text>`, 'lenient').diagnostics,
-    ).toMatchObject([{ attr: 'case' }]);
+  it('reads literal case and decoration on a Text onto every run', () => {
+    const result = read(
+      `<Text id="t" ${box} case='upper' decoration='underline'>a</Text>`,
+      'lenient',
+    );
+    expect(result.diagnostics).toEqual([]);
+    expect(runs(result.doc, 't')[0]!.marks).toEqual({
+      textCase: 'upper',
+      textDecoration: 'underline',
+    });
   });
 
   it('reads token references in a Text font as whole-Text bindings', () => {
