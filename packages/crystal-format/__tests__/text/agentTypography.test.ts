@@ -229,12 +229,10 @@ describe('agent dialect: typography on a Text', () => {
     ]);
   });
 
-  // Whether a literal may stand beside token-bound typography is a pending product
-  // decision: the dialect keeps v1's refusal for it, word for word.
+  // Beside a Text style a literal overrides that one property (`typographyOverrides.test.ts`);
+  // beside single-field references it stays refused, word for word.
   it.each([
     [`size={40} family="{type.family}"`, 'size'],
-    [`typography="{type.body}" weight={600}`, 'weight'],
-    [`font='600 16px Inter' typography="{type.body}"`, 'size'],
     [`size={40} bind={{"text:fontWeight":{"source":"{w}"}}}`, 'size'],
   ])('keeps refusing a literal on a token-bound Text: %s', (attrs, attr) => {
     const text = `<Text id="t" ${box} ${attrs}>a</Text>`;
