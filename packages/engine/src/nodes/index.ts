@@ -69,6 +69,7 @@ export {
   formatLetterSpacing,
 } from './text/unitParsers';
 export { textSchema, buildMarkStyle } from './text/schema';
+export { firstParagraphPos } from './text/paragraphSpacing';
 export type { LineHeightValue, LetterSpacingValue } from './text/schema';
 export { buildTextDocFragment } from './text/buildTextDocFragment';
 export { buildTextCreationMarks } from './text/buildTextCreationMarks';
