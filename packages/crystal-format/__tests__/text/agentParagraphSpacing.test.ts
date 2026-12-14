@@ -158,17 +158,37 @@ describe('agent dialect: paragraph spacing on a Text', () => {
     expect(print(doc, { agentSyntax: 'css' })).not.toContain(
       'paragraphSpacing=',
     );
+  });
+
+  it('is the Text own beside a style that sets no paragraph spacing, and refused beside one that does', () => {
+    const styles = `<Tokens id="s" name="S">
+type.plain: typography = {"parts":{"fontFamily":"Inter","fontSize":"16","fontWeight":"400","lineHeight":"24","letterSpacing":"0"}}
+type.spaced: typography = {"parts":{"fontFamily":"Inter","fontSize":"16","fontWeight":"400","lineHeight":"24","letterSpacing":"0","paragraphSpacing":"8"}}
+</Tokens>`;
+    const styled = (style: string) =>
+      parse(
+        `<Crystal version="1">\n${styles}\n<Page id="p" name="P">\n<Text id="t" ${box} typography="${style}" paragraphSpacing={12}><p>A</p><p>B</p></Text>\n</Page>\n</Crystal>`,
+        { mode: 'lenient', dialect: 'agent' },
+      );
+
+    const plain = styled('{type.plain}');
+    expect(plain.diagnostics).toEqual([]);
+    expect(spacings(plain.doc)).toEqual([12, 12]);
+    const view = print(plain.doc, {
+      agentSyntax: 'css',
+      inlineReferences: true,
+    });
+    expect(view).toContain('paragraphSpacing={12}');
+    expect(view).toContain('<p>A</p><p>B</p>');
+
+    const spaced = styled('{type.spaced}');
+    expect(spaced.diagnostics).toMatchObject([
+      { code: 'invalid-attr', attr: 'paragraphSpacing', nodeId: 't' },
+    ]);
+    expect(spacings(spaced.doc)).toEqual([8, 8]);
     expect(
-      read(
-        `<Text id="t" ${box} typography="{type.body}" paragraphSpacing={12}>A</Text>`,
-        'lenient',
-      ).diagnostics,
-    ).toContainEqual(
-      expect.objectContaining({
-        code: 'unknown-attr',
-        attr: 'paragraphSpacing',
-      }),
-    );
+      print(spaced.doc, { agentSyntax: 'css', inlineReferences: true }),
+    ).not.toContain('paragraphSpacing=');
   });
 
   it('keeps the canonical print v1', () => {

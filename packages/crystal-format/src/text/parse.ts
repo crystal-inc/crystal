@@ -40,6 +40,7 @@ import {
   textLiteralsWithoutRuns,
 } from './agentDialect/typography';
 import {
+  paragraphSpacingBoundByStyle,
   splitTextParagraphSpacing,
   TEXT_PARAGRAPH_SPACING_ATTR,
 } from './agentDialect/paragraphSpacing';
@@ -257,6 +258,8 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const detached: ParseDetached[] = [];
   /** Plain typography a Text states beside its Text style, applied once the style is lowered. */
   const textOverrides = new Map<string, Record<string, CrystalAttrValue>>();
+  /** Agent dialect: Texts that state `paragraphSpacing`, checked once their style is lowered. */
+  const textSpacingIds = new Set<string>();
   const compositeNodes = new Map<
     string,
     {
@@ -1118,6 +1121,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           });
         }
         const id = addNode(nodeTag, type, textDoc, textBindings);
+        if (id !== null && textSpacing !== undefined) textSpacingIds.add(id);
         if (tag.kind === 'open' && !consumedClose) {
           if (id !== null) {
             const node = nodes.get(id)!;
@@ -1241,6 +1245,16 @@ export function parse(text: string, options: ParseOptions): ParseResult {
             deferred.spelled,
           );
         let node = { ...composite.node, attrs: loweredAttrs };
+        const spacingRefusal = textSpacingIds.has(id)
+          ? paragraphSpacingBoundByStyle(node.attrs, deferred.attrs.typography)
+          : null;
+        if (spacingRefusal)
+          report('invalid-attr', spacingRefusal.error, deferred.position, {
+            nodeId: id,
+            attr: TEXT_PARAGRAPH_SPACING_ATTR,
+            expected: spacingRefusal.expected,
+            got: spacingRefusal.got,
+          });
         const overrides = textOverrides.get(id);
         if (overrides) {
           const taken = overrideTypographyFields(node, overrides, dialect);

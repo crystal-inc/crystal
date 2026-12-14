@@ -21,9 +21,11 @@ import type {
  *   differs (the first paragraph's unpainted one included), so the print reads back to
  *   exactly the stored values. Paragraphs that do not share one value print as v1 does.
  *
- * A Text whose typography is a Token (`typography`) or whose paragraph spacing is bound
- * (`text:paragraphSpacing`) keeps the stored values as they are: whether a plain value may
- * stand beside the binding is not decided here.
+ * Beside a Text style (`typography`) the value is the Text's own as long as the style sets
+ * no paragraph spacing: the style binds only the parts it defines. A Text whose paragraph
+ * spacing IS bound (`text:paragraphSpacing`, written or lowered from its style) keeps the
+ * stored values as they are: whether a plain value may stand beside the binding is not
+ * decided here, so the reader refuses the attribute there.
  */
 export const TEXT_PARAGRAPH_SPACING_ATTR = 'paragraphSpacing';
 
@@ -48,16 +50,36 @@ function paragraphs(doc: CrystalTextDoc): Block[] {
   return out;
 }
 
-/** Whether `attrs` give the Text's paragraph spacing to a Token, where the dialect leaves it. */
+/**
+ * Whether `attrs` bind the Text's paragraph spacing to a Token, where the dialect leaves it.
+ * A `typography` reference is not enough: its style may define no paragraph spacing, which
+ * the reader learns only once the style is lowered (`paragraphSpacingBoundByStyle`).
+ */
 export function paragraphSpacingBound(attrs: CrystalAttrs): boolean {
   const bind = attrs.bind;
   return (
-    attrs.typography !== undefined ||
-    (bind !== null &&
-      typeof bind === 'object' &&
-      !Array.isArray(bind) &&
-      Object.hasOwn(bind, 'text:paragraphSpacing'))
+    bind !== null &&
+    typeof bind === 'object' &&
+    !Array.isArray(bind) &&
+    Object.hasOwn(bind, 'text:paragraphSpacing')
   );
+}
+
+/**
+ * The refusal of a Text-level `paragraphSpacing` whose Text style turned out to set paragraph
+ * spacing itself (its lowered `bind` holds `text:paragraphSpacing`), or `null` when it does not.
+ */
+export function paragraphSpacingBoundByStyle(
+  attrs: CrystalAttrs,
+  style: CrystalAttrValue | undefined,
+): { error: string; expected: string; got: string } | null {
+  if (!paragraphSpacingBound(attrs)) return null;
+  const named = typeof style === 'string' ? style : 'its typography Token';
+  return {
+    error: `${TEXT_PARAGRAPH_SPACING_ATTR}: ${named} sets this Text's paragraph spacing; leave ${TEXT_PARAGRAPH_SPACING_ATTR} out, or use a style without it`,
+    expected: `no ${TEXT_PARAGRAPH_SPACING_ATTR} beside a style that sets it`,
+    got: TEXT_PARAGRAPH_SPACING_ATTR,
+  };
 }
 
 /**
@@ -78,9 +100,7 @@ export function textParagraphSpacing(doc: CrystalTextDoc): number | null {
 }
 
 /** `paragraphSpacing` on a Text as the number it stores, or why it cannot be read. */
-export function readTextParagraphSpacing(
-  value: CrystalAttrValue,
-):
+export function readTextParagraphSpacing(value: CrystalAttrValue):
   | { readonly value: number }
   | {
       readonly error: string;

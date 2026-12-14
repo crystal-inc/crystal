@@ -12,7 +12,7 @@ import type {
 } from '../../../src/model/types';
 import { parse } from '../../../src/text/parse';
 import { print } from '../../../src/text/print';
-import { canonicalizeTextDoc } from '../../../src/text/richText';
+import { canonicalizeTextDoc, printRichText } from '../../../src/text/richText';
 import { PROPERTY_TIMEOUT_MS } from './_arbitraries';
 
 // Few values, so paragraphs often share one and the view states it on the Text.
@@ -113,6 +113,55 @@ it.prop([documentArb], { numRuns: 300 })(
     }
     // P3: the canonical print stays v1.
     expect(print(doc)).not.toContain('paragraphSpacing=');
+  },
+  PROPERTY_TIMEOUT_MS,
+);
+
+// A Text style binds only the parts it defines. Beside a style without paragraph spacing the
+// value stays the Text's own and the view states it on the Text; beside one that sets it the
+// paragraphs follow the Token and nothing is lifted.
+const STYLES = `<Tokens id="s" name="S">
+type.plain: typography = {"parts":{"fontFamily":"Inter","fontSize":"16","fontWeight":"400","lineHeight":"24","letterSpacing":"0"}}
+type.spaced: typography = {"parts":{"fontFamily":"Inter","fontSize":"16","fontWeight":"400","lineHeight":"24","letterSpacing":"0","paragraphSpacing":"8"}}
+</Tokens>`;
+
+const styledDocumentArb = fc
+  .array(
+    fc.tuple(
+      textArb,
+      fc.constantFrom('{type.plain}', '{type.spaced}'),
+      fc.constantFrom('', " size='14px'"),
+    ),
+    { minLength: 1, maxLength: 3 },
+  )
+  .map((texts) => {
+    const body = texts
+      .map(
+        ([text, style, override], index) =>
+          `<Text id="t${index}" x={0} y={0} w={10} h={10} typography="${style}"${override}>${printRichText(text)}</Text>`,
+      )
+      .join('\n');
+    const read = parse(
+      `<Crystal version="1">\n${STYLES}\n<Page id="p" name="P">\n${body}\n</Page>\n</Crystal>`,
+      { mode: 'strict', dialect: 'agent' },
+    );
+    expect(read.diagnostics).toEqual([]);
+    return read.doc;
+  });
+
+it.prop([styledDocumentArb], { numRuns: 150 })(
+  'beside a Text style the view reads back exactly, stating the spacing only where the style sets none',
+  (doc) => {
+    const text = print(doc, { agentSyntax: 'css', inlineReferences: true });
+    const result = parse(text, { mode: 'strict', dialect: 'agent' });
+    expect(result.diagnostics).toEqual([]);
+    expect(documentEquals(result.doc, doc)).toBe(true);
+    expect(
+      print(result.doc, { agentSyntax: 'css', inlineReferences: true }),
+    ).toBe(text);
+    for (const line of text.split('\n'))
+      if (line.includes("typography='{type.spaced}'"))
+        expect(line).not.toContain('paragraphSpacing=');
   },
   PROPERTY_TIMEOUT_MS,
 );
