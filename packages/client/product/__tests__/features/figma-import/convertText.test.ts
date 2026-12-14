@@ -360,6 +360,20 @@ describe('convertText: line and number normalization', () => {
     );
     expect(indent.attrs?.paragraphIndent).toBe(0);
   });
+
+  it('gives every paragraph the node spacing, so it is the gap between each pair', () => {
+    const text = convertText({
+      ...makeNode({ textData: { characters: 'One\nTwo\nThree' } }),
+      paragraphSpacing: 14,
+    });
+    const json = yXmlFragmentToProsemirrorJSON(text.doc) as {
+      content?: ParagraphJson[];
+    };
+    // The painters draw paragraph N's value above N, none above the first.
+    expect(
+      json.content?.map((paragraph) => paragraph.attrs?.paragraphSpacing),
+    ).toEqual([14, 14, 14]);
+  });
 });
 
 interface DocBlock {
