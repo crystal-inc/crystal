@@ -253,7 +253,7 @@ the scroll position alone and the same both ways, holding only where the
 screen is too low to settle on the way, and only while it settles. Reached
 on the way down, the page is caught there for a moment (`catchScroll` in
 `landing-motion.tsx`: at least 350ms, until the wheel is quiet, at most
-900ms), so a quick scroll does not carry past it. The copy goes, and the
+600ms), so a quick scroll does not carry past it. The copy goes, and the
 window becomes the `agent-turn` scene, with Claude Code's
 terminal (`agent-turn.html?view=terminal`) behind its lower left, and the
 section's intro comes in above with a switch: **Build in chat** or **MCP**

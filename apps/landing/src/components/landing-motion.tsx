@@ -94,7 +94,7 @@ function connectEntrances(root: HTMLElement) {
  */
 const CATCH_LEAST = 350;
 const CATCH_QUIET = 140;
-const CATCH_MOST = 900;
+const CATCH_MOST = 600;
 
 /** Inertial smooth scrolling for the landing. */
 function connectScroll() {
