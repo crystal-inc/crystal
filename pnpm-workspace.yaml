@@ -131,6 +131,13 @@ overrides:
   "@types/react": "catalog:react-19"
   "@types/react-dom": "catalog:react-19"
 
+# Each patch is keyed to one exact version. allowUnusedPatches keeps an install
+# (and a Dependabot bump) working when the patched package moves to another
+# version: pnpm then only warns and installs it unpatched. `pnpm verify:patches`
+# (part of `pnpm lint`) fails until the patch is remade for the new version or
+# dropped.
+allowUnusedPatches: true
+
 patchedDependencies:
   "yjs@13.6.30": "patches/yjs@13.6.30.patch"
   "wawoff2@2.0.1": "patches/wawoff2@2.0.1.patch"
