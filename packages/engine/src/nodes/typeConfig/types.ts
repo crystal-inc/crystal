@@ -371,6 +371,7 @@ export interface ValidatorContext<
   component: Key;
   parent: BaseNode;
   child: BaseNode;
+  hasChildNodes?: () => boolean;
   getAncestors?: () => BaseNode[];
   getDescendants?: (id: string) => BaseNode[];
   getComponentSources?: () => PageComponentSources | null;

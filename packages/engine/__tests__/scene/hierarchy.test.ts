@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { findInsertionTarget } from '../../src/scene/hierarchy';
 import { createInstanceNode, createNode } from '../../src/nodes/factory';
 import { canAcceptChildInGraph } from '../../src/nodes/typeConfig';
+import { IDENTITY_AFFINE } from '../../src/geometry/affine';
 import { setIdGenerator } from '@repo/shared';
 
 let counter = 0;
@@ -63,6 +64,52 @@ describe('findInsertionTarget', () => {
     g.addNode(frameAt(150, 0, 100, 100), clip.id);
 
     expect(findInsertionTarget(g, { x: 200, y: 50 })).toBeNull();
+  });
+
+  it('resolves shared ancestor transforms once through stacked clips', () => {
+    const graph = createStandaloneSceneGraph();
+    const depth = 60;
+    let parentId: string | null = null;
+    for (let index = 0; index < depth; index++) {
+      const frame = frameAt(1, 1, 200, 200);
+      frame.components.children = {
+        ...frame.components.children!,
+        clipContent: true,
+      };
+      graph.addNode(frame, parentId);
+      parentId = frame.id;
+    }
+
+    const getNode = vi.spyOn(graph, 'getNode');
+    try {
+      expect(findInsertionTarget(graph, { x: 70, y: 70 })).toBe(parentId);
+      expect(getNode.mock.calls.length).toBeLessThanOrEqual(depth * 2);
+    } finally {
+      getNode.mockRestore();
+    }
+  });
+
+  it('reuses the exact clip result when considering a clipped frame itself', () => {
+    const graph = createStandaloneSceneGraph();
+    const clip = frameAt(0, 0, 100, 100);
+    clip.components.children = {
+      ...clip.components.children!,
+      clipContent: true,
+    };
+    graph.addNode(clip);
+    const worldAffine = vi.fn(() => IDENTITY_AFFINE);
+
+    expect(
+      findInsertionTarget(graph, { x: 110, y: 50 }, { worldAffine }),
+    ).toBeNull();
+    expect(worldAffine).toHaveBeenCalledTimes(1);
+    expect(
+      findInsertionTarget(
+        graph,
+        { x: 110, y: 50 },
+        { worldAffine, pointTolerance: 15 },
+      ),
+    ).toBe(clip.id);
   });
 
   it('tests a rotated frame in its own space', () => {

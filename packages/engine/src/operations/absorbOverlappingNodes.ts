@@ -4,10 +4,12 @@ import {
   overlapsFrame,
   DROP_OVERLAP_THRESHOLD,
 } from '../geometry/bounds';
+import type { Bounds } from '../geometry/types';
 import {
   canAcceptChildInGraph,
   getParentingConfig,
 } from '../nodes/typeConfig/accessors';
+import type { BaseNode } from '../nodes/types';
 import { localPositionUnderParent } from '../geometry';
 import { devTrace, devTraceObjectId } from '@repo/shared';
 import {
@@ -30,49 +32,10 @@ export function prepareSiblingAbsorption(
   graph: SceneGraphLike,
   absorberId: string,
 ): PreparedSiblingReparent | null {
-  const absorber = graph.getNode(absorberId);
-  if (!absorber) return null;
-  if (!getParentingConfig(absorber).absorbsSiblingsOnPlace) return null;
-
-  const absorberBounds = getNodeWorldBounds(graph, absorberId);
-  if (absorberBounds.width <= 0 || absorberBounds.height <= 0) return null;
-  const siblingIds = [...graph.getChildIds(absorber.parentId)];
-
-  const children: PreparedSiblingReparent['children'][number][] = [];
-
-  for (const siblingId of siblingIds) {
-    if (siblingId === absorberId) continue;
-    const sibling = graph.getNode(siblingId);
-    if (!sibling) continue;
-
-    const siblingBounds = getNodeWorldBounds(graph, siblingId);
-    if (!overlapsFrame(siblingBounds, absorberBounds, DROP_OVERLAP_THRESHOLD))
-      continue;
-
-    // Skip siblings larger than the container in either dimension. Absorb fires
-    // when the container is placed (not the child): dropping an absorber onto
-    // a bigger sibling is "I placed it over/under" not "I dropped it into".
-    if (
-      siblingBounds.width > absorberBounds.width ||
-      siblingBounds.height > absorberBounds.height
-    )
-      continue;
-
-    if (!canAcceptChildInGraph(graph, absorber, sibling)) continue;
-    // Resolved against the absorber's own axes, NOT as a difference of world
-    // positions: the sibling becomes a child of the absorber, so its stored
-    // position is measured along the absorber's axes. Under a rotated ancestor
-    // the two differ by that rotation, which would jump the absorbed node.
-    const local = localPositionUnderParent(graph, siblingId, absorberId);
-    children.push({
-      id: siblingId,
-      localX: local.x,
-      localY: local.y,
-    });
-  }
-
-  return children.length > 0 ? { targetParentId: absorberId, children } : null;
+  return prepareSiblingAbsorptions(graph, [absorberId])[0] ?? null;
 }
+
+type SiblingGeometry = { node: BaseNode; bounds: Bounds };
 
 /**
  * Prepare the absorptions owed by layers placed together in one action (a
@@ -91,15 +54,62 @@ export function prepareSiblingAbsorptions(
   const placed = [...placedIds];
   const unavailable = new Set([...placed, ...alsoExclude]);
   const absorptions: PreparedSiblingReparent[] = [];
-  for (const id of placed) {
-    const prepared = prepareSiblingAbsorption(graph, id);
-    if (!prepared) continue;
-    const children = prepared.children.filter((child) => {
-      if (unavailable.has(child.id)) return false;
-      unavailable.add(child.id);
-      return true;
-    });
-    if (children.length > 0) absorptions.push({ ...prepared, children });
+  // Sibling order and geometry are read at most once per candidate during
+  // this plan. No graph writes occur until all plans have been prepared.
+  const byParent = new Map<
+    string | null,
+    Map<string, SiblingGeometry | undefined>
+  >();
+  for (const absorberId of placed) {
+    const absorber = graph.getNode(absorberId);
+    if (!absorber || !getParentingConfig(absorber).absorbsSiblingsOnPlace)
+      continue;
+    const { width, height } = absorber.components.transform;
+    if (width <= 0 || height <= 0) continue;
+
+    let siblings = byParent.get(absorber.parentId);
+    if (!siblings) {
+      siblings = new Map();
+      for (const id of graph.getChildIds(absorber.parentId))
+        if (!unavailable.has(id)) siblings.set(id, undefined);
+      byParent.set(absorber.parentId, siblings);
+    }
+    if (siblings.size === 0) continue;
+
+    const absorberBounds = getNodeWorldBounds(graph, absorberId);
+    const children: PreparedSiblingReparent['children'][number][] = [];
+    for (const [id, cached] of siblings) {
+      if (unavailable.has(id)) {
+        siblings.delete(id);
+        continue;
+      }
+      let candidate = cached;
+      if (!candidate) {
+        const node = graph.getNode(id);
+        if (!node) {
+          siblings.delete(id);
+          continue;
+        }
+        candidate = { node, bounds: getNodeWorldBounds(graph, id) };
+        siblings.set(id, candidate);
+      }
+      const { node, bounds } = candidate;
+      // Placing a section over a larger sibling leaves that sibling in place.
+      if (
+        bounds.width > absorberBounds.width ||
+        bounds.height > absorberBounds.height ||
+        !overlapsFrame(bounds, absorberBounds, DROP_OVERLAP_THRESHOLD) ||
+        !canAcceptChildInGraph(graph, absorber, node)
+      )
+        continue;
+      // Keep the drawn position when the absorber's axes are rotated.
+      const local = localPositionUnderParent(graph, id, absorberId);
+      children.push({ id, localX: local.x, localY: local.y });
+      unavailable.add(id);
+      siblings.delete(id);
+    }
+    if (children.length > 0)
+      absorptions.push({ targetParentId: absorberId, children });
   }
   return absorptions;
 }

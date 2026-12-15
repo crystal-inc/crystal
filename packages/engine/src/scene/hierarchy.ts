@@ -11,9 +11,9 @@ import type { BaseNode, NodeId } from '../nodes/types';
 import type { Point } from '../geometry/types';
 import { getParentingConfig, isInertContainer } from '../nodes/typeConfig';
 import {
+  createNodeWorldAffineReader,
   invertAffine,
   mapAffinePoint,
-  nodeWorldAffine,
   type Affine2D,
 } from '../geometry/affine';
 import { getSnapTarget } from '../snapping/getSnapTarget';
@@ -50,10 +50,18 @@ export function findInsertionTarget(
   point: Point,
   query: InsertionTargetQuery = {},
 ): string | null {
-  const worldAffine =
-    query.worldAffine ?? ((id: string) => nodeWorldAffine(graph, id));
+  const worldAffine = query.worldAffine ?? createNodeWorldAffineReader(graph);
+  const insideShape = (node: BaseNode): boolean =>
+    nodeClipContainsPoint(node, worldAffine(node.id), point);
   const accepts = (node: BaseNode) => query.accepts?.(node, graph) !== false;
-  const contains = (node: BaseNode, exact: boolean): boolean => {
+  interface Candidate {
+    readonly node: BaseNode;
+    readonly insideClip?: boolean;
+  }
+  const contains = (
+    { node, insideClip }: Candidate,
+    exact: boolean,
+  ): boolean => {
     if (!getParentingConfig(node).acceptsChildren || isInertContainer(node))
       return false;
     const id = node.id;
@@ -64,8 +72,7 @@ export function findInsertionTarget(
       getSnapTarget(graph, id)?.kind === 'frame'
         ? query.pointTolerance
         : 0;
-    if (tolerance === 0)
-      return nodeClipContainsPoint(node, worldAffine(id), point);
+    if (tolerance === 0) return insideClip ?? insideShape(node);
     let local: Point;
     try {
       local = mapAffinePoint(invertAffine(worldAffine(id)), point);
@@ -83,17 +90,18 @@ export function findInsertionTarget(
 
   // Enter a candidate from the front of the paint stack. Test the candidate
   // itself only after its unclipped children have had their chance.
-  const pending: (string | BaseNode)[] = [...graph.getRootIds()];
-  const ancestors: BaseNode[] = [];
+  const pending: (string | Candidate)[] = [...graph.getRootIds()];
+  const ancestors: Candidate[] = [];
   // A refused candidate may try its current ancestors before traversal resumes.
   // Keep the length of the already-checked prefix of the active path.
   let checkedAncestors = 0;
-  const targetOf = (node: BaseNode, exact: boolean): string | null => {
-    if (!contains(node, exact)) return null;
-    if (accepts(node)) return node.id;
+  const targetOf = (candidate: Candidate, exact: boolean): string | null => {
+    if (!contains(candidate, exact)) return null;
+    if (accepts(candidate.node)) return candidate.node.id;
     for (let i = ancestors.length - 1; i >= checkedAncestors; i--) {
       const ancestor = ancestors[i]!;
-      if (contains(ancestor, false) && accepts(ancestor)) return ancestor.id;
+      if (contains(ancestor, false) && accepts(ancestor.node))
+        return ancestor.node.id;
     }
     checkedAncestors = ancestors.length;
     return null;
@@ -113,16 +121,20 @@ export function findInsertionTarget(
       )
         continue;
       if (id === query.reorderContainer) {
-        const target = targetOf(node, true);
+        const target = targetOf({ node }, true);
         if (target !== null) return target;
         continue;
       }
-      pending.push(node);
-      ancestors.push(node);
-      if (
-        node.components.children?.clipContent !== true ||
-        nodeClipContainsPoint(node, worldAffine(id), point)
-      ) {
+      // The exact clip has already been measured at entry. Reuse it when
+      // considering the frame itself unless the final query allows hit slop.
+      const insideClip =
+        node.components.children?.clipContent === true
+          ? insideShape(node)
+          : undefined;
+      const candidate = { node, insideClip };
+      pending.push(candidate);
+      ancestors.push(candidate);
+      if (insideClip !== false) {
         for (const child of graph.getChildIds(id)) pending.push(child);
       }
       continue;

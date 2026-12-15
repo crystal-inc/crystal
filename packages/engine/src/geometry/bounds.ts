@@ -189,6 +189,7 @@ export function getNodeStrokeOutsetPerSide(node: BaseNode): SideValues<number> {
  * reason. Returns the max across all visible strokes. 0 if no strokes.
  */
 export function getNodeStrokeOutset(node: BaseNode): number {
+  if (!hasComponent(node, 'strokes')) return 0;
   const e = getNodeStrokeOutsetPerSide(node);
   return Math.max(e.top, e.right, e.bottom, e.left);
 }
@@ -271,6 +272,7 @@ export function getNodeRotatedVisualBounds(
 /** Add selection stroke and effect reach to a node's world corner envelope. */
 export function padVisualBounds(node: BaseNode, aabb: Bounds): Bounds {
   const pad = getNodeStrokeOutset(node) + getEffectPadding(node);
+  if (pad === 0) return aabb;
   return {
     x: aabb.x - pad,
     y: aabb.y - pad,

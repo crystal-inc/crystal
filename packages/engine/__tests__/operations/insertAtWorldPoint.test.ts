@@ -127,6 +127,27 @@ describe('insertAtWorldPoint', () => {
     expect(node.components.transform.y).toBe(140);
   });
 
+  it('inserts into a nested frame up to the exact boundary of its rotated parent clip', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = createNode('frame', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 90 },
+      children: { clipContent: true },
+    });
+    const inner = createNode('frame', {
+      transform: { x: 180, y: 50, width: 50, height: 100, rotation: 0 },
+    });
+    graph.addNode(outer);
+    graph.addNode(inner, outer.id);
+
+    const boundary = createNode('rect');
+    const clipped = createNode('rect');
+    insertAtWorldPoint(graph, boundary, 225, 300);
+    insertAtWorldPoint(graph, clipped, 225, 301);
+
+    expect(graph.getParent(boundary.id)?.id).toBe(inner.id);
+    expect(graph.getParent(clipped.id)).toBeNull();
+  });
+
   it('passes the candidate frame to the predicate and falls back to root when rejected', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {

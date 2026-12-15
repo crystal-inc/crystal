@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import {
@@ -375,5 +375,47 @@ describe('prepareSiblingAbsorptions: layers placed together', () => {
 
     expect(plans.map((plan) => plan.targetParentId)).toEqual([a.id]);
     expect(plans[0]!.children.map((child) => child.id)).toEqual([shared.id]);
+  });
+
+  it('shares sibling reads when many sections of the same parent are placed together', () => {
+    const graph = createStandaloneSceneGraph();
+    const sections = Array.from({ length: 24 }, () =>
+      createNode('section', box(0, 200)),
+    );
+    const excluded = createNode('rect', box(40, 20));
+    const inside = createNode('rect', box(60, 20));
+    const outside = createNode('rect', box(250, 20));
+    for (const node of [...sections, excluded, inside, outside])
+      graph.addNode(node);
+
+    const getChildIds = vi.spyOn(graph, 'getChildIds');
+    const getNode = vi.spyOn(graph, 'getNode');
+    try {
+      const plans = prepareSiblingAbsorptions(
+        graph,
+        sections.map((section) => section.id),
+        [excluded.id],
+      );
+
+      expect(plans).toEqual([
+        {
+          targetParentId: sections[0]!.id,
+          children: [{ id: inside.id, localX: 60, localY: 0 }],
+        },
+      ]);
+      expect(getChildIds.mock.calls.filter(([id]) => id === null)).toHaveLength(
+        1,
+      );
+      expect(
+        getNode.mock.calls.filter(([id]) => id === excluded.id),
+      ).toHaveLength(0);
+      const outsideReads = getNode.mock.calls.filter(
+        ([id]) => id === outside.id,
+      );
+      expect(outsideReads.length).toBeLessThanOrEqual(4);
+    } finally {
+      getChildIds.mockRestore();
+      getNode.mockRestore();
+    }
   });
 });

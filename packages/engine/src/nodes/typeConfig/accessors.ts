@@ -458,6 +458,7 @@ export function canAcceptChildInGraph(
   return canAcceptChildWithContext({
     parent,
     child,
+    hasChildNodes: () => graph.getChildIds(child.id).length > 0,
     getAncestors: () => graph.getAncestors(parent.id),
     getDescendants: (id) => graph.getDescendants(id),
     getComponentSources: () => {

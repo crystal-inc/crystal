@@ -50,7 +50,7 @@ describe('getVisibleContentBounds', () => {
     expect(unclipped.height).toBeGreaterThan(clipBounds.height);
   });
 
-  it('uses a bounded number of graph reads per layer when fitting nested clipping frames', () => {
+  it('fits a clipping frame without reading descendants that cannot enlarge its bounds', () => {
     const graph = createStandaloneSceneGraph();
     const depth = 200;
     let parentId = null;
@@ -59,6 +59,7 @@ describe('getVisibleContentBounds', () => {
       graph.addNode(frame, parentId);
       parentId = frame.id;
     }
+    const rootId = graph.getRootIds()[0]!;
 
     let reads = 0;
     const countedGraph = Object.assign(Object.create(graph) as SceneGraphLike, {
@@ -82,7 +83,15 @@ describe('getVisibleContentBounds', () => {
       width: 100,
       height: 100,
     });
-    expect(reads).toBeLessThanOrEqual(4 * depth);
+    expect(reads).toBeLessThanOrEqual(4);
+    reads = 0;
+    expect(getFramingBounds(countedGraph, [rootId])).toEqual({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    });
+    expect(reads).toBeLessThanOrEqual(4);
   });
 
   it('reports no content for an empty page', () => {
@@ -184,7 +193,7 @@ describe('getFramingBounds', () => {
     });
   }
 
-  it('uses a bounded number of graph reads per layer in a nested selection', () => {
+  it('reuses parent matrices across a deeply nested selection', () => {
     const graph = createStandaloneSceneGraph();
     const ids: string[] = [];
     for (let i = 0; i < 60; i++) {
@@ -197,10 +206,20 @@ describe('getFramingBounds', () => {
     }
 
     let reads = 0;
+    let parentReads = 0;
     const countedGraph = Object.assign(Object.create(graph) as SceneGraphLike, {
       getNode(id: string) {
         reads++;
-        return graph.getNode(id);
+        const node = graph.getNode(id);
+        return (
+          node && {
+            ...node,
+            get parentId() {
+              parentReads++;
+              return node.parentId;
+            },
+          }
+        );
       },
       getParent(id: string) {
         reads++;
@@ -219,6 +238,7 @@ describe('getFramingBounds', () => {
       height: 100,
     });
     expect(reads).toBeLessThanOrEqual(8 * ids.length);
+    expect(parentReads).toBeLessThanOrEqual(3 * ids.length);
   });
 
   it('restarts clipping for a selected descendant while keeping the clips below it', () => {

@@ -9,9 +9,9 @@ function createVisualBoxQuery(graph: SceneGraphLike) {
   // Reads remain valid only for this framing operation on this graph view.
   const nodeReader = { getNode: memoizeRead((id) => graph.getNode(id)) };
   const worldAffine = createNodeWorldAffineReader(nodeReader);
-  const cornerBounds = memoizeRead((id) =>
-    getNodeWorldCornerBounds(nodeReader, id, undefined, worldAffine),
-  );
+  const cornerBounds = (id: string) =>
+    getNodeWorldCornerBounds(nodeReader, id, undefined, worldAffine);
+  const clipBounds = memoizeRead(cornerBounds);
 
   return {
     ...nodeReader,
@@ -19,9 +19,12 @@ function createVisualBoxQuery(graph: SceneGraphLike) {
     getChildIds(id: string) {
       return graph.getChildIds(id);
     },
-    cornerBounds,
+    clipBounds,
     visualBounds(node: BaseNode, id: string): Bounds {
-      const bounds = cornerBounds(id);
+      const bounds =
+        node.components.children?.clipContent === true
+          ? clipBounds(id)
+          : cornerBounds(id);
       return bounds
         ? padVisualBounds(node, bounds)
         : { x: 0, y: 0, width: 0, height: 0 };
@@ -38,6 +41,8 @@ function memoizeRead<T>(read: (id: string) => T): (id: string) => T {
 }
 
 type VisualBoxQuery = ReturnType<typeof createVisualBoxQuery>;
+/** Undefined means unbounded. Null means the clipping window is empty. */
+type Clip = Bounds | null | undefined;
 
 /**
  * The world-space boxes a set of subtrees actually paints: each visible node's
@@ -68,8 +73,10 @@ export function* framingVisualBoxes(
   for (const id of selection.ids) {
     const node = query.getNode(id);
     if (!node) continue;
-    yield query.visualBounds(node, id);
+    const bounds = query.visualBounds(node, id);
+    yield bounds;
     if (!node.components.appearance.visible) continue;
+    if (clipCoveredBy(bounds, childClip(query, node, undefined))) continue;
     visibleRoots.push(id);
     yield* paintedSubtreeBoxes(
       query,
@@ -95,7 +102,16 @@ function* paintedSubtreeBoxes(
   selection?: { ids: ReadonlySet<string>; consistentHierarchy: boolean },
 ): Generator<Bounds> {
   const stack = [
-    { ids: startIds, next: startIds.length, parentId: clipRootId },
+    {
+      ids: startIds,
+      next: startIds.length,
+      parentId: clipRootId,
+      clip:
+        clipRootId === undefined
+          ? undefined
+          : childClip(query, query.getNode(clipRootId), undefined),
+      followsParents: true,
+    },
   ];
   const visited = clipRootId === undefined ? undefined : new Set<string>();
   while (stack.length > 0) {
@@ -107,30 +123,69 @@ function* paintedSubtreeBoxes(
     const id = frame.ids[--frame.next]!;
     const node = query.getNode(id);
     if (!node || !node.components.appearance.visible) continue;
+    const followsParents =
+      frame.followsParents && node.parentId === (frame.parentId ?? null);
     if (selection) {
-      if (query.getParent(id)?.id !== frame.parentId) {
-        selection.consistentHierarchy = false;
-      }
+      if (!followsParents) selection.consistentHierarchy = false;
       // The named layer has its own full box and its subtree has fewer clips
       // when walked from that layer. Its contribution covers this branch.
       if (selection.ids.has(id)) continue;
     }
     if (visited?.has(id)) continue;
     visited?.add(id);
+    const clip = followsParents
+      ? childClip(query, node, frame.clip)
+      : undefined;
     if (!isInertContainer(node)) {
-      const visibleBounds = clipVisibleBounds(
-        query,
-        id,
-        query.visualBounds(node, id),
-        clipRootId,
-      );
-      if (visibleBounds) yield visibleBounds;
+      const bounds = query.visualBounds(node, id);
+      const visibleBounds = followsParents
+        ? applyClip(bounds, frame.clip)
+        : clipVisibleBounds(query, id, bounds, clipRootId);
+      if (visibleBounds) {
+        yield visibleBounds;
+        // When this box already contributes the entire clipping window,
+        // no painted descendant can enlarge the union.
+        if (clipCoveredBy(visibleBounds, clip)) continue;
+      }
     }
+    if (clipRootId === undefined && clip === null) continue;
     const children = query.getChildIds(id);
     if (children.length > 0) {
-      stack.push({ ids: children, next: children.length, parentId: id });
+      stack.push({
+        ids: children,
+        next: children.length,
+        parentId: id,
+        clip,
+        followsParents,
+      });
     }
   }
+}
+
+function childClip(
+  query: VisualBoxQuery,
+  node: BaseNode | undefined,
+  clip: Clip,
+): Clip {
+  if (clip === null || node?.components.children?.clipContent !== true)
+    return clip;
+  const bounds = query.clipBounds(node.id);
+  return bounds ? applyClip(bounds, clip) : null;
+}
+
+function applyClip(bounds: Bounds, clip: Clip): Bounds | null {
+  return clip === undefined ? bounds : clip && intersectBounds(bounds, clip);
+}
+
+function clipCoveredBy(bounds: Bounds, clip: Clip): boolean {
+  return (
+    !!clip &&
+    (bounds.width > 0 || bounds.height > 0) &&
+    bounds.x <= clip.x &&
+    bounds.y <= clip.y &&
+    bounds.x + bounds.width >= clip.x + clip.width &&
+    bounds.y + bounds.height >= clip.y + clip.height
+  );
 }
 
 function clipVisibleBounds(
@@ -145,7 +200,7 @@ function clipVisibleBounds(
   while (visible && parent && !visited.has(parent.id)) {
     visited.add(parent.id);
     if (parent.components.children?.clipContent === true) {
-      const bounds = query.cornerBounds(parent.id);
+      const bounds = query.clipBounds(parent.id);
       if (!bounds) return null;
       visible = intersectBounds(visible, bounds);
     }

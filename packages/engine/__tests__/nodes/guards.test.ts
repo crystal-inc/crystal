@@ -1,6 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { hasComponent } from '../../src/nodes/guards';
-import { canAcceptChild } from '../../src/nodes/typeConfig';
+import {
+  canAcceptChild,
+  canAcceptChildInGraph,
+} from '../../src/nodes/typeConfig';
+import { createStandaloneSceneGraph } from '../../src/testing';
 import type { BaseNode } from '../../src/nodes/types';
 
 function makeNode(
@@ -106,6 +110,35 @@ describe('canAcceptChild', () => {
     const instance = makeInstance('i1', 'set-1');
     expect(canAcceptChild(makeFrame('frame'), instance)).toBe(true);
     expect(canAcceptChild(instance, makeNode())).toBe(false);
+  });
+
+  it('does not walk a moving subtree when its destination is outside any component', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = makeFrame('source');
+    const moved = makeFrame('moved');
+    const destination = makeFrame('destination');
+    graph.addNode(source);
+    graph.addNode(moved, source.id);
+    graph.addNode(makeInstance('nested-instance', 'unrelated-set'), moved.id);
+    graph.addNode(destination, source.id);
+    const descendants = vi.spyOn(graph, 'getDescendants');
+
+    expect(canAcceptChildInGraph(graph, destination, moved)).toBe(true);
+    expect(descendants).not.toHaveBeenCalled();
+  });
+
+  it('does not walk the destination or incoming subtree for a new ordinary leaf', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = makeSet('set');
+    const variant = makeVariant('v1', set.id);
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    const ancestors = vi.spyOn(graph, 'getAncestors');
+    const descendants = vi.spyOn(graph, 'getDescendants');
+
+    expect(canAcceptChildInGraph(graph, variant, makeNode())).toBe(true);
+    expect(ancestors).not.toHaveBeenCalled();
+    expect(descendants).not.toHaveBeenCalled();
   });
 
   it('rejects an instance under an ancestor that is its source set', () => {

@@ -10,10 +10,22 @@ import type { ValidatorContext } from './types';
 export function wouldCreateComponentCycle({
   parent,
   child,
+  hasChildNodes,
   getAncestors,
   getDescendants,
   getComponentSources,
 }: ValidatorContext<'instance'>): boolean {
+  // An ordinary new layer has no references to inspect, and moving a whole
+  // subtree outside component definitions cannot close a component cycle.
+  const mayHaveDescendants = !!getDescendants && hasChildNodes?.() !== false;
+  if (!hasComponent(child, 'instance') && !mayHaveDescendants) return false;
+  const enclosingSets = new Set(
+    [parent, ...(getAncestors?.() ?? [])]
+      .filter((node) => hasComponent(node, 'componentSet'))
+      .map((node) => node.id),
+  );
+  if (!enclosingSets.size) return false;
+
   const pending: ComponentNodeAddress[] = [];
   const queued = new Set<string>();
   const sources = getComponentSources?.();
@@ -30,15 +42,8 @@ export function wouldCreateComponentCycle({
     pending.push(address);
   };
   reference(child, pageId);
-  for (const desc of getDescendants?.(child.id) ?? []) reference(desc, pageId);
-  if (!pending.length) return false;
-
-  const enclosingSets = new Set(
-    [parent, ...(getAncestors?.() ?? [])]
-      .filter((node) => hasComponent(node, 'componentSet'))
-      .map((node) => node.id),
-  );
-  if (!enclosingSets.size) return false;
+  if (mayHaveDescendants)
+    for (const desc of getDescendants(child.id)) reference(desc, pageId);
 
   const visited = new Set<string>();
   while (pending.length) {
