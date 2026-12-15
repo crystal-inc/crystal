@@ -20,7 +20,6 @@ export const documentPreviewPrebundle = [
   '@embedpdf/engine > @embedpdf/default-fallback-fonts/library',
   '@extend-ai/react-docx > utif',
   '@extend-ai/react-docx > react-dom/server',
-  '@extend-ai/react-pptx > regl',
 ];
 
 /**
