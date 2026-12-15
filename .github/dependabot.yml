@@ -58,7 +58,7 @@ updates:
       # The landing's Cloudflare deploy toolchain, pinned to exact versions that
       # apps/landing/scripts/verify-cloudflare-config.js asserts.
       cloudflare:
-        patterns: ["wrangler", "@cloudflare/*", "@vitejs/plugin-rsc"]
+        patterns: ["cf", "@cloudflare/*", "@vitejs/plugin-rsc"]
       # The catch-all group names "*" so the groups above win: Dependabot gives a
       # package to its most specific matching group, and a group without
       # patterns would outrank "@tauri-apps/*".
