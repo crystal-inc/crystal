@@ -525,22 +525,17 @@ The questions are the shared contract's steps (`getOnboardingSteps`: role, then 
 found Crystal); copy and icons live in `onboarding.definition.ts`. Where the host can sign in device
 agents, a **Connect agents** step follows, built on the same preparation and connection hooks as
 Settings → Agents → Integrated agents. Answers stay in the local draft until one completion write at the end of the
-flow. **Skip questions** leaves the questions with what was answered and goes on to the steps after
-them (Connect agents, the device's setup, Usage data); past the questions the same
-control reads **Set up later** and puts off one step at a time (Connect agents, then Connect MCP).
-The devtools Onboarding tab replays it on an account that already finished it.
+flow. The tools row skips a whole run of steps at once: **Skip questions**, then **Skip agents**,
+then **Skip**. The devtools Onboarding tab replays it on an account that already finished it.
 
-**Usage data** is a new account's last step, after the device's setup, and the only way out of it
-is its own two buttons, **I’m in** and **Not now**, equal in size: the tools row offers nothing to
-put it off. The answer goes through the same consent update as Settings → Privacy
-(`privacySettings.update`), then the flow finishes. Nothing is shared before an account answers:
-a device that has not decided collects nothing optional.
+**Usage data**, a new account's last step, asks for the same consent as Settings → Privacy
+(`answerShareUsage`); nothing optional is collected before it is answered.
 
 **The device setup** comes after the questions, once per device rather than per account
 (`features/onboarding/device`): **Connect agents**, then **Connect MCP**. It needs the host's
 `ClientHost.mcp.clientSetup` (the macOS app); its choice is the device's, so a second account on
 the same Mac never sees it, and a device that has not chosen yet (an existing user's, a new Mac)
-gets the same two steps on their own after sign-in, on the same surface (**Set up later** in the
+gets the same two steps on their own after sign-in, on the same surface (**Skip agents** in the
 tools row). The step looks for the agent apps on the Mac (Claude Code, Codex, Grok Build (formerly Cursor), Claude, VS
 Code, Gemini CLI, Windsurf, Antigravity, Kiro, Copilot CLI, Cline, opencode, Mistral Vibe, Muse Code, Grok Build CLI, Qwen Code, Zed)
 while a highlight sweeps their rows, ticks every app Crystal can add

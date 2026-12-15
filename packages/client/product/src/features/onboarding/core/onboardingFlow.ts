@@ -28,6 +28,10 @@ export function isQuestionStep(
   return step !== 'connect_ai' && step !== 'mcp' && step !== 'share_usage';
 }
 
+export function isAgentStep(step: OnboardingFlowStep): step is DeviceSetupStep {
+  return step === 'connect_ai' || step === 'mcp';
+}
+
 /**
  * Whether this device still has its setup to do. `unavailable`: the shell cannot add Crystal to
  * agent apps, so an account onboarding keeps its plain Connect AI step where the host has one.

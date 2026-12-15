@@ -22,28 +22,6 @@ export function OnboardingPrimaryButton({
   );
 }
 
-/** The alternative beside a primary action, as easy to reach and to read: the surface button. */
-export function OnboardingSecondaryButton({
-  children,
-  disabled,
-  onClick,
-}: {
-  readonly children: ReactNode;
-  readonly disabled?: boolean;
-  readonly onClick: () => void;
-}) {
-  return (
-    <button
-      type='button'
-      disabled={disabled}
-      onClick={onClick}
-      className='flex h-10 w-full items-center justify-center rounded-[8px] bg-[var(--onboarding-surface)] px-3 text-[13px] leading-5 font-medium text-[var(--onboarding-text)] shadow-[var(--onboarding-shadow)] outline-none hover:bg-[var(--onboarding-hover)] focus-visible:shadow-[0_0_0_2px_var(--onboarding-focus)] disabled:opacity-50'
-    >
-      {children}
-    </button>
-  );
-}
-
 /** The quiet line under the primary action: "Not sure yet? Skip for now". */
 export function OnboardingQuietAction({
   prompt,

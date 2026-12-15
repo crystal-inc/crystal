@@ -84,7 +84,7 @@ const SHARE = 'Build Crystal with us';
 /** The last step of a new account's flow: answer whether it shares usage data. */
 async function answerShareUsage(
   user: ReturnType<typeof userEvent.setup>,
-  answer: 'I’m in' | 'Not now' = 'Not now',
+  answer: 'Yes, let’s start' | 'Not now' = 'Not now',
 ) {
   await screen.findByRole('heading', { name: SHARE });
   await user.click(screen.getByRole('button', { name: answer }));
@@ -118,7 +118,7 @@ function product() {
   );
 }
 
-/** What the tools row's "Skip questions" / "Set up later" does: leave the flow now. */
+/** Leave the flow now, whatever step it is on. */
 function LeaveSetup() {
   const session = useOnboardingSession();
   if (!session) return null;
@@ -251,7 +251,7 @@ describe('in-editor onboarding', () => {
 
     await screen.findByRole('heading', { name: SHARE });
     expect(transport.complete).not.toHaveBeenCalled();
-    await answerShareUsage(user, 'I’m in');
+    await answerShareUsage(user, 'Yes, let’s start');
     await waitFor(() =>
       expect(screen.queryByRole('heading', { name: SHARE })).toBeNull(),
     );
@@ -721,7 +721,7 @@ describe('device agent setup', () => {
 
   it('skipping the questions goes on to the device’s setup, and the answers are saved at its end', async () => {
     host.localAi = { prepareProvider: vi.fn(), connectProvider: vi.fn() };
-    deviceHost();
+    const { recorded } = deviceHost();
     transport.get.mockResolvedValue(pending());
     transport.complete.mockResolvedValue(completed);
     harness.toolBars = true;
@@ -731,26 +731,15 @@ describe('device agent setup', () => {
       await user.click(screen.getByRole('button', { name: 'Skip questions' }));
       await screen.findByRole('heading', { name: 'Connect agents' });
       expect(transport.complete).not.toHaveBeenCalled();
-      // Past the questions, the same control puts one setup step off at a time.
+      // Past the questions, the same control skips both agent steps at once.
       const tools = screen.getByRole('toolbar', { name: 'Editor tools' });
-      expect(
-        within(tools).queryByRole('button', { name: 'Skip questions' }),
-      ).toBeNull();
       await user.click(
-        within(tools).getByRole('button', { name: 'Set up later' }),
+        within(tools).getByRole('button', { name: 'Skip agents' }),
       );
-      await screen.findByRole('heading', { name: AGENTS });
-      expect(transport.complete).not.toHaveBeenCalled();
-      await user.click(
-        within(tools).getByRole('button', { name: 'Set up later' }),
-      );
-      // The usage-data step is answered on its own buttons; the tools row offers no way past it.
+      // Skipping the usage-data step from the tools row shares nothing.
       await screen.findByRole('heading', { name: SHARE });
-      expect(
-        within(tools).queryByRole('button', { name: 'Set up later' }),
-      ).toBeNull();
       expect(transport.complete).not.toHaveBeenCalled();
-      await answerShareUsage(user);
+      await user.click(within(tools).getByRole('button', { name: 'Skip' }));
       expect(privacy.update).toHaveBeenCalledWith({
         product: false,
         replay: false,
@@ -759,6 +748,7 @@ describe('device agent setup', () => {
       });
       await waitFor(() => expect(transport.complete).toHaveBeenCalledTimes(1));
       expect(transport.complete.mock.calls[0]![0].answers.role).toBe('founder');
+      expect(recorded).toEqual([{ mode: 'later' }]);
     } finally {
       harness.toolBars = false;
     }
