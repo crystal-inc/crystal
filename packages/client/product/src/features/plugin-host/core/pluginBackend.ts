@@ -72,13 +72,13 @@ import { createExportPort } from './ports/exportPort';
 /**
  * The product host binding for the plugin runtime: a `SessionBackend` built
  * from a `WorkspaceSurface`. This is the ONE place `@repo/workspace` types
- * legitimately meet the neutral `@crystal/universal-plugin` — every other layer stays neutral.
+ * legitimately meet the neutral `@crystal/universal-plugin`: every other layer stays neutral.
  *
  * The op-flush is NOT hand-written: the SDK's crystal adapter already interprets the
  * neutral operation stream into the workspace's canonical node, hierarchy,
  * component, collection, and text commands.
  * We reuse it by building a structural `CrystalSurface` whose WRITE methods route to
- * the `WorkspaceActions` handed in by `surface.transact(label, …)` — so one
+ * the `WorkspaceActions` handed in by `surface.transact(label, …)`, so one
  * `commit(label, ops)` becomes exactly one labeled undo entry. Reads come off
  * `surface.reads`; events off `surface.events`; the R5 ports are never-silent
  * `Unimplemented` stubs until R4 (ui) and R5 (the rest) wire real adapters.
@@ -320,8 +320,8 @@ function programUsageOf(collection: CollectionName, item: unknown): unknown {
 }
 
 /**
- * Runs `@repo/paint`'s one usage validator over every program item a write carries —
- * the check `.crystal` parsing and the native snapshot validator run — and answers the
+ * Runs `@repo/paint`'s one usage validator over every program item a write carries,
+ * the check `.crystal` parsing and the native snapshot validator run, and answers the
  * first refusal, or `null`.
  */
 function programUsageRefusal(
@@ -395,8 +395,7 @@ export function normalizeCrystalInsertNode(
   if (!geometry.ok) return { ok: false, error: geometry.error };
   const node = geometry.value.node;
   const overrides = geometry.value.componentOverrides as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   for (const collection of ['fills', 'strokes', 'effects'] as const) {
     const refusal = programUsageRefusal(collection, overrides?.[collection]);
     if (refusal) return { ok: false, error: refusal };
@@ -448,8 +447,8 @@ export function baseNodeToCrystalRich(
 /**
  * Build the structural `CrystalSurface` over the workspace surface. Writes route to
  * the CURRENT transact's `WorkspaceActions` (set by `commit`); async rich reads
- * come off `surface.reads` (and populate a scalar cache the sync `getNodeSnapshot`
- * — used only by the commit's external-ref pre-hydration — serves).
+ * come off `surface.reads` (and populate a scalar cache the sync `getNodeSnapshot`,
+ * used only by the commit's external-ref pre-hydration, serves).
  */
 function createCrystalSurface(
   surface: WorkspaceSurface,
@@ -584,7 +583,7 @@ function createCrystalSurface(
         },
       });
       return result.ok
-        ? // `variableId` is the SDK's response field, not ours — the
+        ? // `variableId` is the SDK's response field, not ours: the
           // `createVariable` contract is the universal plugin API's.
           { ok: true, data: { variableId: String(tokenId) } }
         : { ok: false, error: result.error };
@@ -687,10 +686,10 @@ function createCrystalSurface(
         value: input.value,
       } as SetInstancePropertyInput),
     // The CrystalSurface removeNode input `{ nodeIds: readonly string[] }` is
-    // structurally identical to `RemoveNodeInput` (engine `NodeId` = string) — no cast.
+    // structurally identical to `RemoveNodeInput` (engine `NodeId` = string): no cast.
     removeNode: (input) => getActions().removeNode(input),
 
-    // SYNC reads — used only by the commit's external-ref pre-hydration; the rich
+    // SYNC reads: used only by the commit's external-ref pre-hydration; the rich
     // reads below warm the cache (they run in `loadActionReads` before commit).
     getNodeSnapshot: (id) => snapCache.get(id) ?? null,
     getSelection: () => [...lastSelection.current],
@@ -710,7 +709,7 @@ function createCrystalSurface(
       if (current) lastSelection.current = selection;
       return selection.flatMap((id) => (tree.has(id) ? [tree.get(id)!] : []));
     },
-    // crystal pages have MANY root nodes, not one root node — there is no single
+    // crystal pages have MANY root nodes, not one root node. There is no single
     // page-root shape to return (figma's page isn't a scene node either).
     getPageRoot: async () => null,
   };
@@ -742,20 +741,20 @@ function createCrystalSurface(
 /** Host inputs the R5 side-channel ports need beyond the read/write surface. */
 export interface PluginBackendOptions {
   /**
-   * The running plugin's id — scopes its private `clientStorage` IndexedDB so two
+   * The running plugin's id: scopes its private `clientStorage` IndexedDB so two
    * plugins never see each other's keys. ABSENT → clientStorage stays the
    * never-silent `Unimplemented` stub (no plugin identity, no scoped storage).
    */
   pluginId?: string;
   /**
-   * The mounted `WorkspaceDoc` — backs `figma.createImage` / `getImageByHash`
+   * The mounted `WorkspaceDoc`: backs `figma.createImage` / `getImageByHash`
    * against the doc's content-addressed image registry. ABSENT → the image port
    * stays the never-silent stub.
    */
   doc?: WorkspaceDoc;
   /**
    * The session's abort signal (the panel aborts it on close/replace/unmount).
-   * Threaded to the UI host so its bridge subscriptions are dropped on teardown —
+   * Threaded to the UI host so its bridge subscriptions are dropped on teardown:
    * `session.close()` does not call `PluginUI.close()`, so this is the reliable
    * cleanup hook that stops the shared bridge from leaking a dead session's handler.
    */
@@ -764,7 +763,7 @@ export interface PluginBackendOptions {
 
 /**
  * Build a {@link SessionBackend} from a {@link WorkspaceSurface}. The R3 host entry
- * point — `openPlugin` composes it into `openPluginSession`. R5 wires the five
+ * point: `openPlugin` composes it into `openPluginSession`. R5 wires the five
  * side-channel ports (notify / viewport / image / clientStorage / fonts) over the
  * host's existing infra, replacing R3's never-silent stubs.
  */
@@ -837,7 +836,7 @@ export function createPluginBackend(
       const out = new Map<NodeId, NodeSnapshot>();
       for (const id of ids) {
         // The SDK's branded `NodeId` (`string & …`) is a subtype of the engine's
-        // `NodeId` (= plain string) that `reads.getNode` expects — no cast needed.
+        // `NodeId` (= plain string) that `reads.getNode` expects: no cast needed.
         const node = await surface.reads.getNode(id);
         if (!node) continue;
         const s = baseNodeToScalar(node);
@@ -880,7 +879,7 @@ export function createPluginBackend(
     // without a pluginId) KEEPS its stub, so the access still throws at the site.
     ...stubs,
 
-    // R4: the real UI host — a plugin's `figma.showUI` / `postMessage` reach the
+    // R4: the real UI host; a plugin's `figma.showUI` / `postMessage` reach the
     // sandboxed iframe panel over the shared app-wide bridge. The session signal
     // drops this session's bridge subscriptions on teardown (no cross-run leak).
     ui: createUiHost(getPluginBridge(), signal),

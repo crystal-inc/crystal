@@ -3,31 +3,31 @@
 // shadows all consume the same `skia_safe::Path` built here, so the painted
 // fill, the stroke outline, and the clip region can never drift apart.
 //
-// COORDINATE SPACE: all paths are LOCAL — `(0, 0, w, h)` of the
+// COORDINATE SPACE: all paths are LOCAL; `(0, 0, w, h)` of the
 // gesture-effective size (`EffectiveLocal`). D10 puts placement on the canvas
 // matrix; a silhouette never carries x/y/rotation.
 //
-// CORNERS — ONE CONSTRUCTION, SHARED WITH THE MODEL. Every rounded or smoothed
+// CORNERS: ONE CONSTRUCTION, SHARED WITH THE MODEL. Every rounded or smoothed
 // corner in here comes from `corner_kernel`, the Rust twin of
 // `@repo/engine`'s `src/geometry/cornerKernel.ts`, and so does every corner of
 // a polygon or a star. TypeScript is the oracle; `tests/box_geometry_parity.rs`
 // and `tests/radial_geometry_parity.rs` hold this side to corpora the model
-// writes. The renderer owns no corner mathematics of its own — the
+// writes. The renderer owns no corner mathematics of its own: the
 // right-angle-only `squircle` module that used to, and that documented itself
 // as a 1:1 port of a `packages/renderer/src/shapes/helpers.ts` which no longer
 // exists, is gone.
 //
-// CORNER RADIUS — THE BUDGET: the two corners of an edge split it in
+// CORNER RADIUS (THE BUDGET): the two corners of an edge split it in
 // PROPORTION to what they ask for, and a corner is reduced to the smaller of
 // its two shares. So a radius past its share is genuinely reduced and never
 // drawn past the edge it sits on, while a lone large radius beside a zero one
 // may take the whole edge. The discriminating case: `[100, 0, 0, 0]` on a
-// 100×300 rect keeps 100 — the top edge fits `100 + 0` — where the older
+// 100×300 rect keeps 100, the top edge fits `100 + 0`, where the older
 // independent clamp gave `min(100, w/2, h/2) = 50`.
 //
 // CORNER SMOOTHING (squircle): the continuous-curvature corner from the
-// "Desperately seeking squircles" blog post — Bezier transition → circular
-// arc → Bezier transition per corner — stated in the kernel for ANY interior
+// "Desperately seeking squircles" blog post, Bezier transition → circular
+// arc → Bezier transition per corner, stated in the kernel for ANY interior
 // angle rather than for right angles alone. Cross-verified against the
 // `figma_squircle` crate (the JS reference port) in a raster-comparison test.
 //
@@ -110,7 +110,7 @@ use cache::{cached_radial, cached_rounded_rect};
 /// (a line/arrow without points, a path without path data).
 ///
 /// * Rect / Frame / Section / Image → rounded rect (image fills its box).
-/// * Slice → its plain outline rect. A slice has NO fill — consumers only
+/// * Slice → its plain outline rect. A slice has NO fill: consumers only
 ///   ever stroke this path (the dashed marker outline IS the slice).
 /// * Ellipse → ellipse.
 /// * Line / Arrow → open polyline from `points`, scaled to the effective box.
@@ -119,7 +119,7 @@ use cache::{cached_radial, cached_rounded_rect};
 ///
 /// BAKED CONTOURS AND THE GESTURE BOX: the analytic kinds above read `eff.w/h`
 /// directly, so a resize preview is free for them. The kinds that arrive as
-/// baked vertices do not — see [`box_scale`] for which of them the box owns and
+/// baked vertices do not; see [`box_scale`] for which of them the box owns and
 /// why.
 ///
 /// GEOMETRY LOD (8c.3): `path_area_threshold` is the zoom-band doubled-area
@@ -137,8 +137,8 @@ pub fn silhouette_lod(
     let definition = geometry_definition(&shape.kind);
     match definition.builder {
         GeometryBuilder::RoundedBox => {
-            // Instance (C.7) carries no own fills/strokes/effects — its body is
-            // the variant snapshot drawn as an image — but preserving the
+            // Instance (C.7) carries no own fills/strokes/effects (its body is
+            // the variant snapshot drawn as an image) but preserving the
             // harmless rounded-box silhouette keeps this extraction exact.
             // Memoized: the rounded-rect/squircle build is the dominant per-tile CPU
             // cost, and its LOCAL-space key is stable across zoom (see the cache).
@@ -258,8 +258,8 @@ fn box_scale(shape: &Shape, eff: &EffectiveLocal) -> Option<(f32, f32)> {
     }
 }
 
-/// Scale a baked local contour into the gesture-effective box. Identity — and
-/// the same `Path` — when the box has not moved. See [`box_scale`].
+/// Scale a baked local contour into the gesture-effective box. Identity, and
+/// the same `Path`, when the box has not moved. See [`box_scale`].
 fn fit_to_box(path: Path, shape: &Shape, eff: &EffectiveLocal) -> Path {
     match box_scale(shape, eff) {
         Some((sx, sy)) => path.with_transform(&Matrix::scale((sx, sy))),
@@ -267,7 +267,7 @@ fn fit_to_box(path: Path, shape: &Shape, eff: &EffectiveLocal) -> Path {
     }
 }
 
-/// The full-detail silhouette — `silhouette_lod` with NO path simplification
+/// The full-detail silhouette: `silhouette_lod` with NO path simplification
 /// (`path_area_threshold == 0`). The default for every consumer except the paint
 /// fill walk: strokes, frame clips, drop/inner shadow geometry, and snapshots all
 /// need the EXACT contour (simplifying a clip or a shadow silhouette would shift

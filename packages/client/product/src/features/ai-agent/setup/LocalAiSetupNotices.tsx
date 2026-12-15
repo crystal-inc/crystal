@@ -25,7 +25,7 @@ export interface SetupNotice {
 /**
  * One sentence for everything that stands in the way, without naming the parts (the runtime,
  * each CLI): to the user they are one thing, their agents. While the user's retry runs it says
- * how far it has got. Space comes first — a download cannot succeed until there is room for it
+ * how far it has got. Space comes first: a download cannot succeed until there is room for it
  * anyway. `null` when nothing the user can act on remains.
  */
 export function setupNotice(state: LocalAiSetupState): SetupNotice | null {
@@ -62,7 +62,7 @@ export function setupNotice(state: LocalAiSetupState): SetupNotice | null {
  * again** keeps that toast and turns it into the retry's progress; it ends as nothing once the
  * retry succeeds, or as the problem again. Closing it during the retry hides the progress, not
  * the outcome. Preparation the user did not ask for shows no progress. It also tells the
- * platform when setup might succeed now — the window gained focus (the user may have freed space
+ * platform when setup might succeed now: the window gained focus (the user may have freed space
  * meanwhile; throttled by the platform) or the network came back (tried at once); the platform
  * does nothing while everything is installed.
  *

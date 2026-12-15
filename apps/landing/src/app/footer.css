@@ -1,53 +1,168 @@
+/* ——— Footer (footer.tsx): the site's links in columns at the top, the mark
+   and the copyright along the foot, on the page's white. */
+
 .landing-footer {
+  border-top: 1px solid rgb(10 10 13 / 7%);
+  background: #ffffff;
+}
+
+.footer-inner {
   display: grid;
-  min-height: 88px;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 24px;
-  border-top: 1px solid rgb(0 0 0 / 6%);
-  color: #85858b;
-  font-size: 12px;
-  line-height: 1.5;
+  width: var(--hero-content-width);
+  gap: 56px;
+  margin-inline: auto;
+  padding-block: 48px 32px;
 }
 
-.landing-footer p {
+.footer-columns {
+  display: grid;
+  /* Across the full width: the first column at the left edge with the mark,
+     the last ending at the right edge with the copyright. */
+  grid-template-columns: repeat(4, auto);
+  justify-content: space-between;
+  gap: 32px;
+}
+
+.footer-column-title {
+  margin: 0 0 14px;
+  color: #8a8a93;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+}
+
+.footer-column ul {
+  display: grid;
+  gap: 2px;
   margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.footer-legal {
+.footer-column a {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 4px;
+  color: #2a2a30;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.footer-external {
+  color: #a6a6ad;
+  font-size: 12px;
+  transition: color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .footer-column a:hover,
+  .footer-logo:hover {
+    color: #0a0a0d;
+  }
+
+  .footer-column a:hover .footer-external {
+    color: #0a0a0d;
+  }
+}
+
+.footer-column a:active {
+  color: #0a0a0d;
+}
+
+.footer-foot {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 24px;
 }
 
-.landing-footer a {
+.footer-logo {
   display: inline-flex;
-  min-height: 44px;
+  color: #2a2a30;
+  transition: color 150ms ease;
+}
+
+.footer-logo svg {
+  width: 24px;
+  height: 24px;
+}
+
+.footer-copyright {
+  margin: 0;
+  color: #6b6b74;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+
+.footer-end {
+  display: flex;
   align-items: center;
-  color: var(--color-muted);
-  text-decoration: none;
-  text-underline-offset: 4px;
+  gap: 24px;
 }
 
-.landing-footer a:hover {
-  text-decoration: underline;
+/* The language: its name in itself, a native select laid over it, so the
+   menu is the system's own on every device. */
+.footer-language {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: #6b6b74;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: color 150ms ease;
 }
 
-.footer-back-to-top {
-  justify-self: end;
+.footer-language svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 
-@media (max-width: 640px) {
-  .landing-footer {
-    grid-template-columns: 1fr auto;
-    gap: 0 16px;
-    padding-block: 12px;
+.footer-language .footer-language-chevron {
+  width: 12px;
+  height: 12px;
+}
+
+.footer-language select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.footer-language:has(select:focus-visible) {
+  outline: 2px solid #0a0a0d;
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .footer-language:hover {
+    color: #0a0a0d;
   }
-  .footer-legal {
-    grid-column: 1 / -1;
-    grid-row: 2;
+}
+
+@media (max-width: 899px) {
+  .footer-inner {
+    gap: 48px;
+    padding-block: 48px 32px;
   }
-  .footer-back-to-top {
-    grid-column: 2;
-    grid-row: 1;
+
+  .footer-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: stretch;
+    row-gap: 32px;
+  }
+
+  .footer-column a {
+    min-height: 44px;
   }
 }

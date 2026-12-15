@@ -384,7 +384,7 @@ export class ContainerLabelPreparation {
     // The same nodes as the effective scene's, without projecting a large
     // page through the overlay first or walking it: only a type that holds
     // children and shows a label can be a candidate, and only an instance
-    // contributes a component source — the label sources. Overlay-patched
+    // contributes a component source, the label sources. Overlay-patched
     // nodes follow (a patch may add a component), then ghosts.
     const overridden = new Set(ctx.localScene.overriddenIds());
     const ghosts = ctx.localScene.ghostIds();

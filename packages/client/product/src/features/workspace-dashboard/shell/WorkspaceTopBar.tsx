@@ -32,14 +32,12 @@ const ROUTE_TITLES: Partial<Record<DashboardRoute['screen'], string>> = {
   recents: 'Recents',
   drafts: 'Drafts',
   'shared-with-me': 'Shared with me',
-  favorites: 'Favorites',
-  'resource-trash': 'Personal trash',
 };
 
 /**
  * The sheet's action bar: one row across the top of the content. A route other than the
  * dashboard leads with the way back; the trailing run holds the route's controls and ends on
- * New file, the page's one filled action. It is not a titlebar — the window has none; the empty
+ * New file, the page's one filled action. It is not a titlebar: the window has none; the empty
  * run between the two ends stays a window drag region because nothing interactive covers it.
  */
 export function WorkspaceTopBar({

@@ -1,7 +1,7 @@
 /**
  * Opt-in raw answers for RPC calls whose result is too large to decode on the
  * main thread. A call made with {@link rawResponseBodyContext} keeps the
- * whole transport — authentication, headers, interceptors, cancellation — and
+ * whole transport (authentication, headers, interceptors, cancellation) and
  * its error handling: a failed call still throws the typed `ORPCError`. Only a
  * successful JSON answer is taken as bytes instead of being parsed, so the
  * caller can decode it elsewhere (`decodeRpcResponseBody`, e.g. in a
@@ -41,8 +41,7 @@ export async function takeRawResponseBody(
   options: { readonly context?: ClientContext },
 ): Promise<Response> {
   const holder = options.context?.[RAW_RESPONSE_BODY] as
-    | RawResponseBodyHolder
-    | undefined;
+    RawResponseBodyHolder | undefined;
   if (!holder || !response.ok) return response;
   const type = response.headers.get('content-type') ?? '';
   if (!type.includes('application/json')) return response;

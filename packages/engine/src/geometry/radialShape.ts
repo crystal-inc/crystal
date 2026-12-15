@@ -3,12 +3,12 @@ import type { PathVertex, SubPath } from '../nodes/types';
 import { roundContourCorners } from './cornerKernel';
 
 /**
- * Radial-shape geometry — the ONE pure kernel behind polygon and star nodes.
+ * Radial-shape geometry: the ONE pure kernel behind polygon and star nodes.
  *
  * A radial shape is `pointCount` outer vertices spaced evenly around a circle.
  * With no inner ratio it is a regular polygon; with an inner ratio it is a star
  * (an inner vertex is interleaved between each pair of outer vertices at
- * `innerRatio × outerRadius`). There is a single generator for both — the ratio
+ * `innerRatio × outerRadius`). There is a single generator for both: the ratio
  * being absent/undefined is the only thing that distinguishes a polygon.
  *
  * Orientation (canonical, confirmed against the live editor oracle): the contour

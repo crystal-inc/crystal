@@ -1,6 +1,6 @@
 /**
  * The Tokens a designer sees in the panel list: what resolves under the active
- * Themes across every participating Set, or — narrowed to one Set — that Set's
+ * Themes across every participating Set, or, narrowed to one Set, that Set's
  * Tokens with the reason any of them cannot be applied.
  *
  * Pure. Applicability is the engine's `getEnabledPaths()` answer, never a second
@@ -13,9 +13,7 @@ import type {
 } from '@repo/engine/tokens';
 
 export type InactiveReason =
-  | 'set-disabled'
-  | 'set-reference-only'
-  | 'path-not-enabled';
+  'set-disabled' | 'set-reference-only' | 'path-not-enabled';
 
 export interface EffectiveTokenEntry {
   readonly token: MaterializedToken;

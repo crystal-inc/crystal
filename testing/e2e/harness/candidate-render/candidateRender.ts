@@ -57,8 +57,7 @@ export interface CandidateRenderFailureResult {
 }
 
 export type CandidateRenderResult =
-  | CandidateRenderPngResult
-  | CandidateRenderFailureResult;
+  CandidateRenderPngResult | CandidateRenderFailureResult;
 
 function exactlyOne(
   values: readonly CandidateRenderElement[],
@@ -157,8 +156,7 @@ async function fallbackWait(
 export function createCandidateRenderHarness(
   target: Readonly<E2ETarget>,
   automationProfileOrDependencies:
-    | Readonly<AutomationProfile>
-    | CandidateRenderTransportDependencies,
+    Readonly<AutomationProfile> | CandidateRenderTransportDependencies,
   input?: Input,
 ) {
   const dependencies =

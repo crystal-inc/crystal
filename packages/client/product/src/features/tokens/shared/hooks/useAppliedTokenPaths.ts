@@ -5,7 +5,7 @@ import { useSceneDependencyRevision } from '@/features/editor/core/hooks/sceneDe
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 /**
- * The Token paths currently bound anywhere on the selection — what the panel
+ * The Token paths currently bound anywhere on the selection: what the panel
  * needs to show a designer, at a glance, which Tokens are on what they picked.
  *
  * Deliberately NOT derived from `valueSourceIndex`, which maps a Token to its

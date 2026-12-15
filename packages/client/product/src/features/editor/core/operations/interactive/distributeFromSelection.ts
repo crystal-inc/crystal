@@ -8,7 +8,7 @@ import { distributeSelection } from '@/features/editor/core/operations/distribut
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
- * Interactive "Distribute …" behavior — reads the current selection from the
+ * Interactive "Distribute …" behavior: reads the current selection from the
  * store and delegates to the canonical distributeSelection op. The canonical
  * op wraps itself in one labeled workspace action so the resulting mutation lands as a single
  * undo entry. No-op when fewer than 3 nodes are selected (distribute needs

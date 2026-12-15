@@ -1,7 +1,7 @@
 /**
  * The engine side of instance occurrence text past one wire batch: the
  * serializer defers what a batch could not measure, and the graph binding must
- * wake the loop for it — an agent's one-update design has no further input to
+ * wake the loop for it; an agent's one-update design has no further input to
  * wake it. Driven through the real engine frame loop over a recording host.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -289,7 +289,7 @@ function transformPointer(type: string, x: number, y: number): PointerEvent {
   } as PointerEvent;
 }
 
-describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
+describe('RenderCoreCanvasEngine: instance text past one wire batch', () => {
   it.each([
     [2, false],
     [60, false],

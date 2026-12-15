@@ -4,8 +4,8 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import { CONTROL_HEIGHT } from '@/shared/app-shell/metrics';
 
 /**
- * The card's sections speak the inspector's section language — the medium
- * secondary label, hairlines between sections — so the two cards either side
+ * The card's sections speak the inspector's section language (the medium
+ * secondary label, hairlines between sections) so the two cards either side
  * of the canvas read as one system. The header hugs its label (a 16px line,
  * 4px above, 6px to the first row) rather than taking the inspector's 36px
  * row: the card closes 4px under its last row, and a 36px header left the top
@@ -33,8 +33,7 @@ export function CardSectionHeading({
   compact?: boolean;
   children: ReactNode;
 } & (
-  | { open: boolean; onToggle(): void }
-  | { open?: never; onToggle?: never }
+  { open: boolean; onToggle(): void } | { open?: never; onToggle?: never }
 )) {
   return (
     <div

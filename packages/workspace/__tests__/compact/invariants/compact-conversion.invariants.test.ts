@@ -1,6 +1,6 @@
 /**
  * Property test: a Yjs workspace converted to the compact model reads the
- * same through `CompactSceneGraph` as through the Yjs `SceneGraph` —
+ * same through `CompactSceneGraph` as through the Yjs `SceneGraph`;
  * directly from the converted state, and through a CDS2 snapshot opened
  * lazily (pages decoded on demand).
  */

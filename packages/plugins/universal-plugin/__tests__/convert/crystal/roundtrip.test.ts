@@ -25,14 +25,14 @@ describe('crystalConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
     expect(crystalConverter.host).toBe('crystal');
   });
 
-  describe('solids — exact for clean hexes', () => {
+  describe('solids: exact for clean hexes', () => {
     it.each(['#ff0000', '#00000080'])('%s round-trips unchanged', (hex) => {
       const p = solid(hex);
       expect(rt(p)).toEqual<Solid>(p);
     });
   });
 
-  describe('linear gradients — angle-based, exact both ways (no float drift)', () => {
+  describe('linear gradients: angle-based, exact both ways (no float drift)', () => {
     const cases: LinearGradient[] = [
       linearGradient({
         angle: 0,
@@ -60,11 +60,11 @@ describe('crystalConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
 
     it.each(cases)('angle $angle round-trips exactly', (p) => {
       // crystal is angle-based (no endpoint matrix), so the WHOLE object survives
-      // exactly — colours, positions, AND the angle (no float tolerance needed).
+      // exactly: colours, positions, AND the angle (no float tolerance needed).
       expect(rt(p)).toEqual<LinearGradient>(p);
     });
 
-    it('a 2×3 transform (rotation/shear) round-trips 1:1 — crystal carries it natively', () => {
+    it('a 2×3 transform (rotation/shear) round-trips 1:1: crystal carries it natively', () => {
       const p = linearGradient({
         angle: 0,
         stops: [
@@ -77,7 +77,7 @@ describe('crystalConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
     });
   });
 
-  describe('radial gradients — native, exact both ways', () => {
+  describe('radial gradients: native, exact both ways', () => {
     it('a bare radial (stops only) round-trips exactly', () => {
       const p = radialGradient({
         stops: [
@@ -133,9 +133,9 @@ describe('crystalConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
   });
 });
 
-describe('paintToNeutral — never-silent degrade for crystal-native kinds with no neutral shape', () => {
+describe('paintToNeutral: never-silent degrade for crystal-native kinds with no neutral shape', () => {
   // The crystal-native CrystalPaint union faithfully mirrors @repo/paint (so an engine
-  // Fill is assignable straight into a CrystalFill at the host boundary — no cast),
+  // Fill is assignable straight into a CrystalFill at the host boundary: no cast),
   // but the NEUTRAL SDK paint deliberately omits angular / diamond. Reading one
   // of those paints back to neutral MUST throw a typed Unavailable
   // (the never-silent read degrade), never drop the fill or fabricate a paint.
@@ -161,7 +161,7 @@ describe('paintToNeutral — never-silent degrade for crystal-native kinds with 
   );
 });
 
-describe('crystalConverter stroke round-trip (the FIRST real one — not a throw)', () => {
+describe('crystalConverter stroke round-trip (the FIRST real one, not a throw)', () => {
   it('a solid-paint stroke round-trips exactly', () => {
     const s = stroke({
       color: '#00ff00',
@@ -188,7 +188,7 @@ describe('crystalConverter stroke round-trip (the FIRST real one — not a throw
     expect(back).toEqual<Stroke>(s);
   });
 
-  it('carries a DASHED stroke (pattern + cap + phase) 1:1 — crystal is native', () => {
+  it('carries a DASHED stroke (pattern + cap + phase) 1:1: crystal is native', () => {
     const s = stroke({
       color: '#000000',
       width: 2,
@@ -204,7 +204,7 @@ describe('crystalConverter stroke round-trip (the FIRST real one — not a throw
     expect(back).toEqual<Stroke>(s);
   });
 
-  it('a solid (no-dash) stroke stays solid — no dash fields leak onto the host or neutral', () => {
+  it('a solid (no-dash) stroke stays solid: no dash fields leak onto the host or neutral', () => {
     const gs = crystalConverter.strokeToHost(
       stroke({ color: '#ff0000', width: 1 }),
     ).value;
@@ -246,7 +246,7 @@ describe('crystalConverter stroke round-trip (the FIRST real one — not a throw
   });
 });
 
-describe('crystalConverter per-side stroke width (native — maps both directions, no degrade)', () => {
+describe('crystalConverter per-side stroke width (native: maps both directions, no degrade)', () => {
   it('a genuine per-side stroke round-trips exactly (distinct sides preserved)', () => {
     const s = stroke({
       color: '#00ff00',

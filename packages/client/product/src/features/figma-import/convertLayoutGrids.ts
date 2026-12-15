@@ -30,7 +30,7 @@ const FIGMA_ALIGNMENT: Record<string, LayoutGridAlignment> = {
 /** Figma's default layout-grid color: red at 10% (used when a grid omits its color). */
 const DEFAULT_GRID_COLOR: RGBA = { r: 1, g: 0, b: 0, a: 0.1 };
 
-/** Both Figma's `FigmaColor` and the engine `RGBA` are `{r,g,b,a}` normalized 0–1 — a straight passthrough. */
+/** Both Figma's `FigmaColor` and the engine `RGBA` are `{r,g,b,a}` normalized 0–1: a straight passthrough. */
 function convertColor(c: FigmaColor): RGBA {
   return { r: c.r, g: c.g, b: c.b, a: c.a };
 }
@@ -49,7 +49,7 @@ function convertGrid(
   if (pattern === undefined) {
     push?.(
       'Layout grid',
-      `unsupported grid pattern "${g.pattern ?? 'unknown'}" — the grid was dropped`,
+      `unsupported grid pattern "${g.pattern ?? 'unknown'}": the grid was dropped`,
     );
     return null;
   }
@@ -60,7 +60,7 @@ function convertGrid(
     if (mapped === undefined) {
       push?.(
         'Layout grid',
-        `unsupported grid alignment "${g.alignment}" — fell back to stretch`,
+        `unsupported grid alignment "${g.alignment}": fell back to stretch`,
       );
     } else {
       alignment = mapped;
@@ -83,7 +83,7 @@ function convertGrid(
 
 /**
  * Map a `.fig` frame's `layoutGrids` to the neutral {@link LayoutGridComponent},
- * or `null` when the frame carries no (mappable) grids — keeping the imported doc
+ * or `null` when the frame carries no (mappable) grids, keeping the imported doc
  * lean. Grids whose pattern we can't model are dropped with a lossy-report entry;
  * never a silent loss.
  */

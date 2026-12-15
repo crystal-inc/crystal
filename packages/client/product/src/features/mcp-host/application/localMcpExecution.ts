@@ -11,7 +11,8 @@ const endpoint = 'http://local-agent/rpc/design-tools/execute';
 export function createLocalMcpExecution(input: {
   host: LocalAgentHost;
   principals: HelperPrincipalLease;
-  scope: LocalMcpHostScope;
+  /** The file this transport serves: every request must name it. */
+  scope: LocalMcpHostScope & { readonly documentId: string };
   documents: LocalAgentDocuments;
   assertActive(): void;
 }): { fetch(request: Request): Promise<Response>; dispose(): Promise<void> } {

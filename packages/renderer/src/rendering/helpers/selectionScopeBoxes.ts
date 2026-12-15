@@ -38,7 +38,7 @@ import {
 
 /** One scope together with the world box drawn around it. */
 export interface SelectionScopeBox {
-  /** The scope as the gesture layer needs it — members, parent, parent affine. */
+  /** The scope as the gesture layer needs it: members, parent, parent affine. */
   readonly scope: Scope;
   /** Directed world endpoints for a single line or arrow. */
   readonly segment?: readonly [Point, Point];
@@ -59,8 +59,8 @@ export interface SelectionScopeBoxInputs {
 /**
  * Retain parent scopes for local patches and assign their shared world box.
  *
- * Scope order follows `resolveScopes` — the parent's first appearance in the
- * selection — so an index into this array is stable for the whole gesture and is
+ * Scope order follows `resolveScopes`, the parent's first appearance in the
+ * selection, so an index into this array is stable for the whole gesture and is
  * kept for gesture patching. The shared controls use index zero.
  *
  * A scope whose members have all disappeared from the graph, or whose box is
@@ -110,7 +110,7 @@ export function selectionScopeBoxes(
   // A committed root-level scope is already expressed in world space:
   // `resolveScopes` measured the axis-aligned union of the members' TURNED
   // corners into `scope.bounds`, and the scope's parent transform is the
-  // identity — so that union already is the box this function would rebuild.
+  // identity, so that union already is the box this function would rebuild.
   // Re-walking every member to map the same four corners again is what makes
   // a large flat import (10k paths is the standing stress case) expensive.
   //
@@ -250,7 +250,7 @@ export function selectionScopeBoxes(
  * box is draggable whether or not any element is painted under the pointer, and
  * a selection that reaches into two parents still advertises one shared interior. It
  * lives here rather than beside the gesture because the answer is a property of
- * the box — a box carries a rotation and a shear, so "inside" is a question only
+ * the box: a box carries a rotation and a shear, so "inside" is a question only
  * its own frame can answer, and asking it anywhere else would be measuring the
  * box a second way.
  *
@@ -260,7 +260,7 @@ export function selectionScopeBoxes(
  * inside; the resize handles sit on them and are hit-tested FIRST, so the
  * boundary is only ever reached where no control claimed it.
  *
- * Boxes are tested in order, so the FIRST scope containing the point wins — the
+ * Boxes are tested in order, so the FIRST scope containing the point wins: the
  * same front-to-back convention `hitTestHandles` walks its handles with.
  */
 export function hitTestSelectionScopeBoxes(

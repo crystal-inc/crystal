@@ -7,7 +7,7 @@ import {
 
 /** Identity of this measurement profile, for the projection environment hash. */
 export const FONT_TABLE_MEASURE_PROFILE_ID = 'harfbuzz-font-table' as const;
-export const FONT_TABLE_MEASURE_PROFILE_VERSION = '2' as const;
+export const FONT_TABLE_MEASURE_PROFILE_VERSION = '3' as const;
 
 /** One font face a candidate supplies, as the resource bundle carries it. */
 export interface MeasurableFontFace {
@@ -49,7 +49,7 @@ export class MissingFontFaceError extends GeometryResourcePendingError {
 /**
  * The face resolved, but its bytes are not a font HarfBuzz can measure.
  *
- * HarfBuzz does not fail on garbage — it falls back to a nominal advance and returns a plausible
+ * HarfBuzz does not fail on garbage. It falls back to a nominal advance and returns a plausible
  * number. The sentinel bytes this codebase used to ship (`[70,48,4,0]`) measure within 3% of real
  * Inter that way, while carrying no `head` table and zero mapped codepoints.
  */
@@ -75,7 +75,7 @@ interface ParsedFont {
 
 /**
  * Parse the shorthand `buildCanvasFontString` writes: `[italic ]<weight> <size>px "<family>", …`.
- * Not a general CSS parser — it reads exactly what this codebase writes, and refuses anything else
+ * Not a general CSS parser. It reads exactly what this codebase writes, and refuses anything else
  * rather than inventing a default.
  */
 function parseFontShorthand(value: string): ParsedFont | null {
@@ -125,6 +125,7 @@ interface PreparedFace {
   readonly face: hb.Face;
   readonly upem: number;
   readonly hasWeightAxis: boolean;
+  readonly hasOpticalSizeAxis: boolean;
   readonly ascent: number;
   readonly descent: number;
 }
@@ -157,10 +158,14 @@ function prepare(entry: MeasurableFontFace): PreparedFace {
   }
   if (!usable) throw new UnusableFontFaceError(entry.family);
   let hasWeightAxis = false;
+  let hasOpticalSizeAxis = false;
   try {
-    hasWeightAxis = Object.hasOwn(face.getAxisInfos(), 'wght');
+    const axes = face.getAxisInfos();
+    hasWeightAxis = Object.hasOwn(axes, 'wght');
+    hasOpticalSizeAxis = Object.hasOwn(axes, 'opsz');
   } catch {
     hasWeightAxis = false;
+    hasOpticalSizeAxis = false;
   }
   const verticalMetrics = readHheaMetrics(entry.bytes);
   if (verticalMetrics === null) throw new UnusableFontFaceError(entry.family);
@@ -168,6 +173,7 @@ function prepare(entry: MeasurableFontFace): PreparedFace {
     face,
     upem: face.upem,
     hasWeightAxis,
+    hasOpticalSizeAxis,
     ascent: verticalMetrics.ascent,
     descent: verticalMetrics.descent,
   };
@@ -201,7 +207,7 @@ function readHheaMetrics(
 /**
  * Process-wide, keyed by content hash. A factory closure would not do: the projection environment
  * is rebuilt per request, so a closure-scoped cache prepares every face again on every request and
- * the WASM heap it allocates is never reclaimed — harfbuzzjs exposes no `destroy()` and its
+ * the WASM heap it allocates is never reclaimed; harfbuzzjs exposes no `destroy()` and its
  * `FinalizationRegistry` does not fire in practice.
  */
 // Candidate imports rebuild their projection environment per request, so this
@@ -242,9 +248,21 @@ function resolveFace(
 }
 
 /**
+ * render-core's `OPTICAL_SIZE_STEP` (`text/fonts.rs`): the `opsz` coordinate is the font size
+ * rounded to a quarter unit, which bounds the instances render-core's font collection keeps.
+ * HarfBuzz then pins it to the face's own axis range, as Skia does per face.
+ */
+const OPTICAL_SIZE_STEP = 0.25;
+
+function quantizedOpticalSize(sizePx: number): number {
+  return Math.round(sizePx / OPTICAL_SIZE_STEP) * OPTICAL_SIZE_STEP;
+}
+
+/**
  * Shape `text` at `sizePx` against `entry`, applying its `wght` variation axis when the face
- * carries one. Returns the total shaped advance in px for
- * {@link createFontTableMeasureContextFactory}.
+ * carries one, and its `opsz` axis at the font size (automatic optical sizing, as browsers and
+ * render-core's `span_to_text_style` apply it; HarfBuzz pins the value to the face's axis range).
+ * Returns the total shaped advance in px for {@link createFontTableMeasureContextFactory}.
  */
 function shapeAdvancePx(
   entry: PreparedFace,
@@ -255,9 +273,11 @@ function shapeAdvancePx(
   if (text.length === 0) return 0;
   const font = new hb.Font(entry.face);
   font.setScale(entry.upem, entry.upem);
-  if (entry.hasWeightAxis) {
-    font.setVariations([new hb.Variation('wght', weight)]);
-  }
+  const variations: hb.Variation[] = [];
+  if (entry.hasWeightAxis) variations.push(new hb.Variation('wght', weight));
+  if (entry.hasOpticalSizeAxis)
+    variations.push(new hb.Variation('opsz', quantizedOpticalSize(sizePx)));
+  if (variations.length > 0) font.setVariations(variations);
   const buffer = new hb.Buffer();
   buffer.addText(text);
   buffer.guessSegmentProperties();
@@ -274,7 +294,7 @@ function shapeAdvancePx(
  * canonical canvas sizing uses `TextLayoutMetricsProvider` separately.
  *
  * The pipeline creates a context per paragraph and per flushed line, and preparing an 862 KB face
- * each time costs ~12× the measurement — so the prepared face comes from the module-scope cache
+ * each time costs ~12× the measurement, so the prepared face comes from the module-scope cache
  * above, not from anything this factory owns.
  */
 export function createFontTableMeasureContextFactory(

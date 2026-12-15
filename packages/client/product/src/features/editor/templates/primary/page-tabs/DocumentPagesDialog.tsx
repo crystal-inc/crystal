@@ -6,7 +6,7 @@ import { ContextMenu } from '@repo/ui-kit/overlays';
 import { ChevronDown, File, Plus, X } from '@repo/ui-kit/icons';
 import { PageGroupMenu } from './PageGroupMenu';
 import { useDocumentPages } from '@/features/editor/core/hooks/useDocumentPages';
-import { subscribeDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
+import { subscribeDocumentPages } from '@/features/editor/core/editor-tabs/documentPagesRequest';
 export function DocumentPagesDialog() {
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
   useMountEffect(() =>

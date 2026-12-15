@@ -39,7 +39,7 @@ function Harness({
   );
 }
 
-describe('TextValueInput — sizing/dimension persistence', () => {
+describe('TextValueInput: sizing/dimension persistence', () => {
   afterEach(() => cleanup());
 
   it('commits numeric, pixel and relative sizing sources unchanged with Enter', async () => {
@@ -66,7 +66,7 @@ describe('TextValueInput — sizing/dimension persistence', () => {
     }
   });
 
-  // A cleared field commits EMPTY. It used to fall back to '0' — a number
+  // A cleared field commits EMPTY. It used to fall back to '0': a number
   // nobody chose, indistinguishable from one somebody did. The form refuses to
   // save an empty value, so the emptiness is a question, not a stored source.
   it('clearing the field commits an empty source, not a 0 nobody typed', async () => {

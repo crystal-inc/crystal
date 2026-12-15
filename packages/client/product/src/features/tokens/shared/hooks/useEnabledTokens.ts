@@ -13,13 +13,13 @@ import {
  * whole purpose is applying must not list them. `getEnabledPaths` is the same
  * answer the property pickers ask for, so the two cannot drift.
  *
- * Already deduplicated by the cascade — the resolution context keeps one winner
- * per path — so a path defined in two Sets appears once, as the Set order says
+ * Already deduplicated by the cascade (the resolution context keeps one winner
+ * per path) so a path defined in two Sets appears once, as the Set order says
  * it resolves.
  *
  * Deliberately unordered by Set: this is the whole effective vocabulary, which
  * has no one Set to name. A surface that HAS chosen a Set narrows this rather
- * than asking a different question — see `useActiveSetApplicableTokens`, which
+ * than asking a different question; see `useActiveSetApplicableTokens`, which
  * filters on each Token's own `setId` so applicability is decided here and only
  * here.
  */

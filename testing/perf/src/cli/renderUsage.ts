@@ -33,7 +33,7 @@ function optionText(spec: CliOptionSpec): string {
   return spec.multiple ? `${spec.description} Repeatable.` : spec.description;
 }
 
-/** Greedy word wrap — matches how the hand-written USAGE strings wrapped. */
+/** Greedy word wrap: matches how the hand-written USAGE strings wrapped. */
 function wrapWords(text: string, width: number): string[] {
   const words = text.split(/\s+/).filter((w) => w.length > 0);
   const lines: string[] = [];

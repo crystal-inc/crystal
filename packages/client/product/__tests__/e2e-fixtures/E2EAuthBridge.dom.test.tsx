@@ -23,7 +23,7 @@ afterEach(() => {
 
 /**
  * The bridge over a real session and a real password API, both talking to a fake server that
- * classifies the caller as the native shell — the packaged app's carrier, whose refresh token the
+ * classifies the caller as the native shell: the packaged app's carrier, whose refresh token the
  * host keeps (here in a one-variable "Keychain").
  */
 async function renderNativeBridge() {

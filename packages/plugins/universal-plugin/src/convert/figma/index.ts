@@ -39,16 +39,16 @@ export {
 export { convertEffectToFigma, convertEffectToNeutral } from './effect';
 
 /**
- * The Figma {@link HostConverter} — TOTAL + BIDIRECTIONAL.
+ * The Figma {@link HostConverter}: TOTAL + BIDIRECTIONAL.
  *
  * - `HPaint` = the ambient figma `Paint`; `HStroke` = {@link FigmaStroke} (figma has
- *   no single stroke object — a node carries `strokes: Paint[]` + `strokeWeight` +
+ *   no single stroke object: a node carries `strokes: Paint[]` + `strokeWeight` +
  *   `strokeAlign` + `dashPattern` + `strokeCap`, so `FigmaStroke` reifies ONE of them);
  *   `HEffect` = the ambient figma `Effect`.
  * - `paintToNeutral` is the inbound inverse of {@link convertPaintToFigma}. It
  *   reads `SOLID`, `GRADIENT_LINEAR`, and `IMAGE` back; every other figma paint
  *   type throws.
- *   Radial is a documented outbound-only asymmetry — `paintToHost` can't emit it,
+ *   Radial is a documented outbound-only asymmetry: `paintToHost` can't emit it,
  *   so there's nothing to read back.
  * - `strokeToHost` / `strokeToNeutral` map a neutral SOLID-color stroke ↔ a `FigmaStroke`
  *   (loud degrade: a gradient-painted figma stroke has no neutral shape; a non-zero
@@ -58,8 +58,8 @@ export { convertEffectToFigma, convertEffectToNeutral } from './effect';
  */
 export const figmaConverter: HostConverter<Paint, FigmaStroke, Effect> = {
   host: 'figma',
-  // Figma's neutral → host conversions are lossless (a construct it can't emit —
-  // radial gradient, gradient stroke paint, non-zero dashPhase — throws Unavailable),
+  // Figma's neutral → host conversions are lossless (a construct it can't emit
+  // (radial gradient, gradient stroke paint, non-zero dashPhase) throws Unavailable),
   // so every envelope carries `degrades: []`.
   paintToHost: (paint) => ({ value: convertPaintToFigma(paint), degrades: [] }),
   paintToNeutral(hostPaint) {

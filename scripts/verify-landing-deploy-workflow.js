@@ -9,16 +9,22 @@ const source = fs.readFileSync(workflowPath, 'utf8');
 const packageJson = JSON.parse(
   fs.readFileSync(path.join(repositoryRoot, 'package.json'), 'utf8'),
 );
-const validateMarker = '\n  validate:\n';
-const deployMarker = '\n  deploy:\n';
-const validateIndex = source.indexOf(validateMarker);
-const deployIndex = source.indexOf(deployMarker);
+/** A job's block: from its key to the next job's key (two-space indent). */
+function jobBlock(name) {
+  const start = source.indexOf(`\n  ${name}:\n`);
+  assert.notEqual(start, -1, `workflow must define a ${name} job`);
+  const next = source.slice(start + 1).search(/\n  [\w-]+:\n/);
+  return next === -1 ? source.slice(start) : source.slice(start, start + 1 + next);
+}
 
-assert.notEqual(validateIndex, -1, 'workflow must define a validate job');
-assert.notEqual(deployIndex, -1, 'workflow must define a deploy job');
-
-const validateBlock = source.slice(validateIndex, deployIndex);
-const deployBlock = source.slice(deployIndex);
+const validateBlock = jobBlock('validate');
+const developmentBlock = jobBlock('deploy-development');
+const deployBlock = jobBlock('deploy');
+// The Cloudflare Vite plugin writes Build Output, which only cf deploys, with
+// the credentials of the job's environment. The output records the mode it
+// was built in, so the deploy names none.
+const cfDeploy =
+  /working-directory:\s+apps\/landing\s*\n(?:\s+.*\n)*?\s+run: pnpm exec cf deploy --prebuilt\n/;
 
 for (const requiredPath of [
   'apps/landing/**',
@@ -40,6 +46,12 @@ for (const unrelatedPath of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.y
 }
 
 assert.match(source, /workflow_dispatch:/);
+// A manual run deploys production unless development is chosen, so the
+// button keeps doing what it always did.
+assert.match(
+  source,
+  /target:\s*\n(?:\s+[\w-]+:.*\n)*?\s+default: production\s*\n\s+type: choice\s*\n\s+options:\s*\n\s+- production\s*\n\s+- development\n/,
+);
 assert.match(source, /pull_request:/);
 assert.match(source, /push:/);
 assert.match(source, /branches:\s*\[main\]/);
@@ -54,30 +66,53 @@ assert.doesNotMatch(validateBlock, /pnpm --filter=landing build$/m);
 assert.match(validateBlock, /pnpm --filter=landing check:vinext/);
 assert.match(validateBlock, /pnpm --filter=landing build:vinext/);
 assert.match(validateBlock, /pnpm --filter=landing verify:cloudflare:built/);
-assert.match(validateBlock, /wrangler deploy --dry-run --config dist\/server\/wrangler\.json/);
+assert.match(validateBlock, /cf deploy --prebuilt --dry-run/);
 assert.doesNotMatch(validateBlock, /secrets\./);
-assert.doesNotMatch(validateBlock, /wrangler-action/);
+assert.doesNotMatch(source, /wrangler/);
 
+// Validation runs on a push to main (for development) and on a manual run
+// from main (for production); never on pull requests, which stay paused.
+assert.match(
+  validateBlock,
+  /if: \(github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'push'\) && github\.ref == 'refs\/heads\/main'/,
+);
+
+// Development: every push to main, or a manual run that chooses it, after
+// validation, into its own Worker, with nothing that can reach production.
+assert.match(developmentBlock, /needs:\s+validate/);
+assert.match(
+  developmentBlock,
+  /if: \(github\.event_name == 'push' \|\| inputs\.target == 'development'\) && github\.ref == 'refs\/heads\/main'/,
+);
+assert.match(developmentBlock, /environment:\s*\n\s+name:\s+development/);
+assert.match(developmentBlock, /group:\s+landing-development/);
+assert.match(developmentBlock, /cancel-in-progress:\s+true/);
+assert.match(developmentBlock, /pnpm --filter=landing build:vinext --mode dev\n/);
+assert.match(developmentBlock, /pnpm --filter=landing verify:cloudflare:built --mode dev\n/);
+assert.match(developmentBlock, cfDeploy);
+assert.match(developmentBlock, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
+assert.match(developmentBlock, /secrets\.CLOUDFLARE_API_TOKEN/);
+
+// Production: only a manual run from main that chooses it, after validation.
 assert.match(deployBlock, /needs:\s+validate/);
-const manualMain = /if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/;
-assert.match(validateBlock, manualMain);
-assert.match(deployBlock, manualMain);
+assert.match(
+  deployBlock,
+  /if: github\.event_name == 'workflow_dispatch' && inputs\.target == 'production' && github\.ref == 'refs\/heads\/main'/,
+);
 assert.match(deployBlock, /environment:\s*\n\s+name:\s+production/);
 assert.match(deployBlock, /group:\s+landing-production/);
 assert.match(deployBlock, /cancel-in-progress:\s+true/);
-assert.match(
-  deployBlock,
-  /wrangler d1 migrations apply crystal-waitlist --remote --config wrangler\.jsonc/,
-);
-assert.match(deployBlock, /cloudflare\/wrangler-action@[0-9a-f]{40} # v4/);
+assert.match(deployBlock, /pnpm --filter=landing build:vinext\n/);
+assert.doesNotMatch(deployBlock, /--mode/);
+assert.match(deployBlock, cfDeploy);
 assert.match(deployBlock, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
 assert.match(deployBlock, /secrets\.CLOUDFLARE_API_TOKEN/);
-assert.match(deployBlock, /workingDirectory:\s+apps\/landing/);
-assert.match(deployBlock, /command:\s+deploy --config dist\/server\/wrangler\.json/);
 assert.doesNotMatch(source, /DATABASE_URL/);
+// The landing has no database: a deploy migrates nothing.
+assert.doesNotMatch(source, /\bd1\b/);
 assert.equal(
   packageJson.scripts['web:landing'],
   'pnpm --filter=landing exec vinext dev --port 3002',
 );
 
-console.log('Landing deployment workflow is isolated and production-gated.');
+console.log('Landing deployment workflow deploys development from main and gates production.');

@@ -7,7 +7,7 @@ import { createSameOriginModuleWorker } from '@repo/product/platform';
 // the document's origin wherever the code came from:
 // - a build inlines the whole worker bundle (`?worker&inline`);
 // - Vite's dev server does not inline (it would still point the worker at its own origin), so
-//   dev starts a Blob module worker that imports the worker module — a cross-origin module
+//   dev starts a Blob module worker that imports the worker module: a cross-origin module
 //   IMPORT under Vite's CORS policy, the same way the document loads its own modules.
 //
 // harfbuzz-subset's wasm is fetched here, on the main thread (the app's own asset in a build;

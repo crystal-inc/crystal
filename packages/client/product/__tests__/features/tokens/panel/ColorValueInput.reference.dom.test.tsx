@@ -4,7 +4,7 @@
  *
  * The Value field used to be a hex field: it displayed `cssToRgba(source)` and
  * committed only what `hexToRgba` parsed, so `{primitives.color.base}` was
- * discarded without a word — a referenced colour Token could be seeded but
+ * discarded without a word; a referenced colour Token could be seeded but
  * never authored, and the reference branch of the editor only ever rendered for
  * a state the form itself could not reach. Displaying one and authoring one are
  * two halves of the same defect and are pinned together here.
@@ -29,7 +29,7 @@ const TOKEN_ID = parseTokenId('var-color-brand');
 const BASE_PATH = 'primitives.color.base';
 const BASE_HEX = '#ff6d00ff';
 
-/** The Value field. It carries its own name — see `ColorSourceInput`. */
+/** The Value field. It carries its own name; see `ColorSourceInput`. */
 function colorField(): HTMLInputElement {
   return screen.getByLabelText('Color value') as HTMLInputElement;
 }
@@ -90,7 +90,7 @@ function storedSource(
   return token?.value.type === 'color' ? token.value.source : undefined;
 }
 
-describe('Token editor — a colour authored as a reference', () => {
+describe('Token editor: a colour authored as a reference', () => {
   afterEach(() => cleanup());
 
   it('shows six-digit hex and retains separately authored alpha on blur and RGB editing', async () => {
@@ -178,7 +178,7 @@ describe('Token editor — a colour authored as a reference', () => {
     await reopen(targetFor(doc, 'color.missing', 3));
     expect(
       screen.getByRole('img', {
-        name: 'Unresolved color — No Token named "palette.missing"',
+        name: 'Unresolved color: No Token named "palette.missing"',
       }),
     ).toBeTruthy();
     expect(screen.queryByRole('img', { name: /^Resolved color/ })).toBeNull();

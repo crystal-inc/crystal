@@ -87,7 +87,7 @@ async function renderHeldCopy() {
   return { ...rendered, overlay };
 }
 
-describe('PropertiesPanel — the copy an Option-drag is carrying', () => {
+describe('PropertiesPanel: the copy an Option-drag is carrying', () => {
   it('keeps overlay-only geometry private until the copy is committed', async () => {
     const rendered = await renderHeldCopy();
     const { overlay } = rendered;

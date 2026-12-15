@@ -9,7 +9,7 @@
  *
  *   2. No `undoCommand` / `redoCommand` exports. The text-editor keymap
  *      already routes `Mod-z` / `Mod-Shift-z` through `doc.undo.undo()` /
- *      `doc.undo.redo()` via callback — same code path the canvas uses.
+ *      `doc.undo.redo()` via callback: same code path the canvas uses.
  *
  * What it actually does:
  *   - On every PM transaction, captures the BEFORE-transaction selection
@@ -18,7 +18,7 @@
  *   - On `stack-item-added`, stamps that captured relative position onto
  *     the new entry under the ySyncPlugin binding key.
  *   - On `stack-item-popped`, reads the stamped position off the popped
- *     entry and writes it back to `binding.beforeTransactionSelection` —
+ *     entry and writes it back to `binding.beforeTransactionSelection`:
  *     the ySyncPlugin's reverse-sync consumes that field to restore the PM
  *     caret to where it was before the typing happened.
  *
@@ -40,7 +40,7 @@ interface RelativeSelection {
 /**
  * Subset of `y-prosemirror`'s `ProsemirrorBinding` we touch. The upstream
  * binding type is internal (not exported), so we narrow against a structural
- * type that captures only the field we depend on — keeping the dependency
+ * type that captures only the field we depend on, keeping the dependency
  * surface small and surfacing any upstream shape change at THIS interface.
  *
  * `beforeTransactionSelection` is the field ySyncPlugin's reverse-sync
@@ -62,8 +62,7 @@ const yUndoBridgeKey = new PluginKey<RelativeSelection | null>(
 /** Pull the live ySyncPlugin binding for a given PM state. */
 function readBinding(state: EditorState): MinimalBinding | null {
   const ystate = ySyncPluginKey.getState(state) as
-    | { binding?: MinimalBinding }
-    | undefined;
+    { binding?: MinimalBinding } | undefined;
   return ystate?.binding ?? null;
 }
 
@@ -82,7 +81,7 @@ export function yUndoBridge(
         // `getRelativeSelection` reads PM selection from `oldState` and
         // returns Yjs relative positions. Capturing BEFORE the transaction
         // means each new stack item lands carrying "where the caret was
-        // when this change started" — exactly what we want to restore on
+        // when this change started", exactly what we want to restore on
         // undo.
         // Upstream signature accepts the full ProsemirrorBinding; we only
         // expose the field we touch on undo, so cast to the parameter type.
@@ -104,8 +103,7 @@ export function yUndoBridge(
         const binding = readBinding(view.state);
         if (!binding) return;
         const stamped = stackItem.meta.get(binding) as
-          | RelativeSelection
-          | undefined;
+          RelativeSelection | undefined;
         if (stamped) binding.beforeTransactionSelection = stamped;
       };
 

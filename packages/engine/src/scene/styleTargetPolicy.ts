@@ -15,9 +15,7 @@ export type StyleTargetProperty =
   | 'explicit';
 
 export type StyleTargetGroupRoute =
-  | 'self'
-  | 'compatible-descendants'
-  | 'unavailable';
+  'self' | 'compatible-descendants' | 'unavailable';
 
 export interface StyleTargetPolicy {
   readonly groupRoute: StyleTargetGroupRoute;
@@ -30,7 +28,7 @@ export interface StyleTargetPolicy {
  * These four policies used to hold their own `Set<NodeType>` beside `ALLOWED_NODE_TYPES`, and two of
  * them had drifted: `fill` had lost `image` and `effect` had lost `section`. Because a node the
  * policy rejects is dropped from the resolved target list, the properties panel simply operated on
- * nothing — editing an image's fill, or a section's effects, silently did nothing.
+ * nothing: editing an image's fill, or a section's effects, silently did nothing.
  */
 function supports(
   component: keyof NodeComponents,

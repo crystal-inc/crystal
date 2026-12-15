@@ -252,7 +252,7 @@ for (const report of reports) {
   console.log(
     `  verdict: ${verdict.exitCode === 0 ? 'pass' : verdict.exitCode === 1 ? 'threshold failed' : 'withheld (invalid sample)'}` +
       (verdict.comparisons.some((comparison) => !comparison.m2Available) ? ' (M2 gate withheld)' : '') +
-      ' — thresholds await owner approval',
+      '; thresholds await owner approval',
   );
   exitCode = Math.max(exitCode, verdict.exitCode);
 }

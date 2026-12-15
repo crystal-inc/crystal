@@ -1,23 +1,57 @@
 import type { Metadata } from 'next';
+import {
+  DEFAULT_LOCALE,
+  LOCALES,
+  LOCALE_INFO,
+  localizePath,
+  type Locale,
+} from '../i18n/locales';
 
 export const SITE_URL = 'https://crystal.design';
 
-/** Keep each page's search and social identity together; nested metadata replaces parents. */
+/** A page's address in a language. */
+export function siteUrl(path: string, locale: Locale = DEFAULT_LOCALE): string {
+  return `${SITE_URL}${localizePath(locale, path)}`;
+}
+
+/**
+ * The same page in every language, for search engines (hreflang): English is
+ * also the page for every other language (`x-default`).
+ */
+export function languageAlternates(path: string): Record<string, string> {
+  return {
+    ...Object.fromEntries(
+      LOCALES.map((locale) => [LOCALE_INFO[locale].tag, siteUrl(path, locale)]),
+    ),
+    'x-default': siteUrl(path),
+  };
+}
+
+/**
+ * Keep each page's search and social identity together; nested metadata
+ * replaces parents. A page in every language names its language, and is
+ * linked to its translations; a page in English only (the legal documents)
+ * names none.
+ */
 export function pageMetadata(
   path: string,
   title: string,
   description: string,
+  locale?: Locale,
 ): Metadata {
-  const url = `${SITE_URL}${path}`;
+  const url = siteUrl(path, locale);
   return {
     title,
     description,
-    alternates: { canonical: url },
+    alternates: {
+      canonical: url,
+      ...(locale ? { languages: languageAlternates(path) } : {}),
+    },
     openGraph: {
       type: 'website',
       url,
       siteName: 'Crystal',
-      locale: 'en_US',
+      locale: LOCALE_INFO[locale ?? DEFAULT_LOCALE].ogLocale,
       title,
       description,
       images: [
@@ -25,7 +59,7 @@ export function pageMetadata(
           url: `${SITE_URL}/og.jpg`,
           width: 1200,
           height: 630,
-          alt: 'Meet Crystal — join the waitlist',
+          alt: 'Meet Crystal: join the waitlist',
         },
       ],
     },

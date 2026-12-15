@@ -32,15 +32,15 @@ const ok: OperationResult = { ok: true };
  *  - `range`: writes restricted to the PM selection's range on the active
  *    editor's node. Same canonical ops, with `range` set.
  *  - `cursor`: behavior diverges by kind:
- *      * marks (inline typography) — set PM `storedMarks` on the live view.
+ *      * marks (inline typography): set PM `storedMarks` on the live view.
  *        Standard PM idiom for "what the next-typed character will inherit";
  *        no Yjs write, no undo entry, panel re-derives from the new
  *        storedMarks. Avoids the surprising "click Bold with caret collapsed
  *        bolds the whole paragraph" that a whole-fragment fallback would do.
- *      * paragraph attrs (textAlign, paragraphSpacing, …) — apply to the
+ *      * paragraph attrs (textAlign, paragraphSpacing, …): apply to the
  *        paragraph containing the cursor. Matches the keymap-driven shortcut
  *        behavior (Cmd+L / Cmd+E / Cmd+R only re-align the current paragraph).
- *      * list kind (none / bullet / ordered) — same: only the containing
+ *      * list kind (none / bullet / ordered); same: only the containing
  *        paragraph's list status changes.
  *
  * Each cursor-mode write narrows the affected scope to "right here", which is
@@ -79,7 +79,7 @@ export async function applyMarkAtScope(
       scene,
     );
   }
-  // cursor mode — push the mark onto the active PM view's storedMarks so the
+  // cursor mode: push the mark onto the active PM view's storedMarks so the
   // next-typed character inherits it. No fragment mutation; no undo entry.
   if (activeContext) {
     setStoredMarkOnView(activeContext.view, markName, value, tokenRef ?? null);

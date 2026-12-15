@@ -22,7 +22,7 @@ interface Props extends Pick<
   type: TokenType;
   value: TokenValue;
   onChange: (value: TokenValue) => void;
-  /** Path of the Token being edited — excluded from autocomplete to prevent self-reference. */
+  /** Path of the Token being edited: excluded from autocomplete to prevent self-reference. */
   editingPath?: string;
   /** The field's visible (and accessible) name. */
   label?: string;
@@ -35,8 +35,8 @@ const LABEL_CLASS = 'text-label text-[var(--foreground-muted)]';
  * The labelled Value editor for one Token, chosen by the registry's NEUTRAL
  * AUTHORING SCHEMA rather than by the Token's type name.
  *
- * `TokenTypeSummary.authoring.kind` is the whole vocabulary — six kinds, closed
- * in the engine — so adding a Token type to the registry needs no change here
+ * `TokenTypeSummary.authoring.kind` is the whole vocabulary (six kinds, closed
+ * in the engine) so adding a Token type to the registry needs no change here
  * and neither surface can drift into a private per-type list. A custom renderer
  * exists only where the interaction genuinely differs: a colour swatch, a
  * checkbox, an enumerated select, and the composite field editor.
@@ -65,7 +65,7 @@ export function ValueInputSwitch(props: Props) {
 }
 
 /**
- * Exhaustive over the authoring vocabulary — a `switch` with no `default`,
+ * Exhaustive over the authoring vocabulary: a `switch` with no `default`,
  * annotated `ReactElement` rather than left to infer. A fall-through yields
  * `undefined`, which `ReactNode` would happily accept, so the narrower return
  * type is what makes a newly registered authoring kind a compile error here

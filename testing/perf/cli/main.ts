@@ -3,11 +3,11 @@
  *
  * `@repo/product` needs a jsdom-shaped `window`/`document` at IMPORT time (a module load side
  * effect), so anything reaching it is imported DYNAMICALLY after `installGlobalJsdom()`
- * resolves — static ESM imports are hoisted before this file's body runs. `args.ts` has no
+ * resolves: static ESM imports are hoisted before this file's body runs. `args.ts` has no
  * such dependency and stays top-level, so `--help` skips the jsdom-install cost.
  *
- * `console.log` carries only the final JSON (or `--help` usage); everything else — progress,
- * `--json` confirmation, errors — goes to `console.error`.
+ * `console.log` carries only the final JSON (or `--help` usage); everything else (progress,
+ * `--json` confirmation, errors) goes to `console.error`.
  */
 import { writeFileSync } from 'node:fs';
 import { parseArgs, CliArgsError, USAGE } from '../src/cli/args';

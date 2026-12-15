@@ -21,7 +21,7 @@ export const USER_AUTHOR: Readonly<RealtimeAuthor> = { kind: 'user' };
 
 /**
  * Carries `encodeAuthorHeader(author)`: the author's JSON as UNPADDED base64url. Unpadded is the
- * only accepted form — a value carrying `=` (or any other character outside the base64url
+ * only accepted form: a value carrying `=` (or any other character outside the base64url
  * alphabet) decodes as `USER_AUTHOR`.
  */
 export const REALTIME_AUTHOR_HEADER = 'X-Document-Author';

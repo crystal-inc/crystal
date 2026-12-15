@@ -56,7 +56,7 @@ describe('convertPaintToFigma', () => {
     it('reshapes a bearing 2×3 transform 1:1 to gradientTransform (not the angle path)', () => {
       const p = convertPaintToFigma(
         linearGradient({
-          angle: 0, // ignored — the explicit transform wins
+          angle: 0, // ignored, the explicit transform wins
           stops: [
             { color: '#000000', position: 0 },
             { color: '#ffffff', position: 1 },
@@ -74,7 +74,7 @@ describe('convertPaintToFigma', () => {
   });
 
   describe('radial-gradient', () => {
-    it('throws a typed Unavailable — not yet mapped to a Figma transform', () => {
+    it('throws a typed Unavailable, not yet mapped to a Figma transform', () => {
       expect(() =>
         convertPaintToFigma(
           radialGradient({ stops: [{ color: '#f00', position: 0 }] }),

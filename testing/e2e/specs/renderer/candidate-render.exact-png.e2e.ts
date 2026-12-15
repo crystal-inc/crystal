@@ -8,7 +8,7 @@ import { currentTestFile } from '../../harness/core/runtime/testFile.ts';
 import { applyVisualProfile } from '../../harness/editor/visual/profile.ts';
 import { matchReturnedPng } from '../../harness/editor/visual/matchReturnedPng.ts';
 
-describe('renderer candidate export — exact returned PNG', () => {
+describe('renderer candidate export: exact returned PNG', () => {
   it('proves typed font readiness and exact detached-render parity', async () => {
     const { app, automationProfile, execution, input, target } =
       createHarness();

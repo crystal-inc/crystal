@@ -1,7 +1,7 @@
 //! Keeps the session refresh token of the native app in the macOS Keychain.
 //!
-//! The webview must never persist the refresh token itself — its storage is
-//! readable by any script running in the page — so it asks this plugin to load,
+//! The webview must never persist the refresh token itself (its storage is
+//! readable by any script running in the page) so it asks this plugin to load,
 //! save and clear it. The access token is not stored anywhere; it lives in
 //! webview memory only.
 
@@ -25,6 +25,39 @@ pub use store::{
 use locked_store::LockedRefreshTokenStore;
 
 struct CredentialsState(Arc<LockedRefreshTokenStore>);
+
+#[cfg(feature = "e2e-memory-store")]
+fn volatile_session(service: &str) -> bool {
+    volatile_session_allowed(|name| std::env::var(name).ok(), service)
+}
+
+/// Both opt-ins must be exactly `1`, and the service must be a worktree E2E
+/// identity: never the release identity or a dev slot's.
+#[cfg(any(test, feature = "e2e-memory-store"))]
+fn volatile_session_allowed(env: impl Fn(&str) -> Option<String>, service: &str) -> bool {
+    env("CRYSTAL_E2E_VOLATILE_SESSION").as_deref() == Some("1")
+        && env("CRYSTAL_E2E_BACKGROUND").as_deref() == Some("1")
+        && service.starts_with("com.crystal.design.dev.w")
+}
+
+// Only an explicitly opted-in, isolated editor test can use a process-local
+// session. Never fall back on Keychain errors or persist credentials to disk.
+fn session_store(service: String) -> Arc<dyn RefreshTokenStore> {
+    #[cfg(feature = "e2e-memory-store")]
+    if volatile_session(&service) {
+        return Arc::new(store::testing::MemoryStore::default());
+    }
+    Arc::new(KeychainStore::new(service))
+}
+
+#[must_use]
+pub fn library_identity_store(service: String) -> Arc<dyn LocalLibraryIdentityStore> {
+    #[cfg(feature = "e2e-memory-store")]
+    if volatile_session(&service) {
+        return Arc::new(store::testing::MemoryIdentityStore::default());
+    }
+    Arc::new(KeychainIdentityStore::new(service))
+}
 
 /// Keep Security.framework work off the main thread, including when the
 /// credential store is unavailable or the device is locked.
@@ -79,7 +112,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             let directory = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&directory)?;
             app.manage(CredentialsState(Arc::new(LockedRefreshTokenStore::new(
-                Arc::new(KeychainStore::new(service)),
+                session_store(service),
                 directory.join("credentials.lock"),
             ))));
             // Granted here rather than in the app's capability files because
@@ -124,5 +157,43 @@ mod tests {
             ]
         );
         assert_eq!(capability.windows, ["main"]);
+    }
+
+    #[test]
+    fn a_volatile_session_needs_both_opt_ins_and_a_worktree_e2e_identity() {
+        let env = |volatile: Option<&'static str>, background: Option<&'static str>| {
+            move |name: &str| match name {
+                "CRYSTAL_E2E_VOLATILE_SESSION" => volatile.map(str::to_owned),
+                "CRYSTAL_E2E_BACKGROUND" => background.map(str::to_owned),
+                _ => None,
+            }
+        };
+        let worktree = "com.crystal.design.dev.w898c3b4ab794";
+        assert!(super::volatile_session_allowed(
+            env(Some("1"), Some("1")),
+            worktree
+        ));
+        for service in [
+            "com.crystal.design",
+            "com.crystal.design.dev.s0",
+            "com.crystal.design.dev",
+        ] {
+            assert!(
+                !super::volatile_session_allowed(env(Some("1"), Some("1")), service),
+                "{service} must keep the Keychain"
+            );
+        }
+        for (volatile, background) in [
+            (None, None),
+            (Some("1"), None),
+            (None, Some("1")),
+            (Some("1"), Some("0")),
+            (Some("true"), Some("1")),
+        ] {
+            assert!(!super::volatile_session_allowed(
+                env(volatile, background),
+                worktree
+            ));
+        }
     }
 }

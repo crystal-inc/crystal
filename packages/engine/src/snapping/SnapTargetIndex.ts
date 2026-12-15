@@ -1,3 +1,11 @@
+import {
+  computeEqualSpacing,
+  findSpacingNeighbors,
+  type EqualSpacingSegment,
+  type EqualSpacingTolerance,
+  type SpacingNeighbors,
+} from './computeEqualSpacing';
+import { equalSpacingCandidates } from './equalSpacingCandidates';
 import type { Bounds } from '../geometry/types';
 import { X_TARGET_KEYS, Y_TARGET_KEYS } from './constants';
 import { collectSnapRelations } from './collectSnapRelations';
@@ -22,12 +30,17 @@ interface IndexedLine {
   readonly targetKey: XKey | YKey;
   readonly targetKind: SnapTarget['kind'];
 }
-function firstAtOrAbove(lines: readonly IndexedLine[], value: number): number {
+function lowerBound(
+  lines: readonly IndexedLine[],
+  value: number,
+  strict = false,
+): number {
   let low = 0,
     high = lines.length;
   while (low < high) {
     const middle = (low + high) >>> 1;
-    if (lines[middle]!.value < value) low = middle + 1;
+    const candidate = lines[middle]!.value;
+    if (candidate < value || (strict && candidate === value)) low = middle + 1;
     else high = middle;
   }
   return low;
@@ -60,6 +73,74 @@ export class SnapTargetIndex {
     this.yLines = buildLines(targets, 'y');
     this.targets = new Map(targets.map((target) => [target.id, target]));
   }
+
+  /**
+   * The equal gaps around `bounds`, as `computeEqualSpacing` finds them over
+   * every target.
+   */
+  equalSpacing(
+    bounds: Bounds,
+    tolerance?: EqualSpacingTolerance,
+  ): EqualSpacingSegment[] {
+    return computeEqualSpacing(bounds, this.nearestTargets(bounds), tolerance);
+  }
+
+  /** `findSpacingNeighbors` over every target, from the sorted index. */
+  spacingNeighbors(bounds: Bounds): SpacingNeighbors {
+    return findSpacingNeighbors(bounds, this.nearestTargets(bounds));
+  }
+
+  /**
+   * The targets holding the nearest edge on each side of `bounds`. Searches
+   * outwards from each edge in the already sorted index: only the closest
+   * overlapping edge on each side can be a spacing neighbour.
+   */
+  private nearestTargets(bounds: Bounds): SnapTarget[] {
+    const nearest: SnapTarget[] = [];
+    for (const axis of ['x', 'y'] as const) {
+      const lines = axis === 'x' ? this.xLines : this.yLines;
+      const start = bounds[axis];
+      const end = start + (axis === 'x' ? bounds.width : bounds.height);
+      // A touching edge may share its coordinate with an unrelated edge
+      // or a centre. Scan every tie before considering a nonzero gap.
+      const before = lowerBound(lines, start, true) - 1;
+      const after = lowerBound(lines, end);
+      if (before < 0 || after === lines.length) continue;
+      const cross = axis === 'x' ? 'y' : 'x';
+      const size = axis === 'x' ? 'height' : 'width';
+      for (const step of [-1, 1]) {
+        for (
+          let i = step < 0 ? before : after;
+          i >= 0 && i < lines.length;
+          i += step
+        ) {
+          const line = lines[i]!;
+          if (line.targetKey === 'centerX' || line.targetKey === 'centerY')
+            continue;
+          const target = this.targets.get(line.sourceId)!;
+          const box = target.bounds;
+          if (
+            box[cross] > bounds[cross] + bounds[size] ||
+            box[cross] + box[size] < bounds[cross]
+          )
+            continue;
+          // A facing edge always counts; the same-side edge only of a target
+          // that encloses the box along the axis (`findSpacingNeighbors`).
+          const facing =
+            step < 0
+              ? line.targetKey === 'right' || line.targetKey === 'bottom'
+              : line.targetKey === 'left' || line.targetKey === 'top';
+          const along = axis === 'x' ? box.x : box.y;
+          const length = axis === 'x' ? box.width : box.height;
+          if (!facing && (along > start || along + length < end)) continue;
+          nearest.push(target);
+          break;
+        }
+      }
+    }
+    return nearest;
+  }
+
   compute(
     bounds: Bounds,
     threshold: number,
@@ -72,7 +153,7 @@ export class SnapTargetIndex {
       for (const movingKey of getMovingSnapKeys(axis, constraints)) {
         const value = points[movingKey];
         for (
-          let i = firstAtOrAbove(lines, value - threshold);
+          let i = lowerBound(lines, value - threshold);
           i < lines.length;
           i++
         ) {
@@ -92,7 +173,16 @@ export class SnapTargetIndex {
         }
       }
     }
-    const decision = resolveCandidateSet(bounds, candidates, constraints);
+    const neighborsOf = (box: Bounds) => this.spacingNeighbors(box);
+    candidates.push(
+      ...equalSpacingCandidates(bounds, threshold, constraints, neighborsOf),
+    );
+    const decision = resolveCandidateSet(
+      bounds,
+      candidates,
+      constraints,
+      neighborsOf,
+    );
     const final = {
       ...bounds,
       x: bounds.x + decision.dx,

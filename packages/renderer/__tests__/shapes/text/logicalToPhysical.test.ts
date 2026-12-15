@@ -51,7 +51,7 @@ describe('horizontal text coordinates', () => {
   it('rejects vertical output coordinates', () => {
     expect(() =>
       logicalToPhysical({
-        // @ts-expect-error — testing future mode rejection
+        // @ts-expect-error: testing future mode rejection
         writingMode: 'vertical-rl',
         inlineStart: 0,
         blockStart: 0,
@@ -64,7 +64,7 @@ describe('horizontal text coordinates', () => {
   it('rejects vertical input coordinates', () => {
     expect(() =>
       physicalToLogical({
-        // @ts-expect-error — testing future mode rejection
+        // @ts-expect-error: testing future mode rejection
         writingMode: 'vertical-rl',
         x: 0,
         y: 0,

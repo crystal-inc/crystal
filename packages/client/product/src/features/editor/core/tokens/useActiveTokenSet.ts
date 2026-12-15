@@ -7,8 +7,8 @@
  *
  * The stored pick is resolved against the document rather than trusted: a Set
  * the user chose can be deleted from another surface, and a document can hold
- * no Sets at all. The answer then falls back to the FIRST Set in cascade order
- * — the one a designer arrives on — which is derived on read rather than
+ * no Sets at all. The answer then falls back to the FIRST Set in cascade order,
+ * the one a designer arrives on, which is derived on read rather than
  * written back, so nothing has to keep a stored id in step with the document.
  */
 
@@ -17,7 +17,7 @@ import { useActiveTokenSetStore } from '../stores/activeTokenSet';
 import { useOrderedSets } from './useTokens';
 
 export interface ActiveTokenSet {
-  /** The Set being authored — the pick while it exists, else the first one. */
+  /** The Set being authored: the pick while it exists, else the first one. */
   readonly activeSetId: string | null;
   /** Choose a Set. The one write path; surfaces hold no selection of their own. */
   readonly selectSet: (setId: string | null) => void;

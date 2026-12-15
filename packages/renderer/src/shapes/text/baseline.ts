@@ -7,7 +7,7 @@ import type { LayoutResult } from './types';
  * `baseline` is the baseline distance from that line's top, so their sum is where
  * the first glyph run's baseline sits relative to the text node's box.
  *
- * Single source of truth for "where does this text's first baseline sit" —
+ * Single source of truth for "where does this text's first baseline sit":
  * consumed by auto-layout's `baseline` cross-align projection.
  */
 export function firstLineBaselineOffset(

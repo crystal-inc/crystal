@@ -1,13 +1,13 @@
 import { SnapGuideStore } from '../../src/render-core/chrome/SnapGuideStore';
 import { createStagingHarness } from '../core/arrivalStaging/_stagingHarness';
 /**
- * TransformInteraction — where a snapped resize actually lands.
+ * TransformInteraction: where a snapped resize actually lands.
  *
  * Snap targets are WORLD boxes and a resize patch is PARENT-LOCAL, so the
  * correction that puts a box on a guide is measured in world space and has to be
  * carried into each scope's own space before it is composed. That conversion is
- * invisible for anything sitting at the page root — the two spaces are the same
- * one — which is exactly why every case here puts the dragged element inside an
+ * invisible for anything sitting at the page root (the two spaces are the same
+ * one) which is exactly why every case here puts the dragged element inside an
  * OFFSET frame. A correction applied in the wrong space would leave the element
  * the right SIZE and move it somewhere nobody dragged it.
  *
@@ -106,13 +106,13 @@ function handlePoint(
 }
 
 /**
- * A frame OFFSET from the origin, holding one element and — optionally — a
+ * A frame OFFSET from the origin, holding one element and, optionally, a
  * sibling to snap against.
  *
  * Local and world differ by (300, 200) throughout, so any confusion between them
  * shows up as a position error of that size rather than as a rounding
  * difference. The element's right edge starts at world 410; the sibling's left
- * edge is at world 433, and the drag below takes the edge to 430 — three units
+ * edge is at world 433, and the drag below takes the edge to 430: three units
  * short, inside the six-unit threshold.
  */
 function offsetFrameScene(
@@ -182,7 +182,7 @@ async function dragEastEdge(
   await interaction.onPointerUp(ptr('pointerup', target.x, target.y, alt));
 }
 
-describe('TransformInteraction resize snapping — the correction lands in the right space', () => {
+describe('TransformInteraction resize snapping: the correction lands in the right space', () => {
   it('removes a resized edge guide at departure even while the pointer is still', async () => {
     const graph = offsetFrameScene();
     const selected = new Set(['a']);
@@ -234,6 +234,53 @@ describe('TransformInteraction resize snapping — the correction lands in the r
     } finally {
       store.destroy();
       harness.dispose();
+      graph.destroy();
+    }
+  });
+
+  it('re-snaps, rather than dropping its guide, when the snap source moves mid-resize', async () => {
+    const graph = offsetFrameScene();
+    const selected = new Set(['a']);
+    const { ctx } = makeCtx(graph, selected);
+    const store = new SnapGuideStore();
+    ctx.requestRender = vi.fn();
+    const otherPlugin = ctx.getPlugin.bind(ctx);
+    vi.spyOn(ctx, 'getPlugin').mockImplementation((name) =>
+      name === 'snap' ? store : otherPlugin(name),
+    );
+    store.init(ctx);
+    const grab = handlePoint(graph, ctx, selected, 'e');
+    const target = { x: grab.x + 20, y: grab.y };
+    const interaction = new TransformInteraction(ctx);
+    const guideValues = () =>
+      store
+        .getGuides()
+        .filter((g) => g.sourceId === 'target')
+        .map((g) => g.value);
+    try {
+      expect(
+        interaction.onPointerDown(
+          ptr('pointerdown', grab.x, grab.y),
+          grab,
+          RECT,
+        ),
+      ).toBe(true);
+      interaction.onPointerMove(
+        ptr('pointermove', target.x, target.y),
+        target,
+        RECT,
+      );
+      expect(guideValues()).toContain(433);
+      // A collaborator moves the target 2 px right; the pointer stays still.
+      // The edge (dragged to 430) is still within reach of 435.
+      graph.updateComponent('target', 'transform', { x: 135 });
+      store.update();
+      expect(guideValues()).toContain(435);
+      await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+      // The commit lands on the moved edge, not the stale snap.
+      expect(transformOf(graph, 'a')).toMatchObject({ x: 10, width: 125 });
+    } finally {
+      store.destroy();
       graph.destroy();
     }
   });
@@ -302,7 +349,7 @@ describe('TransformInteraction resize snapping — the correction lands in the r
    * Alt anchors the element's centre, so the drag is a scale about it; the snap
    * catches that same centre against a sibling's edge, and moving a point a
    * scale is holding still is a pure TRANSLATION. A translation and a scale do
-   * not commute — applying the correction to where the drag left the element
+   * not commute, applying the correction to where the drag left the element
    * (`C · M`, correct) and applying the drag to a pre-corrected element
    * (`M · C`) differ by the drag's own factor times the shift. Every other case
    * has the two sharing a fixed point, where the order cannot be seen at all.
@@ -324,7 +371,7 @@ describe('TransformInteraction resize snapping — the correction lands in the r
       },
       'f',
     );
-    // A thin sibling whose left edge sits at world 364 — four units from the
+    // A thin sibling whose left edge sits at world 364: four units from the
     // element's centre at 360, and far from every edge either box has.
     graph.addNode(
       {
@@ -349,7 +396,7 @@ describe('TransformInteraction resize snapping — the correction lands in the r
 
   it('resizes a TURNED element identically whether or not a target is in range', async () => {
     // An axis-aligned correction composed onto a turned box would shear it, so
-    // the gesture runs uncorrected — the drag is honoured verbatim. Asserting
+    // the gesture runs uncorrected: the drag is honoured verbatim. Asserting
     // the EQUALITY of the two runs rather than a number keeps the case about
     // whether the target had any effect, which is the whole question.
     const run = async (target: boolean) => {
@@ -373,30 +420,57 @@ describe('TransformInteraction resize snapping — the correction lands in the r
   });
 });
 
-it('drops a fractional guide after rectangle precision normalizes the resize', async () => {
-  const graph = offsetFrameScene({ target: false });
-  graph.addNode(
-    {
-      ...createNode('line', {
-        transform: { x: 133.4, y: 300, width: 100, height: 1, rotation: 0 },
-      }),
-      id: 'fractional',
-    },
-    'f',
-  );
-  const selectedIds = new Set(['a']);
-  const { ctx, setGuides } = makeCtx(graph, selectedIds);
-  const interaction = new TransformInteraction(ctx);
-  const point = handlePoint(graph, ctx, selectedIds, 'e');
-  interaction.onPointerDown(ptr('pointerdown', point.x, point.y), point, RECT);
-  interaction.onPointerMove(
-    ptr('pointermove', point.x + 20, point.y),
-    { x: point.x + 20, y: point.y },
-    RECT,
-  );
-  expect(setGuides.mock.calls.at(-1)?.[0] ?? []).not.toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ axis: 'x', value: 433.4 }),
-    ]),
-  );
-});
+// The width is written in whole pixels, so an edge snapped onto a fractional
+// line (a target edge at 133.4, or an odd-width target's centre at 210.5)
+// lands up to half a pixel off it. It is still the snap the user made, so the
+// guide stays.
+it.each([
+  { case: 'fractional edge', by: 20, guide: 433.4, fractional: true },
+  { case: 'odd-width centre', by: 100.7, guide: 510.5, fractional: false },
+])(
+  'keeps the guide when rectangle precision rounds the snapped edge ($case)',
+  async ({ by, guide, fractional }) => {
+    const graph = offsetFrameScene({ target: !fractional });
+    if (fractional) {
+      graph.addNode(
+        {
+          ...createNode('line', {
+            transform: { x: 133.4, y: 300, width: 100, height: 1, rotation: 0 },
+          }),
+          id: 'target',
+        },
+        'f',
+      );
+    } else {
+      graph.updateComponent('target', 'transform', { x: 200, width: 21 });
+    }
+    const selected = new Set(['a']);
+    const { ctx, setGuides } = makeCtx(graph, selected);
+    const grab = handlePoint(graph, ctx, selected, 'e');
+    const interaction = new TransformInteraction(ctx);
+    interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT);
+    const target = { x: grab.x + by, y: grab.y };
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+    const width = (
+      ctx.presence.getLocalPresence() as unknown as {
+        overrides: Map<string, { transform?: { width: number } }>;
+      }
+    ).overrides.get('a')?.transform?.width;
+    expect(Number.isInteger(width)).toBe(true);
+    expect(setGuides).toHaveBeenLastCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          axis: 'x',
+          value: guide,
+          sourceId: 'target',
+        }),
+      ]),
+      expect.anything(),
+    );
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+  },
+);

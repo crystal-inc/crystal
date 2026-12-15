@@ -57,7 +57,7 @@ describe('native lifecycle', () => {
     );
   });
 
-  it('registers the hosted server callback on a separate dev app with local AI and MCP bundled, without a Node runtime', async () => {
+  it('registers its own slot scheme against the hosted server, with local AI and MCP bundled, without a Node runtime', async () => {
     const steps: NativeProcessStep[] = [];
     const files: string[] = [];
     await runNativeLifecycle('dev', {
@@ -95,7 +95,11 @@ describe('native lifecycle', () => {
     const overlay = JSON.parse(build!.args.at(-1)!);
     expect(overlay).toMatchObject({
       identifier: 'com.crystal.design.dev.s0',
-      plugins: { 'deep-link': { desktop: { schemes: ['crystal-auth'] } } },
+      // hosted.env names the release scheme; the dev app still registers its own, so a callback
+      // never reaches another installed Crystal.
+      plugins: {
+        'deep-link': { desktop: { schemes: ['crystal-auth-dev-s0'] } },
+      },
     });
     expect(overlay.bundle.resources).toBeUndefined();
     expect(
@@ -114,7 +118,7 @@ describe('native lifecycle', () => {
       files.some(
         (file) =>
           file.includes('/Info.plist:') &&
-          file.includes('<string>crystal-auth</string>'),
+          file.includes('<string>crystal-auth-dev-s0</string>'),
       ),
     ).toBe(true);
   });
@@ -670,106 +674,118 @@ describe('native lifecycle', () => {
     });
   });
 
-  it('builds E2E from release with only the explicit test instrumentation', async () => {
-    const steps: NativeProcessStep[] = [];
-    const files: string[] = [];
+  it.each([
+    { env: {}, origin: 'http://localhost:3021' },
+    { env: { CRYSTAL_E2E_API_PORT: '3055' }, origin: 'http://localhost:3055' },
+  ])(
+    'builds the instrumented E2E frontend and local library for $origin',
+    async ({ env, origin }) => {
+      const steps: NativeProcessStep[] = [];
+      const files: string[] = [];
 
-    await runNativeLifecycle('e2e', {
-      repoRoot: '/workspace/crystal',
-      credentialSigning,
-      readFile: (path) => {
-        if (path.endsWith('tauri.e2e.conf.json')) {
-          return JSON.stringify({ app: { withGlobalTauri: true } });
-        }
-        if (path.endsWith('Info.plist')) {
-          return '<plist><dict><key>CFBundleIdentifier</key><string>com.crystal.design.dev.w898c3b4ab794</string></dict></plist>';
-        }
-        return JSON.stringify({ identifier: 'com.crystal.design' });
-      },
-      realpath: () => '/canonical/worktree',
-      tmpDirectory: '/tmp',
-      remove: (path) => files.push(`remove ${path}`),
-      makeDirectory: (path) => files.push(`mkdir ${path}`),
-      copy: (source, destination) =>
-        files.push(`copy ${source} ${destination}`),
-      run: (step) => {
-        steps.push(step);
-        return Promise.resolve();
-      },
-    });
+      await runNativeLifecycle('e2e', {
+        env,
+        repoRoot: '/workspace/crystal',
+        credentialSigning,
+        readFile: (path) => {
+          if (path.endsWith('tauri.e2e.conf.json')) {
+            return JSON.stringify({ app: { withGlobalTauri: true } });
+          }
+          if (path.endsWith('Info.plist')) {
+            return '<plist><dict><key>CFBundleIdentifier</key><string>com.crystal.design.dev.w898c3b4ab794</string></dict></plist>';
+          }
+          return JSON.stringify({ identifier: 'com.crystal.design' });
+        },
+        realpath: () => '/canonical/worktree',
+        tmpDirectory: '/tmp',
+        remove: (path) => files.push(`remove ${path}`),
+        makeDirectory: (path) => files.push(`mkdir ${path}`),
+        copy: (source, destination) =>
+          files.push(`copy ${source} ${destination}`),
+        run: (step) => {
+          steps.push(step);
+          return Promise.resolve();
+        },
+      });
 
-    expect(files).toEqual([
-      'remove /workspace/crystal/apps/native/src-tauri/target/release/bundle/macos/Crystal.app',
-      'remove /tmp/crystal-e2e-app-bundles/898c3b4ab794/Crystal.app',
-      'mkdir /tmp/crystal-e2e-app-bundles/898c3b4ab794',
-      'copy /workspace/crystal/apps/native/src-tauri/target/release/bundle/macos/Crystal.app /tmp/crystal-e2e-app-bundles/898c3b4ab794/Crystal.app',
-    ]);
-    expect(steps.slice(0, 8)).toEqual([
-      {
-        command: 'pnpm',
-        args: ['prepare:wasm'],
-        cwd: '/workspace/crystal/apps/native',
-      },
-      {
-        command: 'pnpm',
-        args: ['--filter', '@crystal/mcp', 'build'],
-        cwd: '/workspace/crystal',
-      },
-      {
-        command: 'pnpm',
-        args: [
-          '--dir',
-          '/workspace/crystal/.private/crystal-server/apps/server',
-          'run',
-          'build:local-ai',
-        ],
-        cwd: '/workspace/crystal',
-      },
-      {
-        command: 'pnpm',
-        args: ['prepare:local-ai'],
-        cwd: '/workspace/crystal/apps/native',
-      },
-      {
-        command: 'pnpm',
-        args: ['prepare:third-party-licenses'],
-        cwd: '/workspace/crystal/apps/native',
-      },
-      {
-        command: 'pnpm',
-        args: ['--filter', '@repo/render-core', 'build:font-oracle'],
-        cwd: '/workspace/crystal',
-      },
-      {
-        command: 'pnpm',
-        args: ['build:e2e'],
-        cwd: '/workspace/crystal/apps/native',
-      },
-      {
-        command: 'cargo',
-        env: { CRYSTAL_LOCAL_LIBRARY_API_URL: 'http://localhost:3011' },
-        args: [
-          'tauri',
-          'build',
-          '--no-sign',
-          '--features',
-          'e2e-runtime',
-          '--config',
-          '{"app":{"withGlobalTauri":true},"identifier":"com.crystal.design.dev.w898c3b4ab794"}',
-        ],
-        cwd: '/workspace/crystal/apps/native/src-tauri',
-      },
-    ]);
-    expect(steps[6]?.args).not.toContain('--debug');
-    expect(steps.slice(8).map(({ command }) => command)).toEqual([
-      '/bin/cp',
-      '/usr/bin/xattr',
-      'codesign',
-      'codesign',
-      'codesign',
-      'codesign',
-    ]);
-  });
+      expect(files).toEqual([
+        'remove /workspace/crystal/apps/native/src-tauri/target/release/bundle/macos/Crystal.app',
+        'remove /tmp/crystal-e2e-app-bundles/898c3b4ab794/Crystal.app',
+        'mkdir /tmp/crystal-e2e-app-bundles/898c3b4ab794',
+        'copy /workspace/crystal/apps/native/src-tauri/target/release/bundle/macos/Crystal.app /tmp/crystal-e2e-app-bundles/898c3b4ab794/Crystal.app',
+      ]);
+      expect(steps.slice(0, 8)).toEqual([
+        {
+          command: 'pnpm',
+          args: ['prepare:wasm'],
+          cwd: '/workspace/crystal/apps/native',
+        },
+        {
+          command: 'pnpm',
+          args: ['--filter', '@crystal/mcp', 'build'],
+          cwd: '/workspace/crystal',
+        },
+        {
+          command: 'pnpm',
+          args: [
+            '--dir',
+            '/workspace/crystal/.private/crystal-server/apps/server',
+            'run',
+            'build:local-ai',
+          ],
+          cwd: '/workspace/crystal',
+        },
+        {
+          command: 'pnpm',
+          args: ['prepare:local-ai'],
+          cwd: '/workspace/crystal/apps/native',
+        },
+        {
+          command: 'pnpm',
+          args: ['prepare:third-party-licenses'],
+          cwd: '/workspace/crystal/apps/native',
+        },
+        {
+          command: 'pnpm',
+          args: ['--filter', '@repo/render-core', 'build:font-oracle'],
+          cwd: '/workspace/crystal',
+        },
+        {
+          command: 'pnpm',
+          args: ['build:e2e'],
+          cwd: '/workspace/crystal/apps/native',
+          env: {
+            VITE_NATIVE_AUTH_SCHEME: 'crystal-auth-dev-898c3b4ab794',
+            VITE_API_URL: origin,
+            VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+          },
+        },
+        {
+          command: 'cargo',
+          env: { CRYSTAL_LOCAL_LIBRARY_API_URL: origin },
+          args: [
+            'tauri',
+            'build',
+            '--no-sign',
+            '--features',
+            'e2e-runtime',
+            '--config',
+            '{"app":{"withGlobalTauri":true},"identifier":"com.crystal.design.dev.w898c3b4ab794","plugins":{"deep-link":{"desktop":{"schemes":["crystal-auth-dev-898c3b4ab794"]}}}}',
+          ],
+          cwd: '/workspace/crystal/apps/native/src-tauri',
+        },
+      ]);
+      expect(steps[6]?.args).not.toContain('--debug');
+      expect(steps.slice(8).map(({ command }) => command)).toEqual([
+        '/bin/cp',
+        '/usr/bin/xattr',
+        'codesign',
+        'codesign',
+        'codesign',
+        'codesign',
+      ]);
+    },
+  );
 
   it('rejects an E2E artifact whose packaged identity is stale', () => {
     const artifact = resolveNativeE2EArtifact('/workspace/crystal', {

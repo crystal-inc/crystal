@@ -1,6 +1,6 @@
 import type { WebImportLayerTree } from '@repo/api-contracts';
 
-/** A 1×1 transparent PNG data URL — a minimal valid asset payload. */
+/** A 1×1 transparent PNG data URL: a minimal valid asset payload. */
 export const SAMPLE_ASSET_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
 

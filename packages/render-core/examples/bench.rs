@@ -1,4 +1,4 @@
-//! Native headless benchmark runner (phase 8a.2) — the PRIMARY measurement
+//! Native headless benchmark runner (phase 8a.2): the PRIMARY measurement
 //! surface for phase 8. Deterministic, repeatable, no window: it constructs a
 //! `RenderState` over an OFFSCREEN Metal surface (the 8a.0 native template),
 //! applies a committed scene fixture (`tests/fixtures/scenes/<id>.delta.bin`,
@@ -15,7 +15,7 @@
 //! zoom-settle → drag. The output is NDJSON (one JSON object per line) so a
 //! downstream summarizer can `jq` it without parsing a bespoke format.
 //!
-//! GATE NUMBER: `paint_walk_nodes` on mixed-10k vs flat-100k — it must stay
+//! GATE NUMBER: `paint_walk_nodes` on mixed-10k vs flat-100k. It must stay
 //! ~flat as the scene grows (the tiling hypothesis). Read it off the NDJSON.
 
 #![cfg(feature = "metal")]
@@ -45,7 +45,7 @@ mod metal_bench {
     const SURFACE_W: i32 = 1600;
     const SURFACE_H: i32 = 1000;
 
-    /// Per-frame render budget (ms) — the 60 Hz frame budget, the SAME the wasm
+    /// Per-frame render budget (ms): the 60 Hz frame budget, the SAME the wasm
     /// `render` export passes.
     const BUDGET_MS: f64 = 16.0;
 
@@ -66,10 +66,10 @@ mod metal_bench {
         hold_frames: u32,
         /// The phase label this keyframe belongs to (NDJSON `phase`).
         phase: &'static str,
-        /// Per-frame pan step (world units) added each held frame — drives the
+        /// Per-frame pan step (world units) added each held frame: drives the
         /// pan-sweep at a fixed px/frame.
         pan_step_x: f32,
-        /// Per-frame scale multiplier applied each held frame — drives the
+        /// Per-frame scale multiplier applied each held frame: drives the
         /// zoom-sweep continuously across ladder bands (e.g. 0.92 → zoom-out).
         scale_mul: f32,
     }
@@ -105,19 +105,19 @@ mod metal_bench {
     }
 
     /// THE FIXED CAMERA SCRIPT. Phases, in order:
-    ///   * cold-idle  (1 frame, empty cache) — the first paint of the scene.
-    ///   * warm-idle  (~30 frames) — steady state, cache resident.
-    ///   * pan        (~60 frames) — translate at a fixed px/frame within the band.
-    ///   * drag-1x    (~30 frames) — a presence drag overlay on a node at NORMAL
+    ///   * cold-idle  (1 frame, empty cache): the first paint of the scene.
+    ///   * warm-idle  (~30 frames): steady state, cache resident.
+    ///   * pan        (~60 frames): translate at a fixed px/frame within the band.
+    ///   * drag-1x    (~30 frames): a presence drag overlay on a node at NORMAL
     ///     zoom (scale 1.0). The dragged tile re-walks its STATIC neighbors at a
-    ///     realistic working zoom — the data point that justifies (or refutes) a
+    ///     realistic working zoom; the data point that justifies (or refutes) a
     ///     level-2 deferral: on a dense scene this measures the re-walk cost of the
     ///     drag at the zoom a user actually edits at, not the extreme zoom-out the
     ///     scale-0.05 `drag` phase below measures.
-    ///   * zoom       (~60 frames) — continuous zoom-out crossing ≥6 ladder bands.
-    ///   * settle     (~10 frames) — stop; holds past SETTLE_FRAMES so the
+    ///   * zoom       (~60 frames): continuous zoom-out crossing ≥6 ladder bands.
+    ///   * settle     (~10 frames): stop; holds past SETTLE_FRAMES so the
     ///     timesliced settle reindex fires + the grid re-bakes.
-    ///   * drag       (~30 frames) — a presence drag overlay on a node, at the
+    ///   * drag       (~30 frames): a presence drag overlay on a node, at the
     ///     extreme zoom-out (scale 0.05) the original phase measured.
     ///
     /// The zoom phase starts at 1.0 and multiplies by 0.85 for 60 frames →
@@ -134,14 +134,14 @@ mod metal_bench {
         // CONTINUOUS-ZOOM STUTTER REPRODUCER (BUG#5 follow-up). A burst-and-pause
         // zoom-IN sweep at WORKING zoom, where content is LARGE on-screen so the
         // settle re-bake of every visible effect leaf / variant / text re-layout
-        // is EXPENSIVE — the multi-ms-per-settle stall a user feels as stutter.
+        // is EXPENSIVE: the multi-ms-per-settle stall a user feels as stutter.
         //
         // `recenter` resets the camera back to a working zoom (scale 0.8) before the
-        // burst sweep — a single hold frame (NOT measured against the smoothness gate)
+        // burst sweep: a single hold frame (NOT measured against the smoothness gate)
         // so the sweep starts from a realistic working-zoom band, not from the
         // extreme-zoom-out `drag` phase that precedes it. (Jumping straight from 0.05
         // to a working scale would re-raster the whole scene at the stale low bake
-        // band — the few-giant-tiles C.1 caveat, unrelated to the bake storm under
+        // band: the few-giant-tiles C.1 caveat, unrelated to the bake storm under
         // test; the recenter settles the bake band first.)
         //
         // Each "zin-N" burst zooms in ~5 frames (×1.18/frame) then "settle-N" pauses
@@ -160,8 +160,8 @@ mod metal_bench {
 
     /// The scene fixtures, in the order the default (all-scenes) run replays them
     /// (two stress scenes flat-100k / real-file + the regression anchors). Read
-    /// from `tests/fixtures/scenes/<id>.delta.bin` at RUNTIME (not `include_bytes!`)
-    /// — the fixtures are gitignored regenerable benchmark inputs (~17 MB total,
+    /// from `tests/fixtures/scenes/<id>.delta.bin` at RUNTIME (not `include_bytes!`):
+    /// the fixtures are gitignored regenerable benchmark inputs (~17 MB total,
     /// too heavy for git history; (re)generate with `UPDATE_FIXTURES=1 pnpm
     /// --filter web test genSceneFixtures`). A missing fixture is SKIPPED with a
     /// log, so the bench runs against whatever is present. The committed
@@ -202,7 +202,7 @@ mod metal_bench {
         Some((metal, surface))
     }
 
-    /// JSON-escape a `&'static str` scene/phase label — they are all simple ASCII
+    /// JSON-escape a `&'static str` scene/phase label. They are all simple ASCII
     /// identifiers, so a tiny escape (quotes only) is enough.
     fn esc(s: &str) -> String {
         s.replace('"', "\\\"")
@@ -253,7 +253,7 @@ mod metal_bench {
     /// Emit the BUDGET-GATE summary NDJSON line for a scene (8b.1): the cap, the
     /// measured PEAK `resource_bytes` across every frame of the camera script, the
     /// worst frame index, the headroom left, and the PASS/FAIL verdict. `pass` is
-    /// `peak ≤ cap` — a FAIL is a real finding (the backstop is undersized for
+    /// `peak ≤ cap`: a FAIL is a real finding (the backstop is undersized for
     /// this scene), surfaced here AND asserted in `run_scene`.
     fn emit_budget_gate_line(
         scene: &str,
@@ -291,7 +291,7 @@ mod metal_bench {
     /// Run the fixed camera script over ONE scene fixture, emitting NDJSON.
     fn run_scene(scene: &str, delta: &[u8]) {
         let Some((metal, surface)) = make_metal_surface() else {
-            eprintln!("bench[{scene}]: no system-default Metal device — skipping");
+            eprintln!("bench[{scene}]: no system-default Metal device, skipping");
             return;
         };
 
@@ -303,18 +303,18 @@ mod metal_bench {
             ..Viewport::default()
         };
         // VRAM budget GATE (8b.1): construct against the DESKTOP cap (512 MiB) by
-        // default — `with_budget` applies the Skia-LRU backstop + sizes the tile
+        // default; `with_budget` applies the Skia-LRU backstop + sizes the tile
         // pool from the derived sub-budget. The gate below asserts every frame's
         // `resource_bytes` stays at or below this cap.
         //
         // BENCH_CAP override (8b.2): set BENCH_CAP=<MiB> to FORCE a tighter cap
         // so the cross-pool priority eviction engages on the normal scenes (which
-        // never trigger it at the roomy 512 MiB cap — even effects-2k, the heaviest,
+        // never trigger it at the roomy 512 MiB cap, even effects-2k, the heaviest,
         // peaks ~80 MB there). With a tighter cap the gate proves the app eviction
         // holds the line down to each scene's irreducible WARM working set: it
         // sheds cold pools each frame so `resource_bytes` stays under the forced
         // cap, but only as far as the visible-set floor (it does NOT hold an
-        // arbitrarily tight cap — effects-2k's warm leaves can't go below ~36 MB;
+        // arbitrarily tight cap: effects-2k's warm leaves can't go below ~36 MB;
         // below that the Skia LRU backstop is the last resort).
         let budget = match std::env::var("BENCH_CAP")
             .ok()
@@ -405,7 +405,7 @@ mod metal_bench {
             }
             // Clear the drag overlay at the end of EITHER drag phase so the next
             // phase / scene leaves no lingering modifier (the next scene is a fresh
-            // state anyway, but keep the gesture lifecycle honest — and the
+            // state anyway, but keep the gesture lifecycle honest, and the
             // `drag-1x` overlay must not bleed into the `zoom` phase that follows).
             if kf.phase == "drag" || kf.phase == "drag-1x" {
                 state.clean_modifiers();
@@ -414,7 +414,7 @@ mod metal_bench {
 
         // BUDGET-GATE VERDICT (8b.1): the peak `resource_bytes` across the whole
         // camera script must stay at or below the absolute cap. Emit the summary
-        // line (PASS/FAIL + peak vs cap + headroom) THEN assert — so a FAIL is
+        // line (PASS/FAIL + peak vs cap + headroom) THEN assert, so a FAIL is
         // both visible in the NDJSON and a hard bench failure (a real finding the
         // run surfaces, not a silent pass).
         let pass = peak_bytes <= cap_bytes;
@@ -440,11 +440,11 @@ mod metal_bench {
             // WITHOUT a prior `UPDATE_FIXTURES=1 pnpm --filter web test
             // genSceneFixtures` will silently `skip` most scenes and pass the gate
             // having measured almost nothing. Regenerate the fixtures before
-            // trusting an "N/N gate PASS" — the gate's coverage is fixture-dependent.
+            // trusting an "N/N gate PASS": the gate's coverage is fixture-dependent.
             match load_scene(scene) {
                 Some(delta) => run_scene(scene, &delta),
                 None => eprintln!(
-                    "{{\"event\":\"skip\",\"scene\":\"{scene}\",\"reason\":\"fixture absent — UPDATE_FIXTURES=1 to generate\"}}"
+                    "{{\"event\":\"skip\",\"scene\":\"{scene}\",\"reason\":\"fixture absent: UPDATE_FIXTURES=1 to generate\"}}"
                 ),
             }
         }

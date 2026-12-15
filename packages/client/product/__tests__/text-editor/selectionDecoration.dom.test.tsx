@@ -6,7 +6,7 @@ import { textFills } from '@test/_textFills';
  * from PM's `view.coordsAtPos`, so tests build a real `Y.XmlFragment` +
  * `TextComponent` snapshot and feed it via the new `getNode` callback.
  * We still stub `EditorView` at the surface the plugin touches
- * (`dom`, `state.selection`, `state.storedMarks`) — no need to spin up a
+ * (`dom`, `state.selection`, `state.storedMarks`): no need to spin up a
  * full `EditorView` under jsdom just to verify the overlay's DOM output.
  *
  * Geometry correctness for the selection rects (per-line splits, flow
@@ -73,7 +73,7 @@ function makeFragment(text: string): Y.XmlFragment {
 
 /**
  * Multi-paragraph fragment. An empty string between paragraphs produces an
- * empty paragraph node — the shape `buildSelectionRects` emits an
+ * empty paragraph node: the shape `buildSelectionRects` emits an
  * `isEmptyMarker` rect for.
  */
 function makeMultiParagraphFragment(paragraphs: string[]): Y.XmlFragment {
@@ -203,7 +203,7 @@ afterEach(() => {
   activeCleanup = null;
 });
 
-describe('selectionDecorationPlugin — caret', () => {
+describe('selectionDecorationPlugin: caret', () => {
   it('retries a failed-closed miss when a canonical snapshot generation becomes current and unsubscribes on destroy', () => {
     const snapshot = makeSnapshot('hello');
     const { text, transform } = snapshot.components;
@@ -319,7 +319,7 @@ describe('selectionDecorationPlugin — caret', () => {
     expect(overlayChildren(view)).toHaveLength(1);
 
     setSnapshot(null);
-    // Force a re-render by changing selection — the cache key has to flip
+    // Force a re-render by changing selection: the cache key has to flip
     // for `render` to bypass its early return.
     setSelection({ from: 2, to: 2, empty: true });
     triggerUpdate();
@@ -344,9 +344,9 @@ describe('selectionDecorationPlugin — caret', () => {
     activeCleanup = cleanup;
 
     const caret = overlayChildren(view)[0]!;
-    // 24 × 1.2 = 28.8 — assert the storedMarks font drove the caret height.
+    // 24 × 1.2 = 28.8: assert the storedMarks font drove the caret height.
     expect(pxNumber(caret.style.height)).toBeCloseTo(28.8, 1);
-    // Color sampled from the color storedMark — inline style sets it.
+    // Color sampled from the color storedMark: inline style sets it.
     expect(caret.style.backgroundColor).toContain('rgb(255, 0, 0)');
   });
 
@@ -384,12 +384,12 @@ describe('selectionDecorationPlugin — caret', () => {
     pluginView.update!(fakeView, fakeView.state as never);
     pluginView.update!(fakeView, fakeView.state as never);
     pluginView.update!(fakeView, fakeView.state as never);
-    // Caching short-circuits these — getNode NOT re-invoked.
+    // Caching short-circuits these: getNode NOT re-invoked.
     expect(getNodeCalls).toBe(1);
   });
 });
 
-describe('selectionDecorationPlugin — selection band', () => {
+describe('selectionDecorationPlugin: selection band', () => {
   it('two-paragraph range → one rect per line, both .crystal-text-selection', () => {
     // ["first", "second"]: p1 closes at 7, full doc end at 15.
     // Select from start (pos 1) to end of paragraph 2 (pos 14).
@@ -478,9 +478,9 @@ describe('selectionDecorationPlugin — selection band', () => {
   });
 });
 
-describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', () => {
+describe('selectionDecorationPlugin: read-back-first layout source (9d.2)', () => {
   /**
-   * Build the in-thread layout for the editing node — used both as the
+   * Build the in-thread layout for the editing node: used both as the
    * "render-core snapshot" a hitting source returns AND as the oracle the
    * read-back caret is compared against (9b.8 guarantees they agree).
    */
@@ -544,7 +544,7 @@ describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', (
     });
 
     const { children, cleanup } = buildView({
-      // Source HITS — returns the same layout the canvas paints from.
+      // Source HITS: returns the same layout the canvas paints from.
       getLayoutSnapshot: () => oracle,
       snapshot,
       selection: { from: 6, to: 6, empty: true },
@@ -594,8 +594,8 @@ describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', (
   });
 });
 
-describe('selectionDecorationPlugin — readback error containment', () => {
-  it('source throw is contained — overlay clears, no exception propagates', () => {
+describe('selectionDecorationPlugin: readback error containment', () => {
+  it('source throw is contained: overlay clears, no exception propagates', () => {
     // Pin existing render so the overlay starts populated.
     const { view, setSnapshot, setSelection, triggerUpdate, cleanup } =
       makeStubView({
@@ -608,13 +608,13 @@ describe('selectionDecorationPlugin — readback error containment', () => {
     // Suppress dev-warn so the test output stays clean.
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    // Build a malformed snapshot whose `doc` is not a Y.XmlFragment —
+    // Build a malformed snapshot whose `doc` is not a Y.XmlFragment:
     // `layoutTextDoc` calls `yXmlFragmentToProsemirrorJSON(doc)` which
     // throws on an unrecognized value.
     const badSnapshot: EditingNodeSnapshot = {
       components: {
         transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
-        // Cast through unknown — the intent is a controlled throw at the
+        // Cast through unknown: the intent is a controlled throw at the
         // layout boundary, not a real TextComponent.
         text: {
           autoResize: 'fixed',
@@ -633,7 +633,7 @@ describe('selectionDecorationPlugin — readback error containment', () => {
     // Flip cache key so render() actually runs.
     setSelection({ from: 1, to: 5, empty: false });
 
-    // The render path must NOT throw — the try/catch contains it.
+    // The render path must NOT throw: the try/catch contains it.
     expect(() => triggerUpdate()).not.toThrow();
     // Overlay was cleared to avoid stale paint over a failed layout.
     expect(overlayChildren(view)).toHaveLength(0);

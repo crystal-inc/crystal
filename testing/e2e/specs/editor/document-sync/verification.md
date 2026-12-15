@@ -1,4 +1,4 @@
-# Resumable sync diagnostics — 2026-09-24
+# Resumable sync diagnostics: 2026-09-24
 
 Release gate remains OPEN. These browser diagnostics and the packaged build do not
 replace packaged authenticated transfer/lifecycle proof.

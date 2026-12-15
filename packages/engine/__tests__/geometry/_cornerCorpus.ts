@@ -1,8 +1,8 @@
 /**
  * The shared WRITING half of the TypeScript/Rust corner-geometry corpora.
  *
- * One kernel rounds the corners of both shape families that have them — the
- * rectangle and the radial polygon/star — so both corpora carry the same
+ * One kernel rounds the corners of both shape families that have them, the
+ * rectangle and the radial polygon/star, so both corpora carry the same
  * expected-contour shape, are rounded to the same precision and are compared
  * with the same tolerance. Held in one place so the two cannot drift into
  * agreeing about different things; `packages/render-core/tests/support/
@@ -103,7 +103,7 @@ export function expectVertexClose(
 
 /**
  * Write the corpus when asked, and otherwise fail if the committed one is
- * missing or has drifted. The committed file — not the generator — is the
+ * missing or has drifted. The committed file, not the generator, is the
  * contract the Rust side reads, so a model change that is not carried across
  * has to be a deliberate regeneration rather than a silent one.
  */

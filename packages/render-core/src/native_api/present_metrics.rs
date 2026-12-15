@@ -3,7 +3,7 @@
 //! On the native host the TypeScript shell's `render()` posts a buffered frame
 //! over IPC and returns; the render loop lives on this thread and schedules
 //! itself (`RenderDrivePolicy::Autonomous`). So the shell's inter-sample delta is
-//! the COMMIT CADENCE — how often the product ships a frame — and says nothing
+//! the COMMIT CADENCE, how often the product ships a frame, and says nothing
 //! about the rate the canvas presents at. This module measures the rate the
 //! canvas presents at.
 //!
@@ -77,7 +77,7 @@ pub const NATIVE_DISPLAY_METRICS_BYTES: usize = 24;
 /// Serialized size of the appended native-present block, in bytes.
 pub const NATIVE_PRESENT_METRICS_BYTES: usize = 32;
 
-/// Block marker — ASCII `NPM1`, little-endian. A reader that finds the right
+/// Block marker: ASCII `NPM1`, little-endian. A reader that finds the right
 /// number of trailing bytes but the wrong magic is looking at drift, not at this
 /// block, and must report "absent" rather than decode noise.
 pub const NATIVE_PRESENT_METRICS_MAGIC: u32 = u32::from_le_bytes(*b"NPM1");
@@ -94,14 +94,14 @@ pub struct NativePresentMetrics {
     pub present_to_present_us: u32,
     /// Previous `end_frame` return → this cycle's `begin_frame` entry: message
     /// handling (frame commits, delta apply, chrome), export stepping, failed
-    /// drawable attempts, and idle. Not renderer work — the loop's other life.
+    /// drawable attempts, and idle. Not renderer work: the loop's other life.
     pub between_frames_us: u32,
     /// The `acquire_presentation` call, after render: submitting the frame and,
     /// on the on-screen target, `nextDrawable()`, which Apple documents as
-    /// BLOCKING on swapchain backpressure — the number that separates "we are
+    /// BLOCKING on swapchain backpressure; the number that separates "we are
     /// slow" from "we are being paced by the display".
     pub next_drawable_us: u32,
-    /// `begin_frame` + `RenderState::render` — scene work: decode, text layout,
+    /// `begin_frame` + `RenderState::render` (scene work): decode, text layout,
     /// tile paint, blit. `begin_frame` itself never waits.
     pub render_us: u32,
     /// The `end_frame` call: copying into the drawable and presenting it.
@@ -151,7 +151,7 @@ impl NativePresentMetrics {
 ///
 /// Every instant is rounded ONCE, here, and every phase is then a difference of
 /// two stamps. Rounding each phase instead would let the four of them miss their
-/// own total by a microsecond — a rounding artefact, but one that turns the "the
+/// own total by a microsecond: a rounding artefact, but one that turns the "the
 /// phases tile the interval" contract into "the phases nearly tile the interval",
 /// which is not a contract a bar chart can be drawn from.
 ///
@@ -185,7 +185,7 @@ fn span_us(earlier: u64, later: u64) -> u32 {
 ///
 /// The recorder is told about instants, not about frames. Every phase is a
 /// difference of two readings of the loop's clock, and a cycle is only PUBLISHED
-/// once it presents — an attempt that could not get a drawable leaves the last
+/// once it presents: an attempt that could not get a drawable leaves the last
 /// published cycle alone and bumps [`NativePresentMetrics::missed_drawables`].
 #[derive(Debug, Default)]
 pub(crate) struct PresentRecorder {
@@ -269,12 +269,12 @@ impl PresentRecorder {
         self.attempt_started_us = ms_to_us(now_ms);
     }
 
-    /// `acquire_presentation` returned `true` — the drawable is in hand.
+    /// `acquire_presentation` returned `true`: the drawable is in hand.
     pub(crate) fn drawable_acquired(&mut self, now_ms: f64) {
         self.drawable_acquired_us = ms_to_us(now_ms);
     }
 
-    /// `begin_frame` or `acquire_presentation` returned `false` — no frame shown.
+    /// `begin_frame` or `acquire_presentation` returned `false`: no frame shown.
     pub(crate) fn drawable_missed(&mut self) {
         self.latest.missed_drawables = self.latest.missed_drawables.saturating_add(1);
     }
@@ -284,7 +284,7 @@ impl PresentRecorder {
         self.render_returned_us = ms_to_us(now_ms);
     }
 
-    /// `end_frame` returned — the frame is on its way to the screen. Publishes
+    /// `end_frame` returned: the frame is on its way to the screen. Publishes
     /// the cycle.
     pub(crate) fn presented(&mut self, now_ms: f64) {
         let presented_us = ms_to_us(now_ms);
@@ -392,7 +392,7 @@ mod tests {
     /// THE CONTRACT the overlay draws its bar from: the four phases sum to
     /// present-to-present exactly. They can, because each is the gap between two
     /// consecutive reads of one monotonic clock and together they tile the whole
-    /// interval — there is no unmeasured remainder to hide a blocking
+    /// interval. There is no unmeasured remainder to hide a blocking
     /// `nextDrawable` in.
     #[test]
     fn the_four_phases_sum_to_present_to_present() {
@@ -414,7 +414,7 @@ mod tests {
     }
 
     /// A cycle that never got a drawable did not reach the screen, so it must not
-    /// overwrite the last cycle that did — but it must not vanish either. The
+    /// overwrite the last cycle that did, but it must not vanish either. The
     /// attempt's cost lands in the NEXT successful cycle's `between_frames_us`,
     /// which keeps the sum identity above true across the gap.
     #[test]
@@ -495,7 +495,7 @@ mod tests {
 
     /// A clock that went backwards violates the `Clock` contract, but nothing
     /// enforces it. Collapsing to `0` keeps a violation from wrapping into a
-    /// multi-hour phase that would read as a hang — in either direction, since a
+    /// multi-hour phase that would read as a hang, in either direction, since a
     /// backwards PAIR reaches the same conclusion through `span_us`.
     #[test]
     fn an_unusable_reading_collapses_to_zero_rather_than_wrapping() {

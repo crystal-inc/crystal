@@ -60,7 +60,7 @@ export type CompositeTokenType = 'typography' | 'effect' | 'stroke';
 
 export type TokenType = AtomicTokenType | CompositeTokenType;
 
-// --- Resolved composite types (OUTPUT of resolution — concrete values) ---
+// --- Resolved composite types (OUTPUT of resolution: concrete values) ---
 
 export interface ResolvedTypographyValue {
   fontFamily: string | string[];
@@ -77,7 +77,7 @@ export interface ResolvedTypographyValue {
   // The engine vocabulary is the source of truth: terse, covers `small-caps`
   // and `underline-strike` which CSS-style values can't cleanly express, and
   // matches the renderer's text-case and decoration switches. DTCG
-  // round-tripping treats these as opaque strings — no
+  // round-tripping treats these as opaque strings: no
   // translation needed at the serialization boundary.
   textCase?: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
   textDecoration?: 'none' | 'underline' | 'strike' | 'underline-strike';
@@ -119,7 +119,7 @@ export type ResolvedValue =
  * Color space for color modifiers. `srgb`/`hsl`/`lch` map to culori
  * native modes; `p3` round-trips through culori's `p3` mode for mix.
  *
- * NOTE: lighten/darken always use OKLCH internally (perceptually uniform —
+ * NOTE: lighten/darken always use OKLCH internally (perceptually uniform:
  * produces better-looking results across the board) and ignore `space`.
  * Only `mix` honours the requested space via culori.interpolate.
  */
@@ -128,7 +128,7 @@ export type ColorSpace = z.infer<typeof colorSpaceSchema>;
 /**
  * A post-processing modifier applied to a base color token to produce a
  * derived color. Serialised under the DTCG `$extensions[KEY].modify`
- * convention — see `COLOR_MODIFY_EXTENSION_KEY` for the current wire-format
+ * convention; see `COLOR_MODIFY_EXTENSION_KEY` for the current wire-format
  * key.
  *
  * `value` is itself a source string so modifiers can reference other
@@ -315,9 +315,7 @@ export type TokenWriteFailure =
   | {
       readonly ok: false;
       readonly reason:
-        | 'TokenLocationConflict'
-        | 'StaleSource'
-        | 'DestinationMissing';
+        'TokenLocationConflict' | 'StaleSource' | 'DestinationMissing';
     };
 
 export type TokenWriteResult = { readonly ok: true } | TokenWriteFailure;
@@ -353,8 +351,7 @@ export type TokenMoveFailure =
     };
 
 export type TokenMoveResult =
-  | { readonly ok: true; readonly location: TokenLocation }
-  | TokenMoveFailure;
+  { readonly ok: true; readonly location: TokenLocation } | TokenMoveFailure;
 
 export interface TokenBatchRenameMove {
   readonly tokenId: TokenId;
@@ -373,14 +370,11 @@ export type TokenDuplicateFailure =
   | {
       readonly ok: false;
       readonly reason:
-        | 'Missing'
-        | 'TokenLocationConflict'
-        | 'DestinationMissing';
+        'Missing' | 'TokenLocationConflict' | 'DestinationMissing';
     };
 
 export type TokenDuplicateResult =
-  | { readonly ok: true; readonly tokenId: TokenId }
-  | TokenDuplicateFailure;
+  { readonly ok: true; readonly tokenId: TokenId } | TokenDuplicateFailure;
 
 export interface TokenBatchRemoveInput {
   readonly tokenId: TokenId;
@@ -390,10 +384,7 @@ export interface TokenBatchRemoveInput {
 export type TokenBatchRemoveFailure = {
   readonly ok: false;
   readonly reason:
-    | 'Missing'
-    | 'TokenLocationConflict'
-    | 'StaleSource'
-    | 'DuplicateToken';
+    'Missing' | 'TokenLocationConflict' | 'StaleSource' | 'DuplicateToken';
 };
 
 export type TokenBatchRemoveResult =
@@ -418,8 +409,7 @@ export type TokenBatchRenameFailure =
     };
 
 export type TokenBatchRenameResult =
-  | { readonly ok: true }
-  | TokenBatchRenameFailure;
+  { readonly ok: true } | TokenBatchRenameFailure;
 
 export type TokenBatchDuplicateFailure =
   | TokenNameConflictFailure
@@ -528,9 +518,7 @@ export class TokenConsumerApplyInvariantError extends Error {
 
 export interface TokenSetPreparationFailure {
   readonly reason:
-    | 'TokenPathMissing'
-    | 'IdentityAlreadyLive'
-    | 'PreparedImportTokenInvalid';
+    'TokenPathMissing' | 'IdentityAlreadyLive' | 'PreparedImportTokenInvalid';
   readonly setId: string;
   readonly tokenId: string;
 }
@@ -608,7 +596,7 @@ export interface TokenTheme {
   readonly name: string;
   /**
    * The Token Theme Group that owns this Token Theme, BY ID. A Token Theme
-   * belongs to exactly one Group, and this is where that fact lives — the
+   * belongs to exactly one Group, and this is where that fact lives: the
    * Group's `themeIds` is its ordered membership list, checked against this
    * rather than deriving it.
    */
@@ -628,7 +616,7 @@ export interface TokenThemeGroup {
 /**
  * A Token Set's participation in resolution. `reference-only` means the Set's
  * Tokens can be referenced by other Tokens but are not offered to Properties.
- * One vocabulary — the persisted spelling and the runtime spelling are the
+ * One vocabulary: the persisted spelling and the runtime spelling are the
  * same string, so no encode/decode pair sits between them.
  */
 export type TokenSetStatus = 'enabled' | 'reference-only' | 'disabled';

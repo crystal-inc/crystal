@@ -51,14 +51,14 @@ export function useCornerRadius(targets: readonly ResolvedSceneTarget[]) {
     },
   );
   const cs = read((n) => n.components.cornerSmoothing?.cornerSmoothing ?? 0);
-  // For UI shaping we degrade MIXED reads to the first node's value — the
+  // For UI shaping we degrade MIXED reads to the first node's value: the
   // section component can detect MIXED and surface it visually if needed.
   const concreteCr: CornerRadius =
     cr === undefined || typeof cr === 'symbol' ? uniformValue(0) : cr;
 
   // Per-corner radius is only meaningful for rectilinear corners.
-  // Radial shapes (polygon/star) apply ONE radius to every vertex — the kernel
-  // reads a scalar and ignores per-corner values — so the toggle must be hidden
+  // Radial shapes (polygon/star) apply ONE radius to every vertex, the kernel
+  // reads a scalar and ignores per-corner values, so the toggle must be hidden
   // for them (per-corner values would silently drop all rounding). Gate on the geometry
   // primitive, never on `node.type`.
   const supportsPerCorner =
@@ -70,13 +70,13 @@ export function useCornerRadius(targets: readonly ResolvedSceneTarget[]) {
   const hasRadius = Object.values(values).some((value) => value > 0);
 
   return {
-    /** Raw multi-selection read of cornerRadius — may be `MIXED`. */
+    /** Raw multi-selection read of cornerRadius: may be `MIXED`. */
     cornerRadius: cr,
-    /** Raw multi-selection read of cornerSmoothing — may be `MIXED`. */
+    /** Raw multi-selection read of cornerSmoothing: may be `MIXED`. */
     cornerSmoothing: cs,
     perCorner,
     /** Whether the selection supports per-corner radius. `false` for
-     *  radial shapes (polygon/star) — uniform-radius-only. */
+     *  radial shapes (polygon/star): uniform-radius-only. */
     supportsPerCorner,
     values,
     uniformValue: uniformValueOrNull(concreteCr) ?? values.topLeft,

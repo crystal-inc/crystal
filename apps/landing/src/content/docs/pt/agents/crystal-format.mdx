@@ -1,0 +1,229 @@
+Os agentes não trabalham nos designs do Crystal por capturas de tela nem por comandos clique a clique. Eles os leem e escrevem como texto, no formato `.crystal`. Cada camada, token, tema e programa de um arquivo tem uma forma textual exata, e esse texto volta a ser o mesmo design.
+
+O [agente integrado](/docs/agents/built-in-agent) e os [agentes que você conecta via MCP](/docs/agents/connect-your-agent) usam esse formato, assim como **Export .crystal**, que salva um design inteiro em um arquivo que você pode abrir de novo no Crystal.
+
+## Por que texto
+
+Texto é o que os modelos de linguagem leem e escrevem melhor, e ele é exato. Um agente vê a estrutura real do seu design: quais frames usam auto layout, quais cores vêm de tokens, quais camadas são instâncias de qual componente. Quando escreve, ele muda exatamente as camadas e os atributos que pretende, e o que ele adiciona é design comum e editável.
+
+Cada camada mantém o mesmo `id` entre edições. Por isso, um agente pode mudar um atributo de uma camada sem reescrever nada em volta, e o Crystal consegue mesclar a mudança dele com a sua quando vocês dois editam o mesmo frame.
+
+Para ver o que criou, um agente renderiza o resultado com o próprio renderizador do Crystal, em vez de imaginá-lo a partir do texto.
+
+## Um primeiro olhar
+
+Este é um arquivo pequeno com um conjunto de tokens, um tema e um card, do jeito que o Crystal o escreve:
+
+```text
+<Crystal version="1" baseFontSize={16}>
+  <Tokens id="brand" name="Brand">
+    color brand.color {
+      accent: #5b6cff;
+      ink: #14161f;
+      surface: #ffffff;
+    }
+    spacing brand.space {
+      lg: 24;
+      md: 16;
+    }
+  </Tokens>
+  <Themes>
+    <ThemeGroup id="mode" name="Mode" active="light">
+      <Theme id="light" name="Light" sets={{"brand":"enabled"}} />
+    </ThemeGroup>
+  </Themes>
+  <Page id="home" name="Home">
+    <Frame id="card" name="Pricing card" x={0} y={0} w={320} h={180} fill="#ffffff" radius={16} layout="column" padding={24} gap={12}>
+      <Text id="card.title" name="Title" x={24} y={24} w={272} h={32}>Team plan</Text>
+      <Text id="card.body" name="Body" x={24} y={68} w={272} h={40}>Everything your studio needs, <b>billed yearly</b>.</Text>
+      <Rect id="card.bar" name="Bar" x={24} y={120} w={272} h={4} fill="#5b6cff" radius={2} />
+    </Frame>
+  </Page>
+</Crystal>
+```
+
+Parece JSX. Cada tag é uma camada, e o aninhamento é a hierarquia de camadas que você vê no painel de camadas. Strings ficam entre aspas, e números, booleanos e valores JSON ficam entre chaves.
+
+## Como um arquivo é organizado
+
+O elemento raiz `<Crystal>` traz a versão do formato e o tamanho de fonte base do arquivo. Dentro dele, as seções sempre vêm nesta ordem:
+
+| Seção        | O que contém                                                                           |
+| ------------ | -------------------------------------------------------------------------------------- |
+| `<Tokens>`   | Um [conjunto de tokens](/docs/editor/design-tokens) por seção, com os tokens dele      |
+| `<Themes>`   | Grupos de temas e quais conjuntos de tokens cada tema liga                             |
+| `<Programs>` | O código-fonte e os controles dos [programas](/docs/editor/programs) que o arquivo usa |
+| `<Page>`     | Uma por página, na ordem das páginas, com as camadas daquela página                    |
+
+Componentes não têm seção própria. Um conjunto de componentes fica na página dele como qualquer outra camada.
+
+## Camadas
+
+As tags são os tipos de camada que você conhece do canvas:
+
+| Tag                                   | Camada                                                            |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| `Frame`                               | Um frame; a única camada que pode usar auto layout                |
+| `Group`, `Section`                    | Um grupo e uma seção                                              |
+| `Rect`, `Ellipse`, `Polygon`, `Star`  | Formas                                                            |
+| `Line`, `Arrow`, `Path`               | Linhas, setas e caminhos [vetoriais](/docs/editor/vectors)        |
+| `Text`                                | Uma camada de texto, com o conteúdo como marcação inline          |
+| `Image`, `Slice`                      | Uma camada de imagem e uma slice de exportação                    |
+| `ComponentSet`, `Variant`, `Instance` | Um conjunto de componentes, uma de suas variantes e uma instância |
+
+Toda camada tem um `id` e um `name`. Posição e tamanho, `x`, `y`, `w` e `h`, são sempre escritos. Qualquer outro atributo só é escrito quando difere do padrão, então uma camada simples fica curta.
+
+## Atributos
+
+Os atributos usam nomes curtos. Os que você vai encontrar com mais frequência:
+
+| Grupo           | Atributos                                                                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Transformação   | `x`, `y`, `w`, `h`, `rotation`, `flipH`                                                                                 |
+| Aparência       | `fill`, `stroke`, `strokeWidth`, `strokeAlign`, `radius`, `smoothing`, `opacity`, `blend`, `effects`, `visible`, `clip` |
+| Auto layout     | `layout`, `gap`, `padding`, `justify`, `align`, `distribute`, `wrap`, `wSizing`, `hSizing`                              |
+| Filho de layout | `sizeW`, `sizeH`, `minW`, `maxW`, `minH`, `maxH`, `absolute`                                                            |
+| Texto           | `autoResize`, `vAlign`, `truncate`, `maxLines`                                                                          |
+| Componentes     | `axes`, `defaultVariant`, `variant`, `of`, `ofSet`, `layer`, `overrides`, `props`                                       |
+| Tokens          | `bind`, `themes`                                                                                                        |
+
+Uma cor sólida única é escrita em hex, como em `fill="#5b6cff"`. Qualquer coisa mais rica, como um degradê, uma imagem, vários preenchimentos ou um preenchimento de programa, é escrita como um array JSON. Números têm no máximo quatro casas decimais.
+
+### Auto layout
+
+O [auto layout](/docs/editor/frames-and-auto-layout) é escrito do jeito que você o configura no painel de propriedades. Um frame recebe `layout="row"` ou `layout="column"`, com `gap` e `padding` (um número, ou `[top, right, bottom, left]`). `justify` e `align` aceitam `start`, `center`, `end` ou `baseline`; `wSizing` e `hSizing` aceitam `fixed` ou `hug`. Cada filho diz como se dimensiona ao longo do frame com `sizeW` e `sizeH`: `fixed`, `hug` ou `fill`.
+
+```text
+<Frame id="list" name="List" x={40} y={40} w={360} h={200} layout="column" justify="start" align="center" padding={[16,24,16,24]} gap={8} wSizing="fixed" hSizing="hug">
+  <Text id="list.intro" name="Intro" x={0} y={0} w={312} h={60} sizeW="fill" autoResize="auto-height">Ship faster with fewer handoffs.</Text>
+  <Ellipse id="list.dot" name="Dot" x={0} y={0} w={12} h={12} fill="#5b6cff" />
+</Frame>
+```
+
+### Texto
+
+O conteúdo de uma camada `Text` é marcação inline. `<b>`, `<i>`, `<u>` e `<s>` estilizam um trecho; `<span>` dá a um trecho seu próprio `size`, `family`, `weight` ou `fill`. `<p>` cria um parágrafo com `align` e `spacing` próprios, e `<ul>`, `<ol>` e `<li>` criam listas. Escreva `&`, `<` e `>` como `&amp;`, `&lt;` e `&gt;`.
+
+```text
+<Text id="t1" name="Intro" x={0} y={0} w={312} h={60} autoResize="auto-height"><p align="center" spacing={12}>Ship <span size={20} family="Inter" weight={600}>faster</span> with <i>fewer</i> handoffs.</p><ul><li>Tokens</li><li>Components</li></ul></Text>
+```
+
+`autoResize` define como a caixa de texto cresce: `fixed`, `auto-height`, `auto-width` ou `auto-both`.
+
+## Tokens e temas
+
+Dentro de `<Tokens>`, tokens de um mesmo tipo que compartilham um prefixo são escritos como um bloco: o tipo, o prefixo e depois um `name: value;` por token. Um valor pode se referir a outro token entre chaves, e tokens numéricos podem fazer contas. Um token também pode ser escrito sozinho em uma linha como `path: type = value`, com uma descrição opcional depois de `--`.
+
+```text
+<Tokens id="brand" name="Brand">
+  color brand.color {
+    accent: #5b6cff;
+    link: {brand.color.accent};
+  }
+  spacing brand.space {
+    md: 16;
+    lg: {brand.space.md} * 1.5;
+  }
+  brand.radius.card: borderRadius = "12" -- "Cards and dialogs"
+</Tokens>
+```
+
+Os tipos de token são `color`, `number`, `dimension`, `opacity`, `sizing`, `spacing`, `borderRadius`, `strokeWidth`, `fontSize`, `lineHeight`, `letterSpacing`, `fontFamily`, `fontWeight`, `textCase`, `textDecoration`, `boolean`, `typography`, `effect` e `stroke`.
+
+`<Themes>` lista os grupos de temas. Cada `<Theme>` diz quais conjuntos de tokens ele liga, com `"enabled"`, `"reference-only"` ou `"disabled"` para cada conjunto:
+
+```text
+<Themes>
+  <ThemeGroup id="mode" name="Mode" active="light">
+    <Theme id="light" name="Light" sets={{"brand":"enabled"}} />
+    <Theme id="dark-theme" name="Dark" sets={{"brand":"enabled","dark":"enabled"}} />
+  </ThemeGroup>
+</Themes>
+```
+
+Para vincular uma camada a um token, escreva o caminho do token entre chaves como valor do atributo, por exemplo `fill="{brand.color.surface}"` ou `gap="{brand.space.md}"`. O Crystal guarda isso como um vínculo e, quando escreve a camada de volta, mostra o vínculo na forma longa, um atributo `bind={…}` ao lado do valor resolvido.
+
+## Componentes
+
+Um `ComponentSet` declara os eixos de variante e a variante padrão, e contém um `Variant` por combinação. Um `Instance` indica a variante que mostra com `of` e o conjunto com `ofSet`.
+
+```text
+<ComponentSet id="button" name="Button" x={400} y={0} w={120} h={40} defaultVariant="button.default" axes={[{"defaultValue":"Default","id":"state","name":"State","values":["Default","Hover"]}]}>
+  <Variant id="button.default" name="State=Default" x={0} y={0} w={120} h={40} fill="#5b6cff" radius={8} variant={{"state":"Default"}} />
+  <Variant id="button.hover" name="State=Hover" x={0} y={0} w={120} h={40} fill="#4453e6" radius={8} variant={{"state":"Hover"}} />
+</ComponentSet>
+<Instance id="cta" name="Button" x={400} y={80} w={120} h={40} of="button.default" ofSet="button" />
+```
+
+`variant` é indexado pelo `id` do eixo, com um valor por eixo. Um componente com uma única variante usa `axes={[]}` e `variant={{}}`. As mudanças de uma instância nas camadas dela são escritas em `overrides`; veja [Componentes](/docs/editor/components) para entender como os overrides se comportam.
+
+## Programas
+
+`<Programs>` contém a definição de cada programa: o papel dele (`fill` ou `effect`), os controles como `inputs` e o código-fonte SkSL dentro de `<Source>`. Uma camada usa um programa por meio de um preenchimento ou efeito de programa que o identifica pelo `programId` e define os valores dos controles.
+
+```text
+<Programs>
+  <Program id="aurora" name="Aurora" role="fill" inputs={[{"default":1,"label":"Speed","max":4,"min":0,"name":"speed","type":"number"}]}>
+    <Source>uniform float speed; half4 main(float2 p) { return half4(0.2, 0.3, 0.9, 1); }</Source>
+  </Program>
+</Programs>
+```
+
+```text
+<Rect id="glow" name="Glow" x={24} y={80} w={272} h={80} fill={[{"opacity":1,"paint":{"inputs":{"speed":1.5},"programId":"aurora","type":"program"},"visible":true}]} />
+```
+
+## Como os agentes leem arquivos grandes
+
+Os agentes não carregam um arquivo inteiro de uma vez. Eles leem uma janela de uma página: as camadas que pediram, ou a sua seleção, são escritas por completo junto com os pais e os irmãos mais próximos, e todo o resto é recolhido em uma linha. Um contêiner recolhido é escrito como uma tag autofechada seguida de um comentário que conta os filhos dele:
+
+```text
+<Frame id="footer" name="Footer" x={0} y={1800} w={1440} h={320} />{/* 6 children */}
+```
+
+O agente lê uma camada recolhida pelo `id` quando precisa ver o que há dentro. Imagens incorporadas aparecem como uma referência curta, como `src="asset:image/png;sha256=…;bytes=…"`, em vez dos dados, e o agente mantém essa referência como está para preservar a imagem.
+
+## Salve e abra um arquivo .crystal
+
+Um arquivo `.crystal` é um pacote: o design como texto `.crystal`, mais as imagens e fontes que ele usa e um manifesto que as lista. A exportação cria um a partir de qualquer arquivo.
+
+<Steps>
+
+1. No editor, clique no nome do arquivo no topo e escolha **Export .crystal**. No dashboard, você também pode clicar com o botão direito no card de um arquivo e escolher **Export .crystal**.
+2. Escolha onde salvar o arquivo.
+3. Para abri-lo de novo, clique em **Import** no dashboard e escolha **Import .crystal**, ou solte o arquivo `.crystal` na lista de arquivos de um projeto.
+
+</Steps>
+
+Uma importação sempre cria um arquivo novo. Veja [Importação](/docs/files/import) e [Exportação](/docs/files/export) para os detalhes.
+
+<Callout kind='note' title='Só o texto não é um arquivo importável'>
+
+**Import .crystal** lê o arquivo empacotado que **Export .crystal** gera. Um arquivo de texto só com marcação `.crystal` não é um pacote válido, então não pode ser importado diretamente.
+
+</Callout>
+
+## Solução de problemas
+
+### "This is not a valid .crystal file. Try exporting it again."
+
+O arquivo não é um pacote `.crystal` completo, ou é maior do que o Crystal aceita. Exporte de novo a partir do arquivo original e confira se a cópia não foi cortada durante a transferência.
+
+### "This .crystal file contains invalid design data."
+
+O pacote abriu, mas o texto do design tem um erro, como uma tag desconhecida, um atributo com um valor que ele não aceita ou duas camadas com o mesmo `id`. O Crystal lê o texto de forma estrita, então um único erro interrompe a importação. Exporte o design de novo pelo Crystal em vez de editar o texto à mão.
+
+### Posições se moveram uma fração de pixel
+
+O Crystal guarda posições e tamanhos em pixels inteiros. Quando um arquivo importado tem valores fracionados, o Crystal os arredonda e mostra a contagem em **Geometry**, nos avisos da importação.
+
+## E agora?
+
+<Related
+  pages={[
+    'agents/connect-your-agent',
+    'agents/built-in-agent',
+    'files/import',
+    'files/export',
+  ]}
+/>

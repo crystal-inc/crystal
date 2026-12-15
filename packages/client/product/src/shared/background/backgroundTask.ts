@@ -2,7 +2,7 @@
  * A background task: a pure data transform that runs off the editor's
  * thread (`runBackgroundTask`). Its input and output are structured-clone
  * data; byte buffers named in `transfer` move instead of being copied. A task
- * touches no document, scene, store or DOM — whatever cannot be cloned (a Yjs
+ * touches no document, scene, store or DOM: whatever cannot be cloned (a Yjs
  * type, a class instance) is encoded by the task and decoded by its caller.
  *
  * A large output can be sent ahead in PARTS (`context.emit`): each part is a

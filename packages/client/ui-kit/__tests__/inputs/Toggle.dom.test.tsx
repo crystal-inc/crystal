@@ -4,7 +4,7 @@ import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Toggle } from '../../src/inputs/Toggle';
 
-/** Controlled wrapper — Toggle is props-in / callback-out. */
+/** Controlled wrapper: Toggle is props-in / callback-out. */
 function Harness({ initial, label }: { initial: boolean; label: string }) {
   const [on, setOn] = useState(initial);
   return <Toggle aria-label={label} checked={on} onChange={setOn} />;

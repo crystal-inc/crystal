@@ -1,5 +1,5 @@
 /**
- * `CompactSceneGraph` — the scene graph of ONE page over a
+ * `CompactSceneGraph`, the scene graph of ONE page over a
  * {@link CompactDocument}: the same public surface as the Yjs-backed
  * `SceneGraph` (reads, writes, subscriptions, change facts, the recent-change
  * journal, lifecycle hooks, read-your-own-writes inside a batch, the rooted
@@ -12,8 +12,8 @@
  * view and store the result as document ops; the outermost transaction is one
  * batch for the outbox.
  *
- * Publication: every {@link DocumentChange} the document publishes — a local
- * transaction, an acknowledgement, a rejection, another client's batch — runs
+ * Publication: every {@link DocumentChange} the document publishes (a local
+ * transaction, an acknowledgement, a rejection, another client's batch) runs
  * the same five phases the Yjs graph runs on an observer batch: classify node
  * changes, rebuild shadows, project the hierarchy, fire lifecycle hooks, fan
  * out to subscribers (with causal facts in the engine's vocabulary).
@@ -430,8 +430,7 @@ export class CompactSceneGraph
   }
 
   captureSettledChildOrder():
-    | ReadonlyMap<string | null, readonly string[]>
-    | undefined {
+    ReadonlyMap<string | null, readonly string[]> | undefined {
     return this.readState() === null
       ? this.nodeIndex.captureChildOrder()
       : undefined;
@@ -1332,7 +1331,7 @@ export class CompactSceneGraph
     }
   }
 
-  /** Phase 0 — classify a document change for this page (the twin of
+  /** Phase 0: classify a document change for this page (the twin of
    * `scanEvents` + `copyChangeFacts` over Yjs events). */
   private classify(change: DocumentChange): CompactObserverBatch {
     const nodeChanges = new Map<string, MutableObserverNodeChange>();
@@ -1522,7 +1521,7 @@ export class CompactSceneGraph
             const replaced = replacedMembers.has(member);
             // A row / entry edited back to what it held (a field set and
             // cleared again) touches the node but changes nothing a fact
-            // names — as a Yjs map event with no net key change.
+            // names, as a Yjs map event with no net key change.
             if (
               !replaced &&
               unchangedEntry(entry, key, this.store.get('node', id, key))

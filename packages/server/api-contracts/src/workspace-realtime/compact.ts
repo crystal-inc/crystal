@@ -1,5 +1,5 @@
 /**
- * Workspace realtime protocol v4 — the socket of a COMPACT document (`@repo/document-ops`).
+ * Workspace realtime protocol v4: the socket of a COMPACT document (`@repo/document-ops`).
  *
  * v3 carries Yjs updates and bootstraps a client from its state vector; v4 carries compact
  * batches and resumes a client from a CURSOR: the server sequence (and, when the client knows it,
@@ -286,7 +286,7 @@ const ENVELOPE_MAGIC = [0x43, 0x44, 0x52, 0x31]; // "CDR1"
 
 /**
  * The bytes a compact document's snapshot is served as: `"CDR1" | u32 LE n | CDS2 (n bytes) |
- * resource roots` — the compact snapshot (`@repo/document-ops` `openSnapshot`) followed by the
+ * resource roots`: the compact snapshot (`@repo/document-ops` `openSnapshot`) followed by the
  * resources the model does not carry (images, fonts, plugin data, ledgers) as ONE Yjs update
  * (possibly empty). Twin of the server runtime's `encodeCompactRuntimeSnapshot`; a server test
  * pins the two together.

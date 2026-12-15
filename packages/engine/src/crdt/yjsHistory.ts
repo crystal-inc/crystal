@@ -45,7 +45,7 @@ import {
  *
  * Incarnations. A container's incarnation is its Yjs item. Restoring one is a
  * Yjs redo of exactly that item and the items deleted with it, so the
- * restored entity is the original one — every later item that pointed into
+ * restored entity is the original one: every later item that pointed into
  * it, a text change above all, still finds it. This is the shared-document
  * stand-in for clearing a tombstone, which is what the compact store does.
  *
@@ -433,8 +433,7 @@ function forEachStructIn(
 ): boolean {
   for (const [client, ranges] of ds.clients as Map<number, DeleteRange[]>) {
     const structs = store.clients.get(client) as
-      | Array<Y.Item | Y.GC>
-      | undefined;
+      Array<Y.Item | Y.GC> | undefined;
     if (!structs || structs.length === 0) continue;
     const last = structs[structs.length - 1]!;
     const limit = last.id.clock + last.length;
@@ -460,7 +459,7 @@ function forEachStructIn(
  * Every deleted item belongs to exactly one transaction, so the items a
  * retention marks are its own and released with it. Yjs also collects a
  * kept item together with a deleted ancestor (a gc'd type takes its children
- * with it), so the live ancestors of what was deleted are kept too — counted,
+ * with it), so the live ancestors of what was deleted are kept too: counted,
  * because several retentions may lean on the same ancestor, and one of them
  * may later be deleted by a transaction whose retention is released first.
  * Released content is collected at once (outside any transaction), which is

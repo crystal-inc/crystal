@@ -2,7 +2,7 @@
  * crystal's own paint / fill / stroke shapes, defined STRUCTURALLY here.
  *
  * crystal is our own design tool, but the SDK stays NEUTRAL: these mirror
- * `@repo/paint`'s runtime shapes by structure ONLY — there is deliberately NO
+ * `@repo/paint`'s runtime shapes by structure ONLY. There is deliberately NO
  * `@repo/*` import, so the SDK never takes a dependency on the host engine. A
  * value produced against these interfaces is assignable to the real engine
  * types at the host boundary because the fields line up 1:1.
@@ -20,7 +20,7 @@ import type { ImageAdjustments, ImageCropTransform } from '../../image';
 import type { NeutralVariableValue } from '../../variable';
 
 // crystal's per-fill/stroke/effect blend adds the two render-core-only modes on
-// top of the neutral 16 — `linear-dodge` (native Skia `Plus`) and `linear-burn`
+// top of the neutral 16: `linear-dodge` (native Skia `Plus`) and `linear-burn`
 // (a custom SkSL blender). They are crystal-SPECIFIC: the neutral cross-host set
 // stays the 16 CSS modes, and a node-LEVEL blend still degrades an out-of-16
 // value at `assertNeutralBlendMode` (adapter). This mirrors the engine's
@@ -42,21 +42,21 @@ export interface CrystalColorStop {
   color: CrystalRGBA;
 }
 
-/** How a crystal image paint fits its node's box — mirrors `@repo/paint`'s `ImageScaleMode` 1:1. */
+/** How a crystal image paint fits its node's box: mirrors `@repo/paint`'s `ImageScaleMode` 1:1. */
 export type CrystalImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
 
-/** A program input value — mirrors `@repo/paint`'s `ProgramInputValue`. */
+/** A program input value: mirrors `@repo/paint`'s `ProgramInputValue`. */
 export type CrystalProgramInputValue = number | boolean | readonly number[];
 
 /**
- * A crystal paint — mirrors `@repo/paint`'s `Paint` union by STRUCTURE (every
+ * A crystal paint: mirrors `@repo/paint`'s `Paint` union by STRUCTURE (every
  * concrete kind, so an engine `Paint` is assignable straight across at the host
  * boundary). crystal is ANGLE-BASED for linear gradients (a CSS-style degrees
  * value, no matrix / endpoint pair), which is why the crystal converter is the
  * simplest of the three (~1:1).
  *
  * The NEUTRAL SDK paint (`../../paint`) is solid / linear / radial / image, so
- * angular and diamond have NO neutral representation — reading one
+ * angular and diamond have NO neutral representation, reading one
  * degrades HONESTLY (`convertPaintToNeutral` throws a typed `Unavailable`), never
  * a silent drop. They live in this crystal-native union anyway so an engine `Paint`
  * carrying them is faithfully typed here (not force-narrowed via a cast).
@@ -117,9 +117,9 @@ export type CrystalGradientTransform = [
 
 /**
  * A crystal fill wrapper: a paint plus its display flags. Mirrors `@repo/paint`'s
- * `Fill` by STRUCTURE — the optional `blendMode` / `referenceId` are the same
+ * `Fill` by STRUCTURE: the optional `blendMode` / `referenceId` are the same
  * lazy handles the engine carries, so an engine `Fill` is assignable straight
- * across (they don't cross into the neutral IR — `toNeutralFill` reads only the
+ * across (they don't cross into the neutral IR: `toNeutralFill` reads only the
  * paint + opacity).
  */
 export interface CrystalFill {
@@ -128,7 +128,7 @@ export interface CrystalFill {
   visible: boolean;
   /** Per-fill compositing mode (mirrors the engine's `Fill.blendMode`; a crystal `BlendMode` string). */
   blendMode?: CrystalBlendMode;
-  /** Lazy external-reference handle (mirrors the engine's `Fill.referenceId`) — variable binding / animation / override. */
+  /** Lazy external-reference handle (mirrors the engine's `Fill.referenceId`): variable binding / animation / override. */
   referenceId?: string;
 }
 
@@ -139,7 +139,7 @@ export interface CrystalStroke {
   width: number;
   /**
    * Native per-side stroke widths (independent top/right/bottom/left). Mirrors the
-   * engine's per-side `StrokeWeight` (`{ kind: 'per-side', values }`) by structure —
+   * engine's per-side `StrokeWeight` (`{ kind: 'per-side', values }`) by structure:
    * absent = a uniform weight (`{ kind: 'uniform' }`). The host maps `{ width, perSideWidth? }`
    * onto the engine's `StrokeWeight` union at the boundary.
    */
@@ -157,7 +157,7 @@ export interface CrystalStroke {
   referenceId?: string;
 }
 
-/** A crystal corner radius — uniform, or a per-corner bag (mirrors the engine's `CornerRadiusComponent`). */
+/** A crystal corner radius: uniform, or a per-corner bag (mirrors the engine's `CornerRadiusComponent`). */
 export type CrystalCornerRadius =
   | { radius: number }
   | {
@@ -168,7 +168,7 @@ export type CrystalCornerRadius =
     };
 
 /**
- * A crystal program effect — mirrors `@repo/paint`'s `ProgramEffect` by structure.
+ * A crystal program effect: mirrors `@repo/paint`'s `ProgramEffect` by structure.
  * The neutral SDK has no equivalent, so reading one degrades with a typed `Unavailable`.
  */
 export interface CrystalProgramEffect {
@@ -180,7 +180,7 @@ export interface CrystalProgramEffect {
 }
 
 /**
- * A crystal layer effect — mirrors `@repo/paint`'s `Effect` by structure. `color` /
+ * A crystal layer effect: mirrors `@repo/paint`'s `Effect` by structure. `color` /
  * `offset` / `spread` are shadow-only; `blur` / `backgroundBlur` carry just `radius`.
  */
 export interface CrystalEffect {
@@ -204,10 +204,10 @@ export interface CrystalEffect {
 // therefore BUFFERS mutations into a `CrystalHandle` during the engine's sync
 // apply pass and translates the buffered stream into awaited `surface.*` calls
 // in `flush`. These interfaces mirror `@repo/workspace`'s `WorkspaceActions`
-// STRUCTURALLY — no `@repo/*` import.
+// STRUCTURALLY: no `@repo/*` import.
 // ---------------------------------------------------------------------------
 
-/** crystal's operation-result envelope — mirrors `OperationResult<T>` by structure. */
+/** crystal's operation-result envelope: mirrors `OperationResult<T>` by structure. */
 export interface CrystalOpResult<T = unknown> {
   ok: boolean;
   data?: T;
@@ -216,7 +216,7 @@ export interface CrystalOpResult<T = unknown> {
 
 /**
  * The narrow async command surface the crystal host injects. Mirrors the subset of
- * `WorkspaceActions` this adapter needs — a new node is ONE `insertNode` carrying
+ * `WorkspaceActions` this adapter needs: a new node is ONE `insertNode` carrying
  * the full component bag; edits to an existing node use the canonical node,
  * component, collection, hierarchy, and text commands. Reads (`getNodeSnapshot`
  * / `getSelection`) are synchronous snapshots.
@@ -246,7 +246,7 @@ export interface CrystalSurface {
     parentId: string | null;
     // `name` is a node-LEVEL field on crystal's real `InsertNodeInput.node`
     // (`Omit<Partial<BaseNode>, 'components'> & { type; components? }` carries a
-    // top-level `name`), so a created node can be named in the same command — it
+    // top-level `name`), so a created node can be named in the same command. It
     // is NOT a component patch.
     node: {
       type: ReadableNodeKind;
@@ -296,12 +296,12 @@ export interface CrystalSurface {
     text: string;
   }): Promise<CrystalOpResult>;
   /**
-   * Set ONE resolved component/variant property on an instance node — mirrors
+   * Set ONE resolved component/variant property on an instance node: mirrors
    * apps/web's `setInstanceProperty` surface op (writes `componentProperties.values[defId]`
    * and, when the def is a VARIANT axis, recomputes the active variant). A DEDICATED
    * method (NOT `updateComponent`) precisely because crystal's `updateComponent`
    * "component" is the ECS component bag (transform / appearance / …), whereas THIS
-   * writes a DESIGN component property — see the note on {@link CrystalHandle.componentProperties}.
+   * writes a DESIGN component property; see the note on {@link CrystalHandle.componentProperties}.
    */
   setInstanceProperty(input: {
     nodeId: string;
@@ -323,7 +323,7 @@ export interface CrystalSurface {
   } | null;
   getSelection(): readonly string[];
 
-  // --- RICH reads (async) — the substrate for reading plugins (R1). ---
+  // --- RICH reads (async): the substrate for reading plugins (R1). ---
   //
   // A `CrystalRichNode` is the scalar snapshot's SUPERSET, carrying the host fills /
   // strokes / corner / effects / blend / hierarchy assignable straight off a real
@@ -338,7 +338,7 @@ export interface CrystalSurface {
 }
 
 /**
- * A crystal node hydrated to its RICH readable shape — the host-side twin of the
+ * A crystal node hydrated to its RICH readable shape: the host-side twin of the
  * neutral `RichNodeSnapshot`. Assignable straight off a real `BaseNode` (crystal
  * node types ARE the neutral kinds 1:1; fills/strokes/effects mirror `@repo/paint`;
  * hierarchy is parent-link + a `childrenIds` list). The adapter maps this into the
@@ -366,13 +366,13 @@ export interface CrystalRichNode {
   characters?: string;
   renderedBounds?: { x: number; y: number; width: number; height: number };
   /**
-   * Present ONLY on a variant / instance node — the resolved VARIANT-axis values,
+   * Present ONLY on a variant / instance node: the resolved VARIANT-axis values,
    * keyed by the property's stable crystal key. The host (apps/web) resolves the
    * instance's active variant into its axis coordinates and hands them across here.
    */
   variantProperties?: Record<string, string>;
   /**
-   * Present ONLY on an instance node — the typed component properties, keyed by
+   * Present ONLY on an instance node: the typed component properties, keyed by
    * `def.id`. The host resolves each `componentProperties.values[defId]` against the
    * set's `componentPropertyDefs` to attach the def `type`, so the neutral snapshot
    * carries `{ type, value }` per entry.
@@ -386,27 +386,27 @@ export interface CrystalRichNode {
 /**
  * The buffered handle a crystal commit accumulates. Nothing is sent to `surface`
  * until `flush`:
- * - `refKind` — `'new'` (created in this stream, `realId` filled after flush's
+ * - `refKind`: `'new'` (created in this stream, `realId` filled after flush's
  *   `insertNode`) vs `'existing'` (pre-hydrated external ref, `realId` from the
  *   start).
- * - `name` — the node-LEVEL name (NOT a component). Buffered here from a
+ * - `name`: the node-LEVEL name (NOT a component). Buffered here from a
  *   `set-scalar 'name'`; flush carries it through `insertNode` for a new node or
  *   the canonical `updateNode` command for an existing node.
- * - `components` — per-component patch bags keyed by component name
+ * - `components`: per-component patch bags keyed by component name
  *   (`transform` / `appearance` / `cornerRadius`), each a partial of that
  *   component's fields.
- * - `fills` / `strokes` / `effects` — buffered collection items (full crystal
+ * - `fills` / `strokes` / `effects`: buffered collection items (full crystal
  *   fill/stroke/effect objects).
- * - `componentProperties` — buffered DESIGN component-property writes (`defId → value`),
+ * - `componentProperties`: buffered DESIGN component-property writes (`defId → value`),
  *   drained by flush through `surface.setInstanceProperty`. NAMING-COLLISION NOTE:
  *   this is NOT the `components` bag above. `components` holds crystal's ECS COMPONENTS
  *   (the `transform` / `appearance` / `cornerRadius` data-carriers written via
  *   `updateComponent`); `componentProperties` holds DESIGN COMPONENT properties (the
  *   variant / boolean / text / instance-swap knobs of a component instance). Two
- *   unrelated meanings of the word "component" — kept in separate fields, drained by
+ *   unrelated meanings of the word "component": kept in separate fields, drained by
  *   separate surface methods (`updateComponent` vs `setInstanceProperty`), so a future
  *   reader never conflates the ECS bag with the design-component property model.
- * - `removed` — a delete was requested for this handle.
+ * - `removed`: a delete was requested for this handle.
  */
 export interface CrystalHandle {
   refKind: 'new' | 'existing';

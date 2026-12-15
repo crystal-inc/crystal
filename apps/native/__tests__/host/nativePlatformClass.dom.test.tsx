@@ -42,7 +42,7 @@ describe('applyNativePlatformClass', () => {
     expect(stopTracking).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves iOS unstyled — it has no titlebar to clear', async () => {
+  it('leaves iOS unstyled: it has no titlebar to clear', async () => {
     invoke.mockResolvedValue('ios');
 
     applyNativePlatformClass(document);

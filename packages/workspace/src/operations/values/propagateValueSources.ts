@@ -8,7 +8,7 @@
  * affected node and re-run `resolveAndWriteSource` per entry so the cached
  * component value tracks the new resolution.
  *
- * This is pure doc / index / store / graph orchestration — no React, no editor
+ * This is pure doc / index / store / graph orchestration: no React, no editor
  * state. It lives in `@repo/workspace` because it composes the
  * `ValueSourceIndex`, the `TokenStore`, and each page's `SceneGraph` write
  * path, all of which are workspace-owned.
@@ -160,7 +160,7 @@ export function propagateAllValueSources(
  * binding whose layer no longer takes edits (an override on a layer its new
  * source does not draw) keeps its last value and records why. Only a binding
  * DECLARED by the same write, listed in `declared`, refuses it when its layer
- * cannot take it — the declaration itself is the invalid input.
+ * cannot take it: the declaration itself is the invalid input.
  */
 export function propagateConsumerValueSources(
   doc: ValueSourceWorkspace,
@@ -362,8 +362,8 @@ function nodesNamingTokenThemes(
 /**
  * The consumers whose Token Theme override chain can pass through `roots`:
  * each root's subtree and, when that subtree sits in or holds a component set,
- * every instance that renders the set — through its source or a slot swapped
- * to it — transitively. Use after a node's own override or its place in the
+ * every instance that renders the set, through its source or a slot swapped
+ * to it, transitively. Use after a node's own override or its place in the
  * tree changes. Each node and set is visited once per call.
  */
 export function consumersInTokenThemeScope(
@@ -558,10 +558,10 @@ export function reconcileAllPropertySourceDiagnostics(
 /**
  * Walk up from `nodeId` through the graph and merge every ancestor's
  * `themeOverrides.overrides` map (nearest ancestor wins per
- * collection). Returns `null` when no ancestor has overrides — callers
+ * collection). Returns `null` when no ancestor has overrides: callers
  * should fall back to the global flat context in that case.
  *
- * Ported verbatim from the former client propagation helper — the
+ * Ported verbatim from the former client propagation helper: the
  * `themeOverrides` component is unchanged.
  */
 function resolveAndWriteConsumer(

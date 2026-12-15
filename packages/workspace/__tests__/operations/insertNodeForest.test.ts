@@ -41,7 +41,7 @@ function makeRect(id: string, parentId: string | null = null): BaseNode {
 }
 
 describe('insertNodeForest', () => {
-  it('inserts a parents-first node array into the scene — every node lands', () => {
+  it('inserts a parents-first node array into the scene: every node lands', () => {
     const scene = createStandaloneSceneGraph();
     const nodes = [makeFrame('f1'), makeRect('r1', 'f1'), makeRect('r2', 'f1')];
 

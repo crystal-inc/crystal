@@ -1,6 +1,6 @@
 /**
  * The text editor overlay sits where the canvas DRAWS the node: the effective
- * scene, auto layout settled privately included — not where the document
+ * scene, auto layout settled privately included, not where the document
  * last stored the node.
  */
 import { afterEach, expect, it } from 'vitest';

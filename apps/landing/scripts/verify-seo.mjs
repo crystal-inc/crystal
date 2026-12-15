@@ -13,28 +13,44 @@ async function check(name, run) {
     console.error(`FAIL ${name}: ${e.message}`);
   }
 }
-for (const path of ['/', '/waitlist', '/privacy', '/terms'])
+for (const path of [
+  '/',
+  '/pricing',
+  '/contact',
+  '/privacy',
+  '/terms',
+  '/blog',
+  '/docs',
+])
   await check(path, async () => {
     const r = await fetch(base + path);
     assert.equal(r.status, 200);
     const doc = new JSDOM(await r.text(), {
       virtualConsole: new VirtualConsole(),
     }).window.document;
-    assert.equal(doc.querySelectorAll('link[rel=canonical]').length, 1);
+    // Crawlers and audits read metadata from <head> only: a tag streamed
+    // into <body> (rel=canonical above all) is ignored.
+    const head = doc.head;
+    assert(head.querySelector('title')?.textContent, 'title in <head>');
+    assert(
+      head.querySelector('meta[name="description"]')?.content,
+      'description in <head>',
+    );
+    assert.equal(head.querySelectorAll('link[rel=canonical]').length, 1);
     assert.equal(
-      doc.querySelector('link[rel=canonical]').href,
+      head.querySelector('link[rel=canonical]').href,
       'https://crystal.design' + (path === '/' ? '/' : path),
     );
     assert.equal(
-      new URL(doc.querySelector('meta[property="og:url"]').content).href,
+      new URL(head.querySelector('meta[property="og:url"]').content).href,
       'https://crystal.design' + path,
     );
     assert.equal(
-      doc.querySelector('meta[property="og:title"]').content,
+      head.querySelector('meta[property="og:title"]').content,
       doc.title,
     );
     assert.equal(
-      doc.querySelector('meta[name="twitter:title"]').content,
+      head.querySelector('meta[name="twitter:title"]').content,
       doc.title,
     );
     assert.equal(doc.querySelectorAll('h1').length, 1);
@@ -50,10 +66,23 @@ for (const path of ['/', '/waitlist', '/privacy', '/terms'])
       assert(
         data.some((x) => x['@type'] === 'WebSite' && x.name === 'Crystal'),
       );
+      const app = data.find((x) => x['@type'] === 'SoftwareApplication');
+      assert(app, 'Missing SoftwareApplication data');
+      assert.equal(app.offers?.price, '0');
+      // The FAQ data must be the questions the page shows.
+      const faq = data.find((x) => x['@type'] === 'FAQPage');
+      assert(faq, 'Missing FAQPage data');
+      const shown = [...doc.querySelectorAll('#faq h3')].map(
+        (x) => x.textContent,
+      );
+      assert.deepEqual(
+        faq.mainEntity.map((q) => q.name),
+        shown,
+      );
       for (const phrase of [
-        'Less repetition. More imagination.',
-        'Everything you need to design.',
-        'Your next idea starts here.',
+        'with an AI agent built in.',
+        'Design with an agent',
+        'Free, unlimited MCP for your own agents',
       ])
         assert(
           doc.querySelector('main').textContent.includes(phrase),
@@ -66,9 +95,28 @@ await check('sitemap', async () => {
   assert.equal(r.status, 200);
   const d = new JSDOM(await r.text(), { contentType: 'text/xml' }).window
     .document;
+  const locs = [...d.querySelectorAll('loc')].map((x) => x.textContent);
+  // A translated page is listed in every language, its own address each.
+  const languages = ['', '/zh', '/hi', '/ja', '/es', '/pt'];
+  const unprefixed = (loc) =>
+    new URL(loc).pathname.replace(/^\/(zh|hi|ja|es|pt)(?=\/|$)/, '') || '/';
+  // Published posts and docs pages are listed too; each must be a real page.
+  const contentPages = locs.filter((x) =>
+    /^\/(blog|docs)\//.test(unprefixed(x)),
+  );
+  for (const loc of contentPages) {
+    const page = await fetch(base + new URL(loc).pathname);
+    assert.equal(page.status, 200, `${loc} is in the sitemap but not served`);
+  }
+  const translatedPages = ['/pricing', '/contact', '/blog', '/docs'];
   assert.deepEqual(
-    [...d.querySelectorAll('loc')].map((x) => x.textContent).sort(),
-    ['/', '/waitlist', '/privacy', '/terms']
+    locs.filter((x) => !contentPages.includes(x)).sort(),
+    [
+      ...languages.map((l) => l || '/'),
+      ...translatedPages.flatMap((p) => languages.map((l) => l + p)),
+      '/privacy',
+      '/terms',
+    ]
       .map((p) => 'https://crystal.design' + p)
       .sort(),
   );
@@ -80,7 +128,12 @@ await check('robots', async () => {
     (await r.text()).includes('Sitemap: https://crystal.design/sitemap.xml'),
   );
 });
-for (const path of ['/invite', '/download', '/editor-embed.html', '/editor-agent-embed.html'])
+for (const path of [
+  '/invite',
+  '/download',
+  '/scenes/agent-turn.html',
+  '/scenes/hero-editor.html',
+])
   await check(path, async () => {
     const r = await fetch(base + path);
     assert.equal(r.status, 200);
@@ -89,6 +142,48 @@ for (const path of ['/invite', '/download', '/editor-embed.html', '/editor-agent
     }).window.document;
     assert(d.querySelector('meta[name=robots]')?.content.includes('noindex'));
   });
+await check('llms.txt', async () => {
+  const r = await fetch(base + '/llms.txt');
+  assert.equal(r.status, 200);
+  assert(r.headers.get('content-type').startsWith('text/markdown'));
+  const text = await r.text();
+  assert(
+    text.startsWith('# Crystal\n\n> '),
+    'llms.txt must open with name and summary',
+  );
+  assert(text.includes('## FAQ'));
+});
+await check('languages', async () => {
+  const r = await fetch(base + '/ja/pricing');
+  assert.equal(r.status, 200);
+  const doc = new JSDOM(await r.text()).window.document;
+  assert.equal(doc.documentElement.lang, 'ja');
+  const canonical = doc.head.querySelector('link[rel=canonical]')?.href;
+  assert(canonical?.endsWith('/ja/pricing'), `canonical ${canonical}`);
+  const languages = [
+    ...doc.head.querySelectorAll('link[rel=alternate][hreflang]'),
+  ].map((x) => x.getAttribute('hreflang'));
+  for (const tag of ['en', 'zh-Hans', 'hi', 'ja', 'es', 'pt-BR', 'x-default'])
+    assert(languages.includes(tag), `Missing hreflang ${tag}`);
+  // A reader in Japan is sent to Japanese, unless they chose otherwise.
+  const geo = await fetch(base + '/pricing', {
+    headers: { 'cf-ipcountry': 'JP' },
+    redirect: 'manual',
+  });
+  assert.equal(geo.status, 307);
+  assert(geo.headers.get('location').endsWith('/ja/pricing'));
+  assert.match(geo.headers.get('cache-control') ?? '', /no-store/);
+  const chosen = await fetch(base + '/pricing', {
+    headers: { 'cf-ipcountry': 'JP', cookie: 'crystal-locale=en' },
+    redirect: 'manual',
+  });
+  assert.equal(chosen.status, 200);
+  const english = await fetch(base + '/en/pricing', { redirect: 'manual' });
+  assert.equal(english.status, 308);
+  // The legal pages are in English only.
+  const legal = await fetch(base + '/ja/terms', { redirect: 'manual' });
+  assert.equal(legal.status, 308);
+});
 await check('true 404', async () =>
   assert.equal((await fetch(base + '/does-not-exist-seo-audit')).status, 404),
 );

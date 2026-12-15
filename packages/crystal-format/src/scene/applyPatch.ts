@@ -116,14 +116,13 @@ const PLACEMENT_COMPONENTS = new Set<keyof NodeComponents>([
   'componentVariant',
 ]);
 
-/** Reads `components[key][key]` — every collection component nests its array under its own key. */
+/** Reads `components[key][key]`: every collection component nests its array under its own key. */
 function collectionItemsOf<K extends CollectionKey>(
   components: NodeComponents,
   key: K,
 ): readonly CollectionItem<K>[] {
   const container = components[key] as
-    | { readonly [P in K]?: readonly CollectionItem<K>[] }
-    | undefined;
+    { readonly [P in K]?: readonly CollectionItem<K>[] } | undefined;
   return container?.[key] ?? [];
 }
 
@@ -184,12 +183,12 @@ class Writer {
   readonly rejected: ApplyRejection[] = [];
   readonly createdRoots: string[] = [];
   /**
-   * Ids whose own `add` op in THIS patch was rejected — never created, so a
+   * Ids whose own `add` op in THIS patch was rejected, never created, so a
    * later `add` naming one as `parentId` is genuinely missing its parent.
    * Deliberately narrower than "every rejected id": a `set`/`move`/`text`/…
    * rejection on an EXISTING node leaves that node exactly as it was, so it
    * remains a perfectly valid parent for a later `add` and must not land
-   * here — and neither should a token's composite `setId/path` key, which
+   * here, and neither should a token's composite `setId/path` key, which
    * lives in a different namespace entirely.
    */
   readonly notCreated = new Set<string>();
@@ -199,12 +198,12 @@ class Writer {
   /**
    * Per-op state left by `prepareTokenSetRenames` for a `tokenSet update` op
    * that carries a `name`: the set's ORIGINAL name (to restore if the FINAL
-   * rename below is rejected — the document must never keep the set parked
+   * rename below is rejected: the document must never keep the set parked
    * on a `crystal-tmp-…` placeholder) and whether the pre-pass's OWN attempt
    * to park it there failed. Keyed by the exact op object (`applyPatch`'s
    * `patch` array is walked by both the pre-pass and the main loop without
-   * ever being copied), so two update ops on the same set id in one patch —
-   * unusual, but not excluded by the type — cannot be confused with each other.
+   * ever being copied), so two update ops on the same set id in one patch
+   * (unusual, but not excluded by the type) cannot be confused with each other.
    */
   readonly renamePreps = new Map<
     CrystalPatchOp,
@@ -311,7 +310,7 @@ class Writer {
   /**
    * One op's unexpected engine throw is that op's rejection, never the whole patch's:
    * an escaping error would roll the entire atomic back. (A throw part-way through an
-   * op can leave that op's earlier writes in place — Yjs has no nested rollback — so
+   * op can leave that op's earlier writes in place (Yjs has no nested rollback) so
    * each op validates before it writes, and this guard is the backstop.)
    */
   dispatchGuarded(op: CrystalPatchOp): void {
@@ -441,7 +440,7 @@ class Writer {
     const graph = this.graphOf(node.pageId);
     if (!graph)
       return rejectAdd('missing-page', `page "${node.pageId}" does not exist`);
-    // An id already live in SOME graph is a genuine collision — the node it names exists,
+    // An id already live in SOME graph is a genuine collision: the node it names exists,
     // so it is NOT "not created" and stays a valid parent for anything that references it.
     if (this.nodePages(node.id).length > 0)
       return this.reject(
@@ -804,7 +803,7 @@ class Writer {
       );
     const current = graph.getChildIds(op.parentId);
     // Move only the ids outside the longest run that is already in order, each to just after
-    // its target predecessor — the fewest writes any reorder can make (moving one of 1000
+    // its target predecessor: the fewest writes any reorder can make (moving one of 1000
     // siblings is one `moveNode`, not 999). `live` mirrors the graph's order as the moves land.
     // `moveNode`'s index counts the siblings WITH the moved node still among them.
     const final = reorderedSiblings(current, op.order);
@@ -899,7 +898,7 @@ class Writer {
 
   /**
    * A temp name guaranteed unique against every set name that currently
-   * exists — a real set could already be named `crystal-tmp-<id>` (this
+   * exists: a real set could already be named `crystal-tmp-<id>` (this
    * happened in review: a swap collided with a pre-existing set that had
    * that exact name and the collision was swallowed). Counts up from the
    * plain form until `getSets()` has no set holding the candidate.
@@ -915,7 +914,7 @@ class Writer {
 
   /**
    * A patch that swaps two Token Set names emits two independent `tokenSet
-   * update` ops, each naming the OTHER set's CURRENT name — applying them in
+   * update` ops, each naming the OTHER set's CURRENT name: applying them in
    * patch order would have the first collide with a name the second set
    * still holds (`store.addSet`/`updateSet` reject a name already owned by a
    * different set). Renaming every set that IS about to be renamed to a
@@ -924,7 +923,7 @@ class Writer {
    * order once the main loop reaches each op.
    *
    * Records, per op, the set's ORIGINAL name (so a later-rejected FINAL
-   * rename can restore it — see `applyTokenSetRename`) and whether the temp
+   * rename can restore it; see `applyTokenSetRename`) and whether the temp
    * rename itself failed. A failed temp rename is NOT swallowed: the set
    * never left its original name, `applyTokenSetRename` reports it as an
    * `engine-error` and skips the final rename outright.
@@ -957,7 +956,7 @@ class Writer {
    * failed, the set never left its original name and this rejects outright
    * without touching it again. If the FINAL rename is rejected (duplicate or
    * invalid name), the set is restored to the ORIGINAL name `prepareTokenSetRenames`
-   * captured — the document must never keep a `crystal-tmp-…` name — and a
+   * captured (the document must never keep a `crystal-tmp-…` name) and a
    * SECOND `engine-error` names the set if that restore also fails.
    */
   applyTokenSetRename(
@@ -1002,7 +1001,7 @@ class Writer {
    * comment on `TokenStore`): asserting one set's override clears every
    * active Token Theme AND rewrites every OTHER set's persisted status to
    * whatever its Theme-derived EFFECTIVE status happened to be at that
-   * instant — silently freezing a Theme's override as a manual fallback for
+   * instant; silently freezing a Theme's override as a manual fallback for
    * sets nobody asked to touch. There is no lower-level API that writes the
    * persisted status alone (`ops/setOps.ts`'s `setTokenSetStatus` is the only
    * writer of `ySetStatuses`), so this captures every set's manual fallback
@@ -1151,13 +1150,13 @@ class Writer {
 
   /**
    * A rejected group or theme write used to `return` immediately, silently
-   * abandoning every LATER group in `op.groups` — including their active
-   * Theme selections — for the sake of one earlier failure. Every group is
+   * abandoning every LATER group in `op.groups`, including their active
+   * Theme selections, for the sake of one earlier failure. Every group is
    * now attempted regardless of an earlier one's outcome; a failure is
    * recorded and the loop moves on (`continue`), and the whole op counts as
    * applied only when nothing was rejected. A group whose OWN record failed
-   * skips its themes and active-Theme entirely — nothing in it can be
-   * trusted without that record — and a group whose active Theme is one of
+   * skips its themes and active-Theme entirely (nothing in it can be
+   * trusted without that record) and a group whose active Theme is one of
    * the themes that failed to write skips ONLY the active-Theme selection
    * (`setActiveTokenTheme` throws for a theme id the store doesn't have),
    * leaving whatever was active before untouched rather than crashing.

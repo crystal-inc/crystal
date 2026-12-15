@@ -25,9 +25,7 @@ export type AutoLayoutConformanceOracle =
   | 'documented-scope-decision';
 
 export type AutoLayoutConformanceProfile =
-  | 'web-chromium'
-  | 'macos-embedded'
-  | 'node';
+  'web-chromium' | 'macos-embedded' | 'node';
 
 export interface AutoLayoutConformanceEntry {
   readonly id: string;

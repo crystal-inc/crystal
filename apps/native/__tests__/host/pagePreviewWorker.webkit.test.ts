@@ -12,9 +12,9 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 /**
- * The app's REAL page preview worker — started exactly as `vite.config.ts`
+ * The app's REAL page preview worker (started exactly as `vite.config.ts`
  * builds or serves it (an inlined Blob worker in a build, a Blob module worker
- * importing the served module in dev) — driven in WebKit from a page on ANOTHER
+ * importing the served module in dev)) driven in WebKit from a page on ANOTHER
  * origin than the one serving the modules, as `native:dev` runs. It renders a
  * two-page document on an `OffscreenCanvas` with render-core's wasm handed in
  * by the page, and each page comes back as a 720 × 450 JPEG with something on it.

@@ -27,8 +27,8 @@ async function seedFromFixture(
   await harness.input.keyboard.press('Escape');
 }
 
-describe('editor text creation properties — canvas selection', () => {
-  it('TXT-DEF-004 + TXT-DEF-037 — selection is captured before its source is deleted', async () => {
+describe('editor text creation properties: canvas selection', () => {
+  it('TXT-DEF-004 + TXT-DEF-037: selection is captured before its source is deleted', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await selectNode(harness, TEXT_FIXTURE.bold30);
@@ -42,7 +42,7 @@ describe('editor text creation properties — canvas selection', () => {
     });
   });
 
-  it('TXT-DEF-006 — equal text nodes in a multi-selection capture one common snapshot', async () => {
+  it('TXT-DEF-006: equal text nodes in a multi-selection capture one common snapshot', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await selectNode(harness, TEXT_FIXTURE.same44A);
@@ -59,7 +59,7 @@ describe('editor text creation properties — canvas selection', () => {
     });
   });
 
-  it('TXT-DEF-010 — a mixed editor range cannot overwrite a seeded snapshot', async () => {
+  it('TXT-DEF-010: a mixed editor range cannot overwrite a seeded snapshot', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedFromFixture(harness, TEXT_FIXTURE.bold30);
@@ -78,7 +78,7 @@ describe('editor text creation properties — canvas selection', () => {
     });
   });
 
-  it('TXT-DEF-011 — a mixed whole-editor selection cannot overwrite a seeded snapshot', async () => {
+  it('TXT-DEF-011: a mixed whole-editor selection cannot overwrite a seeded snapshot', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedFromFixture(harness, TEXT_FIXTURE.bold30);
@@ -93,7 +93,7 @@ describe('editor text creation properties — canvas selection', () => {
     });
   });
 
-  it('TXT-DEF-012 — a mixed whole text node on canvas cannot overwrite a seeded snapshot', async () => {
+  it('TXT-DEF-012: a mixed whole text node on canvas cannot overwrite a seeded snapshot', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedFromFixture(harness, TEXT_FIXTURE.bold30);
@@ -107,7 +107,7 @@ describe('editor text creation properties — canvas selection', () => {
     });
   });
 
-  it('TXT-DEF-013 + TXT-DEF-014 — a valid source survives a later mixed select-all', async () => {
+  it('TXT-DEF-013 + TXT-DEF-014: a valid source survives a later mixed select-all', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await selectNode(harness, TEXT_FIXTURE.mixedInline);
@@ -122,7 +122,7 @@ describe('editor text creation properties — canvas selection', () => {
     });
   });
 
-  it('TXT-DEF-024 — one mixed field rejects the complete snapshot', async () => {
+  it('TXT-DEF-024: one mixed field rejects the complete snapshot', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedFromFixture(harness, TEXT_FIXTURE.bold30);
@@ -136,7 +136,7 @@ describe('editor text creation properties — canvas selection', () => {
     });
   });
 
-  it('TXT-DEF-016 — a non-text-only selection leaves text properties unchanged', async () => {
+  it('TXT-DEF-016: a non-text-only selection leaves text properties unchanged', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.mixedInline);
@@ -151,7 +151,7 @@ describe('editor text creation properties — canvas selection', () => {
     });
   });
 
-  it('TXT-DEF-038 — a text plus non-text selection ignores the non-text node', async () => {
+  it('TXT-DEF-038: a text plus non-text selection ignores the non-text node', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await selectNode(harness, TEXT_FIXTURE.regular12);

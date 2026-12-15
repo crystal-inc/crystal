@@ -17,7 +17,7 @@ use crate::scene::shapes_pool::ShapesPool;
 
 use super::{base_shape, contains, emit, is_pdf, page_and_base};
 
-/// A `PdfFontEmbedder` that always fails with a fixed reason — lets the
+/// A `PdfFontEmbedder` that always fails with a fixed reason: lets the
 /// hard-error paths (prohibited / unrecoverable bytes) be driven end-to-end
 /// without needing a real restricted / broken font on disk.
 struct FailingEmbedder(FontEmbedError);
@@ -28,7 +28,7 @@ impl PdfFontEmbedder for FailingEmbedder {
 }
 
 /// Build a single-span text node + its laid-out `CachedText` (bundled Inter),
-/// keyed by id, for the glyph-outline tests. No GPU — `layout_text` is CPU.
+/// keyed by id, for the glyph-outline tests. No GPU: `layout_text` is CPU.
 fn text_shape_with_layout(id: u32, s: &str, w: f32, h: f32) -> (Shape, HashMap<u32, CachedText>) {
     use crate::text::doc::{TextData, TextParagraph, TextSpan};
     let span = TextSpan {
@@ -135,7 +135,7 @@ fn text_node_with_layout_embeds_a_font_not_just_paths() {
     );
 
     // The upgrade over Task 5.3: the font PROGRAM is embedded (a FontFile), and
-    // the text is a real Type0/CIDFontType2 font — NOT filled outline paths.
+    // the text is a real Type0/CIDFontType2 font; NOT filled outline paths.
     assert!(
         contains(&bytes, b"FontFile"),
         "an embedded font program (FontFile) must be present"
@@ -154,7 +154,7 @@ fn text_node_with_layout_embeds_a_font_not_just_paths() {
 
 #[test]
 fn unicode_text_embeds_a_font() {
-    // Cyrillic + Latin — still covered by bundled Inter's real-script range, so
+    // Cyrillic + Latin: still covered by bundled Inter's real-script range, so
     // the glyphs embed (no fallback, no unconverted).
     let mut pool = ShapesPool::new();
     let (shape, mut layouts) = text_shape_with_layout(1, "Привет Hello", 300.0, 40.0);
@@ -175,7 +175,7 @@ fn unicode_text_embeds_a_font() {
 #[test]
 fn multiple_weights_each_embed() {
     // Two paragraphs, regular (400) + bold (700) off the single variable Inter.
-    // Each instances at its own `wght`, so each is embedded — the emit is a
+    // Each instances at its own `wght`, so each is embedded: the emit is a
     // valid, lossless PDF carrying an embedded font program.
     use crate::text::doc::{TextData, TextParagraph, TextSpan};
     fn span(text: &str, weight: i32) -> TextSpan {

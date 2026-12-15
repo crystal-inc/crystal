@@ -43,7 +43,7 @@ function dispatchPointer(
 /**
  * One macrotask tick (`setTimeout(…, 0)`), not a fixed microtask count: a gesture's commit
  * (`doc.atomic`) resolves several microtask hops after `dispatchEvent` returns synchronously.
- * A fixed `Promise.resolve()` count under-drained it — a second gesture's `pointerdown` landed
+ * A fixed `Promise.resolve()` count under-drained it: a second gesture's `pointerdown` landed
  * while `SelectionHandler.terminalTask` was still set and silently no-opped (shrink-after-grow,
  * rotate-back, repeated translate all reproduced it). The ephemeral doc has no real async I/O,
  * so one macrotask tick is enough to exhaust whatever the commit chain still has pending.
@@ -54,7 +54,7 @@ async function settleMicrotasks(): Promise<void> {
 
 /**
  * `pointerdown` at `from`, `steps` interpolated `pointermove`s ending exactly at `to`, then
- * `pointerup` — `flushFrames(1)` after each. `hover: true` sends only the interpolated moves
+ * `pointerup`: `flushFrames(1)` after each. `hover: true` sends only the interpolated moves
  * (no down/up bracket), matching how a real hover stream never fires with a button held.
  */
 async function runPointer(
@@ -104,7 +104,7 @@ async function runPointer(
 /**
  * `keydown` on `window`, where `KeyboardEmitter` listens (live under `bootEditor` via
  * `engine.init`). Known gap: Cmd+D duplicate and arrow-key nudge are React hooks
- * (Cmd+D lives in `useToolShortcuts`) this interpreter cannot reach — see the package README.
+ * (Cmd+D lives in `useToolShortcuts`) this interpreter cannot reach; see the package README.
  */
 async function runKey(
   booted: BootedEditor,
@@ -157,7 +157,7 @@ function runCamera(
 }
 
 /**
- * Selects `tool` via `BootedEditor.setTool` — the same seam `useToolShortcuts` writes
+ * Selects `tool` via `BootedEditor.setTool`: the same seam `useToolShortcuts` writes
  * through, one layer below the React effect `bootEditor` never mounts.
  */
 function runTool(
@@ -205,7 +205,7 @@ function runDepartRemove(
   return { phase: step.phase, executed: true };
 }
 
-/** `flushFrames(frames)` with no input — silence, on purpose. */
+/** `flushFrames(frames)` with no input: silence, on purpose. */
 function runIdle(
   booted: BootedEditor,
   step: Extract<Step, { kind: 'idle' }>,
@@ -215,7 +215,7 @@ function runIdle(
 }
 
 /**
- * Flushes frames until `pending()` hits zero or `maxFrames` is reached, and reports which —
+ * Flushes frames until `pending()` hits zero or `maxFrames` is reached, and reports which:
  * a capped run still has queued work behind it and must not read as a fast quiesced one.
  */
 function runSettle(
@@ -239,7 +239,7 @@ function runSettle(
 
 /**
  * A `kind` this interpreter has no handler for. Recorded as an explicit skip rather than
- * silently doing nothing — a silent skip emits a SMALLER count that reads as an improvement.
+ * silently doing nothing: a silent skip emits a SMALLER count that reads as an improvement.
  */
 function runUnsupported(step: Step): StepOutcome {
   const record = step as { kind?: unknown; phase?: unknown };

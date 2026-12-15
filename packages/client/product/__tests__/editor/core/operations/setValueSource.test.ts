@@ -27,7 +27,7 @@ import { addTestSet, setTestToken } from '../../../_tokenTestUtils';
  * Integration tests for `setValueSource`. Each test boots
  * a fresh in-memory `WorkspaceDoc` (no IDB), attaches the scene store shim,
  * adds a node, then asserts against the GRAPH (resolved component value AND
- * the `valueSources` entry) — engine truth, not spies.
+ * the `valueSources` entry): engine truth, not spies.
  */
 
 const cleanups: Array<() => void> = [];
@@ -200,7 +200,7 @@ describe('setValueSource', () => {
  * Unlike transform (which writes straight to the component), the write-back must
  * locate the stroke inside `strokes[]` by its `referenceId`, which every
  * stored stroke carries. The trivial plain-number commit path once skipped the
- * identity step and the typed width was silently dropped — the field reverted
+ * identity step and the typed width was silently dropped: the field reverted
  * to 1. These lock the collection-target commit.
  */
 const strokeWidth = (key: string) =>
@@ -222,7 +222,7 @@ async function addRectWithStroke(
   return node;
 }
 
-describe('setValueSource — stroke width (collection target)', () => {
+describe('setValueSource: stroke width (collection target)', () => {
   it('persists plain widths 8 and 12 on independent cold stroke targets without source metadata', async () => {
     const { doc, graph } = await setup();
     for (const width of [8, 12]) {
@@ -266,7 +266,7 @@ describe('setValueSource — stroke width (collection target)', () => {
     });
     expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(16));
 
-    // A plain number must drop the entry AND still land — even though clearing
+    // A plain number must drop the entry AND still land, even though clearing
     // the entry strips the stroke's (now-orphan) referenceId.
     const res = await setValueSource({
       nodeId: node.id,
@@ -300,7 +300,7 @@ describe('setValueSource — stroke width (collection target)', () => {
   });
 });
 
-describe('setValueSource — inherited instance collection target', () => {
+describe('setValueSource: inherited instance collection target', () => {
   it('materializes the complete effects collection before editing the addressed effect', async () => {
     const { doc, graph } = await setup();
     const main = createNode('frame', {
@@ -358,8 +358,8 @@ describe('setValueSource — inherited instance collection target', () => {
   it('only a real edit creates an override while the other instance still inherits', async () => {
     // A property field commits on blur, so clicking into any appearance number
     // and clicking away commits the value it already displayed. An override is
-    // permanent and invisible — nothing in the UI tells an instance that owns
-    // its appearance from one still following its component — so treating that
+    // permanent and invisible (nothing in the UI tells an instance that owns
+    // its appearance from one still following its component) so treating that
     // as an edit detaches the instance silently and forever.
     const { doc, graph } = await setup();
     const main = createNode('frame', {
@@ -443,7 +443,7 @@ describe('setValueSource — inherited instance collection target', () => {
 
   it('leaves an inheriting instance inheriting when the edit cannot resolve', async () => {
     // Materializing the collection happens BEFORE the value is resolved, and an
-    // unresolvable source returns rather than throwing — so `doc.atomic` never
+    // unresolvable source returns rather than throwing, so `doc.atomic` never
     // rolls it back. Without an explicit undo the instance would silently stop
     // following its component, with nothing on screen to say so: the collection
     // it now owns is byte-identical to the one it was inheriting a moment ago.

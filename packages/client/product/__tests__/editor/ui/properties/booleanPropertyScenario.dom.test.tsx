@@ -23,7 +23,7 @@ afterEach(() => {
 const select = (id: string) =>
   act(() => useSelectionStore.getState().setSelection([nodeSceneTarget(id)]));
 
-describe('boolean property — the whole user scenario in the full panel', () => {
+describe('boolean property: the whole user scenario in the full panel', () => {
   it('button → component → "Ikona" → bind icon → two instances → hide on one', async () => {
     const { user, doc } = await renderWithDoc(<PrimaryPropertiesPanel />, {
       setup: (doc) => {

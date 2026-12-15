@@ -15,7 +15,7 @@ describe('createColorPickerAnchor', () => {
     );
 
     const anchor = createColorPickerAnchor(trigger, panel);
-    // A sidecar boundary means a VIRTUAL anchor, not the trigger element —
+    // A sidecar boundary means a VIRTUAL anchor, not the trigger element:
     // narrowing here is what lets the `contextElement` read below typecheck.
     if (anchor instanceof HTMLElement)
       throw new Error('expected a virtual anchor');

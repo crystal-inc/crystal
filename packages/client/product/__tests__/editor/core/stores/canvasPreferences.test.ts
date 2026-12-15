@@ -9,7 +9,7 @@ import {
 
 /**
  * Env is assigned by file name (the node project), not a `@vitest-environment`
- * directive — which the projects config does not honour for a `.test.ts`. So
+ * directive, which the projects config does not honour for a `.test.ts`. So
  * `window` is absent by default: stub a minimal in-memory `window.localStorage`
  * so the local-preferences seam has a backing store, matching `editorStorage.test.ts`.
  */
@@ -49,6 +49,28 @@ describe('canvas preferences', () => {
       pattern: 'plain',
       color: '#112233',
     });
+  });
+
+  it('reads the preferences a 1.0.0 client stored, ignoring its retired fields', async () => {
+    // Written by the 1.0.0 release, which still carried canvas autocomplete and Focus devices.
+    window.localStorage.setItem(
+      `editor:${EDITOR_STORAGE_KEYS.canvasPreferences}`,
+      JSON.stringify({
+        background: { pattern: 'dots', color: '#112233' },
+        autocomplete: 'on',
+        autocompletePropagation: false,
+        focusDevices: { 'workspace-1': 'iphone-16' },
+        propagationChoiceVersion: 2,
+      }),
+    );
+    vi.resetModules();
+    const { useCanvasPreferencesStore: reloadedStore } =
+      await import('@/features/editor/core/stores/canvasPreferences');
+
+    const state = reloadedStore.getState();
+    expect(state.background).toEqual({ pattern: 'dots', color: '#112233' });
+    expect(state.programAnimation).toBe(true);
+    expect(state).not.toHaveProperty('autocomplete');
   });
 
   it('plays program animation unless a stored preference turned it off', async () => {
@@ -100,10 +122,7 @@ describe('canvas preferences', () => {
       ),
     ).toEqual({
       background: { pattern: 'plain', color: '#112233' },
-      autocomplete: 'off',
-      autocompletePropagation: true,
       programAnimation: true,
-      propagationChoiceVersion: 2,
     });
 
     const peer = new Y.Doc();

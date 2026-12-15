@@ -4,7 +4,7 @@ export const WOFF2_URL = new URL(
   '../fixtures/fonts/Inter-Regular.woff2',
   import.meta.url,
 );
-/** Inter's variable face (`opsz` + `wght`) — the same font the WOFF2 fixture encodes. */
+/** Inter's variable face (`opsz` + `wght`): the same font the WOFF2 fixture encodes. */
 export const VARIABLE_TTF_URL = new URL(
   '../fixtures/fonts/InterVariable.ttf',
   import.meta.url,

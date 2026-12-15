@@ -7,7 +7,7 @@ import {
   localClientCredential,
   localServerEntry,
 } from './clientConfiguration.js';
-import { ensureLocalRelay } from './ensureLocalRelay.js';
+import { claimLocalAddress, ensureLocalRelay } from './ensureLocalRelay.js';
 import { authenticateRelay } from './relayAuthentication.js';
 import {
   readLocalConfiguration,
@@ -89,11 +89,14 @@ export async function acquireLocalRelay(
       ...requested,
       origin: savedAndServing ? saved!.origin : requested.origin,
     };
+    // Only the desktop passes its own settings: a stdio client starts from discovery.
     relay = await ensureLocalRelay(
       config,
       credential,
       onDescription,
       directory,
+      options ? 'desktop' : 'stdio',
+      connectionPath,
     );
     const selected = { ...config, origin: relay.origin };
     if (!isDeepStrictEqual(saved, selected))
@@ -116,6 +119,41 @@ export async function acquireLocalRelay(
       await followMovedRelay(connectionPath, relay.origin).catch(
         () => undefined,
       );
+  }
+}
+
+/**
+ * The desktop serving away from its own address takes it back once it can (`claimLocalAddress`),
+ * and publishes it for stdio clients in the same transaction. Answers the relay now serving the
+ * address, or who still holds it.
+ */
+export async function reclaimLocalRelay(
+  connectionPath: string,
+  onDescription: (catalog: ToolCatalog) => Promise<void>,
+  configuration: LocalConfiguration,
+  retired: Set<string>,
+) {
+  const { directory, release } = await lockRelayDirectory(connectionPath);
+  try {
+    const credential = await localClientCredential(directory);
+    const claim = await claimLocalAddress(
+      configuration,
+      credential,
+      onDescription,
+      directory,
+      connectionPath,
+      retired,
+    );
+    if (typeof claim !== 'object') return claim;
+    try {
+      await writePrivateJson(connectionPath, configuration);
+    } catch (error) {
+      await claim.close();
+      throw error;
+    }
+    return { ...claim, config: configuration, credential };
+  } finally {
+    await release();
   }
 }
 

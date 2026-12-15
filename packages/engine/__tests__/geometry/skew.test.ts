@@ -25,7 +25,7 @@ const dot = (m: { a: number; b: number; c: number; d: number }) =>
 const determinant = (m: { a: number; b: number; c: number; d: number }) =>
   m.a * m.d - m.b * m.c;
 
-describe('transformAffine — skew', () => {
+describe('transformAffine: skew', () => {
   it('keeps both axes unit-length regardless of skew', () => {
     const m = transformAffine(box({ rotation: 30, skew: 20 }));
     expect(hypot(m.a, m.b)).toBeCloseTo(1, 10);
@@ -56,7 +56,7 @@ describe('transformAffine — skew', () => {
 // by the module's own near-zero snap before the assertion could see them.
 const SAFE_ROTATIONS = [30, 137, -22, 250];
 
-describe('transformAffine — the Y column when skew is absent', () => {
+describe('transformAffine: the Y column when skew is absent', () => {
   it.each(SAFE_ROTATIONS)(
     'is bit-for-bit (-sin, cos) at rotation %s',
     (rotation) => {
@@ -81,7 +81,7 @@ describe('transformAffine — the Y column when skew is absent', () => {
   });
 });
 
-describe('transformAffine — flip and skew together', () => {
+describe('transformAffine: flip and skew together', () => {
   it('negates only the X column and determinant and retains unit axes', () => {
     const skew = 40;
     const plain = transformAffine(box({ rotation: 25, skew }));
@@ -105,9 +105,9 @@ describe('transformAffine — flip and skew together', () => {
 // The load-bearing claim under MAX_ABS_SKEW_DEG: everything the bound rejects
 // beyond the singular angles is a DUPLICATE of something it accepts, so the
 // bound removes ambiguity rather than expressiveness. These call transformAffine
-// with skews the validators reject — deliberately, since the whole point is to
+// with skews the validators reject: deliberately, since the whole point is to
 // show what is lost by rejecting them, which is nothing.
-describe('transformAffine — skew ±180° is the same matrix under a flip', () => {
+describe('transformAffine: skew ±180° is the same matrix under a flip', () => {
   const expectSameLinearPart = (
     left: ReturnType<typeof transformAffine>,
     right: ReturnType<typeof transformAffine>,
@@ -150,7 +150,7 @@ describe('transformAffine — skew ±180° is the same matrix under a flip', () 
 // Why MAX_ABS_SKEW_DEG exists, pinned as behaviour instead of left to prose:
 // the determinant is `±cos(skew)` (negative under a flip), so the bound sits
 // exactly where the matrix stops being invertible.
-describe('transformAffine — the singular boundary', () => {
+describe('transformAffine: the singular boundary', () => {
   it('has determinant cos(skew) at any rotation', () => {
     const m = transformAffine(box({ rotation: 37, skew: 25 }));
     expect(determinant(m)).toBeCloseTo(Math.cos((25 * Math.PI) / 180), 10);
@@ -222,7 +222,7 @@ describe('decomposeAffine', () => {
 
   // A half-turn is the one angle with two names. `atan2` picks between them on
   // the sign of a zero, so without wrapping this would return -180 or +180
-  // depending on the flip — pinned here because the property below deliberately
+  // depending on the flip: pinned here because the property below deliberately
   // stops short of the boundary.
   it('gives a half-turn one name whichever way it is built', () => {
     expect(

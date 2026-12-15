@@ -101,8 +101,7 @@ export type TokenThemeGroupRecordUpdateResult =
   | MissingEntityFailure;
 
 export type TokenThemeGroupRecordWriteResult =
-  | TokenThemeGroupRecordCreateResult
-  | TokenThemeGroupRecordUpdateResult;
+  TokenThemeGroupRecordCreateResult | TokenThemeGroupRecordUpdateResult;
 
 export type TokenThemeRecordCreateResult =
   | TokenThemeWriteSuccess
@@ -116,8 +115,7 @@ export type TokenThemeRecordUpdateResult =
   | MissingEntityFailure;
 
 export type TokenThemeRecordWriteResult =
-  | TokenThemeRecordCreateResult
-  | TokenThemeRecordUpdateResult;
+  TokenThemeRecordCreateResult | TokenThemeRecordUpdateResult;
 
 export interface InvalidTokenNameFailure {
   readonly ok: false;
@@ -137,7 +135,7 @@ export interface MissingEntityFailure {
  * Production reads conflicts from `NameOwnershipIndex`, which maintains them
  * incrementally as the store changes; this is the same answer computed the
  * expensive way. Its remaining callers are the tests that hold the index to
- * that equivalence, which is the property worth having — an incremental index
+ * that equivalence, which is the property worth having: an incremental index
  * that silently drifts from a full rebuild is the failure mode here.
  */
 export function deriveNameConflicts(

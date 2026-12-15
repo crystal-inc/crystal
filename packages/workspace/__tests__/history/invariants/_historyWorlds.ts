@@ -4,7 +4,7 @@
  * Each world is a local document plus a remote peer (a second Y.Doc, synced
  * by explicit update exchange). Both worlds start from the same bytes, with
  * the same client ids, and receive the same action stream with the same
- * randomness — so until an undo or redo they are byte-identical. In the
+ * randomness, so until an undo or redo they are byte-identical. In the
  * `yjs` world `Y.UndoManager` performs undo (production; the history manager
  * shadows it); in the `history` world the history manager performs it. After
  * every step both local documents must hold the same document.
@@ -13,7 +13,7 @@
  * "this item was restored as that one" links (`Item.redone`) in memory only,
  * so a clone made from encoded bytes cannot undo a text edit made before a
  * restore. Running the history manager on its own document is also exactly
- * the trajectory production runs — its redo entries are its own.
+ * the trajectory production runs: its redo entries are its own.
  */
 import * as Y from 'yjs';
 import { setIdGenerator } from '@repo/shared';
@@ -156,7 +156,7 @@ function createdItems(transaction: Y.Transaction): Y.Item[] {
  *    restored that entity: Yjs refuses to restore every key the peer touched,
  *    leaving the entity without them (a node without `transform:x`).
  * 2. Undo restored a key of an entity removed in the same entry, anchoring the
- *    restored value to the old incarnation: the update does not converge —
+ *    restored value to the old incarnation: the update does not converge;
  *    every peer, this one included after the next sync, loses the value.
  */
 function watchYjsDefects(world: World): void {
@@ -325,8 +325,7 @@ export function applyEdit(doc: WorkspaceDoc, edit: Edit): void {
       return;
     case 'editFill': {
       const first = graph.getNode(edit.target)?.components.fills?.fills[0] as
-        | { referenceId?: string }
-        | undefined;
+        { referenceId?: string } | undefined;
       if (!first?.referenceId) return;
       graph.updateCollectionItem(edit.target, 'fills', first.referenceId, {
         opacity: (edit.color % 10) / 10,

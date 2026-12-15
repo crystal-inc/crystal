@@ -9,13 +9,13 @@ or child-process entitlement.
 
 This directory is the reusable packaging; a consuming app supplies only its bundle id.
 
-- Bundle identifier: **`${BUNDLE_ID}`** — the ONE app-specific value, passed to
+- Bundle identifier: **`${BUNDLE_ID}`**, the ONE app-specific value, passed to
   `build-macos-host.sh --bundle-id <id>` and threaded into `Info.plist.tmpl`.
 - App bundle location: `Contents/XPCServices/CrystalPluginHost.xpc`.
 - Sources (all in the crate, reused across apps):
-  - service entry — `src/platform/macos/service.rs` + `src/bin/crystal-plugin-host-macos.rs`
-  - client — `src/platform/macos/client.rs` (`XpcPluginClient`, `XpcHostConfig`)
-  - libxpc bindings — `src/platform/macos/sys.rs`
+  - service entry: `src/platform/macos/service.rs` + `src/bin/crystal-plugin-host-macos.rs`
+  - client: `src/platform/macos/client.rs` (`XpcPluginClient`, `XpcHostConfig`)
+  - libxpc bindings: `src/platform/macos/sys.rs`
 - Build: `scripts/build-macos-host.sh --bundle-id <id> --out-dir <dir>` (compiles the
   service bin, renders `Info.plist`, assembles + ad-hoc-signs the `.xpc`).
 - Development signing: ad-hoc, immediately after assembly.
@@ -29,13 +29,13 @@ bundle, signature mismatch, timeout, or handshake failure is terminal; there is 
 direct-process fallback.
 
 Apple's supported App Sandbox entitlement model is the isolation policy. A custom
-`.sb`/`sandbox-exec` profile is deliberately absent — that API is not the public
+`.sb`/`sandbox-exec` profile is deliberately absent. That API is not the public
 distribution contract for third-party apps. Any future authority must be introduced
 as a host capability/RPC, never as a broader helper entitlement.
 
 ## Adding another desktop platform
 
 Add a sibling `src/platform/<os>/` module (service + client) and a
-`scripts/build-<os>-host.sh` in this crate — never a new package. The guest engine,
+`scripts/build-<os>-host.sh` in this crate, never a new package. The guest engine,
 the wire schema, and the 32-byte session handshake are reused verbatim; only the
 per-OS isolation transport differs.

@@ -329,7 +329,7 @@ export class DocumentSyncCoordinator {
 
   /**
    * Retires the queued updates a document state the server already holds
-   * covers — a catch-up that turned out to carry nothing the server lacked.
+   * covers: a catch-up that turned out to carry nothing the server lacked.
    * The caller resumes draining afterwards.
    */
   async retireCoveredUpdates(input: {
@@ -388,8 +388,8 @@ export class DocumentSyncCoordinator {
   }
 
   /**
-   * Resolves once every image this document had pending when called — in this
-   * session or left in the outbox by an earlier one — is on the server. An
+   * Resolves once every image this document had pending when called (in this
+   * session or left in the outbox by an earlier one) is on the server. An
    * update sent after this cannot name bytes the server lacks.
    */
   async whenImagesPublished(

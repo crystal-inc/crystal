@@ -273,8 +273,7 @@ const COMPONENT_READERS: ComponentReaders = {
     if (!yNode.has(CHILDREN_CLIP)) return ABSENT;
     const clipContent = yNode.get(CHILDREN_CLIP) as boolean;
     const flexLayout = yNode.get(CHILDREN_FLEX_LAYOUT) as
-      | FlexLayout
-      | undefined;
+      FlexLayout | undefined;
     return flexLayout === undefined
       ? { clipContent }
       : { clipContent, flexLayout };
@@ -491,8 +490,7 @@ function readComponentPropertyDefs(
       field.slice(COMPONENT_PROPERTY_DEF_PREFIX.length),
     );
     const rec = value as
-      | { definition?: ComponentPropertyDef; order?: number }
-      | undefined;
+      { definition?: ComponentPropertyDef; order?: number } | undefined;
     if (rec?.definition)
       byId.set(id, {
         definition: rec.definition,
@@ -547,8 +545,8 @@ function readEffects(yNode: Y.Map<unknown>): EffectsComponent | undefined {
 }
 
 /** Decode an ordered collection's rows. Each row is read in one pass over
- *  its Y.Map — the same values, in the same key order, as `toJSON()` minus
- *  the internal `sys:index` — so the emitted POJO never has a property
+ *  its Y.Map (the same values, in the same key order, as `toJSON()` minus
+ *  the internal `sys:index`) so the emitted POJO never has a property
  *  deleted from it (which would push it into dictionary mode for every
  *  later reader). Rows sort by `sys:index`; `Array#sort` is stable. */
 function readSortedByIndex(arr: Y.Array<Y.Map<unknown>>): unknown[] {
@@ -625,18 +623,15 @@ function readText(yNode: Y.Map<unknown>): TextComponent {
     'auto-both';
   const verticalAlign =
     (yNode.get(TEXT_VERTICAL_ALIGN) as
-      | TextComponent['verticalAlign']
-      | undefined) ?? 'top';
+      TextComponent['verticalAlign'] | undefined) ?? 'top';
   const textTruncation =
     (yNode.get(TEXT_TRUNCATION) as
-      | TextComponent['textTruncation']
-      | undefined) ?? 'none';
+      TextComponent['textTruncation'] | undefined) ?? 'none';
   const maxLines =
     (yNode.get(TEXT_MAX_LINES) as number | null | undefined) ?? null;
   const leadingTrim =
     (yNode.get(TEXT_LEADING_TRIM) as
-      | TextComponent['leadingTrim']
-      | undefined) ?? 'none';
+      TextComponent['leadingTrim'] | undefined) ?? 'none';
   const hangingPunctuation =
     (yNode.get(TEXT_HANGING_PUNCTUATION) as boolean | undefined) ?? false;
   const hangingList =
@@ -661,7 +656,7 @@ function readText(yNode: Y.Map<unknown>): TextComponent {
   }
   const doc = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
   if (!doc) {
-    // Defensive — should never happen if writeText ran. If a stale node lacks
+    // Defensive: should never happen if writeText ran. If a stale node lacks
     // the doc, return an empty fragment from a temp Y.Doc to keep the shape valid.
     const tempDoc = new Y.Doc();
     return {
@@ -716,7 +711,7 @@ function readModeOverrides(
   return count === 0 ? undefined : { overrides };
 }
 
-/** 3 prefixed scalars (like `endpoints:*`) — the component is present iff any is set. */
+/** 3 prefixed scalars (like `endpoints:*`): the component is present iff any is set. */
 function readComponentPropertyRefs(
   yNode: Y.Map<unknown>,
 ): ComponentPropertyRefsComponent | undefined {
@@ -741,8 +736,7 @@ function readComponentProperties(
   yNode: Y.Map<unknown>,
 ): ComponentPropertiesComponent | undefined {
   const yMap = yNode.get(COMPONENT_PROPERTIES) as
-    | Y.Map<string | boolean>
-    | undefined;
+    Y.Map<string | boolean> | undefined;
   if (!yMap) return undefined;
   const values: Record<string, string | boolean> = {};
   let count = 0;

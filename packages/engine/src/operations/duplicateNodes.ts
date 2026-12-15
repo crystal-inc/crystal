@@ -1,5 +1,6 @@
 import { assignNumberedNodeNames } from './assignNumberedNodeNames';
 import { orderedSiblingNodes } from '../scene/orderedSiblingNodes';
+import { filterToTopLevel } from '../scene/hierarchy';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { OwnedLocalScene } from '../scene/LocalSceneView';
 import type { BaseNode } from '../nodes/types';
@@ -44,14 +45,14 @@ export interface DuplicateForestRoot {
   readonly resultId: string;
   /**
    * The node the copy stands beside in its default parent: the source itself,
-   * or — for a variant duplicated as an instance — its Component Set. A caller
+   * or, for a variant duplicated as an instance, its Component Set. A caller
    * placing the copy "right after the original" places it after this node.
    */
   readonly anchorId: string;
 }
 
 /**
- * Where one result root goes. `transform` overrides `x`/`y` only, in the
+ * Where one result root goes. Position and optional rotation are in the
  * parent's local space; `index` is used by `materialize`, not by `project`.
  */
 export interface DuplicateRootPlacement {
@@ -62,7 +63,7 @@ export interface DuplicateRootPlacement {
    */
   readonly parentId: string | null;
   readonly index?: number;
-  readonly transform?: Readonly<{ x: number; y: number }>;
+  readonly transform?: Readonly<{ x: number; y: number; rotation?: number }>;
 }
 
 /** Per-root placement, keyed by RESULT id: a gesture places the copy. */
@@ -75,7 +76,7 @@ export type PrepareDuplicateForestResult =
   | { readonly ok: true; readonly prepared: PreparedDuplicateForest }
   | { readonly ok: false; readonly error: DuplicateForestFailure };
 
-/** The outcome of one terminal act — projection or materialization. */
+/** The outcome of one terminal act: projection or materialization. */
 export type DuplicateForestApplyResult =
   | { readonly ok: true; readonly rootIds: readonly string[] }
   | { readonly ok: false; readonly error: DuplicateForestFailure };
@@ -249,8 +250,8 @@ export class PreparedDuplicateForest {
         ? new Map(sources.map((source, index) => [source.id, prepared[index]!]))
         : null;
     const ordered = preparedBySource
-      ? orderedSiblingNodes(graph, sources).map(
-          (source) => preparedBySource.get(source.id)!,
+      ? orderedSiblingNodes(graph, sources).map((source) =>
+          preparedBySource.get(source.id)!,
         )
       : prepared;
     const nodes = rewriteForestReferences(ordered, identity);
@@ -501,14 +502,11 @@ function normalizeDuplicateRoots(
   if (missingIndex >= 0) {
     return { kind: 'missing-source', sourceId: unique[missingIndex]! };
   }
-  const selected = new Set(unique);
-  return sources.filter((source): source is BaseNode => {
-    for (let parentId = source!.parentId; parentId; ) {
-      if (selected.has(parentId)) return false;
-      parentId = graph.getNode(parentId)?.parentId ?? null;
-    }
-    return true;
-  });
+  const roots = new Set(filterToTopLevel(graph, unique));
+  return sources.filter(
+    (source): source is BaseNode =>
+      source !== undefined && roots.has(source.id),
+  );
 }
 
 function prepareRoot(

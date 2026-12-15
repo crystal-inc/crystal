@@ -8,8 +8,7 @@ export type NativeRuntimeAckCommand =
   | 'remove_session_storage_item';
 
 export type NativeSessionStorageFaultCommand =
-  | 'enable_session_storage_faults'
-  | 'restore_session_storage_faults';
+  'enable_session_storage_faults' | 'restore_session_storage_faults';
 
 interface NativeRuntimeSuccess<Command extends string> {
   readonly status: 'success';

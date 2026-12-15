@@ -3,7 +3,7 @@ import type { IconProps } from '@repo/ui-kit/icons';
 /**
  * "Ignore auto layout": a frame whose children are stacked in a flow (the two
  * bars) while one element floats freely at its own position (the solid
- * square) — the element this toggle takes out of the flow.
+ * square); the element this toggle takes out of the flow.
  */
 export function AbsolutePositionIcon({ size = 14, ...rest }: IconProps) {
   return (

@@ -84,7 +84,7 @@ const dropShadow: Effect = {
 };
 const blur: Effect = { type: 'blur', visible: true, radius: 8 };
 
-describe('penpot façade — rich reads over a stubbed rich backend', () => {
+describe('penpot façade: rich reads over a stubbed rich backend', () => {
   it('maps readable-only kinds honestly and rejects kinds with no faithful Penpot type', async () => {
     const group = rich({ id: 'g', kind: 'group' });
     const line = rich({ id: 'l', kind: 'line' });
@@ -104,7 +104,7 @@ describe('penpot façade — rich reads over a stubbed rich backend', () => {
       kind: 'frame',
       name: 'Board',
       strokes: [stroke({ color: '#0000ff', width: 2, align: 'inside' })],
-      effects: [dropShadow, blur], // blur is NOT a shadow — must be filtered out of `shadows`
+      effects: [dropShadow, blur], // blur is NOT a shadow: must be filtered out of `shadows`
       childrenIds: [nodeId('c')],
     });
     const child = rich({ id: 'c', name: 'Child', parentId: nodeId('p') });

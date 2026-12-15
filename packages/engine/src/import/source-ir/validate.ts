@@ -7,7 +7,7 @@ import type { SourceImportIR, SourceImportPage } from './types';
 /**
  * A single structural, resource, or numeric defect found in a
  * {@link SourceImportIR}. Closed
- * discriminated union on `kind` — a new invariant adds a member here and every
+ * discriminated union on `kind`: a new invariant adds a member here and every
  * exhaustive consumer fails to compile until it handles it.
  *
  * `via` on {@link MissingAssetProblem} names the reference site so a caller can
@@ -100,7 +100,7 @@ export const SOURCE_IMPORT_LIMITS = {
 } as const;
 
 /**
- * Result of {@link validateSourceIR}. A closed pass/fail union — `ok: true`
+ * Result of {@link validateSourceIR}. A closed pass/fail union: `ok: true`
  * carries no problems; `ok: false` carries the full bounded list (validation
  * never stops at the first defect and never throws). An over-budget page still
  * reports every independent linear-pass defect, while relational graph walks
@@ -111,7 +111,7 @@ export type SourceIRValidationResult =
   | { readonly ok: false; readonly problems: readonly SourceIRProblem[] };
 
 /**
- * Validate a {@link SourceImportIR} entirely OFF-document — no Y.Doc, no
+ * Validate a {@link SourceImportIR} entirely OFF-document: no Y.Doc, no
  * `WorkspaceDoc`, engine-pure. Structural and bounded numeric checks, per page:
  *
  *   - node ids unique within the page,
@@ -127,7 +127,7 @@ export type SourceIRValidationResult =
  *
  * Mirrors the token store's off-document preflight
  * (`preflightCompleteImportPlan`), but returns TYPED problems instead of
- * throwing — never-silent, and collects all defects rather than the first.
+ * throwing: never-silent, and collects all defects rather than the first.
  */
 export function validateSourceIR(ir: SourceImportIR): SourceIRValidationResult {
   const steps = validateSourceIRSteps(ir);
@@ -425,8 +425,7 @@ function invalidNodeReason(node: BaseNode): string | null {
   }
   const transform = components.transform as Record<string, unknown> | undefined;
   const appearance = components.appearance as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   if (!transform || typeof transform !== 'object')
     return 'transform is missing';
   if (!appearance || typeof appearance !== 'object')
@@ -455,13 +454,10 @@ function invalidNodeReason(node: BaseNode): string | null {
 
   const children = components.children as Record<string, unknown> | undefined;
   const flexLayout = children?.flexLayout as
-    | Record<string, unknown>
-    | null
-    | undefined;
+    Record<string, unknown> | null | undefined;
   if (flexLayout) {
     const distribution = flexLayout.distribution as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const padding = flexLayout.padding as Record<string, unknown> | undefined;
     const gapReason = invalidNumberReason(
       distribution?.gap,
@@ -477,8 +473,7 @@ function invalidNodeReason(node: BaseNode): string | null {
     }
   }
   const layoutChild = components.layoutChild as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   if (layoutChild) {
     const bounds = layoutChild.bounds as Record<string, unknown> | undefined;
     for (const axis of ['horizontal', 'vertical'] as const) {

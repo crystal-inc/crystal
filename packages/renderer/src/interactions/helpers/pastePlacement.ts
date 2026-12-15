@@ -1,5 +1,7 @@
 import {
   concatAffine,
+  getNodePositionBoundsInWorld,
+  unionBounds,
   IDENTITY_AFFINE,
   invertAffine,
   mapAffinePoint,
@@ -16,6 +18,7 @@ import {
   type BaseNode,
   type TransformComponent,
 } from '@repo/engine/nodes';
+import { hasAutoLayout } from '@repo/engine/layout';
 import { insertionPointAfter } from '@repo/engine/operations';
 import type { SceneGraphLike } from '@repo/engine/scene';
 
@@ -50,15 +53,22 @@ export interface PasteContext {
 
 /**
  * The selection's meaning for a paste, decided once for every pasted item:
- *  - `into`: one container is selected — paste inside it, as its last child;
- *  - `after`: anything else is selected — paste beside it, directly after
+ *  - `into`: one container is selected; paste inside it, as its last child;
+ *  - `after`: anything else is selected; paste beside it, directly after
  *    `anchorId` (in an auto layout parent, next in the flow);
- *  - `original`: nothing usable is selected — paste where the source sat.
+ *  - `original`: nothing usable is selected; paste where the source sat.
+ *
+ * `offset`, set by `pasteTargetInView`, moves every copied root by the same
+ * amount, so a multi-layer paste keeps its arrangement.
  */
 export type PasteTarget =
-  | { readonly kind: 'into'; readonly containerId: string }
+  | {
+      readonly kind: 'into';
+      readonly containerId: string;
+      readonly offset?: Point;
+    }
   | { readonly kind: 'after'; readonly anchorId: string }
-  | { readonly kind: 'original' };
+  | { readonly kind: 'original'; readonly offset?: Point };
 
 /**
  * Read the selection as a paste target. A container that is itself one of the
@@ -94,6 +104,131 @@ export function resolvePasteTarget(
   return { kind: 'after', anchorId: selected[0]!.id };
 }
 
+type CopiedRoot = {
+  readonly node: BaseNode;
+  readonly parentId: string | null;
+};
+
+function centeredOffset(source: Bounds, point: Point): Point {
+  return {
+    x: point.x - source.x - source.width / 2,
+    y: point.y - source.y - source.height / 2,
+  };
+}
+
+/** A translation of a selection must preserve the distance between its roots.
+ * Only compare original positions that share a coordinate system. */
+function originalOffset(
+  graph: SceneGraphLike,
+  roots: readonly CopiedRoot[],
+  source: Bounds,
+  viewport: PasteViewport,
+): Point | undefined {
+  const parentId = roots[0]!.parentId;
+  if (roots.some((root) => root.parentId !== parentId)) return;
+  const parent = parentId === null ? undefined : graph.getNode(parentId);
+  if (parent && hasAutoLayout(parent)) return;
+  const world = parent ? nodeWorldAffine(graph, parent.id) : IDENTITY_AFFINE;
+  const bounds = parent
+    ? unionBounds(
+        roots.map((root) => boxBoundsIn(world, root.node.components.transform)),
+      )
+    : source;
+  if (!bounds || intersects(bounds, viewport.bounds)) return { x: 0, y: 0 };
+  try {
+    return centeredOffset(
+      source,
+      mapAffinePoint(invertAffine(world), viewport.center),
+    );
+  } catch {
+    return;
+  }
+}
+
+/**
+ * Where in its target a paste lands, as one offset for all its roots. The
+ * target itself is `resolvePasteTarget`'s and is never changed here; the
+ * paste is brought into view after it is written (`revealPastedSelection`).
+ *
+ *  - `original`, several roots: kept together, where they sat when that is
+ *    on screen, else centred on the view;
+ *  - `into` a frame that cannot hold the copied block: the block centred in
+ *    the frame, its arrangement kept;
+ *  - `into` a frame larger than the view and partly on screen: the block in
+ *    the visible part of the frame, kept inside the frame.
+ */
+export function pasteTargetInView(
+  graph: SceneGraphLike,
+  target: PasteTarget,
+  viewport: PasteViewport | undefined,
+  roots: readonly CopiedRoot[],
+): PasteTarget {
+  if (target.kind === 'after' || !roots.length) return target;
+  if (target.kind === 'original' && (!viewport || roots.length === 1))
+    return target;
+  const source = unionBounds(
+    roots.map(({ node }) =>
+      boxBoundsIn(IDENTITY_AFFINE, node.components.transform),
+    ),
+  );
+  if (!source) return target;
+  if (target.kind === 'original') {
+    const offset = viewport && originalOffset(graph, roots, source, viewport);
+    return offset ? { ...target, offset } : target;
+  }
+  const container = graph.getNode(target.containerId);
+  if (!container) return target;
+  const { width, height } = container.components.transform;
+  const flow = hasAutoLayout(container);
+  const positionInFrame = () => {
+    if (flow || roots.length === 1 || fitsInside(source, width, height))
+      return target;
+    return {
+      ...target,
+      offset: centeredOffset(source, { x: width / 2, y: height / 2 }),
+    };
+  };
+  if (!viewport) return positionInFrame();
+  const { bounds } = viewport;
+  const frame = getNodePositionBoundsInWorld(graph, target.containerId);
+  const oversized = frame.width > bounds.width || frame.height > bounds.height;
+  if (!oversized || !intersects(frame, bounds) || flow)
+    return positionInFrame();
+
+  // Keep the copied group together inside the visible portion of a large
+  // frame. Clamp in the frame's own axes, including for rotated ancestors.
+  const visibleCenter = {
+    x:
+      (Math.max(frame.x, bounds.x) +
+        Math.min(frame.x + frame.width, bounds.x + bounds.width)) /
+      2,
+    y:
+      (Math.max(frame.y, bounds.y) +
+        Math.min(frame.y + frame.height, bounds.y + bounds.height)) /
+      2,
+  };
+  let local: Point;
+  try {
+    local = mapAffinePoint(
+      invertAffine(nodeWorldAffine(graph, container.id)),
+      visibleCenter,
+    );
+  } catch {
+    return target;
+  }
+  const contain = (point: number, size: number, extent: number) =>
+    size > extent
+      ? extent / 2
+      : Math.min(extent - size / 2, Math.max(size / 2, point));
+  return {
+    ...target,
+    offset: centeredOffset(source, {
+      x: contain(local.x, source.width, width),
+      y: contain(local.y, source.height, height),
+    }),
+  };
+}
+
 /** Where one pasted root is written, and the position it takes there. */
 export interface PasteDestination {
   /** Which rule placed it; a later item chains after an `after` placement. */
@@ -115,8 +250,8 @@ type DestinationCandidate =
  * in order and each must pass `canAcceptChildInGraph`: the target itself, then
  * beside the selected container, then the source's own parent, then the page.
  *
- * `after` follows `afterId` — the anchor for the first item, the previously
- * pasted root for the next — so a multi-item paste keeps its order after the
+ * `after` follows `afterId` (the anchor for the first item, the previously
+ * pasted root for the next) so a multi-item paste keeps its order after the
  * anchor. Positions (all in the destination's local space):
  *  - into a container: the source's own relative position when the root fits
  *    inside the container, otherwise centred in it (an auto layout container
@@ -140,6 +275,11 @@ export function planPasteDestination(
     anchorId,
   ) => insertionPointAfter(graph, anchorId),
 ): PasteDestination {
+  const transform = root.components.transform;
+  const translated = (offset: Point) => ({
+    x: transform.x + offset.x,
+    y: transform.y + offset.y,
+  });
   const candidates: DestinationCandidate[] = [];
   if (target.kind === 'into') {
     candidates.push(target);
@@ -149,7 +289,10 @@ export function planPasteDestination(
   }
   candidates.push({ kind: 'original', parentId: sourceParentId });
 
-  const transform = root.components.transform;
+  const originalPosition = (parentId: string | null) =>
+    target.kind === 'original' && target.offset
+      ? translated(target.offset)
+      : onScreenPosition(graph, transform, parentId, viewport);
   for (const candidate of candidates) {
     if (candidate.kind === 'into') {
       const container = graph.getNode(candidate.containerId);
@@ -160,7 +303,10 @@ export function planPasteDestination(
         kind: 'into',
         parentId: container.id,
         index: undefined,
-        position: positionInContainer(transform, container),
+        position:
+          target.kind === 'into' && target.offset
+            ? translated(target.offset)
+            : positionInContainer(transform, container),
       };
     }
     if (candidate.kind === 'after') {
@@ -178,19 +324,14 @@ export function planPasteDestination(
       kind: 'original',
       parentId: candidate.parentId,
       index: undefined,
-      position: onScreenPosition(
-        graph,
-        transform,
-        candidate.parentId,
-        viewport,
-      ),
+      position: originalPosition(candidate.parentId),
     };
   }
   return {
     kind: 'original',
     parentId: null,
     index: undefined,
-    position: onScreenPosition(graph, transform, null, viewport),
+    position: originalPosition(null),
   };
 }
 
@@ -227,18 +368,22 @@ function centredAt(transform: TransformComponent, center: Point): Point {
   };
 }
 
+function fitsInside(box: Bounds, width: number, height: number): boolean {
+  return (
+    box.x >= 0 &&
+    box.y >= 0 &&
+    box.x + box.width <= width &&
+    box.y + box.height <= height
+  );
+}
+
 function positionInContainer(
   transform: TransformComponent,
   container: BaseNode,
 ): Point {
   const { width, height } = container.components.transform;
   const box = boxBoundsIn(IDENTITY_AFFINE, transform);
-  const fits =
-    box.x >= 0 &&
-    box.y >= 0 &&
-    box.x + box.width <= width &&
-    box.y + box.height <= height;
-  return fits
+  return fitsInside(box, width, height)
     ? { x: transform.x, y: transform.y }
     : centredAt(transform, { x: width / 2, y: height / 2 });
 }

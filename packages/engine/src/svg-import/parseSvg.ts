@@ -11,13 +11,15 @@ import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
 import { resolveStyle, toInheritedStyle } from './styleResolver';
 import { relocalizeFrame } from './relocalizeFrame';
+import { getParentingConfig } from '../nodes/typeConfig/accessors';
+import type { BaseNode } from '../nodes/types';
 import { parseStyleSheet, type StyleRule } from './styleSheet';
 
 /**
  * Maximum nesting depth of SVG elements we will traverse. The recursive
  * collect / walk / relocalize passes below descend one (in fact several)
- * JS call frames per SVG nesting level, so a pathologically deep document —
- * thousands of nested `<g>` — would overflow the native call stack with an
+ * JS call frames per SVG nesting level, so a pathologically deep document,
+ * thousands of nested `<g>`, would overflow the native call stack with an
  * uncontrolled `RangeError: Maximum call stack size exceeded` (observed at
  * ~1.5–2k levels). Real SVGs, even complex illustrator exports, nest at most
  * a few dozen levels; this cap sits far above realistic content yet well below
@@ -53,7 +55,7 @@ export async function parseSvg(
   options: ParseSvgOptions = {},
 ): Promise<ParseSvgResult> {
   // svgson's parser throws a raw `TypeError` ("Cannot read properties of undefined
-  // (reading 'children')") on malformed / incomplete markup — e.g. a tag truncated
+  // (reading 'children')") on malformed / incomplete markup, e.g. a tag truncated
   // mid-attribute. Wrap it so EVERY caller (web-import, drag-drop, clipboard) gets a
   // clean, intentional rejection at this boundary instead of a leaked dependency crash.
   let ast: INode;
@@ -87,7 +89,8 @@ export async function parseSvg(
   // from `viewBox`, all descendant path geometry is scaled by this transform
   // (svgpath bakes it into vertices). Without it, content would render at its
   // raw viewBox-coord size, leaving most of a larger frame empty.
-  let viewBox = parseViewBox(ast.attributes.viewBox);
+  const declaredViewBox = parseViewBox(ast.attributes.viewBox);
+  let viewBox = declaredViewBox;
   // Scaling to an override size, but the SVG declares no viewBox: treat its
   // intrinsic size AS the viewBox so geometry scales intrinsic→override (without
   // this, a no-viewBox SVG would paint at raw coords inside the resized frame).
@@ -101,8 +104,8 @@ export async function parseSvg(
 
   // Collect every `<style>` block in the tree and parse it once. Complex
   // selectors (descendant combinators, pseudo-classes, …) are surfaced
-  // through the skip report; simple `.cls / #id / element` selectors —
-  // which is what icon exporters emit — feed the per-element resolver.
+  // through the skip report; simple `.cls / #id / element` selectors
+  // (which is what icon exporters emit) feed the per-element resolver.
   const stylesheet = collectStylesheet(ast, (sel) =>
     report.add('css-complex-selector', sel),
   );
@@ -130,12 +133,33 @@ export async function parseSvg(
   // each direct child rather than the root itself.
   for (const child of children) relocalizeFrame(child);
 
-  // Transient — caller extracts and detaches before persisting.
+  // The root frame is the box the artwork is drawn in: resizing it scales the
+  // artwork, as the viewBox mapped it into that box at import. Every layer a
+  // frame holds scales with it on both axes. A group passes its constraints
+  // to its layers, so they inherit its scale and stay unset: a later change
+  // to the group's constraints then reaches them.
+  const scaleWithFrame = (layers: readonly BaseNode[]): void => {
+    for (const layer of layers) {
+      layer.components.constraints = { horizontal: 'scale', vertical: 'scale' };
+      scaleNested(layer);
+    }
+  };
+  const scaleNested = (node: BaseNode): void => {
+    const layers = (node as { _children?: BaseNode[] })._children ?? [];
+    if (!getParentingConfig(node).passesConstraintsThrough)
+      scaleWithFrame(layers);
+    else for (const layer of layers) scaleNested(layer);
+  };
+  scaleWithFrame(children);
+
+  // Transient: caller extracts and detaches before persisting.
   (root as { _children?: unknown })._children = children;
 
   return {
     tree: root,
     skipReport: report.build(),
+    intrinsicSize: intrinsic,
+    viewBox: declaredViewBox,
   };
 }
 

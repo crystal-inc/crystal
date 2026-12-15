@@ -75,9 +75,9 @@ export function expandComponentGeometryDirtyIds(
  * - **Full rebuild** when `dirtyIds` contains the `'__all__'` sentinel (page
  *   switch / initial sync): bulk-load every node's rotated visual AABB.
  * - **Incremental** otherwise: for each dirty id, either remove it (gone from
- *   the graph) or update its AABB. Every removed node is its own dirty id —
- *   a recursive removal deletes each victim and journals each one, locally,
- *   remotely and through undo — so nothing else needs sweeping. A node whose
+ *   the graph) or update its AABB. Every removed node is its own dirty id
+ *   (a recursive removal deletes each victim and journals each one, locally,
+ *   remotely and through undo) so nothing else needs sweeping. A node whose
  *   own placement may have changed cascades to its descendants: a parent's
  *   transform moves every descendant's WORLD box with no per-child signal.
  *
@@ -107,7 +107,7 @@ export function reconcileSpatialIndex(
 
   // Cascade: a parent move shifts descendants' world AABBs with no per-child
   // dirty signal, so each descendant's bounds are re-derived from the current
-  // graph — once, however many of its ancestors are dirty with it.
+  // graph. Once, however many of its ancestors are dirty with it.
   for (const id of staleSubtrees(graph, dirtyIds, nodeTouches, isStaged)) {
     if (!graph.getNode(id)) index.remove(id);
     else if (shouldIndex(id)) index.update(id, nodeBounds(id));
@@ -476,8 +476,8 @@ export class SpatialIndexSystem implements EngineSystem {
   /**
    * What the indexes were last fully built from. Owner: this system, capacity
    * 1 (plus the overlay ids held at that build). A whole-scene resync over the
-   * SAME graph at the SAME version, page and component index — the frame every
-   * engine runs right after `init`, or a resync no edit preceded — can only
+   * SAME graph at the SAME version, page and component index (the frame every
+   * engine runs right after `init`, or a resync no edit preceded) can only
    * differ from that build where derived geometry settles a node differently,
    * so it re-derives only those subtrees instead of every box on the page.
    * Revoked by any frame with node changes it does not rebuild from, any

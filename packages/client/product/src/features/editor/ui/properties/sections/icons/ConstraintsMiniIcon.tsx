@@ -3,7 +3,7 @@ import { constraintEdgeStates } from '../constraintEdgeStates';
 import { ConstraintsGlyph } from './ConstraintsGlyph';
 
 /**
- * Live miniature of the constraints control for the Position-header toggle — the
+ * Live miniature of the constraints control for the Position-header toggle: the
  * SAME crossing-arms glyph the big interactive widget draws, at icon size.
  * Reflects the selection's current horizontal / vertical constraints and updates
  * as they change; edge-active state comes from the shared `constraintEdgeStates`,

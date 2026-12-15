@@ -27,12 +27,12 @@ import {
 } from '../remoteProvider.ts';
 
 /**
- * Android emulator target — Appium UiAutomator2 driver over the packaged crystal
+ * Android emulator target: Appium UiAutomator2 driver over the packaged crystal
  * app.
  *
  * The app path is DERIVED from the deterministic emulator build-output location
  * (`packagedAppPath`); `onPrepare` fail-fasts NAMING the expected path + build
- * script if the artifact is absent — BEFORE the Appium service starts. The AVD
+ * script if the artifact is absent: BEFORE the Appium service starts. The AVD
  * name + device profile come from optional env vars with documented defaults
  * (per-machine runtime knobs, not the target/artifact); only the artifact is a
  * hard gate.
@@ -41,7 +41,7 @@ import {
  * documented placeholder). This config is the predefined transport contract so
  * an Android host slots in without touching any shared scenario. It is the LOCAL
  * emulator config; a remote farm reuses the same target/suites/harness/specs and
- * differs only in session — see `remoteProvider.ts`.
+ * differs only in session; see `remoteProvider.ts`.
  */
 interface UiAutomator2Capabilities extends WebdriverIO.Capabilities {
   'appium:automationName': 'UiAutomator2';
@@ -81,7 +81,7 @@ const capabilities = {
   'appium:automationName': 'UiAutomator2',
   'appium:app': appPath,
   'appium:deviceName': deviceName,
-  // Named AVD to boot/attach — recorded here, overridable per machine.
+  // Named AVD to boot/attach: recorded here, overridable per machine.
   ...(process.env.CRYSTAL_ANDROID_AVD === undefined
     ? {}
     : { 'appium:avd': process.env.CRYSTAL_ANDROID_AVD }),

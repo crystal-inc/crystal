@@ -15,7 +15,7 @@ name = "crystal-plugin-host"
 path = "src/bin/crystal-plugin-host.rs"
 
 # The macOS XPC service executable, bundled as CrystalPluginHost.xpc. Only builds
-# with the macos-host feature (and only on macOS — see the feature note).
+# with the macos-host feature (and only on macOS; see the feature note).
 [[bin]]
 name = "crystal-plugin-host-macos"
 path = "src/bin/crystal-plugin-host-macos.rs"
@@ -23,7 +23,7 @@ required-features = ["macos-host"]
 
 [features]
 # The macOS XPC host embedding (service + client) over libxpc. macOS-only by
-# contract — enabling it on a non-Apple target pulls `block2` (Apple-only) and
+# contract: enabling it on a non-Apple target pulls `block2` (Apple-only) and
 # will not build. The default build (web/wasm, stdio bin) never enables it.
 macos-host = ["dep:block2"]
 # The native plugin HOST runtime: the sandbox launcher + the in-process, permissioned

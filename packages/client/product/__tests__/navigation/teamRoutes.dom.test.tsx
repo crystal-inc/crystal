@@ -17,7 +17,6 @@ import {
   renderHook,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
@@ -650,7 +649,7 @@ it('renders independent team context and keeps personal selection after a full p
   );
   expect(f.fake.catalog.setCurrentTeam).toHaveBeenCalledTimes(2);
 });
-it('loads personal shared, favorites and trash entries without a team', async () => {
+it('loads personal shared entries without a team', async () => {
   window.history.replaceState(null, '', '/shared-with-me');
   const f = hostedFixture();
   render(<ProductApp composition={f.composition} />);
@@ -661,35 +660,6 @@ it('loads personal shared, favorites and trash entries without a team', async ()
       kind: 'shared-with-me',
       userId: f.fake.identity.userId,
     }),
-  );
-  const sidebar = screen.getByRole('navigation', {
-    name: 'Dashboard navigation',
-  });
-  act(() => {
-    window.history.pushState(null, '', '/favorites');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  });
-  await screen.findByRole('heading', { name: 'Favorites' });
-  await waitFor(() =>
-    expect(f.fake.catalog.listWorkspaces).toHaveBeenCalledWith({
-      kind: 'favorites',
-      userId: f.fake.identity.userId,
-    }),
-  );
-
-  act(() => {
-    window.history.pushState(null, '', '/trash');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  });
-  const trash = await screen.findByRole('region', { name: 'Personal trash' });
-  expect(
-    within(trash).getByRole('heading', { name: 'Personal trash' }),
-  ).toBeDefined();
-  await waitFor(() =>
-    expect(f.calls.some((call) => call.url.endsWith('/trash/list'))).toBe(true),
-  );
-  expect(screen.getByRole('navigation', { name: 'Dashboard navigation' })).toBe(
-    sidebar,
   );
   expect(f.fake.catalog.setCurrentTeam).not.toHaveBeenCalled();
 });
@@ -1127,7 +1097,7 @@ it('rejects stale navigation after each history operation and after the router l
     operation: string,
     move: () => void,
     pathname: string,
-    destination?: 'drafts' | 'favorites',
+    destination?: 'drafts' | 'recents',
   ) {
     const previous = result.current.captureNavigation();
     expect(previous.isCurrent(), operation).toBe(true);
@@ -1151,31 +1121,31 @@ it('rejects stale navigation after each history operation and after the router l
 
   await expectRetired(
     'push',
-    () => result.current.navigate({ screen: 'favorites' }),
-    '/favorites',
-    'favorites',
+    () => result.current.navigate({ screen: 'recents' }),
+    '/recents',
+    'recents',
   );
   await expectRetired('back', () => result.current.back(), '/drafts', 'drafts');
   await expectRetired(
     'forward',
     () => result.current.forward(),
-    '/favorites',
-    'favorites',
+    '/recents',
+    'recents',
   );
   act(() => result.current.navigate({ screen: 'sign-in' }));
   await expectRetired(
     'resume',
     () => result.current.resumeAfterSignIn(),
-    '/favorites',
-    'favorites',
+    '/recents',
+    'recents',
   );
   await expectRetired(
     'newer intent',
     () => {
       result.current.captureNavigation();
     },
-    '/favorites',
-    'favorites',
+    '/recents',
+    'recents',
   );
-  await expectRetired('unmount', unmount, '/favorites');
+  await expectRetired('unmount', unmount, '/recents');
 });

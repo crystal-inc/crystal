@@ -93,7 +93,7 @@ it.each(['free', 'pro'] as const)(
         op: 'browser' as const,
         libraryId: library.ref.origin.libraryId,
         documentId: opened.doc.id,
-        input: { action: 'list' as const },
+        input: { action: 'open' as const, url: 'https://example.com' },
         operationId: 'operation',
       };
       await expect(handler(browser, signal)).resolves.toEqual({
@@ -237,7 +237,7 @@ it('library replacement aborts original pending browser work while preserving ra
       op: 'browser' as const,
       libraryId: 'original',
       documentId: first.doc.id,
-      input: { action: 'list' as const },
+      input: { action: 'open' as const, url: 'https://example.com' },
       operationId: 'before-restore',
     };
     const pending = handler(browser, canvas.signal);

@@ -2,12 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 
 export type EditorDevtoolsTab =
-  | 'performance'
-  | 'logs'
-  | 'autocomplete'
-  | 'animations'
-  | 'onboarding'
-  | 'tour';
+  'performance' | 'logs' | 'animations' | 'onboarding' | 'tour';
 
 export interface EditorDevtoolsState {
   open: boolean;

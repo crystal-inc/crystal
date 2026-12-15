@@ -63,11 +63,7 @@ const STORAGE_RESET_STATUS = {
  * `reset` performs so the whole visible-launcher path is observable per target.
  */
 type ReloadPhase =
-  | 'before'
-  | 'scheduled'
-  | 'new-boot'
-  | 'engine-published'
-  | 'ready';
+  'before' | 'scheduled' | 'new-boot' | 'engine-published' | 'ready';
 
 function installSessionBrowser(
   currentUrl = 'http://localhost:5173/',
@@ -236,8 +232,8 @@ function installSessionBrowser(
         log.push('inputReleaseActions');
       },
       // The log records NAMED commands. Bringing a control into view travels
-      // the same channel as a FUNCTION — it asks the document to scroll rather
-      // than firing a wheel — and is not a command this log is about.
+      // the same channel as a FUNCTION (it asks the document to scroll rather
+      // than firing a wheel) and is not a command this log is about.
       async execute(
         script: string | ((...args: never[]) => unknown),
         ...args: unknown[]

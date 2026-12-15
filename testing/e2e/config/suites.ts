@@ -47,17 +47,9 @@ export function e2eSpec(relativePath: string): string {
 }
 
 export type PrimarySuiteName =
-  | 'editor'
-  | 'renderer'
-  | 'auth'
-  | 'teams'
-  | 'product-access';
+  'editor' | 'renderer' | 'auth' | 'teams' | 'product-access';
 export type ComposedSuiteName =
-  | 'full'
-  | 'components'
-  | 'creation'
-  | 'smoke'
-  | 'tokens';
+  'full' | 'components' | 'creation' | 'smoke' | 'tokens';
 export type SuiteName = PrimarySuiteName | ComposedSuiteName;
 export type SuiteCost = 'cheap' | 'expensive';
 
@@ -207,12 +199,6 @@ export const SPEC_PROFILE_DOMAINS = [
     dir: 'specs/editor/file',
     automationProfiles: ['web-chromium'],
   },
-  // Drives a fake provider through the E2E bridge's DOM controls and reads the
-  // layer tree; web only in v1.
-  {
-    dir: 'specs/editor/autocomplete',
-    automationProfiles: ['web-chromium'],
-  },
   {
     dir: 'specs/editor/agent',
     automationProfiles: ['web-chromium'],
@@ -275,7 +261,7 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
       automationProfiles: ['web-chromium', 'macos-embedded'],
     },
   // Presses land at a point INSIDE the instance's own box, and the macOS
-  // accessibility bridge does not always report a web control's own geometry —
+  // accessibility bridge does not always report a web control's own geometry,
   // so this belongs on the profile that observes the document.
   'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts':
     {
@@ -328,10 +314,6 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   // Its domain runs only on `web-chromium` (see `SPEC_PROFILE_DOMAINS`), so on
   // macOS it has no profile at all: it is web-only, not unassigned.
   'specs/editor/file/crystal-round-trip.e2e.ts': {
-    platforms: ['web'],
-  },
-  // Same reason: its domain runs only on `web-chromium`.
-  'specs/editor/autocomplete/tab-accepts-ghost.e2e.ts': {
     platforms: ['web'],
   },
   'specs/editor/agent/agent-turn.e2e.ts': {

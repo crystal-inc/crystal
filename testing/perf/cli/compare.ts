@@ -1,6 +1,6 @@
 /**
  * Diffs a HEAD perf run against the nearest recorded baseline and writes
- * the rendered PR comment markdown. Plain node process — no jsdom, no
+ * the rendered PR comment markdown. Plain node process: no jsdom, no
  * product. See the commit message for the full design rationale.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ import { renderComment, type CommentBaseline } from '../src/ci/comment';
 import { SCRIPT_LABELS } from '../src/script/scriptLabels';
 
 /** The harness's own `--json` output is `{ target, harnessVersion, results,
- *  timing? }` (`src/cli/output.ts`'s `buildOutput`) — never a bare array. */
+ *  timing? }` (`src/cli/output.ts`'s `buildOutput`): never a bare array. */
 function readHeadOutput(path: string): PerfCliOutput {
   let raw: unknown;
   try {
@@ -50,7 +50,7 @@ function readHeadOutput(path: string): PerfCliOutput {
 interface ResolvedBaseline {
   sha: string;
   distance: number;
-  /** `null` when the file exists but `parseBaseline` refused it — malformed,
+  /** `null` when the file exists but `parseBaseline` refused it: malformed,
    *  or written by another harness version. Reported on stderr and treated as
    *  no baseline: either way there is no usable basis to diff against. */
   record: BaselineRecord | null;
@@ -58,7 +58,7 @@ interface ResolvedBaseline {
 }
 
 /** Nearest candidate with a file (existence check only, never a git call);
- *  `null` means none do — the ordinary "nothing recorded yet" state. */
+ *  `null` means none do: the ordinary "nothing recorded yet" state. */
 function resolveBaseline(
   baselinesDir: string | null,
   candidates: string[],
@@ -100,7 +100,7 @@ function renderTiming(
 }
 
 /** Inserts a loud, distinct warning right under the heading `renderComment`
- *  always emits — a genuine fetch failure must never read like the ordinary
+ *  always emits: a genuine fetch failure must never read like the ordinary
  *  "no baseline found" text right below it. */
 function withFetchErrorBanner(
   markdown: string,
@@ -150,7 +150,7 @@ async function main(): Promise<void> {
   const resolved = resolveBaseline(args.baselinesDir, args.candidates);
   if (resolved !== null && resolved.unusableReason !== null) {
     console.error(
-      `[compare] baseline ${resolved.sha} (distance ${resolved.distance}) is unusable: ${resolved.unusableReason} — treating as no baseline found`,
+      `[compare] baseline ${resolved.sha} (distance ${resolved.distance}) is unusable: ${resolved.unusableReason}; treating as no baseline found`,
     );
   }
 

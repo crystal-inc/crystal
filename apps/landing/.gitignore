@@ -1,0 +1,5 @@
+# Frame captures from scripts/capture-scene.mjs
+/scenes-out/
+
+# Cloudflare build output and generated Worker types (vinext build)
+/.cloudflare/

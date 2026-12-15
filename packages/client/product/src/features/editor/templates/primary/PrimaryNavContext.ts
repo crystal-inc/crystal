@@ -1,5 +1,5 @@
 import { createContext, use } from 'react';
-// Type-only — erased at runtime, so importing the union from `leftViews` (which
+// Type-only: erased at runtime, so importing the union from `leftViews` (which
 // imports `usePrimaryNav` from here) creates NO runtime cycle.
 import type { SidebarView } from './sidebarViews';
 

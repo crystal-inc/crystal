@@ -168,7 +168,7 @@ async function addTokens(): Promise<(source: string) => Promise<void>> {
   return write;
 }
 
-describe('workspacePageFingerprint — token reach', () => {
+describe('workspacePageFingerprint: token reach', () => {
   it('a token bound only through an instance override moves the instancing page', async () => {
     const { a, c } = await seed();
     const writeToken = await addTokens();
@@ -229,7 +229,7 @@ describe('workspacePageFingerprint — token reach', () => {
   });
 });
 
-describe('workspacePageFingerprint — transitive sets', () => {
+describe('workspacePageFingerprint: transitive sets', () => {
   it('an edit to a set instanced inside a variant moves the outer instancing page', async () => {
     const { a, b, c } = await seed();
     const d = doc.addPage('D');

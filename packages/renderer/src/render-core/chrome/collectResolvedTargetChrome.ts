@@ -56,7 +56,7 @@ export function resolvedTargetSelectionChrome(
 }
 
 /**
- * A resolved target's hover outline — the same contour rule the concrete graph
+ * A resolved target's hover outline: the same contour rule the concrete graph
  * gets, so a star inside an instance is outlined as a star exactly as one
  * outside it is. The layer carries its own world affine, which is what places
  * the contour through the instance's whole chain.
@@ -64,7 +64,7 @@ export function resolvedTargetSelectionChrome(
  * Selection is not one of the conditions here either, for the reason it is not
  * one in `collectHoverChrome`: an instance that fell silent once picked, while
  * a plain rectangle kept its outline, would be two products on either side of a
- * boundary the user cannot see. An invisible layer still draws nothing — that
+ * boundary the user cannot see. An invisible layer still draws nothing. That
  * is a different rule and it survives.
  */
 export function resolvedTargetHoverChrome(

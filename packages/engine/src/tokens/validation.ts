@@ -2,8 +2,7 @@ import type { TokenType } from './types';
 import { tokenValueEnvelopeSchema } from './tokenValueSchemas';
 
 export type ValidationResult =
-  | { ok: true }
-  | { ok: false; reason: string; code?: 'MalformedUtf16' };
+  { ok: true } | { ok: false; reason: string; code?: 'MalformedUtf16' };
 
 export interface TokenDataValidationFailure {
   readonly reason:
@@ -240,7 +239,7 @@ export function validateTokenValue(
 
 /**
  * Validate a token name (leaf, not path). Checks: non-empty after trim,
- * no `/` or `{` or `}` or whitespace-only. Paths use `.` as separators — the
+ * no `/` or `{` or `}` or whitespace-only. Paths use `.` as separators: the
  * leaf segment may contain letters/digits/underscore/hyphen.
  */
 export function validateName(name: unknown): ValidationResult {

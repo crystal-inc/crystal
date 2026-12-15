@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import type { SceneTarget } from '@repo/engine/scene';
 import {
   LayersContext,
   type LayersContextValue,
@@ -16,7 +17,7 @@ interface LayersProviderProps {
  *  here so row actions can coordinate inline editing without prop-drilling.
  *  Layer rename state mirrors the same shape so F2 / double-click can drive an
  *  inline rename input. `lastInteractedRowId` is UX state (which row was clicked
- *  last) — it belongs here, not in the domain-only selection store. */
+ *  last). It belongs here, not in the domain-only selection store. */
 export function LayersProvider({ children }: LayersProviderProps) {
   const { collapsedKeys, setCollapsedKeys, toggleCollapse } =
     useLayerCollapse();
@@ -25,9 +26,10 @@ export function LayersProvider({ children }: LayersProviderProps) {
   const [lastInteractedRowId, setLastInteractedRowId] = useState<string | null>(
     null,
   );
+  const rangeBaseRef = useRef<readonly SceneTarget[] | null>(null);
 
   // When nothing is selected, the "last interacted row" is meaningless (it would
-  // only confuse F2 / rename-from-double-click resolution) — DERIVE it as null
+  // only confuse F2 / rename-from-double-click resolution): DERIVE it as null
   // rather than syncing state in an effect. Reads a boolean rather than the
   // selected-id set: this provider sits above every row, and projecting the
   // whole selection here would rebuild a set of all selected ids on every
@@ -46,6 +48,10 @@ export function LayersProvider({ children }: LayersProviderProps) {
       setEditingPageId,
       setRenamingNodeId,
       setLastInteractedRowId,
+      getRangeBase: () => rangeBaseRef.current,
+      setRangeBase: (targets) => {
+        rangeBaseRef.current = targets;
+      },
     }),
     [toggleCollapse, setCollapsedKeys],
   );

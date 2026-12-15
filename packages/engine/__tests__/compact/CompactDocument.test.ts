@@ -64,7 +64,7 @@ function recordFacts(graph: CompactSceneGraph) {
   return batches;
 }
 
-describe('CompactDocument — transactions and the outbox', () => {
+describe('CompactDocument: transactions and the outbox', () => {
   it('captures canonical child order across Compact transactions and disposal', () => {
     const { doc } = client(serverState());
     const graph = new CompactSceneGraph(doc, 'p');
@@ -171,7 +171,7 @@ describe('CompactDocument — transactions and the outbox', () => {
   });
 });
 
-describe('CompactDocument — server answers', () => {
+describe('CompactDocument: server answers', () => {
   it('moves an acknowledged batch into the committed state without publishing', () => {
     const { doc, sent } = client(serverState());
     const graph = new CompactSceneGraph(doc, 'p');
@@ -322,7 +322,7 @@ describe('CompactDocument — server answers', () => {
   });
 });
 
-describe('CompactSceneGraph — pages', () => {
+describe('CompactSceneGraph: pages', () => {
   it('moves a subtree between pages with one placement write', () => {
     const { doc, sent } = client(serverState(['p', 'q']));
     const p = new CompactSceneGraph(doc, 'p');

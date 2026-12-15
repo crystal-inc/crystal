@@ -9,7 +9,7 @@ const FIXED: LayoutOptions = {
   boxWidth: 200,
 };
 
-describe('layoutTextDoc — textAlign', () => {
+describe('layoutTextDoc: textAlign', () => {
   it('places each paragraph independently, including an indented right line and an empty centered line', () => {
     const fragment = makeFragmentFromSpec([
       {

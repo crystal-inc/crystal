@@ -1,6 +1,6 @@
 /**
  * The free re-diff: re-renders every open pull request's sticky comment against a freshly
- * recorded baseline WITHOUT running the benchmark again — the head run's `PerfResult[]` rides
+ * recorded baseline WITHOUT running the benchmark again; the head run's `PerfResult[]` rides
  * embedded in the comment already. Plain node, no filesystem, no `gh` subprocess: GitHub
  * reads/writes are the one injected seam (`GitHubCommentsApi`), so this is testable with
  * fixture comment bodies and no network.
@@ -41,7 +41,7 @@ export interface RediffSummary {
   failed: number;
   total: number;
   /** Every attempted pull request failed, and at least one was attempted; skips
-   *  carry no signal either way. Ten out of ten is a broken token — but with a
+   *  carry no signal either way. Ten out of ten is a broken token, but with a
    *  single open pull request it is one flaky call, and reddens `main` alike. */
   systemicFailure: boolean;
 }
@@ -66,7 +66,7 @@ export function formatSummaryLine(summary: RediffSummary): string {
   return `[rediff] summary: ${summary.updated} updated, ${summary.skipped} skipped, ${summary.failed} failed (of ${summary.total} open pull requests)`;
 }
 
-/** The first comment carrying `COMMENT_MARKER` — GitHub returns comments in creation order,
+/** The first comment carrying `COMMENT_MARKER`: GitHub returns comments in creation order,
  *  so this is the original sticky comment even if a workflow race left a duplicate behind. */
 export function findStickyComment(
   comments: readonly RawComment[],
@@ -101,8 +101,8 @@ export async function rediffOpenPullRequests(
       const sticky = findStickyComment(comments);
       if (sticky === null) {
         const reason =
-          'no sticky perf comment on this pull request — it will get one on its next push';
-        log(`[rediff] pull request #${pr.number}: skipped — ${reason}`);
+          'no sticky perf comment on this pull request. It will get one on its next push';
+        log(`[rediff] pull request #${pr.number}: skipped; ${reason}`);
         outcomes.push({ prNumber: pr.number, status: 'skipped', reason });
         continue;
       }
@@ -110,8 +110,8 @@ export async function rediffOpenPullRequests(
       const headResults = extractEmbeddedResults(sticky.body);
       if (headResults === null) {
         const reason =
-          'comment has no usable embedded results (predates this feature, a stale harness version, or malformed) — it will refresh on its next push';
-        log(`[rediff] pull request #${pr.number}: skipped — ${reason}`);
+          'comment has no usable embedded results (predates this feature, a stale harness version, or malformed). It will refresh on its next push';
+        log(`[rediff] pull request #${pr.number}: skipped; ${reason}`);
         outcomes.push({ prNumber: pr.number, status: 'skipped', reason });
         continue;
       }

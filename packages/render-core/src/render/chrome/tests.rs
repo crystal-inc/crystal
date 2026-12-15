@@ -1,8 +1,7 @@
 use super::consts::{
     AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD,
     COMPONENT_SET_OUTLINE_DASH_WORLD, COMPONENT_SET_OUTLINE_GAP_WORLD,
-    COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX, HOVER_STROKE_PX, MEASURE_MAGENTA,
-    SNAP_GUIDE_RED, SNAP_RED,
+    COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX, HOVER_STROKE_PX, SNAP_GUIDE_RED, SNAP_RED,
 };
 use super::handles::corner_handle_world_position;
 use super::project::world_to_device;
@@ -91,7 +90,7 @@ fn chrome_constants_match_canonical_targets() {
 
 /// The drop-target outline is a SOLID thick stroke (no dash). GPU-free: paint
 /// a drop-target selection box and read a pixel ON the top edge a short way IN
-/// from a corner — it must be tinted (the solid stroke), not white. A dashed
+/// from a corner. It must be tinted (the solid stroke), not white. A dashed
 /// stroke would leave gaps; a solid one paints the whole edge.
 #[test]
 fn drop_target_outline_is_solid() {
@@ -540,28 +539,56 @@ fn rgba_color_unpacks_straight_alpha() {
     assert_eq!(c.b(), 0xFF);
 }
 
+/// An equal-spacing segment is part of the snap that found it, so it paints in
+/// the snap line's colour; an Option-hover measure keeps its own red. GPU-free:
+/// rasterize one of each as a crisp 1px row and read a pixel on each away from
+/// the `=` mark and the end ticks.
 #[test]
-fn equal_mark_lines_draw_magenta_others_red() {
-    // The per-line measurement color: equal-spacing markers are magenta, plain
-    // distance measures are red. Locks the B4 fidelity choice without needing a
-    // GPU (the golden covers the pixels).
-    let pick = |equal_mark: bool| {
-        if equal_mark {
-            MEASURE_MAGENTA
-        } else {
-            SNAP_RED
-        }
+fn equal_mark_lines_draw_in_the_snap_colour_and_measures_in_red() {
+    use crate::scene::chrome_state::ChromeMeasureLine;
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+    let line = |y: f32, equal_mark: bool| ChromeMeasureLine {
+        x1: 4.0,
+        y1: y,
+        x2: 60.0,
+        y2: y,
+        start_tick: true,
+        end_tick: true,
+        equal_mark,
     };
-    assert_eq!(pick(true), 0xFFFF00FF, "equal mark → magenta");
-    assert_eq!(pick(false), 0xFFFF0000, "plain measure → red");
-    // Magenta is full red + full blue, no green — distinct from SNAP_RED.
-    let c = Color::from(MEASURE_MAGENTA);
-    assert_eq!((c.r(), c.g(), c.b(), c.a()), (0xFF, 0x00, 0xFF, 0xFF));
+    // Centred on a pixel row, so a 1px hairline covers that row fully.
+    let lines = [line(16.5, true), line(48.5, false)];
+    draw_measure_lines(surface.canvas(), &lines, &vp(1.0, 1.0), 1.0);
+
+    let image = surface.image_snapshot();
+    let pixel = |x: i32, y: i32| {
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::BGRA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let mut px = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow
+        ));
+        u32::from_le_bytes(px)
+    };
+    assert_eq!(pixel(14, 16), SNAP_GUIDE_RED, "equal mark → snap colour");
+    assert_eq!(pixel(14, 48), SNAP_RED, "Option measure → its own red");
+    assert_ne!(SNAP_GUIDE_RED, SNAP_RED);
 }
 
 /// The pen-creation rubber-band segment paints a selection-color line at the
 /// right device coordinates. GPU-free: rasterize `draw_pen_guides` onto a small
-/// raster surface and read the midpoint pixel — it should be tinted toward the
+/// raster surface and read the midpoint pixel. It should be tinted toward the
 /// selection color (blue), not the white background.
 #[test]
 fn pen_rubber_band_paints_a_line() {
@@ -571,7 +598,7 @@ fn pen_rubber_band_paints_a_line() {
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
     surface.canvas().clear(Color::WHITE);
 
-    // scale 1, dpr 1 — world coords map 1:1 to device.
+    // scale 1, dpr 1: world coords map 1:1 to device.
     let v = vp(1.0, 1.0);
     let selection = Color::from(0xFF0D99FF); // chrome blue, opaque
 
@@ -614,7 +641,7 @@ fn pen_rubber_band_paints_a_line() {
 }
 
 /// The pen hint-ring + connect cross paint near a vertex anchor. GPU-free:
-/// rasterize a hint+connect guide and read a pixel on the ring stroke — it
+/// rasterize a hint+connect guide and read a pixel on the ring stroke. It
 /// should be non-white (the ring is selection-color stroked).
 #[test]
 fn pen_hint_ring_paints_around_anchor() {
@@ -664,7 +691,7 @@ fn pen_hint_ring_paints_around_anchor() {
         on_ring != [255, 255, 255, 255],
         "ring stroke pixel is still white: {on_ring:?}"
     );
-    // The connect cross arm passes through (32,32) — also non-white (amber).
+    // The connect cross arm passes through (32,32), also non-white (amber).
     let on_cross = read(32, 32);
     assert!(
         on_cross != [255, 255, 255, 255],
@@ -685,7 +712,7 @@ fn layout_grid_bands_fill_inside_not_gap() {
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
     surface.canvas().clear(Color::WHITE);
 
-    // scale 1, dpr 1 — world maps 1:1 to device.
+    // scale 1, dpr 1: world maps 1:1 to device.
     let v = vp(1.0, 1.0);
     // Two vertical bands: x 8..20 and 40..52, with a gap at x 20..40. An OPAQUE
     // red so the tint is unambiguous over white (the real overlay uses low
@@ -773,7 +800,7 @@ fn rotated_box_corners_form_a_quad() {
 }
 
 /// A SHEARED selection box must project to the SAME parallelogram the body
-/// paints — the whole reason `skew` rides the chrome wire.
+/// paints: the whole reason `skew` rides the chrome wire.
 ///
 /// The oracle is the body's own local matrix (`local_affine`, the tile-indexing
 /// twin of the paint matrix), fed the identical box. Deriving the expected
@@ -839,7 +866,7 @@ fn a_sheared_selection_box_projects_to_the_bodys_parallelogram() {
 }
 
 /// `skew == 0` must leave a box bit-for-bit where it was before the field
-/// existed — `sin 0` / `cos 0` are exactly `0` / `1`, so the shear factor is the
+/// existed: `sin 0` / `cos 0` are exactly `0` / `1`, so the shear factor is the
 /// exact identity and every unsheared outline is untouched.
 #[test]
 fn an_unsheared_box_is_unmoved_by_the_shear_factor() {
@@ -872,12 +899,12 @@ fn an_unsheared_box_is_unmoved_by_the_shear_factor() {
 }
 
 // ── P0 #16 (docs/render-core-audit/14-testing-goldens.md): a corner-handle
-// box with a negative (or NaN) `w`/`h` used to panic HERE — `max_radius =
+// box with a negative (or NaN) `w`/`h` used to panic HERE; `max_radius =
 // b.w.min(b.h) * 0.5` goes negative/NaN, and the immediately following
 // `radii[i].clamp(0.0, max_radius)` panics (`f32::clamp` unconditionally
 // `assert!(min <= max)`, every build profile including wasm). The fix
 // lives at the WIRE-DECODE boundary (`scene/chrome_state.rs::read_box`,
-// ONE shared path every `ChromeBox` goes through), not here — these tests
+// ONE shared path every `ChromeBox` goes through), not here. These tests
 // drive the REAL entry point (`decode_chrome` on a hand-built wire buffer)
 // rather than hand-constructing a `ChromeState` directly, so they exercise
 // the actual fix instead of a downstream symptom.
@@ -994,9 +1021,9 @@ fn paint_hover(hover: Vec<ChromeContourVertex>, size: (i32, i32)) -> skia_safe::
     surface.image_snapshot()
 }
 
-/// A triangle is outlined ON ITS OWN EDGES. The corner of the box it occupies —
-/// the place the old rectangular outline ran through, and the place a click
-/// already falls through — is left clear.
+/// A triangle is outlined ON ITS OWN EDGES. The corner of the box it occupies
+/// (the place the old rectangular outline ran through, and the place a click
+/// already falls through) is left clear.
 #[test]
 fn hover_outline_traces_the_contour_rather_than_the_box_around_it() {
     let image = paint_hover(
@@ -1094,8 +1121,8 @@ fn a_second_ring_is_its_own_outline_rather_than_a_continuation() {
 }
 
 /// The segment from the last anchor back to the FIRST is drawn like any other,
-/// handles and all. It is the boundary of the region a click takes — the hit
-/// test closes an open subpath implicitly — so a ring whose closing edge is a
+/// handles and all. It is the boundary of the region a click takes, the hit
+/// test closes an open subpath implicitly, so a ring whose closing edge is a
 /// curve must be outlined as that curve and not as the chord across it.
 #[test]
 fn hover_outline_draws_its_closing_segment_with_the_handles_it_carries() {
@@ -1143,10 +1170,10 @@ fn hover_outline_draws_its_closing_segment_with_the_handles_it_carries() {
 // ── LABELS: the resolved placement, and the size badge's presentation ────
 // A label arrives as an anchor, a reading tangent, an outward normal and a gap
 // (see `ChromeLabel`), so what these pin is that the paint pass USES that
-// placement and nothing else — and that the badge's own presentation stays the
+// placement and nothing else, and that the badge's own presentation stays the
 // same CSS size at every zoom.
 
-/// The ordinary case: a plain label on a horizontal TOP edge — reading
+/// The ordinary case: a plain label on a horizontal TOP edge, reading
 /// left→right, hanging off the side its upward normal points, aligned at the
 /// anchor. A test that wants another side or alignment overrides just
 /// those fields with a struct update.
@@ -1284,13 +1311,13 @@ const CSS_SIZE_ZOOMS: [f32; 3] = [0.25, 1.0, 2.0];
 const CSS_SIZE_DPRS: [f32; 2] = [1.0, 2.0];
 
 /// The anchor those cases share. Every zoom in the matrix lands it on a WHOLE
-/// device pixel — 12 world px projects to 3, 12 and 24 at dpr 1, and to 6, 24
-/// and 48 at dpr 2 — so two zooms rasterize the identical shape at the identical
+/// device pixel (12 world px projects to 3, 12 and 24 at dpr 1, and to 6, 24
+/// and 48 at dpr 2) so two zooms rasterize the identical shape at the identical
 /// subpixel phase, and the comparison between them can be exact rather than ±1.
 const CSS_SIZE_ANCHOR: (f32, f32) = (12.0, 20.0);
 
-/// A label's whole presentation — font size, padding, corner radius and the gap
-/// it stands off by — is CSS pixels. It scales with `dpr` and NEVER with canvas
+/// A label's whole presentation (font size, padding, corner radius and the gap
+/// it stands off by) is CSS pixels. It scales with `dpr` and NEVER with canvas
 /// zoom, which is the interaction-chrome invariant every other piece of chrome
 /// holds. Zoom moves a label (it tracks the edge it belongs to); it must not
 /// resize it.
@@ -1310,7 +1337,7 @@ fn a_label_keeps_its_css_size_across_zoom_and_scales_only_with_dpr() {
             (400, 400),
             &vp(scale, dpr),
         ));
-        // Width, height, and the standoff from the projected anchor — all three
+        // Width, height, and the standoff from the projected anchor: all three
         // are CSS-px quantities.
         let anchor_dev = (CSS_SIZE_ANCHOR.1 * scale * dpr) as i32;
         (
@@ -1346,8 +1373,8 @@ fn a_label_keeps_its_css_size_across_zoom_and_scales_only_with_dpr() {
 }
 
 /// A PLAIN label at rest is drawn exactly where it always was. The placement
-/// arrives resolved now, but for the ordinary case — a horizontal top edge, a
-/// 6 px gap, aligned at the anchor — it must reduce to the same baseline the
+/// arrives resolved now, but for the ordinary case (a horizontal top edge, a
+/// 6 px gap, aligned at the anchor) it must reduce to the same baseline the
 /// pass computed when it derived the anchor itself, or every existing label
 /// golden would be a lie.
 ///
@@ -1462,13 +1489,13 @@ fn a_pill_label_fills_its_tag_and_a_plain_one_does_not() {
 // this pass is the projector the TypeScript quad describes. What follows
 // closes that: it restates `boxLabelBounds` from the TYPESCRIPT and measures
 // what `draw_labels` actually puts on the canvas against it, over a grid of
-// orientations and alignments — including the ones no golden covers
+// orientations and alignments, including the ones no golden covers
 // (`End`, and a plain label whose normal points the other way).
 
 /// A label's own axes in DEVICE space: `ux`, the direction the text reads
 /// along, and `uy`, its glyph-DOWN perpendicular. The viewport is a positive
 /// uniform scale plus a pan, so a world direction carries into device space
-/// unchanged — these are the wire's own vectors, normalized.
+/// unchanged. These are the wire's own vectors, normalized.
 fn label_axes(label: &ChromeLabel) -> ((f32, f32), (f32, f32)) {
     let len = label.tangent_x.hypot(label.tangent_y);
     let ux = (label.tangent_x / len, label.tangent_y / len);
@@ -1485,7 +1512,7 @@ fn label_axes(label: &ChromeLabel) -> ((f32, f32), (f32, f32)) {
 /// the Rust would only prove the Rust equals itself.
 ///
 /// Stated in device px rather than the TypeScript's CSS px. The two differ by
-/// the uniform factor `dpr` about the anchor — content size, gap and all — so
+/// the uniform factor `dpr` about the anchor (content size, gap and all) so
 /// this is that rectangle, measured in the units the raster is measured in.
 fn ts_label_rect(label: &ChromeLabel, content: (f32, f32), dpr: f32) -> (f32, f32, f32, f32) {
     let (_, down) = label_axes(label);
@@ -1541,14 +1568,14 @@ const RASTER_SLACK_PX: f32 = 2.0;
 
 /// The GLYPH half, for a plain label: its oracle is the font's own tight ink
 /// box, but the ink need not reach the corners of that box, and Skia reports
-/// glyph bounds conservatively — measured at about a pixel per side on the
+/// glyph bounds conservatively; measured at about a pixel per side on the
 /// axis-aligned cases of the grid below, so a pixel is what it gets.
 const GLYPH_INK_SLACK_PX: f32 = 1.0;
 
 /// Assert that `painted` (inclusive device-pixel bounds) is the rectangle
 /// `analytic` describes, allowing `inset_allow` of legitimate shortfall on top
-/// of `RASTER_SLACK_PX`. Reported as a signed INSET per edge — positive is
-/// inside the analytic edge — so a failure names the direction it went wrong in.
+/// of `RASTER_SLACK_PX`. Reported as a signed INSET per edge (positive is
+/// inside the analytic edge) so a failure names the direction it went wrong in.
 ///
 /// The resulting budget is single-digit pixels on a ~60 × 30 px label, while
 /// the errors it is here to catch are structural: a flipped `outward` moves the
@@ -1584,7 +1611,7 @@ fn assert_covers(
 }
 
 /// EVERY orientation and alignment lands where the shared placement rule
-/// says it does — not just the two combinations a golden happens to hold.
+/// says it does, not just the two combinations a golden happens to hold.
 ///
 /// The oracle is `ts_label_rect` above, transcribed from `boxLabelBounds`, so a
 /// disagreement here is a disagreement between the two languages that share the
@@ -1595,7 +1622,7 @@ fn assert_covers(
 ///
 /// For a badge the pill is the whole rectangle, so the comparison is direct. For
 /// a plain label the ink is glyphs, so the rectangle is first narrowed to the
-/// font's own tight ink box inside it — and the ink is separately required to
+/// font's own tight ink box inside it, and the ink is separately required to
 /// sit INSIDE the placement rectangle, which is the claim that owes nothing to
 /// the baseline convention.
 #[test]
@@ -1655,15 +1682,15 @@ fn every_label_lands_in_the_rectangle_its_placement_implies() {
                             && painted.1 > 0
                             && painted.2 < surface.0 - 1
                             && painted.3 < surface.1 - 1,
-                        "{case}: the label is clipped by the test surface — \
+                        "{case}: the label is clipped by the test surface; \
                          painted {painted:?} in {surface:?}",
                     );
 
                     {
                         // The ink sits inside the rectangle, at the pen origin
                         // the pass writes from. Everything but that baseline
-                        // convention — the anchor, the frame, `outward`, the
-                        // gap, the alignment — comes from the TypeScript.
+                        // convention (the anchor, the frame, `outward`, the
+                        // gap, the alignment) comes from the TypeScript.
                         let (x0, _, _, y1) = local;
                         let baseline = y1 - m.descent;
                         let ink = (
@@ -1686,7 +1713,7 @@ fn every_label_lands_in_the_rectangle_its_placement_implies() {
                                 && (painted.2 + 1) as f32 <= quad.2 + 1.0
                                 && (painted.3 + 1) as f32 <= quad.3 + 1.0,
                             "{case}: the glyphs spill outside the placement \
-                             rectangle — painted {painted:?}, quad {quad:?}",
+                             rectangle; painted {painted:?}, quad {quad:?}",
                         );
                     }
                 }
@@ -1709,7 +1736,7 @@ fn hover_outline_joins_the_ring_at_its_seam_rather_than_capping_it() {
         (100, 100),
     );
 
-    // The outside of the seam corner (the first anchor) — filled by the join,
+    // The outside of the seam corner (the first anchor): filled by the join,
     // and left as background by a pair of caps.
     assert!(painted_at(&image, 19, 19), "the seam corner is joined");
     // A control: an ordinary corner, which was never in doubt.

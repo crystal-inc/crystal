@@ -1,11 +1,11 @@
 /**
- * A text node's marks — glyphs, list markers, underlines and strikethroughs —
+ * A text node's marks (glyphs, list markers, underlines and strikethroughs)
  * as vector outlines laid out by render-core (`outline_text_layout_payload`),
  * node-local. A vector export draws them instead of text, so the file never
  * depends on the reader having the fonts.
  */
 
-/** Wire version — render-core's `TEXT_OUTLINES_VERSION`. */
+/** Wire version: render-core's `TEXT_OUTLINES_VERSION`. */
 export const TEXT_OUTLINES_VERSION = 1;
 
 export interface TextOutline {

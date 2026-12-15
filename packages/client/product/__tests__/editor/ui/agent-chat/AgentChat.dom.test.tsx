@@ -25,7 +25,7 @@ import {
   onTestFinished,
   vi,
 } from 'vitest';
-import { installEmbeddedBrowserFixture } from '@test/_embeddedBrowserFixture';
+import { installSystemBrowserFixture } from '@test/_systemBrowserFixture';
 import {
   AgentChat,
   type AgentChatContextValue,
@@ -96,9 +96,6 @@ afterEach(() => {
 
 beforeAll(() => {
   if (!document.elementFromPoint) document.elementFromPoint = () => null;
-  Range.prototype.getClientRects ??= () =>
-    Object.assign([], { item: () => null });
-  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 });
 
 describe('AgentChat compounds', () => {
@@ -141,11 +138,6 @@ describe('AgentChat compounds', () => {
         .getByRole('link', { name: 'https://example.com/account/limits' })
         .getAttribute('href'),
     ).toBe('https://example.com/account/limits');
-    expect(
-      screen
-        .getByRole('link', { name: 'https://example.com/account/limits' })
-        .getAttribute('data-link-target'),
-    ).toBe('external');
   });
 
   it('shows queued steering below live work and moves it above the next reply on delivery', () => {
@@ -418,15 +410,13 @@ describe('AgentChat compounds', () => {
             turns: buildAgentChatView({
               timeline: foldAgentEvents(
                 EMPTY_AGENT_TIMELINE,
-                payloads.map(
-                  (payload, index): AgentSessionEvent => ({
-                    seq: index + 1,
-                    turnId: 'turn',
-                    sessionPath: [],
-                    payload,
-                    createdAt: '2026-10-29T10:00:00Z',
-                  }),
-                ),
+                payloads.map((payload, index): AgentSessionEvent => ({
+                  seq: index + 1,
+                  turnId: 'turn',
+                  sessionPath: [],
+                  payload,
+                  createdAt: '2026-10-29T10:00:00Z',
+                })),
               ),
               pending: [],
             }),
@@ -556,15 +546,13 @@ describe('AgentChat compounds', () => {
       let timeline = EMPTY_AGENT_TIMELINE;
       let seq = 0;
       const append = (...payloads: AgentSessionEventPayload[]) => {
-        const events = payloads.map(
-          (payload): AgentSessionEvent => ({
-            seq: ++seq,
-            turnId: 't1',
-            sessionPath: [],
-            createdAt: '2026-10-27T10:00:00.000Z',
-            payload,
-          }),
-        );
+        const events = payloads.map((payload): AgentSessionEvent => ({
+          seq: ++seq,
+          turnId: 't1',
+          sessionPath: [],
+          createdAt: '2026-10-27T10:00:00.000Z',
+          payload,
+        }));
         timeline = foldAgentEvents(timeline, events);
       };
       const renderTimeline = () => (
@@ -1429,7 +1417,6 @@ describe('AgentChat compounds', () => {
     expect(external.getAttribute('href')).toBe(providerUrl);
     expect(external.getAttribute('target')).toBe('_blank');
     expect(external.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(external.getAttribute('data-link-target')).toBe('external');
     expect(description().textContent).toBe(message);
 
     rerender(
@@ -1448,7 +1435,6 @@ describe('AgentChat compounds', () => {
       name: 'https://example.com/help',
     });
     expect(info.getAttribute('href')).toBe('https://example.com/help');
-    expect(info.hasAttribute('data-link-target')).toBe(false);
   });
 
   it('shows a live run timer and freezes its duration when the turn completes', () => {
@@ -2394,7 +2380,7 @@ describe('AgentChat compounds', () => {
     expect(actions.removeAttachment).toHaveBeenCalledWith('link-1');
   });
   it('opens Pexels externally without toggling search and shows credits only for supported searches', async () => {
-    const browser = installEmbeddedBrowserFixture();
+    const browser = installSystemBrowserFixture();
     onTestFinished(browser.restore);
     const user = userEvent.setup();
     const chat = value();
@@ -2514,7 +2500,6 @@ describe('AgentChat compounds', () => {
       'https://www.pexels.com/',
     );
     expect(activity.open).toBe(false);
-    expect(browser.create).not.toHaveBeenCalled();
     provider.focus();
     await user.keyboard('{Enter}');
     expect(browser.openExternal).toHaveBeenCalledTimes(2);
@@ -2526,7 +2511,6 @@ describe('AgentChat compounds', () => {
     expect(credit.getAttribute('href')).toBe(photo.pageUrl);
     await user.click(credit);
     expect(browser.openExternal).toHaveBeenLastCalledWith(photo.pageUrl);
-    expect(browser.create).not.toHaveBeenCalled();
     expect(screen.getAllByRole('link', { name: 'Pexels' })).toHaveLength(1);
     const otherRegion = screen.getByRole('region', {
       name: 'Additional image activity',
@@ -3599,30 +3583,28 @@ describe('tool grouping and search disclosure', () => {
       'https://images.pexels.com/photos/1/pexels-photo-1.jpeg?w=280';
     const timeline = foldAgentEvents(
       EMPTY_AGENT_TIMELINE,
-      [1, 2].map(
-        (seq): AgentSessionEvent => ({
-          seq,
-          turnId: 'group-turn',
-          sessionPath: [],
-          createdAt: '2026-11-05T00:00:00Z',
-          payload: {
-            kind: 'tool.completed',
-            toolCallId: `search-${seq}`,
-            name: 'search_images',
-            subject: null,
-            count: 0,
-            changedIds: [],
-            lint: null,
-            photoAttributions: [
-              {
-                credit: 'Photo by Author on Pexels',
-                pageUrl: 'https://www.pexels.com/photo/1/',
-                thumbnailUrl,
-              },
-            ],
-          },
-        }),
-      ),
+      [1, 2].map((seq): AgentSessionEvent => ({
+        seq,
+        turnId: 'group-turn',
+        sessionPath: [],
+        createdAt: '2026-11-05T00:00:00Z',
+        payload: {
+          kind: 'tool.completed',
+          toolCallId: `search-${seq}`,
+          name: 'search_images',
+          subject: null,
+          count: 0,
+          changedIds: [],
+          lint: null,
+          photoAttributions: [
+            {
+              credit: 'Photo by Author on Pexels',
+              pageUrl: 'https://www.pexels.com/photo/1/',
+              thumbnailUrl,
+            },
+          ],
+        },
+      })),
     );
     render(
       <AgentChat.Provider value={chat}>

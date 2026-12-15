@@ -1,3 +1,4 @@
+import { DrawingInspector } from '@/features/editor/ui/properties/sections/DrawingInspector';
 import { CanvasPropertyEditScope } from '../../core/workspace/CanvasPropertyEditScope';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useMemo } from 'react';
@@ -38,7 +39,6 @@ import { type PropertyPanelSectionId } from '@/features/editor/ui/properties/pro
 import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks/usePropertyPanelSelection';
 import { PropertyDecisionBoundary } from '@/features/editor/ui/properties/PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
-import { BrowserPreviewButton } from '@/features/editor/ui/properties/sections/BrowserPreviewButton';
 import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
 
 export function PrimaryPropertiesPanel() {
@@ -60,7 +60,7 @@ export function PrimaryPropertiesPanel() {
 }
 
 /**
- * What the properties panel shows — driven by the single source of truth
+ * What the properties panel shows: driven by the single source of truth
  * `useInspectorContent` (from which `useInspectorVisible` also derives, so the
  * collapsed-chrome visibility can't drift). A new branch = one arm here + one
  * union member.
@@ -69,6 +69,8 @@ function PropertiesPanelContent() {
   const content = useInspectorContent();
 
   switch (content) {
+    case 'drawing':
+      return <DrawingInspector />;
     case 'path':
       return <SelectionInspector showPathEdit />;
     case 'selection':
@@ -154,22 +156,18 @@ function SelectionInspector({
 
   return (
     <Properties.Stack gap='0'>
-      {selection.nodeIds.length >= 2 &&
-        selection.nodeIds.length === targets.length && (
-          <AlignDistributeSection
-            ids={selection.nodeIds}
-            action={
-              <div className='flex items-center gap-1'>
-                <BrowserPreviewButton selection={selection} />
-                {isMultiInstanceSelection && (
-                  <InstanceOptionsMenu
-                    targets={targets.map(({ target }) => target)}
-                  />
-                )}
-              </div>
-            }
-          />
-        )}
+      {selection.nodeIds.length === targets.length && (
+        <AlignDistributeSection
+          ids={selection.nodeIds}
+          action={
+            isMultiInstanceSelection ? (
+              <InstanceOptionsMenu
+                targets={targets.map(({ target }) => target)}
+              />
+            ) : undefined
+          }
+        />
+      )}
       {singleTarget && <NodeNameInput selection={selection} />}
       {showPathEdit && <PathEditSection />}
       {has('transform') && (
@@ -225,7 +223,7 @@ function SelectionInspector({
           availability={selection.property(PROPERTY_TARGET.appearance.opacity)}
         >
           {/* The Theme override rides INSIDE Appearance rather than in a
-           *  category of its own — it is one control, and what it does is
+           *  category of its own. It is one control, and what it does is
            *  change how the node looks without changing the node. Its gate
            *  stays here, where the panel already decides what a selection is:
            *  a Theme is resolved per container, so the row is offered for a

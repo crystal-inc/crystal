@@ -11,7 +11,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['__tests__/**/*.test.ts'],
-    // Runs before `@repo/product` loads — closes environment gaps a per-boot stub reaches too late.
+    // Runs before `@repo/product` loads: closes environment gaps a per-boot stub reaches too late.
     setupFiles: ['./src/env/setupEnv.ts'],
     // Sized for the tests that boot a real editor and build a scene in-process, and
     // set package-wide rather than per-file because which tests those are keeps moving.

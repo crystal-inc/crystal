@@ -47,8 +47,8 @@ export interface TransformComponent {
   rotation: number;
   /** Deviation of the Y axis from perpendicular, in degrees. 0 = a rectangle.
    *
-   *  Together with `width`/`height`/`rotation` this gives 4 degrees of freedom —
-   *  as many as a general 2×2 matrix has — so the model expresses every affine
+   *  Together with `width`/`height`/`rotation` this gives 4 degrees of freedom
+   *  (as many as a general 2×2 matrix has) so the model expresses every affine
    *  transform. Convention: the X axis is `(cos θ, sin θ)` and the Y axis is
    *  `(cos(θ + 90° − skew), sin(θ + 90° − skew))`; both are UNIT vectors and the
    *  angle between them is `90° − skew`. `width`/`height` are therefore the SIDE
@@ -60,15 +60,15 @@ export interface TransformComponent {
    *
    *  Every stored value satisfies `isPersistableSkew`: `|skew|` strictly below
    *  `MAX_ABS_SKEW_DEG`, AND far enough from it that the matrix is still
-   *  invertible. Both parse boundaries reject anything else — see that predicate
+   *  invertible. Both parse boundaries reject anything else; see that predicate
    *  for why the angle bound alone would not be enough, and why nothing is lost.
    *
    *  Build the matrix ONLY through `transformAffine` (or `nodeLocalAffine`,
-   *  which is its node-shaped wrapper) — enforced repo-wide by the lint rule in
+   *  which is its node-shaped wrapper): enforced repo-wide by the lint rule in
    *  `@repo/eslint-config/transform-guard`. */
   skew?: number;
   /** Reflection across the vertical axis. The vertical-flip operation is
-   *  derivable (flipV = flipH ∘ rotation(180°)) and therefore not stored —
+   *  derivable (flipV = flipH ∘ rotation(180°)) and therefore not stored;
    *  see `@repo/engine/geometry`'s `flipTransform()`. */
   flipHorizontal?: boolean;
 }
@@ -103,7 +103,7 @@ export interface ChildrenComponent {
 
 /**
  * Per-axis pin/scale behaviour for a child when its (non-auto-layout) parent
- * frame resizes — the classic design-tool constraints model. Crystal-neutral
+ * frame resizes: the classic design-tool constraints model. Crystal-neutral
  * superset that BOTH the mainstream tool (`MIN|CENTER|MAX|STRETCH|SCALE`) and Penpot
  * (`left/right/leftright/center/scale`) map to losslessly.
  */
@@ -115,7 +115,7 @@ export interface ConstraintsComponent {
 }
 
 /**
- * Column / row / uniform-grid overlay on a frame — a design aid (and future snap
+ * Column / row / uniform-grid overlay on a frame: a design aid (and future snap
  * target). Crystal-neutral superset that BOTH the mainstream tool
  * (`RowsColsLayoutGrid`/`GridLayoutGrid`) and Penpot (`GuideColumn`/`GuideRow`/
  * `GuideSquare`) map to losslessly.
@@ -158,13 +158,13 @@ export interface LayoutGridComponent {
 
 export interface TextComponent {
   // TODO: Add a canonical text-on-path capability only when path layout enters scope.
-  // Container-level — applies to the whole bounding box, never per-range.
+  // Container-level: applies to the whole bounding box, never per-range.
   //
   // autoResize:
-  //   - 'fixed'        — width and height are fixed; text wraps; truncates per maxLines.
-  //   - 'auto-height'  — width fixed, height grows with wrapped lines.
-  //   - 'auto-width'   — single line; width grows with content; height fixed (label-style).
-  //   - 'auto-both'    — both width and height grow with content; no wrap.
+  //   - 'fixed': width and height are fixed; text wraps; truncates per maxLines.
+  //   - 'auto-height': width fixed, height grows with wrapped lines.
+  //   - 'auto-width': single line; width grows with content; height fixed (label-style).
+  //   - 'auto-both': both width and height grow with content; no wrap.
   autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   verticalAlign: 'top' | 'middle' | 'bottom';
   /**
@@ -186,7 +186,7 @@ export interface TextComponent {
   leadingTrim: 'none' | 'cap-height';
   /**
    * When true, quotation marks and certain punctuation may extend past the
-   * text container's margins. Container-level — not per-range.
+   * text container's margins. Container-level: not per-range.
    */
   hangingPunctuation: boolean;
   /**
@@ -195,7 +195,7 @@ export interface TextComponent {
    */
   hangingList: boolean;
 
-  // PM document — paragraphs, lists, text-runs with marks
+  // PM document: paragraphs, lists, text-runs with marks
   doc: Y.XmlFragment;
 }
 
@@ -213,10 +213,10 @@ export interface EndpointComponent {
 
 /**
  * How the raster fits the node box.
- *   * `fill` / `contain` / `cover` — scale the whole image (stretch / letterbox
+ *   * `fill` / `contain` / `cover`: scale the whole image (stretch / letterbox
  *     / max-cover-clip).
- *   * `crop` — select a sub-region of the source via `cropTransform`.
- *   * `tile` — repeat the source across the box, scaled by `tileScale`.
+ *   * `crop`: select a sub-region of the source via `cropTransform`.
+ *   * `tile`: repeat the source across the box, scaled by `tileScale`.
  */
 export type ImageFit = 'fill' | 'contain' | 'cover' | 'crop' | 'tile';
 
@@ -236,10 +236,10 @@ export type ImageCropTransform = readonly [
   number,
 ];
 
-/** The identity 2×3 crop transform — selects the whole source image. */
+/** The identity 2×3 crop transform: selects the whole source image. */
 export const IDENTITY_CROP_TRANSFORM: ImageCropTransform = [1, 0, 0, 0, 1, 0];
 
-/** True when a crop transform is (within epsilon) the identity — full image. */
+/** True when a crop transform is (within epsilon) the identity: full image. */
 export function cropTransformIsIdentity(t: ImageCropTransform): boolean {
   const EPS = 1e-6;
   const [a, b, tx, c, d, ty] = t;
@@ -275,10 +275,7 @@ export interface EffectsComponent {
 }
 
 export type VertexType =
-  | 'straight'
-  | 'mirrored'
-  | 'asymmetric'
-  | 'disconnected';
+  'straight' | 'mirrored' | 'asymmetric' | 'disconnected';
 
 export interface PathVertex {
   x: number;
@@ -311,7 +308,7 @@ export interface PathComponent {
  * appending `suffix` to the filename. A vendor-neutral superset of the
  * mainstream tool's `ExportSettings` (`format` + `constraint {SCALE|WIDTH|HEIGHT, value}` +
  * `suffix` + `contentsOnly`) and Penpot's `Export` (`type` + `scale` +
- * `suffix`). Purely data — never rendered; consumed by the future export
+ * `suffix`). Purely data: never rendered; consumed by the future export
  * panel + `exportAsync`.
  */
 export interface ExportSetting {
@@ -361,7 +358,7 @@ export interface InstanceComponent {
 export type ComponentPropertyType = 'boolean' | 'text' | 'instanceSwap';
 
 export interface ComponentPropertyDef {
-  /** Stable generated id — the identity of the def. NOT a name suffix; a rename
+  /** Stable generated id: the identity of the def. NOT a name suffix; a rename
    *  edits `name` only and refs never re-key. */
   id: string;
   /** User-facing display name. Identity remains `id`. */
@@ -369,7 +366,7 @@ export interface ComponentPropertyDef {
   type: ComponentPropertyType;
   /** boolean→boolean | text→string | instanceSwap→componentSetId */
   defaultValue: string | boolean;
-  /** `'instanceSwap'` only — candidate componentSet ids, shown first. */
+  /** `'instanceSwap'` only: candidate componentSet ids, shown first. */
   preferredValues?: string[];
 }
 
@@ -389,7 +386,7 @@ export interface ComponentPropertyRefsComponent {
   mainComponent?: string; // an 'instanceSwap' def id → drives this nested instance's target
 }
 
-/** On the instance node — resolved values for typed component-property defs. */
+/** On the instance node: resolved values for typed component-property defs. */
 export interface ComponentPropertiesComponent {
   values: Record<string, string | boolean>; // def.id → value
 }
@@ -444,7 +441,7 @@ export interface NodeComponents {
   endpoints?: EndpointComponent;
   image?: ImageComponent;
   path?: PathComponent;
-  /** Parametric params for `polygon` / `star` — the contour is DERIVED via the
+  /** Parametric params for `polygon` / `star`: the contour is DERIVED via the
    *  radial-shape kernel, never stored. See `radialShape`. */
   radialShape?: RadialShapeComponent;
 
@@ -473,7 +470,7 @@ export interface NodeComponents {
 
 /**
  * Keys of `NodeComponents` that are optional (can be removed from a node).
- * Required components (`transform`, `appearance`) are excluded — removing
+ * Required components (`transform`, `appearance`) are excluded: removing
  * them would produce an invalid node.
  */
 export type OptionalComponentKey = {

@@ -271,15 +271,13 @@ describe('useEffects', () => {
     expect(
       (
         page.sceneGraph.getNode('a')?.components.effects?.effects[0] as
-          | BuiltinEffect
-          | undefined
+          BuiltinEffect | undefined
       )?.radius,
     ).toBe(12);
     expect(
       (
         page.sceneGraph.getNode('b')?.components.effects?.effects[0] as
-          | BuiltinEffect
-          | undefined
+          BuiltinEffect | undefined
       )?.radius,
     ).toBe(12);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
@@ -290,22 +288,20 @@ describe('useEffects', () => {
     expect(
       (
         page.sceneGraph.getNode('a')?.components.effects?.effects[0] as
-          | BuiltinEffect
-          | undefined
+          BuiltinEffect | undefined
       )?.radius,
     ).toBe(4);
     expect(
       (
         page.sceneGraph.getNode('b')?.components.effects?.effects[0] as
-          | BuiltinEffect
-          | undefined
+          BuiltinEffect | undefined
       )?.radius,
     ).toBe(4);
   });
 });
 
 // ---------------------------------------------------------------------------
-// Scrub — an effect radius / spread / offset (or shadow color) DRAG previews on
+// Scrub: an effect radius / spread / offset (or shadow color) DRAG previews on
 // the LocalScene overlay and batches on release. See `useFill.dom.test.tsx`.
 // ---------------------------------------------------------------------------
 
@@ -340,8 +336,7 @@ async function setupGesture(): Promise<{
 const radiusOf = (doc: WorkspaceDoc, id: string) =>
   (
     doc.getPages()[0].sceneGraph.getNode(id)?.components.effects?.effects[0] as
-      | BuiltinEffect
-      | undefined
+      BuiltinEffect | undefined
   )?.radius;
 
 const useEffectsHarness = (ids: readonly string[]) => ({
@@ -349,7 +344,7 @@ const useEffectsHarness = (ids: readonly string[]) => ({
   gesture: useLiveEditSession(),
 });
 
-describe('useEffects — scrub (gesture preview batches on release)', () => {
+describe('useEffects: scrub (gesture preview batches on release)', () => {
   it('adds an effect discretely, cancels a preview, and commits a later scrub in one undo step', async () => {
     const { doc, localScene, wrapper } = await setupGesture();
     const graph = doc.getPages()[0].sceneGraph;

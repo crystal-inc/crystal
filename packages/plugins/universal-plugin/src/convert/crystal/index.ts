@@ -12,13 +12,13 @@ import { convertEffectToCrystal, convertEffectToNeutral } from './effect';
 import { crystalRGBAToHex, hexToCrystalRGBA } from './color';
 
 /**
- * The crystal {@link HostConverter} — TOTAL + BIDIRECTIONAL, and the ONLY one with
+ * The crystal {@link HostConverter}: TOTAL + BIDIRECTIONAL, and the ONLY one with
  * a real stroke conversion (figma / penpot defer theirs to a thrown
  * `Unavailable`). crystal is our own tool, so the mappings are ~1:1:
  *
  * - `HPaint` = {@link CrystalPaint}; `HStroke` = {@link CrystalStroke}.
  * - Paints round-trip all three types in BOTH directions (no outbound-only
- *   asymmetry) — linear is angle-based, radial is native.
+ *   asymmetry): linear is angle-based, radial is native.
  * - Strokes: the neutral {@link Stroke} is a SOLID-color stroke
  *   (`{ color, width, align?, opacity? }`), so `strokeToHost` builds a
  *   solid-paint crystal stroke and `strokeToNeutral` reads the hex back off its
@@ -32,7 +32,7 @@ export const crystalConverter: HostConverter<
   CrystalEffect | CrystalProgramEffect
 > = {
   host: 'crystal',
-  // crystal is our own tool — every neutral construct maps ~1:1, so the envelope
+  // crystal is our own tool: every neutral construct maps ~1:1, so the envelope
   // always carries `degrades: []` (a genuinely unreadable READ throws Unavailable).
   paintToHost: (paint) => ({
     value: convertPaintToCrystal(paint),

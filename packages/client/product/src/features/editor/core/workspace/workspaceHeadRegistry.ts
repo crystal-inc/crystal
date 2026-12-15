@@ -15,8 +15,8 @@ import { WorkspaceHeadUnavailableError } from './workspaceHead';
  * into it when the socket opens.
  *
  * The facade reports NO head until a real one is published. That is the honest
- * state — the document's authoritative head is genuinely unverified until
- * collaboration delivers it — and it is what makes a start fail closed rather
+ * state (the document's authoritative head is genuinely unverified until
+ * collaboration delivers it) and it is what makes a start fail closed rather
  * than proceed against a locally assumed head.
  */
 export interface WorkspaceHeadRegistry {

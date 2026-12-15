@@ -32,7 +32,7 @@ export interface FramePresetGroup {
  * The built-in frame sizes, grouped for the "Create Frame" inspector.
  *
  * Paper sizes are CSS px at 72dpi (A4 = 595 × 842), matching how design tools
- * present print formats — not millimetres.
+ * present print formats, not millimetres.
  *
  * User-defined sizes are deliberately absent: those are per-user preferences
  * owned by the product layer, not domain data.
@@ -327,7 +327,7 @@ export const TEXT_PRESETS: readonly TextPreset[] = [BODY_PRESET];
 
 /**
  * The preset used when creating a fresh text node or as the editor's
- * baseline stored marks. Direct reference (not a runtime lookup) — TS
+ * baseline stored marks. Direct reference (not a runtime lookup): TS
  * proves the preset exists; no `find` + `throw` machinery against a
  * self-inflicted wound (someone deleting the entry from the array).
  *

@@ -1,5 +1,5 @@
 /**
- * Integration test — drives the anchored Token editor: types into Name +
+ * Integration test, drives the anchored Token editor: types into Name +
  * Value fields, creates (Create) or commits an edit (closing the editor
  * commits), and asserts what landed in the WorkspaceDoc's token store.
  */
@@ -40,14 +40,14 @@ async function fillAndCreate(user: UserEvent, name: string, value: string) {
   await user.click(valueInput);
   await user.clear(valueInput);
   await user.keyboard(value);
-  // Commit the autocomplete-debounced value before clicking Create —
+  // Commit the autocomplete-debounced value before clicking Create;
   // otherwise the click races the 150ms blur debounce.
   await user.keyboard('{Enter}');
 
   await user.click(screen.getByRole('button', { name: 'Create' }));
 }
 
-describe('Token editor — sizing creation flow', () => {
+describe('Token editor: sizing creation flow', () => {
   afterEach(() => cleanup());
 
   it('persists each authored sizing source from a fresh editor in the same workspace', async () => {
@@ -121,7 +121,7 @@ function seedRenamableColor(doc: WorkspaceDoc) {
   });
 }
 
-describe('Token editor — edit and rename consumer consent', () => {
+describe('Token editor: edit and rename consumer consent', () => {
   afterEach(() => cleanup());
 
   it('with checkbox checked, renames consumer references too', async () => {

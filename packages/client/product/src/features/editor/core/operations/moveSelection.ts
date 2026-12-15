@@ -18,7 +18,7 @@ import {
 } from '@repo/renderer';
 
 /**
- * Internal logic for moveSelection — pure work, no atomic boundary.
+ * Internal logic for moveSelection: pure work, no atomic boundary.
  * Use `moveSelection` (without underscore) from external callers.
  *
  * Each node is moved via `moveNodePreservingWorldPosition` so the visual
@@ -41,7 +41,7 @@ export async function _moveSelection(
       error: { code: 'move-failed', message: 'anchorId not in nodeIds' },
     };
   }
-  // Snapshot each moved node's OLD parent BEFORE the moves — after the
+  // Snapshot each moved node's OLD parent BEFORE the moves, after the
   // reparent we prune any that can't exist empty (a group), cascading up.
   const oldParents = new Set<string | null>();
   for (const id of ordered) {
@@ -56,7 +56,7 @@ export async function _moveSelection(
     }
   }
   // `dropIndex` names a slot in the target parent's PRE-move child list, and
-  // `moveNode` resolves an index against the list as it stands at that call —
+  // `moveNode` resolves an index against the list as it stands at that call,
   // so a plain `cursor++` drifts as soon as a moved id already lives in that
   // parent (its departure shifts every later index). Anchor the run to the
   // nearest sibling BELOW the slot that isn't moving, then chain: each moved
@@ -100,12 +100,12 @@ export async function _moveSelection(
 }
 
 /**
- * Canonical moveSelection — explicit typed input, OperationResult envelope.
+ * Canonical moveSelection: explicit typed input, OperationResult envelope.
  * Reparents an anchored multi-selection to `targetParentId` as a contiguous
  * run starting at `dropIndex`, preserving world positions and DFS order.
  *
  * Caller is responsible for `canAcceptChild` pre-flight checks (the layer
- * drag controller does this before invoking — partial drops would be
+ * drag controller does this before invoking: partial drops would be
  * surprising). Frame escape/enter lock bookkeeping stays with the caller
  * since it's a drag-controller concern, not a move concern.
  */

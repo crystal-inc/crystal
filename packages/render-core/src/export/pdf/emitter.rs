@@ -1,19 +1,19 @@
 //! Direct vector-PDF emitter (Phase-5 Task 5.3). Walks the render-core scene
-//! mirror — the SAME `ShapesPool` + `Modifiers` + geometry helpers the raster
-//! export (`render::engine::export`) walks — and emits a resolution-independent
+//! mirror (the SAME `ShapesPool` + `Modifiers` + geometry helpers the raster
+//! export (`render::engine::export`) walks) and emits a resolution-independent
 //! PDF via krilla. There is NO display-list wire: the mirror IS the source of
 //! truth for both the raster bake and this vector emit.
 //!
 //! What it emits: per-node world transform, geometry silhouettes (rect / ellipse
-//! / polyline / bezier, reusing `render::geometry::silhouette` — no re-derived
+//! / polyline / bezier, reusing `render::geometry::silhouette`: no re-derived
 //! bezier math), solid + linear + radial fills, strokes (centered, dash where
 //! krilla supports), `clip_content` clips, raster images, and TEXT as
 //! SUBSET-EMBEDDED font glyphs. Angular / diamond gradients FLATTEN to a
-//! representative solid and are recorded in the `ExportReport` — never silently
+//! representative solid and are recorded in the `ExportReport`, never silently
 //! dropped.
 //!
 //! Text (Task 5.4): each laid-out run's positioned glyphs (from Skia's
-//! `Paragraph::visit` — glyph ids + per-glyph positions + the exact face that
+//! `Paragraph::visit`: glyph ids + per-glyph positions + the exact face that
 //! shaped the run) are drawn via krilla `draw_glyphs(.., outlined: false)`, so the
 //! run's font program is SUBSET-EMBEDDED (smaller than Task 5.3's filled outlines,
 //! and selectable/searchable via a ToUnicode map built from the run's text). The
@@ -22,16 +22,16 @@
 //! bold outlines off the single bundled variable file. A text node with no laid-out
 //! layout records a `text-outlines-deferred` degradation (never a silent drop); a
 //! `.notdef` glyph with no mapping records `unconverted-glyphs`. A face whose
-//! bytes can't be reassembled is a HARD `PdfExportError` — never a silent outline
+//! bytes can't be reassembled is a HARD `PdfExportError`, never a silent outline
 //! substitution while claiming an embedded font. Per-run color is the covering
 //! span's color (runs split at style boundaries, so a run has one color).
 //!
 //! Coordinate model: the caller passes the WORLD→PAGE base matrix (`T(-origin) ·
 //! parent_world`, computed by `render::engine::export`'s `export_bounds` /
-//! `parent_world_matrix` — the exact helpers the raster export uses). The walk
+//! `parent_world_matrix`: the exact helpers the raster export uses). The walk
 //! then concatenates each node's LOCAL matrix (`render::transform::local_matrix`)
 //! exactly as the raster `paint_subtree` recursion does, so a node lands at the
-//! same place the canvas paints it. PDF is y-down here — krilla applies the PDF
+//! same place the canvas paints it. PDF is y-down here: krilla applies the PDF
 //! y-flip internally, so the emitter uses the same top-left origin as Skia.
 
 use krilla::geom::Size;
@@ -256,7 +256,7 @@ fn ensure_serialized_output_fits_budget(
 }
 
 /// The serialize settings the emitter always uses. Deterministic (no XMP
-/// instance-id / timestamps), untagged, and — for v1 — with UNCOMPRESSED content
+/// instance-id / timestamps), untagged, and, for v1, with UNCOMPRESSED content
 /// streams so the output is directly inspectable (the operators survive as plain
 /// text). Content-stream compression is a pure size optimization tracked for a
 /// later task; it does not affect correctness or determinism.
@@ -273,11 +273,11 @@ fn serialize_settings(max_output_bytes: usize) -> SerializeSettings {
 /// Walk shape `root_id`'s subtree in the `pool` and emit a one-page vector PDF.
 ///
 /// `page_w` / `page_h` are the page (media-box) size in world units, and `base`
-/// is the WORLD→PAGE matrix (`T(-origin) · parent_world`) — both computed by the
+/// is the WORLD→PAGE matrix (`T(-origin) · parent_world`): both computed by the
 /// caller via the raster export's `export_bounds` / `parent_world_matrix`, so the
 /// vector page frames the exact same region the raster bake would. `images`
 /// resolves image-node asset bytes; `text_layouts` supplies the subtree's laid-out
-/// text (keyed by node id) whose positioned glyphs are subset-embedded — the caller
+/// text (keyed by node id) whose positioned glyphs are subset-embedded: the caller
 /// lays it out (`layout_text`) exactly as the raster export does, because
 /// `Paragraph::visit` needs `&mut` access to each cached paragraph. `embedder`
 /// turns each run's Skia face into an embeddable krilla `Font` (production:

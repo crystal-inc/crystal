@@ -195,27 +195,27 @@ describe('contextual control accessibility layer', () => {
       Point,
       Point,
     ];
-    expectButtonAt('Card — top left resize handle', nw, viewport);
-    expectButtonAt('Card — top right resize handle', ne, viewport);
-    expectButtonAt('Card — bottom right resize handle', se, viewport);
-    expectButtonAt('Card — bottom left resize handle', sw, viewport);
+    expectButtonAt('Card: top left resize handle', nw, viewport);
+    expectButtonAt('Card: top right resize handle', ne, viewport);
+    expectButtonAt('Card: bottom right resize handle', se, viewport);
+    expectButtonAt('Card: bottom left resize handle', sw, viewport);
     expectButtonAt(
-      'Card — top resize handle',
+      'Card: top resize handle',
       { x: (nw.x + ne.x) / 2, y: (nw.y + ne.y) / 2 },
       viewport,
     );
     expectButtonAt(
-      'Card — right resize handle',
+      'Card: right resize handle',
       { x: (ne.x + se.x) / 2, y: (ne.y + se.y) / 2 },
       viewport,
     );
     expectButtonAt(
-      'Card — bottom resize handle',
+      'Card: bottom resize handle',
       { x: (se.x + sw.x) / 2, y: (se.y + sw.y) / 2 },
       viewport,
     );
     expectButtonAt(
-      'Card — left resize handle',
+      'Card: left resize handle',
       { x: (sw.x + nw.x) / 2, y: (sw.y + nw.y) / 2 },
       viewport,
     );
@@ -223,12 +223,12 @@ describe('contextual control accessibility layer', () => {
     // distinct from resize handles centered on the corners themselves.
     const center = { x: (nw.x + se.x) / 2, y: (nw.y + se.y) / 2 };
     expectButtonAt(
-      'Card — top left rotation',
+      'Card: top left rotation',
       rotationAnchor(nw, center),
       viewport,
     );
     expectButtonAt(
-      'Card — bottom right rotation',
+      'Card: bottom right rotation',
       rotationAnchor(se, center),
       viewport,
     );
@@ -257,8 +257,8 @@ describe('contextual control accessibility layer', () => {
 
     const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
     // Local (0,0) and (160,80) → world (200,150) and (360,230).
-    expectButtonAt('Arrow — start point', { x: 200, y: 150 }, viewport);
-    expectButtonAt('Arrow — end point', { x: 360, y: 230 }, viewport);
+    expectButtonAt('Arrow: start point', { x: 200, y: 150 }, viewport);
+    expectButtonAt('Arrow: end point', { x: 360, y: 230 }, viewport);
   });
 
   it('removes every contextual control from the AX tree on deselect', () => {
@@ -283,7 +283,7 @@ describe('contextual control accessibility layer', () => {
     expect(page.getByRole('button').elements()).toHaveLength(0);
     expect(
       page
-        .getByRole('button', { name: 'Card — top left resize handle' })
+        .getByRole('button', { name: 'Card: top left resize handle' })
         .elements(),
     ).toHaveLength(0);
   });
@@ -309,21 +309,21 @@ describe('contextual control accessibility layer', () => {
     controller = new CanvasAccessibilityController(host, state.provider);
     controller.start();
 
-    // Enter path-edit mode — the vertex handles enter the AX tree by name.
+    // Enter path-edit mode: the vertex handles enter the AX tree by name.
     state.setEditingPathId(path.id);
     state.notify();
 
     const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
     // Local (0,0) and (160,100) → world (140,120) and (300,220) (root, no rotation).
-    expectButtonAt('Curve — vertex 1', { x: 140, y: 120 }, viewport);
-    expectButtonAt('Curve — vertex 2', { x: 300, y: 220 }, viewport);
+    expectButtonAt('Curve: vertex 1', { x: 140, y: 120 }, viewport);
+    expectButtonAt('Curve: vertex 2', { x: 300, y: 220 }, viewport);
     expect(page.getByRole('button').elements()).toHaveLength(2);
 
-    // Exit path-edit mode — the vertex handles leave the AX tree.
+    // Exit path-edit mode: the vertex handles leave the AX tree.
     state.setEditingPathId(null);
     state.notify();
     expect(
-      page.getByRole('button', { name: 'Curve — vertex 1' }).elements(),
+      page.getByRole('button', { name: 'Curve: vertex 1' }).elements(),
     ).toHaveLength(0);
     expect(page.getByRole('button').elements()).toHaveLength(0);
   });
@@ -347,13 +347,13 @@ describe('contextual control accessibility layer', () => {
     // Each of the four corner-radius handles is reachable by its accessible name.
     expect(
       page
-        .getByRole('button', { name: 'Card — top left corner radius handle' })
+        .getByRole('button', { name: 'Card: top left corner radius handle' })
         .elements(),
     ).toHaveLength(1);
     expect(
       page
         .getByRole('button', {
-          name: 'Card — bottom right corner radius handle',
+          name: 'Card: bottom right corner radius handle',
         })
         .elements(),
     ).toHaveLength(1);
@@ -384,22 +384,22 @@ describe('contextual control accessibility layer', () => {
     const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
     // Union AABB of A(100,100,100,100) and B(300,250,100,50): (100,100)→(400,300).
     expectButtonAt(
-      'Selection — top left resize handle',
+      'Selection: top left resize handle',
       { x: 100, y: 100 },
       viewport,
     );
     expectButtonAt(
-      'Selection — bottom right resize handle',
+      'Selection: bottom right resize handle',
       { x: 400, y: 300 },
       viewport,
     );
     // No per-node resize handles remain in a multi-selection.
     expect(
       page
-        .getByRole('button', { name: 'A — top left resize handle' })
+        .getByRole('button', { name: 'A: top left resize handle' })
         .elements(),
     ).toHaveLength(0);
-    // 12 combined handles only — corner-radius handles are single-selection (the
+    // 12 combined handles only: corner-radius handles are single-selection (the
     // collector's `selectedIds.size === 1` gate), so neither rect contributes one.
     expect(page.getByRole('button').elements()).toHaveLength(12);
   });
@@ -421,12 +421,12 @@ describe('contextual control accessibility layer', () => {
     const corners = nodeCorners(graph, rect.id);
     const nw = corners[0]!;
 
-    // Pan + zoom — screen-space chrome must move with the viewport.
+    // Pan + zoom: screen-space chrome must move with the viewport.
     const panned: ViewportState = { x: 60, y: -30, scale: 1.5 };
     state.setViewport(panned);
     state.notify();
 
-    expectButtonAt('Card — top left resize handle', nw, panned);
-    expectButtonAt('Card — bottom right resize handle', corners[2]!, panned);
+    expectButtonAt('Card: top left resize handle', nw, panned);
+    expectButtonAt('Card: bottom right resize handle', corners[2]!, panned);
   });
 });

@@ -54,7 +54,7 @@ function surfaceStyle(preview: PillPreview): CSSProperties | undefined {
 /**
  * One Token in the List: its leaf name, a per-type preview, and the gestures
  * of spec §4.4. It decides WHICH gesture a press is (`resolvePillPress`) and
- * nothing else — every effect is an injected action.
+ * nothing else: every effect is an injected action.
  */
 export function TokenPill({
   entry,
@@ -81,7 +81,7 @@ export function TokenPill({
 
   // A double-click arrives as click (detail 1), click (detail 2), dblclick.
   // Only the first click is a press; the dblclick opens the editor unless that
-  // first press already did — so every double-click edits exactly once.
+  // first press already did, so every double-click edits exactly once.
   const onClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (event.detail > 1) return;
     const gesture = pressOf(event);
@@ -120,8 +120,9 @@ export function TokenPill({
             <button
               ref={buttonRef}
               type='button'
-              // Not a toggle and not disabled — an inert pill still opens the
-              // editor — so both states are DESCRIBED rather than asserted.
+              // Not a toggle and not disabled, an inert pill still opens the
+              // editor, so both states are DESCRIBED rather than asserted.
+              aria-description={tooltip}
               aria-describedby={description === '' ? undefined : descriptionId}
               onClick={onClick}
               onDoubleClick={onDoubleClick}

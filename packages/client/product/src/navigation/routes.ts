@@ -14,8 +14,6 @@ export type Route =
   | { screen: 'drafts'; libraryId?: string }
   | { screen: 'recents'; libraryId?: string }
   | { screen: 'shared-with-me'; libraryId?: string }
-  | { screen: 'favorites'; libraryId?: string }
-  | { screen: 'resource-trash'; libraryId?: string }
   | { screen: 'invitation'; token: string | null }
   | {
       screen: 'project';
@@ -32,9 +30,6 @@ export type Route =
     }
   | { screen: 'local-unavailable' }
   | { screen: 'bench'; sceneId: string }
-  | { screen: 'spike-tiling'; sceneId: string }
-  | { screen: 'spike-integration' }
-  | { screen: 'spike-rendercore-engine' }
   | { screen: 'spike-flip-gate' }
   // `notice` rides in memory only, like `check-inbox`'s address: it is what the reset screen hands
   // over on success, and a reload of the sign-in page has nothing left to announce.
@@ -42,7 +37,7 @@ export type Route =
   // What the form held, handed back by "Change it" on check-inbox, in memory only for the same
   // reason as check-inbox's address.
   | { screen: 'sign-up'; name?: string; email?: string }
-  // The address rides in memory only, handed over by an in-app navigation right after sign-up —
+  // The address rides in memory only, handed over by an in-app navigation right after sign-up:
   // an address in the URL would land in history, logs and `Referer`. A cold load has none. The
   // name rides along so "Change it" can hand the form back filled in.
   | { screen: 'check-inbox'; email?: string; name?: string }
@@ -71,9 +66,7 @@ export type SettingsReturnRoute = Extract<
       | 'team-settings'
       | 'drafts'
       | 'recents'
-      | 'shared-with-me'
-      | 'favorites'
-      | 'resource-trash';
+      | 'shared-with-me';
   }
 >;
 
@@ -119,9 +112,7 @@ export type DashboardRoute = Extract<
       | 'team-settings'
       | 'drafts'
       | 'recents'
-      | 'shared-with-me'
-      | 'favorites'
-      | 'resource-trash';
+      | 'shared-with-me';
   }
 >;
 
@@ -150,8 +141,6 @@ const routePatterns: RoutePattern[] = [
   exact('/drafts', { screen: 'drafts' }),
   exact('/recents', { screen: 'recents' }),
   exact('/shared-with-me', { screen: 'shared-with-me' }),
-  exact('/favorites', { screen: 'favorites' }),
-  exact('/trash', { screen: 'resource-trash' }),
   {
     match: (path) => {
       const match = /^\/teams\/([^/]+)(?:\/settings(?:\/([^/]+))?)?$/.exec(
@@ -168,8 +157,6 @@ const routePatterns: RoutePattern[] = [
         : { screen: 'team', teamId };
     },
   },
-  exact('/spike-integration', { screen: 'spike-integration' }),
-  exact('/spike-rendercore-engine', { screen: 'spike-rendercore-engine' }),
   exact('/spike-flip-gate', { screen: 'spike-flip-gate' }),
   // `/auth/*` and `/profile` come before `editor`/`bench`/`projects` so none of those greedier
   // patterns can ever shadow them.
@@ -186,12 +173,6 @@ const routePatterns: RoutePattern[] = [
   exact('/settings/account', { screen: 'settings', section: 'profile' }),
   exact('/settings/appearance', { screen: 'settings', section: 'appearance' }),
   exact('/settings/agents', { screen: 'settings', section: 'agents' }),
-  {
-    match: (path) => {
-      const match = path.match(/^\/spike-tiling\/(.+)$/);
-      return match ? { screen: 'spike-tiling', sceneId: match[1]! } : null;
-    },
-  },
   {
     match: (path) => {
       const match = path.match(/^\/bench\/(.+)$/);
@@ -246,19 +227,12 @@ export function parseRoute(
   if (path === '/local' || path.startsWith('/local/')) {
     try {
       const collection =
-        /^\/local\/libraries\/([A-Za-z0-9_-]{1,128})\/(drafts|recents|favorites|trash|shared-with-me)$/.exec(
+        /^\/local\/libraries\/([A-Za-z0-9_-]{1,128})\/(drafts|recents|shared-with-me)$/.exec(
           path,
         );
       if (collection)
         return {
-          screen:
-            collection[2] === 'trash'
-              ? 'resource-trash'
-              : (collection[2] as
-                  | 'drafts'
-                  | 'recents'
-                  | 'favorites'
-                  | 'shared-with-me'),
+          screen: collection[2] as 'drafts' | 'recents' | 'shared-with-me',
           libraryId: collection[1],
         };
       const team =
@@ -350,10 +324,6 @@ export function routeToPath(route: Route): string {
       return '/recents';
     case 'shared-with-me':
       return '/shared-with-me';
-    case 'favorites':
-      return '/favorites';
-    case 'resource-trash':
-      return '/trash';
     case 'invitation':
       return route.token
         ? `/invitations#${new URLSearchParams({ token: route.token })}`
@@ -377,12 +347,6 @@ export function routeToPath(route: Route): string {
       return '/local/unavailable';
     case 'bench':
       return `/bench/${route.sceneId}`;
-    case 'spike-tiling':
-      return `/spike-tiling/${route.sceneId}`;
-    case 'spike-integration':
-      return '/spike-integration';
-    case 'spike-rendercore-engine':
-      return '/spike-rendercore-engine';
     case 'spike-flip-gate':
       return '/spike-flip-gate';
     case 'sign-in':

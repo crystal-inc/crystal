@@ -2,11 +2,11 @@
  * The closed v1 counter set this harness reports. Closed on purpose: a CI gate reads these
  * records by `metric` string, so one more counter is a deliberate change to this array (and
  * `labels.ts`'s exhaustive map), not something a script can invent on its own.
- * Every metric is a COUNT or a BYTE total, never a duration — see the package README's
+ * Every metric is a COUNT or a BYTE total, never a duration; see the package README's
  * "Why counters, not timings".
  */
 export const PERF_METRICS = [
-  // What crossed the RenderCoreHost seam — see `host/recordingHost.ts`.
+  // What crossed the RenderCoreHost seam; see `host/recordingHost.ts`.
   'deltaBytes',
   'deltaRecords',
   'chromeBytes',
@@ -17,12 +17,12 @@ export const PERF_METRICS = [
   'hostModifierIds',
   'hostProgramRegistrations',
   // What the engine's per-frame systems did. These four are always reported UNAVAILABLE
-  // (never a measured `0`) — see `collect.ts`'s `UNAVAILABLE_METRICS` for why.
+  // (never a measured `0`); see `collect.ts`'s `UNAVAILABLE_METRICS` for why.
   'geometryPatches',
   'geometryPasses',
   'dirtyNodes',
   'dirtyTouches',
-  // The interaction-cost family — what a routed pointer/key event did. See
+  // The interaction-cost family: what a routed pointer/key event did. See
   // `collect.ts` for why `resolveSceneTarget` specifically is a LOWER BOUND.
   'effectiveSceneGraph',
   'resolveSceneTarget',
@@ -30,7 +30,7 @@ export const PERF_METRICS = [
   // The frame loop itself.
   'framesRendered',
   'framesSignalled',
-  // What render-core did for agent-written programs. Always UNAVAILABLE here — no render-core
+  // What render-core did for agent-written programs. Always UNAVAILABLE here: no render-core
   // runs behind the recording host; see `collect.ts`'s `UNAVAILABLE_METRICS`.
   'programLiveVisible',
   'programEffectBakes',
@@ -87,7 +87,7 @@ export interface MeasuredPerfResult extends PerfResultCommon {
 }
 
 /**
- * A metric this run did NOT measure — distinct from a measured zero. `value: null` and
+ * A metric this run did NOT measure: distinct from a measured zero. `value: null` and
  * `unavailable: true` are both REQUIRED (never omitted) so a consumer cannot read an
  * unmeasured metric as a measured zero by forgetting to check a flag: TypeScript must narrow
  * on `unavailable` before `value` type-checks as `number`, and a JSON reader sees an explicit
@@ -101,7 +101,7 @@ export interface UnavailablePerfResult extends PerfResultCommon {
   reason: string;
 }
 
-/** One (scene, script, phase, metric) observation — every metric gets exactly one record of
+/** One (scene, script, phase, metric) observation: every metric gets exactly one record of
  *  one of these two shapes for every phase that ran; which shape is not a per-run accident. */
 export type PerfResult = MeasuredPerfResult | UnavailablePerfResult;
 

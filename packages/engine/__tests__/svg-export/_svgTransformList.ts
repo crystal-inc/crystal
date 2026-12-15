@@ -5,8 +5,8 @@ import type { Point } from '../../src/geometry/types';
  * Support module for the specs that check an exported `transform` attribute
  * MEANS what the exporter intended, rather than merely reading plausibly.
  *
- * It evaluates SVG's transform-list grammar — not the particular list the
- * exporter happens to emit — so a changed order, a flipped sign, a dropped
+ * It evaluates SVG's transform-list grammar, not the particular list the
+ * exporter happens to emit, so a changed order, a flipped sign, a dropped
  * function or a switch to another notation all land as a different matrix. That
  * is what lets one assertion outlive a change of text form: the question it asks
  * is "where does this put the shape", which has the same answer in every
@@ -29,7 +29,7 @@ function translation(tx: number, ty: number): Affine2D {
   return { a: 1, b: 0, c: 0, d: 1, tx, ty };
 }
 
-/** `left · right` — apply `right` first. */
+/** `left · right`: apply `right` first. */
 function concat(left: Affine2D, right: Affine2D): Affine2D {
   return {
     a: left.a * right.a + left.c * right.b,

@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 /**
  * The tray's colour: the container the canvas panes sit in. One token, shared
  * with the connected page tab, so the tab and the tray read as one surface.
- * Opaque in both themes — the tray paints OVER the canvas.
+ * Opaque in both themes: the tray paints OVER the canvas.
  */
 export const PANE_TRAY_FILL = 'var(--app-split-tray-bg)';
 
@@ -15,7 +15,7 @@ interface TrayRect {
 }
 
 export interface PaneTrayGeometry {
-  /** The tray's own size — the work surface it covers. */
+  /** The tray's own size: the work surface it covers. */
   readonly width: number;
   readonly height: number;
   /**
@@ -29,15 +29,15 @@ export interface PaneTrayGeometry {
 
 /**
  * Paints the tray of the work surface: opaque everywhere EXCEPT the rounded
- * holes — the panes — through which the canvases show.
+ * holes, the panes, through which the canvases show.
  *
  * The canvases sit on one full-window layer beneath the shell, so a pane
  * cannot get its rounded corners from a border radius: there is nothing of its
  * own to clip. It gets them the way the outer frame gets its corners, by
  * painting the surrounding colour over the canvas wherever the pane is not.
  *
- * Bands cover everything outside the holes' boxes — the margin above, below,
- * before the first column, between neighbours and after the last — and four
+ * Bands cover everything outside the holes' boxes (the margin above, below,
+ * before the first column, between neighbours and after the last) and four
  * radial layers per hole fill its corners outside the arc, each centred on the
  * corner's inner point. Nothing overlaps a hole's interior.
  *

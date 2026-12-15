@@ -8,7 +8,7 @@ export {
 export { useOverlayInteractions } from './useOverlayInteractions';
 
 // Floating-UI-backed overlay subsystem. `floating.ts` is the single dependency
-// boundary — consumers (ui-kit AND apps/web features) import these, never
+// boundary: consumers (ui-kit AND apps/web features) import these, never
 // `@floating-ui/react` directly.
 export * from './floating';
 export { OVERLAY_VIEWPORT_PADDING, MAX_OFFSCREEN_RATIO } from './constants';

@@ -3,7 +3,7 @@ import { SHORTCUT_KEYS } from '@/features/editor/core/constants';
 import { MenuShortcutBadge } from '@/shared/app-shell/menu/ShortcutBadge';
 import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
 
-/** "Ungroup" item — rendered when every selected node is unwrappable
+/** "Ungroup" item: rendered when every selected node is unwrappable
  *  (frame or section today). */
 export function UngroupItem() {
   const { actions, meta } = useCanvasContextMenu();

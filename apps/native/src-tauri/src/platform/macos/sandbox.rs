@@ -13,7 +13,7 @@ use crate::plugin_artifact_store::{read_installed_manifest, PluginArtifactStoreS
 
 const MAX_EXECUTION_REQUEST_BYTES: usize = 20 * 1024 * 1024;
 
-/// The bundled XPC service's identity — this app's values, derived from its bundle id
+/// The bundled XPC service's identity. This app's values, derived from its bundle id
 /// and passed to the crate's `build-macos-host.sh` in `build.rs`.
 const PLUGIN_HOST_SERVICE_NAME: &str = crate::build_identity::PLUGIN_HOST_BUNDLE_ID;
 const PLUGIN_HOST_CODE_SIGNING_REQUIREMENT: &str =

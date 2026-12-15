@@ -1,5 +1,5 @@
 /**
- * Behavior storage — each entry of the `behavior` component is one
+ * Behavior storage: each entry of the `behavior` component is one
  * independently mergeable top-level Y.Map key (`behavior:row:<id>`, the entry
  * without its `id`) plus a fractional order key (`behavior:order:<id>`), so
  * peers editing, adding or moving different entries concurrently keep every

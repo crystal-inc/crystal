@@ -179,7 +179,7 @@ const MANUAL_CASES: CorpusCase[] = [
   },
   {
     // Full smoothing: the arc has closed to a single apex, so each corner is an
-    // onset / apex / outset triple. Hand-derived from the corner's geometry —
+    // onset / apex / outset triple. Hand-derived from the corner's geometry:
     // the corner reaches (1 + 1) * setback = 20 along each edge, its apex sits
     // r * (1 - cos 135 deg) along each, and the transition length is
     // 2 * (20 - 2 * 2.928932188) / 3 = 9.428090416, split evenly across the

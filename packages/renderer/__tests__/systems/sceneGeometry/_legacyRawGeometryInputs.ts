@@ -1,5 +1,5 @@
 /**
- * FROZEN REFERENCE — the geometry-input interpretation Scene Geometry made
+ * FROZEN REFERENCE, the geometry-input interpretation Scene Geometry made
  * before the engine owned a semantic change vocabulary (S1.8): raw Yjs events
  * copied into map/sequence facts, then raw Yjs keys normalized into ledger
  * keys. Kept verbatim (modulo the export shape) so the equivalence test can

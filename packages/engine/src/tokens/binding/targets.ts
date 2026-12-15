@@ -33,9 +33,7 @@ type AppearanceBindingField = Extract<
 >;
 type FillBindingField = Extract<CollectionField<'fills'>, 'paint' | 'opacity'>;
 type StrokeBindingField =
-  | Extract<CollectionField<'strokes'>, 'paint' | 'opacity'>
-  | 'width'
-  | 'style';
+  Extract<CollectionField<'strokes'>, 'paint' | 'opacity'> | 'width' | 'style';
 type EffectBindingField =
   | Extract<
       CollectionField<'effects'>,
@@ -59,11 +57,11 @@ function isBindableTextField(
 }
 
 /**
- * `itemIndex` (on the collection variants — `fill` / `stroke` / `effect`) is a
+ * `itemIndex` (on the collection variants: `fill` / `stroke` / `effect`) is a
  * TRANSIENT positional hint the property panel attaches so the write-back can
  * stamp the RIGHT collection item when several are still unstamped (see
  * `ensureCollectionReferenceId`). It is deliberately EXCLUDED from
- * `bindingTargetKey` — the serialized entry key stays
+ * `bindingTargetKey`: the serialized entry key stays
  * `fill:${fillKey}:${field}` (a stable `valueSources` map key), so a row's
  * position never leaks into stored identity. `parseBindingTargetKey` therefore
  * round-trips a target WITHOUT `itemIndex` (undefined), which is correct: by the
@@ -360,10 +358,7 @@ export function propertyTargetToBindingTarget(
     return {
       kind: 'transform',
       field: `${bound}${dimension}` as
-        | 'minWidth'
-        | 'maxWidth'
-        | 'minHeight'
-        | 'maxHeight',
+        'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight',
     };
   }
   if (target.component === 'appearance') {

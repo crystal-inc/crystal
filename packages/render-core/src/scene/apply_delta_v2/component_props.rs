@@ -1,6 +1,6 @@
 // The COMPONENT-PROPS section (bit 128), dispatched on the node's `kind`: an
 // instance carries its `componentProperties` values, a variant-child carries
-// its 3 `componentPropertyReferences` def-ids. Hand-walked like TEXT — its
+// its 3 `componentPropertyReferences` def-ids. Hand-walked like TEXT: its
 // value-kind bytes never appear in the shared schema.
 
 use super::error::DeltaError;
@@ -9,7 +9,7 @@ use crate::scene::shape::{Kind, PropValue};
 
 /// Wire byte for a componentProps VALUE's kind (INSTANCE side). `Bool` is the
 /// only one the paint walk resolves in B.1a; `Text` / `Ref` round-trip for
-/// CP-D / CP-E. Kept local — these never appear in the shared schema (the
+/// CP-D / CP-E. Kept local: these never appear in the shared schema (the
 /// section is hand-walked like TEXT). `pub(crate)` so the folder's test module
 /// builds these value payloads by hand.
 pub(crate) const PROP_VALUE_BOOL: u8 = 0;
@@ -19,7 +19,7 @@ pub(crate) const PROP_VALUE_REF: u8 = 2;
 /// Parse the COMPONENT-PROPS section (B.1a + CP-E), dispatched on the node's `kind`.
 ///
 /// Both roles LEAD with three interned ref def-ids `[visible, characters,
-/// mainComponent] u32×3` (`0` = unbound) — a node's `componentPropertyReferences`.
+/// mainComponent] u32×3` (`0` = unbound): a node's `componentPropertyReferences`.
 /// CP-E: the `mainComponent` ref is what a nested instance binds to an outer's
 /// INSTANCE_SWAP def; a top-level/outer instance carries `0, 0, 0`.
 ///
@@ -27,7 +27,7 @@ pub(crate) const PROP_VALUE_REF: u8 = 2;
 ///   (`count u16`, then per value `defId u32 + kind u8 + payload`; bool → `u8`,
 ///   text → `len u32 + UTF-8`, ref → `target u32`). An instance may be BOTH a
 ///   nested instance controlled by an outer swap AND an outer instance holding its
-///   own values, so it carries both — refs on `component_prop_refs`, values on
+///   own values, so it carries both: refs on `component_prop_refs`, values on
 ///   `component_props`.
 /// * any other kind (a variant-CHILD) → the refs prefix ONLY, on
 ///   `component_prop_refs`.

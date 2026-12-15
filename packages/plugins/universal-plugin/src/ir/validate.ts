@@ -71,7 +71,7 @@ export const VALIDATED_OPERATION_KINDS = {
   remove: true,
 } as const satisfies Record<OperationKind, true>;
 
-/** Structural verifier for the IR — every op well-formed before it reaches a backend. */
+/** Structural verifier for the IR: every op well-formed before it reaches a backend. */
 export function validateOps(ops: readonly Operation[]): void {
   const producerCounts = new Map<string, number>();
   const producerKinds = new Map<string, 'node' | 'variable-set' | 'variable'>();
@@ -332,14 +332,12 @@ export function validateOps(ops: readonly Operation[]): void {
         break;
       case 'set-corner':
         assertUsable(op.ref);
-        if (
-          !(
-            isFiniteNumber(op.value) ||
-            (Array.isArray(op.value) &&
-              op.value.length === 4 &&
-              op.value.every(isFiniteNumber))
-          )
-        )
+        if (!(
+          isFiniteNumber(op.value) ||
+          (Array.isArray(op.value) &&
+            op.value.length === 4 &&
+            op.value.every(isFiniteNumber))
+        ))
           at('value must be a finite number or a four-number tuple');
         break;
       case 'set-constraints':

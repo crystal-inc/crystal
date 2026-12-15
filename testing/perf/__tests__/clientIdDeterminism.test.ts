@@ -3,7 +3,7 @@ import { WorkspaceDoc } from '@repo/workspace';
 import { createNode } from '@repo/engine/nodes';
 import { withPinnedNonDeterminism } from '../src/env/withPinnedNonDeterminism';
 
-// Isolates the ONE variable this probe tests — the Yjs client id — by pinning
+// Isolates the ONE variable this probe tests, the Yjs client id, by pinning
 // `generateId()`/`Math.random()` jitter, the other known sources of raw-Yjs-byte
 // non-determinism (see `withPinnedNonDeterminism`'s own doc comment).
 

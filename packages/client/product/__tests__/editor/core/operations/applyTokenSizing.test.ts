@@ -17,7 +17,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { DIMENSION_CASES } from '@engine-test/tokens/_dimensionCases';
 import { addTestSet, setTestToken } from '../../../_tokenTestUtils';
 
-describe('applyToken — sizing/color parity', () => {
+describe('applyToken: sizing/color parity', () => {
   let doc: WorkspaceDoc;
 
   beforeEach(async () => {
@@ -124,8 +124,8 @@ describe('applyToken — sizing/color parity', () => {
 
   // Coverage matrix: every dimension source × bind to width → transform.width
   // ends up in px via the same code path the picker uses. SceneGraph pixel-snaps
-  // transform writes (roundTransform), so the stored width is Math.round(expectedPx)
-  // — sub-pixel resolutions like "50%" → 0.5 land as 1.
+  // transform writes (roundTransform), so the stored width is Math.round(expectedPx):
+  // sub-pixel resolutions like "50%" → 0.5 land as 1.
   it('writes every sizing source to a separate initially unbound width', () => {
     const graph = doc.getPages()[0]!.sceneGraph;
     for (const [index, { source, expectedPx }] of DIMENSION_CASES.entries()) {
@@ -169,8 +169,8 @@ describe('applyToken — sizing/color parity', () => {
 it.each([
   ['sizing', true],
   ['dimension', true], // registry explicitly advertises Dimension for Width
-  ['spacing', false], // distinct subtype — picker filters out
-  ['number', true], // general umbrella — binds to any numeric slot (type hierarchy)
+  ['spacing', false], // distinct subtype: picker filters out
+  ['number', true], // general umbrella: binds to any numeric slot (type hierarchy)
   ['borderRadius', false],
   ['fontSize', false],
 ])('canBindToken(type=%j → transform.width) = %j', (type, expected) => {

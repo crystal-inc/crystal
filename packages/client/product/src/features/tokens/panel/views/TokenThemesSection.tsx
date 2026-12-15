@@ -18,8 +18,8 @@ import { runNotifiedAction } from '@/shared/runNotifiedAction';
 /**
  * Token Themes: ONE control summarising what is active, plus the way in to editing.
  *
- * The control is a grouped multi-select — Token Theme Groups are its groups, their
- * Token Themes its leaves — because that is the shape of the domain: at most one
+ * The control is a grouped multi-select (Token Theme Groups are its groups, their
+ * Token Themes its leaves) because that is the shape of the domain: at most one
  * active Token Theme per Group, several Groups active at once, and the UNION of those
  * Token Themes is what resolves the effective Set statuses (§10.3).
  *
@@ -62,7 +62,7 @@ export function TokenThemesSection({
     group.themeIds.some((themeId) => themes.has(themeId)),
   );
 
-  /** Which Group a Token Theme belongs to — whose active slot a toggle acts on. */
+  /** Which Group a Token Theme belongs to, whose active slot a toggle acts on. */
   const groupIdByTokenTheme = new Map<string, string>();
   for (const group of groupList) {
     for (const themeId of group.themeIds)
@@ -82,7 +82,7 @@ export function TokenThemesSection({
     firstActive === undefined
       ? 'No active Themes'
       : activeNames.length === 1
-        ? // A lone Token Theme reads as itself — a count would say less than its name.
+        ? // A lone Token Theme reads as itself: a count would say less than its name.
           firstActive.name
         : `${activeNames.length} active Themes`;
 
@@ -106,7 +106,7 @@ export function TokenThemesSection({
       <div className='flex items-center gap-2'>
         {/* Rendered even with no TokenThemes at all. The control is where TokenThemes
          *  ARE, so it stays put and reads empty rather than being replaced by a
-         *  sentence — and the button beside it is how the first one gets made. */}
+         *  sentence, and the button beside it is how the first one gets made. */}
         <Select
           multiple
           // Nothing to choose from yet: the summary still reads, but there is

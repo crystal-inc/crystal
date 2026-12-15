@@ -14,7 +14,7 @@ import { panelAxis, type PanelAxis, type PanelSide } from '../geometry';
  * handle pushes it outside, where a clipping ancestor can put it out of reach.
  * A minimum size is measured against this, never against zero.
  *
- * Keep it in step with the classes below — Tailwind needs them literal, so the
+ * Keep it in step with the classes below: Tailwind needs them literal, so the
  * two cannot be derived from one another.
  */
 export const PANEL_RESIZE_HANDLE_THICKNESS = 6;
@@ -87,7 +87,7 @@ const ROUNDED_OUTLINE_MASK_CENTER: Record<PanelSide, string> = {
 };
 
 /**
- * The rule's thickness, matching the section separator it stands in for —
+ * The rule's thickness, matching the section separator it stands in for:
  * half a CSS pixel, i.e. one device pixel on a 2× display. Set as a style
  * rather than a class because `w-px` / `h-px` would draw it twice as heavy.
  */
@@ -105,7 +105,7 @@ interface PanelResizeHandleProps {
    */
   showSeparator?: boolean;
   /**
-   * What this handle resizes, in the reader's own words — "Resize Layers".
+   * What this handle resizes, in the reader's own words: "Resize Layers".
    *
    * The default names the ACT, which is all a panel that is the only resizable
    * thing on its edge needs. A surface stacking SEVERAL resizable regions has
@@ -132,7 +132,7 @@ interface PanelResizeHandleProps {
 }
 
 /**
- * Drag handle on the panel's inner edge — the right edge when the panel sits on
+ * Drag handle on the panel's inner edge: the right edge when the panel sits on
  * the left, the bottom edge when it sits on top, and so on. It is visually
  * absent at rest. An invisible target straddles the boundary and reveals a
  * thin foreground line, fading to transparent at both ends, when the pointer

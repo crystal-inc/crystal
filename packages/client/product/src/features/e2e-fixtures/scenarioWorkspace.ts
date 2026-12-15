@@ -183,13 +183,13 @@ function reconcilePages(
 }
 
 /**
- * Take the WHOLE Token domain back to empty — Sets, Token Themes, and the
+ * Take the WHOLE Token domain back to empty: Sets, Token Themes, and the
  * Groups that hold them.
  *
  * The Sets alone are not the whole of it. A Token Theme decides WHICH Set a
  * path resolves in, and the Group holds the one that is active, so a Theme
  * surviving into the next scenario keeps answering lookups that scenario never
- * asked it — and a Theme naming Sets that have just been removed answers with
+ * asked it, and a Theme naming Sets that have just been removed answers with
  * nothing at all, leaving every freshly seeded Set out of the resolution
  * context. The symptom is silent and looks nothing like its cause: a Token
  * applies, the binding is written, and the property simply keeps its old value.

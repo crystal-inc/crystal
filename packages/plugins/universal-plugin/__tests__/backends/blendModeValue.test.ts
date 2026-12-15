@@ -13,7 +13,7 @@ import { createFakePenpot } from './penpot/_fakePenpot';
 import { createFakeCrystal } from './crystal/_fakeCrystal';
 
 /**
- * Fix A3 — a blend mode OUTSIDE the neutral 16 (Figma has `PLUS_LIGHTER` etc.) has
+ * Fix A3: a blend mode OUTSIDE the neutral 16 (Figma has `PLUS_LIGHTER` etc.) has
  * no faithful neutral target. Figma already threw on it; penpot + crystal wrote it
  * SILENTLY, and the atomic pre-flight was VALUE-FREE so a bad value only surfaced
  * mid-apply (after earlier writes in the same commit had already landed). This
@@ -74,15 +74,14 @@ const HOSTS: readonly { host: string; build: () => HostFixture }[] = [
         lastBlendMode: () =>
           (
             last(g.nodes)?.components.appearance as
-              | { blendMode?: string }
-              | undefined
+              { blendMode?: string } | undefined
           )?.blendMode,
       };
     },
   },
 ];
 
-describe('Fix A3 — an out-of-16 blendMode value is NEVER written silently (throws on every host)', () => {
+describe('Fix A3: an out-of-16 blendMode value is NEVER written silently (throws on every host)', () => {
   for (const { host, build } of HOSTS) {
     it(`[${host}] a set-scalar blendMode "${OUT_OF_16}" throws Unavailable and materializes no node`, async () => {
       const fx = build();
@@ -101,7 +100,7 @@ describe('Fix A3 — an out-of-16 blendMode value is NEVER written silently (thr
   }
 });
 
-describe('Fix A3 — the bad value is caught in PRE-FLIGHT: a valid write in the same commit never partially lands', () => {
+describe('Fix A3, the bad value is caught in PRE-FLIGHT: a valid write in the same commit never partially lands', () => {
   it('[figma] a scalar written BEFORE the bad blendMode does NOT land (pre-flight rejects the whole commit)', async () => {
     const f = createFakeFigma();
     const seed = f.makeNode('RECTANGLE');
@@ -163,11 +162,11 @@ describe('Fix A3 — the bad value is caught in PRE-FLIGHT: a valid write in the
   });
 });
 
-describe('linear-burn — a real crystal/render-core mode OUTSIDE the neutral 16 → LOUD degrade (never silent)', () => {
+describe('linear-burn: a real crystal/render-core mode OUTSIDE the neutral 16 → LOUD degrade (never silent)', () => {
   // `linear-burn` (like its sibling `linear-dodge`) is a first-class crystal blend
   // that render-core paints via a custom SkSL blender, but it has no faithful
   // target in the SDK's neutral 16-CSS vocabulary. It must degrade to a typed
-  // `Unavailable` on every host — never a silent write. The neutral set is NOT
+  // `Unavailable` on every host, never a silent write. The neutral set is NOT
   // expanded to hold it (honest degrade is the correct contract).
   for (const { host, build } of HOSTS) {
     it(`[${host}] a set-scalar blendMode "linear-burn" throws Unavailable and materializes no node`, async () => {
@@ -186,7 +185,7 @@ describe('linear-burn — a real crystal/render-core mode OUTSIDE the neutral 16
   }
 });
 
-describe('Fix A3 — all 16 valid neutral blend modes still map + land on every host (regression guard)', () => {
+describe('Fix A3: all 16 valid neutral blend modes still map + land on every host (regression guard)', () => {
   for (const { host, build } of HOSTS) {
     it(`[${host}] every neutral blend mode writes without throwing and lands the host value`, async () => {
       for (const mode of NEUTRAL_BLEND_MODES) {

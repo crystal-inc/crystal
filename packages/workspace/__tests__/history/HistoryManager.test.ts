@@ -1,5 +1,5 @@
 /**
- * The history manager over an in-memory property store — no Yjs anywhere.
+ * The history manager over an in-memory property store: no Yjs anywhere.
  * The store is the shape the compact model takes: entities with flat
  * property maps, tombstoned rather than destroyed, so an incarnation is the
  * entity plus its generation.
@@ -836,7 +836,7 @@ describe('HistoryManager (store-agnostic)', () => {
         action.commit();
 
         const steps: [string | undefined, unknown][] = [];
-        for (let entry; (entry = manager.undo(store)); )
+        for (let entry; (entry = manager.undo(store));)
           steps.push([entry.label, x(store)]);
         expect(steps).toEqual([
           ['Import', 3],
@@ -844,7 +844,7 @@ describe('HistoryManager (store-agnostic)', () => {
           ['Edit 1', 0],
         ]);
         steps.length = 0;
-        for (let entry; (entry = manager.redo(store)); )
+        for (let entry; (entry = manager.redo(store));)
           steps.push([entry.label, x(store)]);
         expect(steps).toEqual([
           ['Edit 1', 1],

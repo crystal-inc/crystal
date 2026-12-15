@@ -70,7 +70,7 @@ export interface GeometryProjectionOptions {
   readonly initialPatches?: SceneGeometryPlan;
   /**
    * The geometry each node was last settled at, as patches over this same
-   * canonical read — the private results a previous projection left. An
+   * canonical read: the private results a previous projection left. An
    * incremental projection reads every node it does not re-solve at this
    * geometry (the canonical one can be stale: a document written without
    * layout keeps its solved boxes only here), and compares a container's new
@@ -167,7 +167,7 @@ export interface GeometryCoreProjectionDiagnostic {
   /**
    * Every node whose measurement fit the per-request limit but not what was
    * left of the pass, in code-unit order: the boxes a later projection still
-   * owes. A node too large for any single request is not listed — no pass
+   * owes. A node too large for any single request is not listed: no pass
    * could ever admit it.
    */
   readonly deferredIds?: readonly string[];
@@ -182,7 +182,7 @@ export interface GeometryProjectionResult {
   readonly passes: number;
   readonly diagnostics: readonly GeometryProjectionDiagnostic[];
   /**
-   * Per-stage wall time, summed ACROSS passes — empty unless `measureStages`
+   * Per-stage wall time, summed ACROSS passes: empty unless `measureStages`
    * asked for it. Summed across passes because a stage's cost is what it cost
    * this frame; which pass it was spent in is a question nobody has asked.
    */
@@ -199,7 +199,7 @@ export interface GeometryProjectionResult {
 }
 
 /**
- * What the geometry fixpoint DID on one frame — the three numbers a profiler
+ * What the geometry fixpoint DID on one frame: the three numbers a profiler
  * needs to tell a scene that has settled from one that is rewriting itself.
  *
  * A frame that runs the projection and finds nothing to change reports
@@ -212,9 +212,9 @@ export interface GeometryFrameStats {
   readonly patches: number;
   /** Passes run before the plan stopped changing (0 when it did not run). */
   readonly passes: number;
-  /** Non-convergence diagnostics — the plan still moving at the pass cap. */
+  /** Non-convergence diagnostics: the plan still moving at the pass cap. */
   readonly nonConvergence: number;
-  /** Per-stage wall time (ms) — empty unless the frame was being measured. */
+  /** Per-stage wall time (ms): empty unless the frame was being measured. */
   readonly stages: readonly StageTiming[];
 }
 
@@ -248,8 +248,7 @@ export interface GeometryStageContext {
   /** Canonical sizing authority resolved once by the projection coordinator. */
   readonly textLayoutMetrics: TextLayoutMetricsProvider | null;
   readonly activeTextCreationProperties:
-    | GeometryProjectionOptions['activeTextCreationProperties']
-    | undefined;
+    GeometryProjectionOptions['activeTextCreationProperties'] | undefined;
   /** One ledger shared by every stage in this fixpoint pass. */
   readonly textMeasurementAdmission: TextMeasurementAdmission;
   /** Publish a typed diagnostic without making the stage itself stateful. */

@@ -9,7 +9,7 @@ import { config as baseConfig } from "./base.js";
  * @type {import("eslint").Linter.Config[]} */
 export const config = [
   // `baseConfig` already spreads `js.configs.recommended`, `eslintConfigPrettier`
-  // and `tseslint.configs.recommended`, and then overrides some of what they set —
+  // and `tseslint.configs.recommended`, and then overrides some of what they set:
   // notably turning `no-explicit-any` OFF inside tests. Re-spreading any of the
   // three here would land AFTER those overrides and silently undo them, which is
   // exactly what used to happen: `@repo/product` carried 57 `no-explicit-any`

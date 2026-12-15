@@ -26,7 +26,7 @@ const digest = (value: string) =>
 const MAX_BODY_BYTES = MCP_HOST_MAX_BODY_BYTES;
 const POLL_MS = 25_000;
 const NO_HOST =
-  'No authenticated Crystal host is connected. Open Crystal and connect the current workspace.';
+  'No signed-in Crystal is connected. Open Crystal and sign in.';
 type Pending = {
   readonly connectionId: string;
   cancel(error: Error): void;
@@ -48,8 +48,7 @@ function samePrincipal(left: Principal, right: Principal): boolean {
     (left.kind === 'hosted'
       ? right.kind === 'hosted'
       : right.kind === 'local' &&
-        left.localScope.libraryId === right.localScope.libraryId &&
-        left.localScope.documentId === right.localScope.documentId)
+        left.localScope.libraryId === right.localScope.libraryId)
   );
 }
 type Host = {
@@ -100,8 +99,11 @@ export function createHostBridge(options: {
   origin(): string;
   localCredential?: string;
   trace?(event: string, hostCount: number, detail?: string): void;
-  /** An editor connected: what MCP sessions can call may have changed. */
-  onHostRegistered?(): void;
+  /**
+   * What MCP sessions can call may have changed: an editor connected, or a connected one
+   * says its tools changed (a file opened or closed under the same host).
+   */
+  onToolsChanged?(): void;
   allowedOrigins?(): readonly string[];
   verify(
     token: string,
@@ -390,6 +392,8 @@ export function createHostBridge(options: {
   return {
     relayId,
     execution,
+    /** Whether an editor is registered here; its calls in flight are held by it. */
+    serving: () => hosts.size > 0,
     /** This MCP connection was opened by address and follows the editor's open file. */
     followCurrentHost(connectionId: string) {
       following.add(connectionId);
@@ -489,7 +493,7 @@ export function createHostBridge(options: {
           };
           hosts.set(key, host);
           options.trace?.('registered', hosts.size);
-          options.onHostRegistered?.();
+          options.onToolsChanged?.();
           json(response, 200, { hostToken, expiresAt: principal.expiresAt });
           return;
         }
@@ -600,6 +604,11 @@ export function createHostBridge(options: {
             );
           pending.resolve(result);
           json(response, 200, { accepted: true });
+          return;
+        }
+        if (path === '/host/tools-changed' && request.method === 'POST') {
+          options.onToolsChanged?.();
+          response.writeHead(204).end();
           return;
         }
         if (path === '/host/disconnect' && request.method === 'POST') {

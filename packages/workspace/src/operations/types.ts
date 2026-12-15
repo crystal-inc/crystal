@@ -1,12 +1,12 @@
 /**
- * Scene-mutation operation specs — the typed RPC-style surface that plugins
+ * Scene-mutation operation specs: the typed RPC-style surface that plugins
  * (and the client product's own ops barrel) program against.
  *
  * Engine ships low-level primitives with positional args; this layer wraps
  * the protocol shape: typed `*Input` per kind, `Operation` discriminated
  * union for dispatch, and `OperationResult<T>` envelope for return values.
  *
- * Engine has no dependency on these types — product integrations are the
+ * Engine has no dependency on these types: product integrations are the
  * consumers. The interpreter that walks an `Operation` and applies it to a
  * `LocalScene` overlay lives here too (see `./applyOpToLocalScene`).
  */
@@ -20,7 +20,11 @@ import type {
   InsertPointTransformGeometry,
 } from '@repo/engine/nodes';
 import type { FlexLayout } from '@repo/engine/layout';
-import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
+import type {
+  AlignAxis,
+  AlignAnchor,
+  AlignTarget,
+} from '@repo/engine/operations';
 import type { CollectionItem, CollectionKey } from '@repo/engine/scene';
 import type {
   BindingTarget,
@@ -90,7 +94,7 @@ export interface WrapInContainerInput {
   // 'group' is the Cmd+G wrap path. The engine's `wrapInContainer` accepts all
   // three container types, and the LocalScene preview interpreter
   // (`applyOpToLocalScene`) builds the ghost with explicit bbox geometry, so a
-  // group wrap previews generically. This is a TS-only Operation shape — it
+  // group wrap previews generically. This is a TS-only Operation shape. It
   // never crosses the delta wire to render-core, so widening it has no Rust
   // impact.
   type?: 'frame' | 'section' | 'group';
@@ -127,7 +131,7 @@ export interface UpdateNodeInput {
 
 /**
  * Collection items (fills / strokes / effects) are addressed by their stable
- * `referenceId`, never by position — a position names a different item once a
+ * `referenceId`, never by position: a position names a different item once a
  * concurrent edit inserts or removes a sibling. An inserted item without an id
  * (or with one a sibling already uses) is minted one.
  */
@@ -164,7 +168,7 @@ export type ReplaceCollectionItemsInput = {
 
 export interface SetTextContentInput {
   nodeId: NodeId;
-  /** Replacement plain text — becomes a single paragraph; marks/lists dropped. */
+  /** Replacement plain text: becomes a single paragraph; marks/lists dropped. */
   text: string;
 }
 
@@ -211,7 +215,7 @@ export interface ClearBindingInput {
   target: { kind: string; field?: string };
 }
 
-/** Shared by `setEscapeLock` / `setEnterLock` — the locked node and the frame
+/** Shared by `setEscapeLock` / `setEnterLock`: the locked node and the frame
  *  parent that holds the lock. */
 export interface NodeLockInput {
   nodeId: NodeId;
@@ -222,7 +226,7 @@ export interface NodeLockInput {
 export interface MoveSelectionInput {
   nodeIds: readonly NodeId[];
   /**
-   * The grabbed row — the user's intended landing anchor. Items before it in
+   * The grabbed row: the user's intended landing anchor. Items before it in
    * DFS order land in front of it under the same parent; items after land
    * behind. The chunk lands as a contiguous run starting at `dropIndex`.
    */
@@ -245,6 +249,7 @@ export interface AlignSelectionInput {
   nodeIds: readonly NodeId[];
   axis: AlignAxis;
   anchor: AlignAnchor;
+  target?: AlignTarget;
 }
 
 export interface DistributeSelectionInput {
@@ -308,7 +313,7 @@ export interface AddComponentPropertyInput {
   type: ComponentPropertyType;
   /** variant→string | boolean→boolean | text→string | instanceSwap→componentSetId */
   defaultValue: string | boolean;
-  /** `'instanceSwap'` only — candidate componentSet ids, shown first in the picker. */
+  /** `'instanceSwap'` only: candidate componentSet ids, shown first in the picker. */
   preferredValues?: string[];
 }
 
@@ -321,7 +326,7 @@ export interface EditComponentPropertyInput {
 
 /**
  * Delete a typed property def. CASCADES: strips the ref from every child that
- * points at it and the value from every instance that carried it — never leaves
+ * points at it and the value from every instance that carried it, never leaves
  * a dangling ref/value.
  */
 export interface DeleteComponentPropertyInput {
@@ -331,9 +336,7 @@ export interface DeleteComponentPropertyInput {
 
 /** The three fields a child's `componentPropertyRefs` can bind. */
 export type ComponentPropertyRefField =
-  | 'visible'
-  | 'characters'
-  | 'mainComponent';
+  'visible' | 'characters' | 'mainComponent';
 
 /**
  * Bind (or unbind) a child node's visibility / text / nested-instance target to

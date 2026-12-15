@@ -73,9 +73,9 @@ function expectSameCorners(
 // These spec tests expose confirmed gaps in wrapper orientation. Once the
 // geometry owner is repaired, replace `it.fails` with `it` so the behavior is
 // protected normally. Expected failures must not be reported as implemented.
-describe('ComponentSet geometry — requested orientation', () => {
+describe('ComponentSet geometry: requested orientation', () => {
   it.fails.each([37, 90, -45])(
-    'matches its lone variant at %s degrees without moving its content (EXPECTED FAIL — axis-aligned wrapper)',
+    'matches its lone variant at %s degrees without moving its content (EXPECTED FAIL: axis-aligned wrapper)',
     (rotation) => {
       const { graph } = fixture(0, rotation);
       try {
@@ -102,7 +102,7 @@ describe('ComponentSet geometry — requested orientation', () => {
   );
 
   it.fails(
-    'uses an unrotated padded wrapper for two variants without moving either subtree (EXPECTED FAIL — wrapper retains rotation)',
+    'uses an unrotated padded wrapper for two variants without moving either subtree (EXPECTED FAIL: wrapper retains rotation)',
     () => {
       const { graph, addSecond } = fixture(35);
       addSecond();
@@ -139,7 +139,7 @@ describe('ComponentSet geometry — requested orientation', () => {
   );
 
   it.fails(
-    'matches the surviving rotated variant after deleting the second variant (EXPECTED FAIL — axis-aligned wrapper)',
+    'matches the surviving rotated variant after deleting the second variant (EXPECTED FAIL: axis-aligned wrapper)',
     () => {
       const { graph, addSecond } = fixture();
       addSecond();

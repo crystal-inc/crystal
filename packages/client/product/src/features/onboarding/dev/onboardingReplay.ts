@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * Development only: run the onboarding again on an account that already finished it, without
- * touching the server. A replay is local — its answers are never written and finishing it only
+ * touching the server. A replay is local: its answers are never written and finishing it only
  * ends the replay. "Always" persists in this device's storage and starts a replay on every launch.
  */
 export interface OnboardingReplay {

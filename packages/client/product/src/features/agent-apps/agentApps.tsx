@@ -17,7 +17,7 @@ import {
 } from '@repo/ui-kit/icons';
 import { AiProviderLogo } from '@/features/ai-agent/connectors/ui/AiProviderLogo';
 import type { McpClientSetupHost } from '@/platform';
-import { AGENT_APP_MARKS } from './agentAppMarks';
+import { AGENT_APP_MARKS, AGENT_APP_PICTURES } from './agentAppMarks';
 import { MANUAL_CLIENTS, type ManualClient } from './manualInstructions';
 
 export interface ClientPresentation {
@@ -150,15 +150,27 @@ export function ClientMark({
       <svg
         aria-hidden='true'
         focusable='false'
-        viewBox='0 0 24 24'
+        viewBox={brand.viewBox ?? '0 0 24 24'}
         fill='currentColor'
         fillRule={brand.evenOdd ? 'evenodd' : undefined}
         className='size-4'
       >
-        {brand.paths.map((path, index) => (
-          <path key={index} d={path.d} fillOpacity={path.opacity} />
-        ))}
+        <g transform={brand.transform}>
+          {brand.paths.map((path, index) => (
+            <path key={index} d={path.d} fillOpacity={path.opacity} />
+          ))}
+        </g>
       </svg>
+    );
+  const picture = client === 'other' ? undefined : AGENT_APP_PICTURES[client];
+  if (picture)
+    return (
+      <img
+        src={picture}
+        alt=''
+        aria-hidden='true'
+        className='size-4 rounded-[3px] grayscale'
+      />
     );
   const Icon = mark;
   return <Icon aria-hidden='true' className='size-4' />;

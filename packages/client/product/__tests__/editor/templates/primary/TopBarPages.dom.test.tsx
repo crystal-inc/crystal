@@ -125,8 +125,8 @@ describe('persistent view tabs', () => {
     ).toBeTruthy();
   });
 
-  it('keeps foreign pages in Spaces and closes them without changing document tabs', async () => {
-    const { tabs, doc, user } = await renderTopBar();
+  it('lists only the open document pages, never a page of another file', async () => {
+    const { tabs, doc } = await renderTopBar();
     act(() => {
       tabs().updateWorkspace(doc.id, doc.getPages(), 'Current');
       tabs().open(
@@ -136,23 +136,8 @@ describe('persistent view tabs', () => {
       );
     });
     expect(within(strip()).getByRole('tab', { name: 'Page 1' })).toBeTruthy();
-    expect(
-      within(screen.getByRole('group', { name: 'Spaces' })).getByRole('tab', {
-        name: 'Other / Other page',
-      }),
-    ).toBeTruthy();
-    expect(
-      within(strip()).queryByRole('group', { name: 'Current' }),
-    ).toBeNull();
-    expect(within(strip()).queryByRole('group', { name: 'Other' })).toBeNull();
-
-    await user.click(
-      screen.getByRole('button', { name: 'Close Other / Other page' }),
-    );
-    expect(
-      within(strip()).queryByRole('tab', { name: 'Other / Other page' }),
-    ).toBeNull();
-    expect(within(strip()).queryByRole('group')).toBeNull();
+    expect(screen.queryByRole('tab', { name: /Other page/ })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Spaces' })).toBeNull();
     expect(doc.getPages()).toHaveLength(1);
   });
 });

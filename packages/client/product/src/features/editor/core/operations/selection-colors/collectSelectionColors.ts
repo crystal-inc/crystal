@@ -4,18 +4,13 @@ import {
   readTextFillRuns,
   resolveTextRange,
   captureTextRange,
-  type BaseNode,
   type ValueSource,
   type TextRange,
   type TextAbsoluteRange,
 } from '@repo/engine/nodes';
 import {
-  resolveInstanceTree,
   textRangeReferenceForTarget,
   sceneTargetKey,
-  type ComponentIndexReader,
-  type ResolvedSceneTarget,
-  type SceneGraphLike,
   type SceneTarget,
 } from '@repo/engine/scene';
 import {
@@ -28,15 +23,11 @@ import { equalPaint, type Paint } from '@repo/paint';
 import { canonicalJsonStringify, generateId } from '@repo/shared';
 import {
   finishSelectionWork,
-  walkSelectionSubtree,
+  walkSelectionScope,
+  type SelectionScope,
 } from '../walkSelectionSubtree';
 
-export interface SelectionColorScope {
-  readonly pageId: string;
-  readonly graph: SceneGraphLike;
-  readonly components: ComponentIndexReader;
-  readonly targets: readonly SceneTarget[];
-}
+export type SelectionColorScope = SelectionScope;
 
 export type SelectionColorOccurrence =
   | {
@@ -75,19 +66,6 @@ export interface SelectionColor {
   readonly occurrences: readonly SelectionColorOccurrence[];
 }
 
-/** Slot identity for keeping an edited row mounted while its paint changes. */
-export function selectionColorOccurrenceKey(
-  occurrence: SelectionColorOccurrence,
-): string {
-  return canonicalJsonStringify([
-    sceneTargetKey(occurrence.target),
-    occurrence.kind,
-    occurrence.kind === 'collection'
-      ? [occurrence.collection, occurrence.itemId]
-      : [occurrence.itemId, occurrence.range],
-  ]);
-}
-
 export function selectionColorOccurrenceMatches(
   a: SelectionColorOccurrence,
   b: SelectionColorOccurrence,
@@ -117,90 +95,6 @@ export function selectionColorOccurrenceMatches(
       a.collectionLength === b.collectionLength &&
       a.itemIndex === b.itemIndex)
   );
-}
-
-interface ColorTarget {
-  readonly target: SceneTarget;
-  readonly node: BaseNode;
-  readonly instance?: ResolvedSceneTarget;
-}
-
-/** Exact selected subtrees, including logical instance descendants, once each. */
-function* resolveScope(
-  input: SelectionColorScope,
-): Generator<ColorTarget | undefined> {
-  const seenNodes = new Set<string>();
-  const seenLayers = new Set<string>();
-  const trees = new Map<string, ReturnType<typeof resolveInstanceTree>>();
-  const treeFor = (instanceId: string) => {
-    if (!trees.has(instanceId))
-      trees.set(instanceId, resolveInstanceTree({ ...input, instanceId }));
-    return trees.get(instanceId);
-  };
-  const add = (target: ColorTarget) => {
-    if (!target.node.components.appearance.visible) return;
-    const address = target.target;
-    const seen = address.kind === 'node' ? seenNodes : seenLayers;
-    const key =
-      address.kind === 'node' ? address.nodeId : sceneTargetKey(address);
-    if (seen.has(key)) return;
-    seen.add(key);
-    return target;
-  };
-  for (const target of input.targets) {
-    if (target.kind === 'instance-layer') {
-      if (seenLayers.has(sceneTargetKey(target))) continue;
-      yield;
-      const tree = treeFor(target.instanceId);
-      for (const layer of tree?.layers ?? []) {
-        if (
-          layer.layerPath.length >= target.layerPath.length &&
-          target.layerPath.every((segment, i) => layer.layerPath[i] === segment)
-        )
-          yield add({
-            target: layer.target,
-            node: layer.node,
-            instance: layer,
-          });
-        else yield;
-      }
-      continue;
-    }
-    const physical = walkSelectionSubtree(
-      input.graph,
-      [target.nodeId],
-      (node) => {
-        if (!node.components.appearance.visible || seenNodes.has(node.id))
-          return 'skip';
-        return node.components.instance ? 'leaf' : 'branch';
-      },
-    );
-    for (const node of physical) {
-      if (!node) {
-        yield;
-      } else if (node.components.instance) {
-        yield;
-        const tree = treeFor(node.id);
-        if (tree) {
-          yield add({
-            target: tree.root.target,
-            node: tree.root.node,
-            instance: tree.root,
-          });
-          for (const layer of tree.layers)
-            yield add({
-              target: layer.target,
-              node: layer.node,
-              instance: layer,
-            });
-        }
-      } else {
-        // Paint inspection needs the canonical node and its address. Resolving
-        // world geometry for each physical descendant needlessly walks ancestors.
-        yield add({ target: { kind: 'node', nodeId: node.id }, node });
-      }
-    }
-  }
 }
 
 /** Ignore occurrence-local gradient stop handles when identifying a paint. */
@@ -237,7 +131,7 @@ function sourceIdentity(
 /**
  * A cheap partition of color identity: equal identities always share it, so
  * only rows inside one bucket are compared field by field. The full canonical
- * key is built once per distinct color, never per occurrence — a large
+ * key is built once per distinct color, never per occurrence: a large
  * selection repeats a handful of colors across every layer it holds.
  */
 function colorBucket(
@@ -332,7 +226,7 @@ export function* collectSelectionColorSteps(
     bucket.push(created);
     groups[kind].push(created);
   };
-  for (const resolved of resolveScope(input)) {
+  for (const resolved of walkSelectionScope(input)) {
     yield;
     if (!resolved) continue;
     const { target, node, instance } = resolved;

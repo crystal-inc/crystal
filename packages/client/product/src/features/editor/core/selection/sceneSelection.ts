@@ -38,7 +38,7 @@ export function normalizeSceneSelection(
  * Whether two selections name the same targets, regardless of iteration order.
  *
  * A selection is rebuilt from scratch on every write, so identity says nothing
- * about whether anything changed. Continuous gestures — a marquee especially —
+ * about whether anything changed. Continuous gestures, a marquee especially,
  * re-assert the same selection many times a second, and every consumer
  * downstream is woken by the new reference alone. Comparing by content is what
  * lets an unchanged write cost nothing.

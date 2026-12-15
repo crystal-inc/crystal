@@ -29,7 +29,7 @@ const CHIP = Object.freeze({ elementId: 'token-chip' });
 interface FakeRowSpec {
   readonly label: string;
   readonly renderedText?: string;
-  /** The panel this row opens — present only on a submenu trigger. */
+  /** The panel this row opens: present only on a submenu trigger. */
   readonly opens?: string;
 }
 
@@ -40,8 +40,8 @@ interface FakePanelSpec {
 
 /**
  * The shape `buildApplyMenu` produces for a `dimension` token: two grouped
- * submenus plus flat leaves beside them. Nothing here knows it is about Tokens
- * — it is the menu STRUCTURE the harness has to walk.
+ * submenus plus flat leaves beside them. Nothing here knows it is about Tokens.
+ * It is the menu STRUCTURE the harness has to walk.
  */
 const APPLY_MENU: readonly FakePanelSpec[] = [
   {

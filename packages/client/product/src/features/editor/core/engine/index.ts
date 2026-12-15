@@ -1,14 +1,14 @@
 /**
  * The editor's canvas-engine composition, as a package export.
  *
- * Everything here is already how the editor assembles its renderer — the
+ * Everything here is already how the editor assembles its renderer: the
  * plugin registration (`createRenderCoreEngine`), the one complete
  * `CanvasStateProvider` (`createStateProvider`), the local `PresenceProvider`,
  * and the two module-level publications a non-React caller has to make for
  * that provider to resolve a document and a scene (`setCurrentDoc`,
  * `attachSceneGraph`).
  *
- * It exists because a headless consumer — the `@repo/perf` harness — must boot
+ * It exists because a headless consumer, the `@repo/perf` harness, must boot
  * the REAL editor rather than a lookalike. A second hand-written state
  * provider or a hand-picked subset of plugins would diverge from production
  * silently, and a performance number measured against the divergence would be
@@ -35,6 +35,3 @@ export {
 
 export { createEditorSpace } from '../editor-space/editorSpace';
 export { registerMainCanvasSession } from '../workspace/canvasSession';
-
-// Reuse the product's Page-view composition in headless multi-canvas hosts.
-export { createPageCanvasSession } from '../workspace/createPageCanvasSession';

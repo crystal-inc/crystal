@@ -9,8 +9,7 @@ import { mapAuthError, type AuthErrorView } from '../core/authErrors';
 import { useAuthServices } from '../core/authServices';
 
 export type AuthActionResult =
-  | Readonly<{ ok: true }>
-  | Readonly<{ ok: false; error: AuthErrorView }>;
+  Readonly<{ ok: true }> | Readonly<{ ok: false; error: AuthErrorView }>;
 
 const OK: AuthActionResult = Object.freeze({ ok: true });
 
@@ -25,7 +24,7 @@ const toActionResult = (result: PasswordAuthResult): AuthActionResult =>
  *
  * The client keeps no "signed in" flag of its own. A successful `signIn` or `confirm` hands what
  * the server issued to `session.establish()`, which reads the session through the same
- * `GET /auth/session` a cold start takes — so there is exactly one answer to "who is signed in",
+ * `GET /auth/session` a cold start takes, so there is exactly one answer to "who is signed in",
  * whichever carrier the host uses.
  *
  * Every account change also clears the WHOLE query cache. Per-account queries such as
@@ -52,8 +51,8 @@ export function useAuthActions() {
     };
     /**
      * Reads the session the server just created. Answered as a failure when the session did not
-     * come up after all — e.g. the browser refused the cookie, or the host could not keep the
-     * token — so a screen never reports a sign-in that left nobody signed in.
+     * come up after all (e.g. the browser refused the cookie, or the host could not keep the
+     * token) so a screen never reports a sign-in that left nobody signed in.
      */
     const openSession = async (
       result: SessionIssuingResult,
@@ -98,7 +97,7 @@ export function useAuthActions() {
         openSession(await api.signIn(input)),
       /**
        * Signs in with a server-published provider inside the app, or `null` where the host has no
-       * such flow — the screen then links to the provider's `startUrl` and the server's redirect
+       * such flow: the screen then links to the provider's `startUrl` and the server's redirect
        * brings the session back as a cookie.
        */
       signInWithProvider:

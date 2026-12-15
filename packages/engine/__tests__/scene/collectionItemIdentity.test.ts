@@ -180,7 +180,7 @@ describe('collection item identity', () => {
     }
   });
 
-  it('resolving an already-stamped row is a pure read — no transaction', () => {
+  it('resolving an already-stamped row is a pure read: no transaction', () => {
     const { a, graphA, nodeId } = replicas([fill(0.1, 'id-1')]);
     let transactions = 0;
     a.on('afterTransaction', () => transactions++);

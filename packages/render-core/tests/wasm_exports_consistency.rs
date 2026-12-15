@@ -1,6 +1,6 @@
 //! GUARD: everything that NAMES a wasm export must stay in lockstep with the
 //! actual public `extern "C"` exports carrying `no_mangle` anywhere in the Rust
-//! source tree — both
+//! source tree; both
 //! `scripts/build-wasm.sh`'s `-sEXPORTED_FUNCTIONS` list and the TypeScript
 //! interfaces the browser host calls those exports through.
 //!
@@ -8,7 +8,7 @@
 //! `cargo check --target wasm32-unknown-emscripten` runs the emscripten LINK step.
 //! So a Rust export removed (or added) WITHOUT updating `EXPORTED_FUNCTIONS`
 //! compiles + tests green natively, then the real wasm build fails with
-//! `emcc: error: undefined exported symbol: "_<name>"` — or, the reverse, a new
+//! `emcc: error: undefined exported symbol: "_<name>"`, or, the reverse, a new
 //! export silently never reaches JS. This happened once (the GATE-spike removal
 //! left `_draw_frame`/`_spike_*`/`_set_chrome_box` stale in the list).
 //!
@@ -18,7 +18,7 @@
 //! `undefined`. That is exactly how the raster export shipped dead for a whole
 //! task. So the TS declarations are pinned here too.
 //!
-//! Both are native tests (plain `cargo test`, no metal/emsdk needed — they just
+//! Both are native tests (plain `cargo test`, no metal/emsdk needed; they just
 //! READ source files as text). Keeping them in sync is the single source of truth
 //! for the wasm ABI.
 
@@ -63,13 +63,13 @@ fn exported_functions_match_wasm_api_no_mangle_exports() {
     let api: BTreeSet<String> = wasm_api_source::exports().into_keys().collect();
     assert!(
         api.len() > 10,
-        "parsed only {} wasm_api exports — the parser likely broke (expected ~30+)",
+        "parsed only {} wasm_api exports: the parser likely broke (expected ~30+)",
         api.len()
     );
     let list = exported_functions_list();
     let runtime: BTreeSet<String> = RUNTIME_EXPORTS.iter().map(|s| s.to_string()).collect();
 
-    // (1) Every wasm_api export MUST be in EXPORTED_FUNCTIONS — else the wasm build
+    // (1) Every wasm_api export MUST be in EXPORTED_FUNCTIONS; else the wasm build
     // drops a symbol JS needs (the `loadRenderCore` `ccall`/`_<name>` would be
     // undefined at runtime).
     let missing: Vec<String> = api.difference(&list).cloned().collect();
@@ -80,7 +80,7 @@ fn exported_functions_match_wasm_api_no_mangle_exports() {
     );
 
     // (2) Every EXPORTED_FUNCTIONS entry MUST be a real wasm_api export (or an
-    // allow-listed runtime entry) — a stale name fails the emcc link with
+    // allow-listed runtime entry): a stale name fails the emcc link with
     // `undefined exported symbol: "_<name>"`.
     let extra: Vec<String> = list
         .difference(&api)
@@ -200,7 +200,7 @@ fn signature(params: &[&str], return_type: &str) -> ScalarSignature {
 /// export members to `RenderCoreExportExports`; the loader declares 36
 /// `_`-prefixed members in total, and the other 29 (`_apply_deltas`,
 /// `_sample_pixels`, `_measure_label`, …) are called as
-/// `module._x(...)` with nothing checking they exist — the identical
+/// `module._x(...)` with nothing checking they exist: the identical
 /// invisible-break class, one folder over.
 const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
     (
@@ -234,8 +234,8 @@ const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
     // degree worse: on native these three exports are the ONLY thing that sizes
     // a text node, because the painting core is on the far side of an async IPC
     // boundary and cannot answer inside the frame. A rename reaching only Rust
-    // would leave native text at whatever box it already had — which for a
-    // click-created node is 0 × 0 — with `tsc` and every unit test green.
+    // would leave native text at whatever box it already had (which for a
+    // click-created node is 0 × 0) with `tsc` and every unit test green.
     (
         "../../apps/native/src",
         "RenderCoreTextMeasurementExports",
@@ -260,9 +260,9 @@ const REGION_ADAPTER_INTERFACES: &[(&str, &str)] = &[
 
 /// Every `_foo` member declared inside `interface <name>` in a TypeScript file.
 ///
-/// Accepts both member shapes — a method (`_export_step(budgetMs: number):
+/// Accepts both member shapes: a method (`_export_step(budgetMs: number):
 /// number;`) and a property holding a function (`_export_step: (b: number) =>
-/// number;`) — and both required and OPTIONAL (`_export_region?`) members. An
+/// number;`), and both required and OPTIONAL (`_export_region?`) members. An
 /// optional member is still a call the TS code makes when it is present, so a
 /// name that no longer exists in Rust is just as dead.
 fn ts_interface_underscore_members(root: &str, interface: &str) -> BTreeSet<String> {
@@ -495,7 +495,7 @@ fn to_snake_case(source: &str) -> String {
 fn ts_export_declarations_match_wasm_api_exports() {
     let api = wasm_api_source::exports();
     // `_malloc` / `_free` are the emscripten runtime allocator, not wasm_api
-    // exports — the loader legitimately declares them to move delta bytes.
+    // exports: the loader legitimately declares them to move delta bytes.
     let runtime: BTreeSet<String> = RUNTIME_EXPORTS.iter().map(|s| s.to_string()).collect();
 
     for (root, interface, expected) in TS_EXPORT_INTERFACES {
@@ -508,7 +508,7 @@ fn ts_export_declarations_match_wasm_api_exports() {
             .collect();
         assert!(
             unparsed.is_empty(),
-            "the parser did not find {unparsed:?} in {interface} ({root}) — it read {} members, \
+            "the parser did not find {unparsed:?} in {interface} ({root}). It read {} members, \
              so the interface's formatting probably changed under it",
             declared.len()
         );
@@ -528,7 +528,7 @@ fn ts_export_declarations_match_wasm_api_exports() {
             missing.is_empty(),
             "{interface} ({root}) declares wasm exports that do NOT exist in wasm_api: \
              {missing:?}\n\
-             Nothing in the TypeScript toolchain catches this — the call is `undefined` only at \
+             Nothing in the TypeScript toolchain catches this; the call is `undefined` only at \
              runtime, in the browser. Update the interface (and its callers) or restore the export."
         );
 

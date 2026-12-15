@@ -2,6 +2,7 @@ import type { Point } from '@repo/engine/geometry';
 import { getHitTestConfig, isInertContainer } from '@repo/engine/nodes';
 import {
   createInstanceClipTest,
+  instanceLayersLockedOnCanvas,
   nodeBoxDistance,
   nodeShapeDistance,
   onNodeOutlineBand,
@@ -12,22 +13,22 @@ import {
 } from '@repo/engine/scene';
 
 /**
- * The smallest grab tolerance at which this logical layer takes the point — `0`
+ * The smallest grab tolerance at which this logical layer takes the point: `0`
  * when the pointer is on it, `Infinity` when no tolerance ever will.
  *
  * This is `nodeHitDistance`'s contract, for a layer that has no id in the graph
  * and so cannot be asked through it. A layer inside an instance is measured
  * where it is DRAWN, through the same `nodeShapeDistance` the concrete graph
- * goes through — so a rotated rectangle, a star's notch, a hole and a stroke's
+ * goes through, so a rotated rectangle, a star's notch, a hole and a stroke's
  * reach all mean here exactly what they mean outside an instance. Where that
  * function has nothing to say (text, groups, a nested instance) the box rule
- * takes over, and it is the same statement of it too — `nodeBoxDistance`, a
+ * takes over, and it is the same statement of it too: `nodeBoxDistance`, a
  * straight line to the box the layer is drawn in, taken through the layer's own
  * affine. There is nothing left for these two paths to disagree about.
  *
  * Clipping is a GATE rather than a distance: an ancestor's stroke-free fill
  * contour handles rotation, skew, rounded corners and corner smoothing. So the
- * allowance stops dead at a clip edge — a layer is not
+ * allowance stops dead at a clip edge: a layer is not
  * grabbable one unit outside the clip that hides it, even though it would be one
  * unit outside its own outline. Measuring to the CLIPPED region would mean
  * intersecting the contour with the clip, which nothing here does yet.
@@ -41,7 +42,7 @@ function instanceLayerHitDistance(
   const node = target.node;
   if (getHitTestConfig(node).outlineOnly) {
     // A slice's band is its own, on both sides of its outline, and no grab
-    // allowance widens it — the same exception `nodeHitDistance` makes, through
+    // allowance widens it: the same exception `nodeHitDistance` makes, through
     // the same statement of it.
     return onNodeOutlineBand(
       node,
@@ -66,7 +67,7 @@ function instanceLayerHitDistance(
 /**
  * Hit-test one already-resolved instance subtree without indexing virtual nodes.
  *
- * `grabTolerance` is the same allowance the canvas gives every other element —
+ * `grabTolerance` is the same allowance the canvas gives every other element:
  * a distance to what the layer draws, so a hairline inside an instance is
  * grabbable from exactly where the identical hairline outside one is. The user
  * cannot see the boundary, so it must not be a boundary.
@@ -74,16 +75,27 @@ function instanceLayerHitDistance(
  * NEAREST GRABBABLE WINS, for the reason it does in `hitTestGrab`: once an
  * allowance is granted, two layers can both be within it, and taking whichever
  * is topmost would let a far one beat a near one. Layers are walked topmost
- * first and the smallest distance is kept, so an exact tie — which is every
- * pointer that is actually ON something, at distance 0 — still goes to the
+ * first and the smallest distance is kept, so an exact tie (which is every
+ * pointer that is actually ON something, at distance 0) still goes to the
  * topmost, and the walk stops there because nothing can beat zero.
+ *
+ * `lockedLayers` is `hitTest`'s policy, inside the instance: a caller that
+ * samples what is drawn (the eyedropper) keeps a locked layer hittable, and a
+ * caller that picks a layer to act on passes `'pass-through'`, so a layer the
+ * main component locks, and everything inside it, is skipped
+ * (`instanceLayersLockedOnCanvas`, the engine's lock rule).
  */
 export function findInstanceLayerHit(
   tree: Pick<KeyedResolvedInstanceTree, 'layers'>,
   worldPoint: Point,
   outlineTolerance = 0,
   grabTolerance = 0,
+  lockedLayers: 'hit' | 'pass-through' = 'hit',
 ): { layer: ResolvedSceneTarget; distance: number } | null {
+  const locked =
+    lockedLayers === 'pass-through'
+      ? instanceLayersLockedOnCanvas(tree.layers)
+      : undefined;
   let survivesClips: ReturnType<typeof createInstanceClipTest> | undefined;
   let nearest: ResolvedSceneTarget | null = null;
   let nearestDistance = Infinity;
@@ -91,6 +103,7 @@ export function findInstanceLayerHit(
     const target = tree.layers[index]!;
     const node = target.node;
     if (!node.components.appearance.visible || isInertContainer(node)) continue;
+    if (locked?.has(target)) continue;
     if (target.clipAncestor) {
       survivesClips ??= createInstanceClipTest(worldPoint);
       if (!survivesClips(target.clipAncestor)) continue;
@@ -116,12 +129,14 @@ export function hitTestInstanceTree(
   worldPoint: Point,
   outlineTolerance = 0,
   grabTolerance = 0,
+  lockedLayers: 'hit' | 'pass-through' = 'hit',
 ): ResolvedSceneTarget | null {
   const hit = findInstanceLayerHit(
     tree,
     worldPoint,
     outlineTolerance,
     grabTolerance,
+    lockedLayers,
   );
   return hit?.layer ?? null;
 }

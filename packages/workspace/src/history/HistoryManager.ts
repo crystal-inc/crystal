@@ -4,7 +4,7 @@
  *
  * An entry is one user action: its label and origin, free-form `meta` for
  * view sidecars (selection, caret), the store's own record of what changed
- * (ordered {@link HistoryStep}s — properties, entity lifecycle, text-body
+ * (ordered {@link HistoryStep}s: properties, entity lifecycle, text-body
  * changes), and reversible effects outside the document (local history
  * effects, late amendments).
  *
@@ -28,7 +28,7 @@
  * Rollback of a failed atomic action inverts the steps of the entries it
  * wrote, as undo does, with one more rule: an entity the action created is
  * not removed while another writer's content written during the action
- * survives inside it — the remote node on a page the action added, the text a
+ * survives inside it; the remote node on a page the action added, the text a
  * peer typed into a body it created. What the action itself wrote in there
  * still goes. Another tracked writer's entries (typing) are left in place.
  * What the action wrote to properties is taken back by their timelines
@@ -56,8 +56,8 @@
  * says the same. Properties without a timeline undo by their steps.
  *
  * Retention: a batch may carry store resources kept alive for a later undo
- * (removed content). They follow the action — an undone entry hands them to
- * its redo counterpart — and are released when it leaves history: trimmed
+ * (removed content). They follow the action, an undone entry hands them to
+ * its redo counterpart, and are released when it leaves history: trimmed
  * from the bottom of the stack or cleared. An entry discarded from the top
  * (redo invalidated, rolled back, found dead) hands them to the newest
  * remaining undo entry instead, because an OLDER entry may still name an
@@ -454,8 +454,7 @@ export class HistoryManager {
    * everything (an open action also keeps what peers create inside it).
    */
   foreignWriteFilter():
-    | ((entity: HistoryEntityPath, key: string) => boolean)
-    | null {
+    ((entity: HistoryEntityPath, key: string) => boolean) | null {
     if (this.scope) return null;
     return (entity, key) => this.followsProperty(propertyKey(entity, key));
   }
@@ -688,8 +687,8 @@ export class HistoryManager {
    * met `first`'s write while actions are open, or a held action writes over
    * entries' writes. History followed only the writes made since actions
    * opened, so the timeline lists every stack entry's write in the order they
-   * were made — the undo stack bottom up, then the undone entries on the redo
-   * stack, oldest (top) first — and last `first`'s when it is a held
+   * were made (the undo stack bottom up, then the undone entries on the redo
+   * stack, oldest (top) first) and last `first`'s when it is a held
    * action's; each over the value the one before it wrote. A write that one
    * does not explain was a writer outside history's: the list starts after
    * it, and the oldest write listed replaced the base. Without `first`,
@@ -1146,7 +1145,7 @@ export class HistoryManager {
 
   /**
    * Roll a failed action back: invert the steps of every entry it wrote
-   * (newest first, theirs wins, foreign content kept — see the module
+   * (newest first, theirs wins, foreign content kept; see the module
    * comment), revert their effects, drop the entries and restore the
    * detached redo branch. Entries other tracked writers opened meanwhile
    * stay, and then invalidate that branch instead. `popped` is emitted for
@@ -1332,8 +1331,8 @@ export class HistoryManager {
 
   /**
    * Invert `steps`, newest first, each only where the store still holds what
-   * that step left. Restores are batched — a whole deleted subtree comes back
-   * in one store operation — and flushed before any step that reads below a
+   * that step left. Restores are batched, a whole deleted subtree comes back
+   * in one store operation, and flushed before any step that reads below a
    * pending restore, and before any check of foreign content.
    */
   private invertSteps(

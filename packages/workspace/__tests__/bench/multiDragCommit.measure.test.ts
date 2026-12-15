@@ -26,10 +26,7 @@ function distribution(values: readonly number[]) {
 }
 
 type ObserverPhase =
-  | 'applyShadow'
-  | 'invalidateCaches'
-  | 'fireHooks'
-  | 'fanOut';
+  'applyShadow' | 'invalidateCaches' | 'fireHooks' | 'fanOut';
 
 type TimedMethod = (...args: never[]) => unknown;
 

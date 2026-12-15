@@ -48,8 +48,7 @@ export interface ColorPickerExtraTab {
   readonly title: string;
   readonly icon: ReactNode;
   readonly content:
-    | ReactNode
-    | ((context: ColorPickerColorContext) => ReactNode);
+    ReactNode | ((context: ColorPickerColorContext) => ReactNode);
   /** Open the picker on this tab rather than on the paint editor. */
   readonly initiallyActive?: boolean;
   /** Controlled navigation keeps one mounted picker when its trigger changes tab. */
@@ -492,7 +491,7 @@ export function ColorPickerPopover({
               }
               setExtraActive(false);
               // Leaving the extra tab for the category already shown changes
-              // nothing — emitting would rewrite (and unbind) an unchanged paint.
+              // nothing: emitting would rewrite (and unbind) an unchanged paint.
               if (next !== activeCategory) handlePaintCategoryChange(next);
             }}
           />

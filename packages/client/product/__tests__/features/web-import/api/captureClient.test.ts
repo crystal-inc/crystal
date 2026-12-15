@@ -63,7 +63,7 @@ describe('captureErrorMessage', () => {
 
   it('maps CAPTURE_FAILED to an unreachable/blocked message', () => {
     expect(captureErrorMessage(new ORPCError('CAPTURE_FAILED'))).toBe(
-      "Couldn't capture that page — it may block automated browsers or be unreachable.",
+      "Couldn't capture that page. It may block automated browsers or be unreachable.",
     );
   });
 

@@ -54,8 +54,7 @@ export interface SuiteSelectionSuiteEntry {
 }
 
 export type SuiteSelectionEntry =
-  | SuiteSelectionGroupEntry
-  | SuiteSelectionSuiteEntry;
+  SuiteSelectionGroupEntry | SuiteSelectionSuiteEntry;
 
 function suiteEntry(
   state: SuiteSelectionState,

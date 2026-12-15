@@ -13,11 +13,11 @@
 //!
 //! ## Transport shapes (from the TS table)
 //! - Binary payloads (`frame_commit`, `register_font` / `_asset` /
-//!   `_asset_rgba`) arrive as the raw invoke BODY — read via
+//!   `_asset_rgba`) arrive as the raw invoke BODY: read via
 //!   `tauri::ipc::Request` / `InvokeBody::Raw`. The
 //!   scalar companions that must ride WITH a binary body are packed as a
 //!   little-endian `u32` HEADER prefixed to the bytes (font 16B, asset 4B, rgba
-//!   12B) — the pure [`parse_font_header`] / [`parse_asset_header`] /
+//!   12B): the pure [`parse_font_header`] / [`parse_asset_header`] /
 //!   [`parse_rgba_header`] functions below split them (unit-tested).
 //! - Scalar-only calls pass a plain JSON args object; Tauri's command macro
 //!   maps the TS camelCase keys onto our snake_case params (default
@@ -31,7 +31,7 @@
 //! Every host-forwarding command maps a missing host (`None`) or a dead render
 //! thread (`Err(HostDead)`) to `Err("host dead")`. On the TS side ANY rejection
 //! of a fire-and-forget void call latches the host DEAD once and surfaces a fatal
-//! renderer state — so a rejection is the designed failure signal, not an error
+//! renderer state, so a rejection is the designed failure signal, not an error
 //! to swallow. `frame_commit` is the one value call whose rejection the TS maps to
 //! render-core's `-100` status (then idles); the void calls just latch.
 //!
@@ -137,10 +137,10 @@ fn parse_rgba_header(buf: &[u8]) -> Option<(u32, u32, u32, &[u8])> {
 
 /// Extract the raw invoke BODY (the binary transport). A body that is present but
 /// NOT `Raw` (a JSON body reaching a binary command) is a transport REGRESSION,
-/// not a benign case — so it returns `Err("expected raw body")`, which the TS host
+/// not a benign case, so it returns `Err("expected raw body")`, which the TS host
 /// latches DEAD on (loud + correct: the wrong body shape blanks the canvas either
 /// way, so failing loudly is strictly better than a silent empty no-op). A
-/// Raw-but-EMPTY body stays a benign `Ok(empty)` — the render-core handlers treat
+/// Raw-but-EMPTY body stays a benign `Ok(empty)`: the render-core handlers treat
 /// an empty buffer as a no-op (wasm parity).
 fn raw_body(request: &Request<'_>) -> Result<Vec<u8>, String> {
     match request.body() {
@@ -463,11 +463,11 @@ pub async fn read_presentation_state(
     }).await.map_err(|error| error.to_string())?
 }
 
-/// `frame_commit` — ONE engine frame's whole command log, applied indivisibly.
+/// `frame_commit`: ONE engine frame's whole command log, applied indivisibly.
 /// Raw body (the frame wire format; see `render_core::native_api::frame_commit`).
 ///
 /// WHY IT IS ONE COMMAND. Every per-frame push used to be its own command, and
-/// the render loop repaints as soon as its queue drains — which it does between
+/// the render loop repaints as soon as its queue drains, which it does between
 /// two commands of the same frame, since the webview sends the next only after
 /// the previous reply. A half-applied frame was therefore observable: at the end
 /// of a drag the committed transform had advanced to the drop position while the
@@ -542,7 +542,7 @@ pub fn sample_display_clock() -> f64 {
     objc2_quartz_core::CACurrentMediaTime() * 1000.
 }
 
-/// `frame_presentation` — the presentation result of a `frame_commit` that
+/// `frame_presentation`: the presentation result of a `frame_commit` that
 /// replied `Pending`. Issued OUTSIDE the ordered frame queue: waiting for a
 /// frame to reach the display must never delay the next frame's commit.
 #[tauri::command]
@@ -563,7 +563,7 @@ pub async fn frame_presentation(
 
 // ── scalar out-of-band commands (JSON args; camelCase→snake_case by macro default) ─
 
-/// `resize_surface` — rebuild the drawable + screen surface at a new DEVICE-px
+/// `resize_surface`: rebuild the drawable + screen surface at a new DEVICE-px
 /// size. `{ width, height }` are `Math.round`ed integers on the TS side.
 ///
 /// BLOCKING: the surface rebuild is a request/reply (the render thread rebuilds
@@ -585,7 +585,7 @@ pub async fn resize_surface(
     .map_err(|_| "host dead".to_string())?
 }
 
-/// `set_debug_tiles` — tile-boundary debug overlay toggle. `{ on }`.
+/// `set_debug_tiles`: tile-boundary debug overlay toggle. `{ on }`.
 #[tauri::command]
 pub fn set_debug_tiles(
     request: Request<'_>,
@@ -598,7 +598,7 @@ pub fn set_debug_tiles(
         .map_err(|_| "host dead".to_string())
 }
 
-/// `set_programs_paused` — pause or resume program animation. `{ paused }`.
+/// `set_programs_paused`: pause or resume program animation. `{ paused }`.
 #[tauri::command]
 pub fn set_programs_paused(
     request: Request<'_>,
@@ -611,7 +611,7 @@ pub fn set_programs_paused(
         .map_err(|_| "host dead".to_string())
 }
 
-/// `set_phantom_check` — phantom-tile self-check toggle. `{ on }`.
+/// `set_phantom_check`: phantom-tile self-check toggle. `{ on }`.
 #[tauri::command]
 pub fn set_phantom_check(
     request: Request<'_>,
@@ -629,15 +629,15 @@ pub fn set_phantom_check(
 // A malformed (short-buffer) RAW registration is a benign no-op, NOT a rejection:
 // the TS host latches DEAD on ANY rejection of a void call, so returning `Err`
 // here would kill the ENTIRE native path over one malformed font/asset. Warn and
-// return `Ok(())` — a missing glyph/image is a far smaller failure than dropping
+// return `Ok(())`: a missing glyph/image is a far smaller failure than dropping
 // to WASM for the whole session. (A well-formed registration whose HOST is dead
-// still surfaces `Err("host dead")` — that latch is intended.)
+// still surfaces `Err("host dead")`; that latch is intended.)
 //
 // A NON-raw body is different: it is a transport regression, not a content
 // problem, so `raw_body(&request)?` propagates `Err` and latches dead (loud +
 // correct). Only a short RAW buffer takes the benign warn-and-continue path.
 
-/// `register_font` — 20-byte header `[family_id, face_id, weight, style, flags]` ++ TTF bytes.
+/// `register_font`: 20-byte header `[family_id, face_id, weight, style, flags]` ++ TTF bytes.
 #[tauri::command]
 pub async fn register_font(state: State<'_, AppState>, request: Request<'_>) -> Result<(), String> {
     log_first_command("register_font");
@@ -653,7 +653,7 @@ pub async fn register_font(state: State<'_, AppState>, request: Request<'_>) -> 
     .await
 }
 
-/// `register_asset` — 4-byte header `[id]` ++ encoded (PNG/JPEG/…) bytes.
+/// `register_asset`: 4-byte header `[id]` ++ encoded (PNG/JPEG/…) bytes.
 #[tauri::command]
 pub async fn register_asset(
     state: State<'_, AppState>,
@@ -672,7 +672,7 @@ pub async fn register_asset(
     .await
 }
 
-/// `register_animation_clip` — 4-byte header `[id]` ++ encoded (PNG/JPEG/…) bytes.
+/// `register_animation_clip`: 4-byte header `[id]` ++ encoded (PNG/JPEG/…) bytes.
 #[tauri::command]
 pub async fn register_animation_clip(
     state: State<'_, AppState>,
@@ -691,7 +691,7 @@ pub async fn register_animation_clip(
     .await
 }
 
-/// `register_program` — the raw program-definition registration payload (the
+/// `register_program`: the raw program-definition registration payload (the
 /// programs contract's byte layout) → a `REGISTER_PROGRAM_*` status.
 #[tauri::command]
 pub async fn register_program(
@@ -706,7 +706,7 @@ pub async fn register_program(
     .await
 }
 
-/// `unregister_program` — `{ id }` → drops the definition behind that wire id.
+/// `unregister_program`: `{ id }` → drops the definition behind that wire id.
 #[tauri::command]
 pub async fn unregister_program(
     state: State<'_, AppState>,
@@ -720,7 +720,7 @@ pub async fn unregister_program(
     .await
 }
 
-/// `register_asset_rgba` — 12-byte header `[id, w, h]` ++ raw RGBA bytes.
+/// `register_asset_rgba`: 12-byte header `[id, w, h]` ++ raw RGBA bytes.
 #[tauri::command]
 pub async fn register_asset_rgba(
     state: State<'_, AppState>,
@@ -745,7 +745,7 @@ pub async fn register_asset_rgba(
 // thread answers (a snapshot/metrics read renders until `Full` first), so each
 // runs on the blocking pool via `spawn_blocking` rather than Tauri's main thread.
 
-/// `text_layout_snapshot` — `{ id }` → the layout snapshot buffer.
+/// `text_layout_snapshot`: `{ id }` → the layout snapshot buffer.
 #[tauri::command]
 pub async fn text_layout_snapshot(
     request: Request<'_>,
@@ -763,7 +763,7 @@ pub async fn text_layout_snapshot(
     Ok(Response::new(bytes))
 }
 
-/// `read_frame_metrics` — no args → the packed frame-metrics buffer (HUD).
+/// `read_frame_metrics`: no args → the packed frame-metrics buffer (HUD).
 #[tauri::command]
 pub async fn read_frame_metrics(
     request: Request<'_>,
@@ -780,7 +780,7 @@ pub async fn read_frame_metrics(
     Ok(Response::new(bytes))
 }
 
-/// `sample_pixels` — `{ x, y, w, h }` (eyedropper sends w=h=1) → RGBA bytes.
+/// `sample_pixels`: `{ x, y, w, h }` (eyedropper sends w=h=1) → RGBA bytes.
 #[tauri::command]
 pub async fn sample_pixels(
     request: Request<'_>,
@@ -1007,7 +1007,7 @@ pub async fn cancel_export(
     .map_err(|_| "host dead".to_string())?
 }
 
-/// `export_node_pdf` — `{ id, contents_only }` → the VECTOR PDF and what emitting
+/// `export_node_pdf`: `{ id, contents_only }` → the VECTOR PDF and what emitting
 /// it cost. Emits the node subtree as a resolution-independent PDF (a read-back:
 /// renders-until-`Full` first) via the krilla emitter. The native twin of the
 /// wasm `export_node_pdf` FFI.
@@ -1015,7 +1015,7 @@ pub async fn cancel_export(
 /// FRAMED, because a Tauri `Response` is one byte run and this call has a typed
 /// terminal state plus two success values:
 /// `[status: u8][report_len: u32 LE][report JSON, utf-8][pdf bytes]`. The
-/// report travels WITH the export it describes — a degradation the emitter
+/// report travels WITH the export it describes: a degradation the emitter
 /// recorded and the caller never receives is a silent export, and the wasm side
 /// keeps the same promise by publishing its report beside the bytes for the same
 /// call. The first byte is the shared [`PdfTerminalStatus`] wire code, so no hard
@@ -1189,7 +1189,7 @@ pub async fn set_canvas_active(
 /// The OS this shell was BUILT for.
 ///
 /// The frontend must never derive its own OS identity (no `navigator.platform`
-/// / user-agent sniffing — iPadOS reports itself as a Mac). Compile-time `cfg`
+/// / user-agent sniffing: iPadOS reports itself as a Mac). Compile-time `cfg`
 /// is the only authority, so the webview asks for it instead of guessing.
 #[tauri::command]
 pub fn host_platform() -> &'static str {
@@ -1755,7 +1755,7 @@ mod tests {
         Rgba,
     }
 
-    /// Run one registration exactly the way its command does — through
+    /// Run one registration exactly the way its command does: through
     /// the command's async forwarding. Its first poll must yield on the calling
     /// thread while acknowledgement and host-death propagation remain intact.
     #[cfg(target_os = "macos")]

@@ -10,8 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PreparedSummary } from './_imagePreparationWorkerPage';
 
 /**
- * The canvas's REAL image preparation worker — the module worker the web build
- * emits beside the app, running render-core's wasm — driven in headless
+ * The canvas's REAL image preparation worker (the module worker the web build
+ * emits beside the app, running render-core's wasm) driven in headless
  * Chromium from a page on the app's own origin. It brings a 1600 × 1200 photo
  * down to the size asked, prepares it again from the source it kept, and
  * decodes a WebP photo as it does a PNG one.

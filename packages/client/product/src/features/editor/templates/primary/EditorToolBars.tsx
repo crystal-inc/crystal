@@ -33,7 +33,7 @@ import {
  *
  * Its own component so the row exists ONCE. The editor's toolbar wraps it with
  * the keyboard shortcuts, the AI prompt and the token sampler; the loading
- * surface draws the very same row, inert, while the file opens — so the bar the
+ * surface draws the very same row, inert, while the file opens, so the bar the
  * reader sees before the editor mounts is the bar they then use, not a
  * lookalike that has to be kept in step with it.
  *

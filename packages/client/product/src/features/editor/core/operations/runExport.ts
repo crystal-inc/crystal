@@ -49,7 +49,7 @@ const MIME: Record<ExportSetting['format'], string> = {
 /**
  * Map a render-core-export {@link ExportError} to this op's `OperationResult` code +
  * user copy. Never-silent: every failure names itself (a dead renderer, an aborted
- * export, a resource ceiling, a hard failure) — there is no silent empty file. The
+ * export, a resource ceiling, a hard failure). There is no silent empty file. The
  * `failed` code is format-specific (`raster-failed` for png/jpg, `pdf-failed` for
  * pdf) so a caller can tell the raster and vector paths apart.
  */
@@ -80,8 +80,8 @@ function mapExportError(
 
 /**
  * EXPORT one node in one format, then save the file via the host-aware `saveFile`
- * (a browser download on web, the native save dialog + fs write under Tauri —
- * layer E, the point of the feature). Not a scene mutation — export is a READ, so
+ * (a browser download on web, the native save dialog + fs write under Tauri:
+ * layer E, the point of the feature). Not a scene mutation: export is a READ, so
  * there is no `doc.atomic` / undo entry.
  *
  *  - `svg`      → X1 pure-engine serializer (`serializeNodeToSvg`) with the product's
@@ -91,7 +91,7 @@ function mapExportError(
  *  - `png`/`jpg`→ X2 render-core offscreen raster via the active export channel.
  *                 A typed `ExportError` (no live render-core channel registered /
  *                 unknown id / over-cap / cancellation) reports via `notify` and
- *                 returns `ok:false` — never a truncated/empty file.
+ *                 returns `ok:false`, never a truncated/empty file.
  *  - `pdf`      → the render-core vector PDF (krilla) through the same
  *                 export channel (`export_node_pdf`). Same never-silent contract as
  *                 the raster path, and the same one the SVG path keeps: the
@@ -157,7 +157,7 @@ async function runExportUnsafe(
   }
   // Every non-`vector` outcome is a genuinely dropped feature (angular/diamond
   // gradient, backdrop blur, an unapplied blend mode, endpoints, dropped image
-  // attributes, unpositioned text) — surface the count; the file still saves.
+  // attributes, unpositioned text): surface the count; the file still saves.
   notifyApproximations(filename, report);
   return {
     ok: true,
@@ -199,7 +199,7 @@ export interface ProduceExportOptions {
 
 /**
  * EXPORT one node in one format and hand back the encoded file without saving
- * it — the half of {@link runExport} that every export consumer shares (the
+ * it: the half of {@link runExport} that every export consumer shares (the
  * export panel saves it, an agent tool returns it). A READ: no undo entry.
  */
 export async function produceExport(
@@ -252,11 +252,11 @@ export async function produceExport(
   }
 
   // png / jpg (raster) AND pdf (vector) all lower through the SAME render-core
-  // export channel — one typed, never-silent path. SVG is the only format that
+  // export channel: one typed, never-silent path. SVG is the only format that
   // stays pure-engine (handled above).
   const channel = resolveExportChannel(canvas);
   if (!channel) {
-    // No active channel — the engine is not up yet. Every render-core export
+    // No active channel: the engine is not up yet. Every render-core export
     // (raster + PDF/krilla) genuinely needs the
     // render-core renderer.
     notice(
@@ -270,7 +270,7 @@ export async function produceExport(
       },
     };
   }
-  // The pixel budget is a RASTER concern — device px = `bounds × scale`. PDF is a
+  // The pixel budget is a RASTER concern: device px = `bounds × scale`. PDF is a
   // vector, resolution-independent export, so it carries NO bounds and the channel
   // skips the pixel ceiling for it (only its encoded byte ceiling applies). Raster
   // hands the node's world visual bounds so the channel can reject an over-budget
@@ -321,7 +321,7 @@ export async function produceExport(
         limits: requestedLimits,
       }));
   if (!result.ok) {
-    // render-core IS active but the export didn't yield bytes — an unknown /
+    // render-core IS active but the export didn't yield bytes: an unknown /
     // over-budget node, a cancellation, a hidden/degenerate root, or a dead native
     // host. A real failure, not "not implemented yet".
     const mapped = mapExportError(setting.format, result.error);
@@ -400,13 +400,13 @@ async function produceDetachedExport(
  * Say what the export cost, when it cost anything.
  *
  * Every non-`vector` outcome is a real fidelity loss the emitter chose to
- * record — a frosted panel that could not be expressed, an effect baked to
+ * record: a frosted panel that could not be expressed, an effect baked to
  * pixels, an instance that could not stay vector. The file still saves; what is
  * not acceptable is the user discovering the loss by opening the file, which is
  * the standing complaint against tools that drop a blur from a PDF in silence.
  *
  * Both export paths report through here, so a loss reads the same whichever
- * produced it — the never-silent contract stated once.
+ * produced it: the never-silent contract stated once.
  */
 function notifyApproximations(filename: string, report: ExportReport): void {
   const dropped = report.outcomes.filter(

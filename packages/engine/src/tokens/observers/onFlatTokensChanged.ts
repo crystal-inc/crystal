@@ -3,7 +3,7 @@
  * flat root (`TOKENS_ROOT`) names the token records that were added, removed,
  * replaced or edited. For each, the decoded record replaces its entry in
  * `FlatTokenState`, and every Set it left or joined is reconciled through the
- * shared `TokenShadowBatch` — a change of `setId` is a MOVE, published as a
+ * shared `TokenShadowBatch`: a change of `setId` is a MOVE, published as a
  * removal from one Set and an addition to the other, exactly as the
  * nested-layout delete + insert used to be.
  */
@@ -60,8 +60,7 @@ function legacyNestedToken(
   tokenId: TokenId,
 ): MaterializedToken | undefined {
   const yTokens = internals.ySets.get(setId)?.get(SET_TOKENS) as
-    | Y.Map<Y.Map<unknown>>
-    | undefined;
+    Y.Map<Y.Map<unknown>> | undefined;
   const yToken = yTokens?.get(tokenId);
   if (!yToken) return undefined;
   batch.shadowTokensDecoded += 1;

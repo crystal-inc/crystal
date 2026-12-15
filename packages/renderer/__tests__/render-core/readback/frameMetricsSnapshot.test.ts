@@ -19,13 +19,13 @@ import {
  * Build the exact little-endian buffer render-core's `read_frame_metrics` emits:
  * 15 leading u32, then 6 f64 (VRAM byte figures), then 9 u32 (per-pass timing µs),
  * then 3 trailing u32 (imageUploads / blankVisibleTiles / blitStretchMilli), then
- * the snapshot diagnostics — 2 u32 counts (variant / effect-node), then 5 u32
+ * the snapshot diagnostics; 2 u32 counts (variant / effect-node), then 5 u32
  * ghost / stale-tile counters + 2 u32 content-staleness counters + 2 u32
  * phantom-pixel + 1 u32 phantomUs, then the 20 u32 paint-breakdown counters,
  * 2 u32 text pre-pass counters, 1 u32 retainedTiles, the f64 vramRetainedEst
  * (unparsed), the 6 u32 frame-timing residual-closure fields and finally the 3
  * u32 program counters. Pins the
- * TS parser to the Rust encoder's byte layout — a field reorder / type change on
+ * TS parser to the Rust encoder's byte layout: a field reorder / type change on
  * either side fails here.
  */
 function buildBuffer(
@@ -81,7 +81,7 @@ function buildBuffer(
     view.setUint32(o, v, true);
     o += 4;
   }
-  o += 8; // f64 vramRetainedEst — left zero in this worked fixture
+  o += 8; // f64 vramRetainedEst: left zero in this worked fixture
   for (const v of [...residualU32, ...programU32]) {
     view.setUint32(o, v, true);
     o += 4;
@@ -113,25 +113,25 @@ describe('parseFrameMetrics', () => {
       [fiveGiB, 67_108_864, 1_048_576, 524_288, 262_144, 130_000],
       // 9 distinct timing µs so a transposed pair is caught.
       [21, 22, 23, 24, 26, 27, 29, 30, 310],
-      // imageUploads (8e.2) + blankVisibleTiles + blitStretchMilli — distinct trailing values.
+      // imageUploads (8e.2) + blankVisibleTiles + blitStretchMilli: distinct trailing values.
       [13, 99, 1400],
-      // snapshotVariantCount / effectNodeCount — distinct counts.
+      // snapshotVariantCount / effectNodeCount: distinct counts.
       [3, 9],
       // tilesBlitted / staleTilesBlitted / ghostsPruned / bakeScaleMilli / liveScaleMilli
       // / staleContentTiles / visibleCachedTiles / phantomPixels / phantomChecked / phantomUs.
       [101, 17, 3, 250, 1000, 5, 28, 40000, 1, 60000],
-      // paint breakdown — 11 per-kind then 9 per-op, distinct so a transposed pair is caught.
+      // paint breakdown: 11 per-kind then 9 per-op, distinct so a transposed pair is caught.
       // rect..text, then solidFills..blurLayers.
       [
         401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414,
         415, 416, 417, 418, 419, 420,
       ],
-      // textNodesScanned / textNodesLaidOut — distinct so a transposed pair is caught.
+      // textNodesScanned / textNodesLaidOut: distinct so a transposed pair is caught.
       [501, 502],
       // retainedTiles.
       [503],
       // overrideTextUs / assetUpgradeUs / evictionUs / housekeepingUs / stalenessUs
-      // / unattributedFrameUs — distinct so a transposed pair is caught.
+      // / unattributedFrameUs: distinct so a transposed pair is caught.
       [601, 602, 603, 604, 605, 606],
       // programLiveVisible / programCompiles / programEffectBakes /
       // programEffectDensityReductions / programPointerLiveVisible.
@@ -312,7 +312,7 @@ describe('parseFrameMetrics', () => {
   it('tolerates a phantom-length buffer (short read), defaulting phantomUs + paint to 0', () => {
     // Carries the phantom-pixel counters but NOT phantomUs (the probe-timing pass).
     const view = new DataView(new ArrayBuffer(FRAME_METRICS_PHANTOM_BYTES));
-    view.setUint32(196, 1, true); // phantomChecked — prove the phantom block reads
+    view.setUint32(196, 1, true); // phantomChecked: prove the phantom block reads
     const snap = parseFrameMetrics(view.buffer);
     expect(snap.phantomChecked).toBe(1);
     expect(snap.phantomUs).toBe(0);
@@ -322,7 +322,7 @@ describe('parseFrameMetrics', () => {
   it('tolerates a phantomUs-length buffer (short read), defaulting paint to all-zero', () => {
     // Carries phantomUs but NOT the paint-breakdown block (offsets ≥ 204).
     const view = new DataView(new ArrayBuffer(FRAME_METRICS_PHANTOM_US_BYTES));
-    view.setUint32(200, 777, true); // phantomUs — prove the phantomUs slot still reads
+    view.setUint32(200, 777, true); // phantomUs: prove the phantomUs slot still reads
     const snap = parseFrameMetrics(view.buffer);
     expect(snap.phantomUs).toBe(777);
     expect(snap.paint).toEqual(PAINT_BREAKDOWN_ZERO);
@@ -330,7 +330,7 @@ describe('parseFrameMetrics', () => {
 
   it('tolerates a pre-program buffer (older wasm), defaulting the program counters to 0', () => {
     const view = new DataView(new ArrayBuffer(FRAME_METRICS_RESIDUAL_BYTES));
-    view.setUint32(324, 66, true); // unattributedFrameUs — the older tail still reads
+    view.setUint32(324, 66, true); // unattributedFrameUs: the older tail still reads
     const snap = parseFrameMetrics(view.buffer);
     expect(snap.unattributedFrameUs).toBe(66);
     expect(snap.programLiveVisible).toBe(0);
@@ -352,7 +352,7 @@ describe('parseFrameMetrics', () => {
 
   it('tolerates a buffer without the density counter (older wasm), defaulting it to 0', () => {
     const view = new DataView(new ArrayBuffer(FRAME_METRICS_PROGRAM_BYTES));
-    view.setUint32(336, 9, true); // programEffectBakes — the older tail still reads
+    view.setUint32(336, 9, true); // programEffectBakes: the older tail still reads
     const snap = parseFrameMetrics(view.buffer);
     expect(snap.programEffectBakes).toBe(9);
     expect(snap.programEffectDensityReductions).toBe(0);
@@ -360,11 +360,11 @@ describe('parseFrameMetrics', () => {
 
   it('tolerates a pre-residual buffer (older wasm), defaulting the new timers to 0', () => {
     // A buffer that carries everything through the retained-VRAM f64 but NOT the
-    // residual-closure block — the layout as it shipped before that block existed.
+    // residual-closure block: the layout as it shipped before that block existed.
     const view = new DataView(
       new ArrayBuffer(FRAME_METRICS_PRE_RESIDUAL_BYTES),
     );
-    view.setUint32(292, 4, true); // retainedTiles — prove the older tail still reads
+    view.setUint32(292, 4, true); // retainedTiles: prove the older tail still reads
     const snap = parseFrameMetrics(view.buffer);
     expect(snap.retainedTiles).toBe(4);
     expect(snap.overrideTextUs).toBe(0);

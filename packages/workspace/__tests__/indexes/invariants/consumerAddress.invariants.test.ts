@@ -23,20 +23,18 @@ const addressArbitrary = fc
     instanceId: fc.string(),
     layerPath: fc.array(fc.string({ minLength: 1 }), { maxLength: 5 }),
   })
-  .map(
-    ({ pageId, instanceId, layerPath }): ConsumerAddress => ({
-      pageId,
-      sceneTarget:
-        layerPath.length === 0
-          ? { kind: 'node', nodeId: instanceId }
-          : {
-              kind: 'instance-layer',
-              instanceId,
-              layerPath: layerPath.map(componentLayerId),
-            },
-      bindingTarget: { kind: 'transform', field: 'width' },
-    }),
-  );
+  .map(({ pageId, instanceId, layerPath }): ConsumerAddress => ({
+    pageId,
+    sceneTarget:
+      layerPath.length === 0
+        ? { kind: 'node', nodeId: instanceId }
+        : {
+            kind: 'instance-layer',
+            instanceId,
+            layerPath: layerPath.map(componentLayerId),
+          },
+    bindingTarget: { kind: 'transform', field: 'width' },
+  }));
 
 it.prop([addressArbitrary])(
   'keeps page identity collision-safe for every ConsumerAddress string',

@@ -107,8 +107,6 @@ it('keeps catalog navigation and copied links in the acquired library', async ()
     // visit, so the whole dashboard flashed its loading screen.
     { screen: 'recents' },
     { screen: 'shared-with-me' },
-    { screen: 'favorites' },
-    { screen: 'resource-trash' },
     { screen: 'editor', workspaceId: 'same-id' },
   ] as const) {
     const local = routeForCatalog(route, origin);

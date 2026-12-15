@@ -1,0 +1,182 @@
+Um arquivo do Crystal é um design. Ele contém uma ou mais páginas, e cada página é um canvas próprio, com suas próprias camadas. Você encontra e organiza os arquivos no dashboard e abre um arquivo para trabalhar nas páginas dele no editor.
+
+Esta página explica como os arquivos são guardados e organizados, como criá-los e renomeá-los, e como adicionar, organizar e gerenciar as páginas dentro deles.
+
+## Como arquivos e páginas se encaixam
+
+| Item    | O que é                                                                         | Onde você gerencia                            |
+| ------- | ------------------------------------------------------------------------------- | --------------------------------------------- |
+| Arquivo | Um design, com nome, páginas, componentes, tokens e imagens.                    | O dashboard e o menu do arquivo no editor     |
+| Página  | Um canvas separado dentro de um arquivo. Cada página tem as próprias camadas.   | As abas de página e a janela **Pages**        |
+| Projeto | Um grupo de arquivos relacionados no dashboard.                                 | A barra lateral do dashboard, em **Projects** |
+| Drafts  | Seu espaço pessoal para arquivos que ainda não estão em um projeto (rascunhos). | A barra lateral do dashboard                  |
+
+O Crystal salva enquanto você trabalha. Não existe comando Save nem estado não salvo: cada edição é guardada assim que você a faz. Para manter uma cópia separada de um arquivo fora do Crystal, exporte-o como arquivo `.crystal`; veja [Exportação](/docs/files/export).
+
+## O dashboard
+
+O dashboard é onde o Crystal abre. A barra lateral dele tem:
+
+- **New file**, que cria um arquivo no lugar que você está vendo.
+- **Search**, que encontra qualquer arquivo ou projeto pelo nome.
+- **Home**, com os atalhos **Start something** e os arquivos que você abriu recentemente.
+- **Recents**, todos os arquivos que você abriu, do mais novo ao mais antigo.
+- **Drafts**, seus arquivos que não estão em um projeto, com a contagem ao lado.
+- **Projects**, seus projetos, seguidos de **New project**.
+
+## Crie um arquivo
+
+<Steps>
+
+1. Abra o lugar onde o arquivo deve ficar: **Home** ou **Drafts** para um rascunho pessoal, ou um projeto.
+2. Clique em **New file** na barra lateral ou pressione <Kbd keys='⌘ N' />.
+
+</Steps>
+
+O Crystal cria um arquivo vazio e o abre. A partir de **Home**, **Recents** e **Drafts**, o arquivo vai para Drafts. A partir da página de um projeto, ele vai para esse projeto.
+
+Você também pode começar um arquivo a partir de algo que já tem: um arquivo `.fig` do Figma, um arquivo `.crystal` ou uma página web publicada. Cada um vira um arquivo novo; veja [Importação](/docs/files/import).
+
+## Organize arquivos
+
+### Agrupe arquivos em um projeto
+
+<Steps>
+
+1. Clique em **New project** no fim da lista **Projects** na barra lateral, ou no bloco **New project** em **Start something**, na **Home**.
+2. Dê um nome ao projeto.
+3. Abra o projeto e clique em **New file**, ou clique com o botão direito no card de um arquivo existente e escolha **Move…**.
+
+</Steps>
+
+### Renomeie, mova, exporte ou jogue um arquivo na lixeira
+
+Clique com o botão direito no card de um arquivo no dashboard. O menu oferece o que você tem permissão para fazer com esse arquivo:
+
+| Item                | O que faz                                                                      |
+| ------------------- | ------------------------------------------------------------------------------ |
+| **Rename**          | Muda o nome do arquivo.                                                        |
+| **Move…**           | Abre **Move file**, onde você escolhe um projeto para onde movê-lo.            |
+| **Show in project** | Abre o projeto ao qual o arquivo pertence.                                     |
+| **Export .crystal** | Salva o arquivo inteiro como arquivo `.crystal`.                               |
+| **Move to trash**   | Move o arquivo para a lixeira, depois que você confirma. O conteúdo é mantido. |
+
+Nem todo item aparece para todo arquivo. **Show in project**, por exemplo, só aparece para um arquivo que está em um projeto.
+
+### Encontre um arquivo
+
+Clique em **Search** no topo da barra lateral, ou pressione <Kbd keys='⌘ K' />, e digite parte do nome de um arquivo ou projeto.
+
+## Trabalhe com um arquivo no editor
+
+O nome do arquivo fica no canto superior esquerdo do editor. Se o arquivo estiver em um projeto, o nome do projeto vem antes, como em `Website / Landing redesign`.
+
+Clique no nome para abrir o menu do arquivo. A parte de cima permite ir para outro arquivo: os quatro arquivos que você abriu mais recentemente, **New file** e, em **Projects**, **Drafts** e cada um dos seus projetos. A parte de baixo age sobre o arquivo aberto.
+
+<Figure
+  id='file-menu'
+  alt='A parte de baixo do menu do arquivo, com New file, Pages…, Rename file e Export .crystal.'
+  caption='O menu do arquivo. Clique no nome do arquivo no topo do editor para abri-lo.'
+/>
+
+| Item                | O que faz                                                       |
+| ------------------- | --------------------------------------------------------------- |
+| **New file**        | Cria um arquivo novo ao lado deste e o abre.                    |
+| **Pages…**          | Abre a janela **Pages**, que lista todas as páginas do arquivo. |
+| **Rename file**     | Transforma o nome em um campo em que você pode digitar.         |
+| **Export .crystal** | Salva o arquivo inteiro como arquivo `.crystal`.                |
+
+Para renomear o arquivo mais rápido, clique duas vezes no nome dele.
+
+## Páginas
+
+Use páginas para dividir um design em partes que andam juntas, mas não devem dividir o mesmo canvas: telas de fluxos diferentes, explorações, uma página de componentes, uma página de tokens. Cada página tem as próprias camadas. Componentes e tokens pertencem ao arquivo inteiro, então um componente criado em uma página pode ser inserido como instância em qualquer outra; veja [Componentes](/docs/editor/components).
+
+Cada página do arquivo aparece como uma aba na barra de título, na ordem das páginas. A aba ativa fica destacada.
+
+<Figure
+  id='page-tabs'
+  alt='Abas de página na barra de título: Layout, que está ativa, depois Components, Tokens, Programs e Shapes, e um botão New page.'
+  caption='Cada página é uma aba. O sinal de mais no fim adiciona uma página.'
+  wide
+/>
+
+### Adicione uma página
+
+Clique em **New page**, o sinal de mais depois da última aba. O Crystal adiciona uma página com nome em sequência, como `Page 4`, e a abre. Você também pode clicar em **New page** no fim da janela **Pages**.
+
+### Troque de página
+
+Clique em uma aba ou pressione de <Kbd keys='⌘ 1' /> a <Kbd keys='⌘ 9' /> para abrir a aba naquela posição. Segure <Kbd keys='⌘' /> para ver o número de cada aba.
+
+### Renomeie uma página
+
+Clique duas vezes na aba, digite o novo nome e pressione Return. Você também pode passar o cursor sobre a aba ativa, clicar no botão **…** e escolher **Rename**, ou clicar com o botão direito em qualquer aba e escolher **Rename**.
+
+<Figure
+  id='page-menu'
+  alt='A aba da página ativa com o menu de opções aberto, mostrando Rename e Delete page.'
+  caption='A aba ativa tem o próprio menu de opções.'
+/>
+
+### Reordene páginas
+
+Arraste uma aba para a esquerda ou para a direita. A ordem das páginas no arquivo muda junto.
+
+### Duplique ou exclua uma página
+
+Clique com o botão direito em uma aba:
+
+- **Duplicate** copia a página com tudo o que há nela e abre a cópia.
+- **Delete page** remove a página. Esse item também está no menu **…** da aba.
+
+Um arquivo sempre tem pelo menos uma página, então **Delete page** fica indisponível quando só resta uma.
+
+O menu do botão direito também tem **Manage pages…**, que abre a janela **Pages**.
+
+## A janela Pages
+
+Quando um arquivo tem mais páginas do que cabem na barra de título, use a janela **Pages**. Abra-a pelo menu do arquivo com **Pages…**, ou clique com o botão direito em qualquer aba de página e escolha **Manage pages…**.
+
+- Clique no nome de uma página para abri-la.
+- Clique com o botão direito em uma página para ver **Rename**, **Duplicate** e **Delete page**.
+- Clique em **New page** no fim para adicionar uma.
+
+### Agrupe páginas
+
+<Steps>
+
+1. Na janela **Pages**, marque a caixa ao lado de cada página que você quer agrupar.
+2. Clique em **Group selected**.
+3. Digite um nome para o grupo e pressione Return.
+
+</Steps>
+
+Clique no nome de um grupo para recolhê-lo ou expandi-lo. Clique com o botão direito para renomeá-lo (**Rename**), dar a ele uma cor (**Color**), recolhê-lo (**Collapse**), expandi-lo (**Expand**) ou desagrupá-lo (**Ungroup**). Desagrupar mantém as páginas; só o grupo some.
+
+## Atalhos de teclado
+
+| Ação                             | Atalho                                  |
+| -------------------------------- | --------------------------------------- |
+| Novo arquivo (no dashboard)      | <Kbd keys='⌘ N' />                      |
+| Buscar arquivos e projetos       | <Kbd keys='⌘ K' />                      |
+| Abrir a aba de página na posição | <Kbd keys='⌘ 1' /> a <Kbd keys='⌘ 9' /> |
+| Mostrar os números das abas      | Segure <Kbd keys='⌘' />                 |
+
+## Solução de problemas
+
+### Delete page está indisponível
+
+A página é a única do arquivo. Adicione outra página primeiro e depois exclua esta.
+
+<Callout kind='tip' title='Guarde uma cópia sob seu controle'>
+  Uma exportação `.crystal` guarda todas as páginas, componentes, tokens e
+  imagens do arquivo. Exporte uma antes de uma grande reestruturação, e você
+  pode trazer o arquivo inteiro de volta com a [importação](/docs/files/import).
+</Callout>
+
+## E agora?
+
+<Related
+  pages={['files/import', 'files/export', 'files/mac-app', 'editor/components']}
+/>

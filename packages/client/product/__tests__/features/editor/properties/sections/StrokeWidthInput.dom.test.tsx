@@ -81,7 +81,7 @@ function strokeRefAt(
 }
 
 /** A rect with TWO fresh strokes, both UNSTAMPED (no referenceId), distinct
- * widths — the exact shape that triggered the mis-target bug. */
+ * widths: the exact shape that triggered the mis-target bug. */
 async function setupTwoStrokes() {
   const rendered = await renderWithDoc(<div />);
   const { doc, user } = rendered;
@@ -105,7 +105,7 @@ async function setupTwoStrokes() {
   return { doc, user, nodeId: rect.id };
 }
 
-describe('StrokeInputs — width commit', () => {
+describe('StrokeInputs: width commit', () => {
   afterEach(() => {
     cleanup();
     clearLiveTestScene();
@@ -262,7 +262,7 @@ describe('StrokeInputs — width commit', () => {
   });
 });
 
-describe('SourceablePropertyInput — stroke width scrub (onChange path)', () => {
+describe('SourceablePropertyInput: stroke width scrub (onChange path)', () => {
   afterEach(() => {
     cleanup();
     clearLiveTestScene();

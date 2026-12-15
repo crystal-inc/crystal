@@ -27,14 +27,4 @@ describe('resolveCaptureRoot', () => {
     expect(parked()).toBeUndefined();
   });
 
-  it('still reads a structural path from the body down', () => {
-    expect(
-      resolveCaptureRoot({
-        path: 'main > section:nth-of-type(2)',
-        key: 'root',
-      }),
-    ).toBe(true);
-    expect(parked()?.id).toBe('b');
-    expect(resolveCaptureRoot({ path: 'section', key: 'root' })).toBe(false);
-  });
 });

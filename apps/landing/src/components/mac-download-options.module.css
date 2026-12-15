@@ -1,11 +1,21 @@
+/* The installers as the landing's pills (globals.css): the one for this Mac
+   dark, the other in a disclosure under it, white. */
+
 .options {
-  margin-top: 26px;
+  display: grid;
+  justify-items: center;
+  margin-top: 8px;
+}
+
+.unavailable {
+  margin: 16px 0 20px;
+  color: #6b6b74;
+  font-size: 15px;
+  letter-spacing: -0.01em;
 }
 
 .options .unsupported:disabled {
-  border-color: #e6e6eb;
-  background: #f5f4f8;
-  color: #62636f;
+  color: #6b6b74;
   cursor: default;
   opacity: 1;
 }
@@ -13,22 +23,31 @@
 .disclosure,
 .choose {
   cursor: pointer;
+  list-style: none;
+}
+
+.versions {
+  display: grid;
+  justify-items: center;
 }
 
 .disclosure {
   display: flex;
   width: fit-content;
-  min-height: 44px;
-  margin: 6px auto 0;
+  min-height: 40px;
+  margin-top: 8px;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  color: #62636f;
-  font-size: 13px;
+  color: #6b6b74;
+  font-size: 14px;
+  letter-spacing: -0.01em;
 }
 
-.disclosure:hover {
-  color: #17191f;
+@media (hover: hover) and (pointer: fine) {
+  .disclosure:hover {
+    color: #0a0a0d;
+  }
 }
 
 .disclosure::-webkit-details-marker,
@@ -44,6 +63,11 @@
   border-right: 1px solid currentColor;
   border-bottom: 1px solid currentColor;
   transform: translateY(-2px) rotate(45deg);
+  transition: transform 200ms var(--motion-out);
+}
+
+.choose {
+  gap: 10px;
 }
 
 .versions[open] > summary::after {
@@ -52,7 +76,7 @@
 
 .disclosure:focus-visible,
 .choose:focus-visible {
-  outline: 2px solid #17191f;
+  outline: 2px solid #0a0a0d;
   outline-offset: 4px;
 }
 
@@ -60,34 +84,39 @@
   display: none;
 }
 
+/* Drops out of the summary above it. */
 .alternatives {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
   margin-top: 8px;
-}
+  transition:
+    opacity 200ms var(--motion-out),
+    transform 200ms var(--motion-out);
 
-.secondary {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  justify-content: center;
-  padding: 8px 14px;
-  border: 1px solid #d9d9e1;
-  border-radius: 999px;
-  color: #26272e;
-  font-size: 13px;
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.secondary:hover {
-  background: #f5f4f8;
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
 
 .hint {
+  flex-basis: 100%;
   margin: 4px 0 0;
-  color: #62636f;
+  color: #6b6b74;
   font-size: 13px;
   line-height: 1.5;
   text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disclosure::after,
+  .choose::after {
+    transition: none;
+  }
+
+  .alternatives {
+    transition-property: opacity;
+  }
 }

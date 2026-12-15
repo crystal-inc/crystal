@@ -3,7 +3,7 @@ import { validateBehaviorPayload } from '../../src/serialization/nativeSceneComp
 
 const e = (id: string) => ({ id, kind: 'hover', title: '', enabled: true });
 
-describe('native scene snapshot — behavior payload', () => {
+describe('native scene snapshot: behavior payload', () => {
   const lift = {
     key: 'lift',
     label: 'Lift',

@@ -14,8 +14,8 @@ export interface UseDragBoundsOptions {
 /**
  * Drag-to-move a free-floating element from a handle, clamped so it can never
  * be lost off-screen (`clampOffscreen`). Re-clamps on window resize and when
- * `active` flips true (re-open / show), so a modal dragged to an edge — or a
- * shrunk viewport — pulls the element back into view. Writes `style.left/top`
+ * `active` flips true (re-open / show), so a modal dragged to an edge, or a
+ * shrunk viewport, pulls the element back into view. Writes `style.left/top`
  * imperatively (no React re-render).
  */
 export function useDragBounds({
@@ -36,7 +36,7 @@ export function useDragBounds({
     if (!el || !active) return;
 
     // Read the inline position, falling back to the measured rect ONLY when the
-    // style is unset (NaN) — a legitimate `left: 0` must not fall through.
+    // style is unset (NaN): a legitimate `left: 0` must not fall through.
     const currentLeft = () => {
       const n = parseFloat(el.style.left);
       return Number.isNaN(n) ? el.getBoundingClientRect().left : n;
@@ -94,10 +94,10 @@ export function useDragBounds({
     el.addEventListener('pointerup', onPointerUp);
     el.addEventListener('pointercancel', onPointerUp); // end a drag interrupted by touch / lost capture
     window.addEventListener('resize', reclamp);
-    reclamp(); // clamp on show (synchronous — no unclamped first frame)
+    reclamp(); // clamp on show (synchronous: no unclamped first frame)
 
     // Re-clamp when the element's OWN size changes (collapse/expand, content
-    // growth, …) — a smaller element at a dragged-to-the-edge position can fall
+    // growth, …): a smaller element at a dragged-to-the-edge position can fall
     // fully off-screen, so its new size has to be re-evaluated against the
     // viewport. Guarded for environments without ResizeObserver (jsdom, which
     // has no layout anyway).

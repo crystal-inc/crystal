@@ -22,10 +22,10 @@ export interface Universal extends Shortcuts {
 /** Optional inputs to {@link createUniversal}. */
 export interface CreateUniversalOptions {
   /**
-   * A sink for runtime degrade warnings — a lossy-but-continue conversion (a
+   * A sink for runtime degrade warnings: a lossy-but-continue conversion (a
    * penpot gradient shear, a dash-preset collapse, …) fires this AFTER the commit
    * that landed it. Omit to discard (the default). Never a `window`/console
-   * side-effect — the plugin author owns the callback.
+   * side-effect: the plugin author owns the callback.
    */
   onDegrade?: DegradeSink;
 }

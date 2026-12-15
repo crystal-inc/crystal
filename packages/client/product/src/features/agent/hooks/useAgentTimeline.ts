@@ -20,7 +20,7 @@ const isSettled = (snapshot: AgentTimelineSnapshot): boolean =>
  * Opening a session replays its log from the start, one event at a time, and
  * every intermediate fold is a state that never happened NOW: a turn that
  * finished days ago reads as running, timed from its start to the present.
- * The chat therefore shows only settled snapshots — while a replay is under
+ * The chat therefore shows only settled snapshots, while a replay is under
  * way it keeps the last settled one of this session (nothing, on first open).
  */
 export function useAgentTimeline(
@@ -82,7 +82,7 @@ export function useAgentTimeline(
 }
 
 /**
- * Whether the chat is still waiting for a session's history to drain — the
+ * Whether the chat is still waiting for a session's history to drain: the
  * time `useAgentTimeline` holds back a replay. False for a draft.
  */
 export function useAgentTimelineReplaying(sessionId: string | null): boolean {

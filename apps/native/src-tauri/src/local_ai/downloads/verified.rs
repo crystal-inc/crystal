@@ -7,7 +7,7 @@
 //! event stream queued behind them.
 //!
 //! Owner: `validate_installed`. Validity: a verdict holds only while every file and directory of
-//! the verified installation keeps the identity it had when it was verified — device, inode, type,
+//! the verified installation keeps the identity it had when it was verified; device, inode, type,
 //! mode, link count, size, and modification and status-change times. Any write, replacement,
 //! rename, chmod or added/removed entry changes one of them (a write always moves `ctime`), and the
 //! next check verifies in full again. Only a success is remembered, and only when the installation

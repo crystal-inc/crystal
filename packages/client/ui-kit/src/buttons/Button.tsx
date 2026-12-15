@@ -7,11 +7,7 @@ import {
 import { cn } from '../utils/cn';
 
 type ButtonVariant =
-  | 'default'
-  | 'primary'
-  | 'destructive'
-  | 'ghost'
-  | 'menuGhost';
+  'default' | 'primary' | 'destructive' | 'ghost' | 'menuGhost';
 
 interface ButtonProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -31,7 +27,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   // the canvas uses for its own foreground. `--primary` stays blue, so the
   // selected-tool pill, ColorSwatch, focus rings and selection are untouched.
   primary: 'bg-foreground text-primary-foreground hover:bg-foreground/90',
-  // Same weight, different promise — reserved for actions that destroy.
+  // Same weight, different promise: reserved for actions that destroy.
   destructive: 'bg-red-500 text-white hover:bg-red-600',
   ghost: 'text-foreground-muted hover:bg-surface-hover hover:text-foreground',
   menuGhost: 'text-app-menu hover:bg-surface-hover hover:text-foreground',
@@ -39,7 +35,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 /**
- * The editor's text button — a label (optionally with a leading icon) sharing
+ * The editor's text button: a label (optionally with a leading icon) sharing
  * the panel input metrics (`h-7 rounded-md px-2 text-label`) and the same
  * hover/active treatment as the icon buttons. The single primitive behind every
  * Run / Close / Create / Cancel / Detach / "+ property" action, so no surface

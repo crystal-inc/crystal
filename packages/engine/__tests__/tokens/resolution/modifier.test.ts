@@ -30,7 +30,7 @@ describe('applyColorModifierDirect', () => {
 
   it('lighten raises OKLCH lightness', () => {
     const out = applyColorModifierDirect(RED, 'lighten', 'srgb', 0.2);
-    // Lightened red should be perceptually brighter — simple sanity check:
+    // Lightened red should be perceptually brighter; simple sanity check:
     // its linear luma (r*.2126 + g*.7152 + b*.0722) should exceed plain red's.
     const lumaIn = RED.r * 0.2126 + RED.g * 0.7152 + RED.b * 0.0722;
     const lumaOut = out.r * 0.2126 + out.g * 0.7152 + out.b * 0.0722;
@@ -75,7 +75,7 @@ describe('applyColorModifierDirect', () => {
     expect(distance).toBeGreaterThan(0.01);
   });
 });
-describe('resolveTokenValue — color with modifier', () => {
+describe('resolveTokenValue: color with modifier', () => {
   it('resolves a color token with alpha modifier (literal source)', () => {
     const token: TokenValue = {
       type: 'color',
@@ -179,7 +179,7 @@ describe('resolveTokenValue — color with modifier', () => {
   });
 });
 
-// Coverage matrix for the modifier-amount unit conversion bug — alpha "50%"
+// Coverage matrix for the modifier-amount unit conversion bug: alpha "50%"
 // must mean 0.5, not 50 (which then clamps to max alpha). Same fix-once-and-everywhere
 // rule that already covers primitive resolve, composite parts, and expression refs.
 describe('modifier amount applies unit conversion (rem/em/% → number)', () => {
@@ -195,8 +195,7 @@ describe('modifier amount applies unit conversion (rem/em/% → number)', () => 
       modifier: { type: 'alpha', value: source, space: 'srgb' },
     };
     const result = resolveTokenValue(token, 'color', new Map()) as
-      | RGBA
-      | undefined;
+      RGBA | undefined;
     expect(result?.a).toBeCloseTo(expectedAlpha, 5);
   });
 
@@ -207,8 +206,7 @@ describe('modifier amount applies unit conversion (rem/em/% → number)', () => 
       modifier: { type: 'lighten', value: '50%', space: 'srgb' },
     };
     const result = resolveTokenValue(token, 'color', new Map()) as
-      | RGBA
-      | undefined;
+      RGBA | undefined;
     // With the bug (amount=50 instead of 0.5), the OKLCH lightness saturates
     // and produces pure white. With the fix, lightness = 0 + 0.5 = mid-gray.
     expect(result).toBeDefined();

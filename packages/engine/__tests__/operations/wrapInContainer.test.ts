@@ -210,7 +210,7 @@ describe('wrapInContainer', () => {
     expect(graph.getNode(wrapperId!)!.parentId).toBe(rotated.id);
 
     // The wrapper is unrotated inside the ancestor, so both nodes keep their
-    // orientation as well as their position — all four corners must survive.
+    // orientation as well as their position: all four corners must survive.
     expectSamePoints(
       worldCorners(graph, first.id),
       beforeFirst,
@@ -344,10 +344,10 @@ describe('wrapInContainer', () => {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
     });
     graph.addNode(slice);
-    // slice is rootOnly — cannot be a child of a frame wrapper
+    // slice is rootOnly: cannot be a child of a frame wrapper
     const result = wrapInContainer(graph, [slice.id], 'frame');
     expect(result).toBeNull();
-    // graph is unchanged — slice still at root, no wrapper exists
+    // graph is unchanged: slice still at root, no wrapper exists
     expect(graph.getNode(slice.id)?.parentId).toBeNull();
   });
 
@@ -368,7 +368,7 @@ describe('wrapInContainer', () => {
 
     const result = wrapInContainer(graph, [inner.id, slice.id], 'frame');
     expect(result).toBeNull();
-    // Nothing moved — the whole op aborts atomically.
+    // Nothing moved: the whole op aborts atomically.
     expect(graph.getNode(inner.id)!.parentId).toBe(frame.id);
     expect(graph.getNode(slice.id)!.parentId).toBeNull();
   });

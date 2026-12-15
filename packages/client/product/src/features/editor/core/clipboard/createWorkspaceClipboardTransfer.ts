@@ -164,7 +164,7 @@ export function createWorkspaceClipboardTransfer(
       // The form another file receives (every instance frozen into its own
       // local component) costs work per copied instance, and only a paste into
       // ANOTHER file reads it. The copy freezes only what that form is derived
-      // from — the component sets and Tokens it uses — and derives it there.
+      // from, the component sets and Tokens it uses, and derives it there.
       const text = createClipboardTextReader();
       const frozen = freezeClipboardSource(
         doc,

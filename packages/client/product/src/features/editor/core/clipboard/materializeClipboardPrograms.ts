@@ -100,7 +100,7 @@ function renameNodePrograms(
 
 /**
  * Rename every program usage (`{ type: 'program', programId }`) inside a
- * value, copying only the path to a renamed usage — the same usages
+ * value, copying only the path to a renamed usage: the same usages
  * `referencedProgramIds` reads, override values included.
  */
 function renameUsages<T>(value: T, renamed: ReadonlyMap<string, string>): T {

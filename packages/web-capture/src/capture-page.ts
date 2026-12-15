@@ -76,9 +76,9 @@ export async function capturePage(
 }
 
 /**
- * Prepare a loaded page once — start from the top, then fonts, images, stability, the
+ * Prepare a loaded page once (start from the top, then fonts, images, stability, the
  * full-height lazy-content pass and settled animations, which are page-wide and do not depend
- * on any element — and capture element roots from it as often as the caller asks.
+ * on any element) and capture element roots from it as often as the caller asks.
  *
  * Preparation runs under its own `maxCaptureMs` deadline (and `options.signal`); each
  * `captureRoot` under another one (and its own signal). Roots are captured one at a time, in
@@ -113,7 +113,7 @@ export async function preparePageCapture(
       const turn = queue;
       let free = (): void => {};
       queue = new Promise<void>((resolve) => (free = resolve));
-      // The capture itself, once it has started — distinct from what its caller is answered.
+      // The capture itself, once it has started: distinct from what its caller is answered.
       let work: Promise<CaptureResult> | undefined;
       // A root cancelled while it waits is answered at once; it never reaches the page.
       const waited = signal ? raceAbort(turn, signal) : turn;
@@ -268,17 +268,12 @@ async function captureContent(
         'resolve the capture root',
         host.evaluate(resolveCaptureRoot, {
           key: rootKey,
-          ...('selector' in root
-            ? { selector: root.selector }
-            : {
-                path: root.path,
-                ...(root.tag !== undefined ? { tag: root.tag } : {}),
-              }),
+          selector: root.selector,
         }),
       );
       if (!found)
         throw new CaptureRootNotFoundError(
-          `no element matches the capture root "${'selector' in root ? root.selector : root.path}"`,
+          `no element matches the capture root "${root.selector}"`,
         );
     }
     const deps = {

@@ -1,5 +1,27 @@
 import { describe, it, expect } from 'vitest';
 import { parseSvg } from '../../src/svg-import';
+import { resolveNodeConstraints } from '../../src/layout/frameConstraints';
+import type { BaseNode } from '../../src/nodes/types';
+
+describe('parseSvg: declared size', () => {
+  it('reports the intrinsic size and the viewBox, negative origins included', async () => {
+    const result = await parseSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-90 -90 568 568"></svg>`,
+    );
+    expect(result.intrinsicSize).toEqual({ width: 568, height: 568 });
+    expect(result.viewBox).toEqual({ x: -90, y: -90, width: 568, height: 568 });
+  });
+
+  it('keeps the declared size when the caller overrides the frame size', async () => {
+    const result = await parseSvg(
+      `<svg width="40" height="20" xmlns="http://www.w3.org/2000/svg"></svg>`,
+      { size: { width: 80, height: 40 } },
+    );
+    expect(result.intrinsicSize).toEqual({ width: 40, height: 20 });
+    expect(result.viewBox).toBeNull();
+    expect(result.tree.components.transform.width).toBe(80);
+  });
+});
 
 describe('parseSvg', () => {
   it('returns an empty frame for a 100x100 empty SVG', async () => {
@@ -39,7 +61,7 @@ describe('parseSvg', () => {
   });
 
   it('scales path geometry from viewBox space into the frame size', async () => {
-    // viewBox is 32×32, frame is 800×800 — every coord should be 25× larger.
+    // viewBox is 32×32, frame is 800×800: every coord should be 25× larger.
     const svg = `<svg width="800" height="800" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><path d="M 0 0 L 32 32"/></svg>`;
     const { tree } = await parseSvg(svg);
     const path = (
@@ -100,8 +122,8 @@ describe('parseSvg', () => {
   });
 
   it('throws for non-SVG root element', async () => {
-    // svgson validates that the root is <svg> before we get a chance to —
-    // it throws "nothing to parse" for any non-svg root.
+    // svgson validates that the root is <svg> before we get a chance to.
+    // It throws "nothing to parse" for any non-svg root.
     await expect(parseSvg('<div/>')).rejects.toThrow();
   });
 
@@ -181,7 +203,7 @@ describe('parseSvg', () => {
 
   describe('preserveAspectRatio', () => {
     it('letter-boxes content with `xMidYMid meet` (default) when AR mismatches', async () => {
-      // viewBox 10×20 in frame 100×100 — uniform scale = min(10, 5) = 5,
+      // viewBox 10×20 in frame 100×100: uniform scale = min(10, 5) = 5,
       // scaled content is 50×100, centred horizontally → 25px slack on each side.
       // Path's transform AABB carries the slack; vertices are local to the AABB.
       const svg = `
@@ -229,7 +251,7 @@ describe('parseSvg', () => {
           }[];
         }
       )._children![0]!;
-      // No letter-box slack — sx=10, sy=5 → path fills frame.
+      // No letter-box slack: sx=10, sy=5 → path fills frame.
       expect(path.components.transform.x).toBeCloseTo(0, 5);
       expect(path.components.transform.y).toBeCloseTo(0, 5);
       expect(path.components.transform.width).toBeCloseTo(100, 5);
@@ -337,5 +359,66 @@ describe('parseSvg', () => {
       expect(tree.components.transform.width).toBe(30);
       expect(tree.components.transform.height).toBe(40);
     });
+  });
+});
+
+describe('parseSvg: the imported artwork scales with its frame', () => {
+  type Parsed = BaseNode & { _children?: Parsed[] };
+  async function importLayers() {
+    const { tree } = await parseSvg(
+      `<svg width="100" height="50" xmlns="http://www.w3.org/2000/svg"><path d="M0 0H10V10Z"/><g><rect width="5" height="5"/><g><circle r="3" cx="20" cy="20"/></g></g></svg>`,
+    );
+    // The parsed tree links layers by `_children` alone; give each its parent
+    // as the document will once it is placed.
+    const layers: Parsed[] = [];
+    const byId = new Map<string, Parsed>([[tree.id, tree as Parsed]]);
+    const visit = (node: Parsed) => {
+      for (const child of node._children ?? []) {
+        child.parentId = node.id;
+        layers.push(child);
+        byId.set(child.id, child);
+        visit(child);
+      }
+    };
+    visit(tree as Parsed);
+    return { tree, layers, getNode: (id: string) => byId.get(id) };
+  }
+
+  it('scales every layer the frame holds, groups passing it to their layers', async () => {
+    const { tree, layers, getNode } = await importLayers();
+
+    expect(layers.map((node) => node.type)).toEqual([
+      'path',
+      'group',
+      'path',
+      'group',
+      'path',
+    ]);
+    // Set on the frame's own layers; a group's layers inherit it.
+    expect(layers.map((node) => node.components.constraints)).toEqual([
+      { horizontal: 'scale', vertical: 'scale' },
+      { horizontal: 'scale', vertical: 'scale' },
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    for (const node of layers)
+      expect(resolveNodeConstraints(node, getNode)).toEqual({
+        horizontal: 'scale',
+        vertical: 'scale',
+      });
+    expect(tree.components.constraints).toBeUndefined();
+  });
+
+  it("lets a later change to a group's constraints reach the layers in it", async () => {
+    const { layers, getNode } = await importLayers();
+    const group = layers[1]!;
+    group.components.constraints = { horizontal: 'max', vertical: 'center' };
+
+    for (const node of layers.slice(2))
+      expect(resolveNodeConstraints(node, getNode)).toEqual({
+        horizontal: 'max',
+        vertical: 'center',
+      });
   });
 });

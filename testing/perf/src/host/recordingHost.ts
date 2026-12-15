@@ -7,7 +7,7 @@ import {
 } from '@repo/renderer/render-core/generated/deltaLayoutV2';
 
 /**
- * Work counted at the `RenderCoreHost` seam — the boundary between the TS
+ * Work counted at the `RenderCoreHost` seam: the boundary between the TS
  * engine and the GPU rasterizer this harness replaces. Every field is work
  * the engine DECIDED to do; none of it is inferred from anything else.
  */
@@ -18,7 +18,7 @@ export interface HostCounts {
   bulkCalls: number;
   /** Summed `byteLength` across every `applyDeltas` buffer. */
   deltaBytes: number;
-  /** Summed record `count` (UPSERT + REMOVE + REORDER) across every `applyDeltas` buffer —
+  /** Summed record `count` (UPSERT + REMOVE + REORDER) across every `applyDeltas` buffer:
    *  distinct from `deltaBytes`. */
   deltaRecords: number;
   /** Summed `byteLength` across every `setChrome` push. */
@@ -26,7 +26,7 @@ export interface HostCounts {
   /** `render` invocations. */
   renderCalls: number;
   /** `setViewport` invocations. Counted for host-seam completeness but deliberately NOT one of
-   *  `collect.ts`'s `PERF_METRICS` — no committed script needs it distinct from
+   *  `collect.ts`'s `PERF_METRICS`: no committed script needs it distinct from
    *  `framesSignalled`. Kept on `HostCounts` for a future viewport-focused metric to read. */
   viewportPushes: number;
   /** Modifier commands crossing the host seam. A shared group definition and a scalar group
@@ -43,7 +43,7 @@ export interface HostCounts {
   /** `registerProgram` invocations: program definitions pushed on the resource channel. A
    *  re-registration of a changed definition counts again. */
   programRegistrations: number;
-  /** Distinct program wire ids those registrations carried since the last reset — read from
+  /** Distinct program wire ids those registrations carried since the last reset: read from
    *  the payload's leading u32, the id the scene delta's program usages name. Equal to
    *  `programRegistrations` exactly when no definition was pushed twice. */
   programWireIdsRegistered: number;
@@ -71,7 +71,7 @@ function zeroCounts(): HostCounts {
 }
 
 /**
- * A `RenderCoreHost` that counts what crossed the seam instead of rasterizing — the measuring
+ * A `RenderCoreHost` that counts what crossed the seam instead of rasterizing: the measuring
  * instrument this harness reads, not a stub (zeros for everything would silently measure half
  * the system). Every REQUIRED member is implemented so the engine's frame loop runs end to
  * end; every member left off is OPTIONAL and already guarded by callers (`core?.member`).
@@ -197,7 +197,7 @@ export function createRecordingHost(): {
     counts,
     reset(): void {
       // Mutates `counts` in place via `zeroCounts()` rather than replacing the
-      // reference — the caller destructured it once and reads through that binding.
+      // reference: the caller destructured it once and reads through that binding.
       Object.assign(counts, zeroCounts());
       registeredWireIds.clear();
     },

@@ -79,7 +79,7 @@ describe('position bounds', () => {
     const rectWorld = getNodePositionBoundsInWorld(graph, rect.id);
 
     // The line reports the box its ENDPOINTS span once carried through the
-    // rotated parent — not its stored 1-unit-tall transform box, which is what
+    // rotated parent, not its stored 1-unit-tall transform box, which is what
     // makes a polyline's reported position differ from its transform origin.
     const lineAffine = nodeWorldAffine(graph, line.id);
     const endpointWorld = geometry.points.map(([x, y]) =>
@@ -99,7 +99,7 @@ describe('position bounds', () => {
     );
 
     // The rect, under a parent turned the other way, reports its four corners'
-    // world span — the branch `localPositionPoints` takes for everything that
+    // world span: the branch `localPositionPoints` takes for everything that
     // is not a polyline, and a different answer from the line's on every axis.
     const rectAffine = nodeWorldAffine(graph, rect.id);
     const rectCorners = [

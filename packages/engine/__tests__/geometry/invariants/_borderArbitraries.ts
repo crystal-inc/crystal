@@ -1,5 +1,5 @@
 /**
- * Support code for the `borderRegion` property tests — arbitraries plus a
+ * Support code for the `borderRegion` property tests: arbitraries plus a
  * bezier-flattening self-intersection probe.
  *
  * The probe intentionally does NOT reuse the radial suite's anchor-only
@@ -150,7 +150,7 @@ function orient(a: Point, b: Point, c: Point): number {
 
 /**
  * Proper segment intersection: the two open segments cross transversally.
- * Shared endpoints and collinear touching do NOT count — so a densely flattened
+ * Shared endpoints and collinear touching do NOT count, so a densely flattened
  * SIMPLE curve (whose neighbouring samples merely touch at shared points) is not
  * flagged, only a genuine self-crossing is.
  */

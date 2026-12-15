@@ -404,7 +404,7 @@ describe('SceneGeometryProjection pipeline', () => {
     // The route is the installed {@link TextLayoutMetricsProvider}, and it is
     // the ONLY one: with none installed the stage writes nothing at all, so a
     // mode taking a number it does not own would have to take it from here.
-    // The measurement is fractional on purpose — every axis a mode owns is
+    // The measurement is fractional on purpose: every axis a mode owns is
     // ceiled (129.25 -> 130, 364.5 -> 365, 121.5 -> 122), restoring the
     // lower-bound guarantee that a box must never be narrower than its own
     // content (see `textIntrinsicSize.ts#ceilContentExtent`).

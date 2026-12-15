@@ -54,7 +54,7 @@ import {
 } from './latency';
 import { notifyTextLayoutSnapshotGeneration } from './readback/activeTextLayoutSource';
 
-/** The empty GPU drain — shared so a host without a probe allocates nothing. */
+/** The empty GPU drain: shared so a host without a probe allocates nothing. */
 const NO_GPU_TIMINGS: readonly GpuFrameTiming[] = Object.freeze([]);
 import {
   SCENE_GEOMETRY_SYSTEM_NAME,
@@ -75,7 +75,7 @@ import {
 } from './engine/RenderCoreFrameDriver';
 import type { AssetByteResolver } from './channels/assetRegistry';
 // Re-exported so consumers importing these from `RenderCoreCanvasEngine` (its
-// frozen public surface) need no change — the definitions live in the
+// frozen public surface) need no change: the definitions live in the
 // frame-metrics module now.
 export type { GpuFrameTiming, GpuTimingProbe, GpuTimingReader } from './gpu';
 export type { InputGesture, InputLatencySample } from './latency';
@@ -105,15 +105,15 @@ export {
 /**
  * Surfaced via {@link RenderCoreCanvasEngine.setReloadRequiredSink} when the
  * render-core-audit P0 #19 recovery ladder determines the wasm binary and the
- * JS bundle disagree on the scene-delta wire format (a deployment skew — a
- * stale cached `.wasm` paired with a newer bundle, or vice versa) — the ONE
+ * JS bundle disagree on the scene-delta wire format (a deployment skew: a
+ * stale cached `.wasm` paired with a newer bundle, or vice versa): the ONE
  * case a re-BULK resync can never fix, since every future buffer will fail
  * the same way. The engine stops pushing scene deltas once this fires (the
- * canvas freezes on its last-good frame) — it never reloads the page itself;
+ * canvas freezes on its last-good frame). It never reloads the page itself;
  * the host decides how to prompt/act (see the method doc).
  */
 export interface ReloadRequiredInfo {
-  /** The status code that triggered this — always `Magic` (-1) or `Version` (-2). */
+  /** The status code that triggered this, always `Magic` (-1) or `Version` (-2). */
   code: number;
   /** Human-readable variant name (mirrors the Rust `DeltaError` mapping). */
   reason: string;
@@ -129,7 +129,7 @@ export interface RenderCoreCanvasEngineOptions {
 export type ReloadRequiredSink = (info: ReloadRequiredInfo) => void;
 
 /**
- * The part of a frame's TS timing measured BEFORE the push sequence — handed
+ * The part of a frame's TS timing measured BEFORE the push sequence: handed
  * from the drive pass into `pushAndRender`, which owns the rest. It exists
  * because the two halves are measured in different methods and one object has
  * to carry the first half across.
@@ -243,7 +243,7 @@ export class RenderCoreCanvasEngine {
   private textEditing: TextEditingShim | null = null;
   /**
    * Watches the container CSS size (ResizeObserver) AND the device pixel ratio
-   * (a re-armed `(resolution: Ndppx)` media query — fires on a monitor move /
+   * (a re-armed `(resolution: Ndppx)` media query: fires on a monitor move /
    * browser zoom that ResizeObserver misses when the CSS size stays identical),
    * calling `applyDensity` on either change. Owned by `canvasDensityWatcher`.
    */
@@ -256,7 +256,7 @@ export class RenderCoreCanvasEngine {
 
   /**
    * Whether the current scene binding still owes its FIRST PAINTED FRAME. Armed
-   * by every graph binding — `init` and each page switch — and spent by the
+   * by every graph binding, `init` and each page switch, and spent by the
    * first frame whose `core.render` reports Full (the tile schedule for the
    * visible scene drained) with that binding's bulk seed applied. Until then
    * the canvas shows no document content, however ready the engine is.
@@ -267,7 +267,7 @@ export class RenderCoreCanvasEngine {
   /**
    * Subscribe to the first painted frame of each scene binding: called once
    * after `init` binds the active page's graph, and once more after every
-   * rebind (a page switch), on the first frame whose render code is Full —
+   * rebind (a page switch), on the first frame whose render code is Full,
    * never on a Partial, and never while the binding's bulk seed is still
    * unapplied. A host that answers `render` at its frame boundary instead of
    * painting (an IPC host, see `RenderCoreHost.render`) reports Full there, so
@@ -359,14 +359,14 @@ export class RenderCoreCanvasEngine {
   /**
    * The ONE export channel this engine hands out (see `getExportChannel`).
    * render-core answers its export queue one request at a time, and the channel's
-   * driver is what keeps each answer attached to the request that asked for it —
+   * driver is what keeps each answer attached to the request that asked for it,
    * so a second channel over the same module would each collect takes the other
    * was owed, swapping bytes between two exports. One channel per engine keeps
    * that hand-off whole.
    */
   private exportChannel: ExportChannel | null = null;
   /**
-   * The single disposer returned by `wireInputAndWakeSources` — tears down the
+   * The single disposer returned by `wireInputAndWakeSources`: tears down the
    * six pointer listeners AND the state/presence/token wake-source
    * subscriptions in one call. `null` until `init` wires them (so a `destroy`
    * after a partial/failed init is a safe no-op), and nulled after teardown.
@@ -380,7 +380,7 @@ export class RenderCoreCanvasEngine {
   private readonly assetByteResolver: AssetByteResolver | null;
   /**
    * Input→paint latency, confirmed against PAINTED PIXELS rather than frame
-   * boundaries — a frame boundary says the renderer finished, which is a
+   * boundaries: a frame boundary says the renderer finished, which is a
    * different claim from the user seeing their input.
    *
    * Armed only while a metrics sink is registered, and it reads the surface at
@@ -405,7 +405,7 @@ export class RenderCoreCanvasEngine {
    * STICKY hard-stop (render-core-audit P0 #19): set once the recovery ladder
    * confirms a deployment skew (a re-BULK itself failed on `Magic`/`Version`).
    * From then on `pushAndRender` skips the delta push entirely for the rest of
-   * this session — resyncing can never succeed until the app reloads a
+   * this session: resyncing can never succeed until the app reloads a
    * consistent bundle, so retrying every frame would be pure noise (and would
    * re-fire the reload prompt every frame). The canvas freezes on its
    * last-good frame instead of degrading silently.
@@ -433,8 +433,8 @@ export class RenderCoreCanvasEngine {
     publishLegacyTextSources: () => this.publishLegacyTextSources,
     isDestroyed: () => this.destroyed,
     isReloadRequired: () => this.reloadRequired,
-    // One literal for the binding's `markDirty` call sites — the delta-apply
-    // recovery wake, the serializer's own and scene reveals — and for the asset
+    // One literal for the binding's `markDirty` call sites (the delta-apply
+    // recovery wake, the serializer's own and scene reveals) and for the asset
     // push's render-only wake. Splitting the attribution further is a change in
     // `RenderCoreGraphBinding`, not here.
     markDirty: () => this.markDirty('resource-push'),
@@ -576,7 +576,7 @@ export class RenderCoreCanvasEngine {
     // application (A#4).
     const applyDensity = (): void => {
       syncSurfaceSize();
-      // A resize changes the screen size the poll reads — signal it (7f.2).
+      // A resize changes the screen size the poll reads: signal it (7f.2).
       // Signal WITHOUT arming: this path drives its own frame right away, and
       // only then re-arms the loop (credited to the same source).
       this.frameDriver.signalStateChange('surface-resize', false);
@@ -587,7 +587,7 @@ export class RenderCoreCanvasEngine {
     // canvas attributes already equal the container's physical dimensions.
     syncSurfaceSize();
     // The watcher fires `applyDensity` on a CSS-size change (ResizeObserver) AND
-    // on a device-pixel-ratio change (a re-armed resolution media query — a
+    // on a device-pixel-ratio change (a re-armed resolution media query; a
     // monitor move / browser zoom that ResizeObserver misses when the CSS size
     // stays identical, leaving the canvas at the old density and the browser
     // upscaling the whole frame: uniform blur on every node kind).
@@ -622,7 +622,7 @@ export class RenderCoreCanvasEngine {
 
     // Assemble the render-agnostic context (keyboard, world-transform cache,
     // spatial index, overlay LocalScene, text-editing shim, lodFlags) out of
-    // line — the shell keeps only its frame-loop driver.
+    // line: the shell keeps only its frame-loop driver.
     this.context = buildEngineContext({
       canvas,
       interactionSurface: container,
@@ -791,14 +791,14 @@ export class RenderCoreCanvasEngine {
     }
     const core = this.core;
 
-    // While the WebGL context is lost, render() is a silent no-op — skip the
+    // While the WebGL context is lost, render() is a silent no-op: skip the
     // whole frame so the loop doesn't spin no-ops (mirrors the spike).
     if (core.isContextLost()) {
       return { rendered: false, partial: false, visualIdentity: null };
     }
 
     // DEV-tools profiler: read the clock only while a sink is registered. The
-    // whole frame is bracketed now, not just the push sequence — the four
+    // whole frame is bracketed now, not just the push sequence: the four
     // phases below ran on every frame all along and were timed on none of them,
     // so their cost landed in the remainder the overlay labelled the browser's.
     const timing = this.frameDriver.isMetricsEnabled();
@@ -816,8 +816,8 @@ export class RenderCoreCanvasEngine {
 
     // WAKE-LOOP IN THE JS SHELL (7f.2): the wake sources push a change signal,
     // so re-diff the full provider state ONLY when a signal is pending. A frame
-    // that wakes purely to drain a timesliced (Partial) core render — nothing in
-    // the provider changed — skips the redundant poll. `flush()` still runs so
+    // that wakes purely to drain a timesliced (Partial) core render (nothing in
+    // the provider changed) skips the redundant poll. `flush()` still runs so
     // any externally-marked nodes (markNode/markAll, which queue without a poll)
     // are drained and rendered.
     const stateDirtySignaled = this.frameDriver.consumeStateDirtySignal();
@@ -852,13 +852,13 @@ export class RenderCoreCanvasEngine {
     // drain-once accumulator). If the serializer re-pulled it inside
     // `serializeIncremental`, it would get an EMPTY set and silently drop every
     // committed edit. So hand the tracker's flushed node-id set to the
-    // serializer instead. The `'__all__'` full-sync sentinel is NOT a node id —
-    // it means "re-diff everything", but the REAL changed ids the tracker
+    // serializer instead. The `'__all__'` full-sync sentinel is NOT a node id.
+    // It means "re-diff everything", but the REAL changed ids the tracker
     // captured this poll travel alongside it in `dirty.nodes`, so strip the
-    // sentinel and pass the rest. (A page switch — the only case needing a true
-    // bulk re-seed — already armed `needsBulk` via `bindGraph` BEFORE the poll,
+    // sentinel and pass the rest. (A page switch, the only case needing a true
+    // bulk re-seed, already armed `needsBulk` via `bindGraph` BEFORE the poll,
     // so it never relies on this path.) A `markAll()` with no graph edit yields
-    // an empty incremental, which is correct — nothing in the committed scene
+    // an empty incremental, which is correct. Nothing in the committed scene
     // changed, only LOD/derived state the systems already recomputed.
     const changedNodeIds = serializedNodeIds(dirty);
 
@@ -871,7 +871,7 @@ export class RenderCoreCanvasEngine {
           graphBindMs: tGraphBound - tFrameStart,
           pollMs: tPolled - tGraphBound,
           flushMs: tFlushed - tPolled,
-          // The whole pass, from the marks — not Σ of the brackets. The two
+          // The whole pass, from the marks, not Σ of the brackets. The two
           // differ by the loop itself and by the profiler's own clock reads,
           // and `totalMs` claims to span the frame, so the phase gets the
           // wider number and the per-system split gets the narrower ones.
@@ -932,7 +932,7 @@ export class RenderCoreCanvasEngine {
   }
 
   /**
-   * Drain this frame's TS-engine counters — and the geometry fixpoint's stage
+   * Drain this frame's TS-engine counters, and the geometry fixpoint's stage
    * split, which arrives on the same drain because it is measured in the same
    * place.
    *
@@ -968,7 +968,7 @@ export class RenderCoreCanvasEngine {
    * sink is set, each live frame reads render-core's last-frame snapshot
    * and calls the sink with it plus the sample timestamp + rAF inter-frame delta.
    * No-op / zero-cost when cleared. The client product wires the profiler overlay
-   * through this — the renderer package never imports the overlay.
+   * through this: the renderer package never imports the overlay.
    */
   public setFrameMetricsSink(sink: FrameMetricsSink | null): void {
     this.frameDriver.setMetricsSink(
@@ -991,7 +991,7 @@ export class RenderCoreCanvasEngine {
       }
       // `samplePixel` may be async on an IPC host; the probe needs the answer
       // inside the turn that rendered, because the drawing buffer is not
-      // preserved. A promise is therefore not a sample — it is discarded, and
+      // preserved. A promise is therefore not a sample. It is discarded, and
       // that host reports the read as unreadable rather than inventing a number
       // it cannot stand behind.
       this.latencyProbe.setPixelSampler((x, y) => {
@@ -1007,10 +1007,10 @@ export class RenderCoreCanvasEngine {
 
   /**
    * Register (or clear with `null`) the render-core-audit P0 #19 reload-required
-   * consumer. Fires AT MOST ONCE per session (`reloadRequired` is sticky — see
+   * consumer. Fires AT MOST ONCE per session (`reloadRequired` is sticky; see
    * that field's doc), the moment the recovery ladder confirms a deployment
    * skew. The renderer package never triggers browser navigation itself
-   * (`RenderCoreCanvasEngine` has no DOM-reload side effect anywhere in it) —
+   * (`RenderCoreCanvasEngine` has no DOM-reload side effect anywhere in it);
    * the client product decides how to act: show a "please reload" banner,
    * auto-reload after a delay, whatever fits the product. If no sink is
    * registered when the skew is detected, the engine still stops pushing
@@ -1026,7 +1026,7 @@ export class RenderCoreCanvasEngine {
    * presence + background, then `core.render(now, budget)`. Returns the render
    * code (0 Full / 1 Partial / -1 uninit / -2 background not supplied). Shared
    * by the live frame loop and `settleToFull`. `now` is forwarded to `render`
-   * verbatim — the core
+   * verbatim: the core
    * ignores it for budget timing (it measures the budget off its own internal
    * monotonic clock), so a synthetic monotonic `now` from `settleToFull` is
    * indistinguishable from `performance.now()` here.
@@ -1045,7 +1045,7 @@ export class RenderCoreCanvasEngine {
     }
 
     // DEV-tools profiler: time each TS-engine stage only when a metrics sink is
-    // registered — production / no-overlay sessions skip every `performance.now()`
+    // registered; production / no-overlay sessions skip every `performance.now()`
     // and write the zero timing once. `mark()` returns the current high-res clock
     // when timing is on, else `0` (the deltas collapse to 0). This keeps the live
     // render hot path free of the profiler when nobody's watching.
@@ -1061,7 +1061,7 @@ export class RenderCoreCanvasEngine {
     //
     // STATUS-CODE RECOVERY LADDER (render-core-audit P0 #19): once the sticky
     // `reloadRequired` hard stop has fired, no more deltas are pushed for the
-    // rest of this session — see that field's doc. Otherwise every push routes
+    // rest of this session; see that field's doc. Otherwise every push routes
     // through `applyDeltaWithRecovery`, which logs + attempts exactly one
     // re-BULK on a rejected buffer; `needsBulk` bookkeeping here reflects the
     // FINAL status so a still-unresolved failure retries naturally next frame
@@ -1100,7 +1100,7 @@ export class RenderCoreCanvasEngine {
     // ── Background ───────────────────────────────────────────────────────────
     // A live canvas-background gesture (the `gesture/canvasBackground` keyed
     // awareness slot, written by the panel scrub) overrides the committed theme
-    // for the duration of the drag — same overlay channel the chrome/node
+    // for the duration of the drag: same overlay channel the chrome/node
     // previews use, so the background previews live and commits once on release.
     const theme = this.context.state.getTheme();
     const bgOverride = readCanvasBackgroundGesture(this.context.presence);
@@ -1136,7 +1136,7 @@ export class RenderCoreCanvasEngine {
       const presenceMs = t4 - t3;
       const backgroundMs = t5 - t4;
       // The prelude is absent on the `settleToFull` capture drive, which does
-      // not run the pre-push phases at all — zeros there are the truth, not a
+      // not run the pre-push phases at all: zeros there are the truth, not a
       // gap.
       const pre = prelude ?? ZERO_TS_FRAME_PRELUDE;
       tsEngine = {
@@ -1173,7 +1173,7 @@ export class RenderCoreCanvasEngine {
   }
 
   /**
-   * Fire the reload-required sink at most ONCE per session (sticky —
+   * Fire the reload-required sink at most ONCE per session (sticky:
    * `reloadRequired` never resets) and flip the hard-stop flag `pushAndRender`
    * checks before every future delta push. See {@link setReloadRequiredSink}
    * and the `reloadRequired` field doc for the full contract.
@@ -1206,33 +1206,33 @@ export class RenderCoreCanvasEngine {
   }
 
   /**
-   * DETERMINISTIC drain-to-Full settle (test/capture affordance — NOT part of the
+   * DETERMINISTIC drain-to-Full settle (test/capture affordance: NOT part of the
    * live render-on-demand loop). Synchronously drives the render pipeline in a
-   * bounded loop until `core.render` returns Full (`0`) — the whole tile schedule
-   * drained — or `maxFrames` is hit. Returns whether it fully drained.
+   * bounded loop until `core.render` returns Full (`0`), the whole tile schedule
+   * drained, or `maxFrames` is hit. Returns whether it fully drained.
    *
-   * WHY: the normal loop is render-on-demand + TIMESLICED — a frame whose tile
+   * WHY: the normal loop is render-on-demand + TIMESLICED; a frame whose tile
    * schedule doesn't fit the per-frame budget returns Partial and re-arms rAF to
    * continue next frame. Under a throttled rAF (Playwright, a backgrounded tab) a
    * capture taken before the schedule drains lands on a half-painted frame, so the
    * SSIM corpus's absolute numbers are NOISY. This method bypasses the rAF
    * dependency: it repeats the SAME per-frame push-and-render work back-to-back,
-   * with no rAF in between, until the frame is Full — so a capture afterwards sits
+   * with no rAF in between, until the frame is Full, so a capture afterwards sits
    * on a fully-painted framebuffer.
    *
    * IN-PROCESS ONLY, by construction. `core.render` reports a drained schedule
    * because the WASM host paints inside that call. An IPC host answers the frame
-   * boundary, not the schedule, and always reports Full — so this loop settles
+   * boundary, not the schedule, and always reports Full, so this loop settles
    * after one pass there and the guarantee it exists to give is a WASM-host
    * guarantee (see `RenderCoreHost.render`).
    *
    * It leaves the frame request, `corePartialPending` and `scheduler` alone, so the natural
-   * frame-pacing the flip gate's 9d axis measures is unaffected — this is an
+   * frame-pacing the flip gate's 9d axis measures is unaffected. This is an
    * explicit, opt-in capture step, never run by the engine itself.
    *
    * `now` is advanced by `RENDER_BUDGET_MS` per drive so the argument is
-   * monotonically increasing (the core ignores it for budget timing — it
-   * timeslices off its own internal monotonic clock — but a monotonic argument
+   * monotonically increasing (the core ignores it for budget timing (it
+   * timeslices off its own internal monotonic clock) but a monotonic argument
    * keeps the contract honest and future-proofs any animation-timing use).
    *
    * @param maxFrames bound on the drive loop (default {@link SETTLE_MAX_FRAMES}).
@@ -1247,7 +1247,7 @@ export class RenderCoreCanvasEngine {
   private settle(maxFrames: number, completeLandings: () => void): boolean {
     if (!this.core || !this.graphBinding.isReady() || !this.context)
       return false;
-    // A lost context can never paint — report not-drained without spinning.
+    // A lost context can never paint: report not-drained without spinning.
     if (this.core.isContextLost()) return false;
     const geometry = this.geometrySystem();
     const drive = () => this.driveSettle(maxFrames, completeLandings);
@@ -1276,7 +1276,7 @@ export class RenderCoreCanvasEngine {
         !this.owesGeometry()
       )
         return true;
-      // A negative (uninit) code can never become Full by re-driving — bail.
+      // A negative (uninit) code can never become Full by re-driving: bail.
       if (code < 0) return false;
       // Images prepared off the render thread cannot arrive while this task
       // runs: `settleApplied` waits for them and drives again.
@@ -1364,7 +1364,7 @@ export class RenderCoreCanvasEngine {
    */
   private async settleApplied(drive: () => boolean): Promise<boolean> {
     let imageRounds = 0;
-    for (let pass = 0; pass < 3; ) {
+    for (let pass = 0; pass < 3;) {
       const drained = drive();
       await this.graphBinding.awaitPendingDeltaApplications();
       if (this.destroyed || this.reloadRequired) return false;
@@ -1479,13 +1479,13 @@ export class RenderCoreCanvasEngine {
    * The render-core RASTER-EXPORT channel (X2 → Phase-7 export layer E). Returns
    * a stable {@link ExportChannel} over THIS engine's wasm export exports, whose
    * `exportNode` resolves the interned node id against the LIVE delta serializer
-   * AT CALL TIME — so it stays correct across page switches (each page binds a
+   * AT CALL TIME, so it stays correct across page switches (each page binds a
    * fresh serializer with a fresh interned-id space), and
    * degrades to `null` after `destroy` (the serializer is cleared). A
    * user-initiated ONE-SHOT read (an Export click), never per-frame.
    *
    * The wasm transport owns a scheduler for its budgeted, resumable render-core
-   * jobs. The native channel needs no stepping — its host defers the IPC reply
+   * jobs. The native channel needs no stepping: its host defers the IPC reply
    * until the bake is done.
    *
    * STABLE means the same instance for one live render-core host generation.
@@ -1495,10 +1495,10 @@ export class RenderCoreCanvasEngine {
    * scheduling and lifecycle.
    *
    * The client product publishes the returned channel through its token-scoped
-   * export capability on init and releases that publication on destroy — the
+   * export capability on init and releases that publication on destroy: the
    * same lifecycle as the text-layout read-back source, but owned OUTSIDE because
    * the capability lives in the product (the renderer can't import it). REUSES
-   * {@link createRenderCoreExportChannel} verbatim — no re-implementation.
+   * {@link createRenderCoreExportChannel} verbatim: no re-implementation.
    *
    * Returns `null` when the handle didn't inject the export exports (an older
    * build, a test stub, or before attachment), so the export op degrades to
@@ -1506,7 +1506,7 @@ export class RenderCoreCanvasEngine {
    */
   public getExportChannel(): ExportChannel | null {
     // Resolve the interned id against the CURRENT serializer at call time (not
-    // captured) — a page switch swaps to a fresh interned-id
+    // captured): a page switch swaps to a fresh interned-id
     // space, and after destroy it's null (→ undefined → the channel returns null).
     // The serializer is fork-owned (backend-agnostic), so this id resolution is
     // identical on the wasm and native hosts.
@@ -1565,7 +1565,7 @@ export class RenderCoreCanvasEngine {
   /**
    * Queue a WHOLE-SCENE resync and signal the loop.
    *
-   * @param source who is asking — see {@link WakeSource}. The profiler counts
+   * @param source who is asking; see {@link WakeSource}. The profiler counts
    *   the callers separately because they are not equivalent: a context restore
    *   has nothing narrower to ask for, while a `local-scene` overlay change
    *   already carries the ids it touched. The default exists so a caller outside
@@ -1626,11 +1626,11 @@ export class RenderCoreCanvasEngine {
     this.exportChannel?.dispose();
     this.exportChannel = null;
     // `reinit_gl` dropped the RenderState, so the core no longer holds the
-    // camera / background / chrome we last pushed — forget them or the next
+    // camera / background / chrome we last pushed: forget them or the next
     // frame would skip re-pushing and the restored context would paint with a
     // default camera and no chrome.
     this.viewportPublisher.reset();
-    // `reinit_gl` dropped the Rust RenderState — its font + asset GPU pools are
+    // `reinit_gl` dropped the Rust RenderState: its font + asset GPU pools are
     // EMPTY. The bulk re-apply re-seeds the scene mirror, but the font/asset
     // bytes travel on their OWN channels (not the delta), so they must be
     // re-pushed explicitly or text renders in the fallback face + images vanish
@@ -1639,7 +1639,7 @@ export class RenderCoreCanvasEngine {
     this.graphBinding.armRestore();
     // The fresh `RenderState` animates programs; restore a pause.
     if (this.programsPaused) this.core?.setProgramsPaused?.(true);
-    // A whole-scene resync is the RIGHT request here — the fresh `RenderState`
+    // A whole-scene resync is the RIGHT request here: the fresh `RenderState`
     // has empty pools, so there is nothing narrower to ask for. Named so a
     // recording can tell it apart from the resyncs that could have been narrow.
     this.markDirty('context-restore');
@@ -1674,7 +1674,7 @@ export class RenderCoreCanvasEngine {
     this.uninstallLatencyProbe?.();
     this.uninstallLatencyProbe = null;
 
-    // Drop any export caught mid-flight while the core is still reachable — the
+    // Drop any export caught mid-flight while the core is still reachable: the
     // host is about to stop, and an unsettled export would leave its caller
     // awaiting forever. Disposal cancels each addressed request without baking
     // the work the user is walking away from.
@@ -1688,7 +1688,7 @@ export class RenderCoreCanvasEngine {
 
     // Tear down the six pointer listeners + the wake-source subscriptions in one
     // call (the disposer `wireInputAndWakeSources` returned). Null after so a
-    // double destroy — or a destroy after a partial init that never wired — is a
+    // double destroy, or a destroy after a partial init that never wired, is a
     // no-op.
     this.wireTeardown?.();
     this.wireTeardown = null;

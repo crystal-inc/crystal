@@ -59,7 +59,7 @@ function textGraph(
   return { graph, id: node.id };
 }
 
-describe('intrinsic text geometry — one authority', () => {
+describe('intrinsic text geometry: one authority', () => {
   it('sizes an auto-both node from the provider and from nothing else', () => {
     const { graph, id } = textGraph('auto-both', { width: 10, height: 10 });
     const provider = recordingProvider({
@@ -82,7 +82,7 @@ describe('intrinsic text geometry — one authority', () => {
     expect(provider.requests.length).toBeGreaterThan(0);
   });
 
-  it('writes NO box when there is no authority — never an estimated one', () => {
+  it('writes NO box when there is no authority, never an estimated one', () => {
     const { graph, id } = textGraph('auto-both', { width: 7, height: 3 });
 
     // Deliberately hostile: a layout-snapshot read-back IS installed, and the
@@ -197,7 +197,7 @@ describe('intrinsic text geometry — one authority', () => {
 
 describe('small caps are a font feature, not a measured transform', () => {
   it('leaves the string alone, the way render-core does', () => {
-    // Uppercasing here measured a string the painter never draws — every
+    // Uppercasing here measured a string the painter never draws: every
     // lowercase letter measured at cap height instead of at small-cap height.
     expect(applyTextCase('Small Caps', 'small-caps')).toBe('Small Caps');
     expect(applyTextCase('Small Caps', 'upper')).toBe('SMALL CAPS');
@@ -233,7 +233,7 @@ describe('auto-layout baseline alignment', () => {
     });
     graph.addNode(rect, frame.id);
 
-    // A baseline at 0.9 of the line box — a ratio no approximation would
+    // A baseline at 0.9 of the line box: a ratio no approximation would
     // produce, so the assertion below can only pass if the real number flowed.
     setActiveTextLayoutMetricsProvider(
       recordingProvider({

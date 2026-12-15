@@ -25,7 +25,7 @@ export interface SidebarModuleHandle {
   placement: SidebarModuleHandlePlacement;
   /**
    * Which module's bottom edge this grip moves, in the reader's words. The
-   * three grips are different controls and have to say so — "Resize panel"
+   * three grips are different controls and have to say so: "Resize panel"
    * three times over is one control to anyone who cannot see where they sit.
    */
   label: string;
@@ -46,12 +46,12 @@ interface SidebarModuleRegionProps {
   children: ReactNode;
   /**
    * The grip, or `null` when this module has no resizable edge. The region
-   * stays either way — a height the reader pinned goes on holding whether or
+   * stays either way: a height the reader pinned goes on holding whether or
    * not the neighbour that gave them a shared divider is still on screen.
    */
   handle: SidebarModuleHandle | null;
   /**
-   * How readily the column takes this module's height back when it runs out —
+   * How readily the column takes this module's height back when it runs out:
    * the flex shrink factor, carried on this box because this box is now the
    * column's child. Tokens gives way first, then Layers, and Tasks never; the
    * numbers are the ones the modules themselves carried before a region wrapped
@@ -64,19 +64,19 @@ interface SidebarModuleRegionProps {
    * Only Layers may, and only because it scrolls: a short column shows fewer
    * rows rather than spilling. Everything else keeps flexbox's automatic
    * minimum, which is also how the Tokens module's own floor still reaches the
-   * column through this box — the box asks for at least what it holds, and what
+   * column through this box: the box asks for at least what it holds, and what
    * it holds asks for its floor.
    */
   shrinkPastContent?: boolean;
   /**
-   * How much of the column this module CLAIMS once the reader has pinned it —
+   * How much of the column this module CLAIMS once the reader has pinned it:
    * normally the floor it would have given way to on its own.
    *
    * Pass it for a module whose pinned height must be PAINTED without being
    * CLAIMED. A pinned module refuses to shrink, so without this its full pinned
    * height is what the column has to find; in a column that is already full,
    * that is found by shrinking the module ABOVE, whose bottom edge is this
-   * module's top — and the reader who dragged the bottom edge down watches the
+   * module's top, and the reader who dragged the bottom edge down watches the
    * whole card slide up instead.
    *
    * Stating the claim as this floor puts the column back exactly where it was:
@@ -84,7 +84,7 @@ interface SidebarModuleRegionProps {
    * modules above it are asked for nothing, and the pinned height overflows the
    * bottom of the region rather than coming out of a neighbour. The column is a
    * floating overlay over the canvas, so a card that runs past its bottom runs
-   * over the canvas — which is where the reader dragged it to.
+   * over the canvas, which is where the reader dragged it to.
    *
    * It only means anything for a module whose CONTENT can outlive this box:
    * one that carries its own height (Tokens does, through its bounds) rather
@@ -99,7 +99,7 @@ interface SidebarModuleRegionProps {
  * One module's box in the canvas column: what the column measures, and what a
  * resize handle has to be positioned against.
  *
- * It renders NO height of its own — `Panel.Region` spreads the caller's style
+ * It renders NO height of its own: `Panel.Region` spreads the caller's style
  * after its own, so `height: undefined` leaves the box automatic. The height
  * the reader pinned goes on what the region HOLDS: the card itself, or, for a
  * module that owns its own box, the bounds that box is given. The region then

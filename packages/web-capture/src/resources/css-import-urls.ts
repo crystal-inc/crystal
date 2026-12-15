@@ -1,28 +1,5 @@
 import { ident, parse, tokenize, tokenTypes } from 'css-tree';
 
-// css-tree 3 exposes its tokenizer; the repository's current @types/css-tree 2
-// declares the parser/decoders but omits these public tokenizer exports.
-declare module 'css-tree' {
-  export function tokenize(
-    source: string,
-    onToken: (type: number, start: number, end: number) => void,
-  ): void;
-  export const tokenTypes: Readonly<{
-    AtKeyword: number;
-    WhiteSpace: number;
-    Comment: number;
-    CDO: number;
-    CDC: number;
-    Function: number;
-    LeftParenthesis: number;
-    RightParenthesis: number;
-    LeftSquareBracket: number;
-    RightSquareBracket: number;
-    LeftCurlyBracket: number;
-    Semicolon: number;
-  }>;
-}
-
 /**
  * Decoded relative URLs from the initial, top-level @import section. The caller
  * owns the input byte cap, URL resolution and admission of already observed

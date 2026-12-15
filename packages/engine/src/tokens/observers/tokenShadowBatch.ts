@@ -53,8 +53,8 @@ export class TokenShadowBatch {
 
   /**
    * Make `next` the token `tokenId` resolves to inside live Set `setId`
-   * (`undefined` removes it). A Set with no state — removed, or not yet
-   * observed in this transaction — is left alone: its own rebuild reads the
+   * (`undefined` removes it). A Set with no state (removed, or not yet
+   * observed in this transaction) is left alone: its own rebuild reads the
    * current membership when it arrives.
    */
   setToken(

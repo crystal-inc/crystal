@@ -1,7 +1,6 @@
 import {
   useCallback,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type MouseEvent,
   type PointerEvent,
@@ -14,7 +13,6 @@ import { Command, MoreHorizontal, X } from '@repo/ui-kit/icons';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
-import type { EditorPaneContent } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell/metrics';
 import { ConnectedPageTabSurface } from './ConnectedPageTabSurface';
 import { PageTabLabel } from './PageTabLabel';
@@ -38,10 +36,6 @@ export interface PageTabMenuItem {
 interface PageTabProps {
   id: string;
   name: string;
-  /** Active views in panel order for a Space with an automatic title. */
-  spaceViews?: readonly EditorPaneContent[];
-  /** A split's two views, in screen order, drawn as one two-part chip. */
-  segments?: readonly [string, string];
   /** Present only while this tab has active agent work. */
   workIndicator?: ReactNode;
   shortcut?: { number: number; showHint: boolean };
@@ -51,7 +45,7 @@ interface PageTabProps {
   draggable: boolean;
   editing: boolean;
   /**
-   * Closes the TAB — the page stays in the document, reachable from the pages
+   * Closes the TAB: the page stays in the document, reachable from the pages
    * list.
    */
   onClose?: () => void;
@@ -69,9 +63,7 @@ interface PageTabProps {
 
 export function PageTab({
   id,
-  name: fallbackName,
-  spaceViews,
-  segments,
+  name,
   workIndicator,
   shortcut,
   active,
@@ -86,25 +78,6 @@ export function PageTab({
   onRename,
   onEditComplete,
 }: PageTabProps) {
-  const subscribeToTitles = useCallback(
-    (changed: () => void) => {
-      const subscriptions = spaceViews?.map(({ adapter }) =>
-        adapter.subscribeMetadata?.(changed),
-      );
-      return () => subscriptions?.forEach((release) => release?.());
-    },
-    [spaceViews],
-  );
-  const name = useSyncExternalStore(
-    subscribeToTitles,
-    () =>
-      spaceViews
-        ?.map(
-          ({ adapter, title }) =>
-            adapter.getMetadata?.().title || title || 'View',
-        )
-        .join(' · ') || fallbackName,
-  );
   const drag = useDraggable(id);
   const ref = draggable ? drag.ref : undefined;
   const tabRef = useCallback(
@@ -201,11 +174,7 @@ export function PageTab({
       )}
     >
       <span aria-hidden='true' className='contents'>
-        {segments ? (
-          <SplitSegments segments={segments} />
-        ) : (
-          <PageTabLabel>{name}</PageTabLabel>
-        )}
+        <PageTabLabel>{name}</PageTabLabel>
       </span>
       {workIndicatorSlot}
       {closeButton}
@@ -218,7 +187,7 @@ export function PageTab({
     'data-page-tab-id': id,
     // Whether this tab merges into the work surface below it, or falls
     // back to a free-standing capsule. Published as STATE because it is a
-    // decision — the surface has to be there, and adjacent — and the look
+    // decision (the surface has to be there, and adjacent) and the look
     // that follows from it is free to change without anything having to
     // rediscover the decision from a class name.
     'data-connected': connected,
@@ -233,7 +202,7 @@ export function PageTab({
       : undefined,
     onClick: onActivate,
     onDoubleClick: onStartRename,
-    // A middle click closes a tab that can be closed — a space, as its × does.
+    // A middle click closes a tab that can be closed: a space, as its × does.
     // Its press is kept from the browser so it starts no autoscroll.
     onMouseDown: onClose
       ? (event: MouseEvent<HTMLButtonElement>) => {
@@ -418,22 +387,5 @@ function PageTabNameInput({
         )}
       />
     </div>
-  );
-}
-
-/**
- * Two views side by side, read as one title joined by a dot. Not a
- * line: lines in the strip are dividers between its lists.
- */
-function SplitSegments({ segments }: { segments: readonly [string, string] }) {
-  return (
-    <span className='flex min-w-0 items-center gap-1.5'>
-      <span className='truncate'>{segments[0]}</span>
-      <span
-        aria-hidden='true'
-        className='size-[3.5px] shrink-0 rounded-full bg-current'
-      />
-      <span className='truncate'>{segments[1]}</span>
-    </span>
   );
 }

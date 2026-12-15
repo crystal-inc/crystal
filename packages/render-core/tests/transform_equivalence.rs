@@ -1,4 +1,4 @@
-// Task 7d.1 — TS ↔ Rust transform-math equivalence (spec §14.7).
+// Task 7d.1: TS ↔ Rust transform-math equivalence (spec §14.7).
 //
 // THE DE-RISK GATE before gestures (7e): the formal proof that hit-test can stay
 // in TS while rendering moves to Rust. The TS `@repo/engine/geometry` math drives
@@ -21,7 +21,7 @@
 //   5 effective AABB + box override↔ world_aabb(leaf, mods) with Modifiers::set_box
 //   6 stroke outset + effect pad   ↔ painted_outset(leaf)
 //
-// EPS: TS is f64, the Rust render-cull path is f32 — a genuine agreement diverges only
+// EPS: TS is f64, the Rust render-cull path is f32; a genuine agreement diverges only
 // by f32 rounding. Each AABB component is compared with |got − want| <= epsAbs +
 // |want|·epsRel (epsAbs/epsRel carried in the corpus meta). A real composition bug shifts
 // a component by whole units, far outside this band.
@@ -291,7 +291,7 @@ fn transform_equivalence_matches_ts_corpus() {
     let path = corpus_path();
     let raw = fs::read_to_string(&path).unwrap_or_else(|e| {
         panic!(
-            "read {} ({e}) — generate it with `UPDATE_FIXTURES=1 pnpm --filter @repo/renderer \
+            "read {} ({e}): generate it with `UPDATE_FIXTURES=1 pnpm --filter @repo/renderer \
              test transformEquivalence`",
             path.display()
         )
@@ -310,7 +310,7 @@ fn transform_equivalence_matches_ts_corpus() {
         let inputs = &case.inputs;
         let expected = &case.expected;
 
-        // ── Pair 1 — corners + bounds (leaf, free rotation). ──────────────────
+        // ── Pair 1: corners + bounds (leaf, free rotation). ──────────────────
         let pool = build_pool(inputs);
         let aabb = pool
             .world_aabb(LEAF_ID, &no_mods)
@@ -324,10 +324,10 @@ fn transform_equivalence_matches_ts_corpus() {
             &format!("case {i} pair 1 (cornersBounds)"),
         );
 
-        // ── Pair 2 — rotated visual bounds, pad 0 (== pair 1). ────────────────
+        // ── Pair 2: rotated visual bounds, pad 0 (== pair 1). ────────────────
         // The Rust `world_aabb` already excludes painted reach (the tile indexer
         // applies `painted_outset` separately via `Aabb::outset`), so the
-        // un-padded world AABB is exactly pair 1 — assert against the corpus's
+        // un-padded world AABB is exactly pair 1: assert against the corpus's
         // own pair-2 value (which TS forced to pad 0).
         assert_aabb_eq(
             &mut error_stats,
@@ -338,7 +338,7 @@ fn transform_equivalence_matches_ts_corpus() {
             &format!("case {i} pair 2 (rotatedVisualNoPad)"),
         );
 
-        // ── Pairs 3/4 — unrotated world box + world translation. ─────────────
+        // ── Pairs 3/4: unrotated world box + world translation. ─────────────
         let parent_affine = pool
             .parent_world_affine(LEAF_ID, &no_mods)
             .expect("leaf is in the pool");
@@ -405,7 +405,7 @@ fn transform_equivalence_matches_ts_corpus() {
             expected.world_translation.y,
         );
 
-        // ── Pair 5 — effective AABB under a full-box override. ────────────────
+        // ── Pair 5: effective AABB under a full-box override. ────────────────
         // The corpus's modifier box x/y are LOCAL (presence-style); TS adds the
         // parent world offset. The Rust `set_box` stores local x/y and
         // `world_aabb` composes `parent_world_affine · local_affine(box)`, so the
@@ -448,7 +448,7 @@ fn transform_equivalence_matches_ts_corpus() {
             &format!("case {i} modifier oriented point"),
         );
 
-        // ── Pair 6 — painted_outset = stroke outset + effect padding. ─────────
+        // ── Pair 6: painted_outset = stroke outset + effect padding. ─────────
         let outset = painted_outset(leaf);
         assert!(
             close(

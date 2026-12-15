@@ -44,7 +44,7 @@ import { useProjectRoute } from '../projects/queries/useProjectRoute';
 /**
  * One place in the product decides where the dashboard can go, and it is
  * always on screen: Recents, then every project, then the way to make a new
- * one. Before this, projects were tiles on ONE screen — entering a project
+ * one. Before this, projects were tiles on ONE screen, entering a project
  * lost the overview, and moving project → project meant going back through
  * the dashboard every time.
  *
@@ -233,7 +233,7 @@ function RouteTeamSwitcher({ route }: { route: DashboardRoute }) {
   if (route.screen === 'team' || route.screen === 'team-settings')
     return <TeamSwitcher teamId={route.teamId} />;
   // Drafts is the personal space. Pages that are no place of their own
-  // (Recents, Favorites, Shared with me, the trash) keep the team the sidebar's
+  // (Recents, Shared with me) keep the team the sidebar's
   // projects belong to, as Home does, instead of flipping it on every visit.
   return <TeamSwitcher teamId={route.screen === 'drafts' ? null : undefined} />;
 }

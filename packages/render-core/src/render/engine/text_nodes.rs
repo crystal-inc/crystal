@@ -14,7 +14,7 @@ use crate::scene::paint_data::Paint as PaintData;
 use crate::scene::shapes_pool::ShapeSource;
 use crate::text::fonts::{measure_label_width, FontStore};
 
-/// TEXT-LAYOUT PRE-PASS (B.1) — the SPEED MECHANISM. Walk the pool for
+/// TEXT-LAYOUT PRE-PASS (B.1): the SPEED MECHANISM. Walk the pool for
 /// `Kind::Text` nodes and lay out (EXPENSIVE: HarfBuzz + ICU) any whose cache is
 /// missing or stale, caching the result keyed by node id. Runs ONCE per
 /// `render()` BEFORE the tile walk (mirrors `decode_referenced_assets` /
@@ -24,19 +24,19 @@ use crate::text::fonts::{measure_label_width, FontStore};
 /// STALENESS is precise: re-lay-out only when the node's text version
 /// (`pool.text_version`, changed only by layout-bearing inputs) diverges from the cached version,
 /// OR its layout box width (`shape.w`, which drives wrapping) changed. So
-/// editing one text node re-lays-out only that node — not the whole scene.
+/// editing one text node re-lays-out only that node, not the whole scene.
 ///
 /// Entries for ids no longer in the pool (removed / replaced) are dropped so the
 /// cache doesn't grow unbounded across edits.
 ///
-/// TEXT IS ALWAYS LAID OUT — no greeking, no LOD cull. Every text node is laid
+/// TEXT IS ALWAYS LAID OUT: no greeking, no LOD cull. Every text node is laid
 /// out and painted as real glyphs at every zoom; there is no gray-bar fallback
 /// and no sub-pixel skip. At extreme zoom-out a glyph just collapses into a cheap
 /// sub-pixel smudge (Skia clips it to a couple of device px), exactly like a
-/// resolution-independent renderer — never replaced by a box. Layout is cached on
+/// resolution-independent renderer, never replaced by a box. Layout is cached on
 /// the version/box key (scale-independent), so zooming never re-lays-out; only a
 /// content / box-size edit does.
-/// BLOK 3.1: hard per-frame cap on text (re)layouts — the deterministic
+/// BLOK 3.1: hard per-frame cap on text (re)layouts; the deterministic
 /// backstop under the shared S1 deadline. A zoom-to-fit that brings a big doc's
 /// whole text set on-screen at once lays out at most this many nodes per frame
 /// and DEFERS the rest (the frame reports Partial via `deferred_bake_ids`, the
@@ -47,15 +47,15 @@ pub const MAX_TEXT_LAYOUTS_PER_FRAME: u32 = 64;
 
 /// B#22 PROGRESS GUARANTEE: even when the shared S1 deadline is already spent
 /// (earlier passes ate the whole frame budget), lay out at least this many
-/// nodes — otherwise a heavy frame could defer EVERYTHING every frame and the
+/// nodes; otherwise a heavy frame could defer EVERYTHING every frame and the
 /// drain would never converge (perpetual Partial, text never appearing).
 pub(super) const MIN_TEXT_LAYOUT_PROGRESS: u32 = 8;
 
-/// BLOK 3b(i) — COST-AWARE bound on the min-progress guarantee. Min-progress is
+/// BLOK 3b(i): COST-AWARE bound on the min-progress guarantee. Min-progress is
 /// a CONVERGENCE guarantee, not a license to spend unbounded time: eight
 /// pathological nodes (10k+ glyphs each) would otherwise eat several frames'
 /// worth of wall clock inside one frame. Past this many ms BEYOND the deadline
-/// the loop yields even under the 8-node floor — at least ONE node lays out per
+/// the loop yields even under the 8-node floor, at least ONE node lays out per
 /// frame regardless (the pre-check runs before each job, so job #1 always
 /// runs), which keeps the drain converging, just spread over more frames.
 pub(super) const MIN_PROGRESS_HARD_EXTRA_MS: f64 = 24.0;
@@ -82,7 +82,7 @@ impl TextPreparationBudget {
     }
 }
 
-/// The per-node layout INPUTS for text node `id` — the staleness key + the single
+/// The per-node layout INPUTS for text node `id`: the staleness key + the single
 /// v1 stroke that BOTH the render pre-pass (`layout_text_nodes`) and the offscreen
 /// export (`RenderState::export_node`) feed into `layout_text`. ONE definition so
 /// the two call sites can never drift.
@@ -92,7 +92,7 @@ impl TextPreparationBudget {
 /// `(box_w, box_h)` is the EFFECTIVE layout box (auto-resize aware + honoring an
 /// active resize-gesture modifier box); `stroke` is the FIRST visible `width > 0`
 /// stroke whose paint is `Solid` (a non-solid or absent stroke yields `None`, so no
-/// stroke is painted — B.9 / D15).
+/// stroke is painted: B.9 / D15).
 pub(super) fn text_layout_job(
     pool: &dyn ShapeSource,
     modifiers: &Modifiers,
@@ -132,7 +132,7 @@ fn layout_is_current(
 
 /// ONE budgeted text-layout batch: the candidate ids, where the layouts land, and
 /// the budget that bounds the work. A params struct because the loop has FIVE stop
-/// conditions — a positional argument list would let a caller silently swap two
+/// conditions: a positional argument list would let a caller silently swap two
 /// budget numbers, and the whole point of this type is that the render pre-pass and
 /// the offscreen export spend text layout under the SAME rules.
 pub(super) struct TextLayoutBatch<'a> {
@@ -149,11 +149,11 @@ pub(super) struct TextLayoutBatch<'a> {
     /// Lay out at least this many before the deadline may stop the loop. The render
     /// pre-pass passes `MIN_TEXT_LAYOUT_PROGRESS`; the export passes
     /// `EXPORT_TEXT_LAYOUTS_PER_STEP` (it keeps its own queue, so it needs only a
-    /// progress guarantee). Past a SPENT deadline this is also the ceiling — the
-    /// gate below fires the moment `laid_out` reaches it — which is what makes it
+    /// progress guarantee). Past a SPENT deadline this is also the ceiling, the
+    /// gate below fires the moment `laid_out` reaches it, which is what makes it
     /// the caller's indivisible unit of text, not `max_layouts`.
     pub min_progress: u32,
-    /// Past `deadline_ms + this`, stop even under `min_progress` — but never before
+    /// Past `deadline_ms + this`, stop even under `min_progress`, but never before
     /// ONE node has been laid out, so the drain always converges.
     pub hard_extra_ms: f64,
 }
@@ -162,14 +162,14 @@ pub(super) struct TextLayoutBatch<'a> {
 pub(super) struct TextLayoutBatchResult {
     /// How many entries of `candidates` were consumed, so a caller resumes by
     /// slicing `candidates[consumed..]`. Cache hits and non-text ids count as
-    /// consumed. Once the budget is spent this FREEZES — every later entry is
+    /// consumed. Once the budget is spent this FREEZES: every later entry is
     /// re-examined on the next batch, so nothing can be skipped by a resume.
     pub consumed: usize,
     /// Ids the budget pushed out: real cache misses that were NOT laid out. A hot
     /// or non-text id in the tail is not here (it needs no work), which is exactly
     /// what the render pre-pass records as "tiles may hold a TEXTLESS bake".
     pub deferred: Vec<u32>,
-    /// Ids laid out whose painted marks escape their box in ANY direction — a
+    /// Ids laid out whose painted marks escape their box in ANY direction: a
     /// swash past the right edge, a slant, a negative left side bearing, ink
     /// above the origin, a block or an authored underline below it.
     pub overflowed: Vec<u32>,
@@ -178,7 +178,7 @@ pub(super) struct TextLayoutBatchResult {
     ///
     /// REPORTED rather than counted into `FrameMetrics` here, because this loop
     /// has two callers and only one of them is a frame. `reset_frame_metrics()`
-    /// runs in `render()` alone, and `export_step` runs BETWEEN frames — so an
+    /// runs in `render()` alone, and `export_step` runs BETWEEN frames, so an
     /// export bumping the shared counter would pile its layouts onto the last
     /// frame's tally and make `laid_out` exceed `scanned`, falsifying the relation
     /// the wasm frame-metrics wire documents. The frame pre-pass adds this to the
@@ -188,7 +188,7 @@ pub(super) struct TextLayoutBatchResult {
 
 /// The BUDGETED LAYOUT LOOP, shared by the render pre-pass and the offscreen export.
 /// Walks `candidates`, lays out every stale one into `batch.destination`, and stops
-/// on the first of FIVE conditions — the cap, the deadline once `min_progress` is
+/// on the first of FIVE conditions: the cap, the deadline once `min_progress` is
 /// met, the hard extra past that deadline, the end of the candidates, or nothing
 /// left to do. Everything the caller must react to comes back in the result; this
 /// function touches no `RenderState`, so it is callable off the on-screen camera.
@@ -231,7 +231,7 @@ pub(super) fn layout_text_batch_with_paints(
     // CONVERGENCE PRECONDITION. A batch that is allowed to lay out nothing returns
     // `consumed == 0` on a blown deadline (gate 2 fires at `laid_out == 0`), so a
     // caller draining until `consumed == candidates.len()` would spin forever. Both
-    // budgets must admit at least one layout — asserted HERE, at the definition, so it
+    // budgets must admit at least one layout: asserted HERE, at the definition, so it
     // binds every caller rather than only the one in view.
     debug_assert!(
         batch.max_layouts >= 1 && batch.min_progress >= 1,
@@ -259,13 +259,13 @@ pub(super) fn layout_text_batch_with_paints(
         // re-examines the tail (hot / non-text entries there cost one lookup) and
         // can never skip a node that still owes a layout.
         let Some((version, box_w, box_h, stroke)) = text_layout_job(pool, modifiers, nid) else {
-            // Not a text node — nothing to lay out and nothing to defer.
+            // Not a text node. Nothing to lay out and nothing to defer.
             if !over_budget {
                 consumed = i + 1;
             }
             continue;
         };
-        // Skip a fresh, same-box entry — the cache is hot for this node. Height is
+        // Skip a fresh, same-box entry: the cache is hot for this node. Height is
         // part of the key so resizing a truncated box re-fits the ellipsis. Checked
         // BEFORE the budget so a hot node is never reported as deferred: it owes no
         // work, and marking it would tell the caller its tiles hold a textless bake.
@@ -347,13 +347,13 @@ pub(super) fn layout_text_batch_with_paints(
     };
     // PROGRESS POSTCONDITION (B#22), the other half of the precondition above. A batch
     // that pushed work out must have laid out at least one node AND advanced its resume
-    // point — otherwise a caller draining `candidates[consumed..]` re-examines the same
+    // point; otherwise a caller draining `candidates[consumed..]` re-examines the same
     // prefix forever and the text never appears. Delivered by the `laid_out >=` guard on
     // every gate plus the `consumed = i + 1` after each layout; asserted so that dropping
     // either one is caught here rather than as a scene that silently never finishes.
     debug_assert!(
         result.deferred.is_empty() || (laid_out >= 1 && result.consumed >= 1),
-        "a deferring batch laid out nothing — the text drain cannot converge"
+        "a deferring batch laid out nothing: the text drain cannot converge"
     );
     result
 }
@@ -482,11 +482,11 @@ pub(super) fn layout_text_nodes(
     };
     let visible = &membership.visible;
 
-    // TEXT PRE-PASS INSTRUMENTATION: the scan count (every text node iterated) — the
+    // TEXT PRE-PASS INSTRUMENTATION: the scan count (every text node iterated); the
     // O(N) cost driver, set once here regardless of how many actually re-lay-out.
     // `visible` IS the scanned set: it admits an id under exactly the predicate
     // `text_layout_job` returns `Some` under (`pool.get(id)` present + `text` present),
-    // and the pool is not touched in between — so every visible id maps to a job.
+    // and the pool is not touched in between, so every visible id maps to a job.
     crate::metrics::set_text_scanned(visible.len() as u32);
 
     // Restore arrivals BEFORE admitting departures: pressure must not evict a
@@ -547,22 +547,22 @@ pub(super) fn layout_text_nodes(
     drop(retain_timer);
 
     // Text nodes whose laid-out glyphs OVERFLOW their box (`total_height > box_h`) need
-    // their grid tile-range re-derived to cover the overflow — the range built by
+    // their grid tile-range re-derived to cover the overflow: the range built by
     // `update_subtree_tiles` used the box (the layout didn't exist yet), so the tiles
     // BELOW the box exclude the node and the paint walk prunes it there → the bottom of
-    // the text ragged-cuts. Reported by the batch below and re-indexed right after it —
+    // the text ragged-cuts. Reported by the batch below and re-indexed right after it,
     // before this frame's schedule is built, so the overflow tiles bake this frame.
     //
     // BLOK 3.1 BUDGET: hard cap + the shared S1 deadline, spent by `layout_text_batch`
     // (shared with the offscreen export so the two can never drift). Past either,
-    // remaining cache-miss jobs come back DEFERRED — recorded so (a) this frame
+    // remaining cache-miss jobs come back DEFERRED: recorded so (a) this frame
     // reports Partial (the render loop stays awake to drain), (b) when a deferred
     // node's layout finally lands, its tiles are re-dirtied (they may have baked
-    // TEXTLESS in the waiting frames — the same overwrite-in-place model as a LOD
+    // TEXTLESS in the waiting frames: the same overwrite-in-place model as a LOD
     // flip). The batch writes into a STAGING map rather than `state.text_layout`,
     // which it reads as the hot cache; both land below.
     //
-    // The batch computes each candidate's staleness key itself via `text_layout_job` —
+    // The batch computes each candidate's staleness key itself via `text_layout_job`:
     // the single source of that key, shared with the offscreen export so the two can
     // never drift. The pre-pass therefore hands it bare ids and never computes the key
     // a second time.
@@ -809,7 +809,7 @@ fn publish_text_layout_batch(
     }
     let mut reindex_overflow: Vec<u32> = result.overflowed;
     // A previously-DEFERRED node caught up: its tiles may hold textless bakes from
-    // the waiting frames — re-derive + dirty its range so the glyphs paint
+    // the waiting frames; re-derive + dirty its range so the glyphs paint
     // (grid.update dirties even an unchanged range).
     for &id in fresh.keys() {
         if state.deferred_text_ids.remove(&id) {
@@ -833,7 +833,7 @@ fn publish_text_layout_batch(
     }
     // Re-derive the grid range for any overflowing text NOW (layout is cached, so
     // `update_subtree_tiles` reads the painted region via `text_paint_extent`), before
-    // the schedule is built — so the overflow tiles are scheduled + painted this frame.
+    // the schedule is built, so the overflow tiles are scheduled + painted this frame.
     for id in reindex_overflow {
         #[cfg(debug_assertions)]
         diagnostics::record(|d| d.reindexed = d.reindexed.saturating_add(1));
@@ -841,7 +841,7 @@ fn publish_text_layout_batch(
     }
 }
 
-/// The node's vertical-align shift in node-local paint space — the SAME
+/// The node's vertical-align shift in node-local paint space: the SAME
 /// `text_vertical_offset` the paint walk positions the glyphs by and
 /// `text_paint_extent` covers them at, so a caret cannot land in a different
 /// place from the text it sits in. Reads the cached `total_height`, no layout.
@@ -933,7 +933,7 @@ impl RenderState {
 
     /// Selection rects for node-level PM range `from..to` against text node `id`'s
     /// cached layout. Returns a length-prefixed LE buffer: `u32 rect_count`, then
-    /// `rect_count × [f32 x, f32 y, f32 w, f32 h]` — each rect node-local with
+    /// `rect_count × [f32 x, f32 y, f32 w, f32 h]`; each rect node-local with
     /// `v_offset` folded in. A cache miss / collapsed range yields a zero count.
     pub fn selection_rects_for(&self, id: u32, from: u32, to: u32) -> Vec<u8> {
         let mut buf = Vec::new();
@@ -984,8 +984,8 @@ impl RenderState {
     }
 
     /// Rendered width of the UTF-8 label string measured with the bundled Inter at
-    /// `font_size` (device units). Single-line advance width via `SkFont::measure_str`
-    /// — no SkParagraph layout. Returns 0.0 on a non-positive `font_size` or a
+    /// `font_size` (device units). Single-line advance width via `SkFont::measure_str`:
+    /// no SkParagraph layout. Returns 0.0 on a non-positive `font_size` or a
     /// missing bundled Inter typeface.
     pub fn measure_label(&self, text: &str, font_size: f32) -> f32 {
         self.fonts
@@ -996,7 +996,7 @@ impl RenderState {
 
     /// Canonical text-layout metrics for the payload the caller is
     /// holding, encoded for the cross-host wire. `None` when the payload cannot
-    /// be decoded — never an estimate.
+    /// be decoded, never an estimate.
     ///
     /// The ONLY thing this borrows from `RenderState` is the font store: the
     /// registered faces and the fallback chain that decide what the text shapes
@@ -1051,7 +1051,7 @@ pub(super) mod testing {
     use crate::text::fonts::FontStore;
 
     /// A root text node ("Lay me out", bundled Inter 24px opaque black) with a
-    /// 200×100 fixed box — the same span shape the export tests rasterize.
+    /// 200×100 fixed box: the same span shape the export tests rasterize.
     pub fn text_shape(id: u32) -> Shape {
         let span = TextSpan {
             font_id: 0,
@@ -1597,7 +1597,7 @@ mod layout_batch_tests {
     }
 
     /// A node whose cache is already hot is CONSUMED, never re-laid-out and never
-    /// deferred — the on-screen node that costs nothing.
+    /// deferred: the on-screen node that costs nothing.
     #[test]
     fn a_hot_cache_entry_is_consumed_without_laying_out() {
         let (pool, fonts) = super::testing::five_text_nodes();
@@ -1646,8 +1646,8 @@ mod layout_batch_tests {
         assert!(result.deferred.is_empty(), "a hot node is never deferred");
     }
 
-    /// THE ORDERING GUARD. A hot node sitting in the TAIL — past the point the budget
-    /// ran out — is skipped, never deferred: it owes no work, and reporting it would
+    /// THE ORDERING GUARD. A hot node sitting in the TAIL, past the point the budget
+    /// ran out, is skipped, never deferred: it owes no work, and reporting it would
     /// tell the render pre-pass its tiles hold a textless bake, costing a spurious
     /// `deferred_bake_ids` entry and a stale `deferred_text_ids` membership that only
     /// clears on the node's next real re-layout. This is the one behaviour that breaks
@@ -1686,7 +1686,7 @@ mod layout_batch_tests {
                 candidates: &[1u32, 2, 3, 4],
                 destination: &mut out,
                 deadline_ms: f64::INFINITY,
-                max_layouts: 1, // spent on id 1 — ids 2, 3, 4 are all past the budget
+                max_layouts: 1, // spent on id 1; ids 2, 3, 4 are all past the budget
                 min_progress: 1,
                 hard_extra_ms: f64::INFINITY,
             },
@@ -1708,7 +1708,7 @@ mod layout_batch_tests {
     }
 
     /// Text whose glyphs escape their box is reported so the caller can re-derive
-    /// its grid range — the fix for the ragged bottom cut.
+    /// its grid range: the fix for the ragged bottom cut.
     #[test]
     fn glyphs_escaping_the_box_are_reported_as_overflowed() {
         let (mut pool, fonts) = super::testing::five_text_nodes();
@@ -1742,7 +1742,7 @@ mod layout_batch_tests {
         );
     }
 
-    /// A non-text id is consumed, not deferred and not laid out — a caller may
+    /// A non-text id is consumed, not deferred and not laid out: a caller may
     /// hand the batch a mixed candidate set.
     #[test]
     fn a_non_text_candidate_is_consumed_and_skipped() {

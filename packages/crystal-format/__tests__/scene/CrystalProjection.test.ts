@@ -127,7 +127,7 @@ describe('CrystalProjection', () => {
       addRect('b', 'f1');
     });
     expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
-    // `doc.atomic` does not open one Yjs transaction around its body — each
+    // `doc.atomic` does not open one Yjs transaction around its body: each
     // `SceneGraph.addNode` call below runs (and commits) its own `transact()`. Landing
     // the first node on a fresh page also fires `WorkspacePage`'s one-time "empty
     // canvas intro" metadata reconcile, which is itself a page-list-only batch with no
@@ -223,7 +223,7 @@ describe('CrystalProjection', () => {
 
   // `applyPatch`'s cross-page `move` clones the whole subtree onto the target page's
   // graph PARENTS-FIRST, then removes it from the source graph only once every add has
-  // landed — so the move reaches the projection as separate observer batches on TWO
+  // landed, so the move reaches the projection as separate observer batches on TWO
   // different `SceneGraph`s, with the moved id's record already pointing at the new page
   // by the time the source graph's removal batch fires.
   describe('cross-page moves (applyPatch add-then-remove order)', () => {
@@ -324,7 +324,7 @@ describe('CrystalProjection', () => {
       expect(childrenOf(projection.current(), 'node:f')).toEqual(['c']);
     });
 
-    it('converges for the reverse order too — remove from the source graph first, then add to the target', async () => {
+    it('converges for the reverse order too: remove from the source graph first, then add to the target', async () => {
       doc = await WorkspaceTesting.open({ workspaceId: 'proj-move-3' });
       const home = doc.getPages()[0]!;
       doc.addPage('Two', { id: 'two' });
@@ -379,4 +379,66 @@ describe('CrystalProjection', () => {
       expect(childrenOf(projection.current(), 'node:f')).toEqual(['c']);
     });
   });
+});
+
+describe('a subtree that escapes a removed parent in the same batch', () => {
+  // `fP` holds `fX` and `z`; `fX` holds `y`. One batch moves `fX` to the page root and
+  // removes `fP`: `fX` and its own child stay in the projection, exactly as in the doc.
+  async function seedEscape(backend: 'yjs' | 'compact'): Promise<void> {
+    doc = await WorkspaceTesting.open({
+      workspaceId: `proj-escape-${backend}`,
+      backend,
+    });
+    addRect('fP', null);
+    addRect('fX', 'fP');
+    addRect('y', 'fX');
+    addRect('z', 'fP');
+    projection = CrystalProjection.attach(doc);
+  }
+
+  function expectEscaped(): void {
+    const current = projection.current();
+    expect(documentEquals(current, fromWorkspace(doc))).toBe(true);
+    expect(childrenOf(current, 'node:fX')).toEqual(['y']);
+    expect(current.nodes.has('fP')).toBe(false);
+    expect(current.nodes.has('z')).toBe(false);
+  }
+
+  it.each([
+    { backend: 'yjs', removalFirst: false },
+    { backend: 'yjs', removalFirst: true },
+    { backend: 'compact', removalFirst: false },
+    { backend: 'compact', removalFirst: true },
+  ] as const)(
+    'keeps the escaped subtree in one batch ($backend, removal seen first: $removalFirst)',
+    async ({ backend, removalFirst }) => {
+      await seedEscape(backend);
+      const graph = doc.getPages()[0]!.sceneGraph;
+      graph.batchUpdate(() => {
+        // Touching `fP` first makes the batch's dirty set meet its removal before the move.
+        if (removalFirst) graph.updateComponent('fP', 'transform', { x: 7 });
+        graph.moveNode('fX', null, 0);
+        graph.removeNode('fP');
+      });
+      expectEscaped();
+    },
+  );
+
+  it.each(['yjs', 'compact'] as const)(
+    'keeps the escaped subtree through an applyPatch move + remove (%s)',
+    async (backend) => {
+      await seedEscape(backend);
+      const pageId = doc.getPages()[0]!.id;
+      const result = await applyPatch(
+        doc,
+        [
+          { op: 'move', id: 'fX', pageId, parentId: null, index: 0 },
+          { op: 'remove', id: 'fP' },
+        ],
+        { label: 'escape' },
+      );
+      expect(result.rejected).toEqual([]);
+      expectEscaped();
+    },
+  );
 });

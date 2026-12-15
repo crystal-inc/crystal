@@ -4,15 +4,15 @@ import type { WakeRow } from '../profilerReducers';
 /**
  * WHY the frames in this window ran.
  *
- * Six wake channels exist and, until now, nothing recorded which one fired — so
+ * Six wake channels exist and, until now, nothing recorded which one fired, so
  * a canvas that never sleeps was a fact with no cause attached. Three columns,
  * not one total:
  *
- * - **signalled** — the loop re-diffed the provider state.
- * - **woke** — this call ARMED a frame, i.e. the loop was asleep. A source with
+ * - **signalled**: the loop re-diffed the provider state.
+ * - **woke**: this call ARMED a frame, i.e. the loop was asleep. A source with
  *   many signals and no wakes kept a running loop busy; it did not start it, and
  *   one number cannot say both.
- * - **resync** — a whole-scene `markAll()`. Not comparable to a signal: it
+ * - **resync**: a whole-scene `markAll()`. Not comparable to a signal: it
  *   re-derives every node where a signal re-runs a diff. Four callers reach for
  *   it and they are not equivalent, which is why they are listed apart.
  */
@@ -23,7 +23,7 @@ export function WakeAttributionPanel({
 }: {
   rows: readonly WakeRow[];
   totals: { signalled: number; woke: number; markAll: number };
-  /** Samples in the window — the denominator for "per frame". */
+  /** Samples in the window: the denominator for "per frame". */
   frames: number;
 }) {
   if (frames === 0) {
@@ -63,7 +63,7 @@ export function WakeAttributionPanel({
               {row.signalled || '·'}
             </span>
             <span className='text-right tabular-nums'>{row.woke || '·'}</span>
-            {/* A whole-scene resync is the expensive one — call it out. */}
+            {/* A whole-scene resync is the expensive one: call it out. */}
             <span
               className={`text-right tabular-nums ${row.markAll > 0 ? 'text-amber-400' : ''}`}
             >
@@ -76,9 +76,7 @@ export function WakeAttributionPanel({
         {(totals.signalled / frames).toFixed(1)} signals ·{' '}
         {(totals.woke / frames).toFixed(1)} wakes ·{' '}
         {(totals.markAll / frames).toFixed(1)} whole-scene resyncs per sample
-        {totals.markAll > frames
-          ? ' — more than one full resync per frame'
-          : ''}
+        {totals.markAll > frames ? ': more than one full resync per frame' : ''}
       </div>
     </div>
   );

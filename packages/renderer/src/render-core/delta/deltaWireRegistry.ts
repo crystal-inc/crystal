@@ -22,7 +22,7 @@ import { WireProgramIds } from './wireProgramIds';
  * Reset policy mirrors the original serializer exactly:
  * - `resetIdSpace()` (a bulk) clears the NODE id space + structure mirror.
  * - the asset / font / program / componentPropDef intern maps are NOT reset by
- *   a bulk — their identity (what `register_font` / `register_asset` /
+ *   a bulk: their identity (what `register_font` / `register_asset` /
  *   `register_program` / a componentProps reference key on) outlives the node
  *   id space.
  */
@@ -65,7 +65,7 @@ export class DeltaWireRegistry {
 
   /**
    * Intern table mapping string node ids to compact u32 ids the binary
-   * protocol speaks. Monotonic counter starting at 1 — 0 is reserved for the
+   * protocol speaks. Monotonic counter starting at 1: 0 is reserved for the
    * root / null parent. REMOVE retires an id (the number is NOT reused).
    */
   private readonly interned = this.cacheScope.map<string, number>();
@@ -89,8 +89,8 @@ export class DeltaWireRegistry {
   private writingAssetSources: Set<string> | null = null;
 
   /**
-   * Program ids each live node's wire record uses — resolved or not, so the
-   * record can be re-encoded once its definition arrives or changes — and the
+   * Program ids each live node's wire record uses (resolved or not, so the
+   * record can be re-encoded once its definition arrives or changes) and the
    * reverse index answering who uses a program. Released with the node's
    * record (retirement, bulk reset, re-record) like `nodeAssetSources`.
    */
@@ -169,7 +169,7 @@ export class DeltaWireRegistry {
   /**
    * The knob floats a program usage sends, flattened by its definition in
    * spec order (`resolveProgramInputs`, the one place knob values become
-   * floats), or `null` when the document holds no definition for it — such a
+   * floats), or `null` when the document holds no definition for it: such a
    * usage draws nothing. While a record is written the use is recorded, so
    * the record is re-encoded when its definition arrives or changes.
    */
@@ -203,7 +203,7 @@ export class DeltaWireRegistry {
   }
 
   /**
-   * The wire id of a program — the number render-core registers its
+   * The wire id of a program: the number render-core registers its
    * definition under. NOT reset by a bulk (see `WireProgramIds`).
    */
   programIdFor(programId: string): number {
@@ -249,7 +249,7 @@ export class DeltaWireRegistry {
    * `componentPropertyDef.id` (string) → interned u32 for the componentProps
    * section (B.1a). BOTH sides of a property reference this: a variant-child's
    * `componentPropertyReferences` (def-ids it binds to) AND an instance's
-   * `componentProperties` value keys — so the Rust reader can match a child's
+   * `componentProperties` value keys, so the Rust reader can match a child's
    * `visible` ref against the instance's value by the same interned id. Like the
    * font / asset intern maps, monotonic from 1 and NOT reset by a bulk (property
    * identity outlives the node id space).
@@ -262,7 +262,7 @@ export class DeltaWireRegistry {
    * key = root). Drives both the REORDER diff (see `reconcileChildOrder`) and
    * the recursive intern retirement on REMOVE (the engine's cascading
    * `removeNode` surfaces only the container's id, so descendants are walked
-   * through this map — fixing v1's accepted intern leak). Cleared on a bulk.
+   * through this map, fixing v1's accepted intern leak). Cleared on a bulk.
    */
   readonly childOrder = this.cacheScope.map<string | null, string[]>();
 
@@ -310,7 +310,7 @@ export class DeltaWireRegistry {
   }
 
   /**
-   * Whether this id was retired by a REMOVE and has not been interned since —
+   * Whether this id was retired by a REMOVE and has not been interned since,
    * so it is about to come BACK under a different u32 than the one the mirror
    * last saw.
    *
@@ -353,7 +353,7 @@ export class DeltaWireRegistry {
 
   /**
    * Whether the mirror holds the node: an UPSERT placed it. Interning is not
-   * that — a record referencing a node (an instance's variant) interns it.
+   * that: a record referencing a node (an instance's variant) interns it.
    */
   isEmitted(nodeId: string): boolean {
     return this.parentOf.has(nodeId);
@@ -363,10 +363,10 @@ export class DeltaWireRegistry {
    * Intern an image src, assigning a fresh monotonic asset id on first sight.
    * On first sight ALSO kicks off the asset's byte load (fire-and-forget,
    * coalesced + idempotent in the registry) so the bytes land on the SEPARATE
-   * asset channel — the wire carries only this id. The engine's `installAssetPush`
+   * asset channel: the wire carries only this id. The engine's `installAssetPush`
    * forwards the registered bytes under `resolveAssetId(src)` (== this id), and
    * re-paints off the placeholder when they arrive. Standalone callers (tests)
-   * that never wire the push simply never have a registered asset — the load is
+   * that never wire the push simply never have a registered asset: the load is
    * best-effort and never throws into the serialize path.
    */
   assetIdFor(src: string): number {
@@ -391,7 +391,7 @@ export class DeltaWireRegistry {
   }
 
   /**
-   * The wire fontId of a `{family,weight,italic}` tuple. NOT reset by a bulk —
+   * The wire fontId of a `{family,weight,italic}` tuple. NOT reset by a bulk:
    * font identity (what `register_font` keys on) belongs to the render-core
    * binding and outlives every page's node id space (see `WireFontIds`).
    */
@@ -443,7 +443,7 @@ export class DeltaWireRegistry {
     this.childOrder.clear();
     this.parentOf.clear();
     // A bulk re-emits every node anyway, so nothing is owed a re-emission for a
-    // number that changed inside it — and every retired id is forgotten with the
+    // number that changed inside it, and every retired id is forgotten with the
     // id space it belonged to.
     this.retired.clear();
   }
@@ -453,7 +453,7 @@ export class DeltaWireRegistry {
   }
 
   /**
-   * Recursively retire a removed subtree's intern entries + order mirror —
+   * Recursively retire a removed subtree's intern entries + order mirror,
    * exactly the nodes the reader's REMOVE cascades over.
    *
    * The reader removes the children it holds WHEN the REMOVE arrives, and an

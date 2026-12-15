@@ -21,7 +21,7 @@ import {
   isAutoFittingContainer,
   type NodeComponents,
 } from '@repo/engine/nodes';
-import { isCurrentFlexFlowChild } from '@repo/engine/layout';
+import { constraintFrameOf, isCurrentFlexFlowChild } from '@repo/engine/layout';
 import {
   EditIntentRejectedError,
   editIntentKey,
@@ -1056,9 +1056,7 @@ export class SceneGeometryProjection {
     // An explicit scope solves exactly its nodes; the graph is only needed to
     // name a cycle, so it is built then.
     let builtGraph:
-      | GeometryDependencyGraph
-      | GeometryDependencyIndex
-      | undefined =
+      GeometryDependencyGraph | GeometryDependencyIndex | undefined =
       scopeIds !== undefined
         ? undefined
         : (reusableGraph ??
@@ -1068,7 +1066,7 @@ export class SceneGeometryProjection {
     // An incremental projection descends into a container's children only once
     // the container can change what they read. A container's children lay out
     // in its local space from its size, so a container that was merely placed
-    // somewhere else — a sibling grew, a gap changed — leaves its whole subtree
+    // somewhere else (a sibling grew, a gap changed) leaves its whole subtree
     // exactly as it was. The static closure follows every parent→child edge and
     // so re-solved the entire page root for one edit (2 290 of 6 879 nodes for
     // a `gap` change). Open containers are the invalidated nodes and their
@@ -1080,12 +1078,10 @@ export class SceneGeometryProjection {
         : null;
     let worklist =
       scopeIds !== undefined
-        ? scopeIds.map(
-            (nodeId): GeometryQuantityRef => ({
-              nodeId,
-              quantity: 'final-transform',
-            }),
-          )
+        ? scopeIds.map((nodeId): GeometryQuantityRef => ({
+            nodeId,
+            quantity: 'final-transform',
+          }))
         : options.invalidations !== undefined
           ? planGeometryWorklist(
               dependencyGraphFor(),
@@ -1207,8 +1203,8 @@ export class SceneGeometryProjection {
     const stageMs = options.measureStages ? new Map<string, number>() : null;
 
     // ONE ledger spans every stage of every fixpoint pass of this projection,
-    // so the text a projection measures — and the SkParagraph layouts behind
-    // it — is bounded per projection (per frame, for the canvas), not per
+    // so the text a projection measures, and the SkParagraph layouts behind
+    // it, is bounded per projection (per frame, for the canvas), not per
     // pass times `maxPasses`. A later pass re-reading text an earlier pass
     // already measured is free (the same-pass and settled-node hits in
     // `measureTextIntrinsic` do no work), which is what lets the fixpoint
@@ -1712,7 +1708,7 @@ export function materializeSceneGeometry(
     if (!result) return NOTHING_MATERIALIZED;
     // A resize keeps its layout semantics, so an admitted text prefix may
     // continue privately on later frames. Destructive callers require
-    // completion — except of a layout that never settles, which keeps its
+    // completion, except of a layout that never settles, which keeps its
     // stored geometry rather than refusing the action.
     if (
       blockingCommitDiagnostics(result, { defersText: outputs !== undefined })
@@ -1860,7 +1856,7 @@ function sceneGeometryReadGraph(
 /**
  * A gesture's dependency graph, kept between its previews. Owner: the gesture,
  * which creates one holder when it begins and drops it when it ends. `key`
- * names the structure the gesture reads — the caller changes it whenever the
+ * names the structure the gesture reads: the caller changes it whenever the
  * hierarchy it previews over may have changed (a graph or overlay revision).
  * Valid while `key` and the patched ids stand and every patched node still
  * derives the edges it was indexed with; a patch only moves numbers otherwise,
@@ -2093,8 +2089,8 @@ export class SceneGeometrySystem implements EngineSystem {
   /**
    * The instance-resolved read view `rebind` captured container sizes through,
    * kept for the first update after it. Owner: this system, capacity 1. That
-   * capture resolved every instance root of the page; the first frame — a
-   * whole-scene resync — would otherwise build a fresh view and resolve every
+   * capture resolved every instance root of the page; the first frame, a
+   * whole-scene resync, would otherwise build a fresh view and resolve every
    * one again, in the same order and under the same budget, for the same
    * answers. Valid only while nothing it read can have moved: the same graph
    * at the same version, the same page, component index and text resource
@@ -2117,9 +2113,7 @@ export class SceneGeometrySystem implements EngineSystem {
   private unsubscribeSourceConsumers: (() => void) | null = null;
 
   private dependencyGraph:
-    | GeometryDependencyGraph
-    | GeometryDependencyIndex
-    | null = null;
+    GeometryDependencyGraph | GeometryDependencyIndex | null = null;
   /** Per-root index an incremental frame updates in place; see the class. */
   private dependencyForest: GeometryDependencyForest | null = null;
   private dependencyStructuralVersion: number | undefined;
@@ -2163,14 +2157,14 @@ export class SceneGeometrySystem implements EngineSystem {
   private deferredTextIds: ReadonlySet<string> = new Set();
   /**
    * What the fixpoint did since the last {@link takeFrameStats} drain. Reset on
-   * read rather than on write, so a frame in which `update` never ran — the
-   * engine skips the systems pass on an empty dirty set — drains zeros instead
+   * read rather than on write, so a frame in which `update` never ran (the
+   * engine skips the systems pass on an empty dirty set) drains zeros instead
    * of the previous frame's numbers.
    */
   private frameStats: GeometryFrameStats = ZERO_GEOMETRY_FRAME_STATS;
   /**
    * Whether to bracket the fixpoint's stages this frame. Set by the engine from
-   * "is a profiler sink registered", per frame — so the measurement follows the
+   * "is a profiler sink registered", per frame, so the measurement follows the
    * profiler being open rather than a build flag, and costs nothing when it is
    * not.
    */
@@ -2412,7 +2406,7 @@ export class SceneGeometrySystem implements EngineSystem {
       return;
     }
 
-    // Owed text — a deferred tail, or the text of faces that just arrived —
+    // Owed text (a deferred tail, or the text of faces that just arrived)
     // is measured ahead of the projection that settles it, one pass budget
     // per frame. Settled slice by slice instead, each slice's projection
     // re-solved every container above it: N texts in one layout tree cost
@@ -2494,8 +2488,8 @@ export class SceneGeometrySystem implements EngineSystem {
         ? withTail
         : withTail.filter(({ nodeId }) => !offLayout(nodeId));
     // Geometry dependencies follow topology, text membership, Flex configuration,
-    // and child participation. An edit that changes none of those — a drag, a
-    // fill, typing into a text — keeps the same graph instead of rebuilding
+    // and child participation. An edit that changes none of those (a drag, a
+    // fill, typing into a text) keeps the same graph instead of rebuilding
     // every task and edge for the page. Any imprecise or other component change
     // fails closed to a fresh graph.
     const dependencyIndex = this.dependencyGraph;
@@ -2589,7 +2583,7 @@ export class SceneGeometrySystem implements EngineSystem {
         stages: NO_STAGE_TIMINGS,
       };
       // The refusal is the answer for this revision: the same graph exhausts
-      // the same budget again. Unrecorded, every later frame — a pan, a zoom —
+      // the same budget again. Unrecorded, every later frame (a pan, a zoom)
       // walked every instance of the page only to be refused once more.
       this.version = graph.getVersion();
       return;
@@ -2792,8 +2786,12 @@ export class SceneGeometrySystem implements EngineSystem {
       if (candidates && frameDirty) {
         for (const id of [...examined!, ...frameDirty.nodes]) {
           candidates.add(id);
-          const parentId = graph.getNode(id)?.parentId;
-          if (parentId) candidates.add(parentId);
+          const node = graph.getNode(id);
+          if (node?.parentId) candidates.add(node.parentId);
+          // A layer inside groups is reflowed by the frame around them.
+          const frame =
+            node && constraintFrameOf(node, (n) => graph.getNode(n));
+          if (frame) candidates.add(frame.frame.id);
         }
       }
       this.pendingConstraints.capture(
@@ -3074,7 +3072,7 @@ export class SceneGeometrySystem implements EngineSystem {
    * Progress comes from the ledger: an empty one admits any request within
    * the per-request limit, a request beyond it is never deferred (and, once
    * refused, is re-reported without being charged again), and re-reading
-   * text already measured from the same unchanged `text` value is free — so
+   * text already measured from the same unchanged `text` value is free, so
    * the boxes the previous frame wrote, echoed back as dirty, and the
    * siblings a layout re-reads beside the tail do not consume the budget.
    *
@@ -3152,13 +3150,13 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   /**
-   * A whole-scene projection — a page opened, switched to or resynced —
+   * A whole-scene projection (a page opened, switched to or resynced)
    * measures every text of the page. That is done ahead, one budget per frame,
    * while the page shows the geometry it was stored with; the projection then
    * reads every answer back uncharged instead of measuring the whole page in
    * one frame.
    *
-   * `wait`: text is still owed, or this frame measured the last of it — the
+   * `wait`: text is still owed, or this frame measured the last of it; the
    * projection runs on a frame of its own, so no frame measures more than
    * one budget; the next frame projects the whole scene. Text changed since
    * the last frame (typing) projects once measured instead of waiting again. `ahead`: measured
@@ -3170,14 +3168,12 @@ export class SceneGeometrySystem implements EngineSystem {
     graph: SceneGraphLike,
     dirty: DirtyFlags | undefined,
   ): 'wait' | 'ahead' | 'none' {
-    if (
-      !(
-        this.version < 0 ||
-        this.geometryDeferred ||
-        dirty === undefined ||
-        dirty.nodes.has(ALL_SENTINEL)
-      )
-    ) {
+    if (!(
+      this.version < 0 ||
+      this.geometryDeferred ||
+      dirty === undefined ||
+      dirty.nodes.has(ALL_SENTINEL)
+    )) {
       this.sceneTextAhead = null;
       return 'none';
     }
@@ -3207,8 +3203,8 @@ export class SceneGeometrySystem implements EngineSystem {
 
   /**
    * The text this frame measures ahead instead of projecting, or `null`: a
-   * frame whose only geometry input is owed text — the deferred tail, and
-   * text whose faces just arrived — over a scene unchanged since the last
+   * frame whose only geometry input is owed text (the deferred tail, and
+   * text whose faces just arrived) over a scene unchanged since the last
    * projection. Anything else projects as it always did.
    */
   private textToMeasureAhead(
@@ -3644,7 +3640,7 @@ export class SceneGeometrySystem implements EngineSystem {
    * holds. The restored overrides are this system's own derived-background
    * writes, handed to the frame's later consumers exactly as a projection's
    * outputs are: refed into `dirty` (a no-op on the whole-scene frame a page
-   * switch is), never echoed back through the LocalScene listener — an echo
+   * switch is), never echoed back through the LocalScene listener; an echo
    * re-encoded every restored node in the frame after the bulk that already
    * carried it.
    */

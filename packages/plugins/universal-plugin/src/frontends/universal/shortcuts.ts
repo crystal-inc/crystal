@@ -10,7 +10,7 @@ import type {
 
 /**
  * Top-level one-shot creators. Each wraps a SINGLE `edit()` so a plain create
- * doesn't need the full closure form — `edit()` stays the entry point for
+ * doesn't need the full closure form: `edit()` stays the entry point for
  * multi-step actions. Wrapping one edit preserves undo grouping + the
  * sync-transactional contract (nothing bypasses the recorder).
  */
@@ -30,7 +30,7 @@ export type ShortcutEditFn = (
 
 /**
  * Build the five shortcut methods over an `edit` function. Each is exactly
- * `edit('Create <kind>', (tx) => tx.create<Kind>(cfg).ref)` — one labeled edit
+ * `edit('Create <kind>', (tx) => tx.create<Kind>(cfg).ref)`: one labeled edit
  * returning the created node's id.
  */
 export function createShortcuts(edit: ShortcutEditFn): Shortcuts {

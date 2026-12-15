@@ -32,14 +32,14 @@ import { stripCollectionItemIds } from '../../_legacyCollectionRows';
 
 /**
  * The Yjs-backed `SceneGraph` only serialises array collections
- * (fills/strokes/effects) at node creation time — `updateComponent(key)`
+ * (fills/strokes/effects) at node creation time: `updateComponent(key)`
  * on those collections is intentionally a no-op (use
  * insertCollectionItem/updateCollectionItem/removeCollectionItem for
  * ongoing edits). These fixtures seed the initial state via the node
  * object passed to `addNode`, so tests run against the real production
  * graph rather than a parallel in-memory fixture. A seeded item WITHOUT a
  * `referenceId` becomes a LEGACY row (stored without one, as documents from
- * before ids were mandatory are) — the rows the "unstamped" cases exercise.
+ * before ids were mandatory are): the rows the "unstamped" cases exercise.
  */
 function addRect(
   graph: SceneGraph,
@@ -329,8 +329,7 @@ describe('writeResolvedValue', () => {
       });
       const plainEffect = () =>
         graph.getNode(plain)?.components.effects?.effects[0] as
-          | BuiltinEffect
-          | undefined;
+          BuiltinEffect | undefined;
       expect(plainEffect()?.offset).toBeUndefined();
       writeResolvedValue(
         graph,
@@ -365,8 +364,7 @@ describe('writeResolvedValue', () => {
       );
 
       const effect = graph.getNode(blur)?.components.effects?.effects[0] as
-        | BuiltinEffect
-        | undefined;
+        BuiltinEffect | undefined;
       expect(effect?.offset).toEqual({ x: 0, y: 8 });
     });
   });
@@ -602,7 +600,7 @@ describe('writeResolvedValue', () => {
   });
 
   // Text binding assertions (fontSize, content, textCase, fontFamily) are covered
-  // by the 'writeResolvedValue — text targets' describe block at the bottom of
+  // by the 'writeResolvedValue: text targets' describe block at the bottom of
   // this file, which uses the new PM-doc-backed TextComponent shape.
 
   describe('layout', () => {
@@ -813,7 +811,7 @@ function addTextNode(graph: SceneGraph, withContent = false): string {
   graph.addNode(node);
 
   if (withContent) {
-    // Build a replacement Y.XmlFragment (in its own Y.Doc — required by Yjs)
+    // Build a replacement Y.XmlFragment (in its own Y.Doc: required by Yjs)
     // containing 'Hello', then hand it to updateComponent so the graph's
     // writeTextPartial round-trips it into the graph's own Y.Doc fragment.
     const tmpDoc = new Y.Doc();
@@ -835,7 +833,7 @@ function addTextNode(graph: SceneGraph, withContent = false): string {
   return node.id;
 }
 
-describe('writeResolvedValue — text targets', () => {
+describe('writeResolvedValue: text targets', () => {
   it('writes fontSize value and tokenRef to text marks', () => {
     const graph = createStandaloneSceneGraph();
     // Seed a text run so addMark actually has content to stamp.
@@ -893,7 +891,7 @@ describe('writeResolvedValue — text targets', () => {
     });
   });
 
-  it('writes textCase mark directly — no engineField translation after the rename', () => {
+  it('writes textCase mark directly: no engineField translation after the rename', () => {
     const graph = createStandaloneSceneGraph();
     const id = addTextNode(graph, true);
 
@@ -963,7 +961,7 @@ describe('writeResolvedValue — text targets', () => {
     expect(readMark()).toEqual({ unit: 'px', value: 28 });
 
     // percent dimension → { unit: 'percent', value } (raw percent, NOT
-    // divided by 100 — narrowToTaggedDimension preserves the user-facing
+    // divided by 100: narrowToTaggedDimension preserves the user-facing
     // number).
     writeResolvedValue(
       graph,
@@ -1105,7 +1103,7 @@ describe('resolveAndWriteSource', () => {
       expect(ok).toBe(true);
       // The whole point of resolveAndWriteSource: the unit is preserved all the
       // way to the single narrow inside writeResolvedValue, so 120% lands as a
-      // percent mark — NOT the lossy { unit: 'px', value: 1.2 } the old
+      // percent mark; NOT the lossy { unit: 'px', value: 1.2 } the old
       // resolved-value roundtrip produced.
       expect(readTextMarkValue(graph, id, 'lineHeight')).toEqual({
         unit: 'percent',

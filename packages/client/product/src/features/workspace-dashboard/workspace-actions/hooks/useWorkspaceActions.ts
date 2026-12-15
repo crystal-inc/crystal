@@ -1,6 +1,5 @@
 import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { useWorkspaceActionData } from '../queries/useWorkspaceActionData';
-import { useWorkspaceFavorite } from '../mutations/useWorkspaceFavorite';
 import {
   useWorkspaceCatalogResourceCache,
   CommittedWorkspaceError,
@@ -39,11 +38,7 @@ export function useWorkspaceActions(
   const { hosted, catalog, identity } = context;
   const documents = useOptionalWorkspaceDocumentService();
   const client = useWorkspaceCatalogResourceCache();
-  const { details, favorites, favorite, active } = useWorkspaceActionData(
-    workspace.id,
-  );
-
-  const favoriteMutation = useWorkspaceFavorite(workspace.id, favorite);
+  const { details, active } = useWorkspaceActionData(workspace.id);
   const caps =
     active && !details.isFetching && !details.isError
       ? details.data?.capabilities
@@ -80,8 +75,7 @@ export function useWorkspaceActions(
     copying.current = true;
     setCopyPending(true);
     let completed:
-      | Awaited<ReturnType<typeof createWorkspaceFromCrystalFile>>
-      | undefined;
+      Awaited<ReturnType<typeof createWorkspaceFromCrystalFile>> | undefined;
     try {
       const { bytes, name } = await readHostedWorkspace(hosted, source);
       hosted.scope.assertActive();
@@ -243,16 +237,7 @@ export function useWorkspaceActions(
     canDuplicate: !!caps?.canExport && !copyPending && !incomplete,
     onDuplicate: () => void copy('duplicate'),
     canShare: !!caps?.canView,
-    canFavorite:
-      !!caps?.canView && !favorites.isFetching && !favoriteMutation.isPending,
-    favorite,
     onShare: () => setOpenDialog('share'),
-    onFavorite: () =>
-      void favoriteMutation
-        .mutateAsync()
-        .catch(() =>
-          notify('Could not change favorite.', { severity: 'error' }),
-        ),
     trashPending: trashMutation.isPending,
     onRename: () => setOpenDialog('rename'),
     onMove: () => setOpenDialog('move'),

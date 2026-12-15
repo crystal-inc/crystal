@@ -15,7 +15,7 @@ import { createFakeFigma } from '../../../backends/figma/_fakeFigma';
 /**
  * The composition proof for `@crystal/universal-plugin`: ONE Penpot-style plugin, written once
  * against the `penpot.*` API, runs UNCHANGED on the figma, crystal, AND penpot
- * backends. The forward-path headline — "a penpot plugin → everywhere".
+ * backends. The forward-path headline: "a penpot plugin → everywhere".
  *
  * The SAME `penpotPlugin` function below is defined exactly once and fed to three
  * `runPenpotPlugin(<backend>, penpotPlugin)` calls. It never knows which host it
@@ -23,7 +23,7 @@ import { createFakeFigma } from '../../../backends/figma/_fakeFigma';
  * neutral op stream, and each real backend adapter lands that stream on its host.
  */
 
-/** A plugin written for Penpot — uses only `penpot.*`. It never knows its host. */
+/** A plugin written for Penpot: uses only `penpot.*`. It never knows its host. */
 const penpotPlugin = (penpot: PenpotLike) => {
   const r = penpot.createRectangle();
   r.x = 20;
@@ -58,7 +58,7 @@ interface CrystalComps {
   fills?: { paint: { type: string; color?: unknown } }[];
 }
 
-describe('composition — one penpot plugin runs unchanged on figma + crystal + penpot', () => {
+describe('composition: one penpot plugin runs unchanged on figma + crystal + penpot', () => {
   it('a Penpot plugin, unchanged, produced a shape on Figma', async () => {
     const { figma, page } = createFakeFigma();
 
@@ -109,7 +109,7 @@ describe('composition — one penpot plugin runs unchanged on figma + crystal + 
     expect(type).toBe('rectangle');
 
     // The blue solid went penpot fill → neutral (inbound) → penpot fill (outbound)
-    // and came back the same '#0000ff' — a lossless round-trip.
+    // and came back the same '#0000ff': a lossless round-trip.
     expect(page.children.length).toBe(1);
     const fill = page.children[0]!.fills[0]!;
     expect(fill.fillColor).toBe('#0000ff');
@@ -126,7 +126,7 @@ describe('composition — one penpot plugin runs unchanged on figma + crystal + 
 
     // figma has no faithful radial-gradient → gradientTransform mapping yet, so the
     // SAME plugin surfaces the honest per-host capability difference as a typed
-    // `Unavailable` at the façade boundary — a real conversion where the host can,
+    // `Unavailable` at the façade boundary: a real conversion where the host can,
     // an explicit degrade where it can't, never a silently-wrong render.
     const { figma } = createFakeFigma();
     await expect(

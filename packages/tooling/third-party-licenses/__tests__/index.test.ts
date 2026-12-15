@@ -217,7 +217,7 @@ describe('renderNotices', () => {
     ]);
 
     expect(text.match(/Same\ntext/gu)).toHaveLength(1);
-    expect(text).toContain('- alpha 1 (MIT)\n- zeta 2 (MIT) — https://z');
+    expect(text).toContain('- alpha 1 (MIT)\n- zeta 2 (MIT): https://z');
     expect(text.match(/- zeta 2/gu)).toHaveLength(1);
     expect(text).toContain('- Skia (BSD-3-Clause)');
   });
@@ -267,13 +267,11 @@ describe('generateThirdPartyLicenses', () => {
         cwd: REPO,
       },
     ]);
-    expect(text).toContain('- Runtime 1 (MIT) — https://runtime');
+    expect(text).toContain('- Runtime 1 (MIT): https://runtime');
     expect(text).toContain('Runtime text');
     // Every committed notice parses into a named, licensed entry with its text.
     for (const name of ['Skia', 'FreeType', 'Emscripten', 'Inter']) {
-      expect(text).toMatch(
-        new RegExp(`^- ${name} .*\\(.+\\) — https://`, 'mu'),
-      );
+      expect(text).toMatch(new RegExp(`^- ${name} .*\\(.+\\): https://`, 'mu'));
     }
     expect(missing).toEqual([]);
   });

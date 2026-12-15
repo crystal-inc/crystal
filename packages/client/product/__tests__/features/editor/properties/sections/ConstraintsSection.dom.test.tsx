@@ -85,11 +85,64 @@ describe('ConstraintsSection', () => {
     expect(screen.queryByLabelText('Horizontal')).toBeNull();
   });
 
-  it('is HIDDEN for a child of a GROUP parent (a group scales its children, does not constrain them)', async () => {
+  it('is HIDDEN for a child of a group no frame holds (nothing resizes it by constraints)', async () => {
     await renderChildInFrame({ parentType: 'group' });
-    // Group's `constrainsChildren === false` → no Constraints section for its child.
     expect(screen.queryByLabelText('Constraints pin')).toBeNull();
     expect(screen.queryByLabelText('Horizontal')).toBeNull();
+  });
+
+  it('is shown for a child of a group inside a frame, with the group’s constraints until it sets its own', async () => {
+    const { user, doc } = await renderWithDoc(
+      <PropertyPanelSelectionHarness
+        ids={['child']}
+        component={ConstraintsSection}
+      />,
+      {
+        setup: (doc) => {
+          const graph = doc.getPages()[0].sceneGraph;
+          attachSceneGraph(graph);
+          graph.addNode({
+            ...createNode('frame', {
+              transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+            }),
+            id: 'frame',
+          });
+          graph.addNode(
+            {
+              ...createNode('group', {
+                transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
+                constraints: { horizontal: 'max', vertical: 'max' },
+              }),
+              id: 'group',
+            },
+            'frame',
+          );
+          graph.addNode(
+            {
+              ...createNode('rect', {
+                transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+              }),
+              id: 'child',
+            },
+            'group',
+          );
+        },
+      },
+    );
+    const graph = doc.getPages()[0].sceneGraph;
+    expect(
+      screen.getByLabelText('Constrain right').getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    await user.click(screen.getByLabelText('Horizontal'));
+    await user.click(await screen.findByText('Scale'));
+    // The axis it did not touch keeps what the group gave it.
+    await waitFor(() =>
+      expect(graph.getNode('child')?.components.constraints).toEqual({
+        horizontal: 'scale',
+        vertical: 'max',
+      }),
+    );
   });
 
   it('is hidden for a variant of an auto-fitting component set', async () => {

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 /**
  * The product's loading bar: a faint track with a soft band sweeping it, so a bar that has no
  * progress to report still never reads as frozen. `children` is the fill, for a caller that knows
- * how far it has come (opening a file); without it the bar is indeterminate. Decorative — whoever
+ * how far it has come (opening a file); without it the bar is indeterminate. Decorative: whoever
  * renders it announces the loading state.
  */
 export function LoadingTrack({ children }: { readonly children?: ReactNode }) {
@@ -22,7 +22,7 @@ export function LoadingTrack({ children }: { readonly children?: ReactNode }) {
 }
 
 /**
- * A loading state for a whole region — a screen, a pane: the bar at its centre, and what is
+ * A loading state for a whole region; a screen, a pane: the bar at its centre, and what is
  * loading said once, to assistive technology only.
  */
 export function LoadingIndicator({ label }: { readonly label: string }) {

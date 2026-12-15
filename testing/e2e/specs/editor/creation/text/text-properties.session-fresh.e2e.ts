@@ -8,8 +8,8 @@ import {
   runTextCreationCase,
 } from './_textPropertiesTestKit.ts';
 
-describe('editor text creation properties — fresh session', () => {
-  it('TXT-DEF-042 — a genuinely fresh application context uses the baseline', async () => {
+describe('editor text creation properties: fresh session', () => {
+  it('TXT-DEF-042: a genuinely fresh application context uses the baseline', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.bold30);

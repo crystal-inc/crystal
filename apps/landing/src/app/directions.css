@@ -1,0 +1,522 @@
+/* ——— Try every direction. Raycast's keyboard section: the intro, then
+   under it a keyboard that starts at its left edge and runs out to the
+   window's. The keys are the
+   landing's material (landing-section.css), as the download's are: white
+   faces in a hairline, each holding the same button in another style, its
+   legend in the corner naming the style, and blank caps ring them and fade
+   into the page. The palette is the download's: ink and white, with the
+   brand's cobalt as the accent, flat on one button and as Lumen's shader on
+   another. The fade covers blank caps alone, so every button keeps its own
+   colour. */
+
+.directions-section {
+  --keys-bleed: calc((100vw - var(--hero-content-width)) / 2);
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: var(--hero-content-width);
+  margin-inline: auto;
+  grid-template-areas: 'intro' 'stage';
+  gap: 16px;
+  padding-block: var(--section-space) 24px;
+  color: #0a0a0d;
+}
+
+.directions-section .directions-intro {
+  grid-area: intro;
+}
+
+/* The fade: across, over the first columns and the blank caps past the
+   30th; down, over the blank rows above and below. The two bands
+   intersect, and every style stays opaque in both. */
+.direction-keys {
+  --keys-fade-x: linear-gradient(
+    90deg,
+    transparent 0,
+    #000 5%,
+    #000 76%,
+    transparent 100%
+  );
+  --keys-fade-y: linear-gradient(
+    180deg,
+    transparent 0,
+    #000 17%,
+    #000 83%,
+    transparent 100%
+  );
+  display: grid;
+  grid-area: stage;
+  grid-template-columns: repeat(40, minmax(0, 1fr));
+  gap: 10px;
+  margin-right: calc(-1 * var(--keys-bleed));
+  -webkit-mask-image: var(--keys-fade-x), var(--keys-fade-y);
+  -webkit-mask-composite: source-in;
+  mask-image: var(--keys-fade-x), var(--keys-fade-y);
+  mask-composite: intersect;
+}
+
+.direction-key {
+  grid-column: span var(--span);
+}
+
+/* A keycap: a blank one rests on the page; one holding a style stands a
+   little off it, and goes down under the pointer as a key does. */
+.direction-key {
+  position: relative;
+  display: grid;
+  height: 104px;
+  place-items: center;
+  border-radius: 16px;
+  background: var(--object-face);
+  box-shadow: var(--object-rest);
+  transition:
+    transform 120ms var(--motion-out),
+    box-shadow 120ms var(--motion-out);
+}
+
+.direction-key[data-variant] {
+  box-shadow: var(--object-raised);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .direction-key[data-variant]:hover {
+    box-shadow: var(--object-rest);
+    transform: translateY(2px);
+  }
+}
+
+/* A blank cap is a key too: it rises to the pointer, goes down when
+   pressed. Every key answers a click (direction-keys.tsx). */
+.direction-key {
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .direction-key:is([data-blank], [data-cleared]):hover {
+    box-shadow: var(--object-raised);
+  }
+}
+
+.direction-key:is([data-blank], [data-cleared]):active {
+  box-shadow: var(--object-rest);
+  transform: translateY(2px);
+}
+
+.direction-key[data-state] {
+  box-shadow: var(--object-raised);
+}
+
+/* ——— The agent at work on a key, as the editor draws it on the canvas
+   (@repo/product AgentCanvasOverlay.css): a hairline frame in the agent's
+   blue breathing round the layer, the nine-cell loader at its corner, and
+   the read scan, a line drawn down the layer under a trailing light. */
+
+.direction-key[data-state='working'] {
+  overflow: hidden;
+  --agent: #0d99ff;
+}
+
+.direction-agent-frame {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--agent);
+  border-radius: inherit;
+  opacity: 0.1;
+  animation: direction-agent-breathe 2200ms ease-in-out infinite;
+  pointer-events: none;
+}
+
+.direction-agent-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 28%;
+  border-bottom: 1px solid rgb(13 153 255 / 75%);
+  background: linear-gradient(180deg, transparent, rgb(13 153 255 / 13%));
+  animation: direction-agent-read 1050ms linear both;
+  pointer-events: none;
+}
+
+.direction-agent-loader {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  display: grid;
+  grid-template-columns: repeat(3, 2px);
+  grid-template-rows: repeat(3, 2px);
+  gap: 1px;
+  color: var(--agent);
+}
+
+.direction-agent-loader i {
+  border-radius: 0.5px;
+  background: currentColor;
+  opacity: 0;
+  animation: direction-agent-pixel 650ms ease-in-out infinite;
+}
+
+/* What the agent made comes in as the editor reveals an insert: opacity
+   alone, over 150ms. */
+.direction-key[data-state='made'] :is(.direction-legend, .direction-button) {
+  animation: direction-reveal 150ms ease-out both;
+}
+
+/* ——— Choosing: the checked key carries the toolkit's check in its
+   corner; kept, every other button leaves, the nearest first. */
+
+.direction-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  padding: 4px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #424245 0%, #0a0a0d 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 12%),
+    0 1px 1.5px rgb(10 10 13 / 12%);
+  color: #ffffff;
+  animation: direction-check-in 260ms var(--motion-out) both;
+}
+
+.direction-key :is(.direction-legend, .direction-button) {
+  transition:
+    opacity 320ms var(--motion-out),
+    filter 320ms var(--motion-out),
+    scale 320ms var(--motion-out);
+  transition-delay: var(--leave-delay, 0ms);
+}
+
+.direction-key[data-cleared] {
+  box-shadow: var(--object-rest);
+}
+
+.direction-key[data-cleared] :is(.direction-legend, .direction-button) {
+  opacity: 0;
+  filter: blur(4px);
+  scale: 0.94;
+}
+
+@keyframes direction-agent-read {
+  from {
+    top: -28%;
+  }
+  to {
+    top: 72%;
+  }
+}
+
+@keyframes direction-agent-breathe {
+  0%,
+  100% {
+    opacity: 0.1;
+  }
+  50% {
+    opacity: 0.33;
+  }
+}
+
+@keyframes direction-agent-pixel {
+  0%,
+  75%,
+  100% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.9;
+  }
+  55% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes direction-reveal {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes direction-check-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+.direction-legend {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  color: rgb(10 10 13 / 38%);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* ——— The button, one markup drawn ten ways, all in Lumen's system:
+   Inter, ink #0a0a0d and white, pills, a hairline edge. */
+
+.direction-button {
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: #0a0a0d;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.direction-button[data-variant='ghost'] {
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px rgb(10 10 13 / 12%);
+  color: #0a0a0d;
+}
+
+.direction-button[data-variant='arrow'] {
+  padding-right: 4px;
+}
+
+.direction-button[data-variant='arrow']::after {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0a0a0d;
+  content: '→';
+}
+
+/* Lumen's selected card: ink inside a cobalt ring. */
+.direction-button[data-variant='focus'] {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4px #1336c4;
+}
+
+.direction-button[data-variant='large'] {
+  height: 46px;
+  padding: 0 24px;
+  font-size: 16px;
+}
+
+.direction-button[data-variant='soft'] {
+  background: #f1f1f3;
+  color: #0a0a0d;
+}
+
+/* Lumen's mark before the words. */
+.direction-button[data-variant='mark']::before {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffffff 50%, transparent 50%);
+  box-shadow: inset 0 0 0 1.5px #ffffff;
+  content: '';
+}
+
+.direction-button[data-variant='outline'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px #0a0a0d;
+  color: #0a0a0d;
+}
+
+/* The brand's shader as the fill: its fog drifting over cobalt (GrainFog),
+   live behind the label, lit along the top edge. */
+.direction-button[data-variant='shader'] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #1336c4;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 24%),
+    inset 0 0 0 1px rgb(10 20 90 / 25%),
+    0 2px 8px -2px rgb(19 54 196 / 40%);
+  text-shadow: 0 1px 2px rgb(10 20 90 / 35%);
+}
+
+.direction-button-fog {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Lumen's accent: the button in cobalt. */
+.direction-button[data-variant='cobalt'] {
+  background: #1336c4;
+}
+
+/* ——— The styles a blank key makes up when clicked, in turn. */
+
+.direction-button[data-variant='square'] {
+  border-radius: 8px;
+}
+
+.direction-button[data-variant='link'] {
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: #0a0a0d;
+  text-decoration: underline;
+  text-decoration-color: rgb(10 10 13 / 30%);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.direction-button[data-variant='link']::after {
+  content: '→';
+}
+
+/* Lumen's "New" chip, leading into the action. */
+.direction-button[data-variant='badge'] {
+  height: 30px;
+  padding: 0 12px 0 4px;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px rgb(10 10 13 / 12%);
+  color: #0a0a0d;
+  font-size: 13px;
+}
+
+.direction-button[data-variant='badge']::before {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #0a0a0d;
+  color: #ffffff;
+  content: 'New';
+  font-size: 11px;
+}
+
+.direction-button[data-variant='gradient'] {
+  background: linear-gradient(100deg, #0a0a0d 0%, #1336c4 100%);
+}
+
+.direction-button[data-variant='raised'] {
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgb(10 10 13 / 6%),
+    0 4px 12px -2px rgb(10 10 13 / 16%);
+  color: #0a0a0d;
+}
+
+.direction-button[data-variant='mono'] {
+  border-radius: 4px;
+  font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* The action and a chevron, a hairline between them. */
+.direction-button[data-variant='split'] {
+  gap: 14px;
+  padding-right: 14px;
+}
+
+.direction-button[data-variant='split']::after {
+  padding-left: 12px;
+  border-left: 1px solid rgb(255 255 255 / 25%);
+  content: '▾';
+  font-size: 11px;
+}
+
+.direction-button[data-variant='dashed'] {
+  background: transparent;
+  box-shadow: none;
+  outline: 1.5px dashed rgb(10 10 13 / 45%);
+  outline-offset: -1.5px;
+  color: #0a0a0d;
+}
+
+/* ——— The keyboard's arrival, once it is scrolled to (data-entrance,
+   landing-motion.tsx): not as one block but key by key. Each key holding a
+   style comes in on its own, from the middle of them outwards, rising onto
+   the page as a key let go does; the blank caps ripple in round them, only
+   fading. The delays are direction-keys.tsx's (--enter-delay). */
+@media (prefers-reduced-motion: no-preference) {
+  .direction-keys[data-entrance='playing'] {
+    animation: none;
+
+    .direction-key {
+      animation: direction-key-in 700ms var(--motion-out) var(--enter-delay)
+        backwards;
+    }
+
+    .direction-key[data-blank] {
+      animation-name: fade-in;
+      animation-duration: 900ms;
+    }
+  }
+}
+
+@keyframes direction-key-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .direction-key {
+    transition: none;
+  }
+
+  .direction-agent-scan {
+    display: none;
+  }
+
+  .direction-agent-frame,
+  .direction-agent-loader i {
+    animation: none;
+    opacity: 0.3;
+  }
+
+  .direction-key :is(.direction-legend, .direction-button),
+  .direction-check {
+    transition: none;
+    animation: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .directions-section {
+    --keys-bleed: 32px;
+    width: calc(100% - 64px);
+    padding-bottom: 0;
+  }
+
+  /* Under the intro, the keyboard wider than the phone, drawn smaller
+     whole (--keys-zoom), its styles centred on the page: --keys-centre is
+     the distance from the window's left edge to the styles' centre (41%
+     of the keyboard's width) before any margin. */
+  .direction-keys {
+    width: 1240px;
+    margin: 0 0 0 calc((50vw - var(--keys-centre)) / var(--keys-zoom));
+    zoom: var(--keys-zoom);
+    --keys-zoom: 0.62;
+    --keys-centre: 348px;
+  }
+}
+
+/* A phone shows the same keyboard as a tablet, drawn smaller still: the
+   styles centred, the blank caps fading out past both edges. */
+@media (max-width: 640px) {
+  .directions-section {
+    --keys-bleed: 20px;
+    width: calc(100% - 40px);
+  }
+
+  .direction-keys {
+    --keys-zoom: 0.4;
+    --keys-centre: 224px;
+  }
+}

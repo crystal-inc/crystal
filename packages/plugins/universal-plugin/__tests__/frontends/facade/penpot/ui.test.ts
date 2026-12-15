@@ -4,9 +4,9 @@ import { Unimplemented } from '../../../../src/errors';
 import { makeFakeUi, makeUiRuntime, stubActionRunner } from '../_fakeUi';
 
 /**
- * R4 layer D — the penpot `ui.*` façade. Penpot's iframe UI reads `event.data`
+ * R4 layer D: the penpot `ui.*` façade. Penpot's iframe UI reads `event.data`
  * directly and posts a raw payload, so the façade is PASS-THROUGH in both
- * directions — NO `{ pluginMessage }` wrapper (the figma-vs-penpot envelope
+ * directions: NO `{ pluginMessage }` wrapper (the figma-vs-penpot envelope
  * difference this unit hinges on).
  */
 function setup() {
@@ -18,7 +18,7 @@ function setup() {
   return { fake, penpot };
 }
 
-describe('penpot.ui.open — url mount', () => {
+describe('penpot.ui.open: url mount', () => {
   it('maps the URL mount and resize dimensions to the runtime', () => {
     const { fake, penpot } = setup();
     penpot.ui.open('My plugin', 'https://plugin.example/ui', {
@@ -39,7 +39,7 @@ describe('penpot.ui.open — url mount', () => {
   });
 });
 
-describe('penpot.ui — pass-through messaging (no wrapper)', () => {
+describe('penpot.ui: pass-through messaging (no wrapper)', () => {
   it('a { pluginMessage } payload is delivered VERBATIM (penpot never unwraps)', () => {
     const { fake, penpot } = setup();
     const seen: unknown[] = [];
@@ -59,11 +59,11 @@ describe('penpot.ui — pass-through messaging (no wrapper)', () => {
   });
 });
 
-describe('penpot.ui — never-silent', () => {
-  it('an unmapped penpot.ui.<x> throws Unimplemented (penpot has no ui.close — closePlugin closes)', () => {
+describe('penpot.ui: never-silent', () => {
+  it('an unmapped penpot.ui.<x> throws Unimplemented (penpot has no ui.close: closePlugin closes)', () => {
     const { penpot } = setup();
     expect(() => {
-      // @ts-expect-error — close is not part of penpot.ui
+      // @ts-expect-error: close is not part of penpot.ui
       penpot.ui.close();
     }).toThrow(Unimplemented);
   });

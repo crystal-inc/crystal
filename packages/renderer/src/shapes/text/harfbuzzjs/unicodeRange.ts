@@ -1,5 +1,5 @@
 /**
- * CSS `unicode-range` parsing — a dependency-free leaf module.
+ * CSS `unicode-range` parsing: a dependency-free leaf module.
  *
  * Both `fonts/fontLoader.ts` (lazy subset fetch) and
  * `harfbuzzjs/fontRegistry.ts` (per-codepoint typeface routing) need to turn a
@@ -10,8 +10,8 @@
  * because it depends on nothing.
  *
  * On EMPTY / no-match input this returns `[]` (the registry's historical
- * semantic). The fontLoader's full-Unicode default — `[[0, 0x10FFFF]]` when a
- * subset declares no usable range — is applied at the fontLoader call site, NOT
+ * semantic). The fontLoader's full-Unicode default (`[[0, 0x10FFFF]]` when a
+ * subset declares no usable range) is applied at the fontLoader call site, NOT
  * here, so the two consumers' behaviors stay exactly as they were.
  */
 
@@ -26,7 +26,7 @@ const UNICODE_RANGE_TOKEN_PATTERN = /U\+([0-9A-Fa-f?]+)(?:-([0-9A-Fa-f?]+))?/g;
  *   - Wildcard: `U+25??` → `[[0x2500, 0x25FF]]` (`?` → `0` low / `F` high)
  *   - Comma list: `U+0100-017F, U+1E00-1EFF` → both ranges
  *
- * Empty / no matches returns `[]` — callers decide whether "no declared range"
+ * Empty / no matches returns `[]`: callers decide whether "no declared range"
  * means full coverage (fontLoader) or no coverage (registry).
  */
 export function parseCssUnicodeRange(rangeText: string): [number, number][] {

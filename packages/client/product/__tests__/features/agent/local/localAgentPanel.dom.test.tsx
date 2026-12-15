@@ -35,9 +35,6 @@ vi.mock(
 
 beforeAll(() => {
   if (!document.elementFromPoint) document.elementFromPoint = () => null;
-  Range.prototype.getClientRects ??= () =>
-    Object.assign([], { item: () => null });
-  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 });
 
 const releases: (() => void | Promise<void>)[] = [];
@@ -250,8 +247,7 @@ it('reopening an interrupted turn shows its failure and Try again starts a new t
 it('retained legacy history is explained without blocking new library chat', async () => {
   const host = helper();
   let listener:
-    | Parameters<LocalAgentHost['subscribeAgentUpdates']>[0]
-    | undefined;
+    Parameters<LocalAgentHost['subscribeAgentUpdates']>[0] | undefined;
   host.subscribeAgentUpdates = (next) => {
     listener = next;
     return () => {

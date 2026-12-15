@@ -31,7 +31,7 @@ export function useComponentProperties(setId: string) {
     : [];
   const properties = defs;
 
-  // Every OTHER componentSet in the document — the pool of instanceSwap targets
+  // Every OTHER componentSet in the document: the pool of instanceSwap targets
   // (a set can't swap to itself, so the authoring set is excluded).
   const componentSets: { id: string; name: string }[] = [];
   for (const n of graph.getAllNodes().values()) {

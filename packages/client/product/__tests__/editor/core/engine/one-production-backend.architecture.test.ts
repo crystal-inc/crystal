@@ -1,18 +1,18 @@
 /**
  * Permanent architecture invariant: ONE production render-core backend, no Pixi.
  *
- * render-core (Rust/Skia) is the shipping renderer — web = Ganesh/WebGL via WASM,
+ * render-core (Rust/Skia) is the shipping renderer: web = Ganesh/WebGL via WASM,
  * native Tauri = Ganesh/Metal. The legacy PixiJS `CanvasEngine` has been retired
  * ENTIRELY: production must resolve exactly one render-core backend per platform,
  * with NO runtime fallback ladder, NO URL/localStorage/build kill-switch override,
  * NO success-exit WASM stub, and NO production Pixi painter / registration. A
  * failed / missing canonical render-core surfaces a VISIBLE typed fatal startup
- * state — never a silent descent to Pixi.
+ * state, never a silent descent to Pixi.
  *
  * This is a forward-looking rule (like `mutation-boundary.architecture.test.ts`),
  * not a one-off cleanup check: any reintroduction of the backend-switch machinery,
  * a `'pixi'` backend, a Pixi engine/shape/rendering registration, or the stub-exit
- * wasm build must fail here. The user directive is explicit — Pixi never returns.
+ * wasm build must fail here. The user directive is explicit: Pixi never returns.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -145,7 +145,7 @@ const DELETED_SOURCE_FILES = [
   'packages/client/product/src/features/editor/core/fonts/bootstrapInterFromMsdf.ts',
 ] as const;
 
-/** MSDF/SDF text-atlas folders retired wholesale — render-core bakes text in Rust. */
+/** MSDF/SDF text-atlas folders retired wholesale: render-core bakes text in Rust. */
 const DELETED_SOURCE_DIRS = [
   'packages/renderer/src/shapes/text/msdf',
   'packages/renderer/src/shapes/text/sdf',

@@ -2,7 +2,7 @@
 //
 // Registers the synchronous text-layout read-back source against a
 // serializer's interned-id space, extracted from `RenderCoreCanvasEngine`. Same
-// lifecycle as the push channels — the engine calls this on init + every page
+// lifecycle as the push channels: the engine calls this on init + every page
 // switch (fresh serializer → fresh ids) and clears the module-level source in
 // `destroy`.
 import type { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
@@ -36,7 +36,7 @@ import { decodeTextOutlines } from './textOutlines';
  *
  * No-op only when there is no core yet (the source stays cleared and surface
  * consumers defer custom positions). `layoutSnapshot` is a REQUIRED host
- * method (main's `RenderCoreHost` refactor — no longer an optional `readback`
+ * method (main's `RenderCoreHost` refactor: no longer an optional `readback`
  * export), so a live core always installs the source. The registration is a
  * module-level singleton; the engine's `destroy` clears it.
  */
@@ -50,7 +50,7 @@ export function installTextLayoutSource(
     return null;
   }
   // Host-owned read-back: the seam interns the string node id and asks the
-  // host for snapshot bytes — the transport (WASM in-process, or Tauri IPC
+  // host for snapshot bytes; the transport (WASM in-process, or Tauri IPC
   // answering from a warmed cache) is the host's concern. The byte →
   // `LayoutResult` PARSING stays engine-side (`decodeLayoutSnapshot`). Intrinsic
   // sizing is owned by SceneGeometryProjection and does not depend on renderer
@@ -103,7 +103,7 @@ export function installTextLayoutSource(
       if (!bytes || bytes.length === 0) return null;
       // Decode from a tight, non-shared `ArrayBuffer`: `.slice()` copies into a
       // fresh `Uint8Array<ArrayBuffer>` so `.buffer` is exactly the snapshot
-      // bytes (host-agnostic — any byteOffset / over-large backing buffer is
+      // bytes (host-agnostic: any byteOffset / over-large backing buffer is
       // normalized). A caret read, not a per-frame path, so the copy is cheap.
       const snapshot = decodeCanonicalLayoutSnapshot(bytes.slice().buffer);
       return snapshot?.revision === expectedRevision ? snapshot.layout : null;

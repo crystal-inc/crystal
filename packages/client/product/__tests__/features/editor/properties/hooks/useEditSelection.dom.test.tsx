@@ -3,16 +3,16 @@ import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
  * `useEditSelection` is the semantic multi-target property write fan-out. It
  * routes per-id intents through `useLiveEditSession`:
  *
- * - **Typed edit** (no active gesture) — each call is one discrete `doc.atomic`:
+ * - **Typed edit** (no active gesture); each call is one discrete `doc.atomic`:
  *   all per-id patches land in ONE Yjs transaction (one shadow rebuild, one undo
  *   entry that reverts every id together).
- * - **Scrub** (begin → edit×N → commit) — every call previews on the overlay and
+ * - **Scrub** (begin → edit×N → commit): every call previews on the overlay and
  *   the whole gesture collapses to a SINGLE undo entry on release (pause-proof).
  *   The committed graph is NEVER touched during the previews, so there is nothing
  *   to coalesce and a mid-gesture pause can't split it.
  *
  * `doc.atomic` is async (serialized through the ActionQueue), so a discrete edit
- * lands a microtask later — the tests `await act(async …)` to flush it. Asserts
+ * lands a microtask later: the tests `await act(async …)` to flush it. Asserts
  * against the real graph + undo stack + LocalScene overlay, never callback spies.
  */
 import { describe, expect, it } from 'vitest';
@@ -54,7 +54,7 @@ async function setup(): Promise<{
   const localScene = new LocalScene(page.sceneGraph);
   setCurrentLocalScene(localScene);
   // Close the seed's capture window so each test's edit is a fresh discrete
-  // action — the >500ms gap a real user leaves between creating and editing.
+  // action: the >500ms gap a real user leaves between creating and editing.
   doc.undo.stopCapturing();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
@@ -102,7 +102,7 @@ describe('useEditSelection', () => {
     act(() => {
       doc.undo.undo();
     });
-    // A single undo reverts BOTH ids together — one atomic edit.
+    // A single undo reverts BOTH ids together: one atomic edit.
     expect(opacity(doc, 'a')).toBe(1);
     expect(opacity(doc, 'b')).toBe(1);
   });
@@ -120,7 +120,7 @@ describe('useEditSelection', () => {
     });
 
     // `doc.atomic` isolates (stopCapturing at open + commit), so back-to-back
-    // typed edits never merge — undoing once returns to the first edit's value.
+    // typed edits never merge, undoing once returns to the first edit's value.
     expect(doc.undo.undoStackLength).toBe(baseline + 2);
     expect(opacity(doc, 'a')).toBe(0.2);
   });
@@ -185,7 +185,7 @@ describe('useEditSelection', () => {
       }
     });
 
-    // Every id previews on the overlay; the committed graph is pristine — no
+    // Every id previews on the overlay; the committed graph is pristine: no
     // value change, no version bump, no undo entry.
     expect(opacity(doc, 'a')).toBe(1);
     expect(opacity(doc, 'b')).toBe(1);
@@ -223,7 +223,7 @@ describe('useEditSelection', () => {
       result.current.gesture.begin();
       result.current.edit('Set opacity', setOpacityIntent(0.8));
     });
-    // Hold longer than the UndoManager's 500ms capture window (REAL time — the
+    // Hold longer than the UndoManager's 500ms capture window (REAL time: the
     // previews touch no graph state, so there is nothing to coalesce anyway).
     await new Promise((r) => setTimeout(r, 600));
     act(() => {

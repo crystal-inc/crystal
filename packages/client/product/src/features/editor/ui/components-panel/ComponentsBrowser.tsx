@@ -30,7 +30,7 @@ export interface ComponentsBrowserProps
   extends ComponentItemActions, ComponentFolderActions {
   /** The file's components as a folder tree, already narrowed by `query`. */
   readonly tree: ComponentFolderNode;
-  /** What the file's group is called — the file's name. */
+  /** What the file's group is called: the file's name. */
   readonly rootName: string;
   /** The project the file is in, which names its shared row; null outside one. */
   readonly projectName: string | null;
@@ -59,10 +59,10 @@ interface TreeContext extends ComponentItemActions, ComponentFolderActions {
 }
 
 /**
- * The Components panel: the file as the first group — its folders and
- * components as rows under its name, rows in the page strip's states — then a
+ * The Components panel: the file as the first group (its folders and
+ * components as rows under its name, rows in the page strip's states) then a
  * Shared group whose two rows are always there, so a component can be dragged
- * into them. Structure only — the template supplies the tree and the actions.
+ * into them. Structure only: the template supplies the tree and the actions.
  */
 export function ComponentsBrowser({
   tree,
@@ -203,7 +203,7 @@ function Group({
   readonly count?: number;
   readonly dropTarget?: Record<string, string>;
   readonly menu?: ReactNode;
-  /** A heading action, revealed on hover — e.g. New folder. */
+  /** A heading action, revealed on hover, e.g. New folder. */
   readonly action?: ReactNode;
   readonly privateLabel?: boolean;
   readonly children: ReactNode;

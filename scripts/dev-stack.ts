@@ -92,12 +92,13 @@ export function nativeDevIdentifier(
   return `${canonicalIdentifier}.dev.s${stack.slot}`;
 }
 
-/** Keep the dev app's registered deep link aligned with the frontend callback. */
-export function nativeDevAuthScheme(
-  stack: DevStack,
-  env: Env = process.env,
-): string {
-  return env.VITE_NATIVE_AUTH_SCHEME || stack.nativeAuthScheme;
+/**
+ * The deep-link scheme a development app registers and its frontend expects: always the slot's
+ * own, even against the hosted API, which returns a sign-in to the scheme the app names. Sharing
+ * the release `crystal-auth` let macOS hand a callback to whichever installed Crystal it picked.
+ */
+export function nativeDevAuthScheme(stack: DevStack): string {
+  return stack.nativeAuthScheme;
 }
 
 export function devStackEnv(

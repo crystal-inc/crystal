@@ -15,7 +15,7 @@ const droppedImageDetails = (report: ExportReport): (string | undefined)[] =>
     )
     .map((o) => o.reason.detail);
 
-describe('serializeNodeToSvg — image', () => {
+describe('serializeNodeToSvg: image', () => {
   it('emits <image> and reports a faithful vector outcome for a plain fill image', () => {
     const graph = createStandaloneSceneGraph();
     const img = createNode('image', {
@@ -119,7 +119,7 @@ describe('serializeNodeToSvg — image', () => {
       image: {
         src: 'data:image/png;base64,AAAA',
         fit: 'fill',
-        cropTransform: [1, 0, 0, 0, 1, 0], // identity — full image, no loss
+        cropTransform: [1, 0, 0, 0, 1, 0], // identity, full image, no loss
         tileScale: 1, // neutral
       },
     });

@@ -1,13 +1,13 @@
 /**
  * `extractPartialRef` parses the autocomplete input text into the active
- * partial reference — what's been typed after the last `{` or `$` trigger.
+ * partial reference: what's been typed after the last `{` or `$` trigger.
  * Returns null once the ref has terminated (closed brace, operator,
  * whitespace, etc.).
  */
 import { describe, expect, it } from 'vitest';
 import { extractPartialRef } from '@/features/editor/core/values/autocomplete/extractPartialRef';
 
-describe('extractPartialRef — `{` brace syntax', () => {
+describe('extractPartialRef: `{` brace syntax', () => {
   it('extracts active brace references', () => {
     const cases = [
       ['{', { prefix: '{', partial: '' }],
@@ -29,7 +29,7 @@ describe('extractPartialRef — `{` brace syntax', () => {
   });
 });
 
-describe('extractPartialRef — `$` dollar syntax', () => {
+describe('extractPartialRef: `$` dollar syntax', () => {
   it('extracts active dollar references', () => {
     const cases = [
       ['$', { prefix: '$', partial: '' }],
@@ -51,7 +51,7 @@ describe('extractPartialRef — `$` dollar syntax', () => {
 
   // The bug: previous implementation only terminated on whitespace/comma/`}`.
   // Arithmetic and grouping characters like `+`, `*`, `/`, `)`, `]`, `;`
-  // were treated as part of the partial path — autocomplete kept querying
+  // were treated as part of the partial path: autocomplete kept querying
   // with garbage like `"base+1"` and matched nothing. Note `-` IS a valid
   // identifier char per REFERENCE_RE (`$kebab-case-name` is a legal path).
   it('ends a dollar reference at operators and grouping punctuation', () => {
@@ -79,7 +79,7 @@ describe('extractPartialRef — `$` dollar syntax', () => {
   });
 });
 
-describe('extractPartialRef — later trigger wins', () => {
+describe('extractPartialRef: later trigger wins', () => {
   it('uses the latest `$` when both syntaxes appear in mixed text', () => {
     expect(extractPartialRef('{a.b} + $par')).toEqual({
       prefix: '$',

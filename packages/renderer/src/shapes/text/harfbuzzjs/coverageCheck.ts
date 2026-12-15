@@ -1,5 +1,5 @@
 /**
- * coverageCheck — per-font codepoint coverage queries with memoization.
+ * coverageCheck: per-font codepoint coverage queries with memoization.
  *
  * This module provides a synchronous cmap lookup for the layout pipeline
  * (which can't be async without cascading rewrites through wrap.ts and its
@@ -8,7 +8,7 @@
  *
  * Behaviour when HarfBuzz hasn't loaded yet:
  *   Returns `null` (= "unknown"). The layout-time coverage split treats
- *   `null` as "don't split, render with primary font" — the existing FOUT
+ *   `null` as "don't split, render with primary font": the existing FOUT
  *   mitigation handles the cold-start case. Once hb loads, the next
  *   font-registration or scene-dirty signal triggers a recompute and
  *   the split fires properly.
@@ -45,7 +45,7 @@ const cache = new WeakMap<hb.Font, CoverageMap>();
 /**
  * Returns `true` if `font` has a real glyph for `codepoint`. `false` if
  * the cmap returns the .notdef glyph (id 0) or no glyph at all. `null`
- * if HarfBuzz hasn't loaded yet — caller treats null as "don't take a
+ * if HarfBuzz hasn't loaded yet: caller treats null as "don't take a
  * fallback decision this pass, retry later".
  *
  * First call per (font, codepoint) issues a single `nominalGlyph` lookup.
@@ -107,8 +107,8 @@ export function checkCodepointsCovered(
 
   const out: (boolean | null)[] = new Array(codepoints.length);
 
-  // Per-codepoint lookup. hb's `nominalGlyph` is a per-codepoint call —
-  // we iterate, short-circuiting cache hits. The cost is small (cmap is
+  // Per-codepoint lookup. hb's `nominalGlyph` is a per-codepoint call.
+  // We iterate, short-circuiting cache hits. The cost is small (cmap is
   // hash-mapped internally) and requires no string materialization.
   try {
     for (let i = 0; i < codepoints.length; i++) {
@@ -125,7 +125,7 @@ export function checkCodepointsCovered(
     }
     return out;
   } catch {
-    // Same defensive handling as the single-codepoint variant — mark any
+    // Same defensive handling as the single-codepoint variant: mark any
     // not-yet-resolved codepoints as uncovered, cache the result, never
     // crash the layout.
     for (let i = 0; i < codepoints.length; i++) {

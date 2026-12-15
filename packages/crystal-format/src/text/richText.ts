@@ -4,9 +4,23 @@ import { lowerRichTextReferences } from './richTextReferences';
 import { fillsFromAttrValue, fillsToAttrValue } from '../model/attrs';
 import type { CrystalAttrValue, CrystalTextDoc } from '../model/types';
 import { canonicalizeAttributeValue } from '../model/numbers';
+import { sameCanonical } from '../model/canonical';
 import { SILENT_PRECISION, type PrecisionPolicy } from '../model/precision';
 import { readTag } from './tokenizer';
-import { escapeText, printAttrValue, unescapeText } from './values';
+import {
+  expandFontAttr,
+  joinFont,
+  printLetterSpacing,
+  printLineHeight,
+  readTypographyValue,
+  type FontParts,
+} from './agentDialect/typography';
+import {
+  escapeText,
+  printAttrValue,
+  unescapeText,
+  type TextDialect,
+} from './values';
 
 type Mark = {
   type: string;
@@ -286,9 +300,145 @@ export function canonicalizeNodeText(
 
 // ── print ───────────────────────────────────────────────────────
 
-function printRun(run: Run): string {
+/** Mark types a Text states for all its content in the agent syntax, with their attribute. */
+const LIFTED_MARKS: readonly (readonly [string, string])[] = [
+  ['fontSize', 'size'],
+  ['fontFamily', 'family'],
+  ['fontWeight', 'weight'],
+  ['lineHeight', 'lineHeight'],
+  ['letterSpacing', 'letterSpacing'],
+];
+
+/**
+ * Plain typography values (`size`, `family`, `weight`, `lineHeight`, `letterSpacing`, `fill`
+ * as stored) in their agent spelling: the `font` shorthand where it states them exactly,
+ * units on line height and letter spacing, `fill="none"`. Every value reads back to itself
+ * through `readAgentTypography`; one without an exact spelling stays as it is.
+ */
+export function agentTypographyAttrs(
+  values: Readonly<Record<string, CrystalAttrValue>>,
+): Record<string, CrystalAttrValue> {
+  const out: Record<string, CrystalAttrValue> = { ...values };
+  const spelled = (
+    attr: 'lineHeight' | 'letterSpacing',
+    spell: (value: CrystalAttrValue) => string | null,
+  ): string | null => {
+    const value = values[attr];
+    const text = value === undefined ? null : spell(value);
+    return text !== null && exactRead(attr, text, value!) ? text : null;
+  };
+  const lineHeight = spelled('lineHeight', printLineHeight);
+  if (lineHeight !== null) out.lineHeight = lineHeight;
+  const letterSpacing = spelled('letterSpacing', printLetterSpacing);
+  if (letterSpacing !== null) out.letterSpacing = letterSpacing;
+  if (Array.isArray(values.fill) && values.fill.length === 0) out.fill = 'none';
+  const { size, family, weight } = values;
+  if (
+    typeof size !== 'number' ||
+    typeof family !== 'string' ||
+    !exactRead('size', `${size}px`, size)
+  )
+    return out;
+  const parts: FontParts = {
+    ...(typeof weight === 'number' &&
+    exactRead('weight', String(weight), weight)
+      ? { weight: String(weight) }
+      : {}),
+    size: `${size}px`,
+    ...(lineHeight !== null && lineHeight !== 'auto' ? { lineHeight } : {}),
+    family,
+  };
+  const font = joinFont(parts);
+  if (font === null) return out;
+  delete out.size;
+  delete out.family;
+  if (parts.weight !== undefined) delete out.weight;
+  if (parts.lineHeight !== undefined) delete out.lineHeight;
+  return { font, ...out };
+}
+
+function exactRead(
+  attr: string,
+  text: string,
+  value: CrystalAttrValue,
+): boolean {
+  const read = readTypographyValue(attr, text);
+  return (
+    read !== undefined && 'value' in read && sameCanonical(read.value, value)
+  );
+}
+
+/**
+ * The agent syntax's Text: each typography mark every run carries with one plain value
+ * (no Token) taken off the runs and stated once, as the Text's own attribute. Exact:
+ * the dialect gives a Text's typography to every run without that mark, which puts each
+ * lifted mark back on every run. `doc` comes back unchanged when nothing is common.
+ */
+export function liftTextTypography(doc: CrystalTextDoc): {
+  doc: CrystalTextDoc;
+  attrs: Record<string, CrystalAttrValue>;
+} {
+  const runs: Run[] = [];
+  const visit = (block: Block): void => {
+    if (block.type === 'paragraph') runs.push(...(block.content ?? []));
+    else for (const item of block.content) item.content.forEach(visit);
+  };
+  (doc as unknown as Doc).content.forEach(visit);
+  const attrs: Record<string, CrystalAttrValue> = {};
+  if (runs.length === 0) return { doc, attrs };
+  const lifted = new Set<string>();
+  for (const [type, attr] of LIFTED_MARKS) {
+    const first = runs[0]!.marks?.find((mark) => mark.type === type);
+    if (!first || first.attrs.tokenRef !== null) continue;
+    const value = JSON.stringify(first.attrs.value);
+    const common = runs.every((run) =>
+      run.marks?.some(
+        (mark) =>
+          mark.type === type &&
+          mark.attrs.tokenRef === null &&
+          mark.attrs.inlineSource === undefined &&
+          JSON.stringify(mark.attrs.value) === value,
+      ),
+    );
+    if (!common) continue;
+    lifted.add(type);
+    attrs[attr] = first.attrs.value as CrystalAttrValue;
+  }
+  if (lifted.size === 0) return { doc, attrs };
+  const strip = (block: Block): Block => {
+    if (block.type === 'paragraph') {
+      if (!block.content) return block;
+      return {
+        ...block,
+        content: block.content.map((run) => {
+          const marks = run.marks?.filter((mark) => !lifted.has(mark.type));
+          return marks?.length
+            ? { ...run, marks }
+            : { type: 'text', text: run.text };
+        }),
+      };
+    }
+    return {
+      ...block,
+      content: block.content.map((item) => ({
+        ...item,
+        content: item.content.map(strip),
+      })),
+    } as Block;
+  };
+  return {
+    doc: {
+      type: 'doc',
+      content: (doc as unknown as Doc).content.map(strip),
+    } as unknown as CrystalTextDoc,
+    attrs,
+  };
+}
+
+function printRun(run: Run, dialect: TextDialect): string {
   let inner = escapeText(run.text);
   const spanAttrs: string[] = [];
+  const agentValues: Record<string, CrystalAttrValue> = {};
   const wrappers: string[] = [];
   for (const mark of run.marks ?? []) {
     const plain = mark.attrs.tokenRef === null;
@@ -320,67 +470,117 @@ function printRun(run: Run): string {
       wrappers.push('u', 's');
     else {
       const attr = MARK_TO_SPAN.get(mark.type as never)!;
+      if (dialect === 'agent' && plain) {
+        agentValues[attr] =
+          mark.type === 'fills'
+            ? fillsToAttrValue(mark.attrs.value as Fill[])
+            : (mark.attrs.value as CrystalAttrValue);
+        continue;
+      }
       spanAttrs.push(
-        `${attr}=${printAttrValue(mark.type === 'fills' ? fillsToAttrValue(mark.attrs.value as Fill[]) : (mark.attrs.value as CrystalAttrValue))}`,
+        `${attr}=${printAttrValue(mark.type === 'fills' ? fillsToAttrValue(mark.attrs.value as Fill[]) : (mark.attrs.value as CrystalAttrValue), dialect)}`,
       );
       if (mark.attrs.tokenRef !== null)
-        spanAttrs.push(`${attr}Ref=${printAttrValue(mark.attrs.tokenRef)}`);
+        spanAttrs.push(
+          `${attr}Ref=${printAttrValue(mark.attrs.tokenRef, dialect)}`,
+        );
     }
+  }
+  if (dialect === 'agent') {
+    const spelled = Object.entries(agentTypographyAttrs(agentValues)).map(
+      ([attr, value]) => `${attr}=${printAttrValue(value, dialect)}`,
+    );
+    spanAttrs.unshift(...spelled);
   }
   if (spanAttrs.length) inner = `<span ${spanAttrs.join(' ')}>${inner}</span>`;
   for (const tag of wrappers.reverse()) inner = `<${tag}>${inner}</${tag}>`;
   return inner;
 }
 
-function printParagraphAttrs(p: Paragraph): string {
+/**
+ * `spacing` the Text states for every paragraph (the agent syntax's `paragraphSpacing`):
+ * a paragraph prints its own only where it differs. 0 in v1, where there is none.
+ */
+type InheritedSpacing = number;
+
+function printParagraphAttrs(
+  p: Paragraph,
+  dialect: TextDialect,
+  spacing: InheritedSpacing,
+): string {
   const parts: string[] = [];
   if (p.attrs.textAlign !== 'left')
-    parts.push(`align=${printAttrValue(p.attrs.textAlign)}`);
-  if (p.attrs.paragraphSpacing !== 0)
-    parts.push(`spacing=${printAttrValue(p.attrs.paragraphSpacing)}`);
+    parts.push(`align=${printAttrValue(p.attrs.textAlign, dialect)}`);
+  if (p.attrs.paragraphSpacing !== spacing)
+    parts.push(`spacing=${printAttrValue(p.attrs.paragraphSpacing, dialect)}`);
   if (p.attrs.paragraphIndent !== 0)
-    parts.push(`indent=${printAttrValue(p.attrs.paragraphIndent)}`);
+    parts.push(`indent=${printAttrValue(p.attrs.paragraphIndent, dialect)}`);
   if (p.attrs.textWrapStrategy)
-    parts.push(`wrap=${printAttrValue(p.attrs.textWrapStrategy)}`);
+    parts.push(`wrap=${printAttrValue(p.attrs.textWrapStrategy, dialect)}`);
   return parts.length ? ` ${parts.join(' ')}` : '';
 }
 
-function printBlock(block: Block, inList: boolean): string {
+function printBlock(
+  block: Block,
+  inList: boolean,
+  dialect: TextDialect,
+  spacing: InheritedSpacing,
+): string {
   if (block.type === 'paragraph') {
-    const inner = (block.content ?? []).map(printRun).join('');
-    return inList && printParagraphAttrs(block) === ''
-      ? inner
-      : `<p${printParagraphAttrs(block)}>${inner}</p>`;
+    const inner = (block.content ?? [])
+      .map((run) => printRun(run, dialect))
+      .join('');
+    const attrs = printParagraphAttrs(block, dialect, spacing);
+    return inList && attrs === '' ? inner : `<p${attrs}>${inner}</p>`;
   }
   const items = block.content
     .map((item) => {
       const parts: string[] = [];
       if (item.attrs.listStyle !== null)
-        parts.push(`style=${printAttrValue(item.attrs.listStyle)}`);
+        parts.push(`style=${printAttrValue(item.attrs.listStyle, dialect)}`);
       if (item.attrs.listSpacing !== 0)
-        parts.push(`spacing=${printAttrValue(item.attrs.listSpacing)}`);
+        parts.push(
+          `spacing=${printAttrValue(item.attrs.listSpacing, dialect)}`,
+        );
       // The unwrapped (no `<p>`) paragraph shorthand is only unambiguous when it is the
-      // SOLE block in the list item — parsing recovers at most one implicit leading
+      // SOLE block in the list item, parsing recovers at most one implicit leading
       // paragraph from raw `<li>` text, so a second sibling block (even an empty
       // default-attrs paragraph) must always be explicitly wrapped or it is lost on parse.
       const only = item.content.length === 1 ? item.content[0]! : null;
       const inner = only
-        ? printBlock(only, true)
-        : item.content.map((b) => printBlock(b, false)).join('');
+        ? printBlock(only, true, dialect, spacing)
+        : item.content
+            .map((b) => printBlock(b, false, dialect, spacing))
+            .join('');
       return `<li${parts.length ? ` ${parts.join(' ')}` : ''}>${inner}</li>`;
     })
     .join('');
   return block.type === 'bullet_list'
-    ? `<ul${block.attrs.bulletStyle === 'dot' ? '' : ` style=${printAttrValue(block.attrs.bulletStyle)}`}>${items}</ul>`
-    : `<ol${block.attrs.order === 1 ? '' : ` start=${printAttrValue(block.attrs.order)}`}>${items}</ol>`;
+    ? `<ul${block.attrs.bulletStyle === 'dot' ? '' : ` style=${printAttrValue(block.attrs.bulletStyle, dialect)}`}>${items}</ul>`
+    : `<ol${block.attrs.order === 1 ? '' : ` start=${printAttrValue(block.attrs.order, dialect)}`}>${items}</ol>`;
 }
 
-export function printRichText(doc: CrystalTextDoc): string {
+/**
+ * The markup for `doc`; `dialect` spells its attribute values (see `printAttrValue`).
+ * `paragraphSpacing` is the agent syntax's Text-level value (`textParagraphSpacing`): a
+ * paragraph states `spacing` only where its own differs from it.
+ */
+export function printRichText(
+  doc: CrystalTextDoc,
+  dialect: TextDialect = 'v1',
+  paragraphSpacing: number = 0,
+): string {
   const { content } = doc as unknown as Doc;
   const only = content.length === 1 ? content[0]! : null;
-  if (only && only.type === 'paragraph' && printParagraphAttrs(only) === '')
-    return (only.content ?? []).map(printRun).join('');
-  return content.map((block) => printBlock(block, false)).join('');
+  if (
+    only &&
+    only.type === 'paragraph' &&
+    printParagraphAttrs(only, dialect, paragraphSpacing) === ''
+  )
+    return (only.content ?? []).map((run) => printRun(run, dialect)).join('');
+  return content
+    .map((block) => printBlock(block, false, dialect, paragraphSpacing))
+    .join('');
 }
 
 // ── parse ───────────────────────────────────────────────────────
@@ -405,22 +605,75 @@ function collapse(text: string, atStart: boolean, atEnd: boolean): string {
   return out.replace(/[ \t]*\n[ \t\n]*/g, ' ');
 }
 
+/** One problem in text content: `expected` / `got` when it is a value the reader refused. */
+export interface RichTextProblem {
+  readonly message: string;
+  readonly expected?: string;
+  readonly got?: string;
+}
+
+/**
+ * The agent spelling of span typography (`font`, units, CSS keywords, `fill="none"`) as the
+ * v1 attributes it stands for. `scope` names the element in messages.
+ */
+function readAgentTypography(
+  written: Record<string, CrystalAttrValue>,
+  problems: RichTextProblem[],
+  scope: string,
+): Record<string, CrystalAttrValue> {
+  const expanded = expandFontAttr(written);
+  for (const error of expanded.errors)
+    problems.push({
+      message: `${scope}: ${error.error}`,
+      expected: error.expected,
+      got: error.got,
+    });
+  const attrs = expanded.attrs;
+  for (const [attr, value] of Object.entries(attrs)) {
+    if (attr === 'fill' && value === 'none') {
+      attrs[attr] = [];
+      continue;
+    }
+    const read = readTypographyValue(attr, value);
+    if (read === undefined) continue;
+    if ('value' in read) attrs[attr] = read.value;
+    else {
+      problems.push({
+        message: `${scope}: ${read.error}`,
+        expected: read.expected,
+        got: read.got,
+      });
+      delete attrs[attr];
+    }
+  }
+  return attrs;
+}
+
 function marksFromSpan(
-  attrs: Record<string, CrystalAttrValue>,
-  errors: string[],
+  written: Record<string, CrystalAttrValue>,
+  problems: RichTextProblem[],
+  dialect: TextDialect = 'v1',
+  scope = 'span',
 ): Mark[] {
+  const errors = {
+    push: (message: string) => problems.push({ message }),
+  };
+  const attrs =
+    dialect === 'agent'
+      ? readAgentTypography(written, problems, scope)
+      : written;
   const marks: Mark[] = [];
   for (const [attr, value] of Object.entries(attrs)) {
     if (attr === 'fillRef') {
       errors.push(
-        'span: use a range Fill binding on the Text node instead of fillRef',
+        `${scope}: use a range Fill binding on the Text node instead of fillRef`,
       );
       continue;
     }
     if (attr.endsWith('Ref')) continue;
     const type = SPAN_TO_MARK.get(attr);
     if (!type) {
-      errors.push(`span: unknown attribute "${attr}"`);
+      errors.push(`${scope}: unknown attribute "${attr}"`);
       continue;
     }
     const ref = attrs[`${attr}Ref`];
@@ -429,7 +682,7 @@ function marksFromSpan(
       value.trim().startsWith('{') &&
       asPureReference(value) !== null;
     if (inline && ref !== undefined) {
-      errors.push(`span: ${attr} reference conflicts with ${attr}Ref`);
+      errors.push(`${scope}: ${attr} reference conflicts with ${attr}Ref`);
       continue;
     }
     const defaults: Record<string, unknown> = {
@@ -443,13 +696,19 @@ function marksFromSpan(
       fills: [solidFill(hexToRgba('#000000'))],
     };
     if (inline && !(type in defaults)) {
-      errors.push(`span: ${attr} does not support token references`);
+      errors.push(`${scope}: ${attr} does not support token references`);
       continue;
     }
     const parsed =
       type === 'fills' && !inline ? fillsFromAttrValue(value) : null;
     if (parsed?.error !== undefined) {
-      errors.push(`span: ${parsed.error}`);
+      if (dialect === 'agent')
+        problems.push({
+          message: `${scope}: ${parsed.error}`,
+          expected: SPAN_FILL_EXPECTED,
+          got: typeof value === 'string' ? value : JSON.stringify(value),
+        });
+      else errors.push(`${scope}: ${parsed.error}`);
       continue;
     }
     marks.push({
@@ -467,6 +726,66 @@ function marksFromSpan(
     });
   }
   return marks;
+}
+
+const SPAN_FILL_EXPECTED = '"#rrggbb[aa]", {[…fills]} or "none"';
+
+/** `block` with every run that lacks one of `textMarks`' types given that mark. */
+function withTextMarks(block: Block, textMarks: readonly Mark[]): void {
+  if (block.type !== 'paragraph') {
+    for (const item of block.content)
+      for (const child of item.content) withTextMarks(child, textMarks);
+    return;
+  }
+  for (const run of block.content ?? []) {
+    const own = run.marks ?? [];
+    const added = textMarks
+      .filter((mark) => !own.some((m) => m.type === mark.type))
+      .map((mark) => ({ ...mark, attrs: { ...mark.attrs } }));
+    if (added.length) run.marks = [...own, ...added];
+  }
+}
+
+/**
+ * `doc` with every run stating `values` (span attributes: `size`, `family`, …, read in
+ * `dialect`), each replacing the run's own mark of that type: one plain value for the whole
+ * Text, as the inspector writes it when it overrides one property of a Text style.
+ */
+export function withTextRunValues(
+  doc: CrystalTextDoc,
+  values: Readonly<Record<string, CrystalAttrValue>>,
+  dialect: TextDialect = 'v1',
+): { doc: CrystalTextDoc; problems: RichTextProblem[] } {
+  const problems: RichTextProblem[] = [];
+  const marks = marksFromSpan({ ...values }, problems, dialect, 'Text');
+  if (marks.length === 0) return { doc, problems };
+  const types = new Set(marks.map((mark) => mark.type));
+  const visit = (block: Block): Block => {
+    if (block.type !== 'paragraph')
+      return {
+        ...block,
+        content: block.content.map((item) => ({
+          ...item,
+          content: item.content.map(visit),
+        })),
+      } as Block;
+    if (!block.content) return block;
+    return {
+      ...block,
+      content: block.content.map((run) => ({
+        ...run,
+        marks: [
+          ...(run.marks ?? []).filter((mark) => !types.has(mark.type)),
+          ...marks.map((mark) => ({ ...mark, attrs: { ...mark.attrs } })),
+        ],
+      })),
+    };
+  };
+  const source = doc as unknown as Doc;
+  return {
+    doc: canonicalizeTextDoc({ ...source, content: source.content.map(visit) }),
+    problems,
+  };
 }
 
 function inlineMarks(tag: string): Mark[] {
@@ -524,12 +843,29 @@ export function parseRichText(
   lenient: boolean,
   fallback?: CrystalTextDoc,
   fallbackFills?: readonly Fill[],
+  dialect: TextDialect = 'v1',
+  textAttrs: Readonly<Record<string, CrystalAttrValue>> = {},
+  /** The agent dialect's Text-level `paragraphSpacing`: every paragraph without its own `spacing` takes it. */
+  textParagraphSpacing: number = 0,
 ): {
   doc: CrystalTextDoc;
   errors: string[];
+  /** `errors` again, each with the value it refused when it is one. */
+  problems: RichTextProblem[];
   bindings?: Record<string, CrystalAttrValue>;
 } {
-  const errors: string[] = [];
+  const problems: RichTextProblem[] = [];
+  const errors = {
+    push: (...messages: string[]) => {
+      for (const message of messages) problems.push({ message });
+    },
+  };
+  // Typography a Text states for its whole content: every run without the mark takes it.
+  const textMarks =
+    Object.keys(textAttrs).length === 0
+      ? []
+      : marksFromSpan({ ...textAttrs }, problems, dialect, 'Text');
+  let afterBreak = false;
   const root: Frame = {
     tag: 'root',
     attrs: {},
@@ -547,9 +883,10 @@ export function parseRichText(
     const frame = top();
     const chunk = collapse(
       raw.slice(textStart, end),
-      frame.runs.length === 0,
+      frame.runs.length === 0 || afterBreak,
       atEnd,
     );
+    afterBreak = false;
     if (chunk !== '')
       frame.runs.push(
         frame.marks.length
@@ -572,7 +909,9 @@ export function parseRichText(
         textAlign:
           typeof frame.attrs.align === 'string' ? frame.attrs.align : 'left',
         paragraphSpacing:
-          typeof frame.attrs.spacing === 'number' ? frame.attrs.spacing : 0,
+          typeof frame.attrs.spacing === 'number'
+            ? frame.attrs.spacing
+            : textParagraphSpacing,
         paragraphIndent:
           typeof frame.attrs.indent === 'number' ? frame.attrs.indent : 0,
         ...(frame.attrs.wrap === 'balance' || frame.attrs.wrap === 'pretty'
@@ -627,13 +966,43 @@ export function parseRichText(
       pos += 1;
       continue;
     }
-    const tag = readTag(raw, pos, lenient);
+    const tag = readTag(raw, pos, lenient, dialect);
     if (!tag) {
       pos += 1;
       continue;
     }
-    flushText(pos, tag.kind !== 'open' || BLOCK_TAGS.has(tag.name));
-    errors.push(...tag.errors);
+    const lineBreak = dialect === 'agent' && tag.name === 'br';
+    flushText(
+      pos,
+      tag.kind !== 'open' || BLOCK_TAGS.has(tag.name) || lineBreak,
+    );
+    for (const error of tag.errors)
+      problems.push({
+        message: error.message,
+        ...(error.expected === undefined ? {} : { expected: error.expected }),
+        ...(error.got === undefined ? {} : { got: error.got }),
+      });
+    if (lineBreak && tag.kind !== 'close') {
+      // The agent dialect's `<br>` / `<br/>`: a line break inside the paragraph, as `&#10;`.
+      const frame = top();
+      frame.runs.push(
+        frame.marks.length
+          ? {
+              type: 'text',
+              text: '\n',
+              marks: frame.marks.map((mark) => ({
+                ...mark,
+                attrs: { ...mark.attrs },
+              })),
+            }
+          : { type: 'text', text: '\n' },
+      );
+      pos = tag.end;
+      textStart = pos;
+      afterBreak = true;
+      if (tag.truncated) break;
+      continue;
+    }
     if (tag.kind === 'close') {
       let depth = -1;
       for (let index = stack.length - 1; index > 0; index -= 1) {
@@ -654,7 +1023,7 @@ export function parseRichText(
       const marks = mergeMarks(
         top().marks,
         tag.name === 'span'
-          ? marksFromSpan(tag.attrs, errors)
+          ? marksFromSpan(tag.attrs, problems, dialect)
           : inlineMarks(tag.name),
       );
       stack.push({
@@ -688,10 +1057,16 @@ export function parseRichText(
     errors.push(`unclosed <${top().tag}>`);
     closeFrame();
   }
-  if (!lenient && errors.length) return { doc: emptyTextDoc(), errors };
-  const blocks: Block[] = root.runs.length
-    ? [closeParagraph({ ...root, attrs: {} }), ...root.blocks]
-    : root.blocks;
+  const messages = (): string[] => problems.map((problem) => problem.message);
+  if (!lenient && problems.length)
+    return { doc: emptyTextDoc(), errors: messages(), problems };
+  // An empty Text still holds one paragraph; with a Text-level spacing it carries it.
+  const blocks: Block[] =
+    root.runs.length || (root.blocks.length === 0 && textParagraphSpacing !== 0)
+      ? [closeParagraph({ ...root, attrs: {} }), ...root.blocks]
+      : root.blocks;
+  if (textMarks.length)
+    for (const block of blocks) withTextMarks(block, textMarks);
   const lowered = lowerRichTextReferences(
     { type: 'doc', content: blocks } as CrystalTextDoc,
     fallback,
@@ -700,7 +1075,8 @@ export function parseRichText(
   errors.push(...lowered.errors);
   return {
     doc: canonicalizeTextDoc(lowered.doc),
-    errors,
+    errors: messages(),
+    problems,
     bindings: lowered.bindings,
   };
 }

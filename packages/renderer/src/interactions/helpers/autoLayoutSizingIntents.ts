@@ -30,7 +30,7 @@ export type AutoLayoutSizingRequest = { readonly axis: PhysicalAxis } & (
 
 export type AutoLayoutSizingRead = Omit<ResolveSceneTargetInput, 'target'>;
 
-/** The children of `parent` as resolved scene targets — occurrence layers for
+/** The children of `parent` as resolved scene targets: occurrence layers for
  * an instance, graph children otherwise. */
 function resolvedChildren(
   read: AutoLayoutSizingRead,

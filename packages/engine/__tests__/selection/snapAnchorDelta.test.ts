@@ -80,7 +80,7 @@ describe('snapAnchorDelta across the sign of the orientation', () => {
 /**
  * Exactly halfway between two stops.
  *
- * The tie rule is a DECISION, not a measurement — no probe pinned it down, and
+ * The tie rule is a DECISION, not a measurement; no probe pinned it down, and
  * the two obvious implementations disagree: rounding half toward +infinity
  * (what `Math.round` does) is monotonic, while rounding half AWAY FROM ZERO
  * makes the stop straddling zero twice as wide as every other one. These cases
@@ -139,7 +139,7 @@ describe('snapAnchorDelta resolves a tie toward the higher stop', () => {
  * Stated as two claims that together mean "nearest": the result sits on a
  * multiple of the step, and it is no further than half a step from the raw
  * target. Neither restates the implementation's arithmetic, and both follow the
- * constant rather than the frozen goldens — so retuning the interval
+ * constant rather than the frozen goldens, so retuning the interval
  * leaves this suite meaningful instead of merely passing.
  */
 const CORPUS_ORIENTATIONS = [
@@ -204,8 +204,8 @@ describe('snapAnchorDelta leaves the anchor untouched', () => {
 
 describe('snapAnchorDelta reads nothing but the orientation', () => {
   it('never touches the members, the bounds or the parent', () => {
-    // The snap rule is about the scope's ANGLE. Reaching for `bounds` — the
-    // pivot's home — or for `members` would couple it to a gesture it does not
+    // The snap rule is about the scope's ANGLE. Reaching for `bounds`, the
+    // pivot's home, or for `members` would couple it to a gesture it does not
     // own, and would make it undefined for a scope whose box is empty.
     const orientationOnly = new Proxy(anchorWith(7), {
       get(target, property, receiver) {

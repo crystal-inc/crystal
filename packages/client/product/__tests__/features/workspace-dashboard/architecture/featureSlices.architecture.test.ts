@@ -42,8 +42,7 @@ const ALLOWED_DEPENDENCIES = {
     'workspace-collection',
   ],
   drafts: ['personal'],
-  favorites: ['personal'],
-  personal: ['trash', 'workspace-collection'],
+  personal: ['workspace-collection'],
   'resource-transfer': ['shared'],
   'shared-with-me': ['personal'],
   trash: [],
@@ -55,7 +54,7 @@ const ALLOWED_DEPENDENCIES = {
   ],
   shared: [],
   // The sidebar is the navigation between projects, so it also carries the
-  // way to make one — the create-project dialog lives with its feature.
+  // way to make one: the create-project dialog lives with its feature.
   shell: ['projects', 'shared'],
   'workspace-actions': ['shared', 'resource-transfer'],
   'workspace-collection': ['shell', 'workspace-actions'],
@@ -63,7 +62,6 @@ const ALLOWED_DEPENDENCIES = {
 const EXPECTED_SOURCE_DIRECTORIES = [
   'dashboard',
   'drafts',
-  'favorites',
   'personal',
   'projects',
   'resource-transfer',

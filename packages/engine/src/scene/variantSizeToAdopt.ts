@@ -44,7 +44,7 @@ export function instanceOwnsSize(
  * exactly as it is.
  *
  * Variants of one component can be drawn at different sizes, and nothing
- * propagates a component's size to its instances — so an instance's box is
+ * propagates a component's size to its instances, so an instance's box is
  * otherwise indistinguishable from one the user chose. A switch is the one
  * moment where both variants are in hand and the question has an answer: an
  * instance still exactly the size the variant it is LEAVING says was never

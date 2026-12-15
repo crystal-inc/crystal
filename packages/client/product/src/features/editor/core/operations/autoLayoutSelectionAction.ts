@@ -4,7 +4,6 @@ import {
   getAutoLayoutConfig,
   hasComponent,
   resolvePropertyAvailability,
-  resolveTargetEditDecision,
   type EditTargetContext,
   type PropertyAvailability,
 } from '@repo/engine/nodes';
@@ -22,7 +21,6 @@ export function eligibleAutoLayoutNodeIds(
     const node = graph.getNode(id);
     if (
       !node ||
-      !resolveTargetEditDecision({ node }).enabled ||
       graph
         .getAncestors(id)
         .some((ancestor) => hasComponent(ancestor, 'instance'))

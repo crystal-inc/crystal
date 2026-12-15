@@ -10,7 +10,7 @@ const STORAGE_KEY: Record<CollectionKey, string> = {
 };
 
 /**
- * Turn a node's stored collection rows into LEGACY rows — the shape a document
+ * Turn a node's stored collection rows into LEGACY rows; the shape a document
  * persisted before item ids were mandatory has: same values, same order, no
  * `referenceId`. Writes straight into the graph's own Y.Doc (no engine write
  * path would ever drop an id), so the shadow rebuilds exactly as it would on
@@ -27,8 +27,7 @@ export function stripCollectionItemIds(
     yNodes: Y.Map<Y.Map<unknown>>;
   };
   const rows = yNodes.get(nodeId)?.get(STORAGE_KEY[collection]) as
-    | Y.Array<Y.Map<unknown>>
-    | undefined;
+    Y.Array<Y.Map<unknown>> | undefined;
   if (!rows) return;
   ydoc.transact(() => {
     for (const row of rows) {

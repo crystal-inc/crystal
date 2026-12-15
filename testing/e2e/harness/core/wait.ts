@@ -114,7 +114,7 @@ export async function waitUntilValue<Value>(
 
 /**
  * Generic "poll until this predicate holds" built on the same explicit
- * value/retryable/fatal engine as `waitUntilValue` — it inherits the identical
+ * value/retryable/fatal engine as `waitUntilValue`. It inherits the identical
  * timeout, driver/session-failure, and artifact-capture behavior. A thrown
  * predicate is fatal (a programming error), never a silent retry.
  */

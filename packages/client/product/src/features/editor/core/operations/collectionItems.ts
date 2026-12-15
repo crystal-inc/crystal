@@ -13,7 +13,7 @@ import {
 } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 /**
- * Internal logic for insertCollectionItem — pure work, no atomic boundary.
+ * Internal logic for insertCollectionItem: pure work, no atomic boundary.
  * Use `insertCollectionItem` (without underscore) from external callers.
  */
 async function _insertCollectionItem(
@@ -56,7 +56,7 @@ async function _insertCollectionItem(
 }
 
 /**
- * Internal logic for updateCollectionItem — pure work, no atomic boundary.
+ * Internal logic for updateCollectionItem: pure work, no atomic boundary.
  * Use `updateCollectionItem` (without underscore) from external callers.
  */
 async function _updateCollectionItem(
@@ -92,7 +92,7 @@ async function _updateCollectionItem(
 }
 
 /**
- * Internal logic for removeCollectionItem — pure work, no atomic boundary.
+ * Internal logic for removeCollectionItem: pure work, no atomic boundary.
  * Use `removeCollectionItem` (without underscore) from external callers.
  */
 async function _removeCollectionItem(
@@ -123,7 +123,7 @@ async function _removeCollectionItem(
 }
 
 /**
- * Canonical insertCollectionItem — appends (or inserts at `index`) a fill /
+ * Canonical insertCollectionItem: appends (or inserts at `index`) a fill /
  * stroke / effect onto a node's collection component. Returns failure when the
  * node id does not exist.
  */
@@ -147,7 +147,7 @@ export async function insertCollectionItem(
 }
 
 /**
- * Canonical updateCollectionItem — merges a partial onto the collection item
+ * Canonical updateCollectionItem: merges a partial onto the collection item
  * whose `referenceId` is `itemId` (fill / stroke / effect). Returns failure
  * when the node id does not exist; an unknown item id is a no-op (still `ok`).
  */
@@ -171,7 +171,7 @@ export async function updateCollectionItem(
 }
 
 /**
- * Canonical removeCollectionItem — removes the collection item whose
+ * Canonical removeCollectionItem: removes the collection item whose
  * `referenceId` is `itemId` (fill / stroke / effect). Returns failure when the
  * node id does not exist; an unknown item id is a no-op (still `ok`).
  */

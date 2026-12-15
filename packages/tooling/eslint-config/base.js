@@ -21,7 +21,7 @@ export const config = [
     },
     rules: {
       // `import.meta.env.DEV` / `.PROD` / `.MODE` / `.SSR` / `.BASE_URL` are Vite
-      // compile-time constants, not process environment variables — the rule cannot
+      // compile-time constants, not process environment variables: the rule cannot
       // tell the two apart. Declaring them in `turbo.json#globalEnv` instead would
       // be a lie with teeth: turbo would fold `process.env.DEV` into every cache
       // key, so a stray `DEV=1` in someone's shell would invalidate the whole
@@ -44,7 +44,7 @@ export const config = [
     },
   },
   {
-    // Tests favour fixture flexibility over strict typing — `any` is fine
+    // Tests favour fixture flexibility over strict typing: `any` is fine
     // for shaping mock data and asserting structural matches.
     files: ["**/__tests__/**", "**/*.test.{ts,tsx}"],
     rules: {

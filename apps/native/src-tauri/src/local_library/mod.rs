@@ -23,6 +23,3 @@ mod dev_account;
 mod registry;
 #[cfg(target_os = "macos")]
 mod wire;
-
-#[cfg(target_os = "macos")]
-mod migration;

@@ -39,7 +39,7 @@ import { createTestNode } from '@repo/engine/testing';
  * AND the resolved values landing on the node properties.
  *
  * These are unit tests in the sense that they don't render React or hit
- * real persistence — but they do exercise the production wiring
+ * real persistence, but they do exercise the production wiring
  * (currentDoc + scene-store shim + engine writeResolvedValue) end-to-end
  * inside a single in-memory doc.
  */
@@ -72,7 +72,7 @@ function makeSet(id: string, tokens: Record<string, Token>): TokenSet {
 /**
  * Seeds a text run into a text node's PM fragment so that mark-application
  * calls (`addMark`) have a non-zero range to stamp. Must be called after
- * `graph.addNode` — the factory's temp Y.Doc fragment is replaced on addNode,
+ * `graph.addNode`: the factory's temp Y.Doc fragment is replaced on addNode,
  * so we write into the graph's fragment via `updateComponent`.
  */
 async function seedTextRun(
@@ -131,7 +131,7 @@ async function applyComposite(
   return result.ok && result.value.ok;
 }
 
-describe('applyToken — atomic color → fill paint', () => {
+describe('applyToken: atomic color → fill paint', () => {
   it('binds resolved RGBA and clears the fill binding through its toggle lifecycle', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect', {
@@ -185,7 +185,7 @@ describe('applyToken — atomic color → fill paint', () => {
   });
 });
 
-describe('applyToken — typography (composite fanout)', () => {
+describe('applyToken: typography (composite fanout)', () => {
   it('binds 8 text fields and writes the resolved sub-values to each', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('text');
@@ -252,7 +252,7 @@ describe('applyToken — typography (composite fanout)', () => {
     // paragraphSpacing is a paragraph-level attr (Stage 1 PM schema refactor).
     expect(para?.attrs?.paragraphSpacing).toBe(12);
 
-    // Run-level marks — find the text run.
+    // Run-level marks: find the text run.
     const textRun = para?.content?.find((n) => n.type === 'text');
     const marksByType = new Map(
       textRun?.marks?.map((m) => [m.type, m.attrs]) ?? [],
@@ -274,7 +274,7 @@ describe('applyToken — typography (composite fanout)', () => {
       unit: 'px',
       value: 0.5,
     });
-    // textCase mark uses the engine vocabulary — the renderer's `applyTextCase`
+    // textCase mark uses the engine vocabulary: the renderer's `applyTextCase`
     // switch matches `'upper' | 'lower' | 'title' | 'small-caps'`. CSS-style
     // values from tokens would silently fall through the switch.
     expect(marksByType.get('textCase')?.value).toBe('upper');
@@ -320,7 +320,7 @@ describe('applyToken — typography (composite fanout)', () => {
   });
 });
 
-describe('applyToken — border (composite fanout to first stroke)', () => {
+describe('applyToken: border (composite fanout to first stroke)', () => {
   it('binds stroke paint + width and writes resolved values', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect', {
@@ -376,7 +376,7 @@ describe('applyToken — border (composite fanout to first stroke)', () => {
   });
 });
 
-describe('applyToken — shadow (composite fanout to first effect)', () => {
+describe('applyToken: shadow (composite fanout to first effect)', () => {
   it('binds 5 effect fields and writes resolved sub-values', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect', {
@@ -427,7 +427,7 @@ describe('applyToken — shadow (composite fanout to first effect)', () => {
   });
 });
 
-describe('clearBindingAt — atomic single-target detach', () => {
+describe('clearBindingAt: atomic single-target detach', () => {
   it('drops a single binding without needing token info', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect', {
@@ -474,7 +474,7 @@ describe('clearBindingAt — atomic single-target detach', () => {
 });
 
 // The Product apply path must write each resolved value and clear the whole fan-out.
-describe('applyToken — stroke width fan-out', () => {
+describe('applyToken: stroke width fan-out', () => {
   it('writes and removes a distinct binding for each of two unstamped strokes', async () => {
     const { doc, graph } = await setup();
     // Two strokes with NO referenceId (fresh strokes, widths 1 and 3).
@@ -506,7 +506,7 @@ describe('applyToken — stroke width fan-out', () => {
     );
 
     const strokes = graph.getNode(node.id)!.components.strokes!.strokes;
-    // BOTH strokes resolved to width 5 — the second loop did not clobber item 0.
+    // BOTH strokes resolved to width 5: the second loop did not clobber item 0.
     expect(strokes[0]!.weight).toEqual(uniformValue(5));
     expect(strokes[1]!.weight).toEqual(uniformValue(5));
 

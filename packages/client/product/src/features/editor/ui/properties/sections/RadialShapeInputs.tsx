@@ -8,7 +8,7 @@ import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /**
  * Radial-shape parameters for a polygon/star selection: a Count field (integer,
- * bounded [3, 60]) and — for stars only — a Star ratio field (a percent control
+ * bounded [3, 60]) and, for stars only, a Star ratio field (a percent control
  * over the model's [0.001, 1] inner ratio). Both reuse the shared numeric
  * `PropertyInput` (keyboard + scrub, min/max clamping); mixed selections render
  * the "Mixed" placeholder. Writes route through the canonical `radialShape`

@@ -3,35 +3,28 @@ export type Direction = 'ltr'; // future: | 'rtl' | 'auto'
 
 // Value unions mirror the engine schema marks. Defined here so the layout
 // pipeline doesn't have to import the PM schema module just for the type
-// definitions — the schema module re-exports the same shapes.
+// definitions: the schema module re-exports the same shapes.
 export type LineHeightValue =
   | { unit: 'auto' }
   | { unit: 'px'; value: number }
   | { unit: 'percent'; value: number };
 
 export type LetterSpacingValue =
-  | { unit: 'px'; value: number }
-  | { unit: 'percent'; value: number };
+  { unit: 'px'; value: number } | { unit: 'percent'; value: number };
 
 export type AutoResizeMode =
-  | 'fixed'
-  | 'auto-height'
-  | 'auto-width'
-  | 'auto-both';
+  'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
 export type VerticalAlign = 'top' | 'middle' | 'bottom';
 export type TextTruncation = 'none' | 'ending';
 export type TextAlign = 'left' | 'center' | 'right' | 'justify';
 export type TextCase = 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
 export type TextDecoration =
-  | 'none'
-  | 'underline'
-  | 'strike'
-  | 'underline-strike';
+  'none' | 'underline' | 'strike' | 'underline-strike';
 export type FontStyle = 'normal' | 'italic';
 
 /**
  * Per-glyph-run rendering parameters. One run is a contiguous slice of text
- * within a single line whose marks are identical — the layout pipeline produces
+ * within a single line whose marks are identical: the layout pipeline produces
  * runs ready for rendering.
  */
 export interface LayoutRun {
@@ -51,12 +44,12 @@ export interface LayoutRun {
   textDecorationThickness: number | null;
   textDecorationColor: string | null;
   textDecorationSkipInk: boolean | null;
-  /** Read-only — renderer does not currently surface a click affordance. */
+  /** Read-only: renderer does not currently surface a click affordance. */
   hyperlink: { type: 'url' | 'node'; value: string } | null;
   /**
    * ProseMirror document position where this run's text begins (inclusive).
    *
-   * `pm*` positions are in the SOURCE document's code unit space — they
+   * `pm*` positions are in the SOURCE document's code unit space. They
    * correspond to `sourceText` (pre-textCase), NOT the transformed `text`
    * that gets painted. Used by the editor caret/selection mapper to translate
    * between layout geometry and PM positions.
@@ -65,7 +58,7 @@ export interface LayoutRun {
   /**
    * ProseMirror document position where this run's text ends (exclusive).
    *
-   * Same coordinate space as `pmStart` — SOURCE code units, not transformed.
+   * Same coordinate space as `pmStart`: SOURCE code units, not transformed.
    * For contiguous runs that weren't sliced by the wrap pass:
    * `pmEnd - pmStart === sourceText.length`.
    *
@@ -88,7 +81,7 @@ export interface LayoutRun {
    * at render time.
    */
   inlineSize: number;
-  /** Resolved line-height in px (after unit/auto conversion) — block-axis size. */
+  /** Resolved line-height in px (after unit/auto conversion): block-axis size. */
   blockSize: number;
   glyphAdvances: readonly number[];
   graphemeToCodeUnit: readonly number[];
@@ -121,14 +114,14 @@ export interface LayoutLine {
   textAlign: TextAlign;
   /** Extra px to distribute across the line when textAlign='justify' AND this isn't the last line. */
   justifySlack: number;
-  /** Gap added ABOVE this line — paragraphSpacing or listSpacing from the surrounding block. */
+  /** Gap added ABOVE this line: paragraphSpacing or listSpacing from the surrounding block. */
   spacingAbove: number;
   /** True when this line was sliced + ellipsized by truncation. */
   isTruncated: boolean;
   /**
    * ProseMirror document position of the first glyph on this line (inclusive).
    * In SOURCE code units (mirrors `LayoutRun.pmStart`). For empty lines,
-   * equals `pmEnd` — the position inside the empty paragraph where a caret
+   * equals `pmEnd`: the position inside the empty paragraph where a caret
    * would sit.
    */
   pmStart: number;
@@ -142,7 +135,7 @@ export interface LayoutLine {
   blockStart: number;
   /** Sum of run inline sizes (no justify-slack baked in). */
   inlineSize: number;
-  /** Max run block size — line-box block size. */
+  /** Max run block size: line-box block size. */
   blockSize: number;
   direction: Direction;
 }
@@ -180,6 +173,6 @@ export interface LayoutOptions {
     readonly fontSize: number;
     readonly lineHeight: LineHeightValue;
   };
-  /** Base font size used by 'rem'/'em' resolution — currently unused, reserved. */
+  /** Base font size used by 'rem'/'em' resolution: currently unused, reserved. */
   baseFontSize?: number;
 }

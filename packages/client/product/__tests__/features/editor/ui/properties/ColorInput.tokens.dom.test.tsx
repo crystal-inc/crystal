@@ -66,7 +66,7 @@ async function bindBrand(
   );
 }
 
-describe('ColorInput — Tokens', () => {
+describe('ColorInput: Tokens', () => {
   it('edits HEX directly and opens tokens only through the separate icon', async () => {
     const { doc, user } = await renderFills();
     const input = screen.getByRole('textbox', {

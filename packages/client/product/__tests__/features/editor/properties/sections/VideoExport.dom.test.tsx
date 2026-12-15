@@ -1,11 +1,12 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach, beforeEach, vi } from 'vitest';
-import { screen, waitFor, cleanup } from '@testing-library/react';
+import { act, screen, waitFor, cleanup } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { ExportSection } from '@/features/editor/ui/properties/sections/ExportSection';
 import type { VideoExportInput } from '@/features/editor/core/operations/export/video/runVideoExport';
+import type { Fill, ProgramDefinition } from '@repo/paint';
 
 const mocks = vi.hoisted(() => ({
   run: vi.fn(),
@@ -30,25 +31,45 @@ vi.mock(
 );
 vi.mock('@/platform/saveFile', () => ({ saveFile: mocks.save }));
 
-async function renderRect(width = 100, height = 40, ids = ['rect']) {
+const TIMED: ProgramDefinition = {
+  id: 'timed',
+  name: 'Timed',
+  role: 'fill',
+  source: 'half4 main(float2 p) { return half4(fract(time)); }',
+  inputs: [],
+};
+const timedFill: Fill = {
+  paint: { type: 'program', programId: 'timed', inputs: {} },
+  opacity: 1,
+  visible: true,
+};
+
+/** `rect` and `rect2` animate (a program reading `time`); `still` does not. */
+async function renderRect(
+  width = 100,
+  height = 40,
+  ids = ['rect'],
+  expectVideo = true,
+) {
   const utils = await renderWithDoc(
     <PropertyPanelSelectionHarness ids={ids} component={ExportSection} />,
     {
       setup: (doc) => {
+        doc.programs.upsert(TIMED);
         const page = doc.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 0, y: 0, width, height, rotation: 0 },
-          }),
-          id: 'rect',
-        });
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 0, y: 0, width, height, rotation: 0 },
-          }),
-          id: 'rect2',
-        });
+        for (const [id, fills] of [
+          ['rect', [timedFill]],
+          ['rect2', [timedFill]],
+          ['still', []],
+        ] as const)
+          page.sceneGraph.addNode({
+            ...createNode('rect', {
+              transform: { x: 0, y: 0, width, height, rotation: 0 },
+              fills: { fills: [...fills] },
+            }),
+            id,
+          });
       },
     },
   );
@@ -56,6 +77,7 @@ async function renderRect(width = 100, height = 40, ids = ['rect']) {
     .getAllByRole('button', { name: 'Export' })
     .find((button) => button.hasAttribute('aria-expanded'))!;
   await utils.user.click(toggle);
+  if (expectVideo) await screen.findByRole('button', { name: 'Export video' });
   return utils;
 }
 
@@ -179,7 +201,7 @@ describe('video export control', () => {
     await renderRect(5000, 3000);
     expect(
       await screen.findByText(
-        'Video is limited to 4K (3840×2160) — lower the scale.',
+        'Video is limited to 4K (3840×2160). Lower the scale.',
       ),
     ).toBeTruthy();
     expect(
@@ -266,10 +288,86 @@ describe('video export control', () => {
   });
 
   it('offers no video control for a multi-selection', async () => {
-    await renderRect(100, 40, ['rect', 'rect2']);
+    await renderRect(100, 40, ['rect', 'rect2'], false);
     expect(screen.queryByRole('button', { name: 'Export video' })).toBeNull();
     expect(
       screen.getByRole('button', { name: 'Export selection' }),
     ).toBeTruthy();
+  });
+  it('offers no video control for a node that does not move', async () => {
+    await renderRect(100, 40, ['still'], false);
+    expect(
+      screen.getByRole('button', { name: 'Export Rectangle' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Export video' })).toBeNull();
+    expect(screen.queryByLabelText('Duration')).toBeNull();
+  });
+
+  it('drops the video control, and its settings, when the selection turns static', async () => {
+    const { user, rerender } = await renderRect();
+    const duration = screen.getByLabelText('Duration') as HTMLInputElement;
+    await user.click(duration);
+    await user.clear(duration);
+    await user.type(duration, '2');
+    await user.tab();
+    expect(duration.value).toBe('2.0');
+    rerender(
+      <PropertyPanelSelectionHarness
+        ids={['still']}
+        component={ExportSection}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Export video' })).toBeNull(),
+    );
+    expect(
+      screen.getByRole('combobox', { name: 'Export format' }).textContent,
+    ).toContain('PNG');
+    rerender(
+      <PropertyPanelSelectionHarness
+        ids={['rect']}
+        component={ExportSection}
+      />,
+    );
+    expect(
+      ((await screen.findByLabelText('Duration')) as HTMLInputElement).value,
+    ).toBe('5.0');
+  });
+
+  it('drops the video control, aborting a run, when its program stops moving', async () => {
+    let signal!: AbortSignal;
+    mocks.run.mockImplementation(
+      (input: VideoExportInput) =>
+        new Promise(() => {
+          signal = input.signal!;
+          input.onProgress?.(3, 150);
+        }),
+    );
+    const { user, doc } = await renderRect();
+    await user.click(screen.getByRole('button', { name: 'Export video' }));
+    await screen.findByText('Exporting 3 / 150');
+    // The definition stops reading `time`: the node no longer moves.
+    act(() => {
+      doc.programs.upsert({
+        ...TIMED,
+        source: 'half4 main(float2 p) { return half4(1); }',
+      });
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull(),
+    );
+    expect(signal.aborted).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Export video' })).toBeNull();
+  });
+
+  it('drops the video control when the moving layer is hidden', async () => {
+    const { doc } = await renderRect();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    act(() => {
+      graph.updateComponent('rect', 'appearance', { visible: false });
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Export video' })).toBeNull(),
+    );
   });
 });

@@ -43,8 +43,7 @@ export interface WorkspaceActionFailure {
 }
 
 export type WorkspaceCommandResult<T> =
-  | WorkspaceActionSuccess<T>
-  | WorkspaceActionFailure;
+  WorkspaceActionSuccess<T> | WorkspaceActionFailure;
 
 export interface WorkspaceActionCommitted<T = unknown> {
   readonly value: T;
@@ -58,24 +57,6 @@ export interface WorkspaceActionRunnerOptions {
 type CommittedListener = (event: WorkspaceActionCommitted) => void;
 
 const activeDocuments = new WeakSet<WorkspaceDoc>();
-const runnerDocuments = new WeakMap<WorkspaceActionRunner, WorkspaceDoc>();
-
-/** @internal Verifies both runtime provenance and exact document ownership. */
-export function isCanonicalWorkspaceActionRunnerFor(
-  runner: unknown,
-  doc: WorkspaceDoc,
-): runner is WorkspaceActionRunner {
-  try {
-    return (
-      runner instanceof WorkspaceActionRunner &&
-      Object.getPrototypeOf(runner) === WorkspaceActionRunner.prototype &&
-      !Object.prototype.hasOwnProperty.call(runner, 'run') &&
-      runnerDocuments.get(runner) === doc
-    );
-  } catch {
-    return false;
-  }
-}
 
 export class WorkspaceActionRunner {
   private readonly debugId = devTraceId('workspace-runner');
@@ -86,7 +67,6 @@ export class WorkspaceActionRunner {
 
   constructor(doc: WorkspaceDoc, options: WorkspaceActionRunnerOptions = {}) {
     this.doc = doc;
-    runnerDocuments.set(this, doc);
     this.ownerId = options.ownerId ?? `workspace-action-runner-${generateId()}`;
     devTrace('workspace-runner.created', () => ({
       runnerId: this.debugId,

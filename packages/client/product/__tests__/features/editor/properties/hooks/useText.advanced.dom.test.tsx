@@ -156,7 +156,7 @@ function setEditing(
 }
 
 beforeEach(() => {
-  // Each test resets editing state — leftovers from prior cases poison the read path.
+  // Each test resets editing state: leftovers from prior cases poison the read path.
   useEditingStore.setState({
     nodeId: null,
     cursorPos: 0,
@@ -167,7 +167,7 @@ beforeEach(() => {
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
-describe('useText — PM-range boundary semantics', () => {
+describe('useText: PM-range boundary semantics', () => {
   it('updates weights as the selection crosses, leaves, or reverses a bold boundary', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
@@ -213,7 +213,7 @@ describe('useText — PM-range boundary semantics', () => {
   });
 });
 
-describe('useText — paragraph attrs with range', () => {
+describe('useText: paragraph attrs with range', () => {
   it('reads the selected paragraph and detects mixed alignment across the break', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
@@ -239,7 +239,7 @@ describe('useText — paragraph attrs with range', () => {
   });
 });
 
-describe('useText — structural-value marks (lineHeight, letterSpacing)', () => {
+describe('useText: structural-value marks (lineHeight, letterSpacing)', () => {
   it('reads a uniform line height and flags different unit shapes across runs', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
@@ -264,14 +264,14 @@ describe('useText — structural-value marks (lineHeight, letterSpacing)', () =>
     graph.addNode({ ...createTestNode('text'), id: 't1' });
     seedOneParagraph(doc, graph, 't1', 'hello world');
     // Two separate writes producing identical-by-value objects (different refs).
-    // Cover the whole text including the space — otherwise the unmarked space
+    // Cover the whole text including the space; otherwise the unmarked space
     // would carry the default `{ px, 0 }` and trip MIXED on a structural-eq.
     const ls1: LetterSpacingValue = { unit: 'px', value: 2 };
     const ls2: LetterSpacingValue = { unit: 'px', value: 2 };
     applyMark(doc, graph, 't1', 'letterSpacing', ls1, { from: 1, to: 7 }); // "hello "
     applyMark(doc, graph, 't1', 'letterSpacing', ls2, { from: 7, to: 12 }); // "world"
 
-    // No editing — whole-doc reduction. Every run carries { px, 2 } — eqLetterSpacing returns true.
+    // No editing: whole-doc reduction. Every run carries { px, 2 }: eqLetterSpacing returns true.
     const { result } = renderHook(
       () => useText(useResolvedNodeTargets(['t1'])),
       { wrapper },
@@ -280,7 +280,7 @@ describe('useText — structural-value marks (lineHeight, letterSpacing)', () =>
   });
 });
 
-describe('useText — multiple marks within range', () => {
+describe('useText: multiple marks within range', () => {
   it('tracks mixed font size and weight independently after a mark changes', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
@@ -302,7 +302,7 @@ describe('useText — multiple marks within range', () => {
   });
 });
 
-describe('useText — reactivity', () => {
+describe('useText: reactivity', () => {
   it('updates with a live mark change and widens to the whole document when editing ends', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
@@ -325,7 +325,7 @@ describe('useText — reactivity', () => {
   });
 });
 
-describe('useText — multi-selection interactions with active editing', () => {
+describe('useText: multi-selection interactions with active editing', () => {
   it('editing one of multiple selected nodes: range scopes that node only, other nodes use whole-doc', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
@@ -360,13 +360,13 @@ describe('useText — multi-selection interactions with active editing', () => {
   });
 });
 
-describe('useText — applyTextMark op integration', () => {
+describe('useText: applyTextMark op integration', () => {
   it('applyTextMark with range writes ONLY to that range and the read reflects it', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
     seedOneParagraph(doc, graph, 't1', 'hello world');
 
-    // No editing, no range — whole-doc read.
+    // No editing, no range: whole-doc read.
     const { result } = renderHook(
       () => useText(useResolvedNodeTargets(['t1'])),
       { wrapper },
@@ -392,7 +392,7 @@ describe('useText — applyTextMark op integration', () => {
     expect(result.current!.fontWeight).toBe(400);
   });
 
-  it('applyTextMark without range fans out to the whole fragment — read is uniform', async () => {
+  it('applyTextMark without range fans out to the whole fragment: read is uniform', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
     seedOneParagraph(doc, graph, 't1', 'hello world');
@@ -434,7 +434,7 @@ describe('useText — applyTextMark op integration', () => {
     await waitFor(() => expect(result.current!.fontSize).toBe(32));
   });
 
-  it('successive range writes compose — last write wins on the overlap', async () => {
+  it('successive range writes compose: last write wins on the overlap', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
     seedOneParagraph(doc, graph, 't1', 'hello world');
@@ -502,14 +502,14 @@ describe('useText — applyTextMark op integration', () => {
     // After the write, the panel reading the same range should reflect 24.
     await waitFor(() => expect(result.current!.fontSize).toBe(24));
 
-    // Switch the selection to "world" — input now shows the default 16 (untouched).
+    // Switch the selection to "world": input now shows the default 16 (untouched).
     setEditing('t1', 7, 12);
     rerender();
     expect(result.current!.fontSize).toBe(16);
   });
 });
 
-describe('useText — empty / degenerate cases', () => {
+describe('useText: empty / degenerate cases', () => {
   it('empty selection range (from === to) reads marks at the cursor position', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
@@ -535,7 +535,7 @@ describe('useText — empty / degenerate cases', () => {
     applyMark(doc, graph, 't1', 'fontWeight', 700, { from: 1, to: 6 });
 
     // No PM range info → cursor mode at the store's `cursorPos` (default 0).
-    // Position 0 sits BEFORE the first paragraph's open tag — no enclosing
+    // Position 0 sits BEFORE the first paragraph's open tag: no enclosing
     // text run, so `$pos.marks()` is empty and the panel reports the default
     // weight 400. This is the natural cursor-mode read; clamping to a
     // mid-paragraph position would be a UI choice, not a hook responsibility.

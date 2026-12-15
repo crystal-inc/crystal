@@ -1,17 +1,17 @@
-//! Offscreen node export (X2 — Phase-7 export): render a node's subtree to an
+//! Offscreen node export (X2: Phase-7 export): render a node's subtree to an
 //! offscreen Skia surface at `scale`× its world VISUAL bounds and encode it as
 //! PNG or JPEG. The bytes are pixel-identical to what the on-screen canvas
 //! paints, because the bake reuses the SAME `paint_subtree` walk (via
-//! `paint_export_subtree`) that the tile raster + variant snapshots use — this
+//! `paint_export_subtree`) that the tile raster + variant snapshots use. This
 //! file computes bounds/size, allocates the surface, and wires request-local
 //! retained providers before encoding.
 //!
 //! The Export button / context-menu / plugin `exportNode` façade call this
 //! through the wasm `export_node` FFI (`wasm_api::export`). SVG export is a separate,
-//! pure-engine serialization path (X1) — this is ONLY the raster (PNG/JPG) half.
+//! pure-engine serialization path (X1). This is ONLY the raster (PNG/JPG) half.
 //!
-//! BUDGETED AND RESUMABLE. `export_node` / `export_region` do not produce bytes —
-//! they START a job (`job::ExportJob`, held on `RenderState`). The caller then
+//! BUDGETED AND RESUMABLE. `export_node` / `export_region` do not produce bytes.
+//! They START a job (`job::ExportJob`, held on `RenderState`). The caller then
 //! drives it exactly as it drives the frame loop: `export_step(budget_ms, clock)`
 //! advances one active job within a deadline. Stable ids expose explicit status
 //! and terminal outcomes while accepted requests retain their logical revision.
@@ -35,21 +35,21 @@ use crate::scene::shapes_pool::{
 pub(super) const EXPORT_FORMAT_PNG: u32 = 0;
 pub(super) const EXPORT_FORMAT_JPEG: u32 = 1;
 /// No encoding: straight (unpremultiplied) RGBA8, row-major, top row first,
-/// `width · height · 4` bytes — the artifact's geometry gives the size. A video
+/// `width · height · 4` bytes, the artifact's geometry gives the size. A video
 /// encoder's frame input.
 pub(super) const EXPORT_FORMAT_RGBA: u32 = 2;
 
 /// Encoder quality for the default opaque region (preview) bake. Dashboard
 /// cards are displayed at small sizes, so this trades a lossless
 /// encoder for a frame: measured on the bench scenes, PNG deflate costs 15–19 ms
-/// and JPEG 2 ms on the identical image — and PNG's cost is the one phase of an
+/// and JPEG 2 ms on the identical image, and PNG's cost is the one phase of an
 /// export that cannot be divided across frames.
 ///
 /// This constant must never be read by `export_node`: the user's export owns its
 /// own format and quality, and no preview decision may reach it.
 pub(super) const PREVIEW_JPEG_QUALITY: u32 = 85;
 
-/// A fixed offscreen camera and output region — the request every host hands to
+/// A fixed offscreen camera and output region: the request every host hands to
 /// `RenderState::export_region`, whether it arrives over the wasm FFI or the
 /// native IPC channel. Kept as one value so the two hosts cannot drift in
 /// argument order, and so neither call site needs seven positional floats.
@@ -121,15 +121,15 @@ fn region_export_geometry(request: RegionExportRequest) -> Option<RegionExportGe
     })
 }
 
-/// The offscreen export texture cap — the same 4096² device limit the snapshot
+/// The offscreen export texture cap: the same 4096² device limit the snapshot
 /// bake honors. A `bounds × scale` device size exceeding it in either axis is
 /// rejected, NEVER silently downscaled to a wrong-resolution image.
 pub(super) const MAX_EXPORT_PX: i32 = 4096;
 
-/// Map the FFI format code to a Skia encoder. `None` for an unknown code — the
+/// Map the FFI format code to a Skia encoder. `None` for an unknown code: the
 /// caller returns `Rejected` rather than silently defaulting to some format. PDF
 /// is intentionally absent (the web Skia build lacks
-/// the `pdf` feature — a documented v1 gap; the UI disables it).
+/// the `pdf` feature: a documented v1 gap; the UI disables it).
 pub(super) fn export_encoded_format(format: u32) -> Option<EncodedImageFormat> {
     match format {
         EXPORT_FORMAT_PNG => Some(EncodedImageFormat::PNG),
@@ -143,7 +143,7 @@ pub(super) fn raster_export_format_supported(format: u32) -> bool {
     format == EXPORT_FORMAT_RGBA || export_encoded_format(format).is_some()
 }
 
-/// Node `id`'s WORLD VISUAL bounds `(origin_x, origin_y, w, h)` — its rotated
+/// Node `id`'s WORLD VISUAL bounds `(origin_x, origin_y, w, h)`: its rotated
 /// world transform box inflated by `painted_outset` (max stroke outset + effect
 /// padding + arrowhead reach), so a thick outside stroke or a drop shadow is not
 /// clipped by the export edge. v1 clips to the node's own box (`contentsOnly =
@@ -364,7 +364,7 @@ pub(crate) fn slice_raster_geometry(w: f32, h: f32, scale: f32) -> Option<SliceR
 }
 
 /// The composed WORLD matrix of `id`'s PARENT chain (root-down, EXCLUDING `id`'s
-/// own local matrix — `paint_subtree` applies that itself). Mirrors the crate's
+/// own local matrix: `paint_subtree` applies that itself). Mirrors the crate's
 /// established world-matrix walk (`shapes_pool::parent_world_affine` /
 /// `effects::backdrop::backdrop_world_matrix`) but builds a `skia_safe::Matrix`
 /// directly, since the export paint composes it with the world→surface CTM. The
@@ -433,9 +433,9 @@ mod resource_admission_tests_metal;
 ///     reached the canvas, so the node painted off the `dw × dh` surface).
 ///
 /// Each test builds a `RenderState`, drives the scene, calls `export_node`, and
-/// counts opaque pixels in the decoded PNG — a blank export is ~0 opaque px.
+/// counts opaque pixels in the decoded PNG: a blank export is ~0 opaque px.
 ///
-/// It also carries the job's BUDGET INVARIANT — that no step advances more than
+/// It also carries the job's BUDGET INVARIANT. That no step advances more than
 /// one indivisible unit of work past a spent deadline. That one lives here rather
 /// than beside its siblings in `tests/export_resumable_metal.rs` because it is
 /// stated in units: it reads the chunk sizes in `job.rs` and the job's own work

@@ -245,7 +245,14 @@ describe('isGenuineAbortSignal', () => {
         proxyResult = freshBoundary.isGenuineAbortSignal(proxy);
       }).not.toThrow();
       expect(proxyResult).toBe(false);
-      expect(traps.getOwnPropertyDescriptor).toHaveBeenCalledTimes(1);
+      // A private-field brand check rejects the proxy without a trap; an
+      // older DOM reached one throwing trap. Either way the error is swallowed.
+      expect(
+        Object.values(traps).reduce(
+          (calls, trap) => calls + trap.mock.calls.length,
+          0,
+        ),
+      ).toBeLessThanOrEqual(1);
     } finally {
       contentWindow?.close();
       iframe?.remove();

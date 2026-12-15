@@ -20,7 +20,7 @@ export interface DocumentComponentEntry {
   readonly folder: string | null;
   /** The name inside its folder. */
   readonly label: string;
-  /** The variant an instance shows by default — what a preview draws. */
+  /** The variant an instance shows by default: what a preview draws. */
   readonly defaultVariantId: string;
   readonly variantCount: number;
   /** Instances of this component across the document. */
@@ -33,7 +33,7 @@ export interface DocumentComponentEntry {
 
 /** One folder of the Components tree: its subfolders, then its components. */
 export interface ComponentFolderNode {
-  /** The folder's own name — the last segment of its path. */
+  /** The folder's own name: the last segment of its path. */
   readonly name: string;
   /** The full path (`Forms/Inputs`); '' for the root. */
   readonly path: string;

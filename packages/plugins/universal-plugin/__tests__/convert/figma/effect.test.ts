@@ -29,7 +29,7 @@ describe('figmaConverter effect round-trip (effectToNeutral ∘ effectToHost)', 
       offset: { x: -1, y: -2 },
       radius: 6,
     };
-    // #112233ff (opaque) folds to #112233 on read-back — figma emits no alpha pair at a=1.
+    // #112233ff (opaque) folds to #112233 on read-back: figma emits no alpha pair at a=1.
     expect(rt(e)).toEqual<NeutralEffect>({ ...e, color: '#112233' });
   });
 
@@ -100,7 +100,7 @@ describe('figmaConverter effect round-trip (effectToNeutral ∘ effectToHost)', 
   });
 });
 
-describe('figmaConverter effect — never-silent loud degrade', () => {
+describe('figmaConverter effect: never-silent loud degrade', () => {
   it('effectToNeutral throws Unavailable for a non-NORMAL shadow blendMode (no neutral shape)', () => {
     // The neutral Effect carries no blendMode, so a figma shadow with a real blend
     // (MULTIPLY here) cannot round-trip → typed Unavailable, never a silent drop.

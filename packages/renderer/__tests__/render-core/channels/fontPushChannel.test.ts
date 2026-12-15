@@ -225,7 +225,7 @@ describe('fontPushChannel', () => {
     }
   });
 
-  it('is safe to omit onFontPushed — existing deps literals with nothing to invalidate need not supply it', () => {
+  it('is safe to omit onFontPushed, existing deps literals with nothing to invalidate need not supply it', () => {
     const registerFont = vi.fn();
     const channel = createFontPushChannel({
       getCore: () => ({ registerFont }),
@@ -249,12 +249,12 @@ describe('fontPushChannel', () => {
   });
 });
 
-describe('fontPushChannel — invalidates the text-intrinsic-size cache on font arrival', () => {
+describe('fontPushChannel: invalidates the text-intrinsic-size cache on font arrival', () => {
   /**
    * The exact production bug: `loadDocumentFonts` is fire-and-forget, so the
    * FIRST geometry projection measures against render-core's fallback face
    * and caches that answer. `constraintWidth` is `Infinity` for auto-* modes,
-   * so nothing about the box itself ever forces a re-measurement — only a
+   * so nothing about the box itself ever forces a re-measurement: only a
    * text edit would. The font then arrives on this channel;
    * without `onFontPushed` wired to clear the cache, the box would stay wrong
    * forever even though paint has already corrected itself.
@@ -279,7 +279,7 @@ describe('fontPushChannel — invalidates the text-intrinsic-size cache on font 
     const box = { width: 300, height: 80 };
 
     // Stands in for render-core: measures against a NARROW fallback face
-    // until the real (wider) one has been pushed — same shape as the real
+    // until the real (wider) one has been pushed; same shape as the real
     // provider, whose answer genuinely changes once render-core's font table
     // gains the face.
     let fontIsResident = false;
@@ -307,7 +307,7 @@ describe('fontPushChannel — invalidates the text-intrinsic-size cache on font 
     expect(boxBefore.width).toBe(200);
 
     // Re-measuring immediately, with nothing having changed, must hit the
-    // cache — this is what makes the LATER re-measurement meaningful rather
+    // cache. This is what makes the LATER re-measurement meaningful rather
     // than a channel that simply never caches.
     const stillCached = measureTextIntrinsic(
       provider,
@@ -329,7 +329,7 @@ describe('fontPushChannel — invalidates the text-intrinsic-size cache on font 
     } as unknown as FontPushChannelDeps);
     const dispose = channel.install();
 
-    // The font finishes loading — render-core's font table now has the real
+    // The font finishes loading: render-core's font table now has the real
     // face, and this is the channel's own signal that it does.
     fontIsResident = true;
     registry.listener?.({

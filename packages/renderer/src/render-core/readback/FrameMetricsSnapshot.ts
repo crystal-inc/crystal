@@ -9,17 +9,17 @@
  * numbers are diffable against the native baselines.
  *
  * {@link parseFrameMetrics} is PURE so it can be unit-tested against a hand-built
- * buffer that pins this decoder to the Rust encoder's byte layout — any drift
+ * buffer that pins this decoder to the Rust encoder's byte layout: any drift
  * fails the test instead of silently mis-reading the heap.
  */
 
 /**
- * Per-kind + per-op draw tally for ONE frame — the drill-down attribution behind
+ * Per-kind + per-op draw tally for ONE frame: the drill-down attribution behind
  * a profiler spike. Mirrors render-core's `metrics::PaintBreakdown`. Captured every
  * frame (cheap saturating counters) but NOT a headline number: the profiler shows
  * it only when the user clicks into a spike. `rect`…`text` count SHAPES painted
  * (per node kind); `solidFills`…`blurLayers` count the draw OPERATIONS those shapes
- * issued (one shape can emit several — e.g. a frame with a fill, a stroke, a clip,
+ * issued (one shape can emit several, e.g. a frame with a fill, a stroke, a clip,
  * and a drop shadow bumps four op counters + `frame`).
  */
 export interface PaintBreakdown {
@@ -47,7 +47,7 @@ export interface PaintBreakdown {
   blurLayers: number;
 }
 
-/** All-zero {@link PaintBreakdown} — the default when a buffer predates the block. */
+/** All-zero {@link PaintBreakdown}: the default when a buffer predates the block. */
 export const PAINT_BREAKDOWN_ZERO: PaintBreakdown = {
   rect: 0,
   frame: 0,
@@ -98,7 +98,7 @@ export interface FrameMetricsSnapshot {
   effectRebakes: number;
   /** Variant SNAPSHOTS baked this frame (re-bakes; a cached/shared blit is 0). */
   instanceRebakes: number;
-  /** Candidate nodes VISITED across all painted tiles — the tiling-gate number. */
+  /** Candidate nodes VISITED across all painted tiles: the tiling-gate number. */
   paintWalkNodes: number;
   /** `1` if the timesliced settle-reindex cursor was active this frame. */
   reindexActive: number;
@@ -130,12 +130,12 @@ export interface FrameMetricsSnapshot {
   instanceSnapshotUs: number;
   /**
    * µs laying out text nodes in the pre-pass (`layout_text_nodes`). DISJOINT from
-   * {@link overrideTextUs} — the instance-override text pass is timed separately, so
+   * {@link overrideTextUs}: the instance-override text pass is timed separately, so
    * the two never double-count.
    */
   textLayoutUs: number;
   /**
-   * µs laying out INSTANCE-OVERRIDE text (`layout_override_text_nodes`) — the
+   * µs laying out INSTANCE-OVERRIDE text (`layout_override_text_nodes`): the
    * `characters` override an instance applies to a text node inside its variant
    * subtree. Split out of {@link textLayoutUs} because the pass walks every
    * instance's variant subtree with no viewport cull and no budget: its cost scales
@@ -155,7 +155,7 @@ export interface FrameMetricsSnapshot {
   /**
    * µs upgrading DEFERRED image assets after submit (`upgrade_deferred_assets`).
    * The placeholder-then-upgrade path decodes a never-decoded asset AFTER the visible
-   * frame is submitted, and the FIRST such decode is budget-exempt — so this pass
+   * frame is submitted, and the FIRST such decode is budget-exempt, so this pass
    * alone can run into the hundreds of milliseconds on the frame that introduces a
    * heavy image, while every other timer stays small. ~0 once the referenced assets
    * are resident.
@@ -179,7 +179,7 @@ export interface FrameMetricsSnapshot {
   /**
    * µs in the CONTENT-STALENESS diagnostic scan that produces
    * {@link staleContentTiles} / {@link visibleCachedTiles}. Pure observability work
-   * charged to every frame — measured so the instrument's own cost is visible rather
+   * charged to every frame: measured so the instrument's own cost is visible rather
    * than hidden inside the frame total.
    */
   stalenessUs: number;
@@ -233,7 +233,7 @@ export interface FrameMetricsSnapshot {
    */
   imageUploads: number;
   /**
-   * Visible tiles with NO cached texture at this frame's schedule time — content
+   * Visible tiles with NO cached texture at this frame's schedule time: content
    * the user SEES blank until the frame paints it. Non-zero on a frame that wakes
    * after a long idle gap is the "tiles only appear on interaction" symptom made
    * measurable; 0 on a settled view means the whole visible region is cached.
@@ -242,7 +242,7 @@ export interface FrameMetricsSnapshot {
   /**
    * Blit STRETCH × 1000 (blur proxy): `live_scale / bake_scale × 1000`. 1000 =
    * tiles baked at the live scale (perfectly sharp); > 1000 = upscaled stale tiles
-   * (blurry — e.g. 1400 = 1.4× soft); < 1000 = downscaled (sharp/supersampled).
+   * (blurry, e.g. 1400 = 1.4× soft); < 1000 = downscaled (sharp/supersampled).
    * Stuck > 1000 across a settled view = a re-tile that should have fired but
    * didn't (cross-check `reindexActive`). The direct zoom-sharpness signal.
    */
@@ -256,7 +256,7 @@ export interface FrameMetricsSnapshot {
   /** Cached tiles composed to the screen this frame (denominator for ghosts). */
   tilesBlitted: number;
   /**
-   * Of {@link tilesBlitted}, how many were drawn with a STALE bake factor — tiles
+   * Of {@link tilesBlitted}, how many were drawn with a STALE bake factor: tiles
    * baked at a different scale than the current band, stretch-blitted as ghosts.
    * Non-zero during a zoom is normal; non-zero on the LAST frame before the loop
    * sleeps = the screen is stuck showing ghosts (the "larger element reappears").
@@ -273,31 +273,31 @@ export interface FrameMetricsSnapshot {
    * Visible cached tiles whose PAINTED content no longer matches the live scene
    * this frame: the per-tile content fingerprint (node-set + effective geometry)
    * stamped at bake ≠ recomputed now. A node moved / resized inside the tile's
-   * region but the tile was never re-baked, so it blits stale pixels — THE direct
+   * region but the tile was never re-baked, so it blits stale pixels: THE direct
    * signal for a drag trail / "weird trail left behind". Non-zero on the LAST
    * frame before the loop sleeps = a trail is STUCK on screen (re-bake never
    * fired). Cross-check against {@link visibleCachedTiles} for the ratio.
    */
   staleContentTiles: number;
-  /** Cached tiles projecting on-screen this frame — denominator for {@link staleContentTiles}. */
+  /** Cached tiles projecting on-screen this frame: denominator for {@link staleContentTiles}. */
   visibleCachedTiles: number;
   // ── phantom-pixel detection (general correctness probe, opt-in) ────────────
   /**
    * GENERAL phantom-content count: pixels where a visible cached tile differs from
    * a FRESH, clean re-bake of the same tile (beyond an AA threshold). Non-zero =
-   * the screen shows content a correct render would NOT produce — a drag/pan TRAIL,
+   * the screen shows content a correct render would NOT produce: a drag/pan TRAIL,
    * a ghost, stale residue (or, inversely, missing content). Unlike the scene/scale/
    * content-hash metrics, this compares actual PIXELS, so it catches paint-
    * correctness bugs invisible to those. Runs only while the phantom-check toggle is
    * on AND the view is at rest; tiles with ASYNC content (images / text / instances
-   * / effects) are excluded to avoid FOUT/decode false positives. 0 when off — pair
+   * / effects) are excluded to avoid FOUT/decode false positives. 0 when off: pair
    * with {@link phantomChecked} to tell "verified clean" from "not checked".
    */
   phantomPixels: number;
   /** `1` if the phantom probe actually RAN this frame (toggle on + at rest), else `0`. */
   phantomChecked: number;
   /**
-   * µs spent in the phantom-pixel probe this frame — its OWN per-pass timing,
+   * µs spent in the phantom-pixel probe this frame: its OWN per-pass timing,
    * counted toward render cost but NOT folded into {@link tilePaintUs}. The probe
    * re-bakes every visible sync tile + reads each back (real main-thread work); the
    * split keeps enabling it from making tile-paint read as scene cost. 0 when off.
@@ -307,14 +307,14 @@ export interface FrameMetricsSnapshot {
   /**
    * The per-kind + per-op draw tally for this frame ({@link PaintBreakdown}). Always
    * present (zero-filled when the wasm predates the block); surfaced in the profiler
-   * only when the user drills into a spike. Tells WHAT the paint pass drew — which
-   * node kinds, how many fills / strokes / glyph runs / shadows / clips / blur layers
-   * — so a `tilePaintUs` spike has an explanation, not just a magnitude.
+   * only when the user drills into a spike. Tells WHAT the paint pass drew (which
+   * node kinds, how many fills / strokes / glyph runs / shadows / clips / blur layers)
+   * so a `tilePaintUs` spike has an explanation, not just a magnitude.
    */
   paint: PaintBreakdown;
   // ── text pre-pass instrumentation (layout-cull investigation) ──────────────
   /**
-   * Text nodes the `layout_text_nodes` pre-pass ITERATED this frame — the O(N) scan
+   * Text nodes the `layout_text_nodes` pre-pass ITERATED this frame: the O(N) scan
    * cost driver behind {@link textLayoutUs}. Scales with the doc's text-node count,
    * not with how many actually changed.
    */
@@ -322,12 +322,12 @@ export interface FrameMetricsSnapshot {
   /**
    * Of {@link textNodesScanned}, how many were actually (re)LAID OUT this frame
    * (cache-miss). A frame with `scanned` large but `laidOut` ~0 is PURE scan
-   * overhead — the pre-pass paying O(all text) to lay out O(0). The direct proof
+   * overhead: the pre-pass paying O(all text) to lay out O(0). The direct proof
    * that the text cost is unconditional, not proportional to real layout work.
    */
   textNodesLaidOut: number;
   /**
-   * Previous-generation tile snapshots still live at frame end — the coverage-aware
+   * Previous-generation tile snapshots still live at frame end: the coverage-aware
    * retain under-layer that bridges the zoom-settle so the periphery never blanks.
    * > 0 during a settle = the retain is active + covering; 0 while
    * {@link blankVisibleTiles} > 0 = it isn't populating (settle path not firing, or a
@@ -345,7 +345,7 @@ export interface FrameMetricsSnapshot {
   /**
    * The render thread's OWN frame, on a host that has one. Present only on the
    * native host, where `render()` posts a frame to a self-scheduling thread and
-   * returns — so nothing in this snapshot's other fields describes the rate the
+   * returns, so nothing in this snapshot's other fields describes the rate the
    * canvas presents at.
    *
    * `null`/absent means "this host does not produce it", which is deliberately
@@ -372,7 +372,7 @@ export interface FrameMetricsSnapshot {
 }
 
 /**
- * The native GPU channel's reportable state — the number plus everything needed
+ * The native GPU channel's reportable state: the number plus everything needed
  * to read it honestly.
  *
  * Three states and not one of them is a bare zero: a target with no command
@@ -396,11 +396,11 @@ export interface NativeGpuMetrics {
   readonly gpuMs: number | null;
   /** The presented-frame ordinal this measurement belongs to. */
   readonly frameId: number;
-  /** Presented frames at read time minus {@link frameId} — the join distance. */
+  /** Presented frames at read time minus {@link frameId}: the join distance. */
   readonly lagFrames: number;
   /** Measurements taken since the render thread started. */
   readonly sampledFrames: number;
-  /** Brackets abandoned — a climbing count means this target resists timing. */
+  /** Brackets abandoned: a climbing count means this target resists timing. */
   readonly droppedSamples: number;
 }
 
@@ -420,7 +420,7 @@ export interface NativeGpuMetrics {
  *  └──────────── presentToPresentMs ─────────────────────────────────────────┘
  * ```
  *
- * The four phases TILE the interval exactly — `betweenFrames + nextDrawable +
+ * The four phases TILE the interval exactly: `betweenFrames + nextDrawable +
  * render + present === presentToPresent`. Three of them would not: the loop
  * spends real time between frames applying commits and deltas, and a split that
  * omitted it would leave the largest bucket on a busy canvas unnamed.
@@ -447,7 +447,7 @@ export interface NativePresentMetrics {
   /**
    * Previous present → this cycle's `begin_frame` entry: applying frame commits,
    * chrome and deltas, stepping exports, failed drawable attempts, and idle. The
-   * loop's other life — not renderer work.
+   * loop's other life, not renderer work.
    */
   readonly betweenFramesMs: number;
   /**
@@ -456,9 +456,9 @@ export interface NativePresentMetrics {
    * by the display", and the two have completely different fixes.
    */
   readonly nextDrawableMs: number;
-  /** `RenderState::render` — decode, text layout, tile paint, blit. */
+  /** `RenderState::render`: decode, text layout, tile paint, blit. */
   readonly renderMs: number;
-  /** `end_frame` — `flush_and_submit` plus presenting the drawable. */
+  /** `end_frame`: `flush_and_submit` plus presenting the drawable. */
   readonly presentMs: number;
   /** Cycles that reached `end_frame` since the render thread started. */
   readonly presentedFrames: number;
@@ -468,7 +468,7 @@ export interface NativePresentMetrics {
 
 /**
  * Fixed serialized byte size of the `read_frame_metrics` buffer. MUST match the
- * Rust `FRAME_METRICS_BYTES` constant used by `wasm_api::frame` — the byte offsets are
+ * Rust `FRAME_METRICS_BYTES` constant used by `wasm_api::frame`: the byte offsets are
  * enumerated field-by-field in the layout table below (u32 = 4, f64 = 8). The
  * writer and this reader are CO-DEPLOYED (same repo, dist rebuilt in the same
  * commit); the length-gate constants below guard a short buffer, they are NOT a
@@ -492,7 +492,7 @@ export const FRAME_METRICS_PROGRAM_BYTES = 340;
 export const FRAME_METRICS_PROGRAM_DENSITY_BYTES = 344;
 
 /**
- * Layout size through the frame-timing residual-closure block — everything that
+ * Layout size through the frame-timing residual-closure block. Everything that
  * existed before the program counters (`programLiveVisible` … `programEffectBakes`).
  * A buffer this long but shorter than {@link FRAME_METRICS_PROGRAM_BYTES} is an
  * older wasm: the program counters read 0.
@@ -500,7 +500,7 @@ export const FRAME_METRICS_PROGRAM_DENSITY_BYTES = 344;
 export const FRAME_METRICS_RESIDUAL_BYTES = 328;
 
 /**
- * Layout size through the retained-VRAM f64 — everything that existed before the
+ * Layout size through the retained-VRAM f64. Everything that existed before the
  * frame-timing residual-closure block (`overrideTextUs` … `unattributedFrameUs`).
  * A buffer this long but shorter than {@link FRAME_METRICS_RESIDUAL_BYTES} is an
  * older wasm: the six residual fields read 0.
@@ -553,7 +553,7 @@ export const FRAME_METRICS_BASE_BYTES = 156;
 /**
  * Decode render-core's `read_frame_metrics` buffer into a typed snapshot.
  *
- * Byte layout (all little-endian — matches the packer used by `wasm_api::frame`'s
+ * Byte layout (all little-endian: matches the packer used by `wasm_api::frame`'s
  * `read_frame_metrics`). Counts are u32; byte figures are f64:
  *
  *   off  type  field
@@ -607,7 +607,7 @@ export const FRAME_METRICS_BASE_BYTES = 156;
  *   ── phantom-pixel detection (general correctness probe, opt-in) ──
  *   192  u32   phantomPixels        (pixels where a cached tile ≠ its clean re-bake)
  *   196  u32   phantomChecked       (1 if the probe ran this frame, else 0)
- *   200  u32   phantomUs            (probe timing — its own pass, not folded into tilePaint)
+ *   200  u32   phantomUs            (probe timing: its own pass, not folded into tilePaint)
  *   ── paint breakdown (per-kind + per-op draw tally → snap.paint) ──
  *   204  u32   paint.rect           ┐ 11 per-KIND shape counts
  *   …                               ┘ (frame, ellipse, line, arrow, path, slice, section, image, instance, text)
@@ -620,11 +620,11 @@ export const FRAME_METRICS_BASE_BYTES = 156;
  *   296  f64   vramRetainedEst      (upper estimate, not an additive pool)
  *   ── frame-timing residual closure: the five passes the renderer audit
  *      flagged as untimed, then the leftover made explicit ──
- *   304  u32   overrideTextUs       (layout_override_text_nodes — no cull, no budget)
- *   308  u32   assetUpgradeUs       (upgrade_deferred_assets — first decode budget-exempt)
- *   312  u32   evictionUs           (cross-pool eviction — GPU sync + whole-pool walk)
+ *   304  u32   overrideTextUs       (layout_override_text_nodes: no cull, no budget)
+ *   308  u32   assetUpgradeUs       (upgrade_deferred_assets: first decode budget-exempt)
+ *   312  u32   evictionUs           (cross-pool eviction: GPU sync + whole-pool walk)
  *   316  u32   housekeepingUs       (post-frame cache sweeps)
- *   320  u32   stalenessUs          (count_content_staleness — the diagnostic's own cost)
+ *   320  u32   stalenessUs          (count_content_staleness: the diagnostic's own cost)
  *   324  u32   unattributedFrameUs  (totalFrameUs − Σ passes)
  *   ── agent-written programs ──
  *   328  u32   programLiveVisible   (live program nodes on screen this logical frame)
@@ -636,7 +636,7 @@ export const FRAME_METRICS_BASE_BYTES = 156;
  * Length-tolerant by design (append-only readback): a buffer at least
  * {@link FRAME_METRICS_BASE_BYTES} long is parsed; the bake-together snapshot
  * diagnostics (offsets ≥ 164) are read only when the buffer carries them, so a
- * parser paired with an OLDER wasm (164-byte readback) still works — the new
+ * parser paired with an OLDER wasm (164-byte readback) still works: the new
  * fields default to 0. Only a buffer shorter than the base throws (real drift).
  */
 export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
@@ -730,12 +730,12 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
 
 /**
  * Read the 20-u32 paint-breakdown block (offset 208) into a {@link PaintBreakdown}.
- * Order MUST match the Rust packing used by `wasm_api::frame::read_frame_metrics` — 11
+ * Order MUST match the Rust packing used by `wasm_api::frame::read_frame_metrics`: 11
  * per-kind counts, then 9 per-op counts. Only called when the buffer carries the
  * block (`buf.byteLength >= FRAME_METRICS_BYTES`).
  */
 function readPaintBreakdown(view: DataView): PaintBreakdown {
-  let o = FRAME_METRICS_PHANTOM_US_BYTES; // 204 — first paint counter
+  let o = FRAME_METRICS_PHANTOM_US_BYTES; // 204, first paint counter
   const u = (): number => {
     const v = view.getUint32(o, true);
     o += 4;

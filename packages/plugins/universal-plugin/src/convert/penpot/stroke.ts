@@ -41,7 +41,7 @@ function penpotAlignToNeutral(
 
 /**
  * Neutral dash cap → penpot cap. `round`/`square` map 1:1; `butt` (flat) has no
- * penpot cap enum value — it IS penpot's capless default, so it maps to `undefined`
+ * penpot cap enum value. It IS penpot's capless default, so it maps to `undefined`
  * (omit the cap), which reads back as `butt`.
  */
 function neutralCapToPenpot(cap: StrokeCap): PenpotStrokeCap | undefined {
@@ -87,7 +87,7 @@ function penpotCapToNeutral(cap: PenpotStrokeCap): StrokeCap {
  * {@link import('./paint').convertPaintToPenpot}'s solid case does). `align` defaults
  * to `center`. Dash `pattern` degrades to penpot's `strokeStyle` ENUM via
  * {@link neutralDashToPenpotStyle}; an arbitrary interval (or a non-zero `dashPhase`
- * penpot carries none of) reports a `strokeDash` {@link DegradeDetail} — the loss is
+ * penpot carries none of) reports a `strokeDash` {@link DegradeDetail}: the loss is
  * REPORTED, never a silent reshape. `dashCap` sets both start/end caps (penpot has
  * separate ends; the neutral model has one).
  */
@@ -96,7 +96,7 @@ export function convertStrokeToPenpot(
 ): ConversionResult<PenpotHostStroke> {
   const { fillColor, fillOpacity } = neutralHexToPenpot(s.color);
   const dash = neutralDashToPenpotStyle(s.dashPattern, s.width);
-  // Penpot has ONE `strokeWidth` — a genuinely per-side stroke collapses to the max
+  // Penpot has ONE `strokeWidth`: a genuinely per-side stroke collapses to the max
   // side (matching crystal's `strokeScalarWidth` reduction), reported as a loud degrade.
   const perSide = s.perSideWidth;
   const perSideLoss = perSide !== undefined && !sidesAllEqual(perSide);
@@ -117,7 +117,7 @@ export function convertStrokeToPenpot(
     }
   }
   const degrades: DegradeDetail[] = [];
-  // Penpot's strokeStyle enum carries no dash PHASE — a non-zero one is a reported loss.
+  // Penpot's strokeStyle enum carries no dash PHASE: a non-zero one is a reported loss.
   const phaseLost = s.dashPhase !== undefined && s.dashPhase !== 0;
   if (!dash.exact || phaseLost) {
     degrades.push({
@@ -134,13 +134,13 @@ export function convertStrokeToPenpot(
       from: { ...perSide },
       to: strokeWidth,
       reason:
-        'per-side stroke width collapsed to uniform — penpot has no individual stroke widths',
+        'per-side stroke width collapsed to uniform: penpot has no individual stroke widths',
     });
   }
   return { value: out, degrades };
 }
 
-/** The widest painted side — the uniform scalar a per-side stroke collapses to (crystal's `strokeScalarWidth`). */
+/** The widest painted side: the uniform scalar a per-side stroke collapses to (crystal's `strokeScalarWidth`). */
 function maxSide(w: {
   top: number;
   right: number;
@@ -150,7 +150,7 @@ function maxSide(w: {
   return Math.max(w.top, w.right, w.bottom, w.left);
 }
 
-/** True when all four sides carry the same width (an effectively-uniform per-side weight — no loss). */
+/** True when all four sides carry the same width (an effectively-uniform per-side weight: no loss). */
 function sidesAllEqual(w: {
   top: number;
   right: number;
@@ -183,7 +183,7 @@ function resolveNeutralCap(
  * maps 1:1; the canonical `dashed`/`dotted` preset reconstructs the neutral interval
  * array (`[width*2, width]` / `[0, width*2]`).
  *
- * Loud degrades (never-silent — the neutral SOLID-color `Stroke` can't hold this):
+ * Loud degrades (never-silent: the neutral SOLID-color `Stroke` can't hold this):
  * - a gradient-painted stroke (`strokeColorGradient`);
  * - `strokeStyle` `mixed` / `none` / `svg`;
  * - an arrow / marker cap, asymmetric start/end caps, or any cap on a non-dashed stroke;

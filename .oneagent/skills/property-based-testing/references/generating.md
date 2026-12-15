@@ -167,23 +167,21 @@ export const arbRect = fc
     width: fc.integer({ min: 1, max: 1000 }),
     height: fc.integer({ min: 1, max: 1000 }),
   })
-  .map(
-    ({ id, x, y, width, height }): BaseNode => ({
-      id,
-      type: 'rect',
-      name: `Rect-${id}`,
-      parentId: null,
-      components: {
-        transform: { x, y, width, height, rotation: 0 },
-        appearance: {
-          opacity: 1,
-          visible: true,
-          locked: false,
-          blendMode: 'normal',
-        },
+  .map(({ id, x, y, width, height }): BaseNode => ({
+    id,
+    type: 'rect',
+    name: `Rect-${id}`,
+    parentId: null,
+    components: {
+      transform: { x, y, width, height, rotation: 0 },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
       },
-    }),
-  );
+    },
+  }));
 
 // graph.test.ts
 it('addNode then removeNode restores the empty graph', () => {

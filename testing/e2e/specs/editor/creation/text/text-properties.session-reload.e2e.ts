@@ -8,8 +8,8 @@ import {
   runTextCreationCase,
 } from './_textPropertiesTestKit.ts';
 
-describe('editor text creation properties — current-session reload', () => {
-  it('TXT-DEF-039 — an in-place reload preserves the captured session snapshot', async () => {
+describe('editor text creation properties: current-session reload', () => {
+  it('TXT-DEF-039: an in-place reload preserves the captured session snapshot', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.bold30);

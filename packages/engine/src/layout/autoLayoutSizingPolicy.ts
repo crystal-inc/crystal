@@ -1,5 +1,10 @@
 import type { BaseNode, TextComponent } from '../nodes/types';
-import type { FlexItemSizing, FlexLayout } from './flex/types';
+import type {
+  FlexItemLayout,
+  FlexItemSizing,
+  FlexLayout,
+  FlexSizeBounds,
+} from './flex/types';
 import { isCurrentFlexFlowChild } from './flex/createAuthoredFlexState';
 import { resolveCurrentLayoutBox } from './flex/resolveCurrentLayoutBox';
 import { getNodeAutoLayout } from './access';
@@ -56,7 +61,7 @@ export function containerHugFixesFillChildren(
   );
 }
 
-/** The sizing a MANUAL size edit — a canvas handle drag or a typed W/H —
+/** The sizing a MANUAL size edit, a canvas handle drag or a typed W/H,
  * leaves on one physical axis. A Hug container axis becomes Fixed, or the
  * container would hug the authored size straight back. A child axis becomes
  * Fixed when it was Fill, or Fill when the edit sized it to exactly the space
@@ -83,12 +88,12 @@ export function manualResizeSizing(
 }
 
 /** The size on `axis` at which a child takes the FULL space its auto-layout
- * parent offers — the size a manual resize turns into Fill — or null when no
+ * parent offers, the size a manual resize turns into Fill, or null when no
  * such size exists. Counter axis: the parent's whole content extent. Main
  * axis: what the content extent leaves after the other flow children and the
  * gaps between them. The parent axis must be Fixed (a Hug parent grows with
  * the child, so it offers no fixed space), and a main axis needs packed
- * distribution, no wrap and no other Fill sibling — with any of those the
+ * distribution, no wrap and no other Fill sibling, with any of those the
  * remaining space is not a single number. */
 export function autoLayoutFillExtent(
   parent: BaseNode,
@@ -134,8 +139,8 @@ export function autoLayoutFillExtent(
 type TextAutoResize = TextComponent['autoResize'];
 
 /** Text has no Hug sizing of its own: Hug on a text axis is its auto-size
- * mode. Each mode is a (width hugs, height hugs) pair — fixed (no, no),
- * auto-height (no, yes), auto-width (yes, no), auto-both (yes, yes) — and
+ * mode. Each mode is a (width hugs, height hugs) pair (fixed (no, no),
+ * auto-height (no, yes), auto-width (yes, no), auto-both (yes, yes)) and
  * hugging an axis sets that axis' half, keeping the other. */
 export function textAutoResizeHugging(
   current: TextAutoResize,
@@ -156,4 +161,31 @@ export function textAutoResizeHugging(
     : height
       ? 'auto-height'
       : 'fixed';
+}
+
+/**
+ * What a child keeps of its item layout when its parent stops being auto
+ * layout. Its geometry has already been materialized, so Fill and Hug have
+ * nothing left to resolve against and become Fixed (the size they resolved
+ * to). Min/max and the Absolute flag are the designer's settings and are kept,
+ * so adding auto layout again finds them. `null` when nothing is left worth
+ * storing, i.e. the item was the default.
+ */
+export function itemLayoutWithoutAutoLayout(
+  item: FlexItemLayout | undefined,
+): FlexItemLayout | null {
+  if (!item) return null;
+  const hasBounds = (bounds: FlexSizeBounds) =>
+    bounds.min !== undefined || bounds.max !== undefined;
+  if (
+    item.participation !== 'absolute' &&
+    !hasBounds(item.bounds.horizontal) &&
+    !hasBounds(item.bounds.vertical)
+  )
+    return null;
+  return {
+    sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    participation: item.participation,
+    bounds: item.bounds,
+  };
 }

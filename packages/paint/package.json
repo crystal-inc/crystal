@@ -10,16 +10,21 @@
   "scripts": {
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest --watch",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0"
   },
   "devDependencies": {
+    "@fast-check/vitest": "catalog:testing",
+    "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/culori": "^4.0.1",
+    "eslint": "catalog:eslint-9",
+    "fast-check": "catalog:testing",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"
   },
   "dependencies": {
     "@repo/shared": "workspace:*",
-    "culori": "^4"
+    "culori": "^4.0.2"
   }
 }

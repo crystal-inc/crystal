@@ -20,7 +20,7 @@ const TEXT_CONTAINER = {
 };
 const RED = { r: 1, g: 0, b: 0, a: 1 };
 
-describe('delta sections — program items', () => {
+describe('delta sections: program items', () => {
   it('program items keep their engine index on the node wire, even without a definition', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(

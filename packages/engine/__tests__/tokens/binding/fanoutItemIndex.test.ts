@@ -8,7 +8,7 @@ import { type Stroke, type RGBA } from '@repo/paint';
 
 const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 
-/** An UNSTAMPED stroke (no `referenceId`) — the mis-target scenario. */
+/** An UNSTAMPED stroke (no `referenceId`): the mis-target scenario. */
 const stroke = (width: number): Stroke => ({
   paint: { type: 'solid', color: BLACK },
   weight: uniformValue(width),
@@ -21,7 +21,7 @@ const stroke = (width: number): Stroke => ({
  * Regression for the fan-out `itemIndex` mis-target. `defaultTargetsForToken`
  * now stamps each collection target with its positional `itemIndex`, so binding
  * a token that fans out to ≥2 UNSTAMPED collection items stamps each item
- * correctly — instead of restamping `items[0]` for every target on the stale
+ * correctly; instead of restamping `items[0]` for every target on the stale
  * in-transaction shadow (which left items[1..N] unbound + a dangling entry).
  *
  * The fan-out MUST run inside a `batchUpdate` to reproduce: only then is the
@@ -30,7 +30,7 @@ const stroke = (width: number): Stroke => ({
  * pick item 0. `itemIndex` pins each stamp to its exact item.
  */
 describe('strokeWidth fan-out over unstamped strokes (itemIndex)', () => {
-  it('binds EACH of two unstamped strokes distinctly — no dangling entry', () => {
+  it('binds EACH of two unstamped strokes distinctly: no dangling entry', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
@@ -45,7 +45,7 @@ describe('strokeWidth fan-out over unstamped strokes (itemIndex)', () => {
       targets.map((t) => (t.kind === 'stroke' ? t.itemIndex : undefined)),
     ).toEqual([0, 1]);
 
-    // One batched write — the shadow stays stale across the two stamps, the
+    // One batched write: the shadow stays stale across the two stamps, the
     // exact condition under which the old first-unstamped fallback mis-targeted.
     graph.batchUpdate(() => {
       writeValueSourceEntries(

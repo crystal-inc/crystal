@@ -70,7 +70,7 @@ export function TextValueInput({
         // stale: the modal's Save reads `value` synchronously while the
         // blur-commit is debounced (150ms). Same normalization as
         // `handleCommit`, so what Save sees mid-debounce is what a commit
-        // would have written — an emptied field included.
+        // would have written: an emptied field included.
         onChange({ ...value, source: numeric ? t.trim() : t } as TokenValue);
       }}
       onCommit={(t) => {

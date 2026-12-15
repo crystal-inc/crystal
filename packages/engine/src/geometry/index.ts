@@ -20,6 +20,7 @@ export {
   concatAffine,
   decomposeAffine,
   mapAffinePoint,
+  mapAffineBoxBounds,
   extendAffineBoxEnvelope,
   type AffineBoxEnvelope,
   mapAffineVector,
@@ -32,6 +33,9 @@ export {
   getWorldTransform,
   getParentWorldOffset,
   localPositionUnderParent,
+  localPositionAfterWorldShift,
+  localPoseUnderParent,
+  type LocalPose,
 } from './worldTransform';
 export { getNodeWorldCorners, mapWorldBoxCorners } from './worldCorners';
 export {

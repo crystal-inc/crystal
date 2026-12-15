@@ -1183,7 +1183,7 @@ export function decodeNativeSceneResourceBundle(
     for (const path of order) {
       // One memo for the whole pass: `order` is topological, so each path finds
       // its predecessor cached and costs a single hop. `resolveFromContext`
-      // returns a tagged ResolutionResult — anything other than `Resolved`
+      // returns a tagged ResolutionResult. Anything other than `Resolved`
       // means the bundle is not closed.
       const result = resolveFromContext(path, context, undefined, memo);
       if (!isResolved(result))

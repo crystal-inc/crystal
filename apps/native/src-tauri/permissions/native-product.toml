@@ -4,23 +4,8 @@
 identifier = "allow-native-product"
 description = "Native rendering, browser, plugin and AI adapters for the local product webview."
 commands.allow = [
-  "browser_create",
   "browser_list_external_apps",
   "browser_open_external_app",
-  "browser_update_view",
-  "browser_navigate",
-  "browser_back",
-  "browser_forward",
-  "browser_reload",
-  "browser_screenshot",
-  "browser_cancel_screenshot",
-  "browser_stop",
-  "browser_focus",
-  "browser_close",
-  "browser_set_picking",
-  "browser_clear_selection",
-  "browser_element_at",
-  "browser_set_picker_busy",
   "browser_resolve_host",
   "capture_session_open",
   "capture_session_evaluate",

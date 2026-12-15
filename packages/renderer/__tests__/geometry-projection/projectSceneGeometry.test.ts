@@ -128,7 +128,7 @@ const ambientPerturbations: readonly {
 
 /**
  * A deterministic stand-in for the canonical text authority. Every text node
- * measures 26 × 10 with a 10px first line — the numbers matter only in that
+ * measures 26 × 10 with a 10px first line: the numbers matter only in that
  * they are FIXED, so a projection's output depends on the explicit environment
  * and on nothing ambient.
  */
@@ -345,7 +345,7 @@ describe('projectSceneGeometry', () => {
     expect(result.diagnostics).toEqual([]);
     expect(calls).toContain('stages');
     // Text intrinsic sizing goes through the environment's own metrics
-    // authority — not through `createMeasureContext` / coverage fallback /
+    // authority, not through `createMeasureContext` / coverage fallback /
     // grapheme segmentation, which the default stages no longer reach (they
     // remain the environment's contract for `resolveTextFirstLineBaseline`).
     expect(calls).toContain('metrics');
@@ -1126,13 +1126,10 @@ describe('projectSceneGeometry', () => {
     const root = createNode('rect');
     root.id = 'root';
     graph.addNode(root);
-    const stages = Array.from(
-      { length: 64 },
-      (_, index): GeometryStage => ({
-        name: `stage-${index}`,
-        project: () => new Map(),
-      }),
-    );
+    const stages = Array.from({ length: 64 }, (_, index): GeometryStage => ({
+      name: `stage-${index}`,
+      project: () => new Map(),
+    }));
 
     expect(() =>
       projectSceneGeometry(graph, {

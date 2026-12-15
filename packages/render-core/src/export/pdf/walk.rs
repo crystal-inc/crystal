@@ -1,6 +1,6 @@
 //! The iterative scene-mirror walk: pushes each node's local transform (+
 //! opacity), draws its body (`emit_body`), applies any descendant clip, walks
-//! children in scene order, and unwinds LIFO — exactly as the raster
+//! children in scene order, and unwinds LIFO, exactly as the raster
 //! `paint_subtree` composes onto the canvas CTM. Non-vector effects
 //! raster-isolate the smallest safe subtree (`emit_effect_island`); a backdrop
 //! is omitted honestly. A cumulative visit budget and active-path cycle guard
@@ -411,7 +411,7 @@ fn emit_body(
         _ => {}
     }
 
-    // Image body — resolve the asset to RGBA and draw it into the node's local
+    // Image body: resolve the asset to RGBA and draw it into the node's local
     // box (0,0,w,h); the current CTM already places the box in page space.
     if let Some(image) = shape.image.as_ref() {
         let materialized = ctx.image_cache.entry(image.asset_id).or_insert_with(|| {
@@ -430,7 +430,7 @@ fn emit_body(
         }
     }
 
-    // Silhouette in LOCAL space (0,0,w,h) — the same contour the raster fill /
+    // Silhouette in LOCAL space (0,0,w,h): the same contour the raster fill /
     // stroke / clip passes derive.
     let Some(path) = silhouette(shape, eff) else {
         return;

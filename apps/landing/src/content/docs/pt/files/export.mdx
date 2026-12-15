@@ -1,0 +1,157 @@
+Você pode exportar qualquer camada como PNG, JPG, SVG ou PDF, exportar uma camada como vídeo MP4 com os programas dela em movimento e exportar um arquivo inteiro como arquivo `.crystal`. O Crystal pergunta onde salvar cada arquivo; no app para Mac, é a caixa de diálogo padrão de salvar do macOS.
+
+## O que você pode exportar
+
+| Você quer                                         | Use                                                        | Resultado                                        |
+| ------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------ |
+| Uma imagem ou arquivo vetorial de uma camada      | A seção **Export** no painel de propriedades               | PNG, JPG, SVG ou PDF                             |
+| Várias camadas de uma vez, com suas configurações | Clique com o botão direito no canvas e escolha **Export…** | Um arquivo por configuração                      |
+| Um vídeo de uma camada                            | Os controles de vídeo na seção **Export**                  | MP4                                              |
+| Uma cópia completa de um arquivo                  | **Export .crystal** no menu do arquivo ou no dashboard     | `.crystal`                                       |
+| Design tokens                                     | **Export tokens** no painel Tokens                         | Veja [Design tokens](/docs/editor/design-tokens) |
+
+O Crystal não exporta código.
+
+## Exporte uma camada
+
+<Steps>
+
+1. Selecione a camada no canvas ou na lista de camadas.
+2. No painel de propriedades, clique em **Export** para abrir a seção. Ela começa fechada.
+3. Defina uma escala e um formato na linha.
+4. Clique no botão abaixo das linhas. Ele mostra **Export** seguido do nome da camada, por exemplo **Export Pricing card**.
+
+</Steps>
+
+Sem nada configurado, a seção mostra uma linha com PNG em 1×. As configurações que você muda ficam salvas na camada, então da próxima vez que você a selecionar as linhas já estarão lá, para você e para qualquer pessoa que trabalhe no arquivo.
+
+<Figure
+  id='export-section'
+  alt='A seção Export de um frame chamado Pricing card: duas linhas definidas como 1× PNG com botões de remover, um botão Export Pricing card e controles de vídeo em 5.0 segundos, 1.00× e 30 fps acima de um botão Export video.'
+  caption='A seção Export de um frame selecionado. As linhas de imagem ficam acima dos controles de vídeo.'
+/>
+
+### Exporte vários tamanhos ou formatos de uma vez
+
+Clique em **+** (**Add export**) no cabeçalho da seção para adicionar outra linha. Cada linha é um arquivo. Uma configuração comum é a mesma camada em PNG 1×, 2× e 3×, ou um PNG para um slide mais um SVG para a web. O botão de exportar salva todas as linhas de uma vez.
+
+Clique em **−** (**Remove export**) ao lado de uma linha para removê-la.
+
+## Formatos e opções
+
+| Formato | Tipo             | Campo de escala | Observações                                                    |
+| ------- | ---------------- | --------------- | -------------------------------------------------------------- |
+| **PNG** | Imagem raster    | Sim             | Mantém a transparência.                                        |
+| **JPG** | Imagem raster    | Sim             | Arquivos menores, sem transparência.                           |
+| **SVG** | Arquivo vetorial | Não             | Um vetor não tem tamanho fixo, então a linha esconde a escala. |
+| **PDF** | PDF vetorial     | Sim             |                                                                |
+
+A escala multiplica o tamanho da camada. Um frame de 320 × 200 em 2× gera uma imagem de 640 × 400. Você pode digitar qualquer escala a partir de 0,1.
+
+### Nomes de arquivo
+
+Os arquivos recebem o nome da camada. Um PNG ou JPG em escala acima de 1× acrescenta a escala antes da extensão:
+
+| Nome da camada | Linha  | Nome do arquivo       |
+| -------------- | ------ | --------------------- |
+| `Pricing card` | 1× PNG | `Pricing card.png`    |
+| `Pricing card` | 2× PNG | `Pricing card@2x.png` |
+| `Pricing card` | SVG    | `Pricing card.svg`    |
+| `Pricing card` | 1× PDF | `Pricing card.pdf`    |
+
+### Quando um formato não consegue mostrar tudo
+
+Nem todo efeito tem um equivalente exato em todo formato. Um desfoque de fundo, por exemplo, não tem correspondente em SVG. O Crystal salva o arquivo mesmo assim e depois diz quantas aproximações fez, como em "Exported Pricing card.svg with 2 approximations". Se você vir essa mensagem, abra o arquivo e confira, ou exporte essa camada como PNG.
+
+## Exporte várias camadas
+
+<Steps>
+
+1. Selecione as camadas.
+2. Clique com o botão direito em uma delas no canvas e escolha **Export…**.
+
+</Steps>
+
+Cada camada selecionada é exportada com todas as linhas da própria seção **Export**. Uma camada sem configurações de exportação salvas é exportada como SVG.
+
+Com várias camadas selecionadas, a seção **Export** do painel de propriedades mostra e edita as configurações apenas da primeira camada selecionada, e o botão dela mostra **Export selection**. Use **Export…** no menu do botão direito quando quiser um arquivo para cada camada selecionada.
+
+## Exporte um vídeo
+
+A exportação de vídeo grava uma camada como MP4, com os preenchimentos e efeitos de [programa](/docs/editor/programs) se movendo como no canvas. Selecione exatamente uma camada e abra a seção **Export**; os controles de vídeo ficam abaixo do botão de exportar imagem.
+
+| Configuração    | Intervalo            | Padrão     |
+| --------------- | -------------------- | ---------- |
+| Duração         | De 0,5 a 60 segundos | 5 segundos |
+| Escala          | De 0,25× a 4×        | 1×         |
+| Taxa de quadros | 24, 30 ou 60 fps     | 30 fps     |
+
+<Steps>
+
+1. Selecione uma camada, normalmente um frame.
+2. Defina a duração, a escala e a taxa de quadros.
+3. Clique em **Export video**.
+4. Escolha onde salvar o arquivo `.mp4`.
+
+</Steps>
+
+Enquanto o vídeo é renderizado, a seção mostra o progresso, por exemplo "Exporting 45 / 150" quadros, e o botão mostra **Cancel**. Clique em **Cancel** para parar; nenhum vídeo parcial é salvo. Fechar o painel ou selecionar outra coisa também interrompe a exportação.
+
+Um MP4 não tem transparência. As partes transparentes da camada mostram a cor de fundo da página no vídeo.
+
+<Callout kind='warning' title='Vídeos são limitados a 4K'>
+  O vídeo pode ter no máximo 3840 × 2160 pixels. Se a camada na sua escala for
+  maior, a seção diz "Video is limited to 4K (3840×2160) — lower the scale." e
+  **Export video** fica indisponível até você reduzir a escala.
+</Callout>
+
+## Exporte um arquivo inteiro
+
+Um arquivo `.crystal` contém o design inteiro: todas as páginas, os componentes, os tokens e as imagens que ele usa. Use-o para manter uma cópia fora do Crystal, para mover um design para outro Mac ou para entregá-lo a um agente. Veja [O formato .crystal](/docs/agents/crystal-format).
+
+No editor:
+
+<Steps>
+
+1. Clique no nome do arquivo no canto superior esquerdo.
+2. Escolha **Export .crystal**.
+3. Escolha onde salvá-lo.
+
+</Steps>
+
+No dashboard, clique com o botão direito no card do arquivo e escolha **Export .crystal**.
+
+O arquivo recebe o nome do arquivo do Crystal, por exemplo `Landing redesign.crystal`. Para trazê-lo de volta, use **Import .crystal**; veja [Importação](/docs/files/import).
+
+## Solução de problemas
+
+### A seção Export não está no painel de propriedades
+
+Nada está selecionado. Selecione uma camada; a seção aparece junto com as outras propriedades da camada.
+
+### Os controles de vídeo não aparecem
+
+A exportação de vídeo funciona com uma camada por vez. Selecione uma única camada.
+
+### "Video export isn't supported here."
+
+Seu computador não consegue codificar um vídeo nesse tamanho e nessa taxa de quadros. Tente uma escala ou taxa de quadros menor.
+
+### "PNG export failed" ou "PDF export failed"
+
+O renderizador não conseguiu gerar o arquivo. Tente de novo; se a camada for muito grande, tente uma escala menor.
+
+### "Couldn't export workspace. Try again."
+
+A exportação `.crystal` não conseguiu terminar. Tente de novo. Se você cancelou a caixa de diálogo de salvar, nada é salvo e nenhuma mensagem aparece.
+
+## E agora?
+
+<Related
+  pages={[
+    'files/import',
+    'editor/programs',
+    'agents/crystal-format',
+    'files/files-and-pages',
+  ]}
+/>

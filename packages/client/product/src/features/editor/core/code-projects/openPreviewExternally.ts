@@ -11,10 +11,7 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 export const EXTERNAL_PREVIEW_START_TIMEOUT_MS = 5 * 60_000;
 
 type ExternalOpenFailure =
-  | 'start-failed'
-  | 'start-timeout'
-  | 'not-loopback'
-  | 'opener-rejected';
+  'start-failed' | 'start-timeout' | 'not-loopback' | 'opener-rejected';
 
 export type ExternalPreviewOutcome =
   | { readonly ok: true; readonly url: string }

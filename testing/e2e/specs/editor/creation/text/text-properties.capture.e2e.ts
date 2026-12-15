@@ -14,8 +14,8 @@ import {
   runTextCreationCase,
 } from './_textPropertiesTestKit.ts';
 
-describe('editor text creation properties — active capture', () => {
-  it('TXT-DEF-003 + TXT-DEF-036 — captures unchanged text and preserves it across a direct page switch', async () => {
+describe('editor text creation properties: active capture', () => {
+  it('TXT-DEF-003 + TXT-DEF-036: captures unchanged text and preserves it across a direct page switch', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.bold30);
@@ -30,7 +30,7 @@ describe('editor text creation properties — active capture', () => {
     });
   });
 
-  it('TXT-DEF-002 range + TXT-DEF-017 — a backward uniform range survives a later mixed whole-node source', async () => {
+  it('TXT-DEF-002 range + TXT-DEF-017: a backward uniform range survives a later mixed whole-node source', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.mixedInline);
@@ -46,7 +46,7 @@ describe('editor text creation properties — active capture', () => {
     });
   });
 
-  it('TXT-DEF-002 — a collapsed cursor in the middle resolves the character to its left', async () => {
+  it('TXT-DEF-002: a collapsed cursor in the middle resolves the character to its left', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.mixedInline);
@@ -62,7 +62,7 @@ describe('editor text creation properties — active capture', () => {
     });
   });
 
-  it('TXT-DEF-002 — text offset zero resolves the first character to its right', async () => {
+  it('TXT-DEF-002: text offset zero resolves the first character to its right', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.mixedInline);
@@ -80,7 +80,7 @@ describe('editor text creation properties — active capture', () => {
     });
   });
 
-  it('TXT-DEF-002 — the beginning of a later logical line resolves that line, not the previous newline', async () => {
+  it('TXT-DEF-002: the beginning of a later logical line resolves that line, not the previous newline', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.mixedLines);
@@ -96,7 +96,7 @@ describe('editor text creation properties — active capture', () => {
     });
   });
 
-  it('TXT-DEF-005 — an empty new text captures its current stored typing style', async () => {
+  it('TXT-DEF-005: an empty new text captures its current stored typing style', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
 
@@ -119,7 +119,7 @@ describe('editor text creation properties — active capture', () => {
     });
   });
 
-  it('TXT-DEF-005 — deleting all content keeps the current stored marks as the next default', async () => {
+  it('TXT-DEF-005: deleting all content keeps the current stored marks as the next default', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.bold30);
@@ -135,7 +135,7 @@ describe('editor text creation properties — active capture', () => {
     });
   });
 
-  it('TXT-DEF-007 — a local style edit and typing are captured before a tool switch', async () => {
+  it('TXT-DEF-007: a local style edit and typing are captured before a tool switch', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.baseline);
@@ -167,7 +167,7 @@ describe('editor text creation properties — active capture', () => {
     });
   });
 
-  it('TXT-DEF-008 + TXT-DEF-021 — direct A-to-B editing replaces the complete snapshot instead of merging', async () => {
+  it('TXT-DEF-008 + TXT-DEF-021: direct A-to-B editing replaces the complete snapshot instead of merging', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.bold30);

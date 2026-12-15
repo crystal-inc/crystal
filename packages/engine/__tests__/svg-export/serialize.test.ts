@@ -21,7 +21,7 @@ const redFill: Fill = {
   visible: true,
 };
 
-describe('serializeNodeToSvg — geometry', () => {
+describe('serializeNodeToSvg: geometry', () => {
   it('serializes a rect with a solid fill (root drawn upright at origin)', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
@@ -147,7 +147,7 @@ describe('serializeNodeToSvg — geometry', () => {
   });
 });
 
-describe('serializeNodeToSvg — hierarchy & transforms', () => {
+describe('serializeNodeToSvg: hierarchy & transforms', () => {
   it('nests a rotated child under a frame with a group transform', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
@@ -171,7 +171,7 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
    * two different converters.
    *
    * `unionBounds` sizes the viewBox by mapping each node's corners through
-   * `nodeLocalAffine` — the canonical converter, shear included. The transform
+   * `nodeLocalAffine`: the canonical converter, shear included. The transform
    * attribute was written separately, in SVG's named operations, and carried no
    * shear at all. A sheared node therefore exported with a viewBox measured for
    * the parallelogram and a rectangle drawn upright inside it: the document
@@ -179,7 +179,7 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
    *
    * So this asserts the two agree, by evaluating the emitted attribute under
    * SVG's own grammar and mapping the child's corners through it. The check is
-   * about GEOMETRY, not about notation — it says nothing about which functions
+   * about GEOMETRY, not about notation. It says nothing about which functions
    * the attribute uses, and would survive another change of text form.
    *
    * Two things about the fixture are load-bearing, because a viewBox the SHEAR
@@ -188,8 +188,8 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
    *   - the sheared child STRICTLY CONTAINS the 10×10 root frame on all four
    *     sides, and the union is taken over the subtree (`contentsOnly: false`),
    *     so every edge of the viewBox is the child's and none is the frame's;
-   *   - the shear is 40°, which widens a 100-tall box by 100·sin 40° ≈ 64 units
-   *     — 54% of its own width, so an unsheared rect cannot be mistaken for a
+   *   - the shear is 40°, which widens a 100-tall box by 100·sin 40° ≈ 64 units:
+   *     54% of its own width, so an unsheared rect cannot be mistaken for a
    *     rounding difference.
    */
   it('draws a sheared node across the whole viewBox its shear sized', () => {
@@ -225,8 +225,8 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     // The shear is what makes the box wider than the node, and by how much is
     // the whole reason `skewX` is the wrong notation: this model's Y axis is the
     // UNIT `(sin k, cos k)`, so the box widens by `h·sin k` and SHORTENS to
-    // `h·cos k`. SVG's `skewX(k)` would send it to `(tan k, 1)` — the same
-    // direction, `sec k` too long — widening by `h·tan k` and keeping the full
+    // `h·cos k`. SVG's `skewX(k)` would send it to `(tan k, 1)` (the same
+    // direction, `sec k` too long) widening by `h·tan k` and keeping the full
     // height. At 40° those differ by 20 units of width and 23 of height.
     const shear = (40 * Math.PI) / 180;
     expect(viewBox.w).toBeCloseTo(120 + 100 * Math.sin(shear), 3);
@@ -353,13 +353,13 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     //
     // This is the assertion the deleted private converter could not satisfy: it
     // rebuilt the matrix from `rotation` alone, so it reported this child as an
-    // upright 100×100 box and left the viewBox at "0 0 100 100" — no error, just
+    // upright 100×100 box and left the viewBox at "0 0 100 100"; no error, just
     // an export cropped through the shape.
     expect(svg).toContain('viewBox="-35.355 0 170.711 100"');
   });
 });
 
-describe('serializeNodeToSvg — node appearance blend modes', () => {
+describe('serializeNodeToSvg: node appearance blend modes', () => {
   const blendedRect = (blendMode: string) => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
@@ -385,9 +385,9 @@ describe('serializeNodeToSvg — node appearance blend modes', () => {
     expect(hasBlendOmit(report)).toBe(false);
   });
 
-  it('does NOT emit invalid CSS for linear-burn — reports it unsupported instead', () => {
+  it('does NOT emit invalid CSS for linear-burn: reports it unsupported instead', () => {
     // `linear-burn` is a real engine/render-core mode but has NO CSS
-    // mix-blend-mode keyword — emitting it would be invalid CSS the browser
+    // mix-blend-mode keyword: emitting it would be invalid CSS the browser
     // silently drops. Never-silent: degrade with an omitted outcome, no style=.
     const { svg, report } = blendedRect('linear-burn');
     expect(svg).not.toContain('mix-blend-mode');
@@ -399,14 +399,14 @@ describe('serializeNodeToSvg — node appearance blend modes', () => {
     expectSvgExportMatrixLoss('blend-mode', code);
   });
 
-  it('does NOT emit invalid CSS for linear-dodge — reports it unsupported instead', () => {
+  it('does NOT emit invalid CSS for linear-dodge: reports it unsupported instead', () => {
     const { svg, report } = blendedRect('linear-dodge');
     expect(svg).not.toContain('mix-blend-mode');
     expect(hasBlendOmit(report)).toBe(true);
   });
 });
 
-describe('serializeNodeToSvg — missing root', () => {
+describe('serializeNodeToSvg: missing root', () => {
   it('returns an empty svg for an unknown id', () => {
     const graph = createStandaloneSceneGraph();
     const { svg } = serializeNodeToSvg(graph, 'nope');
@@ -414,7 +414,7 @@ describe('serializeNodeToSvg — missing root', () => {
   });
 });
 
-describe('serializeNodeToSvg — adversarial depth', () => {
+describe('serializeNodeToSvg: adversarial depth', () => {
   it('serializes a several-thousand-node valid chain without overflowing the JS stack', () => {
     const graph = createStandaloneSceneGraph();
     let parentId: string | undefined;

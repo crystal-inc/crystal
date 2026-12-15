@@ -7,11 +7,6 @@ import {
 } from '@repo/workspace';
 import { createProductServices } from '@/createProductServices';
 import { registerImportedWorkspace } from '@/features/workspace-catalog/application/registerImportedWorkspace';
-import {
-  createLocalDocumentRecovery,
-  decodeLocalDocumentRecovery,
-} from '@/features/local-library/localDocumentRecovery';
-import { decodePendingLocalRecovery } from '@/features/local-library/pendingLocalRecovery';
 import { localLibraryFixture } from '../workspace-runtime/_library';
 import { save as hostSave } from '../../_setup/clientHost';
 import type { LocalLibraryHost } from '@/platform';
@@ -127,8 +122,7 @@ it('keeps one native image owner through import handoff and catalog closure, the
     second = new Uint8Array([21, 22, 23]);
   let populated: WorkspaceDoc | undefined;
   let imported:
-    | Awaited<ReturnType<typeof registerImportedWorkspace>>
-    | undefined;
+    Awaited<ReturnType<typeof registerImportedWorkspace>> | undefined;
   let opened:
     | Awaited<ReturnType<NonNullable<typeof services.documents>['open']>>
     | undefined;
@@ -170,34 +164,6 @@ it('keeps one native image owner through import handoff and catalog closure, the
   }
 });
 
-it('embeds external images into an emergency document without modifying its live Yjs state', async () => {
-  const lib = localLibraryFixture();
-  const services = servicesFor(lib);
-  const opened = await services.documents!.open(
-    lib.ref,
-    new AbortController().signal,
-  );
-  const bytes = new Uint8Array([31, 32, 33]);
-  let copy: WorkspaceDoc | undefined;
-  try {
-    const key = await addImage(opened.doc, bytes);
-    const before = opened.doc.captureSnapshot().update;
-    const recovered = await decodeLocalDocumentRecovery(
-      (await createLocalDocumentRecovery(opened.doc, lib.ref)).bytes,
-    );
-    expect(opened.doc.captureSnapshot().update).toEqual(before);
-    copy = await WorkspaceDoc.createEphemeralFromSnapshot({
-      workspaceId: lib.ref.workspaceId,
-      update: recovered.update,
-      revision: 'recovery',
-    });
-    expect(await copy.loadImage(key)).toEqual(bytes);
-  } finally {
-    await copy?.destroy();
-    await opened.close();
-    await services.dispose?.();
-  }
-});
 
 it('audits resources again before publishing a resumed import and preserves its original population', async () => {
   const lib = localLibraryFixture(crypto.randomUUID(), false);
@@ -218,8 +184,7 @@ it('audits resources again before publishing a resumed import and preserves its 
     populate,
   };
   let imported:
-    | Awaited<ReturnType<typeof registerImportedWorkspace>>
-    | undefined;
+    Awaited<ReturnType<typeof registerImportedWorkspace>> | undefined;
   try {
     const refused = vi
       .spyOn(catalog, 'createWorkspace')
@@ -257,70 +222,4 @@ it('audits resources again before publishing a resumed import and preserves its 
   }
 });
 
-it('includes held external image bodies in pending recovery even when native reads fail', async () => {
-  const lib = localLibraryFixture();
-  const services = servicesFor(lib);
-  const catalog = await services.workspaceCatalog.createWorkspaceCatalog();
-  const opened = await services.documents!.open(
-    lib.ref,
-    new AbortController().signal,
-  );
-  const bytes = new Uint8Array([41, 42, 43]);
-  let copy: WorkspaceDoc | undefined;
-  try {
-    const key = await addImage(opened.doc, bytes);
-    const read = vi
-      .spyOn(lib.values, 'get')
-      .mockRejectedValue(Error('Native disk unavailable'));
-    await services.exportRecovery!();
-    read.mockRestore();
-    const saved = hostSave.mock.calls.at(-1)?.[0];
-    if (!(saved instanceof Uint8Array))
-      throw Error('Expected binary pending archive');
-    const parts = await decodePendingLocalRecovery(saved);
-    const part = parts.find(
-      (entry) =>
-        entry.kind === 'document' && entry.workspaceId === lib.ref.workspaceId,
-    );
-    if (!part) throw Error('Missing pending document');
-    copy = await WorkspaceDoc.createEphemeralFromSnapshot({
-      workspaceId: lib.ref.workspaceId,
-      update: part.update,
-      revision: 'recovery',
-    });
-    expect(await copy.loadImage(key)).toEqual(bytes);
-  } finally {
-    vi.restoreAllMocks();
-    await copy?.destroy();
-    await opened.close();
-    await catalog.destroy();
-    await services.dispose?.();
-  }
-});
 
-it('refuses an emergency export when a referenced external body is unavailable', async () => {
-  const doc = await WorkspaceDoc.createEphemeral({
-    workspaceId: 'missing-body',
-    imageStore: null,
-  });
-  const key = computeImageHash(new Uint8Array([51]));
-  doc
-    .getPages()[0]!
-    .sceneGraph.addNode(
-      createNode('image', { image: { src: key, fit: 'cover' } }),
-    );
-  try {
-    await expect(
-      createLocalDocumentRecovery(doc, {
-        workspaceId: doc.id,
-        origin: {
-          kind: 'local',
-          accountId: 'test-user',
-          libraryId: 'missing-library',
-        },
-      }),
-    ).rejects.toThrow();
-  } finally {
-    await doc.destroy();
-  }
-});

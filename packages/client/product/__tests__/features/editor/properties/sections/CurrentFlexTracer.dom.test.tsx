@@ -170,14 +170,16 @@ describe('current Flex basic authoring', () => {
         wrap: false,
         counterAxis: { mode: 'auto' },
         stacking: 'last-on-top',
-        padding: { top: 0, right: 20, bottom: 0, left: 20 },
+        // The children overflow the bottom: they keep their insets and the
+        // frame grows by the overflow, so nothing moves.
+        padding: { top: 50, right: 20, bottom: 0, left: 50 },
         strokesIncludedInLayout: true,
       });
     });
     for (const [id, expected] of [
-      ['frame', { x: 0, y: 0, width: 70, height: 14 }],
-      ['first', { x: 20, y: 0, width: 10, height: 12 }],
-      ['second', { x: 30, y: 0, width: 20, height: 14 }],
+      ['frame', { x: 0, y: 0, width: 100, height: 64 }],
+      ['first', { x: 50, y: 50, width: 10, height: 12 }],
+      ['second', { x: 60, y: 50, width: 20, height: 14 }],
     ] as const) {
       expect(graph.getNode(id)!.components.transform).toMatchObject(expected);
     }
@@ -252,7 +254,7 @@ describe('current Flex basic authoring', () => {
       ).toMatchObject({
         direction: 'vertical',
         sizing: { horizontal: 'fixed', vertical: 'hug' },
-        padding: { top: 0, right: 20, bottom: 0, left: 20 },
+        padding: { top: 50, right: 20, bottom: 0, left: 50 },
       });
       expect(
         graph.getNode('frame')?.components.children?.flexLayout?.wrap,

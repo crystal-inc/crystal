@@ -2,7 +2,7 @@
  * The catalogue in `_valueParsingCases.ts`, run.
  *
  * One function drives every row, so a case is added by writing a sentence in
- * the table and nothing else — there is no per-case code to get wrong, and no
+ * the table and nothing else. There is no per-case code to get wrong, and no
  * way for two rows to be checked by two subtly different assertions.
  */
 import { describe, expect, it } from 'vitest';
@@ -66,7 +66,7 @@ function label(testCase: ValueParsingCase): string {
     'fails' in testCase.expect
       ? testCase.expect.fails
       : JSON.stringify(testCase.expect.is);
-  const because = testCase.because ? ` — ${testCase.because}` : '';
+  const because = testCase.because ? `: ${testCase.because}` : '';
   const base =
     testCase.baseFontSize === undefined
       ? ''

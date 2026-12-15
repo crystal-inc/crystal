@@ -218,8 +218,8 @@ export interface WorkspaceDocOptions {
    * Pin the underlying `Y.Doc`'s client id.
    *
    * **Test/measurement only.** Yjs assigns a random client id per document
-   * instance by default, and that id reaches every CRDT item id it creates —
-   * it is varint-encoded into every update, so ids of different magnitude
+   * instance by default, and that id reaches every CRDT item id it creates.
+   * It is varint-encoded into every update, so ids of different magnitude
    * occupy different numbers of bytes. That randomness is required for real
    * usage: two collaborators sharing a client id would corrupt the CRDT.
    * Leave this undefined in production so every real client keeps a distinct
@@ -247,7 +247,7 @@ export interface CompactWorkspaceOptions {
   /**
    * What sequences the document's batches (`CompactOutbox` / acknowledge /
    * reject / applyRemote). Omitted: a private trusting `CompactLoopbackServer`
-   * that sequences every batch locally — the local mode while no server
+   * that sequences every batch locally; the local mode while no server
    * speaks the batch protocol. Documents linked to one validating loopback
    * see each other's batches.
    */
@@ -262,7 +262,7 @@ export interface CompactWorkspaceOptions {
   readonly resources?: Uint8Array;
   /**
    * Persistence only: atomically supersede the durable copy after validation
-   * (retaining recovery data) and open from `snapshot` — a server snapshot that
+   * (retaining recovery data) and open from `snapshot`; a server snapshot that
    * supersedes it (a refused cursor, a new generation).
    */
   readonly replaceStored?: boolean;
@@ -420,7 +420,7 @@ function copyFontResource(
  *
  * The pool also defers teardown briefly so a release-then-reacquire (the
  * StrictMode unmount→remount sequence even when destroy fires before the
- * second open) reuses the same instance — preventing the worse failure
+ * second open) reuses the same instance, preventing the worse failure
  * mode where UI hooks bind to one graph while writes land on another.
  */
 const NO_PERSISTENCE_STATUS: WorkspaceWriteStatus = Object.freeze({
@@ -500,29 +500,29 @@ export class WorkspaceDoc {
     return this._comments;
   }
 
-  /** Run a labeled atomic action — see `src/atomic/attachAtomic.ts`. The
+  /** Run a labeled atomic action; see `src/atomic/attachAtomic.ts`. The
    *  real implementation is installed by `attachAtomic(this)` after the
    *  schema gate succeeds. The placeholder below catches the corner case where
-   *  a caller tries to call `.atomic(...)` before initialization completed —
+   *  a caller tries to call `.atomic(...)` before initialization completed:
    *  surfacing a diagnosable error instead of `this.atomic is not a function`.
    *
    *  ISOLATE by default: `AtomicContext` brackets every action with
    *  `stopCapturing()` (open + commit) → exactly one undo entry, never merged
-   *  with neighbours. This is the ONLY tracked write path for user actions —
+   *  with neighbours. This is the ONLY tracked write path for user actions:
    *  discrete edits (typed field commits, menu actions) and, via the
    *  batch-on-release `LiveEditSession` primitive (product `useLiveEditSession` +
    *  the renderer gestures), the single commit that lands a whole drag gesture
    *  as one entry.
    *
    *  COALESCE (time-adjacent tracked writes folding into one entry inside
-   *  `Undo.CAPTURE_TIMEOUT`) = this MINUS the stopCapturing boundary. The only
+   *  HistoryManager's `CAPTURE_TIMEOUT`) = this MINUS the stopCapturing boundary. The only
    *  coalescing writer is per-keystroke text typing, via a tracked `ySyncPlugin`
-   *  origin (`currentDoc.ts`) — NOT this method. `atomic` need not expose the
+   *  origin (`currentDoc.ts`): NOT this method. `atomic` need not expose the
    *  choice; a first non-text coalesce caller ⇒ add an optional
    *  `{ capture?: 'isolate' | 'coalesce' }` (default `'isolate'`), non-breaking. */
   atomic: <T>(label: string, fn: () => T | Promise<T>) => Promise<T> = () => {
     throw new Error(
-      'WorkspaceDoc.atomic invoked before attachAtomic — likely a constructor-ordering bug',
+      'WorkspaceDoc.atomic invoked before attachAtomic: likely a constructor-ordering bug',
     );
   };
 
@@ -531,7 +531,7 @@ export class WorkspaceDoc {
    * false when no atomic action is active, before the callback can be lost. */
   registerAtomicRollback: (callback: () => void) => boolean = () => false;
 
-  /** Run an async write that should NOT appear in the undo stack — the async,
+  /** Run an async write that should NOT appear in the undo stack: the async,
    *  untracked counterpart of `ephemeralLive` (which is sync-only). All
    *  Yjs writes inside `fn` (including SceneGraph mutations that would
    *  normally route through the tracked WorkspaceDoc origin) are made
@@ -546,7 +546,7 @@ export class WorkspaceDoc {
    *  capture) that does not run concurrently with user-driven atomics. */
   ephemeral: <T>(fn: () => T | Promise<T>) => Promise<T> = () => {
     throw new Error(
-      'WorkspaceDoc.ephemeral invoked before attachAtomic — likely a constructor-ordering bug',
+      'WorkspaceDoc.ephemeral invoked before attachAtomic: likely a constructor-ordering bug',
     );
   };
 
@@ -658,7 +658,7 @@ export class WorkspaceDoc {
    * Pages manager: owns the live pages map, the registry-level + per-page
    * observers, and page-list fan-out. The public page methods below are thin
    * delegators. Constructed in the constructor (with a late-bound `yPages`
-   * accessor) so it always exists — before schema init its pages map is empty
+   * accessor) so it always exists, before schema init its pages map is empty
    * and a CRUD call throws through the accessor's `requireRoots`, exactly as
    * the in-doc version did.
    */
@@ -738,7 +738,7 @@ export class WorkspaceDoc {
    * plugin facade's `createImage` and by importers, and read by the
    * renderer to resolve an `ImagePaint`'s `imageHash` to a texture. Bytes are
    * stored as a plain `Uint8Array`, which Yjs persists/syncs natively. Minimal
-   * by design — no eviction / GC; the hash is computed by the caller.
+   * by design: no eviction / GC; the hash is computed by the caller.
    */
   private get yImages(): Y.Map<Uint8Array> {
     return this.requireRoots().images;
@@ -804,7 +804,7 @@ export class WorkspaceDoc {
    * in place of the raw origin. `local-authored` is granted only by identity
    * (this document, the ProseMirror binding, a registered open action scope);
    * `bootstrap` / `agent` are read off the origin's declared kind and are
-   * descriptive only — they grant nothing.
+   * descriptive only. They grant nothing.
    */
   readonly classifyChangeSource = (
     transaction: SceneTransactionProvenance,
@@ -842,8 +842,8 @@ export class WorkspaceDoc {
    * Capture exact local authorship of a change this document classified;
    * retain only document lifetime after the scope closes. The check is made
    * against the transaction's actual origin at capture time, not against the
-   * reported kind, so a source from another document — or one whose action
-   * scope has since closed — grants nothing.
+   * reported kind, so a source from another document (or one whose action
+   * scope has since closed) grants nothing.
    */
   captureAuthoredGeometrySource(
     source: SceneChangeSource,
@@ -916,7 +916,7 @@ export class WorkspaceDoc {
 
   /**
    * Identity of THIS in-memory instance, distinct from every other instance
-   * in the process — including a later acquisition of the same workspace.
+   * in the process, including a later acquisition of the same workspace.
    * Use it to key per-instance UI (a remount on document switch) instead of
    * reaching for the underlying store's client id.
    */
@@ -1014,7 +1014,7 @@ export class WorkspaceDoc {
   }
 
   /**
-   * Notified once when this document's underlying store is destroyed — the
+   * Notified once when this document's underlying store is destroyed: the
    * last step of `destroy()`. Returns an unsubscribe.
    */
   subscribeDestroyed(listener: () => void): () => void {
@@ -1028,7 +1028,7 @@ export class WorkspaceDoc {
 
   /**
    * Open a `WorkspaceDoc` backed by y-indexeddb. This is the canonical entry
-   * point for production — persistence is always attached, the initial sync
+   * point for production: persistence is always attached, the initial sync
    * is awaited, and the doc is seeded with a default page ONLY when the
    * underlying IDB is empty.
    *
@@ -1087,7 +1087,7 @@ export class WorkspaceDoc {
    * two independent documents, and `destroy()` tears the instance down at once
    * instead of handing it back to the pool's deferred release.
    *
-   * This is what candidate execution runs its dry run on — an isolated clone
+   * This is what candidate execution runs its dry run on: an isolated clone
    * must never contend with the user's real document, nor attach IndexedDB.
    * The caller owns the lifecycle: `destroy()` must be called explicitly.
    */
@@ -1202,13 +1202,13 @@ export class WorkspaceDoc {
   /**
    * @internal
    *
-   * Test-only factory. Attaches NO persistence — state lives in memory for
+   * Test-only factory. Attaches NO persistence: state lives in memory for
    * the instance's lifetime. Exposed publicly on the class solely because
    * it needs access to the private constructor; production code must NEVER
    * call this (it silently drops all user data on refresh).
    *
    * Import `WorkspaceTesting` from `@repo/workspace/testing` and call its
-   * `.open(...)` — the subpath export keeps test-only usage visible in
+   * `.open(...)`: the subpath export keeps test-only usage visible in
    * imports and lintable.
    */
   static async __openInMemoryForTesting(
@@ -1335,7 +1335,7 @@ export class WorkspaceDoc {
   }
 
   /**
-   * Low-level constructor. Prefer `WorkspaceDoc.open(...)` — it handles
+   * Low-level constructor. Prefer `WorkspaceDoc.open(...)`: it handles
    * seeding and persistence lifecycle correctly.
    *
    * Direct construction yields an unseeded, schema-ungated doc. Async factory
@@ -1357,7 +1357,7 @@ export class WorkspaceDoc {
     if (opts.clientId !== undefined) {
       // `clientID` is a mutable instance property Yjs assigns randomly in
       // its constructor body, not a `DocOpts` constructor field, so pinning
-      // it means reassigning it here — before this constructor returns and
+      // it means reassigning it here, before this constructor returns and
       // before any CRDT item is created, so the pinned id is baked into
       // every item this document ever produces.
       this.ydoc.clientID = opts.clientId;
@@ -1403,7 +1403,7 @@ export class WorkspaceDoc {
     // that constructor-time seeding doesn't collide with persisted pages
     // and produce duplicates on subsequent visits (each visit would add a
     // fresh seed page UUID on top of the persisted ones, then Yjs merges
-    // both, leading to N+1 pages per visit — plus 2× under React StrictMode).
+    // both, leading to N+1 pages per visit, plus 2× under React StrictMode).
     //
     // Cold-start callers without persistence still enter through the async
     // factory so the schema gate completes before the instance escapes.
@@ -1414,7 +1414,7 @@ export class WorkspaceDoc {
    * Construction and synchronization failures reject the open operation so
    * callers never receive a document that silently fell back to memory only.
    *
-   * Private — call `WorkspaceDoc.open({ ..., cacheKey })`
+   * Private: call `WorkspaceDoc.open({ ..., cacheKey })`
    * instead. The open-time factory guarantees correct sequencing of
    * construct → attach → sync → seed.
    */
@@ -1501,14 +1501,14 @@ export class WorkspaceDoc {
   /**
    * Run a write that should NOT appear in the undo stack. Used by live-preview
    * gesture ticks (drag/resize) to mutate the scene graph every frame without
-   * polluting history — the `drag` origin is never added to Undo's
+   * polluting history: the `drag` origin is never added to Undo's
    * tracked set, so the manager skips these transactions.
    *
    * On `pointerup`, the gesture pairs one `ephemeralLive(revert)` with
    * one `doc.atomic('Move', reapply)` to land the whole gesture as a
    * single A→B stack item.
    *
-   * Yjs flattens nested transactions — inner `SceneGraph` mutations (which
+   * Yjs flattens nested transactions: inner `SceneGraph` mutations (which
    * themselves call `transact(ydoc, workspaceDoc, …)`) inherit the outermost
    * origin, so the `drag` tag propagates without the engine needing to know.
    */
@@ -1544,19 +1544,19 @@ export class WorkspaceDoc {
    * A Yjs snapshot is the state vector PLUS the delete set, which is exactly
    * what identifies a document state: every item any client has created, and
    * which of them are deleted. Its encoding is a few bytes for a fresh
-   * document and a few kilobytes after heavy delete churn — always independent
+   * document and a few kilobytes after heavy delete churn, always independent
    * of how much CONTENT the document holds, so this stays affordable on the
    * per-transaction path where a full `encodeStateAsUpdate` (megabytes once
    * images are registered) does not.
    *
    * Deliberately not the image content-hash: that digest answers "are these the
-   * same bytes", which is a different question with a different migration cost —
+   * same bytes", which is a different question with a different migration cost;
    * a document revision must not be pinned to the image registry's key format.
    */
   getRevision(): string {
     const resources = this.yjsRevision.read();
     // Compact: the effective state's chain (committed batches, then pending)
-    // with the resource Y.Doc's identity — both flat in document size.
+    // with the resource Y.Doc's identity, both flat in document size.
     if (!this.compactDoc) return `yjs-state:${resources}`;
     const compact = this.compactDoc.revision;
     const cached = this.compactRevisionCache.current;
@@ -1568,7 +1568,7 @@ export class WorkspaceDoc {
   }
 
   /**
-   * Capture a detached, self-contained document state — the render payload.
+   * Capture a detached, self-contained document state: the render payload.
    *
    * The update is a full serialization of the document, so this is O(document
    * size) and belongs on deliberate capture paths only. Observers that merely
@@ -1607,18 +1607,6 @@ export class WorkspaceDoc {
 
   /** Deliberate portable capture, including external/pending image bodies. Never on the edit path. */
   async captureEmbeddedSnapshot(): Promise<WorkspaceDocumentSnapshot> {
-    return (await this.embedSnapshotImages('portable')).snapshot;
-  }
-
-  /** Recovery preserves explicitly imported placeholders and legacy missing image-source overrides. */
-  captureRecoverySnapshot(onUnrecordedLink?: (source: string) => void) {
-    return this.embedSnapshotImages('recovery', onUnrecordedLink);
-  }
-
-  private async embedSnapshotImages(
-    purpose: 'portable' | 'recovery',
-    onUnrecordedLink?: (source: string) => void,
-  ) {
     const snapshot = this.captureSnapshot();
     const compact = isCompactWorkspaceCapture(snapshot.update)
       ? decodeCompactWorkspaceCapture(snapshot.update)
@@ -1629,15 +1617,6 @@ export class WorkspaceDoc {
       const images = copy.getMap<Uint8Array>(IMAGES);
       // Classify references against the captured graph before any external body read yields.
       const references = workspaceImageReferences(this);
-      const placeholders = new Set<string>();
-      if (purpose === 'recovery') {
-        for (const [key, use] of references) {
-          const bodyUse = use === 'linked' ? 'linked' : 'required';
-          if (this.isImportedImagePlaceholder(key, bodyUse))
-            placeholders.add(key);
-        }
-      }
-      const missingOverrideImages: string[] = [];
       const keys = new Set([...images.keys(), ...references.keys()]);
       for (const key of keys) {
         const held = images.get(key);
@@ -1653,32 +1632,17 @@ export class WorkspaceDoc {
           stored === null ? null : await this.imageStore?.load(stored);
         if (!bytes) {
           const use = references.get(key);
-          if (!held && use === 'dormant') continue;
-          if (!held && use === 'linked') {
-            if (!placeholders.has(key)) onUnrecordedLink?.(key);
-            continue;
-          }
-          if (
-            !held &&
-            purpose === 'recovery' &&
-            (use === 'override-source' || placeholders.has(key))
-          ) {
-            missingOverrideImages.push(key);
-            continue;
-          }
+          if (!held && (use === 'dormant' || use === 'linked')) continue;
           throw new Error(`Image '${key}' is unavailable for portable capture`);
         }
         images.set(key, bytes.slice());
       }
       const resources = Y.encodeStateAsUpdate(copy);
       return {
-        snapshot: {
-          ...snapshot,
-          update: compact
-            ? encodeCompactWorkspaceCapture({ ...compact, resources })
-            : resources,
-        },
-        missingOverrideImages,
+        ...snapshot,
+        update: compact
+          ? encodeCompactWorkspaceCapture({ ...compact, resources })
+          : resources,
       };
     } finally {
       copy.destroy();
@@ -1891,7 +1855,7 @@ export class WorkspaceDoc {
    * Deep-clone a page with fresh node ids. Delegates to the pages manager,
    * which walks every entry in the source page's `yNodes` and rebuilds each
    * node Y.Map by copying primitives and recreating nested Y-types (Y.Map,
-   * Y.Array, Y.Text) — nested Y-types cannot be attached to two parents.
+   * Y.Array, Y.Text): nested Y-types cannot be attached to two parents.
    *
    * Node ids are regenerated via `crypto.randomUUID()` and `SYS_PARENT_ID`
    * plus any cross-node references (`componentSet.defaultVariantId`,
@@ -2379,7 +2343,7 @@ export class WorkspaceDoc {
   /**
    * Read a defensive copy of image bytes by content hash, or `null` if
    * unregistered. Yjs hands back the stored reference, so both the write and
-   * the read copy — otherwise a caller could mutate the document's bytes in
+   * the read copy; otherwise a caller could mutate the document's bytes in
    * place, behind the CRDT's back.
    */
   getImage(hash: string): Uint8Array | null {
@@ -2423,7 +2387,7 @@ export class WorkspaceDoc {
 
   /**
    * Register an exact, tuple-addressable font resource. Same tracked origin,
-   * defensive-copy and out-of-undo-scope rules as `addImage` — a resource
+   * defensive-copy and out-of-undo-scope rules as `addImage`: a resource
    * registry is a keyed byte cache, not user-undoable state.
    */
   addFont(resource: WorkspaceFontResource): void {
@@ -2528,7 +2492,7 @@ export class WorkspaceDoc {
 
   private release(): Promise<void> {
     // Only pooled documents go back through the pool's ref-counted, deferred
-    // release. An ephemeral document has no pool entry — releasing its id
+    // release. An ephemeral document has no pool entry: releasing its id
     // would decrement a ref count that belongs to somebody else's instance.
     return this.pooled
       ? docPool.release(this.persistencePoolKey, () => this.teardown())
@@ -2627,12 +2591,12 @@ export class WorkspaceDoc {
 
   /**
    * Seeds meta + a default page if (and only if) the underlying Y.Doc is
-   * empty. Token Sets stay empty until the first Token is authored. Idempotent — no-op when pages
+   * empty. Token Sets stay empty until the first Token is authored. Idempotent: no-op when pages
    * or meta already exist. Implemented by `seedFreshWorkspace` in
    * `./seedWorkspace`; this wrapper keeps the destroyed-guard + threads the
    * bound roots.
    *
-   * Private — triggered from `open()` (cold start) or `attachPersistence()`
+   * Private: triggered from `open()` (cold start) or `attachPersistence()`
    * (hot start). External callers should use `WorkspaceDoc.open(...)`.
    */
   private bootstrapFreshWorkspace(): void {

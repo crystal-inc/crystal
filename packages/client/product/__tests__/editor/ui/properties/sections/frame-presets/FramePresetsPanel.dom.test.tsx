@@ -24,7 +24,7 @@ afterEach(() => {
   useToolStore.setState({ activeTool: 'move' });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
   // The panel renders the Custom group, whose store is a module-level singleton.
-  // No case here seeds a size today, so nothing observes this yet — but one that
+  // No case here seeds a size today, so nothing observes this yet, but one that
   // did would leak the size into every later case, and any case that expands
   // Custom would then count a row the catalog does not contain.
   useCustomFramePresetsStore.setState({ presets: [] });
@@ -63,7 +63,7 @@ function groupHeaderLabels(): string[] {
 /**
  * Preset rows: the buttons that are neither group headers (which carry
  * `aria-expanded`) nor controls (which carry an `aria-label`). A row's
- * accessible name is its own content — "iPhone 16 393 × 852" — and it never has
+ * accessible name is its own content, "iPhone 16 393 × 852", and it never has
  * a label attribute, while the Custom group's `+` and its per-row remove
  * buttons only have one. Without the second clause a saved custom size counts as
  * two rows and the Custom header's `+` counts as one.
@@ -146,7 +146,7 @@ describe('FramePresetsPanel', () => {
     const { user } = await renderPanel();
 
     // 1080 is a height in Desktop and Presentation and a dimension of several
-    // Social sizes — three groups have to be open simultaneously, which the
+    // Social sizes: three groups have to be open simultaneously, which the
     // one-group-at-a-time accordion would otherwise prevent.
     await user.type(screen.getByLabelText('Search sizes'), '1080');
 

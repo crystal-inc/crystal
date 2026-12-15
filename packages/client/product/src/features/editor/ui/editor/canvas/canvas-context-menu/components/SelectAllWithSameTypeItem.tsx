@@ -1,7 +1,7 @@
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
 
-/** "Select all with same type" — single-selection only. */
+/** "Select all with same type": single-selection only. */
 export function SelectAllWithSameTypeItem() {
   const { actions, meta } = useCanvasContextMenu();
   if (!meta.canSelectSameType) return null;

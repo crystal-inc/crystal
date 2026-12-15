@@ -4,14 +4,14 @@
  * fixture generator and the v2 delta invariant test.
  *
  * Underscore-prefixed so Vitest's test-discovery glob ignores it (support code,
- * not a runnable spec — matching the repo convention).
+ * not a runnable spec, matching the repo convention).
  *
  * This decoder applies the EXACT same pool/cascade rules the Rust `ShapesPool`
  * does (BULK clear, upsert-or-update with append-on-reparent, recursive
  * remove, set-validated REORDER, forward-referenced parents). The canonical
  * dump it produces from a buffer is byte-identical to what Rust's
  * `dump_json_v2` produces from the same bytes. Floats are emitted as f32 BITS
- * (never decimals) — immune to f32/f64 decimal-formatting divergence.
+ * (never decimals): immune to f32/f64 decimal-formatting divergence.
  */
 
 import {
@@ -74,7 +74,7 @@ const KNOWN_ARROWHEAD_BYTES = new Set<number>(Object.values(ENDPOINTS));
 const KNOWN_VERTEX_BYTES = new Set<number>(Object.values(VERTEX_TYPES));
 const KNOWN_FILL_RULE_BYTES = new Set<number>(Object.values(FILL_RULES));
 // The generated IMAGE_FITS enum front-loads fill/contain/cover (0/1/2); the wire
-// reserves 3/4 for crop/tile (hand-written record — see encodeSections.ts).
+// reserves 3/4 for crop/tile (hand-written record; see encodeSections.ts).
 const IMAGE_FIT_CROP_BYTE = 3;
 const IMAGE_FIT_TILE_BYTE = 4;
 const KNOWN_FIT_BYTES = new Set<number>([
@@ -83,12 +83,12 @@ const KNOWN_FIT_BYTES = new Set<number>([
   IMAGE_FIT_TILE_BYTE,
 ]);
 
-// IMAGE flags-byte bits — gate the optional tone / crop / tile blocks.
+// IMAGE flags-byte bits: gate the optional tone / crop / tile blocks.
 const IMAGE_FLAG_ADJUST = 1;
 const IMAGE_FLAG_CROP = 2;
 const IMAGE_FLAG_TILE = 4;
 
-// componentProps VALUE kind bytes (B.1a) — must match the Rust reader's
+// componentProps VALUE kind bytes (B.1a): must match the Rust reader's
 // `PROP_VALUE_*` in apply_delta_v2.rs and the encoder's `PROP_VALUE_*`.
 const PROP_VALUE_BOOL = 0;
 const PROP_VALUE_TEXT = 1;
@@ -134,8 +134,7 @@ export interface DecodedStopV2 {
 
 /** The optional 2×3 gradient transform (`f32×6`), or `null` when absent. */
 export type DecodedGradientTransformV2 =
-  | [number, number, number, number, number, number]
-  | null;
+  [number, number, number, number, number, number] | null;
 
 /** A program use: its interned wire id and its knob floats. */
 export interface DecodedProgramUseV2 {
@@ -189,7 +188,7 @@ export interface DecodedStrokeV2 {
    * PER-SIDE stroke border contour (task 4.7): the `[outer, inner]` even-odd
    * PATH section that follows the paint when the per-side flag @18 is set. Decoded
    * here so the cursor stays byte-aligned; `null` for a uniform stroke. NOT
-   * emitted by `strokeJson` (the dump omits it — the Rust `write_stroke` does too),
+   * emitted by `strokeJson` (the dump omits it: the Rust `write_stroke` does too),
    * so the cross-language dump equality holds while render-core's structural
    * fixture assertion pins the decoded contour directly.
    */
@@ -282,7 +281,7 @@ export interface DecodedTextV2 {
   paragraphs: DecodedParagraphV2[];
 }
 
-/** One decoded componentProps VALUE (B.1a) — kind byte + payload (bool/text/ref). */
+/** One decoded componentProps VALUE (B.1a): kind byte + payload (bool/text/ref). */
 export type DecodedPropValueV2 =
   | { kind: typeof PROP_VALUE_BOOL; bool: boolean }
   | { kind: typeof PROP_VALUE_TEXT; text: string }
@@ -294,7 +293,7 @@ export interface DecodedComponentPropV2 {
   value: DecodedPropValueV2;
 }
 
-/** A decoded v2 shape — mirror of the Rust `Shape` struct (all v2 fields). */
+/** A decoded v2 shape: mirror of the Rust `Shape` struct (all v2 fields). */
 export interface DecodedShapeV2 {
   id: number;
   parent: number;
@@ -320,14 +319,14 @@ export interface DecodedShapeV2 {
   radial?: DecodedRadialV2 | null;
   image: DecodedImageV2 | null;
   text: DecodedTextV2 | null;
-  /** C.7 — interned variant id an instance snapshots (null for every other
+  /** C.7: interned variant id an instance snapshots (null for every other
    *  kind, and for an instance whose `_reserved` was 0). */
   instanceVariant: number | null;
-  /** B.1a — interned `[visible, characters, mainComponent]` def-ids this node
+  /** B.1a: interned `[visible, characters, mainComponent]` def-ids this node
    *  binds; null when the node carries no componentProps section (each slot null
    *  when unbound). */
   componentPropRefs: (number | null)[] | null;
-  /** B.1a — an instance's resolved componentProps VALUES; null otherwise. */
+  /** B.1a: an instance's resolved componentProps VALUES; null otherwise. */
   componentProps: DecodedComponentPropV2[] | null;
   /** Occurrence-owned current-layout and authored overrides, separate from source nodes. */
   instanceOverrides?: DecodedInstanceOverridesV2 | null;
@@ -377,7 +376,7 @@ export class DecodedPoolV2 {
     this.shapes.set(shape.id, shape);
   }
 
-  /** Recursive remove — node + every descendant (matches engine/Rust). */
+  /** Recursive remove: node + every descendant (matches engine/Rust). */
   remove(id: number): void {
     if (!this.shapes.has(id)) return;
     const victims: number[] = [];
@@ -398,7 +397,7 @@ export class DecodedPoolV2 {
 
   /**
    * Replace `parent`'s ordered child list after validating SET equality (same
-   * members, no duplicates). Returns false without mutating on a mismatch —
+   * members, no duplicates). Returns false without mutating on a mismatch:
    * mirror of `ShapesPool::reorder_children`.
    */
   reorderChildren(parent: number, ids: readonly number[]): boolean {
@@ -417,7 +416,7 @@ export class DecodedPoolV2 {
     this.byParent.clear();
   }
 
-  /** Live shape ids, ascending — the canonical dump order. */
+  /** Live shape ids, ascending: the canonical dump order. */
   sortedIds(): number[] {
     return [...this.shapes.keys()].sort((a, b) => a - b);
   }
@@ -576,13 +575,13 @@ function parseStrokes(c: Cursor): DecodedStrokeV2[] {
     const width = c.f32();
     const dashPhase = c.f32();
     const dashCount = c.u16();
-    const perSideFlag = c.u8(); // @18 — 0 uniform, 1 per-side (border follows the paint)
+    const perSideFlag = c.u8(); // @18, 0 uniform, 1 per-side (border follows the paint)
     c.skip(1); // pad @19
     const dash: number[] = [];
     for (let j = 0; j < dashCount; j++) dash.push(c.f32());
     const paint = parsePaint(c);
     // A per-side stroke carries its even-odd `[outer, inner]` border contour AFTER
-    // the paint, encoded as a PATH section — decode it with the SAME reader so the
+    // the paint, encoded as a PATH section: decode it with the SAME reader so the
     // cursor stays aligned for the next stroke / section.
     const border = perSideFlag !== 0 ? parsePath(c) : null;
     strokes.push({
@@ -1041,7 +1040,7 @@ function decodeUpsertV2(
     );
   }
 
-  // C.7 — an instance node's interned variant id rides in CORE `_reserved`
+  // C.7: an instance node's interned variant id rides in CORE `_reserved`
   // (0 = no live/serializable variant → null). Only `instance` carries it; the
   // Rust reader gates the same way, so the dumps match.
   const reserved = view.getUint32(bodyOff + CORE_OFFSETS._reserved, true);
@@ -1192,7 +1191,7 @@ function stopsJson(stops: readonly DecodedStopV2[]): string {
     .join(',')}]`;
 }
 
-/** Emit `,"transform_bits":[…]` ONLY when present — mirrors dump.rs. */
+/** Emit `,"transform_bits":[…]` ONLY when present: mirrors dump.rs. */
 function transformBitsJson(transform: DecodedGradientTransformV2): string {
   if (transform === null) return '';
   return `,"transform_bits":[${transform.map((v) => f32Bits(v)).join(',')}]`;
@@ -1374,7 +1373,7 @@ function componentPropsJson(values: DecodedComponentPropV2[] | null): string {
 }
 
 /**
- * Canonical compact JSON for one v2 shape — CORE keys first, then the paint
+ * Canonical compact JSON for one v2 shape: CORE keys first, then the paint
  * sections and the ordered child list. Must byte-match Rust's
  * `dump::write_shape_v2`.
  */

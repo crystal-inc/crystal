@@ -1,4 +1,4 @@
-/** "1 usage", "3 usages" — the product's one count phrase. English plurals only. */
+/** "1 usage", "3 usages": the product's one count phrase. English plurals only. */
 export function countNoun(
   count: number,
   singular: string,

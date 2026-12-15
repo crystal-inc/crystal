@@ -29,7 +29,7 @@ fn protected_entry(service: &str, account: &str) -> Result<Entry, CredentialErro
 /// `service` is the application's bundle identifier. That is what keeps two
 /// builds apart: release is `com.crystal.design`, each dev-stack slot is
 /// `com.crystal.design.dev.s<slot>` and each E2E worktree is
-/// `com.crystal.design.dev.w<digest>`, so no build reads — or signs out —
+/// `com.crystal.design.dev.w<digest>`, so no build reads, or signs out,
 /// another build's session, nor the installed release's.
 #[derive(Debug)]
 pub struct KeychainStore {

@@ -1,6 +1,6 @@
 /**
  * Which Token paths can resolve differently after a store change, in ANY
- * resolution context — the global one and every node-scoped Token Theme
+ * resolution context: the global one and every node-scoped Token Theme
  * override alike.
  *
  * A path's entry in a context is decided by the Sets that define it: their

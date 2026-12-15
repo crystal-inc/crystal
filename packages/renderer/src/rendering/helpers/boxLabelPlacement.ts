@@ -1,9 +1,9 @@
 /**
- * WHERE A LABEL ATTACHED TO AN ORIENTED BOX GOES — the one answer, shared by
+ * WHERE A LABEL ATTACHED TO AN ORIENTED BOX GOES: the one answer, shared by
  * everything that has to agree about it.
  *
  * A canvas label hangs off a box: a container's name, a selection's size badge,
- * whatever comes next. Four things then have to agree about where it is — the
+ * whatever comes next. Four things then have to agree about where it is: the
  * pixels render-core paints, the rectangle a click has to land in, the bounds
  * the collision pass compares, and the length the ellipsis is measured against.
  * They agreed while every box was upright, because "the top-left corner, lifted
@@ -17,24 +17,23 @@
  * from here. How BIG the label then is comes from whoever measured the text:
  * TypeScript measures a canvas INK box and render-core the font's LINE box.
  * Both put the quad's near side at the same place and the baseline a descent in
- * from it, so the painted pixels are unaffected — but the click quad and the
+ * from it, so the painted pixels are unaffected, but the click quad and the
  * collision box come out as the ink box TRANSLATED, low by the difference
  * between the two descents. MEASURED against the bundled Inter: 2.51 CSS px at
  * 11 px and 2.74 at 12 px for a label with no descenders, and near zero for one
  * that has them, so the error also VARIES BY STRING.
  *
- * Clicking never misses on it — `GRAB_HIT_PADDING` is 10 px and absorbs the
+ * Clicking never misses on it: `GRAB_HIT_PADDING` is 10 px and absorbs the
  * whole of it with room to spare. The collision pass has no such padding and is
- * narrowly exposed, and `projectLabelBoxes`' 3 DEVICE px would not cover it at
- * dpr 2, which is worth knowing before that module is wired to anything.
+ * narrowly exposed.
  *
  * The fix is NOT the `measureLabel` readback, whatever an older note here said:
  * that readback returns an advance width and no height at all. It is to state
- * the line box, which for this font is exactly `fontSize × 2478/2048` — the one
+ * the line box, which for this font is exactly `fontSize × 2478/2048`: the one
  * typeface chrome labels are ever drawn in.
  *
- * So a consumer states what it WANTS — a visual side, where along that side,
- * how far outside — and this module answers with the geometry. Nothing else
+ * So a consumer states what it WANTS (a visual side, where along that side,
+ * how far outside) and this module answers with the geometry. Nothing else
  * chooses a corner.
  *
  * THE MODEL. A box is four transformed corners in LOCAL order (top-left,
@@ -42,20 +41,20 @@
  * the same order: local top, right, bottom, left. That order exists only so a
  * tie has one answer; it does not decide anything visual. Each edge carries the
  * unit normal pointing AWAY from the box centre, and the requested visual side
- * is a screen direction — top is up, bottom is down. The edge whose outward
+ * is a screen direction: top is up, bottom is down. The edge whose outward
  * normal points most nearly that way wins, and an exact tie keeps the earlier
  * edge in local order.
  *
  * PAIRED OVERLAYS ASK ONCE. A frame's name and its size badge must end up on
  * opposite sides of the same box, and two independent contests do not promise
  * that: at an exact diagonal both are ties, and both resolve to the first edge
- * in local order — which are not opposite edges. `resolveOppositeBoxLabelPlacement`
+ * in local order, which are not opposite edges. `resolveOppositeBoxLabelPlacement`
  * therefore runs the ONE contest and takes the geometric opposite of its result.
  *
  * READABILITY IS OURS, NOT THE EDGE'S. Following an edge literally puts text
  * upside down for half of every turn. The tangent is normalized into the
- * readable half-plane instead — reversed by half a turn whenever it would point
- * backwards — so glyphs are never mirrored and never inverted, and `start` /
+ * readable half-plane instead (reversed by half a turn whenever it would point
+ * backwards) so glyphs are never mirrored and never inverted, and `start` /
  * `end` reverse with it so a label stays on the corner the caller meant. A
  * label may still be slanted or vertical, because its edge is.
  *
@@ -65,10 +64,10 @@
  * an angle to itself: resolving on projected corners would pick the same edge,
  * the same tangent and the same angle. Only lengths change, which is why
  * `projectBoxLabelPlacement` exists and why the gap is stated in CSS pixels and
- * applied after projection — chrome keeps its size while the canvas zooms.
+ * applied after projection: chrome keeps its size while the canvas zooms.
  *
  * NOT GUARDED BY THE CANONICAL-TRANSFORM RULE, deliberately. That rule exists to
- * stop a SECOND converter appearing — one that agrees with `transformAffine` on
+ * stop a SECOND converter appearing: one that agrees with `transformAffine` on
  * every rectangle and diverges silently once a node is sheared. This file cannot
  * become one: it has exactly one geometry input, the canonical call itself, and
  * everything after that is read OUT of the corners it returned. The `atan2` is a
@@ -113,7 +112,7 @@ export interface BoxLabelPlacementRequest {
 }
 
 /**
- * The resolved placement, in WORLD space — the record the chrome wire carries.
+ * The resolved placement, in WORLD space: the record the chrome wire carries.
  *
  * `gapPx` rides along in CSS pixels rather than world units on purpose: it is
  * the one metric that must not scale with the canvas, so it stays unprojected
@@ -121,7 +120,7 @@ export interface BoxLabelPlacementRequest {
  */
 export interface BoxLabelPlacement {
   readonly edgeIndex: LabelEdgeIndex;
-  /** The aligned point ON the chosen edge — no gap applied yet. */
+  /** The aligned point ON the chosen edge: no gap applied yet. */
   readonly anchor: Point;
   /** Unit direction the text reads along. */
   readonly tangent: Point;
@@ -139,7 +138,7 @@ export interface BoxLabelPlacement {
   readonly angleRad: number;
   readonly align: EdgeAlign;
   readonly gapPx: number;
-  /** The chosen edge's length in WORLD units — the ellipsis budget, unprojected. */
+  /** The chosen edge's length in WORLD units: the ellipsis budget, unprojected. */
   readonly edgeLength: number;
 }
 
@@ -151,7 +150,7 @@ export interface ScreenBoxLabelPlacement {
   readonly angleRad: number;
   readonly align: EdgeAlign;
   readonly gapPx: number;
-  /** The chosen edge's length in screen pixels — what ellipsis is measured against. */
+  /** The chosen edge's length in screen pixels: what ellipsis is measured against. */
   readonly edgeLengthPx: number;
 }
 
@@ -165,7 +164,7 @@ export interface LabelContentSize {
 export interface BoxLabelBounds {
   /** Corners in a consistent winding, starting at the near-start corner. */
   readonly quad: readonly [Point, Point, Point, Point];
-  /** The quad's axis-aligned bounds — the collision broad phase. */
+  /** The quad's axis-aligned bounds: the collision broad phase. */
   readonly aabb: Bounds;
 }
 
@@ -184,7 +183,7 @@ const EDGE_INDICES: readonly LabelEdgeIndex[] = [0, 1, 2, 3];
  *
  * Zero would make the tie-break unreachable exactly where it exists to be used.
  * A box turned to a diagonal has two edges leaning equally toward the requested
- * side, and in real arithmetic their scores are the same number — but the
+ * side, and in real arithmetic their scores are the same number, but the
  * corners reach the comparison through `Math.cos`/`Math.sin`, so at 135° they
  * differ in the last bit and the contest is settled by rounding rather than by
  * the stated rule. Worse, the ECMAScript spec lets an engine's `cos` differ by
@@ -192,14 +191,14 @@ const EDGE_INDICES: readonly LabelEdgeIndex[] = [0, 1, 2, 3];
  *
  * The scores are dot products of unit vectors, so this is an absolute tolerance
  * on a bounded quantity, and about eleven orders of magnitude below the
- * smallest rotation anyone can express — near a diagonal it is under 1e-10 of a
+ * smallest rotation anyone can express: near a diagonal it is under 1e-10 of a
  * degree.
  *
  * It is NOT a bound on the corner arithmetic's own error, which is absolute in
  * world units and divided by the edge length, so it grows with distance from
  * the origin and shrinks with the size of the box. MEASURED: a 1 × 1 box at
  * world (1e8, 1e8) is decided by rounding again from about 1e-9 of a degree off
- * the diagonal. That costs nothing — the two candidates are tied to within a
+ * the diagonal. That costs nothing: the two candidates are tied to within a
  * billionth of a degree, so either is the same picture, and a search over
  * 200,000 such boxes found the chosen edge never once scored below the best
  * available. The tolerance buys determinism where it is reachable, which is at
@@ -211,10 +210,10 @@ const EDGE_SCORE_TIE_EPSILON = 1e-12;
  * The two perpendiculars of a direction, on a screen whose y points DOWN.
  *
  * They are named because a label's geometry needs both, one sign apart, in
- * three separate places — and three hand-written `(-y, x)` / `(y, -x)` pairs
+ * three separate places, and three hand-written `(-y, x)` / `(y, -x)` pairs
  * are three chances to write the one you did not mean, with nothing to catch it
  * but a picture. Read them facing ALONG the direction: for the top edge of an
- * upright box, read left to right, `turnLeft` is up — out of the box — and
+ * upright box, read left to right, `turnLeft` is up, out of the box, and
  * `turnRight` is down, the way the glyphs stand.
  */
 function turnLeft(v: Point): Point {
@@ -246,13 +245,13 @@ type BoxEdges = Readonly<Record<LabelEdgeIndex, EdgeGeometry | null>>;
  * about it, which is the whole failure this module exists to end.
  *
  * A normal is the perpendicular pointing away from the box centre. Where the
- * centre lies exactly ON an edge — a box collapsed to a line, so both
- * perpendiculars are equally "away" — it falls back to the one a well-wound box
+ * centre lies exactly ON an edge (a box collapsed to a line, so both
+ * perpendiculars are equally "away") it falls back to the one a well-wound box
  * would have given, rather than to whichever way the dot product rounded.
  *
  * The corners carry the whole validity check. Every non-finite field of the box
  * reaches them: a bad coordinate lands in the translation, a bad size in the
- * centre it is measured about, a bad angle in the matrix — so a separate
+ * centre it is measured about, a bad angle in the matrix, so a separate
  * per-field guard would be a second statement of the same test that could only
  * ever agree with it.
  */
@@ -341,7 +340,7 @@ function readsBackwards(tangent: Point): boolean {
   return tangent.x < 0 || (tangent.x === 0 && tangent.y < 0);
 }
 
-/** Place a label on one measured edge — the shared tail of both entry points. */
+/** Place a label on one measured edge: the shared tail of both entry points. */
 function placeOnEdge(
   edge: EdgeGeometry,
   edgeIndex: LabelEdgeIndex,
@@ -468,8 +467,8 @@ export function projectBoxLabelPlacement(
  * The screen footprint of a label of `content` size at `placement`: the oriented
  * quad it paints into, and that quad's axis-aligned bounds.
  *
- * The content sits entirely outside the edge — its nearest side is the gap away
- * along the outward normal and it extends further out from there — and it runs
+ * The content sits entirely outside the edge (its nearest side is the gap away
+ * along the outward normal and it extends further out from there) and it runs
  * along the readable tangent from the anchor, centred on it, or back to it.
  *
  * The quad is expressed in the label's own frame: `x` along the tangent, `y`
@@ -482,8 +481,8 @@ export function boxLabelBounds(
   content: LabelContentSize,
 ): BoxLabelBounds {
   const { anchor, tangent, normal, gapPx, align } = placement;
-  // The glyphs' own down direction. It is parallel to the normal — either sign
-  // of it — because the tangent runs along the edge and the normal crosses it.
+  // The glyphs' own down direction. It is parallel to the normal, either sign
+  // of it, because the tangent runs along the edge and the normal crosses it.
   const down = turnRight(tangent);
   const outward = down.x * normal.x + down.y * normal.y >= 0 ? 1 : -1;
 
@@ -519,7 +518,7 @@ export function boxLabelBounds(
  * The quad is a rectangle that has been turned, so the test is done in the
  * rectangle's OWN frame: carry the point there and compare it against
  * `[0, width] × [0, height]` grown by the padding on all four sides. That is a
- * MITRED inflation — a corner reaches a little further than the padding — which
+ * MITRED inflation, a corner reaches a little further than the padding, which
  * is exactly what inflating an upright rectangle's four numbers used to do,
  * kept identical now that the rectangle can be turned.
  *
@@ -529,9 +528,9 @@ export function boxLabelBounds(
  * it should have imposed cannot be stated and is simply absent. Two of them
  * vanish for a label of zero width and the "label" becomes an infinite strip
  * across the canvas; all four vanish for a label of no size at all and every
- * point on the canvas is inside it. Both are reachable — a name edited down to
+ * point on the canvas is inside it. Both are reachable (a name edited down to
  * nothing measures zero wide, and a host with no 2-D canvas measures every
- * label that way — and both would steal clicks from whatever is really under
+ * label that way) and both would steal clicks from whatever is really under
  * the pointer, invisibly, because a label with no text is never drawn. Deriving
  * the frame instead degrades properly: a degenerate rectangle keeps its axes,
  * its extent along them goes to zero, and the padding is all that is left.
@@ -552,7 +551,7 @@ export function labelQuadContains(
 
   // A collapsed side leaves no direction to read off it, so take the one the
   // other side implies. With both collapsed the quad is a point and any frame
-  // will do — the test is then the padding alone, which is the right answer.
+  // will do: the test is then the padding alone, which is the right answer.
   let ux: Point;
   let uy: Point;
   if (width > 0) {

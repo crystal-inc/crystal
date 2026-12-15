@@ -2,7 +2,7 @@
 //!
 //! Mirrors `@repo/engine`'s `nodes/typeConfig`: behaviour is stated ONCE per
 //! kind as data, and callers read it through accessors instead of branching on
-//! the kind themselves. The house rule is the same — never `match` on
+//! the kind themselves. The house rule is the same, never `match` on
 //! `EffectKind` in a caller; add a field here and give it an accessor.
 //!
 //! Every field answers a question that used to live in a different file, where
@@ -15,7 +15,7 @@
 ///
 /// Named after the position in the sequence, not after any one effect, so the
 /// vocabulary stays true when a kind is added. Three of the four positions are
-/// exactly the CSS painting order — an outer shadow sits below the background, a
+/// exactly the CSS painting order: an outer shadow sits below the background, a
 /// backdrop filter reads what is behind the element and lets its body paint over
 /// the result, and `filter` wraps the element together with its descendants as
 /// one group.
@@ -29,7 +29,7 @@ pub enum EffectScope {
     /// A layer wrapping the body AND the node's descendants, composited as one
     /// unit when it is popped.
     AroundSubtree,
-    /// Drawn after the body but BEFORE the descendants — the CSS position for an
+    /// Drawn after the body but BEFORE the descendants: the CSS position for an
     /// inset shadow, which sits above the background and below the content.
     OverBody,
     /// Drawn after the body AND after the descendants.
@@ -47,7 +47,7 @@ pub enum EffectScope {
 /// what decides the tiles it must schedule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReachContribution {
-    /// Confined to the silhouette — clipped to it, or drawn only inside it.
+    /// Confined to the silhouette: clipped to it, or drawn only inside it.
     None,
     /// The blur's write extent on every side.
     UniformBlurTail,
@@ -67,8 +67,8 @@ pub enum BleedContribution {
     /// correctly however far outside the scratch it sits.
     None,
     /// Reads or writes up to the blur's extent past the tile edge. Both blur
-    /// kinds claim it, for mirrored reasons — a layer blur WRITES into the
-    /// margin, a backdrop filter READS from it — and either way the margin has
+    /// kinds claim it, for mirrored reasons (a layer blur WRITES into the
+    /// margin, a backdrop filter READS from it) and either way the margin has
     /// to hold real neighbouring content or the two sides of a tile boundary
     /// resolve the same blur differently and it seams.
     BlurExtent,
@@ -97,7 +97,7 @@ pub enum PdfEmission {
     VectorWithoutEffect,
 }
 
-/// How an effect is applied to the canvas — the two mechanics differ enough that
+/// How an effect is applied to the canvas; the two mechanics differ enough that
 /// the paint walk drives them separately: a drawn effect is painted and done, a
 /// layered one opens canvas saves the walk must restore at a defined point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,7 +109,7 @@ pub enum EffectApplication {
 }
 
 /// Whether an effect still means the same thing when its node is baked into an
-/// isolated offscreen surface — the component-instance snapshot, which paints a
+/// isolated offscreen surface: the component-instance snapshot, which paints a
 /// variant subtree once and blits it per instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SnapshotFidelity {
@@ -118,11 +118,11 @@ pub enum SnapshotFidelity {
     /// everything it needs.
     Bakeable,
     /// Reads the composited content BEHIND the node, which an isolated surface
-    /// does not have — it would sample transparency and produce nothing.
+    /// does not have. It would sample transparency and produce nothing.
     ///
     /// CSS names the same trap: `backdrop-filter` samples up to the nearest
     /// *backdrop root*, and isolating a group creates one. A snapshot is an
-    /// accidental backdrop root — correct for content someone asked to isolate,
+    /// accidental backdrop root: correct for content someone asked to isolate,
     /// wrong for an instance, because nobody asked. Such a variant is kept off
     /// the snapshot path entirely and painted inline.
     RequiresLiveBackdrop,
@@ -140,7 +140,7 @@ pub enum EffectInput {
     Canvas,
     /// An offscreen image of the node's subtree in node-local units, baked once
     /// for every tile, so an effect that samples it anywhere sees the whole
-    /// node — a per-tile layer would hand it one tile's pixels in the tile's
+    /// node: a per-tile layer would hand it one tile's pixels in the tile's
     /// coordinates. The walk draws the effect from that image and does not
     /// paint the subtree again.
     NodeImage,

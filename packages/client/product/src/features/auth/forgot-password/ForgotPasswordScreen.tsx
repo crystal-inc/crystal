@@ -13,7 +13,7 @@ import {
 } from '../components/AuthScreenFrame';
 
 /**
- * The same sentence whether or not the address has an account — the server answers both alike,
+ * The same sentence whether or not the address has an account: the server answers both alike,
  * and this is shown for a SUCCESSFUL answer only. A failed one (no connection, too many attempts)
  * says nothing about the address, and confirming a sent link for it would leave someone waiting
  * for an email that never left.

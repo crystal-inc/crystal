@@ -32,6 +32,7 @@ import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+import { useDrawingStrokeStore } from '@/features/editor/core/stores/drawingStrokes';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import {
@@ -53,7 +54,6 @@ import {
   type RebuiltE2EScenario,
 } from './scenarioWorkspace';
 import { clearE2EExternalClipboardPayload } from './externalClipboardTransport';
-import { clearE2EAutocompleteCompletion } from './autocompleteTransport';
 import { resetE2EEditorStorageBaseline } from './editorStorageBaseline';
 import { surfaceViewportForReservedCanvas } from './viewportCoordinates';
 
@@ -85,6 +85,7 @@ async function rebuildScenario(
 
 function clearSessionState(): void {
   creationPropertyMemory.resetAll();
+  useDrawingStrokeStore.getState().reset();
   globalThis.sessionStorage.clear();
 }
 
@@ -138,7 +139,6 @@ async function resetTransientState(
   clearLocalPresence();
   setInternalClipboard([]);
   clearE2EExternalClipboardPayload();
-  clearE2EAutocompleteCompletion();
   doc.undo.clear();
   resetE2EEditorToolbarTransientState();
   await nextFrame();
@@ -270,7 +270,7 @@ function validateBaseline(
   ) {
     throw new Error('E2E reset left selection or pointer state');
   }
-  // Hover is not state the reset carries — it is what the pointer is over RIGHT
+  // Hover is not state the reset carries. It is what the pointer is over RIGHT
   // NOW. The pointer does not move when a scenario is rebuilt (it is wherever
   // the last gesture left it, which for the reset control is the corner of the
   // canvas), so the renderer legitimately re-derives a hover on the fresh scene

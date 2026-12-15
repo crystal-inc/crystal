@@ -2,10 +2,10 @@ import type { Point } from '@repo/engine/geometry';
 
 /**
  * The press that starts a move gesture, fully resolved by `SelectionHandler`
- * before the gesture exists — the drag never re-hit-tests the press.
+ * before the gesture exists: the drag never re-hit-tests the press.
  */
 export interface NodeDragOrigin {
-  /** The element that LEADS the gesture — the one whose reparenting is previewed. */
+  /** The element that LEADS the gesture: the one whose reparenting is previewed. */
   readonly primaryId: string;
   /** The roots the gesture moves, snapshotted AFTER the press updated the selection. */
   readonly rootIds: readonly string[];

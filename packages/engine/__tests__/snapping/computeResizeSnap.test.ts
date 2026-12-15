@@ -124,7 +124,7 @@ describe('computeResizeSnap', () => {
     );
   });
 
-  it('corner snap — both axes independently (se handle)', () => {
+  it('corner snap: both axes independently (se handle)', () => {
     // right=200, bottom=150. Sibling left=202, top=148.
     const resizedBounds = { x: 100, y: 50, width: 100, height: 100 };
     const freeEdges = getFreeEdges('se', false);

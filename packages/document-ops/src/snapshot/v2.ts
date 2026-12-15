@@ -1,14 +1,14 @@
 /**
- * `CDS2` — the binary snapshot encoding.
+ * `CDS2`: the binary snapshot encoding.
  *
  * What it optimizes, measured on the bench templates (see the server's
  * `scripts/measure-compact-document.ts`): property VALUES dominate a compact
- * document, and almost all of them repeat — the same layout config, path,
+ * document, and almost all of them repeat; the same layout config, path,
  * corner radius or paint on thousands of nodes, or objects that differ from
  * one another in a single field. So:
  *
- * - VALUES ARE HASH-CONSED. Every distinct JSON value — and every distinct
- *   sub-value inside one — is stored once in a value table and referenced by
+ * - VALUES ARE HASH-CONSED. Every distinct JSON value, and every distinct
+ *   sub-value inside one, is stored once in a value table and referenced by
  *   index. Objects reference an interned SHAPE (their ordered key list), so a
  *   fill that differs from 10 000 others only in `sys:index` costs the shape
  *   ref plus one new string. Decoding builds each distinct value once: equal
@@ -18,7 +18,7 @@
  *   is a group plus which positions hold the group's most used value there.
  *   modern-100k's 100 000 nodes use 15 key sequences, so a row is its id, a
  *   template ref, the inline keys, and refs for the values that differ from the
- *   template. The cell itself — its presence, and in clocked mode its clock —
+ *   template. The cell itself (its presence, and in clocked mode its clock)
  *   is still stored, so this is NOT default omission in the model: absence and
  *   a default value stay distinguishable, and LWW is untouched.
  * - EVERYTHING IS VARINTS, frequency-ordered tables put the common keys,
@@ -26,8 +26,8 @@
  *   ONE front-coded UTF-8 blob decoded with a single `TextDecoder` call.
  * - PAGES ARE CHUNKS. Nodes are grouped by the page their placement chain
  *   reaches; each page is a self-contained chunk (own string, shape and value
- *   tables), and everything else — pages, Token Sets, tokens, themes, meta,
- *   and nodes that reach no page — is the BASE chunk. A client can decode the
+ *   tables), and everything else (pages, Token Sets, tokens, themes, meta,
+ *   and nodes that reach no page) is the BASE chunk. A client can decode the
  *   base and the active page and leave the rest as bytes (`openSnapshot`).
  *
  * Layout (all integers unsigned LEB128 unless noted):
@@ -48,11 +48,11 @@
  *   position = 0 (inline slot) | keyRef·2 + 1 (value in the row) | keyRef·2 + 2, valueRef (default)
  *   row    = idRef [| created] | templateRef
  *          | per position: [inline keyRef] [| valueRef + 1 unless default] [| seqBack | zigzag op]
- *   value  = tag u8 | payload — null, false, true, uint, negint, f64, string, array, object
+ *   value  = tag u8 | payload: null, false, true, uint, negint, f64, string, array, object
  *
  * `flags & 1` is CLOCKED mode, which keeps everything a state holds: ABSENT
  * cells (value ref 0), every cell's and text update's clock, and uncreated
- * records — decoding yields exactly the encoded state's `canonicalCells`.
+ * records, decoding yields exactly the encoded state's `canonicalCells`.
  * Without it (the default) the snapshot is the SETTLED live view, exactly as
  * CDS1 was: ABSENT cells and uncreated records dropped, every clock `(seq, -1)`.
  */
@@ -544,7 +544,7 @@ function prepareChunk(
 
     // Runs of consecutive records of one kind.
     const runs: [number, number][] = [];
-    for (let i = 0; i < input.records.length; ) {
+    for (let i = 0; i < input.records.length;) {
       const kind = input.records[i]!.kind;
       let j = i;
       while (j < input.records.length && input.records[j]!.kind === kind) j++;
@@ -1002,8 +1002,8 @@ function readChunkRows(
  * page's nodes and text bodies stay bytes until `loadPage`.
  *
  * A state with pages left unloaded is a PARTIAL view: reads, and `applyOps`
- * validation, see only the loaded pages. Load every page an op touches —
- * placements reach across pages — before applying it.
+ * validation, see only the loaded pages. Load every page an op touches,
+ * placements reach across pages, before applying it.
  */
 export interface SnapshotReader {
   readonly headSeq: number;

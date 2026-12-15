@@ -1,6 +1,6 @@
 /**
  * Re-renders every OPEN pull request's sticky perf comment against a freshly recorded
- * baseline — the free re-diff `perf-baseline.yml` runs right after `recordBaseline.ts`. Plain
+ * baseline: the free re-diff `perf-baseline.yml` runs right after `recordBaseline.ts`. Plain
  * node process, no jsdom: everything deciding WHAT changes lives in `../src/ci/rediff.ts`;
  * this file is argv parsing, the baseline file read, the real `gh api`-backed
  * `GitHubCommentsApi`, and exit-code bookkeeping.
@@ -47,7 +47,7 @@ function readBaseline(sha: string): BaselineRecord {
   return parseBaseline(text);
 }
 
-/** `-f body=<markdown>` can be tens of KB — never let a failure message
+/** `-f body=<markdown>` can be tens of KB, never let a failure message
  *  (which rides a `::warning::` annotation) inline the whole comment body. */
 function redactArg(arg: string): string {
   return arg.startsWith('body=')
@@ -72,7 +72,7 @@ function runGh(args: string[]): string {
   return result.stdout ?? '';
 }
 
-/** `gh api --paginate` runs `--jq` once PER PAGE (R-2) — a projecting filter
+/** `gh api --paginate` runs `--jq` once PER PAGE (R-2): a projecting filter
  *  like `.[].number` or `.[] | {id,body}` therefore already emits one JSON
  *  value per line across every page with no further slurping needed. */
 function ghApiLines(path: string, jqFilter: string): unknown[] {
@@ -88,12 +88,12 @@ function repoSlug(): string {
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo)
     throw new Error(
-      'GITHUB_REPOSITORY is not set — cannot address the GitHub API',
+      'GITHUB_REPOSITORY is not set: cannot address the GitHub API',
     );
   return repo;
 }
 
-/** The real `gh api`-backed `GitHubCommentsApi` — the one seam this CLI
+/** The real `gh api`-backed `GitHubCommentsApi`: the one seam this CLI
  *  injects into `rediffOpenPullRequests`; tests inject a fake instead. */
 function createGhCommentsApi(repo: string): GitHubCommentsApi {
   return {
@@ -183,7 +183,7 @@ async function main(): Promise<void> {
 
   // Every attempted pull request failing reads as a broken token/permission.
   // With exactly one open pull request that is a single failed `gh` call, which
-  // reddens `main` — the price of the rule, see summarizeOutcomes.
+  // reddens `main`: the price of the rule, see summarizeOutcomes.
   if (summary.systemicFailure) process.exitCode = 1;
 }
 

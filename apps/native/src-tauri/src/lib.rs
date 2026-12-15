@@ -1,4 +1,4 @@
-//! crystal native shell — the Tauri entry point.
+//! crystal native shell: the Tauri entry point.
 //!
 //! This crate is deliberately THIN: it opens the native product frontend in a
 //! transparent webview and injects a `CAMetalLayer` behind it that a render-core
@@ -25,6 +25,7 @@ mod build_identity;
 mod canvas_activity;
 mod canvas_outputs;
 mod commands;
+mod deep_link;
 mod detached_renderer;
 #[cfg(target_os = "macos")]
 mod local_ai;
@@ -313,7 +314,7 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
 /// iOS kills an app that touches the GPU while backgrounded, so a naive
 /// always-on render loop would be a crash risk. This shell is safe by
 /// construction WITHOUT an explicit pause hook: the render-core `RenderHost`
-/// loop is render-on-demand — it parks on its channel `recv` when idle and only
+/// loop is render-on-demand. It parks on its channel `recv` when idle and only
 /// wakes on a command that implies a visual change. When iOS resigns-active the
 /// WKWebView suspends its JS, so no `apply_deltas`/`set_viewport`/… commands are
 /// dispatched and the render thread naturally parks (zero frames) until the app
@@ -325,7 +326,7 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
 /// `shutdown`), and adding one is out of scope for this shell. If the in-flight
 /// window ever proves to matter on a physical device, the fix is a pause
 /// `AtomicBool` on the render loop in render-core, wired here from a Tauri
-/// `RunEvent` — recorded as a follow-up, not built for the simulator-verified v1.
+/// `RunEvent`: recorded as a follow-up, not built for the simulator-verified v1.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Desktop background policy and isolated E2E storage are applied before
@@ -354,10 +355,20 @@ pub fn run() {
         // Test processes must read assets from this exact release-derived
         // binary instead of a previous WKWebView cache.
         window.incognito = true;
+        #[cfg(target_os = "macos")]
+        if tauri_plugin_crystal_e2e_runtime::background_input() {
+            window.focus = false;
+            window.background_throttling =
+                Some(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+        }
     }
 
+    let builder = tauri::Builder::default();
+    #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+    let builder =
+        builder.activate_ignoring_other_apps(!tauri_plugin_crystal_e2e_runtime::background_input());
     // Advertise the decoder in this binary before a dev WebView loads newer JS.
-    let builder = tauri::Builder::default().append_invoke_initialization_script(
+    let builder = builder.append_invoke_initialization_script(
         "Object.defineProperties(window, {
             __CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__: { value: true },
             __CRYSTAL_FRAME_GROWTH__: { value: true },
@@ -433,7 +444,8 @@ pub fn run() {
                 let test_run=None;
                 let profile=local_library::commands::LibraryProfile::new(app_data_dir.clone(),production_root,test_run)?;
                 let backend=option_env!("CRYSTAL_LOCAL_LIBRARY_API_URL").unwrap_or("https://api.crystal.design").to_owned();
-                app.manage(Arc::new(local_library::commands::LibraryCommandState::new(profile,backend)?.with_identity_store(Arc::new(tauri_plugin_crystal_credentials::KeychainIdentityStore::new(app.config().identifier.clone())))));
+                let identity = tauri_plugin_crystal_credentials::library_identity_store(app.config().identifier.clone());
+                app.manage(Arc::new(local_library::commands::LibraryCommandState::new(profile,backend)?.with_identity_store(identity)));
                 #[cfg(feature="e2e-runtime")]
                 app.add_capability(tauri::ipc::CapabilityBuilder::new("local-library-e2e").webview("main")
                     .permission("allow-local-library-test-environment").permission("allow-local-library-test-cleanup").permission("allow-local-library-test-configure").permission("allow-local-library-test-clear-faults").permission("allow-local-library-test-crash-now").permission("allow-local-library-test-cleanup-run"))?;
@@ -534,7 +546,7 @@ pub fn run() {
                     *webview_owner.state::<AppState>().native_webview.lock().unwrap_or_else(|e| e.into_inner()) = Some(webview.inner() as usize);
                 })?;
                 let scale = window.scale_factor().unwrap_or(2.0);
-                // `inner_size` is device (physical) pixels — the drawable, the
+                // `inner_size` is device (physical) pixels: the drawable, the
                 // screen surface, and the viewport all work in device px.
                 let size = window.inner_size().expect("inner size");
                 let dev_w = size.width as f64;
@@ -613,7 +625,7 @@ pub fn run() {
                         );
                         // The render thread never started, so the injected
                         // zero-size layer would be orphaned in the view. Remove it
-                        // (main-thread-safe here — setup runs on the main thread) so
+                        // (main-thread-safe here: setup runs on the main thread) so
                         // nothing remains visible behind the product canvas.
                         // SAFETY: setup and this failure cleanup both run on the
                         // main thread; removal is a main-role layer-tree mutation.
@@ -622,7 +634,18 @@ pub fn run() {
                 }
             }
             let main = app.get_webview_window("main").expect("main window");
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+            if tauri_plugin_crystal_e2e_runtime::background_input() {
+                // Tauri show() calls makeKeyAndOrderFront. Keep the window in
+                // the compositor without raising it over the user's work.
+                // Keep the runner out of the Dock and the app switcher.
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                tauri_plugin_crystal_e2e_runtime::order_in_behind(&main)?;
+                platform::macos::traffic_lights::reapply(&main.as_ref().window());
+                return Ok(());
+            }
             main.show()?;
+            deep_link::focus_main_window_on_open(app);
             #[cfg(target_os = "macos")]
             platform::macos::traffic_lights::reapply(&main.as_ref().window());
             Ok(())
@@ -671,7 +694,7 @@ pub fn run() {
             // `windowDidResize:` fires DURING it, by which point the autoresizing
             // mask has already grown the layer.
             //
-            // `ScaleFactorChanged` rides along — a density change resizes the
+            // `ScaleFactorChanged` rides along: a density change resizes the
             // framebuffer without moving a single point coordinate.
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if matches!(
@@ -690,23 +713,8 @@ pub fn run() {
             local_close::local_close_cancel,
             #[cfg(target_os = "macos")]
             local_close::local_close_complete,
-            browser::browser_create,
             browser::external_apps::browser_list_external_apps,
             browser::external_apps::browser_open_external_app,
-            browser::browser_update_view,
-            browser::browser_navigate,
-            browser::browser_back,
-            browser::browser_forward,
-            browser::browser_reload,
-            browser::browser_screenshot,
-            browser::browser_cancel_screenshot,
-            browser::browser_stop,
-            browser::browser_focus,
-            browser::browser_close,
-            browser::browser_set_picking,
-            browser::browser_clear_selection,
-            browser::browser_element_at,
-            browser::browser_set_picker_busy,
             browser::browser_resolve_host,
             browser::capture_session_open,
             browser::capture_session_evaluate,
@@ -717,8 +725,6 @@ pub fn run() {
             local_library::commands::local_library_verify_account,
             #[cfg(target_os = "macos")]
             local_library::commands::local_library_read_identity,
-            #[cfg(target_os = "macos")]
-            local_library::commands::local_library_create_migration,
             #[cfg(target_os = "macos")]
             local_library::commands::local_library_recovery_copies,
             #[cfg(target_os = "macos")]

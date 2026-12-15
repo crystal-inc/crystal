@@ -3,7 +3,7 @@ import { SIDE_KEYS, uniformValue, perSideValue } from '@repo/shared';
 import type { StrokeWeight } from '../types/stroke';
 
 /**
- * The effective SCALAR width — the single number consumers use for bounds,
+ * The effective SCALAR width: the single number consumers use for bounds,
  * stroke outset, snapping, and any single-value render path. A uniform weight
  * is its value; a per-side weight reduces to the MAX side (the largest painted
  * reach outside the box), so hit-testing / selection bounds never clip a thick
@@ -27,7 +27,7 @@ export function collapseStrokeWeight(weight: StrokeWeight): StrokeWeight {
 const isFiniteNonNegative = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
-/** Authoring validation — every edge finite and non-negative. */
+/** Authoring validation: every edge finite and non-negative. */
 export function isValidStrokeWeight(weight: StrokeWeight): boolean {
   return weight.kind === 'uniform'
     ? isFiniteNonNegative(weight.value)
@@ -37,7 +37,7 @@ export function isValidStrokeWeight(weight: StrokeWeight): boolean {
 /**
  * Decode an untrusted / persisted value into the ONE normalized `StrokeWeight`,
  * or `null` when it is not a valid weight. Never returns NaN and never silently
- * clamps a corrupt value — the caller decides what a `null` means (the engine's
+ * clamps a corrupt value: the caller decides what a `null` means (the engine's
  * `decodeStrokeWeight` maps it to a typed `SceneSchemaError`). A bare number is
  * NOT accepted: there is no legacy scalar-`width` compatibility path.
  */

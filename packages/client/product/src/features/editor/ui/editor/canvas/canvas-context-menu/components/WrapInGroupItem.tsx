@@ -3,7 +3,7 @@ import { SHORTCUT_KEYS } from '@/features/editor/core/constants';
 import { MenuShortcutBadge } from '@/shared/app-shell/menu/ShortcutBadge';
 import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
 
-/** "Wrap in group" item — rendered when `meta.canGroup` is true (same
+/** "Wrap in group" item: rendered when `meta.canGroup` is true (same
  *  eligibility as "Wrap in frame": no `rootOnly` node in the selection). */
 export function WrapInGroupItem() {
   const { actions, meta } = useCanvasContextMenu();

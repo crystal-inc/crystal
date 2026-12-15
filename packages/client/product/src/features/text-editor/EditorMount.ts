@@ -45,6 +45,10 @@ import {
   type SelectionDecorationPluginContext,
 } from './selectionDecoration';
 import { yUndoBridge } from './yUndoBridge';
+import {
+  FIRST_PARAGRAPH_CSS,
+  paragraphSpacingDecorationPlugin,
+} from './paragraphSpacingDecoration';
 import type { UndoEventSource } from '@repo/workspace';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import {
@@ -69,7 +73,7 @@ export interface MountTextEditorOptions {
   /**
    * Scene-graph id of the node being edited. The selection-decoration plugin
    * reads the live `TextComponent` + `TransformComponent` through this id on
-   * every render — keeping geometry in sync with the canvas.
+   * every render, keeping geometry in sync with the canvas.
    */
   nodeId: string;
   presence?: PresenceProvider;
@@ -96,7 +100,7 @@ export interface MountTextEditorOptions {
   initialTextCreationProperties?: TextCreationProperties;
   /** One-shot caret placement for a Text-tool click on existing text. */
   entrySelection?: TextEditingEntrySelection;
-  /** Node-level autoResize — drives PM's wrap mode (canvas-matching). */
+  /** Node-level autoResize: drives PM's wrap mode (canvas-matching). */
   autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   hostElement: HTMLElement;
   onExit: () => void;
@@ -108,7 +112,7 @@ export interface MountTextEditorOptions {
    * The workspace's undo history (`doc.undo`). When provided, `yUndoBridge`
    * attaches PM cursor-restore meta to its entries so cmd+z after a typing
    * burst lands the caret at the start of the burst. `null` only in edge
-   * cases where the editor mounts before a `WorkspaceDoc` is available —
+   * cases where the editor mounts before a `WorkspaceDoc` is available:
    * typing still works but cmd+z doesn't restore the pre-burst caret.
    */
   undoManager: UndoEventSource | null;
@@ -280,17 +284,17 @@ function plainTextPasteSlice(state: EditorState, text: string): Slice {
 }
 
 // Inject CSS once per document for the PM contenteditable inside the editor
-// overlay. Three rules:
-//   1. Suppress the browser's native `::selection` paint and `caretColor` —
+// overlay. Three rules (plus the first paragraph's zero gap):
+//   1. Suppress the browser's native `::selection` paint and `caretColor`:
 //      `selectionDecorationPlugin` renders both selection band and caret as
 //      DOM overlays; the natives would double-paint with browser defaults.
-//   2. `.crystal-text-selection` — per-line rects emitted by the plugin.
+//   2. `.crystal-text-selection`: per-line rects emitted by the plugin.
 //      `color-mix` gives `--selection` 30% alpha so the canvas-rendered
 //      glyphs underneath stay visible through the translucent band.
-//   3. `.crystal-caret` + `@keyframes crystal-caret-blink` — 1px-wide vertical
+//   3. `.crystal-caret` + `@keyframes crystal-caret-blink`: 1px-wide vertical
 //      strip positioned from the engine's text layout (see
 //      `selectionDecoration.ts`). The 1.06s step-end animation matches the
-//      platform-standard caret blink rate. Restart-on-move is automatic —
+//      platform-standard caret blink rate. Restart-on-move is automatic:
 //      the overlay wipes and rebuilds on every PM transaction, so each new
 //      caret element starts the animation fresh at `opacity: 1`. The inline
 //      `background-color` from the plugin overrides this rule's
@@ -302,6 +306,8 @@ function injectPMStyles(): void {
   const style = document.createElement('style');
   style.textContent =
     `.ProseMirror::selection,.ProseMirror *::selection{background:transparent;}` +
+    // Nothing is painted above the first paragraph (`paragraphSpacingDecoration`).
+    FIRST_PARAGRAPH_CSS +
     `.crystal-text-selection{` +
     `background-color:var(--selection);` +
     `opacity:0.35;` +
@@ -315,7 +321,7 @@ function injectPMStyles(): void {
     `0%,50%{opacity:1;}` +
     `50.01%,100%{opacity:0;}` +
     `}` +
-    // Respect user's reduced-motion preference — disable caret blink.
+    // Respect user's reduced-motion preference: disable caret blink.
     // WCAG 2.3.3 (Animation from Interactions).
     `@media (prefers-reduced-motion: reduce){` +
     `.crystal-caret{animation:none;opacity:1;}` +
@@ -391,6 +397,7 @@ export function mountTextEditor(
     ySyncPlugin(fragment),
     ...(undoManager ? [yUndoBridge(undoManager)] : []),
     selectionDecorationPlugin(selectionContext),
+    paragraphSpacingDecorationPlugin(),
     // Navigation keymap sits BEFORE `buildTextKeymap` (which trails in
     // `keymap(baseKeymap)`) so engine-driven ArrowUp/Down/Home/End win over
     // PM's DOM-driven defaults. PM tries plugins in array order; the first
@@ -451,7 +458,7 @@ export function mountTextEditor(
       return true;
     },
     // `function` syntax (NOT arrow) + explicit `this: EditorView` annotation
-    // so PM binds `this` to the EditorView instance — including during the
+    // so PM binds `this` to the EditorView instance, including during the
     // constructor itself, when the outer `view` const is still in TDZ
     // (ySyncPlugin _forceRerender dispatches a transaction from inside
     // `new EditorView(...)`).
@@ -515,8 +522,8 @@ export function mountTextEditor(
       if (!options.presence && documentPresence) {
         // Reuse the live CRDT mapping rather than rebuilding text per pointer tick.
         const sync:
-          | { binding?: Parameters<typeof getRelativeSelection>[0] }
-          | undefined = ySyncPluginKey.getState(next);
+          { binding?: Parameters<typeof getRelativeSelection>[0] } | undefined =
+          ySyncPluginKey.getState(next);
         if (sync?.binding) {
           const range = getRelativeSelection(sync.binding, next);
           documentPresence.publishRelativeTextSelection({
@@ -556,12 +563,12 @@ export function mountTextEditor(
 
   const presentation = options.editingSession?.mount(view);
 
-  // The contenteditable inside is transparent — the render-core canvas is the
+  // The contenteditable inside is transparent: the render-core canvas is the
   // visible surface. We keep it in the DOM so the browser handles IME,
   // selection, and keyboard events natively.
   const editable = view.dom as HTMLElement;
   editable.setAttribute('data-canvas-text-editor', '');
-  // Surface the editable as a multi-line text input to assistive tech — PM
+  // Surface the editable as a multi-line text input to assistive tech: PM
   // is the only focusable DOM the user can interact with during text
   // editing, so it needs to announce itself as such. `aria-label` is a
   // generic fallback so the editor is at least identifiable; consumers that
@@ -580,7 +587,7 @@ export function mountTextEditor(
   editable.style.minHeight = '100%';
   editable.style.width = '100%';
   // Whitespace mode must mirror the canvas's wrap behavior so PM's wrap
-  // points line up with rendered text — otherwise `coordsAtPos`
+  // points line up with rendered text; otherwise `coordsAtPos`
   // returns a position on a PM-only second line (the host is exactly as
   // wide as the canvas's measured single line, and contenteditable's
   // default wrap quirk breaks even at non-whitespace boundaries when the
@@ -595,14 +602,14 @@ export function mountTextEditor(
   // Mirror the preset's run-level typography on the editable so PM's glyph
   // measurement matches the canvas. Without this, PM inherits the
   // page's default sans-serif at the browser-default ~1.5 line-height,
-  // while the canvas paints Inter at lineHeight × 1.2 — caret coordinates from
+  // while the canvas paints Inter at lineHeight × 1.2: caret coordinates from
   // `coordsAtPos` then point at PM's measured x, which falls inside the
   // canvas-rendered glyph rather than at its trailing edge.
   // Canvas measurement uses `${weight} ${size}px ${family}` (see
-  // `buildCanvasFontString`) — these CSS rules produce the same font
+  // `buildCanvasFontString`). These CSS rules produce the same font
   // shorthand and therefore the same per-character widths. `auto`
   // line-height collapses to the unitless multiplier 1.2, matching
-  // `APPROXIMATE_LINE_HEIGHT_RATIO` in `shapes/text/measure.ts` — which is the
+  // `APPROXIMATE_LINE_HEIGHT_RATIO` in `shapes/text/measure.ts`, which is the
   // in-thread APPROXIMATION, not the document's line height. Real Auto line
   // height is per-font and comes from the canonical layout, so the shim drifts
   // from the canvas by that difference (Inter at 100px: 121 vs 120).
@@ -634,7 +641,7 @@ export function mountTextEditor(
   // Mirror the EXACT fallback chain `buildCanvasFontString` uses for canvas
   // measurement (see `shapes/text/fontString.ts`). Without this, PM's DOM
   // measurement falls back to system serif when the font isn't loaded yet,
-  // while the canvas falls back to Inter — caret coords from `coordsAtPos`
+  // while the canvas falls back to Inter: caret coords from `coordsAtPos`
   // then land at PM's serif x-position which is many pixels off the
   // canvas-rendered glyph trailing edge.
   editable.style.fontFamily = fontFamilyWithFallback(runs.fontFamily);
@@ -663,11 +670,11 @@ export function mountTextEditor(
     );
 
   // User-driven entry: select the whole doc so the first keystroke replaces
-  // existing content. Skipped for empty docs — there's nothing to select,
+  // existing content. Skipped for empty docs. There's nothing to select,
   // and forcing AllSelection on an empty paragraph confuses PM's selection
   // rendering (the synthetic range over a childless block has no client
   // rects to measure). Also skipped for Yjs-driven entries (undo/redo
-  // restoring an editing session) — yUndoBridge handles per-burst caret
+  // restoring an editing session); yUndoBridge handles per-burst caret
   // restoration from RelativePosition meta, and stomping AllSelection here
   // would override that restore (and confuse the next undo step's caret
   // rendering: PM maps the active AllSelection through the text-revert,

@@ -3,24 +3,16 @@ import { Unavailable } from '../../errors';
 
 /**
  * Penpot ⇄ neutral constraint value maps. Penpot splits the two axes into
- * separate props with axis-specific edge names — horizontal
+ * separate props with axis-specific edge names: horizontal
  * (`left|right|leftright|center|scale`) and vertical
  * (`top|bottom|topbottom|center|scale`). `leftright`/`topbottom` == neutral
  * `stretch`; `left`/`top` → `min`; `right`/`bottom` → `max`. Same 5-value model,
  * a total 1:1 rename per axis. Unknown enum → `Unavailable`, never silent.
  */
 export type PenpotConstraintHorizontal =
-  | 'left'
-  | 'right'
-  | 'leftright'
-  | 'center'
-  | 'scale';
+  'left' | 'right' | 'leftright' | 'center' | 'scale';
 export type PenpotConstraintVertical =
-  | 'top'
-  | 'bottom'
-  | 'topbottom'
-  | 'center'
-  | 'scale';
+  'top' | 'bottom' | 'topbottom' | 'center' | 'scale';
 
 const H_TO_NEUTRAL: Record<PenpotConstraintHorizontal, ConstraintValue> = {
   left: 'min',

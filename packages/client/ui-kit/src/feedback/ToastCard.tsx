@@ -26,7 +26,7 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
           : 'pointer-events-none',
         corner
           ? // The app's floating cards (the dashboard's menus): `bg.raised`, `radius.xl`, the
-            // raised shadow and no border, 13/400 — themed by the app through `--toast-*`.
+            // raised shadow and no border, 13/400: themed by the app through `--toast-*`.
             'w-70 max-w-[calc(100vw-2rem)] rounded-[12px] py-3 text-[13px] font-normal leading-5 bg-[var(--toast-bg,var(--color-surface-elevated))] shadow-[var(--toast-shadow,0_10px_15px_-3px_rgb(0_0_0/0.1))] text-[var(--toast-text,var(--foreground))]'
           : 'max-w-sm rounded-lg py-2.5 shadow-lg bg-[var(--color-surface-elevated)] text-[var(--foreground)] border border-[var(--glass-border)]',
       )}

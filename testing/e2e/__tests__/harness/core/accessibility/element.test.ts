@@ -105,7 +105,7 @@ test('accessible-name transport is ARIA on web and an escaped title predicate on
  * expansion asks the aria-labelledby question as
  * `.//*[@aria-labelledby=(//*[normalize-space(text()) = "X"]/@id)]`, which walks
  * every element in the document and re-runs a whole-document scan inside the
- * predicate for each one — 444ms a lookup on this editor's DOM, and eventually
+ * predicate for each one: 444ms a lookup on this editor's DOM, and eventually
  * one such command the driver never answered at all, taking the BiDi session
  * with it. Testing for the attribute FIRST cannot change the answer (an empty
  * node-set compares false to anything), and it is the difference between
@@ -360,7 +360,7 @@ test('an unregistered target has no locator strategy and fails loud rather than 
 
 /**
  * A `browser` whose `$$` replays a scripted sequence of match batches (or a
- * thrown lookup error) — one step per poll — and whose `waitUntil` re-runs the
+ * thrown lookup error), one step per poll, and whose `waitUntil` re-runs the
  * predicate until it holds. Exercises the accessible-name WAIT helpers against
  * their own module-global `browser` transport.
  */

@@ -23,10 +23,7 @@ export const E2E_AUTH_CONTROL = {
 
 export type E2EAuthAction = 'sign-in' | 'refresh' | 'sign-out';
 export type E2EAuthSessionState =
-  | 'bootstrapping'
-  | 'authenticated'
-  | 'unauthenticated'
-  | 'failed';
+  'bootstrapping' | 'authenticated' | 'unauthenticated' | 'failed';
 
 export type E2EAuthRequest =
   | Readonly<{
@@ -274,7 +271,7 @@ function expectSession(
 
 /**
  * Signs the application in with the run's account through the product's own sign-in, so the
- * session is kept exactly where the product keeps it — for the packaged app, the refresh token
+ * session is kept exactly where the product keeps it, for the packaged app, the refresh token
  * in the Keychain through the host, which no request from outside the app can put there.
  */
 export async function signInThroughProduct(

@@ -18,7 +18,7 @@ function collectWarnings(nodes: FigmaTreeNode[]): ImportWarning[] {
   return collector.warnings;
 }
 
-describe('.fig lossy-import warnings — never silently drop', () => {
+describe('.fig lossy-import warnings: never silently drop', () => {
   it('emits nothing for a clean rectangle', () => {
     expect(collectWarnings([treeNode('RECTANGLE', 'Box')])).toEqual([]);
   });

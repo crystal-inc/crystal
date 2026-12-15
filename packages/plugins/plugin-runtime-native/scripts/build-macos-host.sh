@@ -34,7 +34,7 @@ OUT_DIR=$(CDPATH= cd -- "$OUT_DIR" && pwd)
 LOCK="$OUT_DIR/.build-lock"
 
 # `mkdir` is the atomic primitive; the pid beside it is what makes the lock
-# RECOVERABLE. A build killed with SIGKILL — or one whose parent died first —
+# RECOVERABLE. A build killed with SIGKILL, or one whose parent died first,
 # never reaches the trap below, and the bare spin then waited forever on an owner
 # that no longer existed. That wedged EVERY later build, with no child process, no
 # CPU and no output: the only symptom was `cargo` sitting on `crystal-native(build)`.
@@ -53,7 +53,7 @@ until mkdir "$LOCK" 2>/dev/null; do
   sleep 0.1
   waited=$((waited + 1))
   # A real concurrent build finishes in minutes. Past that, say so and fail rather
-  # than hang — an unexplained wait is the failure mode this whole block exists to
+  # than hang: an unexplained wait is the failure mode this whole block exists to
   # remove.
   if [ "$waited" -ge 6000 ]; then
     echo "build-macos-host: gave up after 10 min waiting for $LOCK" >&2
@@ -105,7 +105,7 @@ codesign --verify --strict "$STAGING/CrystalPluginHost.xpc"
 rm -rf "$DESTINATION"
 COPYFILE_DISABLE=1 cp -R "$STAGING/CrystalPluginHost.xpc" "$DESTINATION"
 /usr/bin/xattr -cr "$DESTINATION"
-# A File Provider volume may attach an empty FinderInfo xattr to a fresh bundle —
+# A File Provider volume may attach an empty FinderInfo xattr to a fresh bundle:
 # metadata, not an input; drop it so the signature verifies.
 /usr/bin/xattr -d com.apple.FinderInfo "$DESTINATION" 2>/dev/null || true
 codesign --verify --strict "$DESTINATION"

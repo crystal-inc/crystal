@@ -29,10 +29,6 @@ import { PROPERTY_TARGET } from '../propertyTargets';
 import { useEditSelection } from '../hooks/useEditSelection';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { InstanceOptionsMenu } from '../instance-menu';
-import {
-  BrowserPreviewButton,
-  canPreviewSelection,
-} from './BrowserPreviewButton';
 
 /** Selected-node header: the node-type icon, the name with its location
  *  (page › ancestors) underneath, and the component actions. The name and the
@@ -106,14 +102,11 @@ export function NodeNameInput({
         )}
       </div>
 
-      {(resolved?.rootInstance ||
-        resolved?.target.kind === 'node' ||
-        canPreviewSelection(selection)) && (
+      {(resolved?.rootInstance || resolved?.target.kind === 'node') && (
         <div className='flex shrink-0 items-center gap-1'>
           {resolved?.rootInstance && (
             <InstanceOptionsMenu targets={[resolved.target]} />
           )}
-          <BrowserPreviewButton selection={selection} />
           {resolved?.target.kind === 'node' && (
             <ComponentToggle
               nodeId={resolved.target.nodeId as NodeId}
@@ -143,7 +136,7 @@ function NodeTypeIcon({ type }: { type: NodeType }) {
 }
 
 /**
- * Create a component from the selection, or — once the element is one —
+ * Create a component from the selection, or (once the element is one)
  * remove it again. On (the component purple, glyph filled white) while the
  * element is a component; disabled while instances still render it.
  */
@@ -172,7 +165,7 @@ function ComponentToggle({
       tooltipSize={isComponent ? 'compact' : 'default'}
       description={
         instances > 0
-          ? `Remove component — first remove or detach its ${instances} instance${instances === 1 ? '' : 's'}`
+          ? `Remove component: first remove or detach its ${instances} instance${instances === 1 ? '' : 's'}`
           : undefined
       }
       disabled={instances > 0}

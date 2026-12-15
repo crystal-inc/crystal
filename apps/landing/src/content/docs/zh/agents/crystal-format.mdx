@@ -1,0 +1,229 @@
+智能体不是通过截图或一步步点击来处理 Crystal 设计的。它们以 `.crystal` 格式，把设计当作文本来读写。文件中的每个图层、令牌、主题和程序都有唯一确定的文本形式，这段文本也能还原成同样的设计。
+
+[内置智能体](/docs/agents/built-in-agent)和[通过 MCP 接入的智能体](/docs/agents/connect-your-agent)都使用这种格式；**Export .crystal** 同样如此，它会把整个设计保存为一个可以在 Crystal 中再次打开的文件。
+
+## 为什么是文本
+
+文本是语言模型最擅长读写的东西，而且它是精确的。智能体看到的是你设计的真实结构：哪些画框使用了自动布局，哪些颜色来自令牌，哪些图层是哪个组件的实例。它写入时，只会修改它想改的那些图层和属性，添加的内容也都是普通的、可编辑的设计。
+
+每个图层在多次编辑中始终保持同一个 `id`。因此，智能体可以只修改某个图层的某一个属性，而不必重写周围的任何内容；当你们同时编辑同一个画框时，Crystal 也能把它的改动和你的改动合并。
+
+要查看自己做出的效果，智能体会用 Crystal 自己的渲染器来渲染，而不是凭文本去想象。
+
+## 初识格式
+
+下面是一个小文件，包含一个令牌集合、一个主题和一张卡片，这是 Crystal 写出的样子：
+
+```text
+<Crystal version="1" baseFontSize={16}>
+  <Tokens id="brand" name="Brand">
+    color brand.color {
+      accent: #5b6cff;
+      ink: #14161f;
+      surface: #ffffff;
+    }
+    spacing brand.space {
+      lg: 24;
+      md: 16;
+    }
+  </Tokens>
+  <Themes>
+    <ThemeGroup id="mode" name="Mode" active="light">
+      <Theme id="light" name="Light" sets={{"brand":"enabled"}} />
+    </ThemeGroup>
+  </Themes>
+  <Page id="home" name="Home">
+    <Frame id="card" name="Pricing card" x={0} y={0} w={320} h={180} fill="#ffffff" radius={16} layout="column" padding={24} gap={12}>
+      <Text id="card.title" name="Title" x={24} y={24} w={272} h={32}>Team plan</Text>
+      <Text id="card.body" name="Body" x={24} y={68} w={272} h={40}>Everything your studio needs, <b>billed yearly</b>.</Text>
+      <Rect id="card.bar" name="Bar" x={24} y={120} w={272} h={4} fill="#5b6cff" radius={2} />
+    </Frame>
+  </Page>
+</Crystal>
+```
+
+它读起来像 JSX。每个标签是一个图层，嵌套关系就是你在图层面板中看到的图层层级。字符串加引号，数字、布尔值和 JSON 值放在花括号中。
+
+## 文件的组织方式
+
+根元素 `<Crystal>` 带有格式版本和文件的基础字号。在它内部，各部分始终按以下顺序排列：
+
+| 部分         | 包含内容                                                 |
+| ------------ | -------------------------------------------------------- |
+| `<Tokens>`   | 每部分一个[令牌集合](/docs/editor/design-tokens)及其令牌 |
+| `<Themes>`   | 主题组，以及每个主题启用哪些令牌集合                     |
+| `<Programs>` | 文件所用[程序](/docs/editor/programs)的源代码和旋钮      |
+| `<Page>`     | 每个页面一个，按页面顺序排列，包含该页面的图层           |
+
+组件没有自己的部分。组件集和其他图层一样，存放在它所在的页面上。
+
+## 图层
+
+标签就是你在画布上熟悉的图层类型：
+
+| 标签                                  | 图层                                         |
+| ------------------------------------- | -------------------------------------------- |
+| `Frame`                               | 画框；唯一可以使用自动布局的图层             |
+| `Group`、`Section`                    | 编组和分区                                   |
+| `Rect`、`Ellipse`、`Polygon`、`Star`  | 形状                                         |
+| `Line`、`Arrow`、`Path`               | 直线、箭头和[矢量](/docs/editor/vectors)路径 |
+| `Text`                                | 文本图层，其内容以内联标记表示               |
+| `Image`、`Slice`                      | 图片图层和导出切片                           |
+| `ComponentSet`、`Variant`、`Instance` | 组件集、它的一个变体，以及一个已放置的实例   |
+
+每个图层都有 `id` 和 `name`。位置和尺寸，即 `x`、`y`、`w` 和 `h`，总是会写出。其他属性只有在不同于默认值时才会写出，所以普通图层的文本很短。
+
+## 属性
+
+属性使用简短的名称。最常见的有：
+
+| 分组     | 属性                                                                                                                    |
+| -------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 变换     | `x`、`y`、`w`、`h`、`rotation`、`flipH`                                                                                 |
+| 外观     | `fill`、`stroke`、`strokeWidth`、`strokeAlign`、`radius`、`smoothing`、`opacity`、`blend`、`effects`、`visible`、`clip` |
+| 自动布局 | `layout`、`gap`、`padding`、`justify`、`align`、`distribute`、`wrap`、`wSizing`、`hSizing`                              |
+| 布局子项 | `sizeW`、`sizeH`、`minW`、`maxW`、`minH`、`maxH`、`absolute`                                                            |
+| 文字     | `autoResize`、`vAlign`、`truncate`、`maxLines`                                                                          |
+| 组件     | `axes`、`defaultVariant`、`variant`、`of`、`ofSet`、`layer`、`overrides`、`props`                                       |
+| 令牌     | `bind`、`themes`                                                                                                        |
+
+单一纯色用十六进制表示，比如 `fill="#5b6cff"`。更丰富的内容，比如渐变、图片、多个填充或程序填充，则写成 JSON 数组。数字最多保留四位小数。
+
+### 自动布局
+
+[自动布局](/docs/editor/frames-and-auto-layout)的写法与你在属性面板中的设置方式一致。画框带有 `layout="row"` 或 `layout="column"`，以及 `gap` 和 `padding`（一个数字，或 `[top, right, bottom, left]`）。`justify` 和 `align` 取值为 `start`、`center`、`end` 或 `baseline`；`wSizing` 和 `hSizing` 取值为 `fixed` 或 `hug`。每个子项用 `sizeW` 和 `sizeH` 说明它沿画框方向如何确定尺寸：`fixed`、`hug` 或 `fill`。
+
+```text
+<Frame id="list" name="List" x={40} y={40} w={360} h={200} layout="column" justify="start" align="center" padding={[16,24,16,24]} gap={8} wSizing="fixed" hSizing="hug">
+  <Text id="list.intro" name="Intro" x={0} y={0} w={312} h={60} sizeW="fill" autoResize="auto-height">Ship faster with fewer handoffs.</Text>
+  <Ellipse id="list.dot" name="Dot" x={0} y={0} w={12} h={12} fill="#5b6cff" />
+</Frame>
+```
+
+### 文字
+
+`Text` 图层的内容是内联标记。`<b>`、`<i>`、`<u>` 和 `<s>` 为一段文字设置样式；`<span>` 为一段文字指定自己的 `size`、`family`、`weight` 或 `fill`。`<p>` 创建一个段落，带有自己的 `align` 和 `spacing`；`<ul>`、`<ol>` 和 `<li>` 用于创建列表。`&`、`<` 和 `>` 要写成 `&amp;`、`&lt;` 和 `&gt;`。
+
+```text
+<Text id="t1" name="Intro" x={0} y={0} w={312} h={60} autoResize="auto-height"><p align="center" spacing={12}>Ship <span size={20} family="Inter" weight={600}>faster</span> with <i>fewer</i> handoffs.</p><ul><li>Tokens</li><li>Components</li></ul></Text>
+```
+
+`autoResize` 决定文本框如何扩展：`fixed`、`auto-height`、`auto-width` 或 `auto-both`。
+
+## 令牌与主题
+
+在 `<Tokens>` 中，同一类型且共享前缀的令牌写成一个块：先写类型和前缀，然后每个令牌一行 `name: value;`。值可以用花括号引用另一个令牌，数字类令牌还可以进行运算。单个令牌也可以单独写成一行 `path: type = value`，并可在 `--` 后附上描述。
+
+```text
+<Tokens id="brand" name="Brand">
+  color brand.color {
+    accent: #5b6cff;
+    link: {brand.color.accent};
+  }
+  spacing brand.space {
+    md: 16;
+    lg: {brand.space.md} * 1.5;
+  }
+  brand.radius.card: borderRadius = "12" -- "Cards and dialogs"
+</Tokens>
+```
+
+令牌类型有 `color`、`number`、`dimension`、`opacity`、`sizing`、`spacing`、`borderRadius`、`strokeWidth`、`fontSize`、`lineHeight`、`letterSpacing`、`fontFamily`、`fontWeight`、`textCase`、`textDecoration`、`boolean`、`typography`、`effect` 和 `stroke`。
+
+`<Themes>` 列出主题组。每个 `<Theme>` 说明它启用哪些令牌集合，每个集合取值为 `"enabled"`、`"reference-only"` 或 `"disabled"`：
+
+```text
+<Themes>
+  <ThemeGroup id="mode" name="Mode" active="light">
+    <Theme id="light" name="Light" sets={{"brand":"enabled"}} />
+    <Theme id="dark-theme" name="Dark" sets={{"brand":"enabled","dark":"enabled"}} />
+  </ThemeGroup>
+</Themes>
+```
+
+要把图层绑定到令牌，就把令牌路径加上花括号作为属性值，例如 `fill="{brand.color.surface}"` 或 `gap="{brand.space.md}"`。Crystal 会把它存储为绑定；再次写出该图层时，会以完整形式显示这个绑定，即在解析后的值旁边加上 `bind={…}` 属性。
+
+## 组件
+
+`ComponentSet` 声明它的变体轴和默认变体，并为每种组合包含一个 `Variant`。`Instance` 用 `of` 指明它显示的变体，用 `ofSet` 指明所属的组件集。
+
+```text
+<ComponentSet id="button" name="Button" x={400} y={0} w={120} h={40} defaultVariant="button.default" axes={[{"defaultValue":"Default","id":"state","name":"State","values":["Default","Hover"]}]}>
+  <Variant id="button.default" name="State=Default" x={0} y={0} w={120} h={40} fill="#5b6cff" radius={8} variant={{"state":"Default"}} />
+  <Variant id="button.hover" name="State=Hover" x={0} y={0} w={120} h={40} fill="#4453e6" radius={8} variant={{"state":"Hover"}} />
+</ComponentSet>
+<Instance id="cta" name="Button" x={400} y={80} w={120} h={40} of="button.default" ofSet="button" />
+```
+
+`variant` 以轴的 `id` 为键，每个轴一个值。只有一个变体的组件使用 `axes={[]}` 和 `variant={{}}`。实例对其图层的改动写在 `overrides` 中；覆盖的行为方式参见[组件](/docs/editor/components)。
+
+## 程序
+
+`<Programs>` 包含每个程序的定义：它的角色（`fill` 或 `effect`）、以 `inputs` 表示的旋钮，以及放在 `<Source>` 中的 SkSL 源代码。图层通过程序填充或程序效果来使用程序，用 `programId` 指明程序，并设置它的旋钮数值。
+
+```text
+<Programs>
+  <Program id="aurora" name="Aurora" role="fill" inputs={[{"default":1,"label":"Speed","max":4,"min":0,"name":"speed","type":"number"}]}>
+    <Source>uniform float speed; half4 main(float2 p) { return half4(0.2, 0.3, 0.9, 1); }</Source>
+  </Program>
+</Programs>
+```
+
+```text
+<Rect id="glow" name="Glow" x={24} y={80} w={272} h={80} fill={[{"opacity":1,"paint":{"inputs":{"speed":1.5},"programId":"aurora","type":"program"},"visible":true}]} />
+```
+
+## 智能体如何读取大文件
+
+智能体不会一次加载整个文件。它们读取的是某个页面的一个窗口：它们请求的图层或你的选择会连同父级和最近的兄弟图层一起完整写出，其余内容则折叠为一行。折叠的容器写成一个自闭合标签，后跟一条统计其子图层数量的注释：
+
+```text
+<Frame id="footer" name="Footer" x={0} y={1800} w={1440} h={320} />{/* 6 children */}
+```
+
+需要查看内部时，智能体会按 `id` 读取折叠的图层。嵌入的图片显示为一个简短的句柄，比如 `src="asset:image/png;sha256=…;bytes=…"`，而不是图片数据本身；智能体会原样保留这个句柄，以保留图片。
+
+## 保存和打开 .crystal 文件
+
+`.crystal` 文件是一个文件包：其中有 `.crystal` 文本形式的设计、设计所用的图片和字体，以及一份列出它们的清单。任何文件都可以通过导出生成它。
+
+<Steps>
+
+1. 在编辑器中，点击顶部的文件名，选择 **Export .crystal**。在仪表盘中，也可以右键点击文件卡片，选择 **Export .crystal**。
+2. 选择文件的保存位置。
+3. 要再次打开它，在仪表盘中点击 **Import** 并选择 **Import .crystal**，或者把 `.crystal` 文件拖到项目的文件列表中。
+
+</Steps>
+
+导入总是会创建一个新文件。详情参见[导入](/docs/files/import)和[导出](/docs/files/export)。
+
+<Callout kind='note' title='单纯的文本不是可导入的文件'>
+
+**Import .crystal** 读取的是 **Export .crystal** 写出的文件包。单独一个包含 `.crystal` 标记的文本文件不是有效的文件包，因此不能直接导入。
+
+</Callout>
+
+## 疑难解答
+
+### “This is not a valid .crystal file. Try exporting it again.”
+
+该文件不是完整的 `.crystal` 文件包，或者超出了 Crystal 能接受的大小。从原始文件重新导出，并检查副本在传输过程中是否被截断。
+
+### “This .crystal file contains invalid design data.”
+
+文件包可以打开，但其中的设计文本有错误，比如未知的标签、属性值不被接受，或两个图层使用了相同的 `id`。Crystal 会严格读取文本，所以一个错误就会中止导入。请从 Crystal 重新导出设计，而不要手动编辑文本。
+
+### 位置偏移了零点几个像素
+
+Crystal 以整像素存储位置和尺寸。当导入的文件含有小数值时，Crystal 会将其取整，并在导入警告的 **Geometry** 下列出数量。
+
+## 接下来看什么？
+
+<Related
+  pages={[
+    'agents/connect-your-agent',
+    'agents/built-in-agent',
+    'files/import',
+    'files/export',
+  ]}
+/>

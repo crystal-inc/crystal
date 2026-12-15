@@ -1,7 +1,7 @@
 /**
  * Wire schemas of the compact document operation protocol.
  *
- * The model itself — op shapes, ownership rules, `applyOps` — is
+ * The model itself (op shapes, ownership rules, `applyOps`) is
  * `@repo/document-ops`; this module is its transport boundary. A client sends a
  * `ClientBatch` (one user action); the server answers the sender with a
  * `BatchResult` (accepted at a `seq`, or rejected with a typed reason) and
@@ -57,7 +57,7 @@ const id = z.string().min(1).max(DOCUMENT_OPS_LIMITS.maxIdLength);
 const key = z.string().min(1).max(DOCUMENT_OPS_LIMITS.maxKeyLength);
 const seq = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
-/** A bounded JSON value — the same walk `applyOps` runs. */
+/** A bounded JSON value: the same walk `applyOps` runs. */
 export const documentOpJsonValueSchema = z.custom<JsonValue>(
   (value) => checkJsonValue(value) === null,
   { message: 'not bounded JSON' },

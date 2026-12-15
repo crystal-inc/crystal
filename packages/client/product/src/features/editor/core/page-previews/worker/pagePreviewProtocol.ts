@@ -4,7 +4,7 @@ import type { WorkspaceDocumentSnapshot } from '@repo/workspace';
 /**
  * The messages between the editor and the page preview worker. Every value is
  * structured-clone data: the worker holds a replica of the open document and
- * owns everything heavy — fingerprints, layout, rendering, JPEG encoding — while
+ * owns everything heavy (fingerprints, layout, rendering, JPEG encoding) while
  * the editor only forwards updates and answers for resources it alone has.
  */
 
@@ -32,7 +32,7 @@ export type PagePreviewWorkerRequest =
       readonly type: 'init';
       /** render-core's wasm, fetched by the editor: the worker fetches nothing. */
       readonly wasm: ArrayBuffer;
-      /** The faces the editor ships with — the fallback every tuple can lean on. */
+      /** The faces the editor ships with: the fallback every tuple can lean on. */
       readonly bundledFonts: readonly PagePreviewFontFace[];
       readonly snapshot: WorkspaceDocumentSnapshot;
     }

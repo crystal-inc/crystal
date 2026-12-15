@@ -5,7 +5,7 @@ import { makeFragmentFromParagraphs, NO_WRAP_OPTS } from './_fixtures';
 const LONG = 'The quick brown fox jumps over the lazy dog';
 const DEFAULT_LINE_HEIGHT = 16 * 1.2;
 
-describe('layoutTextDoc — autoResize modes', () => {
+describe('layoutTextDoc: autoResize modes', () => {
   it('wraps fixed and auto-height text at the box width and lets auto-height grow', () => {
     const fragment = makeFragmentFromParagraphs([LONG]);
     const fixed = layoutTextDoc(fragment, {

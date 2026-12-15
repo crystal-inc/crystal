@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceDoc } from '@repo/workspace';
+import { syntheticFontFace } from '@repo/workspace/testing';
 import { componentLayerId } from '@repo/engine/scene';
 import {
   buildTextDocFragment,
@@ -121,8 +122,11 @@ describe('collectPreviewResources', () => {
     expect(result.images).toEqual([{ src, bytes: new Uint8Array([1, 2, 3]) }]);
   });
 
-  it('uses the document source face for a weight introduced by an edit', async () => {
-    const body = new Uint8Array([4, 5, 6]);
+  it('uses the document variable source face for a weight introduced by an edit', async () => {
+    const body = syntheticFontFace({
+      weightClass: 400,
+      wght: { min: 100, default: 400, max: 900 },
+    });
     const source = fontSource();
     const result = await collectPreviewResources(
       {
@@ -134,6 +138,29 @@ describe('collectPreviewResources', () => {
     );
     expect(result.fonts).toEqual([{ ...INTER, weight: 700, bytes: body }]);
     expect(source.ensureResident).not.toHaveBeenCalled();
+  });
+
+  it('draws a weight a static document face cannot draw from a resident face instead', async () => {
+    const source = fontSource();
+    await collectPreviewResources(
+      {
+        loadImage: async () => null,
+        getFonts: () => [
+          {
+            id: 'static-bold',
+            ...INTER,
+            weight: 700,
+            bytes: syntheticFontFace({ weightClass: 700 }),
+            axes: { wght: 700 },
+          },
+        ],
+      },
+      pageWithText({ ...INTER, weight: 300 }),
+      source,
+    );
+    expect(source.ensureResident).toHaveBeenCalledWith([
+      expect.objectContaining({ ...INTER, weight: 300 }),
+    ]);
   });
 
   it('rejects a required image that is absent from the immutable clone', async () => {
@@ -296,20 +323,40 @@ describe('collectPreviewResources', () => {
     ).resolves.toEqual({ images: [], fonts: [] });
   });
 
-  it('refuses a clone carrying two different binaries for one tuple', async () => {
-    await expect(
-      collectPreviewResources(
-        {
-          loadImage: async () => null,
-          getFonts: () => [
-            { id: 'a', ...INTER, bytes: new Uint8Array([1]) },
-            { id: 'b', ...INTER, bytes: new Uint8Array([2]) },
-          ],
-        },
+  it('draws with the face whose bytes are the weight when another is stored under it too', async () => {
+    // As earlier native builds left files: a static SemiBold registered for
+    // every weight its text used, stored as "Inter 400" beside the real
+    // Regular. The thumbnail used to be refused for the pair.
+    const semiBold = syntheticFontFace({ weightClass: 600, marker: 6 });
+    const regular = syntheticFontFace({ weightClass: 400, marker: 4 });
+    const result = await collectPreviewResources(
+      {
+        loadImage: async () => null,
+        getFonts: () => [
+          { id: 'native-font:semibold-as-400', ...INTER, bytes: semiBold },
+          { id: 'native-font:regular', ...INTER, bytes: regular },
+        ],
+      },
+      pageWithText(INTER),
+      fontSource(),
+    );
+    expect(result.fonts).toEqual([{ ...INTER, bytes: regular }]);
+  });
+
+  it('picks one of two different binaries for one tuple, whatever their stored order', async () => {
+    const a = { id: 'a', ...INTER, bytes: new Uint8Array([1]) };
+    const b = { id: 'b', ...INTER, bytes: new Uint8Array([2]) };
+    for (const fonts of [
+      [a, b],
+      [b, a],
+    ]) {
+      const result = await collectPreviewResources(
+        { loadImage: async () => null, getFonts: () => fonts },
         pageWithText(INTER),
         fontSource(),
-      ),
-    ).rejects.toThrow('conflicting font resources');
+      );
+      expect(result.fonts).toEqual([{ ...INTER, bytes: a.bytes }]);
+    }
   });
 });
 it('retains distinct embedded unicode subsets in reopened native previews', async () => {

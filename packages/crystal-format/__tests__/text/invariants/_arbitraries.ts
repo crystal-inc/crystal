@@ -77,9 +77,9 @@ const nameArb = fc.string({ maxLength: 12 });
  * (`validateSetName` / `validateName`) always accept: non-empty, no `{`, `}`,
  * `\` or `/`, so it can never land on a folder-segment-empty or reserved-
  * character rejection regardless of which of those three validators reads it.
- * `nameArb`'s unrestricted `fc.string()` produced exactly that — an empty
+ * `nameArb`'s unrestricted `fc.string()` produced exactly that (an empty
  * string reached `store.addSet` and failed `validateSetName` with
- * `Set name folder segments cannot be empty` — so token/theme/group names use
+ * `Set name folder segments cannot be empty`) so token/theme/group names use
  * this instead; a plain node's display name has no such engine validation and
  * keeps `nameArb`.
  */
@@ -89,7 +89,7 @@ const safeNameArb = fc.stringMatching(/^[A-Za-z][A-Za-z0-9 _-]{0,11}$/);
  * What a generated node IS. Most kinds are an engine `NodeType`; `instance` and
  * `componentSet` are frames carrying that marker component. Both marker kinds are only
  * ever LEAVES: an instance accepts no children (`acceptsChildren: 'none'`), and a component
- * set may only hold its own variants — a cross-node relation (`componentSet` / `component`
+ * set may only hold its own variants; a cross-node relation (`componentSet` / `component`
  * validators in `canAcceptChildInGraph`) this generator does not build, so variants are
  * not generated at all. A `section` is only ever a page root: its `allowedParentTypes` is
  * `['section']`, and nesting sections is not exercised.
@@ -250,8 +250,8 @@ const subPathArb = fc
 
 /**
  * Behavior code is markup, so it is drawn mostly from the characters that could
- * break the text format if printed raw — `<`, `>`, `/`, quotes, backslashes,
- * braces — plus a few ordinary letters, so `</Text>`, `</Crystal>` and `{…}`
+ * break the text format if printed raw (`<`, `>`, `/`, quotes, backslashes,
+ * braces) plus a few ordinary letters, so `</Text>`, `</Crystal>` and `{…}`
  * sequences appear routinely.
  */
 const codeArb = fc.oneof(
@@ -322,30 +322,26 @@ const behaviorParamArb = (key: string): fc.Arbitrary<BehaviorParam> =>
         },
         { requiredKeys: ['label', 'bounds', 'bounded'] },
       )
-      .map(
-        ({ label, bounds, unit, bounded, step }): BehaviorParam => ({
-          key,
-          label,
-          type: 'number',
-          value: bounds[1]!,
-          ...(unit === undefined ? {} : { unit: unit as BehaviorParamUnit }),
-          ...(bounded ? { min: bounds[0]!, max: bounds[2]! } : {}),
-          ...(step === undefined ? {} : { step }),
-        }),
-      ),
+      .map(({ label, bounds, unit, bounded, step }): BehaviorParam => ({
+        key,
+        label,
+        type: 'number',
+        value: bounds[1]!,
+        ...(unit === undefined ? {} : { unit: unit as BehaviorParamUnit }),
+        ...(bounded ? { min: bounds[0]!, max: bounds[2]! } : {}),
+        ...(step === undefined ? {} : { step }),
+      })),
     fc
       .record({
         label: paramLabelArb,
         value: fc.constantFrom('#FF8800', '#00000080', '#abcdef'),
       })
-      .map(
-        ({ label, value }): BehaviorParam => ({
-          key,
-          label,
-          type: 'color',
-          value,
-        }),
-      ),
+      .map(({ label, value }): BehaviorParam => ({
+        key,
+        label,
+        type: 'color',
+        value,
+      })),
     fc
       .record({
         label: paramLabelArb,
@@ -355,24 +351,22 @@ const behaviorParamArb = (key: string): fc.Arbitrary<BehaviorParam> =>
         }),
       })
       .chain(({ label, options }) =>
-        fc.constantFrom(...options).map(
-          (value): BehaviorParam => ({
-            key,
-            label,
-            type: 'select',
-            value,
-            options,
-          }),
-        ),
+        fc.constantFrom(...options).map((value): BehaviorParam => ({
+          key,
+          label,
+          type: 'select',
+          value,
+          options,
+        })),
       ),
-    fc.record({ label: paramLabelArb, value: fc.boolean() }).map(
-      ({ label, value }): BehaviorParam => ({
+    fc
+      .record({ label: paramLabelArb, value: fc.boolean() })
+      .map(({ label, value }): BehaviorParam => ({
         key,
         label,
         type: 'toggle',
         value,
-      }),
-    ),
+      })),
   );
 const behaviorParamsArb: fc.Arbitrary<readonly BehaviorParam[]> = fc
   .uniqueArray(paramKeyArb, { maxLength: 3 })
@@ -657,7 +651,7 @@ const tokenSetArb: fc.Arbitrary<CrystalTokenSet> = fc.record({
 });
 
 /**
- * A theme group whose one theme references `setId` — the caller passes an id from the
+ * A theme group whose one theme references `setId`: the caller passes an id from the
  * SAME generated document's `tokenSets` so a theme never references a set that does not
  * exist there. See the Ruling 2 note in the task brief: a theme's set references are
  * validated against the real engine, so a hardcoded 'core' id would fail whenever the
@@ -775,7 +769,7 @@ function crystalNode(
 }
 
 /**
- * Where a `kind` may go among `candidates` (existing containers) — `null` = a page root.
+ * Where a `kind` may go among `candidates` (existing containers): `null` = a page root.
  * A section is only ever a page root; everything else goes under any container or a page.
  */
 function parentChoices(
@@ -792,7 +786,7 @@ export const documentArb: fc.Arbitrary<CrystalDocument> = fc
     pageNames: fc.array(nameArb, { minLength: 1, maxLength: 2 }),
     // Unique by `id` alone would still let two sets land on the identical
     // `name` (drawn independently), which `store.addSet` rejects as a
-    // `TokenSetNameConflict` — so any repeat is disambiguated by suffixing
+    // `TokenSetNameConflict`, so any repeat is disambiguated by suffixing
     // the set's own id, deterministically and within `validateSetName`'s
     // legal character set.
     tokenSets: fc
@@ -810,7 +804,7 @@ export const documentArb: fc.Arbitrary<CrystalDocument> = fc
     programs: programsArb,
   })
   .chain(({ baseFontSize, pageNames, tokenSets, ids, programs }) => {
-    // A theme group may only reference a token set id that exists in THIS document —
+    // A theme group may only reference a token set id that exists in THIS document:
     // no theme groups at all when there are no sets to reference.
     const themeGroupsArb: fc.Arbitrary<readonly CrystalThemeGroup[]> =
       tokenSets.length === 0
@@ -879,7 +873,7 @@ export interface MutationScope {
 }
 
 export interface MutationOptions {
-  /** Prefix for every id the mutation creates — distinct per side, never produced by `idArb`. */
+  /** Prefix for every id the mutation creates: distinct per side, never produced by `idArb`. */
   readonly idPrefix: string;
   readonly scope?: MutationScope;
   readonly maxEdits?: number;
@@ -936,7 +930,7 @@ const EDIT_KINDS: readonly EditKind[] = [
   'programRemove',
 ];
 
-/** The edits a scoped mutation can perform — the rest touch shared lists (pages, sets, themes). */
+/** The edits a scoped mutation can perform: the rest touch shared lists (pages, sets, themes). */
 const SCOPED_EDIT_KINDS: readonly EditKind[] = [
   'attrs',
   'text',
@@ -985,7 +979,7 @@ function rootOf(doc: CrystalDocument, id: string): string {
 }
 
 /**
- * Re-derives a node's attrs through the engine's components, so an edit stays canonical —
+ * Re-derives a node's attrs through the engine's components, so an edit stays canonical,
  * including the engine's transform write precision (`normalizeTransformForWrite`: whole
  * pixels for every type but lines/arrows), which the engine applies on every write anyway.
  */
@@ -1291,9 +1285,9 @@ function applyEdit(
 }
 
 /**
- * A document DERIVED from `a` by a random sequence of model edits — attribute changes,
+ * A document DERIVED from `a` by a random sequence of model edits (attribute changes,
  * moves within and between pages, reorders, removes, adds, a leaf's type change, text edits,
- * token and token-set edits, page adds/renames — so `a` and the result share most of their
+ * token and token-set edits, page adds/renames) so `a` and the result share most of their
  * ids, which two independent `documentArb` draws almost never do. Every edit keeps the
  * document one the engine accepts (placement rules included).
  */

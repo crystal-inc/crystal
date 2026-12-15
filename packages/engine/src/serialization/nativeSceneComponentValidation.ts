@@ -294,7 +294,7 @@ const COMPONENT_FIELD_KEYS: Record<
  * exhaustiveness-checked against the snapshot type, so a new component becomes
  * a compile error in exactly one place and flows into this set for free.
  * `text` is the one key that record excludes (its fields are validated by
- * `validateText`, not by a flat key set), so it is re-added here — a typo would
+ * `validateText`, not by a flat key set), so it is re-added here: a typo would
  * fail the `keyof` cast below.
  */
 const COMPONENT_KEYS: ReadonlySet<keyof NativeSceneNodeComponentsSnapshot> =
@@ -318,8 +318,8 @@ const IMAGE_CONTENT_HASH_PATTERN = /^(?:[a-f0-9]{64}|[a-f0-9]{40})$/;
 /**
  * Whether a value is a legal image handle for this codec.
  *
- * Exported because a PRODUCER needs it. Anything that mints an `imageHash` — an importer, a
- * generator's compiler — otherwise learns the grammar only when `parseNativeSceneSnapshot` rejects
+ * Exported because a PRODUCER needs it. Anything that mints an `imageHash` (an importer, a
+ * generator's compiler) otherwise learns the grammar only when `parseNativeSceneSnapshot` rejects
  * the finished document, which is far downstream of where the mistake was made.
  */
 export function isImageContentHash(value: unknown): value is string {
@@ -328,7 +328,7 @@ export function isImageContentHash(value: unknown): value is string {
 
 /**
  * The optional raster knobs an image carries. Identical on the `image` NODE
- * component and on an image FILL, so both paths validate through here — the two
+ * component and on an image FILL, so both paths validate through here: the two
  * differ only in their fit enum (`ImageFit` has `contain`/`cover`,
  * `ImageScaleMode` does not).
  */
@@ -588,7 +588,7 @@ function validateStrokeWidth(value: unknown, label: string): void {
 }
 
 /**
- * `StrokeWeight` — the closed two-variant union `@repo/paint` defines. Stored
+ * `StrokeWeight`: the closed two-variant union `@repo/paint` defines. Stored
  * verbatim (never normalized to per-side, never collapsed to a scalar) so the
  * snapshot preserves what the author meant.
  */
@@ -611,7 +611,7 @@ function validateStrokeWeight(value: unknown, label: string): void {
 }
 
 /**
- * `CornerRadius` — the `CornerValue<number>` union `@repo/shared` defines, the
+ * `CornerRadius`: the `CornerValue<number>` union `@repo/shared` defines, the
  * corner-axis sibling of `StrokeWeight`. Stored verbatim (never expanded to
  * per-corner, never collapsed to a scalar) so the snapshot preserves what the
  * author meant. There is no legacy 4-tuple or bare-number compatibility path:
@@ -739,7 +739,7 @@ function validateEffect(value: unknown, label: string): void {
  * `repairBehaviorEntry` would return it unchanged: anything it would drop or
  * normalize (an unknown key, an explicitly `undefined` field, an invalid or
  * untrimmed description, a dropped or clamped param) is rejected.
- * `navigate.frameId` is deliberately not a referenced node id — a dangling
+ * `navigate.frameId` is deliberately not a referenced node id: a dangling
  * target is allowed and reported by the panel.
  */
 export function validateBehaviorPayload(
@@ -772,7 +772,7 @@ export function validateBehaviorPayload(
   });
 }
 
-/** True when the validated entry — and each of its params — kept every own key of the raw value. */
+/** True when the validated entry, and each of its params, kept every own key of the raw value. */
 function isUnnormalizedBehaviorEntry(
   raw: unknown,
   entry: BehaviorEntry,
@@ -1213,7 +1213,7 @@ function validateComponentPayload(
         assertString(setting.suffix, `${settingLabel}.suffix`);
         if (setting.contentsOnly !== undefined)
           assertBoolean(setting.contentsOnly, `${settingLabel}.contentsOnly`);
-        // `ExportResourceLimits` — per-instruction resource ceilings. Every
+        // `ExportResourceLimits`: per-instruction resource ceilings. Every
         // field is optional; an absent `limits` means the exporter's default
         // policy applies, so an empty object is a valid (if inert) override.
         if (setting.limits !== undefined) {
@@ -1434,13 +1434,11 @@ export function validateComponents(
     throw new Error(`${label}.appearance is invalid`);
   }
   const componentSet = value.componentSet as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const instance = value.instance as Record<string, unknown> | undefined;
   const image = value.image as Record<string, unknown> | undefined;
   const propertyDefs = value.componentPropertyDefs as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   if (componentSet !== undefined)
     assertNonEmptyString(
       componentSet.defaultVariantId,

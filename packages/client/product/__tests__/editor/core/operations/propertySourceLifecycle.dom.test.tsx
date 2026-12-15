@@ -552,13 +552,13 @@ describe('Sizing Property-source public lifecycle', () => {
   });
 
   /**
-   * Clicking a Token whose Set withholds it changes NOTHING — not the paint,
+   * Clicking a Token whose Set withholds it changes NOTHING, not the paint,
    * and not what the Property says it is driven by.
    *
    * The chip is present and clickable whatever its Set's status: the panel is
    * where Tokens are authored and moved, and the apply offer is computed from
    * the NODE, so neither the chip nor the menu entry disappears. The rule is
-   * about what the click can DO, and it used to do half of it — no paint, but a
+   * about what the click can DO, and it used to do half of it: no paint, but a
    * recorded binding, so the Fill row announced a Token that could drive
    * nothing. Colour is the property that shows this, because it is the one that
    * publishes a binding readout.

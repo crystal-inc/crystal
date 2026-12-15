@@ -191,7 +191,7 @@ test('packagedAppPath derives the deterministic build-output path per mode', () 
 });
 
 test('packagedAppPath rejects a target that has no packaged bundle (web)', () => {
-  // Web is served as static dist and has no binary — asking for one is a
+  // Web is served as static dist and has no binary: asking for one is a
   // programmer error, not a runtime miss.
   assert.throws(
     () => packagedAppPath(WEB_TARGET, { mode: 'debug' }),

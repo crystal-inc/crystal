@@ -7,7 +7,7 @@
 //!      positioned glyph bounds instead of rasterising and scanning dark pixels
 //!      (the method used for the Figma reference corpus). The two must agree,
 //!      or the cheap one is not the same
-//!      measurement — so here the payload IS rastered and the two are compared.
+//!      measurement, so here the payload IS rastered and the two are compared.
 //!   2. **Does Auto line height come from the font?** Answering that needs two
 //!      font binaries, and only one is bundled in the crate. Lobster is the
 //!      checked-in e2e fixture.
@@ -39,7 +39,7 @@ const SIZE: f32 = 100.0;
 /// Padding around the laid-out box for the raster cross-check, in device px.
 /// Ink can sit LEFT OF and ABOVE the layout origin (a swash, an accent at a
 /// small line height), so the scan surface is padded on every side and the
-/// reading is expressed relative to the origin — which lets it go negative
+/// reading is expressed relative to the origin, which lets it go negative
 /// exactly as the reference readings do.
 const INK_PAD: i32 = 220;
 
@@ -55,7 +55,7 @@ const INK_OUTSIDE_SLACK: f32 = 2.0;
 
 /// …and how far it may sit INSIDE the scan. The scan reports whole PIXELS, so a
 /// glyph edge at x = 585.9 lights the pixel column [585, 586) and the scan
-/// reports 586 — up to one pixel of the scan's own discretisation, in the
+/// reports 586: up to one pixel of the scan's own discretisation, in the
 /// direction that would otherwise look like the geometry being too tight.
 /// Anything beyond one pixel here would mean the raster-free box genuinely
 /// clips painted ink, which is the failure that matters.
@@ -284,7 +284,7 @@ fn raster_free_ink_bounds_agree_with_a_dark_pixel_scan() {
             assert!(
                 outside >= -INK_INSIDE_SLACK,
                 "{label}: raster-free ink sits {} px INSIDE the painted ink on the {edge} \
-                 (limit {INK_INSIDE_SLACK}) — it would clip real glyphs; raster-free \
+                 (limit {INK_INSIDE_SLACK}). It would clip real glyphs; raster-free \
                  {raster_free:?}, painted {rastered:?}",
                 -outside,
             );
@@ -302,7 +302,7 @@ fn auto_line_height_differs_between_two_real_font_binaries() {
     let inter = measure(&fonts, &payload(REFERENCE, INTER, AUTO, 0.0));
     let lobster = measure(&fonts, &payload(REFERENCE, LOBSTER_ALIAS, AUTO, 0.0));
 
-    // Measured: Inter 121, Lobster 125 at 100 px — and the reference tool reports
+    // Measured: Inter 121, Lobster 125 at 100 px, and the reference tool reports
     // exactly those two numbers. No single multiplier produces both, which is why
     // Auto line height cannot be a constant anywhere: the TypeScript side's 1.2
     // (now `APPROXIMATE_LINE_HEIGHT_RATIO`, and no longer an authority for any
@@ -358,7 +358,7 @@ fn an_unregistered_family_still_measures_finitely() {
 
 /// One reference case: a payload plus the LOGICAL box Scene Geometry writes for
 /// it. For an Auto-box node the box IS the metrics' own logical size, so every
-/// pixel of ink outside it is legal overhang the node still paints — and which
+/// pixel of ink outside it is legal overhang the node still paints, and which
 /// the invalidation / cull / export extent therefore has to cover.
 fn overflow_corpus(fonts: &FontStore) -> Vec<(&'static str, TextData)> {
     vec![
@@ -374,7 +374,7 @@ fn overflow_corpus(fonts: &FontStore) -> Vec<(&'static str, TextData)> {
         // 100 px glyphs in an explicit 50 px line box: ink reaches ABOVE the
         // layout origin and BELOW the block. The repo ships no Arabic or emoji
         // face, so this is the in-repo stand-in for the reference tool's Arabic
-        // row — the same overflow geometry from a font we actually have.
+        // row: the same overflow geometry from a font we actually have.
         (
             "100px glyphs in a 50px line box",
             payload("\u{00c5}g", INTER, (50.0, LineHeightUnit::Px), 0.0),
@@ -413,7 +413,7 @@ fn the_painted_extent_covers_legal_ink_overhang_on_every_side() {
     let fonts = fonts();
     let mut clipped: Vec<String> = Vec::new();
     for (label, text) in overflow_corpus(&fonts) {
-        // The logical box the node ends up with — metrics own it, and invariant
+        // The logical box the node ends up with: metrics own it, and invariant
         // 3 says ink overhang must NOT enlarge it.
         let metrics = measure(&fonts, &text);
         let (box_w, box_h) = (metrics.logical_width, metrics.logical_height);
@@ -443,7 +443,7 @@ fn the_painted_extent_covers_legal_ink_overhang_on_every_side() {
         .collect();
         if !short.is_empty() {
             clipped.push(format!(
-                "{label}: short on {} — extent [{l}, {t}, {r}, {b}], ink {ink:?}",
+                "{label}: short on {}, extent [{l}, {t}, {r}, {b}], ink {ink:?}",
                 short.join(", "),
             ));
         }
@@ -588,8 +588,8 @@ fn parity_measurement_store() -> TextMeasurementStore {
 /// The measurement-only path is the SHARED path.
 ///
 /// It matters more here than the phrase usually does. On native this store is
-/// the only thing that sizes a text node — the painting core is behind an async
-/// IPC boundary and cannot answer inside the frame that needs the answer — so
+/// the only thing that sizes a text node (the painting core is behind an async
+/// IPC boundary and cannot answer inside the frame that needs the answer) so
 /// "same Rust, same font bytes" is a claim about two DIFFERENT compiled
 /// instances of render-core agreeing, and it is only worth anything tested.
 #[test]

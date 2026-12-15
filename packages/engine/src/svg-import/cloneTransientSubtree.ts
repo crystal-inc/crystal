@@ -8,7 +8,7 @@ import { generateId } from '@repo/shared';
  *
  * Why this exists: parser output is held in caller state (e.g.
  * `pendingDrop.payload.tree` in `EditorImagePlacer`) and may be passed
- * to `insertAtWorldPoint` more than once — a quick double-click on the
+ * to `insertAtWorldPoint` more than once; a quick double-click on the
  * placement overlay, a retry path, the AI bridge re-running an
  * operation. Without cloning, the second insert tries to `graph.addNode`
  * children whose ids are already present in the graph; `SceneGraph.addNode`

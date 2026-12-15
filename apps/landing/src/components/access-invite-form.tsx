@@ -8,8 +8,9 @@ import {
   isInviteAcceptance,
   isInviteReservation,
 } from '../lib/access-invite';
+import { useCopy } from '../i18n/locale-context';
 import { InviteConfirmation } from './invite-confirmation';
-import styles from './waitlist-screen.module.css';
+import styles from './landing-form-screen.module.css';
 
 type Reservation =
   | { phase: 'loading' | 'unavailable' | 'retry' }
@@ -19,8 +20,6 @@ type Submission =
   | { phase: 'idle' | 'submitting' }
   | { phase: 'accepted'; email: string }
   | { phase: 'invalid' | 'retry'; message: string };
-
-const RETRY_MESSAGE = 'Please try again in a moment.';
 
 function subscribeToInviteLink(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -50,6 +49,7 @@ async function postInvite(
 }
 
 function ReservationForm({ token }: { token: string }) {
+  const copy = useCopy().invite;
   const [reservation, setReservation] = useState<Reservation>({
     phase: 'loading',
   });
@@ -134,12 +134,12 @@ function ReservationForm({ token }: { token: string }) {
     } else if (code === 'INVALID_EMAIL') {
       setSubmission({
         phase: 'invalid',
-        message: 'Enter a valid email address.',
+        message: copy.invalidEmail,
       });
     } else {
       setSubmission({
         phase: 'retry',
-        message: `We couldn’t submit your request. ${RETRY_MESSAGE}`,
+        message: `${copy.submitFailed} ${copy.retry}`,
       });
     }
   }
@@ -150,12 +150,8 @@ function ReservationForm({ token }: { token: string }) {
   if (reservation.phase === 'unavailable') return <UnavailableInvite />;
   if (reservation.phase === 'retry') {
     return (
-      <InviteMessage
-        title='Couldn’t open your invitation.'
-        focus
-        action={reserve}
-      >
-        {RETRY_MESSAGE}
+      <InviteMessage title={copy.failedTitle} focus action={reserve}>
+        {copy.retry}
       </InviteMessage>
     );
   }
@@ -169,19 +165,17 @@ function ReservationForm({ token }: { token: string }) {
 
   return (
     <div className={styles.formContent}>
-      <h1 className={styles.title}>You’re invited to Crystal.</h1>
-      <p className={styles.description}>
-        Enter your email to get access and receive the Mac download link.
-      </p>
+      <h1 className={styles.title}>{copy.title}</h1>
+      <p className={styles.description}>{copy.description}</p>
       <form
         aria-busy={submitting}
-        aria-label='Get access to Crystal'
+        aria-label={copy.formLabel}
         className={styles.form}
         onSubmit={submit}
       >
         <fieldset className={styles.fields} disabled={submitting}>
           <label className={styles.emailLabel} htmlFor='invite-email'>
-            Email address
+            {copy.emailLabel}
           </label>
           <input
             aria-describedby={error ? 'invite-error' : undefined}
@@ -191,7 +185,7 @@ function ReservationForm({ token }: { token: string }) {
             className={styles.email}
             id='invite-email'
             name='email'
-            placeholder='Email address'
+            placeholder={copy.emailLabel}
             required
             spellCheck={false}
             type='email'
@@ -202,7 +196,7 @@ function ReservationForm({ token }: { token: string }) {
             </p>
           ) : null}
           <button className={styles.submit} type='submit'>
-            {submitting ? 'Getting access…' : 'Get access'}
+            {submitting ? copy.submitting : copy.submit}
           </button>
         </fieldset>
       </form>
@@ -221,6 +215,7 @@ function InviteMessage({
   focus?: boolean;
   title: string;
 }) {
+  const copy = useCopy().invite;
   return (
     <div className={styles.formContent}>
       <h1
@@ -241,7 +236,7 @@ function InviteMessage({
       </p>
       {action ? (
         <button className={styles.submit} onClick={action} type='button'>
-          Try again
+          {copy.tryAgain}
         </button>
       ) : null}
     </div>
@@ -249,17 +244,17 @@ function InviteMessage({
 }
 
 function LoadingInvite() {
+  const copy = useCopy().invite;
   return (
-    <InviteMessage title='Crystal invitation'>
-      Opening your invitation…
-    </InviteMessage>
+    <InviteMessage title={copy.loadingTitle}>{copy.loading}</InviteMessage>
   );
 }
 
 function UnavailableInvite() {
+  const copy = useCopy().invite;
   return (
-    <InviteMessage title='This invitation is unavailable.' focus>
-      Ask the organizer for a new invitation.
+    <InviteMessage title={copy.unavailableTitle} focus>
+      {copy.unavailable}
     </InviteMessage>
   );
 }

@@ -3,7 +3,7 @@ import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
  * fast-check arbitraries and test harness for product invariant suites.
  *
  * Underscore-prefixed to stay out of Vitest's `__tests__/**\/*.test.ts`
- * discovery glob — mirrors `packages/engine/__tests__/scene/invariants/_arbitraries.ts`.
+ * discovery glob: mirrors `packages/engine/__tests__/scene/invariants/_arbitraries.ts`.
  *
  * Each suite needs two building blocks:
  *   - a real `SceneGraph` (in-memory engine variant, no Yjs needed) wired
@@ -31,7 +31,7 @@ import { createSceneSelection } from '@/features/editor/core/selection/sceneSele
 //
 // `useSceneStore` exposes delegate methods that forward to `graph?.*`. The
 // production bootstrap attaches a graph + subscribes to bump `version`.
-// For invariant tests we attach a graph but skip the subscribe — each test
+// For invariant tests we attach a graph but skip the subscribe: each test
 // reads `graph.getAllNodes()` directly, and the store's delegate methods
 // still write to the graph.
 
@@ -242,7 +242,7 @@ function wouldCreateCycle(
 
 /**
  * Run `ops` against the given `graph` + selection store. Silently skips ops
- * whose preconditions don't hold — keeps fast-check shrinking focused on
+ * whose preconditions don't hold: keeps fast-check shrinking focused on
  * invariant violations, not model mistakes.
  */
 export function applyAppOps(graph: SceneGraph, ops: AppOp[]): void {

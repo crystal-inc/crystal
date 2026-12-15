@@ -1,8 +1,15 @@
-# Weekly dependency updates, grouped so each ecosystem opens at most a couple
-# of pull requests a week. Packages that only work at matching versions move
-# together. A release is considered only after a cooldown (longer for majors),
-# which keeps out short-lived or compromised releases. Security updates are not
-# grouped, skip the cooldown, and arrive as soon as an advisory is published.
+# Grouped dependency updates. npm and cargo are checked daily, with at most 2
+# open npm pull requests: a grouped update keeps growing within its open pull
+# request as more releases become eligible. GitHub Actions is checked monthly.
+# Packages that only work at matching versions move together.
+#
+# The cooldown, not the schedule, is what keeps new releases out: a release is
+# proposed only once it has been public for 7 days (30 for majors), which keeps
+# out short-lived or compromised releases. pnpm's 3-day minimumReleaseAge
+# (pnpm-workspace.yaml) is shorter on purpose, so an npm release can be
+# installed by hand earlier than Dependabot would propose it. Security updates
+# are not grouped, skip the cooldown, and arrive as soon as an advisory is
+# published.
 #
 # Majors of the pnpm catalog islands (react-19, typescript-5, eslint-9, vite-*,
 # tailwind-4) and of the document format libraries are upgraded by hand: an
@@ -13,17 +20,23 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
     cooldown:
       default-days: 7
       semver-major-days: 30
-    open-pull-requests-limit: 5
+    # Raise the range floor in package.json files and pnpm catalogs with every
+    # bump, not only the lockfile. A floor left below the locked version lets a
+    # later re-resolve, which skips releases still in cooldown, downgrade it.
+    versioning-strategy: increase
+    open-pull-requests-limit: 2
     commit-message:
       prefix: chore(deps)
     groups:
       document-format:
         patterns: ["yjs", "y-*", "prosemirror-*"]
+      # 0.x, so a minor can break: the document viewers move and are checked together.
+      extend-ai:
+        patterns: ["@extend-ai/*"]
       tauri:
         patterns: ["@tauri-apps/*"]
       vitest:
@@ -42,6 +55,10 @@ updates:
         patterns: ["@stryker-mutator/*"]
       testcontainers:
         patterns: ["testcontainers", "@testcontainers/*"]
+      # The landing's Cloudflare deploy toolchain, pinned to exact versions that
+      # apps/landing/scripts/verify-cloudflare-config.js asserts.
+      cloudflare:
+        patterns: ["cf", "@cloudflare/*", "@vitejs/plugin-rsc"]
       # The catch-all group names "*" so the groups above win: Dependabot gives a
       # package to its most specific matching group, and a group without
       # patterns would outrank "@tauri-apps/*".
@@ -52,6 +69,9 @@ updates:
       - dependency-name: "react"
         update-types: ["version-update:semver-major"]
       - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      # React Compiler lacks Babel 8: https://github.com/facebook/react/issues/36956
+      - dependency-name: "@babel/core"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@types/react*"
         update-types: ["version-update:semver-major"]
@@ -73,12 +93,8 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "prosemirror-*"
         update-types: ["version-update:semver-major"]
-      # Patched in patches/ for one exact version: a bump needs the patch remade
-      # with it, and the install refuses a patch that no longer applies.
       - dependency-name: "yjs"
-      - dependency-name: "wawoff2"
-      - dependency-name: "@extend-ai/react-docx"
-      - dependency-name: "@extend-ai/react-xlsx"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directories:
@@ -86,25 +102,17 @@ updates:
       - /apps/native/src-tauri
       - /packages/plugins/plugin-runtime-native
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
     cooldown:
       default-days: 7
       semver-major-days: 30
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
     commit-message:
       prefix: chore(deps)
-    # minidumper-child pins the crash-handler and minidumper versions it works
-    # with, which Dependabot does not follow; their breaking (0.x minor)
-    # releases are bumped together by hand, patches arrive as usual.
-    ignore:
-      - dependency-name: "crash-handler"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
-      - dependency-name: "minidumper*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
+      # They share crash-context types, so they move together.
       crash-reporting:
-        patterns: ["crash-handler", "minidumper*"]
+        patterns: ["crash-handler", "crash-context", "minidumper"]
       skia:
         patterns: ["skia-*"]
       objc2:

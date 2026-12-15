@@ -21,7 +21,6 @@ import {
 import { AgentModelDiscoverySchema } from './discovery';
 import { AiOfferingIdSchema } from './offering';
 import { LocalAiIdSchema } from './id';
-import { LocalAiCanvasRequestSchema } from './canvas';
 import { ManagedProviderSchema } from './providers/identity';
 import { LOCAL_AI_LIMITS } from './limits';
 
@@ -37,7 +36,7 @@ const chunk = z
       new TextEncoder().encode(value).byteLength <= LOCAL_AI_LIMITS.chunkBytes,
     'Local AI chunk exceeds byte limit',
   );
-const document = z.record(z.unknown());
+const document = z.record(z.string(), z.unknown());
 const usage = z
   .object({
     promptTokens: counter,
@@ -553,19 +552,6 @@ export const LocalAiEnvelopeSchema = z
       z.object({ kind: z.literal('dispose') }).strict(),
       z
         .object({
-          kind: z.literal('canvas-request'),
-          request: LocalAiCanvasRequestSchema,
-        })
-        .strict(),
-      z
-        .object({
-          kind: z.literal('canvas-response'),
-          result: z.unknown().optional(),
-          error: z.literal('UNAVAILABLE').optional(),
-        })
-        .strict(),
-      z
-        .object({
           kind: z.literal('ok'),
           legacyHistoryRetained: z.literal(true).optional(),
         })
@@ -589,15 +575,6 @@ export const LocalAiEnvelopeSchema = z
   })
   .strict()
   .superRefine((value, context) => {
-    if (
-      value.payload.kind === 'canvas-response' &&
-      (value.payload.result === undefined) ===
-        (value.payload.error === undefined)
-    )
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Canvas response requires one result or error',
-      });
     if (
       new TextEncoder().encode(JSON.stringify(value)).byteLength >
       LOCAL_AI_LIMITS.envelopeBytes

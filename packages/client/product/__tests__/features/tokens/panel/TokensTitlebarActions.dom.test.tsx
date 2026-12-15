@@ -68,7 +68,7 @@ describe('Tokens titlebar actions', () => {
     await user.click(screen.getByRole('menuitem', { name: 'JSON view' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Token JSON' });
-    expect(within(dialog).getByText(/Core — DTCG JSON/)).toBeTruthy();
+    expect(within(dialog).getByText(/Core: DTCG JSON/)).toBeTruthy();
     const rendered = within(dialog).getByText(/\$value/).textContent ?? '';
     expect(JSON.parse(rendered)).toEqual({
       color: { brand: { $value: '#ff0000', $type: 'color' } },
@@ -122,6 +122,6 @@ describe('Tokens titlebar actions', () => {
     await user.click(screen.getByRole('menuitem', { name: 'JSON view' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Token JSON' });
-    expect(within(dialog).getByText(/Core — DTCG JSON/)).toBeTruthy();
+    expect(within(dialog).getByText(/Core: DTCG JSON/)).toBeTruthy();
   });
 });

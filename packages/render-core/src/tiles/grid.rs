@@ -5,14 +5,14 @@
 //
 // There is NO viewport translation (pan) in this formula. Pan changes only
 // WHICH tiles are of interest (what to draw), NEVER a shape's tile assignment.
-// `world_to_tiles` takes only `(bounds, scale, dpr)` — pan is intentionally
+// `world_to_tiles` takes only `(bounds, scale, dpr)`: pan is intentionally
 // absent from the signature, so pan-invariance holds by construction. A change
 // of the quantized scale STEP is a new coordinate space (full invalidation),
 // but that is the caller's concern; `world_to_tiles` just uses the scale given.
 //
 // EDGE CONVENTION (exclusive far edge):
 //   A shape covers the half-open device interval [min, max) on each axis. A far
-//   edge landing EXACTLY on a tile boundary belongs to the LOWER tile — so a
+//   edge landing EXACTLY on a tile boundary belongs to the LOWER tile, so a
 //   512-wide box at the origin (device span [0, 512)) covers tile 0 ONLY, not
 //   tiles 0 and 1. The near edge is inclusive: a box starting exactly on a
 //   boundary belongs to the tile it opens. A degenerate (zero-size) box still
@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// this to find the covered tiles.
 pub const TILE_SIZE: f32 = 512.0;
 
-/// The FIXED device factor the tile→shape index is keyed at (scale 1 × dpr 1) —
+/// The FIXED device factor the tile→shape index is keyed at (scale 1 × dpr 1):
 /// SCALE-INVARIANT. The schedule/bake run at the live bake factor; the index never
 /// re-keys on zoom, so a zoom no longer triggers an O(scene) reindex (only deltas
 /// mutate it). Queried by world footprint via `ids_in_world`.
@@ -130,7 +130,7 @@ pub fn world_to_tiles(bounds: &Bounds, scale: f32, dpr: f32) -> TileRange {
     // saturate `(coord / TILE_SIZE).floor() as i32` to i32::{MIN,MAX} (or 0 for
     // NaN), producing a range spanning ~i32::MIN..=i32::MAX whose `tiles()` would
     // try to iterate ~4 billion² tiles and wedge the render thread. A non-finite
-    // shape occupies no tiles instead (it won't render — correct for garbage).
+    // shape occupies no tiles instead (it won't render: correct for garbage).
     if !bounds.x.is_finite()
         || !bounds.y.is_finite()
         || !bounds.w.is_finite()
@@ -164,10 +164,10 @@ pub fn world_to_tiles(bounds: &Bounds, scale: f32, dpr: f32) -> TileRange {
 }
 
 /// The WORLD-space rect a tile `(col, row)` baked at device factor `bake_factor`
-/// covers — the inverse of the indexer's `world × factor / TILE_SIZE` mapping. A
+/// covers: the inverse of the indexer's `world × factor / TILE_SIZE` mapping. A
 /// 512-device-px tile at factor `bf` spans `512 / bf` world units, so the tile's
 /// world rect is `[col·TILE/bf, (col+1)·TILE/bf)` on each axis. This is the SAME
-/// projection the stale-scale blit uses (`wasm_api::blit_visible`) — kept here as
+/// projection the stale-scale blit uses (`wasm_api::blit_visible`): kept here as
 /// a pure helper so the C.8 step-3 stale-texture invalidation can reconstruct a
 /// baked tile's world footprint without Skia. A non-positive factor (never with a
 /// real dpr/scale) yields a degenerate zero rect at the origin.
@@ -191,7 +191,7 @@ pub fn tile_baked_world_rect(tile: Tile, bake_factor: f32) -> Bounds {
 }
 
 /// Closed-interval AABB overlap of two world `Bounds` (touching edges count as
-/// overlap — a deliberate one-sided superset, matching the paint cull's
+/// overlap; a deliberate one-sided superset, matching the paint cull's
 /// `rects_touch`: invalidating one extra edge-adjacent tile is harmless, missing
 /// one would leave stale content). Used by C.8 step-3 stale-texture invalidation.
 pub fn bounds_overlap(a: &Bounds, b: &Bounds) -> bool {
@@ -279,14 +279,14 @@ impl TileGrid {
     }
 
     /// Replace a shape's tiles. The UNION of the OLD tiles and the NEW tiles is
-    /// dirtied — both the vacated and the newly-covered tiles need
+    /// dirtied: both the vacated and the newly-covered tiles need
     /// re-rasterization. No-op-equivalent if the range is unchanged (the union
     /// is still dirtied, which is correct: the shape itself changed).
     pub fn update(&mut self, id: u32, range: TileRange) {
         if let Some(&old) = self.id_to_tiles.get(&id) {
             // Common hot case: a shape whose appearance changed (recolor / opacity
             // / fill) but whose AABB is unchanged. The tiles still need
-            // re-rasterization, but the map membership is identical — skip the
+            // re-rasterization, but the map membership is identical: skip the
             // remove-all + add-all churn (re-hashing every tile of a large
             // multi-tile shape every frame) and just re-dirty the range.
             if old == range {
@@ -312,14 +312,14 @@ impl TileGrid {
     }
 
     /// Drain the accumulated dirty tiles since the last drain. Order is
-    /// unspecified (HashSet) — callers that need determinism sort the result.
+    /// unspecified (HashSet): callers that need determinism sort the result.
     pub fn take_dirty(&mut self) -> Vec<Tile> {
         self.dirty.drain().collect()
     }
 
     /// Mark ONE individual tile dirty (B2). Used by the no-flicker invalidation
     /// paths (`update_lod_flags`, `invalidate_stale_textures`) to force a still-on-
-    /// screen cached tile to re-bake IN PLACE — its texture is kept (drawn stale)
+    /// screen cached tile to re-bake IN PLACE: its texture is kept (drawn stale)
     /// until the re-bake overwrites it, never dropped to a blank. Distinct from the
     /// range-based `mark_dirty` (which dirties a whole shape's tile span).
     pub fn mark_tile_dirty(&mut self, tile: Tile) {
@@ -340,7 +340,7 @@ impl TileGrid {
     /// Candidate ids for a WORLD-space rect against the CANONICALLY-indexed grid:
     /// the union of the id sets of every canonical cell the rect overlaps. The grid
     /// is indexed at the fixed `CANONICAL_INDEX_FACTOR` (scale-invariant), but the
-    /// schedule paints BAKE-scale tiles — so it queries by a bake tile's WORLD
+    /// schedule paints BAKE-scale tiles, so it queries by a bake tile's WORLD
     /// footprint (`tile_baked_world_rect`) instead of a same-space tile key. This
     /// decouples the index scale from the bake scale: a zoom no longer re-keys the
     /// index, so it no longer triggers an O(scene) reindex (only deltas mutate it).
@@ -558,7 +558,7 @@ mod tests {
 
     #[test]
     fn pan_does_not_change_tile_assignment() {
-        // THE load-bearing test. `world_to_tiles` has no pan parameter — by
+        // THE load-bearing test. `world_to_tiles` has no pan parameter, by
         // construction the assignment depends only on world × scale × dpr. Two
         // calls with the same args are identical regardless of any viewport pan
         // the caller might be applying elsewhere.
@@ -648,7 +648,7 @@ mod tests {
             ),
             ("remove", 3, one(0, 0)),
             ("insert", 4, one(-2, -3)),
-            ("update", 4, one(-2, -3)), // same range — still consistent
+            ("update", 4, one(-2, -3)), // same range: still consistent
             ("remove", 1, one(0, 0)),
         ];
 
@@ -770,7 +770,7 @@ mod tests {
         expected.sort_unstable();
         assert_eq!(dirty, expected, "same-range update must re-dirty the range");
 
-        // The stored range is untouched and the maps stay consistent — proof the
+        // The stored range is untouched and the maps stay consistent: proof the
         // guard avoided the churn (TileRange: PartialEq lets us check this).
         assert_eq!(grid.tiles_of(1), Some(range));
         assert_invariant(&grid);
@@ -817,7 +817,7 @@ mod tests {
             "empty range must dirty nothing"
         );
         assert_invariant(&grid);
-        // No tile bucket references the id — it occupies no tiles.
+        // No tile bucket references the id. It occupies no tiles.
         assert_eq!(range.tiles().next(), None);
     }
 
@@ -854,7 +854,7 @@ mod tests {
                 h: 100.0
             }
         ));
-        // Edge-touching counts as overlap (closed interval — deliberate superset).
+        // Edge-touching counts as overlap (closed interval: deliberate superset).
         assert!(bounds_overlap(
             &a,
             &Bounds {
@@ -899,7 +899,7 @@ mod tests {
 
     #[test]
     fn negative_world_coords_map_to_negative_tiles() {
-        // A box at negative world coordinates maps to negative tile indices —
+        // A box at negative world coordinates maps to negative tile indices:
         // tiles are unbounded on an infinite canvas. Device span [-600, -100)
         // → cols/rows -2..=-1 (floor(-600/512) = -2, exclusive far at -100 is in
         // tile -1).

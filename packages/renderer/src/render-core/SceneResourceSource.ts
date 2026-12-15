@@ -105,32 +105,28 @@ export function createFrozenSceneResourceSource(
     themeGroups: [],
     activeThemes: [],
   });
-  const fonts = bundle.fonts.map(
-    (font): FrozenSceneFontResourceV1 => ({
-      kind: 'font',
-      id: font.id,
-      contentHash: font.contentHash,
-      byteLength: font.bytes.length,
-      family: font.family,
-      weight: font.weight,
-      style: font.style,
-      ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
-      ...(font.isFallback ? { isFallback: true } : {}),
-      bytes: copyCanonicalBytes(font.bytes),
-    }),
-  );
-  const images = bundle.images.map(
-    (image): FrozenSceneImageResourceV1 => ({
-      kind: 'image',
-      id: image.id,
-      contentHash: image.contentHash,
-      byteLength: image.bytes.length,
-      mimeType: image.mimeType,
-      declaredWidth: image.width,
-      declaredHeight: image.height,
-      bytes: copyCanonicalBytes(image.bytes),
-    }),
-  );
+  const fonts = bundle.fonts.map((font): FrozenSceneFontResourceV1 => ({
+    kind: 'font',
+    id: font.id,
+    contentHash: font.contentHash,
+    byteLength: font.bytes.length,
+    family: font.family,
+    weight: font.weight,
+    style: font.style,
+    ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
+    ...(font.isFallback ? { isFallback: true } : {}),
+    bytes: copyCanonicalBytes(font.bytes),
+  }));
+  const images = bundle.images.map((image): FrozenSceneImageResourceV1 => ({
+    kind: 'image',
+    id: image.id,
+    contentHash: image.contentHash,
+    byteLength: image.bytes.length,
+    mimeType: image.mimeType,
+    declaredWidth: image.width,
+    declaredHeight: image.height,
+    bytes: copyCanonicalBytes(image.bytes),
+  }));
 
   // The bundle carries validated definitions; each read hands out a private copy.
   const programs: readonly ProgramDefinition[] = (bundle.programs ?? []).map(

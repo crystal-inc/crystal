@@ -564,7 +564,7 @@ describe('workspace collection actions', () => {
       'Launch brief.crystal',
       'application/zip',
     );
-    // Not one toast was raised — the store, not just what is painted. The one
+    // Not one toast was raised: the store, not just what is painted. The one
     // app-corner notice is this fixture's unreachable model catalogue (5e2fb1d13),
     // raised by the dashboard whatever the export does.
     expect(

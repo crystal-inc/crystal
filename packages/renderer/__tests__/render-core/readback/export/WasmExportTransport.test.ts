@@ -287,7 +287,7 @@ describe('WasmExportTransport', () => {
       contentsOnly: false,
     });
 
-    // The degradation report rides with the bytes it describes — read in the
+    // The degradation report rides with the bytes it describes: read in the
     // same call, because the buffer is overwritten by the next export.
     let settled = false;
     void ticket.result.then(() => {

@@ -12,38 +12,19 @@ import {
 import { createEditorTabs } from '../editor-tabs/editorTabs';
 import { createCommandKeyHints } from '../editor-tabs/commandKeyHints';
 import { createEditorTabsStorage } from '../storage/editorTabsStorage';
-import type { EditorPaneContent } from '../workspace/EditorSpaceContext';
-import type { StoredWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
 
 interface EditorTabsValue {
   ownerId: string;
   previews: ReturnType<typeof createCodeProjectPreviews>;
   commandHints: ReturnType<typeof createCommandKeyHints>;
   controller: ReturnType<typeof createEditorTabs>;
-  createCanvas: (
-    workspaceId: string,
-    pageId: string | undefined,
-    title: string,
-    reference?: StoredWorkspaceRef,
-    paneId?: string,
-  ) => EditorPaneContent | null;
-  createBrowser: (
-    paneId: string,
-    url: string | null,
-    workspaceId: string,
-    codeProject?: { id: string; name: string },
-  ) => EditorPaneContent | null;
 }
 const Context = createContext<EditorTabsValue | null>(null);
 export function EditorTabsProvider({
   ownerId,
-  createBrowser,
-  createCanvas,
   children,
 }: {
   ownerId: string;
-  createBrowser: EditorTabsValue['createBrowser'];
-  createCanvas: EditorTabsValue['createCanvas'];
   children: ReactNode;
 }) {
   const [controller] = useState(() => {
@@ -73,8 +54,6 @@ export function EditorTabsProvider({
         ownerId,
         previews,
         controller,
-        createBrowser,
-        createCanvas,
         commandHints,
       }}
     >

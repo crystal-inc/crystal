@@ -1,0 +1,229 @@
+Agents don't work on Crystal designs through screenshots or click-by-click commands. They read and write them as text, in the `.crystal` format. Every layer, token, theme and program in a file has one exact text form, and that text turns back into the same design.
+
+The [built-in agent](/docs/agents/built-in-agent) and [agents you connect over MCP](/docs/agents/connect-your-agent) both use it, and so does **Export .crystal**, which saves a whole design to a file you can open again in Crystal.
+
+## Why text
+
+Text is what language models read and write best, and it is exact. An agent sees the real structure of your design: which frames use auto layout, which colors come from tokens, which layers are instances of which component. When it writes, it changes exactly the layers and attributes it means to, and what it adds is ordinary, editable design.
+
+Every layer keeps the same `id` across edits. An agent can therefore change one attribute of one layer without rewriting anything around it, and Crystal can merge its change with yours when you are both editing the same frame.
+
+To see what it made, an agent renders it with Crystal's own renderer rather than imagining it from the text.
+
+## A first look
+
+Here is a small file with one token set, a theme and a card, as Crystal writes it:
+
+```text
+<Crystal version="1" baseFontSize={16}>
+  <Tokens id="brand" name="Brand">
+    color brand.color {
+      accent: #5b6cff;
+      ink: #14161f;
+      surface: #ffffff;
+    }
+    spacing brand.space {
+      lg: 24;
+      md: 16;
+    }
+  </Tokens>
+  <Themes>
+    <ThemeGroup id="mode" name="Mode" active="light">
+      <Theme id="light" name="Light" sets={{"brand":"enabled"}} />
+    </ThemeGroup>
+  </Themes>
+  <Page id="home" name="Home">
+    <Frame id="card" name="Pricing card" x={0} y={0} w={320} h={180} fill="#ffffff" radius={16} layout="column" padding={24} gap={12}>
+      <Text id="card.title" name="Title" x={24} y={24} w={272} h={32}>Team plan</Text>
+      <Text id="card.body" name="Body" x={24} y={68} w={272} h={40}>Everything your studio needs, <b>billed yearly</b>.</Text>
+      <Rect id="card.bar" name="Bar" x={24} y={120} w={272} h={4} fill="#5b6cff" radius={2} />
+    </Frame>
+  </Page>
+</Crystal>
+```
+
+It reads like JSX. Each tag is a layer, and nesting is the layer hierarchy you see in the layers panel. Strings are quoted, and numbers, booleans and JSON values go in braces.
+
+## How a file is organized
+
+The root `<Crystal>` element carries the format version and the file's base font size. Inside it, sections always come in this order:
+
+| Section      | What it holds                                                               |
+| ------------ | --------------------------------------------------------------------------- |
+| `<Tokens>`   | One [token set](/docs/editor/design-tokens) per section, with its tokens    |
+| `<Themes>`   | Theme groups, and which token sets each theme turns on                      |
+| `<Programs>` | The source and knobs of the [programs](/docs/editor/programs) the file uses |
+| `<Page>`     | One per page, in page order, holding that page's layers                     |
+
+Components have no section of their own. A component set lives on its page like any other layer.
+
+## Layers
+
+Tags are the layer types you know from the canvas:
+
+| Tag                                   | Layer                                                       |
+| ------------------------------------- | ----------------------------------------------------------- |
+| `Frame`                               | A frame; the only layer that can use auto layout            |
+| `Group`, `Section`                    | A group and a section                                       |
+| `Rect`, `Ellipse`, `Polygon`, `Star`  | Shapes                                                      |
+| `Line`, `Arrow`, `Path`               | Lines, arrows and [vector](/docs/editor/vectors) paths      |
+| `Text`                                | A text layer, with its content as inline markup             |
+| `Image`, `Slice`                      | An image layer and an export slice                          |
+| `ComponentSet`, `Variant`, `Instance` | A component set, one of its variants, and a placed instance |
+
+Every layer has an `id` and a `name`. Position and size, `x`, `y`, `w` and `h`, are always written. Every other attribute is written only when it differs from the default, so a plain layer stays short.
+
+## Attributes
+
+Attributes use short names. The ones you will meet most:
+
+| Group        | Attributes                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Transform    | `x`, `y`, `w`, `h`, `rotation`, `flipH`                                                                                 |
+| Appearance   | `fill`, `stroke`, `strokeWidth`, `strokeAlign`, `radius`, `smoothing`, `opacity`, `blend`, `effects`, `visible`, `clip` |
+| Auto layout  | `layout`, `gap`, `padding`, `justify`, `align`, `distribute`, `wrap`, `wSizing`, `hSizing`                              |
+| Layout child | `sizeW`, `sizeH`, `minW`, `maxW`, `minH`, `maxH`, `absolute`                                                            |
+| Text         | `autoResize`, `vAlign`, `truncate`, `maxLines`                                                                          |
+| Components   | `axes`, `defaultVariant`, `variant`, `of`, `ofSet`, `layer`, `overrides`, `props`                                       |
+| Tokens       | `bind`, `themes`                                                                                                        |
+
+A single solid color is written as hex, as in `fill="#5b6cff"`. Anything richer, such as a gradient, an image, several fills or a program fill, is written as a JSON array. Numbers have at most four decimals.
+
+### Auto layout
+
+[Auto layout](/docs/editor/frames-and-auto-layout) is written the way you set it in the properties panel. A frame gets `layout="row"` or `layout="column"`, with `gap` and `padding` (one number, or `[top, right, bottom, left]`). `justify` and `align` take `start`, `center`, `end` or `baseline`; `wSizing` and `hSizing` take `fixed` or `hug`. Each child says how it sizes along the frame with `sizeW` and `sizeH`: `fixed`, `hug` or `fill`.
+
+```text
+<Frame id="list" name="List" x={40} y={40} w={360} h={200} layout="column" justify="start" align="center" padding={[16,24,16,24]} gap={8} wSizing="fixed" hSizing="hug">
+  <Text id="list.intro" name="Intro" x={0} y={0} w={312} h={60} sizeW="fill" autoResize="auto-height">Ship faster with fewer handoffs.</Text>
+  <Ellipse id="list.dot" name="Dot" x={0} y={0} w={12} h={12} fill="#5b6cff" />
+</Frame>
+```
+
+### Text
+
+A `Text` layer's content is inline markup. `<b>`, `<i>`, `<u>` and `<s>` style a run; `<span>` gives a run its own `size`, `family`, `weight` or `fill`. `<p>` makes a paragraph with its own `align` and `spacing`, and `<ul>`, `<ol>` and `<li>` make lists. Write `&`, `<` and `>` as `&amp;`, `&lt;` and `&gt;`.
+
+```text
+<Text id="t1" name="Intro" x={0} y={0} w={312} h={60} autoResize="auto-height"><p align="center" spacing={12}>Ship <span size={20} family="Inter" weight={600}>faster</span> with <i>fewer</i> handoffs.</p><ul><li>Tokens</li><li>Components</li></ul></Text>
+```
+
+`autoResize` sets how the text box grows: `fixed`, `auto-height`, `auto-width` or `auto-both`.
+
+## Tokens and themes
+
+Inside `<Tokens>`, tokens of one type that share a prefix are written as a block: the type, the prefix, then one `name: value;` per token. A value can refer to another token in braces, and number tokens can do arithmetic. A single token can also be written on its own line as `path: type = value`, with an optional description after `--`.
+
+```text
+<Tokens id="brand" name="Brand">
+  color brand.color {
+    accent: #5b6cff;
+    link: {brand.color.accent};
+  }
+  spacing brand.space {
+    md: 16;
+    lg: {brand.space.md} * 1.5;
+  }
+  brand.radius.card: borderRadius = "12" -- "Cards and dialogs"
+</Tokens>
+```
+
+The token types are `color`, `number`, `dimension`, `opacity`, `sizing`, `spacing`, `borderRadius`, `strokeWidth`, `fontSize`, `lineHeight`, `letterSpacing`, `fontFamily`, `fontWeight`, `textCase`, `textDecoration`, `boolean`, `typography`, `effect` and `stroke`.
+
+`<Themes>` lists theme groups. Each `<Theme>` says which token sets it turns on, with `"enabled"`, `"reference-only"` or `"disabled"` for each set:
+
+```text
+<Themes>
+  <ThemeGroup id="mode" name="Mode" active="light">
+    <Theme id="light" name="Light" sets={{"brand":"enabled"}} />
+    <Theme id="dark-theme" name="Dark" sets={{"brand":"enabled","dark":"enabled"}} />
+  </ThemeGroup>
+</Themes>
+```
+
+To bind a layer to a token, write the token's path in braces as the attribute's value, for example `fill="{brand.color.surface}"` or `gap="{brand.space.md}"`. Crystal stores that as a binding, and when it writes the layer back out it shows the binding in its long form, a `bind={…}` attribute beside the resolved value.
+
+## Components
+
+A `ComponentSet` declares its variant axes and its default variant, and holds one `Variant` per combination. An `Instance` names the variant it shows with `of` and its set with `ofSet`.
+
+```text
+<ComponentSet id="button" name="Button" x={400} y={0} w={120} h={40} defaultVariant="button.default" axes={[{"defaultValue":"Default","id":"state","name":"State","values":["Default","Hover"]}]}>
+  <Variant id="button.default" name="State=Default" x={0} y={0} w={120} h={40} fill="#5b6cff" radius={8} variant={{"state":"Default"}} />
+  <Variant id="button.hover" name="State=Hover" x={0} y={0} w={120} h={40} fill="#4453e6" radius={8} variant={{"state":"Hover"}} />
+</ComponentSet>
+<Instance id="cta" name="Button" x={400} y={80} w={120} h={40} of="button.default" ofSet="button" />
+```
+
+`variant` is keyed by axis `id`, with one value per axis. A component with a single variant uses `axes={[]}` and `variant={{}}`. An instance's changes to its layers are written in `overrides`; see [Components](/docs/editor/components) for how overrides behave.
+
+## Programs
+
+`<Programs>` holds each program's definition: its role (`fill` or `effect`), its knobs as `inputs`, and its SkSL source inside `<Source>`. A layer uses a program through a program fill or effect that names it by `programId` and sets its knob values.
+
+```text
+<Programs>
+  <Program id="aurora" name="Aurora" role="fill" inputs={[{"default":1,"label":"Speed","max":4,"min":0,"name":"speed","type":"number"}]}>
+    <Source>uniform float speed; half4 main(float2 p) { return half4(0.2, 0.3, 0.9, 1); }</Source>
+  </Program>
+</Programs>
+```
+
+```text
+<Rect id="glow" name="Glow" x={24} y={80} w={272} h={80} fill={[{"opacity":1,"paint":{"inputs":{"speed":1.5},"programId":"aurora","type":"program"},"visible":true}]} />
+```
+
+## How agents read large files
+
+Agents don't load a whole file at once. They read a window of one page: the layers they asked for, or your selection, are written out in full together with their parents and nearest siblings, and everything else is collapsed to one line. A collapsed container is written as a self-closing tag followed by a comment that counts its children:
+
+```text
+<Frame id="footer" name="Footer" x={0} y={1800} w={1440} h={320} />{/* 6 children */}
+```
+
+The agent reads a collapsed layer by its `id` when it needs to see inside. Embedded images are shown as a short handle such as `src="asset:image/png;sha256=…;bytes=…"` rather than as their data, and the agent keeps the handle as it is to keep the image.
+
+## Save and open a .crystal file
+
+A `.crystal` file is a package: the design as `.crystal` text, plus the images and fonts it uses and a manifest that lists them. Export makes one from any file.
+
+<Steps>
+
+1. In the editor, click the file name at the top and choose **Export .crystal**. On the dashboard, you can also right-click a file's card and choose **Export .crystal**.
+2. Choose where to save the file.
+3. To open it again, click **Import** on the dashboard and choose **Import .crystal**, or drop the `.crystal` file onto a project's file list.
+
+</Steps>
+
+An import always creates a new file. See [Import](/docs/files/import) and [Export](/docs/files/export) for the details.
+
+<Callout kind='note' title='Text alone is not an importable file'>
+
+**Import .crystal** reads the packaged file that **Export .crystal** writes. A text file of `.crystal` markup on its own is not a valid package, so it can't be imported directly.
+
+</Callout>
+
+## Troubleshooting
+
+### "This is not a valid .crystal file. Try exporting it again."
+
+The file isn't a complete `.crystal` package, or it is larger than Crystal accepts. Export it again from the original file, and check that the copy wasn't cut short while it was being transferred.
+
+### "This .crystal file contains invalid design data."
+
+The package opened, but its design text has an error, such as an unknown tag, an attribute with a value it doesn't accept, or two layers with the same `id`. Crystal reads the text strictly, so one error stops the import. Export the design again from Crystal rather than editing the text by hand.
+
+### Positions moved by a fraction of a pixel
+
+Crystal stores positions and sizes in whole pixels. When an imported file has fractional values, Crystal rounds them and lists the count under **Geometry** in the import's warnings.
+
+## Where next?
+
+<Related
+  pages={[
+    'agents/connect-your-agent',
+    'agents/built-in-agent',
+    'files/import',
+    'files/export',
+  ]}
+/>

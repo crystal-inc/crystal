@@ -12,8 +12,7 @@ export const CANDIDATE_RENDER_E2E_TRANSPORT_LIMITS = Object.freeze({
 });
 
 export type CandidateRenderE2EScenario =
-  | 'capability-corpus'
-  | 'missing-font-readiness';
+  'capability-corpus' | 'missing-font-readiness';
 
 export interface CandidateRendererIdentity {
   readonly rendererId: string;

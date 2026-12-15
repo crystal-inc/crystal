@@ -1,0 +1,61 @@
+<Crystal version="1" baseFontSize={16}>
+  <Page id="page-1" name="Page 1">
+    <Frame id="pricing" name="Pricing — Lumen" x={0} y={0} w={1280} h={775} fill="#ffffff" layout="column" align="center" gap={0} padding={[20, 64, 64, 64]} wSizing="fixed" hSizing="hug">
+      <Frame id="nav" name="Nav" x={64} y={20} w={1152} h={44} layout="row" align="center" distribute="between" wSizing="fixed" hSizing="hug">
+        <Text id="nav.logo" name="Lumen" w={64} h={28}><span size="20">Lumen</span></Text>
+        <Frame id="nav.links" name="Links" w={300} h={20} layout="row" gap={32} wSizing="hug" hSizing="hug">
+          <Text id="nav.links.product" name="Product" w={52} h={20}>Product</Text>
+          <Text id="nav.links.customers" name="Customers" w={72} h={20}>Customers</Text>
+          <Text id="nav.links.pricing" name="Pricing" w={46} h={20}>Pricing</Text>
+          <Text id="nav.links.docs" name="Docs" w={34} h={20}>Docs</Text>
+        </Frame>
+        <Frame id="nav.actions" name="Actions" w={188} h={36} layout="row" gap={8} wSizing="hug" hSizing="hug">
+          <Frame id="nav.signin" name="Sign in" w={80} h={36} fill="#ffffff" radius={999} layout="row" padding={[8, 18, 8, 18]} wSizing="hug" hSizing="hug"><Text id="nav.signin.label" name="Label" w={44} h={20}>Sign in</Text></Frame>
+          <Frame id="nav.start" name="Start free" w={98} h={36} fill="#0a0a0d" radius={999} layout="row" padding={[8, 18, 8, 18]} wSizing="hug" hSizing="hug"><Text id="nav.start.label" name="Label" w={62} h={20}><span fill="#ffffff">Start free</span></Text></Frame>
+        </Frame>
+      </Frame>
+      <Frame id="hero" name="Hero" x={64} y={64} w={1152} h={310} layout="column" align="center" gap={20} padding={[64, 0, 68, 0]} wSizing="fixed" hSizing="hug">
+        <Text id="hero.title" name="Title" w={420} h={98}><span size="48">Simple pricing for growing teams.</span></Text>
+        <Text id="hero.lead" name="Lead" w={600} h={24}><span size="16" fill="#5b5b63">Start free and upgrade when your team does. Every plan includes unlimited viewers.</span></Text>
+        <Instance id="hero.toggle" name="Billing toggle" w={246} h={40} of="toggle.monthly" ofSet="toggle" />
+      </Frame>
+      <Frame id="plans" name="Plans" x={64} y={374} w={1152} h={337} layout="row" gap={16} wSizing="fixed" hSizing="hug">
+        <Instance id="plans.starter" name="Plan card" x={0} y={0} w={373} h={337} of="plan.starter" ofSet="plan" />
+        <Instance id="plans.pro" name="Plan card" x={389} y={0} w={373} h={337} of="plan.pro" ofSet="plan" />
+        <Instance id="plans.team" name="Plan card" x={778} y={0} w={373} h={337} of="plan.team" ofSet="plan" />
+      </Frame>
+    </Frame>
+  </Page>
+  <Page id="page-components" name="Components">
+    <ComponentSet id="plan" name="Plan card" x={0} y={0} w={1215} h={385} axes={[{"id":"plan","name":"Plan","values":["Starter","Pro","Team"],"defaultValue":"Starter"}]} defaultVariant="plan.starter" layout="row" gap={24} padding={24} wSizing="hug" hSizing="hug">
+      <Variant id="plan.starter" name="Plan=Starter" w={373} h={337} variant={{"plan":"Starter"}} fill="#ffffff" radius={24} layout="column" gap={20} padding={28} wSizing="fixed" hSizing="hug">
+        <Text id="plan.starter.name" name="Name" w={317} h={28}><span size="20">Starter</span></Text>
+        <Text id="plan.starter.price" name="Price" w={317} h={44}><span size="40">$0</span></Text>
+        <Frame id="plan.starter.cta" name="Button" w={317} h={36} fill="#ffffff" radius={999} layout="row" justify="center" padding={8} wSizing="fixed" hSizing="hug"><Text id="plan.starter.cta.label" name="Label" w={70} h={20}>Start free</Text></Frame>
+        <Text id="plan.starter.features" name="Features" w={317} h={96}>3 projects</Text>
+      </Variant>
+      <Variant id="plan.pro" name="Plan=Pro" w={373} h={337} variant={{"plan":"Pro"}} fill="#2a2a2e" radius={24} layout="column" gap={20} padding={28} wSizing="fixed" hSizing="hug">
+        <Text id="plan.pro.name" name="Name" w={317} h={28}><span size="20" fill="#ffffff">Pro</span></Text>
+        <Text id="plan.pro.price" name="Price" w={317} h={44}><span size="40" fill="#ffffff">$24</span></Text>
+        <Frame id="plan.pro.cta" name="Button" w={317} h={36} fill="#ffffff" radius={999} layout="row" justify="center" padding={8} wSizing="fixed" hSizing="hug"><Text id="plan.pro.cta.label" name="Label" w={120} h={20}>Start 14-day trial</Text></Frame>
+        <Text id="plan.pro.features" name="Features" w={317} h={96}><span fill="#ffffff">Unlimited projects</span></Text>
+      </Variant>
+      <Variant id="plan.team" name="Plan=Team" w={373} h={337} variant={{"plan":"Team"}} fill="#ffffff" radius={24} layout="column" gap={20} padding={28} wSizing="fixed" hSizing="hug">
+        <Text id="plan.team.name" name="Name" w={317} h={28}><span size="20">Team</span></Text>
+        <Text id="plan.team.price" name="Price" w={317} h={44}><span size="40">$48</span></Text>
+        <Frame id="plan.team.cta" name="Button" w={317} h={36} fill="#0a0a0d" radius={999} layout="row" justify="center" padding={8} wSizing="fixed" hSizing="hug"><Text id="plan.team.cta.label" name="Label" w={70} h={20}><span fill="#ffffff">Talk to us</span></Text></Frame>
+        <Text id="plan.team.features" name="Features" w={317} h={96}>Everything in Pro</Text>
+      </Variant>
+    </ComponentSet>
+    <ComponentSet id="toggle" name="Billing toggle" x={0} y={460} w={294} h={88} axes={[{"id":"period","name":"Period","values":["Monthly","Yearly"],"defaultValue":"Monthly"}]} defaultVariant="toggle.monthly" layout="row" gap={24} padding={24} wSizing="hug" hSizing="hug">
+      <Variant id="toggle.monthly" name="Period=Monthly" w={246} h={40} variant={{"period":"Monthly"}} fill="#ffffff" radius={999} layout="row" gap={4} padding={4} wSizing="hug" hSizing="hug">
+        <Text id="toggle.monthly.a" name="Monthly" w={86} h={32}>Monthly</Text>
+        <Text id="toggle.monthly.b" name="Yearly" w={148} h={32}>Yearly · save 20%</Text>
+      </Variant>
+      <Variant id="toggle.yearly" name="Period=Yearly" w={246} h={40} variant={{"period":"Yearly"}} fill="#ffffff" radius={999} layout="row" gap={4} padding={4} wSizing="hug" hSizing="hug">
+        <Text id="toggle.yearly.a" name="Monthly" w={86} h={32}>Monthly</Text>
+        <Text id="toggle.yearly.b" name="Yearly" w={148} h={32}>Yearly · save 20%</Text>
+      </Variant>
+    </ComponentSet>
+  </Page>
+</Crystal>

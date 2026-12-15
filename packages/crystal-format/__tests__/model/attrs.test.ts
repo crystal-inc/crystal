@@ -111,7 +111,7 @@ describe('attrsFromComponents', () => {
       '#ff0000cc',
     );
 
-    // 0.5 * 255 = 127.5 — no 8-bit hex byte maps back to exactly 0.5, so the
+    // 0.5 * 255 = 127.5: no 8-bit hex byte maps back to exactly 0.5, so the
     // shorthand would silently change the node's color on the next parse.
     // Falls back to the full JSON representation instead of losing precision.
     const imprecise = createNode('rect', {
@@ -140,11 +140,11 @@ describe('attrsFromComponents', () => {
   });
 
   it('decides the hex shorthand from the canonicalized color, not the raw one, so the read is a fixed point', () => {
-    // 0.2 + Number.EPSILON is a few ulps off 0.2 — canonicalized to 4 decimals it IS
+    // 0.2 + Number.EPSILON is a few ulps off 0.2: canonicalized to 4 decimals it IS
     // exactly 0.2, which round-trips through 8-bit hex (0.2 * 255 = 51 exactly), but the
     // RAW value does not survive that same round trip (51 / 255 !== 0.2 + Number.EPSILON).
     // Deciding from the raw color would print an array here and only collapse to hex on a
-    // later read of the (by-then-canonicalized) value — a spurious diff on every sync.
+    // later read of the (by-then-canonicalized) value: a spurious diff on every sync.
     const perturbed = createNode('rect', {
       fills: {
         fills: [solidFill({ r: 0.2 + Number.EPSILON, g: 0.4, b: 0.6, a: 1 })],
@@ -180,7 +180,7 @@ describe('attrsFromComponents', () => {
 
   // NOTE: adapted from the task brief. `@repo/engine`'s `ChildrenComponent` stores auto
   // layout as `flexLayout: FlexLayout | null` (direction/sizing/alignment/distribution/
-  // counterAxis/stacking/padding/strokesIncludedInLayout) — not the flat `layout:
+  // counterAxis/stacking/padding/strokesIncludedInLayout): not the flat `layout:
   // LayoutConfig` shape (`primaryAxisAlign`/`crossAxisAlign`/`paddingTop`.../
   // `itemReverseZIndex`/`widthSizing`/`heightSizing`) the brief assumed. See
   // task-2-report.md for the full mapping and rationale.
@@ -215,6 +215,22 @@ describe('attrsFromComponents', () => {
     expect(attrs).not.toHaveProperty('distribute'); // 'packed' is the default
     expect(attrs).not.toHaveProperty('wrap'); // false is the default
     expect(attrs).not.toHaveProperty('reverseZ'); // 'last-on-top' is the default
+  });
+
+  // The engine's gap and padding default to 10, which a reader cannot guess: a layout
+  // frame states both, so the agent sees the spacing it would otherwise miscount.
+  it('states gap and padding on every layout frame, even at the layout default', () => {
+    const node = createNode('frame', {
+      children: { clipContent: true, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
+    });
+    const attrs = attrsFromComponents('frame', 'F', node.components);
+    expect(attrs).toMatchObject({
+      layout: 'row',
+      gap: DEFAULT_FLEX_LAYOUT.distribution.gap,
+      padding: DEFAULT_FLEX_LAYOUT.padding.top,
+    });
+    expect(attrs).not.toHaveProperty('justify');
+    expect(attrs).not.toHaveProperty('wSizing');
   });
 
   it('round-trips layoutChild sizing, bounds, and absolute placement', () => {
@@ -305,7 +321,7 @@ describe('attrsFromComponents', () => {
 describe('componentsFromAttrs', () => {
   it('round-trips through attrsFromComponents for a decorated rect', () => {
     // g: 0.5 does not survive the 8-bit hex shorthand exactly (0.5 * 255 =
-    // 127.5), so this also exercises the JSON-array fallback — comparing
+    // 127.5), so this also exercises the JSON-array fallback: comparing
     // COMPONENTS (not attrs-to-attrs) is what catches a lossy round trip.
     const source = createNode('rect', {
       transform: { x: 1.5, y: 2, width: 30, height: 40, rotation: 15 },
@@ -326,7 +342,7 @@ describe('componentsFromAttrs', () => {
 
   it('keeps stroke color, width, and alignment together across a full round trip', () => {
     // The stroke's color is left at the type default (black); only weight and
-    // position differ. `stroke` must still print alongside its companions —
+    // position differ. `stroke` must still print alongside its companions;
     // otherwise strokeWidth/strokeAlign parse back with no primary to attach to.
     const source = createNode('line', {
       strokes: {

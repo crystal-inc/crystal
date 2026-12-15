@@ -3,17 +3,17 @@
 // gray placeholder (+ photo icon) when no asset is registered.
 //
 // TS parity source: the former TS renderer's `ImageLoader`.
-//   * fit math — `fitSprite`: `fill` stretches to the
+//   * fit math, `fitSprite`: `fill` stretches to the
 //     box, `contain` min-scales + centers (letterbox), `cover` max-scales +
 //     centers and is CLIPPED to the box.
-//   * mask — `needsMask` (ImageLoader.ts:177-181) + `updateMask`: a mask (the
+//   * mask, `needsMask` (ImageLoader.ts:177-181) + `updateMask`: a mask (the
 //     rounded silhouette) is applied when cornerRadius > 0 OR fit == cover.
-//   * placeholder — `drawPlaceholder` (ImageLoader.ts:30-57): fill the
+//   * placeholder, `drawPlaceholder` (ImageLoader.ts:30-57): fill the
 //     silhouette `#E8E8E8`, and when the box is big enough (`iconSize > 4`)
 //     draw the photo icon (frame rect stroke `#AAAAAA`, mountain polygon + sun
 //     dot fill `#CCCCCC`).
 //
-// DECODE OWNERSHIP — this module never decodes. It takes an already-decoded
+// DECODE OWNERSHIP: this module never decodes. It takes an already-decoded
 // `Option<&Image>` (None → placeholder); the `wasm_api` asset channel owns the
 // `AssetStore` and lazily decodes referenced assets in a render() pre-pass,
 // threading a read-only `ImageProvider` into the paint walk. This keeps image
@@ -24,7 +24,7 @@
 // decode is a phase-8 optimization.
 //
 // COORDINATE SPACE: like every other body painter, this draws in LOCAL space
-// `(0, 0, w, h)` — the canvas matrix already carries the node's world placement
+// `(0, 0, w, h)`; the canvas matrix already carries the node's world placement
 // (D10). The image's `src` rect is its full pixel extent; the `dst` rect is the
 // fit-computed local rect.
 
@@ -69,7 +69,7 @@ mod tests;
 pub trait ImageProvider {
     /// The decoded image for `asset_id` plus whether its resident GPU texture
     /// carries a mip chain (8e.1 gated mipmaps), or `None` when no asset is
-    /// registered / it isn't uploaded yet / it failed to decode — the caller
+    /// registered / it isn't uploaded yet / it failed to decode: the caller
     /// paints the placeholder instead. `mipmapped == true` → the texture was
     /// uploaded WITH mip levels (a visible node downscales it) so `draw_image`
     /// samples trilinear; `false` → plain bilinear (no mip mode, no aliasing
@@ -88,7 +88,7 @@ pub trait ImageProvider {
     fn want_detail(&self, _asset_id: u32, _want: DetailWant) {}
 }
 
-/// An `ImageProvider` with no assets — every lookup misses. Used by paint-walk
+/// An `ImageProvider` with no assets: every lookup misses. Used by paint-walk
 /// callers (and tests) that never reference an image asset, so they always get
 /// the placeholder. Cheaper than threading an empty map.
 pub struct EmptyImageProvider;
@@ -114,8 +114,8 @@ const NEAR_ONE_TO_ONE: f32 = 1.1;
 ///   detail. The cubic keeps it, as a vector edge is kept.
 /// * Magnified, bilinear: enlarging a texture past its pixels, a cubic would
 ///   ring around hard edges.
-/// * Minified further — mid-gesture, before the settled view uploads the
-///   smaller texture — trilinear when the texture carries mips (unbiased, see
+/// * Minified further (mid-gesture, before the settled view uploads the
+///   smaller texture) trilinear when the texture carries mips (unbiased, see
 ///   `canvas_context_options`), so it never shimmers; plain bilinear when it
 ///   carries none, because then it is never drawn below its native size.
 fn image_sampling(mipmapped: bool, texels_per_px: f32) -> SamplingOptions {
@@ -171,7 +171,7 @@ fn fit_dst(fit: ImageFit, box_w: f32, box_h: f32, img_w: f32, img_h: f32) -> Rec
     match fit {
         ImageFit::Fill | ImageFit::Crop | ImageFit::Tile => Rect::from_wh(box_w, box_h),
         ImageFit::Contain | ImageFit::Cover => {
-            // Degenerate image (0px) — nothing to scale; collapse to the box.
+            // Degenerate image (0px): nothing to scale; collapse to the box.
             if img_w <= 0.0 || img_h <= 0.0 {
                 return Rect::from_wh(box_w, box_h);
             }
@@ -194,31 +194,31 @@ fn fit_dst(fit: ImageFit, box_w: f32, box_h: f32, img_w: f32, img_h: f32) -> Rec
 /// Whether the node needs the rounded-silhouette clip (TS parity: `needsMask`).
 /// Cover ALWAYS clips (it overflows the box); any positive corner radius clips.
 /// `crop` and `tile` map/repeat exactly into the box (no overflow), so they need
-/// the clip only for rounded corners — same as `fill`.
+/// the clip only for rounded corners: same as `fill`.
 fn needs_mask(fit: ImageFit, corner_radius: [f32; 4]) -> bool {
     matches!(fit, ImageFit::Cover) || corner_radius.iter().any(|&r| r > 0.0)
 }
 
 /// One image body draw, described independently of WHERE it is being drawn.
 ///
-/// Every image paint — a node body, a fill on any other kind — answers the same
+/// Every image paint (a node body, a fill on any other kind) answers the same
 /// five questions, and the two entry points below differ only in what they add
 /// AROUND that answer (a silhouette clip and a blend mode). Carrying them as one
 /// value keeps the two call paths from drifting into two slightly different
 /// argument orders for the same thing.
 ///
-/// * `eff` — the effective LOCAL box (`0, 0, w, h`) plus its corner radii; the
+/// * `eff`: the effective LOCAL box (`0, 0, w, h`) plus its corner radii; the
 ///   canvas matrix already carries the node's world placement.
-/// * `image` — `Some((decoded asset, mipmapped, native size))`, or `None` → the
+/// * `image`: `Some((decoded asset, mipmapped, native size))`, or `None` → the
 ///   gray placeholder + icon. `None` covers BOTH an unregistered asset AND an
-///   asset not yet decoded/uploaded this frame (8e.1 placeholder-then-upgrade —
+///   asset not yet decoded/uploaded this frame (8e.1 placeholder-then-upgrade:
 ///   the first reference paints this placeholder while the decode runs off the
 ///   critical path, then the upgraded frame paints the real pixels). The
 ///   `mipmapped` bool selects the per-image sampling mode (see `image_sampling`).
-/// * `image_ref` — the paint reference: fit (TS parity: `fitSprite`), tone
+/// * `image_ref` (the paint reference): fit (TS parity: `fitSprite`), tone
 ///   adjustments, crop transform, tile scale.
-/// * `smoothing` — corner smoothing for the silhouette / mask (squircle).
-/// * `opacity` — accumulated ancestor opacity, folded into the image's and the
+/// * `smoothing`: corner smoothing for the silhouette / mask (squircle).
+/// * `opacity`: accumulated ancestor opacity, folded into the image's and the
 ///   placeholder's alpha.
 pub struct ImageDraw<'a> {
     pub eff: &'a EffectiveLocal,
@@ -234,7 +234,7 @@ pub struct ImageDraw<'a> {
 /// Draw an image node's body in LOCAL space.
 ///
 /// MASK (TS parity: `updateMask`): when `needs_mask` (cover OR rounded), the
-/// image is clipped to the rounded silhouette before drawing — the cover
+/// image is clipped to the rounded silhouette before drawing; the cover
 /// overflow and the corner cut both come from one clip. Fill/contain on a
 /// sharp-cornered node need no clip (contain's letterbox stays empty; fill maps
 /// exactly to the box).
@@ -315,7 +315,7 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
             }
         }
         // CROP (P3): sample a source sub-rect (from the crop transform) into the
-        // whole box — like cover, but the region is author-selected, not centred.
+        // whole box, like cover, but the region is author-selected, not centred.
         ImageFit::Crop => {
             let src = crop_src_rect(image, image_ref.crop);
             let dst = Rect::from_wh(eff.w, eff.h);

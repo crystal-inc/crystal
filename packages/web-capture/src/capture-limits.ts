@@ -1,7 +1,7 @@
 /** Hard caps that bound the cost and blast radius of a single capture. */
 export interface CaptureLimits {
   /**
-   * Wall-clock deadline for the WHOLE capture — launch, navigation, extraction and asset inlining.
+   * Wall-clock deadline for the WHOLE capture: launch, navigation, extraction and asset inlining.
    * When it passes, the browser and its egress proxy are torn down, whatever step is running.
    */
   maxCaptureMs: number;
@@ -17,7 +17,7 @@ export interface CaptureLimits {
   maxSnapshotBytes: number;
   /**
    * Max requests the browser may make. Enforced twice: by the page route (which sees only the first
-   * URL of a redirect chain) and by the egress proxy, which counts every request and tunnel —
+   * URL of a redirect chain) and by the egress proxy, which counts every request and tunnel,
    * including redirect hops, WebSockets and service-worker traffic the route never sees.
    */
   maxNetworkRequests: number;

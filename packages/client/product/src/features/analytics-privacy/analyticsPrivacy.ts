@@ -41,7 +41,6 @@ export type PrivacySnapshot = {
   error: string | null;
   erasureError: string | null;
   requests: ErasureRequest[];
-  invitationDismissed: boolean;
   collectionAuthority: CollectionAuthority | null;
   collectionStatus: 'unknown' | 'online' | 'cached' | 'expired' | 'denied';
 };
@@ -53,7 +52,6 @@ const EMPTY: PrivacySnapshot = {
   error: null,
   erasureError: null,
   requests: [],
-  invitationDismissed: false,
   collectionAuthority: null,
   collectionStatus: 'unknown',
 };
@@ -124,12 +122,6 @@ export function createAnalyticsPrivacy(input: {
   storage: Pick<Storage, 'getItem' | 'setItem'>;
   changed(policy: AnalyticsPrivacyPolicy | null, purge?: boolean): void;
   now?: () => number;
-  /**
-   * Share by default: a device that has never decided is opted in through the ordinary
-   * consent path (the server records the grant) instead of being asked. A later choice in
-   * Settings stands.
-   */
-  shareByDefault?: boolean;
 }) {
   let state = EMPTY;
   let lifetime = 0;
@@ -146,20 +138,6 @@ export function createAnalyticsPrivacy(input: {
   let journeyStarted = false;
   let journeyAccount: string | null = null;
   const listeners = new Set<() => void>();
-  const dismissedInvitations = new Set<string>(); // Explicit device decisions, owned by this privacy lifetime.
-  const invitationKey = (accountId: string, deviceId: string) =>
-    `crystal:analytics-privacy-invitation:${JSON.stringify([input.endpoint, accountId, deviceId])}`;
-  const invitationDismissed = (accountId: string, deviceId: string) => {
-    const key = invitationKey(accountId, deviceId);
-    try {
-      return (
-        dismissedInvitations.has(key) ||
-        input.storage.getItem(key) === 'dismissed'
-      );
-    } catch {
-      return dismissedInvitations.has(key);
-    }
-  };
   const key = (accountId: string) =>
     `crystal:analytics-privacy:${JSON.stringify([input.endpoint, accountId])}`;
   const notify = (next: Partial<PrivacySnapshot>) => {
@@ -489,18 +467,6 @@ export function createAnalyticsPrivacy(input: {
       error: null,
     });
     void input.collector.flush();
-    if (
-      input.shareByDefault &&
-      choice === null &&
-      next.deviceGeneration === 0 &&
-      deviceId &&
-      !invitationDismissed(next.accountId, deviceId)
-    ) {
-      // An undecided device shares by default; recording the dismissal first keeps a failed
-      // update from turning into a prompt.
-      controller.dismissInvitation(next.accountId);
-      void controller.update(sharingChoices(true));
-    }
   }
 
   async function refresh() {
@@ -515,10 +481,6 @@ export function createAnalyticsPrivacy(input: {
     try {
       deviceId = await input.store.privacyDeviceId();
       if (ticket !== lifetime || closed) return;
-      notify({
-        invitationDismissed:
-          invitationDismissed(accountId, deviceId) || choice !== null,
-      });
       if (!currentCollection()) await restoreLocal(accountId, choice, ticket);
       if (ticket !== lifetime || closed) return;
       const api = input.api(accountId);
@@ -633,8 +595,6 @@ export function createAnalyticsPrivacy(input: {
       notify({
         busy: true,
         choices: choice?.choices ?? OFF,
-        invitationDismissed:
-          invitationDismissed(accountId, deviceId) || choice !== null,
       });
       if (
         !(await restoreLocal(accountId, choice, ticket)) &&
@@ -651,18 +611,6 @@ export function createAnalyticsPrivacy(input: {
               ? state.error
               : 'No previously verified offline sharing permission. Collection is off.',
         });
-    },
-    dismissInvitation(accountId: string): boolean {
-      if (closed || state.accountId !== accountId || !deviceId) return false;
-      const key = invitationKey(accountId, deviceId);
-      dismissedInvitations.add(key);
-      notify({ invitationDismissed: true });
-      try {
-        input.storage.setItem(key, 'dismissed');
-      } catch {
-        /* A storage failure must not obstruct creating. */
-      }
-      return true;
     },
     getSnapshot: () => state,
     subscribe(listener: () => void) {
@@ -714,18 +662,6 @@ export function createAnalyticsPrivacy(input: {
     },
     refresh,
     storageChanged(storageKey: string | null) {
-      if (
-        state.accountId &&
-        deviceId &&
-        storageKey === invitationKey(state.accountId, deviceId)
-      ) {
-        notify({
-          invitationDismissed:
-            invitationDismissed(state.accountId, deviceId) ||
-            read(state.accountId) !== null,
-        });
-        return;
-      }
       if (
         state.accountId &&
         (storageKey === null || storageKey === key(state.accountId))
@@ -848,7 +784,6 @@ export function createAnalyticsPrivacy(input: {
       clearTimeout(expiryTimer);
       deny(false);
       listeners.clear();
-      dismissedInvitations.clear();
     },
   };
   return controller;
@@ -880,8 +815,6 @@ export const privacySettings = {
     };
   },
   update: (choices: PrivacyChoices) => active?.update(choices),
-  dismissInvitation: (accountId: string) =>
-    active?.dismissInvitation(accountId) ?? false,
   erase: () => active?.erase(),
   refresh: () => active?.refresh(),
 };

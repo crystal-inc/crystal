@@ -6,9 +6,7 @@ export const MAX_OPAQUE_HANDLE_BYTES = 256;
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue =
-  | JsonPrimitive
-  | readonly JsonValue[]
-  | { readonly [key: string]: JsonValue };
+  JsonPrimitive | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 
 declare const opaqueDocumentHandleBrand: unique symbol;
 export type OpaqueDocumentHandle = string & {
@@ -16,10 +14,7 @@ export type OpaqueDocumentHandle = string & {
 };
 
 export type CancellationReason =
-  | 'plugin-request'
-  | 'host-request'
-  | 'timeout'
-  | 'session-closed';
+  'plugin-request' | 'host-request' | 'timeout' | 'session-closed';
 
 export type RpcError = {
   readonly kind:
@@ -62,9 +57,7 @@ export interface RpcTerminalEnvelope<
 }
 
 export type RpcEnvelope =
-  | RpcRequestEnvelope
-  | RpcCancelEnvelope
-  | RpcTerminalEnvelope;
+  RpcRequestEnvelope | RpcCancelEnvelope | RpcTerminalEnvelope;
 
 const encoder = new TextEncoder();
 

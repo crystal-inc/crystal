@@ -2,7 +2,7 @@ import { config as base } from '@repo/eslint-config/base';
 import { canonicalTransformGuard } from '@repo/eslint-config/transform-guard';
 
 /**
- * Files where NO function may do angle math — the rule that catches a private
+ * Files where NO function may do angle math: the rule that catches a private
  * converter someone adds under a name nobody thought to list.
  *
  * Each handles node transforms and has no other reason to touch an angle: the
@@ -10,7 +10,7 @@ import { canonicalTransformGuard } from '@repo/eslint-config/transform-guard';
  * algebra, both halves of the SVG export (`serialize.ts` is where a private
  * converter grew once already; `svgTransform.ts` is where the transform
  * attribute is now `transformAffine`'s matrix verbatim), and the whole selection
- * module — 500 lines of matrix algebra that compose `transformAffine`'s output
+ * module: 500 lines of matrix algebra that compose `transformAffine`'s output
  * and never build a matrix from an angle, which is also where the next gesture
  * will be written.
  *
@@ -20,13 +20,13 @@ import { canonicalTransformGuard } from '@repo/eslint-config/transform-guard';
  *   - `geometry/affine.ts` IS the converter;
  *   - `radialShape.ts`, `linearSegment.ts` and `pathEditGeometry.ts` place
  *     points on a circle or an arc, and `cornerKernel.ts` lays an ARC into the
- *     angle two edges meet at — none of them builds a node's basis;
+ *     angle two edges meet at: none of them builds a node's basis;
  *   - `svg-export/emitPaint.ts` reconstructs a GRADIENT axis from a paint's
  *     stored angle, which is why this list names the two export files rather
  *     than globbing the folder.
  *
  * ADD to this list as a file becomes trig-free. It may grow; it must never
- * shrink — a file leaving it means the migration regressed.
+ * shrink: a file leaving it means the migration regressed.
  */
 const TRANSFORM_GUARDED_FILES = [
   'src/geometry/transform.ts',

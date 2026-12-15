@@ -18,13 +18,13 @@ function resolvedLine(result: ResolutionResult<ResolvedValue>): string {
     case 'Resolved':
       return `Resolved: ${formatResolvedValue(result.value)}`;
     case 'Missing':
-      return `${UNRESOLVED_PREFIX} — missing “${result.path}”`;
+      return `${UNRESOLVED_PREFIX}: missing “${result.path}”`;
     case 'Conflict':
-      return `${UNRESOLVED_PREFIX} — conflicting path “${result.path}”`;
+      return `${UNRESOLVED_PREFIX}: conflicting path “${result.path}”`;
     case 'Cycle':
-      return `${UNRESOLVED_PREFIX} — reference cycle`;
+      return `${UNRESOLVED_PREFIX}: reference cycle`;
     case 'Invalid':
-      return `${UNRESOLVED_PREFIX} — invalid value`;
+      return `${UNRESOLVED_PREFIX}: invalid value`;
   }
 }
 
@@ -37,9 +37,9 @@ export function inactiveReasonText(
     case null:
       return null;
     case 'set-disabled':
-      return `Set “${setName}” is disabled — this token can't be applied`;
+      return `Set “${setName}” is disabled. This token can't be applied`;
     case 'set-reference-only':
-      return `Set “${setName}” is reference-only — this token can't be applied`;
+      return `Set “${setName}” is reference-only. This token can't be applied`;
     case 'path-not-enabled':
       return 'This path is not available to apply';
   }

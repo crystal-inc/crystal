@@ -2,18 +2,18 @@ import type { ReactNode } from 'react';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 
 interface RenameDuplicateDeleteMenuProps {
-  /** Row body — becomes the right-click trigger. */
+  /** Row body: becomes the right-click trigger. */
   children: ReactNode;
   onRename: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
   /**
-   * Disable the destructive Delete action — typically when this is the
+   * Disable the destructive Delete action: typically when this is the
    * last/only item in the list (deleting it would leave an empty state
    * the parent can't recover from cleanly).
    */
   disableDelete?: boolean;
-  /** Classes for the trigger wrapper — a row that only wraps part of itself
+  /** Classes for the trigger wrapper: a row that only wraps part of itself
    *  (e.g. a Set row's name button) needs the wrapper to keep its layout. */
   className?: string;
 }
@@ -21,7 +21,7 @@ interface RenameDuplicateDeleteMenuProps {
 /**
  * Right-click context menu shared by every list-row that exposes the
  * standard "Rename / Duplicate / Delete" trio (page rows, token-set
- * rows, future similar lists). Wraps any row body — pair it with
+ * rows, future similar lists). Wraps any row body: pair it with
  * `DraggableRow` for full drag + context-menu list-item UX.
  */
 export function RenameDuplicateDeleteMenu({

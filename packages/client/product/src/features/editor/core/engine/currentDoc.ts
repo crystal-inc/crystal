@@ -7,13 +7,13 @@
  *
  * Bootstrap (`PrimaryLayout` / `main.tsx`) is the only place that should
  * call `setCurrentDoc`. Callers that need direct access to the doc should
- * use `useWorkspaceDoc()` via context instead — this module is a backdoor
+ * use `useWorkspaceDoc()` via context instead. This module is a backdoor
  * for non-React code paths.
  *
  * Side effect: `setCurrentDoc` attaches / detaches the
  * doc editing-session → `useEditingStore` bridge. Co-locating this with the
  * current-doc singleton gives us one place that decides "this doc is now
- * driving the editor" — production (`useBootstrapWorkspace`) and tests
+ * driving the editor": production (`useBootstrapWorkspace`) and tests
  * (`setCurrentDoc(doc)` in beforeEach) both pick up the bridge for free,
  * without each call site having to remember to wire it up.
  *
@@ -58,7 +58,7 @@ export function setCurrentDoc(
     previousHadEditingBridge: detachEditingBridge !== null,
     previousHadPmTracking: detachPmOriginTracking !== null,
   }));
-  // Detach the previous doc's bridges BEFORE swapping the singleton —
+  // Detach the previous doc's bridges BEFORE swapping the singleton;
   // otherwise a write under the old doc that fires after we re-point would
   // still flow into Zustand or shadow-track an obsolete origin.
   detachEditingBridge?.();
@@ -72,7 +72,7 @@ export function setCurrentDoc(
   if (doc) {
     detachEditingBridge = attachEditingSessionsBridge(doc);
     // Make ProseMirror text edits land on `doc.undo`. y-prosemirror's
-    // `ySyncPlugin` writes through `Y.transact(..., ySyncPluginKey)` —
+    // `ySyncPlugin` writes through `Y.transact(..., ySyncPluginKey)`,
     // without this addition, the WorkspaceDoc-as-tracked-origin set would
     // miss every typing/marking transaction. History's
     // capture window (500ms) then naturally coalesces a burst of

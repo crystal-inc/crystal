@@ -63,7 +63,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
    * step: `beginGeneration` only issues a lease for the manifest's current
    * target, so the two have to move together anyway. `markStale` is idempotent
    * and returns the manifest it settled on, which is exactly the state the
-   * persisted-outcome checks need — so aiming and reading are one round trip.
+   * persisted-outcome checks need, so aiming and reading are one round trip.
    */
   async generateSnapshot(
     checkpoint: WorkspacePreviewCheckpoint,

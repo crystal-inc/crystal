@@ -13,14 +13,11 @@ import { useEnabledTokens } from './useEnabledTokens';
  * different fact each time and a surface that renders one blank card for all of
  * them is telling the reader the document is empty when it is not.
  *
- * A `reference-only` Set is deliberately NOT among them: it has Tokens to show
- * — see `applicable`.
+ * A `reference-only` Set is deliberately NOT among them: it has Tokens to show;
+ * see `applicable`.
  */
 export type ActiveSetEmptyReason =
-  | 'no-sets'
-  | 'set-empty'
-  | 'disabled'
-  | 'shadowed';
+  'no-sets' | 'set-empty' | 'disabled' | 'shadowed';
 
 export interface ActiveSetTokens {
   /** The active Set's name, for a surface that has to say which Set it means. */
@@ -30,7 +27,7 @@ export interface ActiveSetTokens {
   /**
    * Whether a layer may TAKE these Tokens.
    *
-   * `false` means readable, not applicable — the Set lends its Tokens to other
+   * `false` means readable, not applicable: the Set lends its Tokens to other
    * Tokens' references and to nothing else. A surface must render them so that
    * they can be read and cannot be applied; it must not quietly drop them, and
    * it must not offer an apply that goes nowhere.
@@ -45,12 +42,12 @@ export interface ActiveSetTokens {
  * them.
  *
  * This is the ONE place the readable/applicable split is decided, so a surface
- * that lists Tokens cannot forget the rule — it is handed the answer with the
+ * that lists Tokens cannot forget the rule. It is handed the answer with the
  * list and has to say what it did with it. Both halves of the answer come from
  * the canonical resolution rather than from re-reading a status:
  *
  *   - APPLICABLE is `useEnabledTokens` narrowed to this Set. Applicability is
- *     one question — may a property take this path right now — and every
+ *     one question, may a property take this path right now, and every
  *     `MaterializedToken` already carries the Set it came from, so scoping is a
  *     filter on that answer rather than a second computation of it.
  *   - READABLE falls back to what the Set contributes to resolution at all.
@@ -62,7 +59,7 @@ export interface ActiveSetTokens {
  * so there is nothing to read there either.
  *
  * The Set's own status is consulted only to tell those two apart and to EXPLAIN
- * an empty result — never to decide applicability, which the engine has already
+ * an empty result, never to decide applicability, which the engine has already
  * decided.
  */
 export function useActiveSetApplicableTokens(): ActiveSetTokens {
@@ -113,7 +110,7 @@ export function useActiveSetApplicableTokens(): ActiveSetTokens {
     }
     // Participating and still empty: either it holds nothing, or everything it
     // holds is defined again by a Set further down the cascade, which is the
-    // one that resolves. Both are worth distinguishing — "no Tokens in this
+    // one that resolves. Both are worth distinguishing: "no Tokens in this
     // Set" would be a plain untruth about the second.
     if ((set?.tokens.size ?? 0) === 0) {
       return {

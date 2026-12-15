@@ -44,7 +44,7 @@ afterEach(() => {
   collect.mockClear();
 });
 
-describe('BehaviorSection — scoped recomputation', () => {
+describe('BehaviorSection: scoped recomputation', () => {
   it('recomputes the aggregate only for a change inside the selected subtree', async () => {
     const { doc } = await renderWithDoc(
       <PropertyPanelSelectionHarness
@@ -109,7 +109,7 @@ describe('BehaviorSection — scoped recomputation', () => {
       },
     );
     const graph = doc.getPages()[0]!.sceneGraph;
-    expect(await screen.findByText('—')).toBeTruthy();
+    expect(await screen.findByText('-')).toBeTruthy();
     const settled = collect.mock.calls.length;
 
     act(() => graph.addNode(behaviorLayerUnderInnerSource('Pulse'), 'varB'));

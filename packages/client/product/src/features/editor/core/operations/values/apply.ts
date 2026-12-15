@@ -3,7 +3,7 @@
  *
  * One entry per direction:
  *
- *  - `applyToken(nodeId, token, opts?)` — bind + write resolved value.
+ *  - `applyToken(nodeId, token, opts?)`: bind + write resolved value.
  *    Auto-routes:
  *      • atomic types → fan-out to `defaultTargetsForToken` (sizing →
  *        width AND height, borderWidth → every stroke, everything else
@@ -11,14 +11,14 @@
  *        right-click "Apply as …" menu where the user picked one slot)
  *      • composite types are intentionally rejected here and routed by the
  *        Product hook/public operation through Workspace `setPropertySource`
- *  - `removeToken(nodeId, token, opts?)` — inverse. Composite finds
+ *  - `removeToken(nodeId, token, opts?)`: inverse. Composite finds
  *    every existing sub-binding of this token on the node and clears
  *    them; atomic clears the default-target binding (or `opts.target`).
- *  - `clearBindingAt(nodeId, target)` — drop the binding at this exact
+ *  - `clearBindingAt(nodeId, target)`: drop the binding at this exact
  *    target without needing to know which token was bound. Used by the
  *    auto-detach-on-edit hook (the user just typed a new value, kill any
  *    binding that was driving this property).
- *  - `isTokenApplied` / `canApplyToken` — predicates for toggle UX.
+ *  - `isTokenApplied` / `canApplyToken`: predicates for toggle UX.
  *
  * Wraps the engine's `valueSources` primitives (`writeValueSourceEntries` /
  * `clearValueSourceEntries`), the engine's `resolveAndWriteSource`, and the
@@ -56,7 +56,7 @@ export interface ApplyOptions {
 interface ApplyContext {
   /** Resolves the bound token's value at apply time. Required so the
    *  initial `transform.width` (etc.) write fires the moment the binding
-   *  lands — without it the binding entry exists but the property keeps
+   *  lands, without it the binding entry exists but the property keeps
    *  its pre-binding value. */
   tokenStore: TokenStore;
   graph?: SceneGraph;
@@ -69,14 +69,14 @@ interface TokenRef {
 
 /**
  * Find every existing sub-binding on `node` that points at `tokenPath`.
- * Returns the value-source key strings — feed them straight to
+ * Returns the value-source key strings: feed them straight to
  * `clearValueSourceEntry`.
  *
  * Uniform for all composite types: typography/border/effect legs all
  * carry `subField` on the value-source entry, so the discriminator is "the
  * source is a pure reference to `tokenPath` AND has `subField`". Survives
  * node-shape changes after the original apply (e.g. user removed a stroke
- * after binding a border token — the orphan entry still cleans up here).
+ * after binding a border token: the orphan entry still cleans up here).
  */
 function findCompositeSubBindingKeys(
   node: BaseNode,
@@ -171,7 +171,7 @@ export function removeToken(
   }
 
   // Multi-default atomic types (sizing → W+H, borderWidth → every stroke)
-  // need every default target's entry cleared in one batch — clearing
+  // need every default target's entry cleared in one batch: clearing
   // only the first would leave the token applied to the rest.
   const targets = options?.target
     ? [options.target]
@@ -229,7 +229,7 @@ export function canApplyToken(
  * default target (or explicit one) must be bound to this token.
  *
  * Returns `false` when the node can't carry the token at all (no plan
- * legs / no default target) — caller should pre-filter via
+ * legs / no default target): caller should pre-filter via
  * `canApplyToken` and treat `false` here as "skipped" rather than
  * "already bound".
  */

@@ -14,7 +14,7 @@ import {
  * front of them on the fixed E2E API port.
  *
  * Isolation is the whole point. The server's own docker-compose.yml runs under a fixed project
- * name, and other worktrees keep live data in it — a run that reused it could migrate or wipe
+ * name, and other worktrees keep live data in it: a run that reused it could migrate or wipe
  * somebody else's database. Testcontainers gives every run fresh containers with random ports,
  * and its reaper removes them even if this process dies before `stop()`.
  */
@@ -72,13 +72,13 @@ const SERVER_TSX = fileURLToPath(
 );
 
 // The production lifecycle HeadBucket-probes the artifact bucket before it listens, so the
-// bucket has to exist before the server starts — the job compose's `minio-init` does locally.
+// bucket has to exist before the server starts: the job compose's `minio-init` does locally.
 const ARTIFACT_BUCKET = 'crystal-design-agent';
 
 const MAILPIT_SMTP_PORT = 1025;
 const MAILPIT_HTTP_PORT = 8025;
 
-// 401 — not 200 — is "ready": it can only come from the auth routes, which main/api.ts mounts
+// 401, not 200, is "ready": it can only come from the auth routes, which main/api.ts mounts
 // after migrations and the dependency probes succeed, and it proves the web origin is admitted
 // (a refused origin answers 403). Nobody is signed in yet, so a 200 never arrives.
 const READY_STATUS = 401;
@@ -135,7 +135,7 @@ function randomSecret(bytes: number): string {
 
 /**
  * Starts every container in parallel. If any of them fails, the ones that did start are
- * stopped before the error propagates — a half-started stack must not outlive its caller.
+ * stopped before the error propagates: a half-started stack must not outlive its caller.
  */
 async function startContainers(
   credentials: Readonly<{ minioUser: string; minioPassword: string }>,
@@ -320,8 +320,7 @@ export async function startAuthStack(
     documentTransportFault?: boolean;
     distribution?: boolean;
     localOidc?:
-      | boolean
-      | Readonly<{ coop: 'same-origin' | 'same-origin-allow-popups' }>;
+      boolean | Readonly<{ coop: 'same-origin' | 'same-origin-allow-popups' }>;
   }> = {},
 ): Promise<RunningAuthStack> {
   const log = input.log ?? (() => {});

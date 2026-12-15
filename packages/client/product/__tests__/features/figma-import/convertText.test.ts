@@ -50,7 +50,7 @@ function makeNode(overrides: Partial<FigmaNodeChange> = {}): FigmaNodeChange {
   } as FigmaNodeChange;
 }
 
-describe('convertText — authored text and defaults', () => {
+describe('convertText: authored text and defaults', () => {
   it('converts an unstyled node once with default container, paragraph and run values', () => {
     const text = convertText(makeNode());
     expect(text).toMatchObject({
@@ -302,7 +302,7 @@ describe('convertText — authored text and defaults', () => {
   });
 });
 
-describe('convertText — line and number normalization', () => {
+describe('convertText: line and number normalization', () => {
   function getParagraphs(
     node: ReturnType<typeof convertText>,
   ): ParagraphJson[] {
@@ -360,6 +360,20 @@ describe('convertText — line and number normalization', () => {
     );
     expect(indent.attrs?.paragraphIndent).toBe(0);
   });
+
+  it('gives every paragraph the node spacing, so it is the gap between each pair', () => {
+    const text = convertText({
+      ...makeNode({ textData: { characters: 'One\nTwo\nThree' } }),
+      paragraphSpacing: 14,
+    });
+    const json = yXmlFragmentToProsemirrorJSON(text.doc) as {
+      content?: ParagraphJson[];
+    };
+    // The painters draw paragraph N's value above N, none above the first.
+    expect(
+      json.content?.map((paragraph) => paragraph.attrs?.paragraphSpacing),
+    ).toEqual([14, 14, 14]);
+  });
 });
 
 interface DocBlock {
@@ -374,7 +388,7 @@ function getDoc(node: ReturnType<typeof convertText>): DocBlock {
   return yXmlFragmentToProsemirrorJSON(node.doc) as DocBlock;
 }
 
-describe('convertText — mixed per-run styles reach the PM fragment', () => {
+describe('convertText: mixed per-run styles reach the PM fragment', () => {
   it('produces a paragraph with two runs carrying distinct weights', () => {
     const node = makeNode({
       textData: {
@@ -405,7 +419,7 @@ describe('convertText — mixed per-run styles reach the PM fragment', () => {
   });
 });
 
-describe('convertText — lists', () => {
+describe('convertText: lists', () => {
   function withLines(
     characters: string,
     lines: { lineType?: string; indentationLevel?: number }[],
@@ -413,7 +427,7 @@ describe('convertText — lists', () => {
     return makeNode({ textData: { characters, lines } });
   }
 
-  it('routes plain-only docs through the flat builder — NO list nodes (regression)', () => {
+  it('routes plain-only docs through the flat builder: NO list nodes (regression)', () => {
     const doc = getDoc(
       convertText(
         withLines('one\ntwo', [{ lineType: 'PLAIN' }, { lineType: 'PLAIN' }]),

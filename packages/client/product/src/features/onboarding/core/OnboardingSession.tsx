@@ -23,6 +23,7 @@ import {
   type OnboardingState,
 } from '@repo/api-contracts';
 import {
+  isAgentStep,
   isQuestionStep,
   onboardingFlowSteps,
   resumablePending,
@@ -68,10 +69,11 @@ export interface OnboardingSessionValue {
    */
   skipQuestions(): void;
   /**
-   * Put the current setup step off and go on to the next ("Set up later"); on the last step this
-   * finishes the flow, recording "later" for a device setup left without a choice.
+   * Leave the agent steps (Connect agents, Connect MCP) and go on to the steps after them; with
+   * none after them, finish, recording "later" for a device setup left without a choice
+   * ("Skip agents").
    */
-  setUpLater(): void;
+  skipAgents(): void;
   /** Finish now with whatever has been answered. */
   finish(): void;
 }
@@ -331,13 +333,11 @@ function useSessionValue(
       setSaving(false);
     }
   };
-  const advance = (snapshot: PendingOnboarding, counted = true) => {
+  const advance = (snapshot: PendingOnboarding) => {
     const index = steps.indexOf(current);
     const following = steps[index + 1];
-    // Connect AI as the last step is counted with the completion instead; a step put off is not
-    // counted as done.
+    // Connect AI as the last step is counted with the completion instead.
     if (
-      counted &&
       questions &&
       (isQuestionStep(current) || (current === 'connect_ai' && following))
     )
@@ -356,6 +356,22 @@ function useSessionValue(
         : snapshot,
       { current: following, reached: Math.max(reached, index + 1) },
     );
+  };
+
+  /** Leave the run of steps the current one belongs to; with nothing after it, finish. */
+  const skipPast = (inRun: (step: OnboardingFlowStep) => boolean) => {
+    if (saving) return;
+    const index = steps.findIndex(
+      (step, position) => position > steps.indexOf(current) && !inRun(step),
+    );
+    if (index < 0) {
+      void finishWith(state);
+      return;
+    }
+    persist(state, {
+      current: steps[index]!,
+      reached: Math.max(reached, index),
+    });
   };
 
   const value: OnboardingSessionValue = {
@@ -399,10 +415,6 @@ function useSessionValue(
           : state,
       );
     },
-    setUpLater() {
-      if (saving) return;
-      advance(state, false);
-    },
     goTo(step) {
       const index = steps.indexOf(step);
       if (saving || index < 0 || index > reached) return;
@@ -411,19 +423,10 @@ function useSessionValue(
       });
     },
     skipQuestions() {
-      if (saving) return;
-      const index = steps.findIndex(
-        (step, position) =>
-          position > steps.indexOf(current) && !isQuestionStep(step),
-      );
-      if (index < 0) {
-        void finishWith(state);
-        return;
-      }
-      persist(state, {
-        current: steps[index]!,
-        reached: Math.max(reached, index),
-      });
+      skipPast(isQuestionStep);
+    },
+    skipAgents() {
+      skipPast(isAgentStep);
     },
     finish() {
       if (!saving) void finishWith(state);

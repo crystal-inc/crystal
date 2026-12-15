@@ -3,7 +3,7 @@
  *
  * `controlTile.ts` already notes why this has to be shared: "the corner radius
  * in particular has no design token yet, so a copied class list is how they
- * drift apart". It did drift — one dashboard screen was carrying 6px cards,
+ * drift apart". It did drift: one dashboard screen was carrying 6px cards,
  * 8px previews and 12px alerts at once, which reads as three unrelated shapes
  * rather than one surface family.
  *

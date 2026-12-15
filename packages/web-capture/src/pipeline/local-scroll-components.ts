@@ -52,8 +52,7 @@ export async function observeLocalScrollComponentScope(
       async ({ stateKey, rootKey, excludeRoot, probeControls }) => {
         const state = globalThis as unknown as Record<string, unknown>;
         const entries = state[stateKey] as
-          | { el: HTMLElement; document: boolean }[]
-          | undefined;
+          { el: HTMLElement; document: boolean }[] | undefined;
         const candidates = (entries ?? []).filter((entry) => !entry.document);
         let scopeRoot: Element | undefined;
         if (rootKey) {

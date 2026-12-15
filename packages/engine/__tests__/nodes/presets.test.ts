@@ -11,15 +11,15 @@ describe('frame preset catalog', () => {
   });
 
   /**
-   * The catalog is a reference table, so the snapshot below IS the reference —
-   * it pins every id, name, width and height, plus which group each preset
+   * The catalog is a reference table, so the snapshot below IS the reference.
+   * It pins every id, name, width and height, plus which group each preset
    * belongs to and in what order. It is what catches a mis-transcribed
    * dimension or a preset silently moved between groups.
    *
    * Never update it with `-u` / `--update` without reading the resulting diff:
    * an unreviewed update writes the mistake into the reference and the guard is
    * gone. Two things that look like errors but are correct, and must survive any
-   * update — paper sizes are CSS px at 72dpi (A4 is 595 × 842, not
+   * update: paper sizes are CSS px at 72dpi (A4 is 595 × 842, not
    * millimetres), and duplicate dimensions across different presets are
    * intentional (iPhone 17 Pro and iPhone 16 Pro are both 402 × 874).
    */

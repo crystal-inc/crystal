@@ -65,14 +65,14 @@ export function getSharedFontLoader(): FontLoader {
 /**
  * Pre-warm every (family, weight, italic) tuple referenced by the open
  * document's text nodes. Called after the workspace doc loads and BEFORE
- * the engine starts rendering text — every fetch fires in parallel, then
+ * the engine starts rendering text: every fetch fires in parallel, then
  * resolves whenever the slowest one lands.
  *
  * Bundled families (Inter) skip through the loader as a no-op when they're
  * absent from the manifest. Families in the manifest but already loaded
  * resolve immediately via the loader's internal state tracking.
  *
- * Failures inside one family's fetch don't block the others — the bootstrap
+ * Failures inside one family's fetch don't block the others: the bootstrap
  * resolves with `{ failed: UsedFont[] }` so the caller can surface UI /
  * telemetry without rolling back the whole open.
  */
@@ -126,13 +126,13 @@ export interface DocObserverHandle {
   /**
    * True when THIS handle is still the current owner of the shared font-count
    * slot. A loser bootstrap whose ownership was claimed by the winner reads
-   * false here — it lets the fire-and-forget `loadDocumentFonts` gate its
+   * false here. It lets the fire-and-forget `loadDocumentFonts` gate its
    * shared font-count write on "am I still the current owner?" so a loser that
    * resolves AFTER the winner can't trample the slot.
    */
   isCurrent(): boolean;
   /**
-   * Detach this handle's font-load observer. Idempotent — second call is a
+   * Detach this handle's font-load observer. Idempotent: second call is a
    * no-op. Only resets the shared doc font count when this handle is still the
    * current owner, so a loser bootstrap's dispose can't clobber the winner.
    */
@@ -193,8 +193,8 @@ export function createDocObserverHandle(
     fontLoadUnsub = null;
 
     // The font-load observer keeps the harfbuzz byte-bus fed as new (family,
-    // weight, italic) tuples enter the doc — typing, a multiplayer peer, a
-    // page switch — so render-core always has the bytes it needs to paint.
+    // weight, italic) tuples enter the doc (typing, a multiplayer peer, a
+    // page switch) so render-core always has the bytes it needs to paint.
     fontLoadUnsub = attachFontLoadObserver({
       scene,
       loader: documentLoader,
@@ -232,7 +232,7 @@ export function createDocObserverHandle(
  * referenced by text nodes, then fan out parallel warm-cache reads + loader
  * fetches for each. Caller should also have called
  * `createDocObserverHandle(scene)` so subsequent dynamic font registers
- * + text mutations keep the byte-bus fed — `loadDocumentFonts` only does
+ * + text mutations keep the byte-bus fed: `loadDocumentFonts` only does
  * the one-shot warm-up.
  *
  * `handle` is THIS bootstrap's `DocObserverHandle`. It gates the shared
@@ -271,14 +271,14 @@ export function startDocumentFontLoad(
 
   // Ownership gate for the shared font-count write below. A StrictMode loser
   // bootstrap that the winner already superseded reads `isCurrent() === false`
-  // and bails here — it never tramples the winner's font-count. The winner
+  // and bails here. It never tramples the winner's font-count. The winner
   // (and any standalone caller without a handle) writes.
   if (handle === undefined || handle.isCurrent()) {
     // Tell the harfbuzzjs fontRegistry how many distinct fonts the doc
     // references so its dynamic LRU cap grows to fit. Without this, a doc
     // referencing more fonts than the device-memory-derived baseline would
     // see its own fonts evicted by the parallel `registerFont` fan-out
-    // below — tofu / fallback rendering until each evicted font reloads on
+    // below: tofu / fallback rendering until each evicted font reloads on
     // demand. MUST happen BEFORE the fan-out so the first eviction check
     // already sees the inflated cap.
     setCurrentDocFontCount(fontCount);
@@ -317,7 +317,7 @@ function documentFontRequirements(
  * Cache-first: a tuple already in the IndexedDB font cache is registered from
  * those bytes, so re-opening a document with non-bundled fonts costs zero CDN
  * fetches; only the misses go through the loader. Failures are collected, never
- * thrown — a document with one unreachable font still renders the rest.
+ * thrown: a document with one unreachable font still renders the rest.
  *
  * Deliberately free of shared-module writes, so callers that are NOT the open
  * editor document (an offscreen preview bake, for example) can make a
@@ -399,16 +399,16 @@ async function registerLocalFonts(
     : [];
   const cachedByTuple = new Map<string, CachedFontEntry>();
   // Two-pass deterministic preference, independent of IDB enumeration order:
-  //   pass 1 — accept ONLY canonical multi-subset entries (`subsetTag === 'latin'`).
-  //   pass 2 — fill in current single-binary entries (`subsetTag === undefined`)
+  //   pass 1: accept ONLY canonical multi-subset entries (`subsetTag === 'latin'`).
+  //   pass 2: fill in current single-binary entries (`subsetTag === undefined`)
   //            for tuples not already covered by pass 1.
   // The previous one-pass loop with `Map.set` was last-write-wins, so on a
   // tuple that has BOTH a 'latin' AND a single-binary undefined entry the result
   // depended on IDB's `getAll()` ordering. With the two-pass approach,
-  // 'latin' always wins when present — single source of truth for the
+  // 'latin' always wins when present: single source of truth for the
   // warm-cache canonical pick.
   // Non-canonical subset entries (`'cyrillic'`, `'greek-ext'`, …) are NOT
-  // eligible here — they get handled by the deferred-subset lazy loader
+  // eligible here. They get handled by the deferred-subset lazy loader
   // when a covered codepoint actually appears.
   for (const entry of cached) {
     if (entry.subsetTag !== 'latin') continue;
@@ -455,13 +455,12 @@ async function registerLocalFonts(
       // Cache hit: register the cached TTF directly and bump LRU
       // position. Skips both the manifest CSS fetch and the binary
       // fetch entirely. Failures here drop through to the network path
-      // below — a corrupt cached binary shouldn't black-hole the font.
+      // below: a corrupt cached binary shouldn't black-hole the font.
       try {
-        // Preserve persisted axes when available (variable font with
-        // explicit `wght` stamp); otherwise default to `{ wght: weight }`.
-        // Static single-weight binaries don't carry axes — the hint is
-        // ignored when the binary lacks a wght axis, and used to pin the
-        // right weight when it has one.
+        // Preserve persisted axes when available; otherwise default to
+        // `{ wght: weight }`, which pins the right weight on a variable
+        // binary. The registry drops `wght` from a static binary (older
+        // cache records carry one on static faces too).
         const axes = hit.axes ?? { wght: font.weight };
         await registerFont(font.family, hit.ttf, {
           weight: font.weight,
@@ -478,7 +477,7 @@ async function registerLocalFonts(
         return null;
       } catch (err) {
         console.warn(
-          `[loadDocumentFonts] cached binary for ${font.family} ${font.weight}${font.italic ? ' italic' : ''} failed to register — refetching`,
+          `[loadDocumentFonts] cached binary for ${font.family} ${font.weight}${font.italic ? ' italic' : ''} failed to register: refetching`,
           err,
         );
         // Falls through to the loader.

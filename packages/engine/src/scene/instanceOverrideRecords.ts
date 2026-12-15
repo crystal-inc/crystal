@@ -4,7 +4,7 @@
  * Each override is its own node-level key,
  * `instanceOverrides:entry:<instanceOverrideKey(layerPath, property)>`, so two
  * peers overriding different layers (or different properties) of one instance
- * concurrently both keep their change — last-writer-wins per override rather
+ * concurrently both keep their change: last-writer-wins per override rather
  * than per instance. `instanceOverrides:present` marks the component when it
  * holds no override at all.
  *
@@ -100,8 +100,7 @@ export function readInstanceOverrideProperties(
   yNode: Y.Map<unknown>,
 ): Overrides | undefined {
   const legacy = yNode.get(INSTANCE_OVERRIDES_PROPERTIES) as
-    | Overrides
-    | undefined;
+    Overrides | undefined;
   // Every write of an entry also sets the marker in the same transaction (a
   // concurrent removal cannot delete a marker it never saw), so a node
   // without the marker has no entries and its keys need not be scanned.

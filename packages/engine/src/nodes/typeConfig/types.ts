@@ -10,7 +10,7 @@ import type {
 // ── Per-node-type config ────────────────────────────────────────
 
 export interface HitTestConfig {
-  /** Interior is click-through and marquee-transparent — only the outline is
+  /** Interior is click-through and marquee-transparent: only the outline is
    *  a hit target. Slice is the canonical case. */
   outlineOnly: boolean;
 }
@@ -35,33 +35,38 @@ export interface ParentingConfig {
    *  Frames: true (default). Sections: false. */
   scalesDescendants: boolean;
   /** When this container resizes, do its children reflow per their own
-   *  constraints? Frame: true. Group and section: false — a group's children
+   *  constraints? Frame: true. Group and section: false; a group's children
    *  scale with it (see `resizeScalesContents`), a section's stay where they
    *  are. Read by SceneGeometryProjection and TransformInteraction;
    *  the engine only owns the field + default. Default: true. */
   constrainsChildren: boolean;
+  /** Is this container transparent to its parent frame's constraints? Its
+   *  children resolve their own constraints against the nearest frame above,
+   *  as if they sat in it directly, and the container's bounds follow them.
+   *  Group: true. Frame / section: false. Default: false. */
+  passesConstraintsThrough: boolean;
   /** Can this container clip its children to its box? Frame / group: true
-   *  (designer's choice, the Clip content toggle). Section: false — an
+   *  (designer's choice, the Clip content toggle). Section: false, an
    *  organizing area never hides what sits in it, so the toggle is not offered.
    *  Default: true. */
   clipsContent: boolean;
   /** Does dragging a handle of this container alone SCALE its whole subtree
-   *  instead of resizing its box? Group: true — it has no box of its own to
+   *  instead of resizing its box? Group: true, it has no box of its own to
    *  resize. Frame / section: false. Default: false. */
   resizeScalesContents: boolean;
   /** This container has NO paintable box: no fills, strokes, clip, or corner
    *  radius. It may still carry effects / opacity / blend (whole-subtree
-   *  treatments). Group: true. Frame / section: false — they own a box the
+   *  treatments). Group: true. Frame / section: false, they own a box the
    *  designer paints. Read via `getParentingConfig(node).boxless` by consumers
    *  (e.g. the .fig importer) that must decide whether to attach box paint.
    *  Distinct from `autoFitsToChildren`: box-less ("no paint box") and
-   *  auto-fitting ("bounds hug children") are INDEPENDENT axes — a future
+   *  auto-fitting ("bounds hug children") are INDEPENDENT axes; a future
    *  container could auto-fit AND own a paintable box, or vice versa. Don't
    *  collapse them. Default: false. */
   boxless: boolean;
   /** Does this container continuously refit its own bounds to the union of its
    *  children (`true`) or keep an author-set box (`false`)? Group: true (a
-   *  group has no independent box — it always hugs its content). Also true for
+   *  group has no independent box; it always hugs its content). Also true for
    *  the componentSet marker (see `ComponentConfig.autoFitsToChildren`), which
    *  generalizes the renderer's former `hasComponent(node,'componentSet')`
    *  hardcode. Resolve with `isAutoFittingContainer(node)` (ORs this type flag
@@ -73,20 +78,25 @@ export interface ParentingConfig {
    *  marker carries its own non-zero pad on `ComponentConfig.autoFitPadding`
    *  (it rides on a frame-typed node, so the value can't live on the type).
    *  Resolve with `getAutoFitPadding(node)`, which maxes this type value with
-   *  any auto-fitting component's pad — the numeric twin of
+   *  any auto-fitting component's pad: the numeric twin of
    *  `isAutoFittingContainer`. Default: 0. */
   autoFitPadding: number;
-  /** When a placement path requests post-place absorption for this node —
+  /** When a placement path requests post-place absorption for this node:
    *  programmatic insert, paste, duplicate, canvas drag-end, or layer-panel
-   *  reparent — the engine sweeps its new siblings and absorbs any that pass the
+   *  reparent: the engine sweeps its new siblings and absorbs any that pass the
    *  `overlapsFrame(siblingBounds, thisBounds, DROP_OVERLAP_THRESHOLD)` check
    *  AND fit inside this node in both width and height (dropping the
-   *  container onto a larger element leaves it alone — that's "placed
+   *  container onto a larger element leaves it alone; that's "placed
    *  over/under", not "dropped into").
    *  Direct click creation is discrete and never requests absorption; direct
    *  drag creation uses `creation.interaction.drag.captureContainedSiblings`.
    *  Used by section to capture content on non-direct placement paths. */
   absorbsSiblingsOnPlace: boolean;
+  /** Its children stand free, side by side, as the page's roots do: a
+   *  container placed in it is laid out among its siblings rather than within
+   *  a design. Where Cmd/Ctrl+D puts a copy of a container beside its
+   *  original instead of on top of it. True for section. */
+  holdsFreeStandingChildren: boolean;
   /** Right-click "Ungroup" / Cmd+Backspace shortcut removes this node and
    *  promotes its children to the grandparent (positions preserved). True
    *  for frames and sections. Can be flipped on for any container type
@@ -99,9 +109,9 @@ export interface ParentingConfig {
   /** Whether this container adds a level to selection entry.
    *  False for organizational wrappers such as sections. */
   createsSelectionScope: boolean;
-  /** This container cannot exist without children — when its last child is
+  /** This container cannot exist without children, when its last child is
    *  removed or reparented out, the container itself is removed (cascading to
-   *  its own parent). Group: true. Frame / section: false — they may be empty.
+   *  its own parent). Group: true. Frame / section: false, they may be empty.
    *  Read via `getParentingConfig(node).removeWhenEmpty`; the cascade itself
    *  is the `pruneEmptyAncestors` operation. Default: false. */
   removeWhenEmpty: boolean;
@@ -153,7 +163,7 @@ export interface AutoLayoutConfig {
   participates: boolean;
   /** This type can host a flex-layout configuration on itself
    *  (i.e. `node.components.children.flexLayout` may be written). Distinct from
-   *  `parenting.acceptsChildren` — section accepts children but does not host
+   *  `parenting.acceptsChildren`: section accepts children but does not host
    *  auto-layout. Read via `getAutoLayoutConfig(node).hosts`. */
   hosts: boolean;
   /** Node type to convert to before applying Auto Layout, or null when the
@@ -180,8 +190,7 @@ export type CreationPropertyViewportBoxClickSize<Type extends NodeType> =
     : never;
 
 export type ViewportBoxClickSize<Type extends NodeType = NodeType> =
-  | ResponsiveViewportBoxClickSize
-  | CreationPropertyViewportBoxClickSize<Type>;
+  ResponsiveViewportBoxClickSize | CreationPropertyViewportBoxClickSize<Type>;
 
 export type DirectCreationInteraction<Type extends NodeType = NodeType> =
   | {
@@ -238,7 +247,7 @@ export interface ComponentSystemConfig {
   /** Can this type be turned into a component via `createComponent`? Sections
    *  are excluded because the engine wraps the component node inside a
    *  componentSet frame, and section's `allowedParentTypes: ['section']`
-   *  rejects frame parents — making a section component would fail at the
+   *  rejects frame parents, making a section component would fail at the
    *  parenting layer anyway. Surfacing this as an explicit flag lets the
    *  surface op gate upfront with a clear error rather than failing inside
    *  `wrapInContainer`. */
@@ -294,8 +303,8 @@ export interface DisplayConfig {
   /** Screen-pixel font size used by the renderer's container-label plugin. */
   containerLabelFontSizePx: number;
   /**
-   * How the container name is drawn: `'text'` — plain glyphs (frames);
-   * `'pill'` — the name in a bordered tag (sections, as in Figma), so an
+   * How the container name is drawn: `'text'`; plain glyphs (frames);
+   * `'pill'`: the name in a bordered tag (sections, as in Figma), so an
    * organizing area reads differently from a frame. Default: `'text'`.
    */
   containerLabelStyle: 'text' | 'pill';
@@ -304,15 +313,15 @@ export interface DisplayConfig {
    * even if they'd otherwise be eligible. Standard nesting convention:
    * frames nested inside other frames don't get their own label because the
    * parent frame's bounds already convey the container. Sections do NOT set
-   * this — section is organizational, so its children get their labels.
+   * this: section is organizational, so its children get their labels.
    */
   hidesChildContainerLabels: boolean;
   /**
    * When true, this type shows a screen-space container name label above its
    * bounding box (frame / section / componentSet). Box-less containers set
-   * this false — a group has no persistent box for the label to anchor to, so
+   * this false: a group has no persistent box for the label to anchor to, so
    * (like Figma groups) it shows none. Distinct from `parenting.acceptsChildren`
-   * and `parenting.constrainsChildren` — the label is a pure DISPLAY concern,
+   * and `parenting.constrainsChildren`: the label is a pure DISPLAY concern,
    * decoupled from whether the node holds or scales children. Read via
    * `getDisplayConfig(node).showsContainerLabel`. Default: true.
    */
@@ -372,11 +381,11 @@ export type ValidatorFn<Key extends keyof NodeComponents> = (
 export interface ComponentConfig<
   Key extends keyof NodeComponents = keyof NodeComponents,
 > {
-  /** When this component is on a node, the node is "inert" — skipped by snap
+  /** When this component is on a node, the node is "inert": skipped by snap
    *  targeting, hit-testing bubbles through, drop-target detection excludes it. */
   inertContainer: boolean;
   /** When this component is on a node, the node continuously refits its bounds
-   *  to the union of its children — the component-anchored twin of
+   *  to the union of its children: the component-anchored twin of
    *  `ParentingConfig.autoFitsToChildren`. Set on `componentSet` (a frame-typed
    *  node carrying the marker), which is why the flag can't live on the node
    *  type alone. `isAutoFittingContainer(node)` ORs the two surfaces so the
@@ -384,7 +393,7 @@ export interface ComponentConfig<
    *  `hasComponent(node,'componentSet')` hardcode. */
   autoFitsToChildren: boolean;
   /** The inset in world-units this component-anchored auto-fitting container
-   *  leaves around its children's union — the component twin of
+   *  leaves around its children's union: the component twin of
    *  `ParentingConfig.autoFitPadding`. Set on `componentSet` (a set insets its
    *  variants), replacing the renderer's former
    *  `hasComponent(node,'componentSet') ? COMPONENT_SET_PADDING : 0` hardcode.
@@ -396,7 +405,7 @@ export interface ComponentConfig<
   reparentable: boolean;
   /** Coarse policy for children when this component is on the parent:
    *  - 'any':  no blanket restriction (specific rules may still apply via validate)
-   *  - 'none': read-only — no children accepted at all */
+   *  - 'none': read-only, no children accepted at all */
   acceptsChildren: 'any' | 'none';
   /** Custom validator for canAcceptChild rules this component imposes.
    *  Return true to block insertion. */
@@ -415,11 +424,11 @@ export interface ComponentConfig<
    *  variants (`component`) and instances (`instance`) behave as leaves for
    *  hover, even though their underlying type is `frame` with
    *  `'body-when-empty'`. `null` means no override. Only the resolved leaf
-   *  values are valid here — `'body-when-empty'` is a type-config-level rule
+   *  values are valid here: `'body-when-empty'` is a type-config-level rule
    *  that already routes to one of these. */
   hoverBehaviorOverride: 'body' | 'label-only' | null;
   /** When this component is on a node, suppress any `hoverBehaviorOverride`
-   *  that sibling components on the same node would otherwise apply — the
+   *  that sibling components on the same node would otherwise apply: the
    *  node-type config wins instead. Used so a componentSet root (which
    *  carries both `component` and `componentSet`) doesn't inherit the
    *  variant force-body override; its body still routes through frame's

@@ -1,6 +1,6 @@
 /**
  * DEV-tools instrumentation bus for the OFF-the-render() costs the per-frame
- * metrics read-back can't see — currently image preparation on the browser
+ * metrics read-back can't see: currently image preparation on the browser
  * canvas's worker (decode and resample). The
  * render-core profiler reads these alongside the wasm per-pass µs and the
  * TS-engine per-stage timings the engine sink supplies.
@@ -9,7 +9,7 @@
  * (the web host's image preparation client) call the `report*` functions, which mutate a
  * module-level {@link InstrumentationState}; the
  * profiler polls {@link readInstrumentation} at its ~10Hz refresh. No
- * subscription / fan-out — the profiler already has a refresh tick, so a pull is
+ * subscription / fan-out: the profiler already has a refresh tick, so a pull is
  * cheaper than pushing every bake/decode through a listener set.
  *
  * Everything here is PURE bookkeeping (no DOM, no Performance API beyond the
@@ -28,7 +28,7 @@ export interface InstrumentationSnapshot {
 }
 
 /**
- * Tally of `apply_deltas` status codes < 0 this session — the render-core-audit
+ * Tally of `apply_deltas` status codes < 0 this session: the render-core-audit
  * P0 #19 status-code contract. Deliberately NOT shaped like {@link WorkerLaneSnapshot}
  * (there's no "in flight" concept for a synchronous FFI call); it's a plain
  * since-session counter plus the most recent rejection's context, for the
@@ -36,7 +36,7 @@ export interface InstrumentationSnapshot {
  * already emits.
  */
 export interface DeltaErrorSnapshot {
-  /** Rejections since page load (never reset by {@link resetInstrumentation} —
+  /** Rejections since page load (never reset by {@link resetInstrumentation}:
    *  a rejected delta is a correctness event, not a per-window perf stat). */
   count: number;
   /** The most recent rejection's status code, or `0` if none yet. */
@@ -100,7 +100,7 @@ function enqueue(lane: MutableLane): void {
 
 /**
  * Mark one task COMPLETE on `lane` with its `durationMs`. Decrements `active`
- * (clamped at 0 — a completion can never drive it negative even if a matching
+ * (clamped at 0: a completion can never drive it negative even if a matching
  * enqueue was missed), bumps the completed count, and records the last + max
  * duration.
  */
@@ -123,7 +123,7 @@ export function reportImageDecodeComplete(durationMs: number): void {
 }
 
 /**
- * Report an `apply_deltas` rejection (a negative status code — render-core-audit
+ * Report an `apply_deltas` rejection (a negative status code: render-core-audit
  * P0 #19). Called by `RenderCoreCanvasEngine`'s recovery ladder alongside its
  * `console.error`, so the profiler can surface "a delta was rejected this
  * session" without re-deriving it from console output.
@@ -149,7 +149,7 @@ export function readInstrumentation(): InstrumentationSnapshot {
 
 /**
  * Reset the completion counters + peaks + durations to zero, KEEPING the live
- * `active` count (in-flight tasks haven't finished — zeroing them would make a
+ * `active` count (in-flight tasks haven't finished: zeroing them would make a
  * completion underflow). The profiler resets per-window so the peak/completed
  * figures are window-local, not since-page-load.
  */

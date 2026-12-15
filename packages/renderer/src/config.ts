@@ -13,8 +13,8 @@ export const SELECTION_ROTATE_ZONE = 20;
 export const SLICE_OUTLINE_HIT_PX = 6;
 
 /**
- * Screen-space padding (px) applied around EVERY grabbable surface — element
- * bodies AND container name labels — when resolving a grab (select / drag /
+ * Screen-space padding (px) applied around EVERY grabbable surface, element
+ * bodies AND container name labels, when resolving a grab (select / drag /
  * hover). A pointer within this reach still grabs the surface, so thin strokes,
  * small shapes and short labels stay easy to hit at any zoom. THE single grab
  * affordance knob: the body resolver (`hitTestGrab`) applies it in world units
@@ -28,7 +28,7 @@ export const CORNER_RADIUS_HANDLE_RADIUS = 3.5;
 export const CORNER_RADIUS_HANDLE_HIT = 6;
 export const CORNER_RADIUS_MIN_SIZE = 40;
 
-// Navigation — wheel/pinch zoom INPUT tuning. The zoom bounds + ladder are
+// Navigation: wheel/pinch zoom INPUT tuning. The zoom bounds + ladder are
 // domain geometry and live in `@repo/engine/geometry` (MIN_ZOOM/MAX_ZOOM/…).
 /**
  * Exponent applied to the clamped wheel delta: `factor = 2^(-clampedDelta * COEFF)`.
@@ -40,7 +40,7 @@ export const CORNER_RADIUS_MIN_SIZE = 40;
  */
 export const ZOOM_WHEEL_COEFF = 0.02;
 /** Clamp `wheel.deltaY` to ±this. The reference tool barely clamps (~120), so on a
- *  trackpad (pinch deltas seen here max ~12) nothing is ever clipped — set well
+ *  trackpad (pinch deltas seen here max ~12) nothing is ever clipped: set well
  *  above that so trackpad pinch matches the reference exactly. A chunky mouse-wheel
  *  notch (≈100) still clamps to 25 → ~1.4× per notch, deliberately calmer than the
  *  reference's jumpy ~4×/notch. */
@@ -54,17 +54,17 @@ export const WHEEL_LINE_HEIGHT_PX = 16;
  * by this before moving the viewport (in screen px, zoom-independent). 1.0 = move
  * exactly the OS-reported scroll pixels. Pixel-tracking a pro design tool showed
  * its canvas moving ~3× the OS scroll (a `100` scroll → ~300 px, zoom-independent),
- * but that tool also adds inertia/momentum after the gesture — which we don't yet —
+ * but that tool also adds inertia/momentum after the gesture (which we don't yet)
  * so 1.6 is tuned lower: faster than 1:1 without overshooting its reach. Pointer-drag
  * panning (space / hand / middle-button) is unaffected: a grab follows the cursor 1:1.
  */
 export const PAN_SPEED = 1.6;
 
-// Level-of-detail (LOD) — far-zoom-out savings. Each threshold is a viewport
+// Level-of-detail (LOD): far-zoom-out savings. Each threshold is a viewport
 // `scale` boundary; flags are computed off a QUANTIZED zoom with hysteresis
 // (see `core/lod.ts`) so they never thrash at the boundary. Defaults are
-// deliberately CONSERVATIVE: normal-zoom appearance (scale ~0.5–2) is unchanged
-// — LOD only kicks in when zoomed well out.
+// deliberately CONSERVATIVE: normal-zoom appearance (scale ~0.5–2) is unchanged;
+// LOD only kicks in when zoomed well out.
 //
 // At/above the threshold the expensive work is kept; below it, it's skipped.
 /** Shadows/blur render at >= this scale; below, effects are skipped. */
@@ -72,7 +72,7 @@ export const LOD_SHADOWS = 0.25;
 /**
  * Text renders at >= this scale; below (VERY far out) glyphs are replaced by a
  * placeholder bar. Sits in the deep zoom band (between the 1% floor `MIN_ZOOM`
- * and ~12%) so text hides ONLY when extremely zoomed out — at any practical
+ * and ~12%) so text hides ONLY when extremely zoomed out, at any practical
  * zoom text is always rendered.
  */
 export const LOD_HIDE_TEXT = 0.12;
@@ -91,26 +91,52 @@ export const FRAME_ENTER_DELAY = 30;
 export { DROP_OVERLAP_THRESHOLD } from '@repo/engine/geometry';
 
 // Snapping
-export const SNAP_GUIDE_COLOR = 0xff3366;
+/**
+ * Everything a snap shows, `0xRRGGBBAA` straight: the snap line and the
+ * equal-spacing gaps it marks, numbers included. render-core paints the lines
+ * in the same colour (`SNAP_GUIDE_RED`), so one snap reads as one colour.
+ */
+export const SNAP_GUIDE_COLOR = 0xff3366ff;
+/**
+ * An Option-hover measurement, `0xRRGGBBAA` straight: a different action from
+ * a snap, so its own colour. render-core paints its lines in it (`SNAP_RED`).
+ */
+export const MEASURE_COLOR = 0xff0000ff;
+/**
+ * A distance number's plate: the line's colour filled behind white digits, so
+ * no line or content runs through them. Inset and radius in CSS px.
+ */
+export const MEASURE_LABEL_INK = 0xffffffff;
+export const MEASURE_LABEL_PILL_PAD_X_PX = 4;
+export const MEASURE_LABEL_PILL_PAD_Y_PX = 1;
+export const MEASURE_LABEL_PILL_RADIUS_PX = 3;
+/**
+ * Clearance, CSS px, from a dimension line to the near side of its number's
+ * plate. An equal gap's line carries an `=` mark 2.5 px either side of it
+ * (render-core's `EQUAL_MARK_GAP_PX` plus half a hairline), so its number sits
+ * further out to leave a clear gap after the mark.
+ */
+export const MEASURE_LABEL_GAP_PX = 4;
+export const EQUAL_SPACING_LABEL_GAP_PX = 8;
 
-// Selection size badge — the "W × H" chrome centred outside a selected box.
+// Selection size badge: the "W × H" chrome centred outside a selected box.
 //
 // These two are the half of its presentation that TypeScript owns, because both
-// ride the chrome wire with the resolved placement. The other half — the
-// background's padding and corner radius — is pure paint and lives with the
+// ride the chrome wire with the resolved placement. The other half, the
+// background's padding and corner radius, is pure paint and lives with the
 // painting, in render-core's chrome consts; splitting them that way is what
 // keeps each value stated once.
 //
 // One consequence worth knowing before it bites: TypeScript therefore cannot
 // measure the pill. `boxLabelBounds` gives a NAME its real painted footprint,
 // because a name's content is its text; a badge's content is the padded shape,
-// and the padding is not on this side. Nothing needs it today — a badge is
-// neither hit-tested nor collision-checked — but the first thing that does has
+// and the padding is not on this side. Nothing needs it today (a badge is
+// neither hit-tested nor collision-checked) but the first thing that does has
 // to move the padding across the boundary rather than restate it here.
 export const SIZE_BADGE_GAP_PX = 8;
 export const SIZE_BADGE_FONT_PX = 10;
 
-// Container labels — screen-space chrome emitted for each eligible container,
+// Container labels: screen-space chrome emitted for each eligible container,
 // sized in pixels, hover and
 // selection aware, ellipsis truncation, collision avoidance).
 export const CONTAINER_LABEL_GAP_PX = 6;

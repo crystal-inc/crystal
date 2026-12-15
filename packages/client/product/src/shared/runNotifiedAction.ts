@@ -7,14 +7,13 @@ import { notify } from '@repo/ui-kit/feedback/notify';
  * remaining decision is whether to run its follow-up.
  */
 export type NotifiedActionResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false };
+  { readonly ok: true; readonly value: T } | { readonly ok: false };
 
 /**
  * Run one workspace action, report its failure to the user, and hand back what
  * it returned.
  *
- * Use this when the follow-up needs the command's ANSWER — selecting the Set a
+ * Use this when the follow-up needs the command's ANSWER, selecting the Set a
  * duplicate just created, say. When the follow-up only needs to know whether to
  * run at all, `runNotifiedAction` is the same thing with the value dropped.
  *

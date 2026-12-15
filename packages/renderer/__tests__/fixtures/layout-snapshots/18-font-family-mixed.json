@@ -1,6 +1,6 @@
 {
   "id": "18-font-family-mixed",
-  "description": "Two runs with different fontFamily — checks per-run fontFamily threads through.",
+  "description": "Two runs with different fontFamily: checks per-run fontFamily threads through.",
   "fragmentJson": {
     "type": "doc",
     "content": [

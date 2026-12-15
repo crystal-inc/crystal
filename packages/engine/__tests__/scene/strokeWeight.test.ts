@@ -141,7 +141,7 @@ describe('stroke outset reads through the scalar reducer', () => {
   });
 });
 
-describe('supportsPerSideStroke — rectangular box eligibility', () => {
+describe('supportsPerSideStroke: rectangular box eligibility', () => {
   it('is true for rectangles and frames (including component/instance frames)', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },

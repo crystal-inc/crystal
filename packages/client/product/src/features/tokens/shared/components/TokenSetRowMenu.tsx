@@ -19,11 +19,11 @@ export interface TokenSetRowContext {
 
 interface TokenSetRowMenuProps {
   context: TokenSetRowContext;
-  /** The row's name button — the menu wraps only this (see `SetRow.menu`). */
+  /** The row's name button: the menu wraps only this (see `SetRow.menu`). */
   children: ReactNode;
   /**
    * The copy landed: surfaces select it, so the user sees what they made.
-   * Optional — a surface with no Set selection has nothing to move.
+   * Optional: a surface with no Set selection has nothing to move.
    */
   onDuplicated?: (setId: string) => void;
 }
@@ -32,7 +32,7 @@ interface TokenSetRowMenuProps {
  * THE Token Set row menu, for every consumer that renders a Set row.
  *
  * The removed manager and the panel used to hand `TokenSetList` separate menus,
- * and they had drifted in both directions — the panel offered reordering but no
+ * and they had drifted in both directions: the panel offered reordering but no
  * duplicate, the manager the reverse, and they disagreed about deleting the
  * last Set. One retained menu keeps those actions consistent.
  *

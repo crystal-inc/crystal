@@ -1,5 +1,5 @@
 /**
- * Re-blesses `src/scene/sceneManifest.ts` — the committed `sha256` (+ node count) per scene
+ * Re-blesses `src/scene/sceneManifest.ts`: the committed `sha256` (+ node count) per scene
  * id that `loadScene` checks a freshly regenerated scene against. Run EXPLICITLY: never
  * invoked by `test`, `check-types`, `lint`, or any `pre*`/`post*` hook.
  *
@@ -8,11 +8,11 @@
  * Not committed scene bytes: `NativeSceneSnapshotV4` can't represent these flat grids at all
  * (its root/node caps are a deliberate trust boundary for untrusted payloads, not something to
  * raise for a fixture), and a raw `WorkspaceDoc.captureSnapshot()` blob is ~28 MB as a single
- * JSON line — invisible in review either way. A committed `sha256` gives the same
+ * JSON line: invisible in review either way. A committed `sha256` gives the same
  * "cannot silently drift" guarantee in a diff a person can read.
  *
- * Builds each scene through `generateScene` — the SAME pinned path `loadScene` verifies
- * against, not a bless-time copy that could drift — hashes the raw `captureSnapshot().update`
+ * Builds each scene through `generateScene` (the SAME pinned path `loadScene` verifies
+ * against, not a bless-time copy that could drift) hashes the raw `captureSnapshot().update`
  * bytes, and rewrites `sceneManifest.ts`.
  */
 import { writeFileSync } from 'node:fs';
@@ -35,7 +35,7 @@ const MANIFEST_PATH = resolve(
 const MANIFEST_HEADER = `/**
  * The committed content-identity gate for each scene in \`sceneCatalog.ts\`.
  *
- * There is no committed scene-bytes artifact — see \`loadScene.ts\`'s doc
+ * There is no committed scene-bytes artifact; see \`loadScene.ts\`'s doc
  * comment for why (\`mixed-15006.snapshot.json\` was a single-line 28 MB blob;
  * a scene change was invisible in review no matter how large the diff got).
  * \`loadScene\` regenerates a scene fresh, in-process, through the exact same
@@ -43,7 +43,7 @@ const MANIFEST_HEADER = `/**
  * and refuses to use it unless its \`sha256\` (of the raw
  * \`WorkspaceDoc.captureSnapshot().update\` bytes) matches the constant
  * recorded here. A mismatch is a drift in \`buildBenchScene\` (or something it
- * depends on) since this file was last written — the fix is to re-bless, not
+ * depends on) since this file was last written: the fix is to re-bless, not
  * to hand-edit a hash.
  *
  * Regenerated ONLY by running:

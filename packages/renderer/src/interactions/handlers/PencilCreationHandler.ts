@@ -82,6 +82,7 @@ export class PencilCreationHandler extends BaseInputHandler {
       presence: this.context.presence,
       state: this.context.state,
       owner: Symbol('pencil-creation'),
+      tool: 'pencil',
     });
     const local = this.placement!.toLocal(worldPoint);
     this.rawPoints.push([local.x, local.y]);

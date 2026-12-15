@@ -1,7 +1,7 @@
 /**
  * React context for the current workspace's `WorkspaceDoc`. Consumers read
  * it via `useWorkspaceDoc()` / `useTokenStore()`. Reactive node/children
- * subscriptions go through the scene-store shim (`useSceneNode`, etc.) —
+ * subscriptions go through the scene-store shim (`useSceneNode`, etc.):
  * the shim handles page switches automatically.
  *
  * The editor route publishes the authenticated realtime document. Primary
@@ -45,11 +45,6 @@ export function WorkspaceDocumentBindingProvider({
 export function useOptionalWorkspaceDocumentBinding() {
   return use(WorkspaceDocumentBindingContext);
 }
-export function useWorkspaceRef(): WorkspaceRef {
-  const binding = useOptionalWorkspaceDocumentBinding();
-  if (!binding) throw new Error('Workspace origin is missing');
-  return binding.ref;
-}
 const WorkspaceDocCtx = createContext<WorkspaceDoc | null>(null);
 const WorkspaceHeadCtx = createContext<WorkspaceHeadStore | null>(null);
 
@@ -79,7 +74,7 @@ export function useWorkspaceDoc(): WorkspaceDoc {
   return doc;
 }
 
-/** The doc when one is open, otherwise `null` — for chrome that can mount
+/** The doc when one is open, otherwise `null`, for chrome that can mount
  *  before (or without) a document and must degrade rather than throw. */
 export function useOptionalWorkspaceDoc(): WorkspaceDoc | null {
   return use(WorkspaceDocCtx);

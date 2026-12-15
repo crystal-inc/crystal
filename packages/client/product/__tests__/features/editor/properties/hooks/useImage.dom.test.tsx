@@ -127,7 +127,7 @@ describe('useImage', () => {
       result.current.img.setTileScale(3);
     });
 
-    // INVARIANT: no graph write during the preview — committed tileScale + the
+    // INVARIANT: no graph write during the preview; committed tileScale + the
     // sibling `src` are untouched, version stable; the overlay carries the live
     // value (and keeps the other image fields via the full-component patch).
     expect(page.sceneGraph.getNode('a')?.components.image?.tileScale).toBe(1);

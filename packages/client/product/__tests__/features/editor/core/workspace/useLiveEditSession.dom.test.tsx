@@ -5,12 +5,12 @@
  *
  * The load-bearing invariant: a gesture NEVER writes the committed document while
  * in flight. `preview(target)` lands on the engine's `LocalScene` overlay (the
- * SAME instance both backends merge over the committed scene on read) — so the
+ * SAME instance both backends merge over the committed scene on read), so the
  * committed SceneGraph stays pristine, its version never bumps, and no undo entry
  * appears until `commit`. On release the whole gesture lands as exactly ONE
  * atomic (one undo entry); `cancel` releases the overlay and commits nothing.
  * Because the boundary is the RELEASE (not the UndoManager's 500ms window), a
- * long pause mid-gesture can never split it — previews touch no graph state at
+ * long pause mid-gesture can never split it: previews touch no graph state at
  * all, so there is nothing to coalesce.
  *
  * `run` is the transitional bridge (a discrete typed edit → one `doc.atomic`)
@@ -66,7 +66,7 @@ async function setup(): Promise<{
   });
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
-  // Publish a LocalScene bound to the active graph — the same handle production
+  // Publish a LocalScene bound to the active graph: the same handle production
   // publishes from the live engine (see `useCanvasEngine.wireAncillary`).
   const localScene = new LocalScene(page.sceneGraph);
   setCurrentLocalScene(localScene);
@@ -367,7 +367,7 @@ describe('useLiveEditSession', () => {
     });
 
     // The committed graph is untouched: no value change, no version bump, no
-    // undo entry — the previews live ONLY on the overlay.
+    // undo entry; the previews live ONLY on the overlay.
     expect(opacity(doc)).toBe(1);
     expect(graph.getVersion()).toBe(versionBefore);
     expect(doc.undo.undoStackLength).toBe(base);
@@ -380,7 +380,7 @@ describe('useLiveEditSession', () => {
       await result.current.commit('Opacity');
     });
 
-    // Now — and only now — the graph carries the net final value as ONE entry,
+    // Now, and only now, the graph carries the net final value as ONE entry,
     // and the overlay is released.
     expect(doc.undo.undoStackLength).toBe(base + 1);
     expect(doc.undo.peekUndoLabel()).toBe('Opacity');
@@ -416,7 +416,7 @@ describe('useLiveEditSession', () => {
     expect(opacity(doc)).toBe(1);
   });
 
-  it('cancel releases the overlay and commits nothing — the committed graph never moved', async () => {
+  it('cancel releases the overlay and commits nothing: the committed graph never moved', async () => {
     const { doc, localScene, wrapper } = await setup();
     const base = doc.undo.undoStackLength;
     const { result } = renderHook(() => useLiveEditSession(), { wrapper });

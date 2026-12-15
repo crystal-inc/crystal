@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
-import { modKeySymbol } from '@/shared/utils/keyboard';
+import { formatShortcutKeys, modKeySymbol } from '@/shared/utils/keyboard';
 // import { useCanvasSelectionStore } from '@/features/editor/core/hooks/useCanvasState';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 // import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
@@ -95,8 +95,13 @@ export function ZoomPanel() {
         onClick={() => zoomTo100(canvas?.binding)}
       />
       <ViewOptionSeparator />
-      <ZoomActionButton label='Fit canvas' onClick={() => fitCanvas(canvas)} />
-      {/* The zoom control is hidden while a layer is selected.
+      <ZoomActionButton
+        label='Fit canvas'
+        shortcut={formatShortcutKeys(['shift', '1'])}
+        onClick={() => fitCanvas(canvas)}
+      />
+      {/* The zoom control is hidden while a layer is selected, so this item
+          could never be enabled; Shift+2 zooms to the selection instead.
       <ZoomActionButton
         label='Fit selection'
         onClick={() => fitSelection(canvas)}

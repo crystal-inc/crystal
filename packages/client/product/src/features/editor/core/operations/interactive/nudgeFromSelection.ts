@@ -1,6 +1,10 @@
 import type { OperationResult } from '@repo/workspace/operations';
 import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
-import { resolveSceneTarget, type SceneTarget } from '@repo/engine/scene';
+import {
+  isTargetLockedOnCanvas,
+  resolveSceneTarget,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
@@ -11,22 +15,23 @@ import {
   type NudgeDirection,
   type NudgeStep,
 } from '@/features/editor/core/operations/nudgeTargets';
-import {
-  flowContainerOf,
-  reorderInFlow,
-} from '@/features/editor/core/operations/reorderInFlow';
+import { flowContainerOf } from '@repo/engine/layout';
+import { reorderInFlow } from '@/features/editor/core/operations/reorderInFlow';
 
 /**
- * Interactive arrow-key behavior — what one press does to the current selection.
+ * Interactive arrow-key behavior: what one press does to the current selection.
  *
  * A layer laid out by an auto layout flow has computed x/y, so an arrow moves
  * it along the flow order instead (`reorderInFlow`); every other layer is
- * nudged by pixels (`nudgeTargets`) — 1 for `nudge`, 10 for `big-nudge`.
+ * nudged by pixels (`nudgeTargets`): 1 for `nudge`, 10 for `big-nudge`.
  * Absolute-positioned children of an auto layout frame are pixel-nudged like
  * any other layer.
  *
  * A selection that includes flow children reorders those and leaves its other
  * members alone, so one press is always ONE kind of edit and ONE undo entry.
+ *
+ * An arrow key is a canvas act: a layer that is locked, or inside a locked
+ * layer (the engine's `isTargetLockedOnCanvas`), stays where it is.
  */
 export async function nudgeFromSelection(
   direction: NudgeDirection,
@@ -49,6 +54,7 @@ export async function nudgeFromSelection(
   const flowChildIds: string[] = [];
   const pixelTargets: SceneTarget[] = [];
   for (const target of targets) {
+    if (isTargetLockedOnCanvas(graph, target)) continue;
     const resolved = resolveSceneTarget({ ...source, target });
     if (!resolved) continue;
     const parent =

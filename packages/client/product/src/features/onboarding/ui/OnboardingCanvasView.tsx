@@ -16,6 +16,7 @@ import {
 } from './OnboardingActions';
 import { ConnectAiProviders } from './ConnectAiStep';
 import { McpSetupStep } from './McpSetupStep';
+import { ShareUsageStep } from './ShareUsageStep';
 import { OnboardingStepHeader as StepHeader } from './OnboardingStepHeader';
 import {
   useCanvasPanZoom,
@@ -26,8 +27,8 @@ import { AppShell } from '@/shared/app-shell';
 import { ZoomCapsule } from '@/features/editor/templates/primary/InspectorControls';
 
 /**
- * The onboarding's canvas: the running step, which the reader can pan and zoom like any canvas —
- * within limits, so it can never be lost — and nothing else. There is no document under it.
+ * The onboarding's canvas: the running step, which the reader can pan and zoom like any canvas
+ * (within limits, so it can never be lost) and nothing else. There is no document under it.
  */
 const LIMITS: PanZoomLimits = { minScale: 0.5, maxScale: 8, travel: 0.4 };
 
@@ -146,6 +147,8 @@ export function OnboardingCanvas() {
             session={session}
             device={session.device}
           />
+        ) : session.current === 'share_usage' ? (
+          <ShareUsageStep session={session} />
         ) : (
           <ConnectStep session={session} />
         )}

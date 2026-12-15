@@ -8,7 +8,7 @@ import { alternatingLayoutScene } from '../_alternatingLayoutScene';
 
 /**
  * A layout that never settles must not veto an unrelated authored edit inside
- * it. The edit lands; the island keeps the geometry it already stores — what
+ * it. The edit lands; the island keeps the geometry it already stores: what
  * frames and the render wire show for it too.
  */
 describe('committing an edit inside a layout that never settles', () => {

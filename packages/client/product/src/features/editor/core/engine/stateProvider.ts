@@ -25,6 +25,7 @@ import {
   devTraceObjectId,
 } from '@repo/shared';
 import { requireGraph } from '@/features/editor/core/stores/scene';
+import { useDrawingStrokeStore } from '@/features/editor/core/stores/drawingStrokes';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { resolveWorkSurfaceColor } from '@/shared/work-surface';
@@ -59,6 +60,7 @@ import {
   createCurrentCreationPropertyCapture,
 } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
+import { rememberDuplicate } from '@/features/editor/core/operations/duplicateRepeat';
 import { getClientHost } from '@/platform';
 import { captureSelectionSnapshot } from '../workspace/captureSelection';
 
@@ -328,6 +330,13 @@ export function createStateProvider(
         activeSubTool,
       };
     },
+    drawingStroke: {
+      get: (tool) => useDrawingStrokeStore.getState().strokes[tool],
+      subscribe: (tool, listener) =>
+        useDrawingStrokeStore.subscribe((next, previous) => {
+          if (next.strokes[tool] !== previous.strokes[tool]) listener();
+        }),
+    },
     getCreationProperties,
     createCreationPropertyCapture: () => {
       if (!binding) return createCurrentCreationPropertyCapture();
@@ -358,7 +367,7 @@ export function createStateProvider(
       const canvasColor = resolveWorkSurfaceColor(canvasBg.color, theme);
       const background = cssToRgb24(canvasColor);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA
-      // straight — so they carry alpha (a translucent `--selection` is honored);
+      // straight, so they carry alpha (a translucent `--selection` is honored);
       // `background` / `dotColor` feed the opaque background pass and stay 0xRRGGBB.
       const selectionColor = cssToRgba32(selectionRaw);
 
@@ -383,7 +392,7 @@ export function createStateProvider(
         state.locks.getState().isEnterLocked(nodeId, frameId),
     }),
 
-    // Page reads — sourced from the live doc + the per-user active-page store.
+    // Page reads: sourced from the live doc + the per-user active-page store.
     getPages: () => {
       const doc = getDocument();
       if (!doc) return [];
@@ -534,6 +543,8 @@ export function createStateProvider(
     },
     followCreationProperties: () =>
       updateView(() => state.selection.getState().followCreationProperties()),
+    // An Alt-drag duplicate: Cmd/Ctrl+D on its copies repeats its offset.
+    rememberDuplicate: (pairs) => rememberDuplicate(getGraph(), pairs),
     select: (targets, presentation) =>
       updateView(() =>
         state.selection.getState().setSelection(targets, presentation),
@@ -557,7 +568,7 @@ export function createStateProvider(
     // Other mutations
     setViewport: (v) =>
       updateView(() => state.viewport.getState().setViewport(v)),
-    // `CanvasStateProvider` types a tool as an opaque `string` on purpose — the
+    // `CanvasStateProvider` types a tool as an opaque `string` on purpose: the
     // renderer must not know this app's tool union. Narrowing back to `ToolId` here
     // is the app re-asserting what it alone knows: every id the renderer echoes
     // came from this store in the first place.
@@ -691,12 +702,12 @@ export function createStateProvider(
         state.selection.getState().selection,
       ),
 
-    // Observation — re-run whenever any contributing store mutates.
+    // Observation: re-run whenever any contributing store mutates.
     //
     // Coverage note (render-on-demand wake sources): this aggregate covers the
     // Zustand stores + scene (scene reaches it via
     // useSceneStore, bumped by attachSceneGraph's subscribeAll). It deliberately
-    // does NOT cover the TokenStore or the PresenceProvider — the engine
+    // does NOT cover the TokenStore or the PresenceProvider: the engine
     // subscribes to those two SEPARATELY (via getTokenStore().subscribe and
     // presence.subscribe) so the wake wiring stays in the renderer and we avoid
     // double-firing the same notification through two channels.

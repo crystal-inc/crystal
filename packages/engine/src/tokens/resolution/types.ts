@@ -32,7 +32,7 @@ export type TokenResolutionLookup =
 export interface TokenResolutionContext {
   lookup(path: string): TokenResolutionLookup;
   /**
-   * The document's base font size — what a `rem` in this context is worth.
+   * The document's base font size: what a `rem` in this context is worth.
    *
    * It lives HERE, beside `lookup`, because it is the same kind of fact: both
    * describe the document being resolved against, and neither is a property of
@@ -42,15 +42,14 @@ export interface TokenResolutionContext {
    * read path while the write path carried it, and an argument a caller can
    * forget is not a setting the document has.
    *
-   * Absent means there is no document to ask — a bare `ReadonlyMap<path, Token>`
-   * has no settings — and the resolver falls back to `DEFAULT_BASE_FONT_SIZE`.
+   * Absent means there is no document to ask (a bare `ReadonlyMap<path, Token>`
+   * has no settings) and the resolver falls back to `DEFAULT_BASE_FONT_SIZE`.
    */
   readonly baseFontSize?: number;
 }
 
 export type TokenResolutionContextInput =
-  | ReadonlyMap<string, Token>
-  | TokenResolutionContext;
+  ReadonlyMap<string, Token> | TokenResolutionContext;
 
 export function isResolved<T>(
   result: ResolutionResult<T>,

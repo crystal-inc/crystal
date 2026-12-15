@@ -10,7 +10,7 @@
  * Each vertex's world point is computed through one captured frame's complete
  * effective local-to-world affine, so nested skew, mirroring, and live presence
  * all place the overlay correctly. The wire carries ABSOLUTE world
- * points (anchor + handle ENDPOINTS, not offsets) — render-core just projects.
+ * points (anchor + handle ENDPOINTS, not offsets): render-core just projects.
  */
 import {
   pathEditVerticesFromAffine,

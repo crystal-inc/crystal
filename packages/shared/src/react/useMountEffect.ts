@@ -22,14 +22,14 @@ import { useEffect } from 'react';
  *   | Subscribing to an external store       | `useSyncExternalStore`|
  *
  * If the mount-effect needs to react to a changing prop, use `key` on the
- * parent so the component fully remounts — it's almost always cleaner than
+ * parent so the component fully remounts. It's almost always cleaner than
  * adding the prop to a dependency array.
  */
 export function useMountEffect(effect: () => void | (() => void)): void {
   // The one deliberate raw `useEffect` in the repo: this function IS the
   // sanctioned escape hatch, so the empty dep array is the whole point.
   // Consumers that ban `useEffect` (apps/web's `no-restricted-syntax` rule) call
-  // this instead. No eslint-disable directive here — @repo/shared lints with the
+  // this instead. No eslint-disable directive here: @repo/shared lints with the
   // pure-TS `base` config, which enables neither that ban nor
   // react-hooks/exhaustive-deps, so a directive would be a dead comment
   // masquerading as enforcement (see eslint.config.js).

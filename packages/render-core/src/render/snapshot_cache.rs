@@ -1,6 +1,6 @@
 // Budgeted snapshot pool (phase 8d.3): the ONE `makeImageSnapshot`-backed
 // texture cache instance/variant snapshots allocate from. (Effect leaves were a
-// second consumer until audit BLOK 4 / P4 — effects now bake INTO tiles via the
+// second consumer until audit BLOK 4 / P4: effects now bake INTO tiles via the
 // bleed scratch, so the per-leaf snapshot slot is gone.)
 //
 // WHAT IT CACHES. A `key → CachedSnapshot { image, step, bytes, last_used }` map.
@@ -13,20 +13,20 @@
 //
 // ZOOM-STEPPED RESOLUTION. `makeImageSnapshot` bakes at the current size
 // ignoring later scale, so a 1×-baked snapshot looks blurry once zoomed in. We
-// bake HIGHER when zoomed in — but step the resolution to the coarse `ZOOM_LADDER`
+// bake HIGHER when zoomed in, but step the resolution to the coarse `ZOOM_LADDER`
 // band (constant WITHIN a band → NO re-bake mid-zoom, only on a step crossing),
 // clamped to `MAX_SNAPSHOT_RESOLUTION` and × dpr. Between steps the snapshot is
 // blitted (scaled), so it is slightly soft when zoomed within a band.
 //
 // 4096² CAP (ported `MAX_CACHE_TEXTURE_PX` + `cacheBoundsWithinCap`). A snapshot's
-// device dimension (the padded box × step) must be ≤ `MAX_SNAPSHOT_TEXTURE_PX` —
+// device dimension (the padded box × step) must be ≤ `MAX_SNAPSHOT_TEXTURE_PX`:
 // above the cap the consumer FALLS BACK to the live path (no cache). `fits_cap`
 // is the pure predicate the consumer checks before asking the pool to bake.
 //
 // BUDGET + EVICTION. The pool tracks its own `byte_usage()` (Σ entry bytes), wired
 // into the 8b `VramBudget` accounting the SAME way the tile pool / instance cache
 // are (their `Budgeted::Yes` surfaces already land in Skia's `resource_bytes`, the
-// GATE number) — `vram_report` adds a `snapshot_est` term, and 8b.2's cross-pool
+// GATE number): `vram_report` adds a `snapshot_est` term, and 8b.2's cross-pool
 // eviction sheds cold snapshots via the `Level2Layers`/snapshot hook. `evict_lru`
 // drops the coldest entries until under a byte target (the priority-eviction call
 // site picks which).
@@ -49,19 +49,19 @@ pub const MAX_SNAPSHOT_RESOLUTION: f32 = 4.0;
 ///     demands a giant or zero-resolution texture);
 ///   * below 1× the snapshot is already oversampled → floor at the 1× step
 ///     (a downscaled blit looks good; no re-bake churn on zoom-out);
-///   * at-or-above 1× the EXACT settled scale IS the step — the same anchor
+///   * at-or-above 1× the EXACT settled scale IS the step: the same anchor
 ///     tiles bake at after a settle re-tile, so a settled instance is exactly
 ///     as sharp as the tiles around it. The caller passes the DEBOUNCED
 ///     `bake_scale` (which moves only on settle / the mid-sweep stretch cap),
-///     so a continuous zoom sweep still re-bakes nothing — the debounce lives
+///     so a continuous zoom sweep still re-bakes nothing: the debounce lives
 ///     in the INPUT, not in a ladder quantization here. (The old ladder band
-///     left an intra-band settle — zoom 1.5 on the [1,2) band — baked at 1.0
+///     left an intra-band settle (zoom 1.5 on the [1,2) band) baked at 1.0
 ///     and stretched 1.5×: visibly soft against pixel-exact tiles, snapping
-///     sharp only at a band crossing — the reported sharpness pulsing.)
+///     sharp only at a band crossing, the reported sharpness pulsing.)
 ///   * clamped to `MAX_SNAPSHOT_RESOLUTION`, then × dpr so the bake matches the
 ///     physical pixel grid.
 ///
-/// The returned value is the device factor a snapshot bakes at — the SAME number
+/// The returned value is the device factor a snapshot bakes at: the SAME number
 /// the entry stores as its `step` and the consumer compares against to detect a
 /// step change (re-bake trigger).
 pub fn stepped_snapshot_step(scale: f32, dpr: f32) -> f32 {
@@ -92,27 +92,27 @@ pub fn fits_cap(padded_w: f32, padded_h: f32, step: f32) -> bool {
 pub enum SnapshotKey {
     /// A RESOLVED-INSTANCE baked subtree snapshot (8d.3 + B.1a). Keyed by the
     /// interned `variant_id` an instance's `instance_variant` references AND a
-    /// `props_hash` — a stable digest of the instance's component-property values
+    /// `props_hash`: a stable digest of the instance's component-property values
     /// over the subset ACTUALLY referenced by the variant subtree.
     ///
-    /// * `props_hash == 0` — the ZERO-OVERRIDE key: every instance of the variant
+    /// * `props_hash == 0` (the ZERO-OVERRIDE key): every instance of the variant
     ///   with no (referenced) override SHARES this one snapshot (TS parity: one
-    ///   texture per variant — today's fast path, common case UNCHANGED).
-    /// * `props_hash != 0` — one distinct OVERRIDE GROUP: instances with the same
+    ///   texture per variant; today's fast path, common case UNCHANGED).
+    /// * `props_hash != 0`, one distinct OVERRIDE GROUP: instances with the same
     ///   referenced values share ONE bake, instances with DIFFERENT values get
     ///   distinct snapshots (so instance A can hide a child while instance B shows
-    ///   it — the whole point of B.1a).
+    ///   it: the whole point of B.1a).
     ///
     /// Content staleness is driven by `apply_deltas` invalidating EVERY key of a
     /// variant (`invalidate_variant`) when the variant OR any descendant is touched
     /// (ancestor-walk via `invalidated_variant_ids`), so `content_version` stays a
-    /// constant 0 — the `step` (zoom band) is the re-bake key (a zoom-step crossing
+    /// constant 0: the `step` (zoom band) is the re-bake key (a zoom-step crossing
     /// bakes sharper).
     ResolvedInstance { variant_id: u32, props_hash: u64 },
     /// A node's subtree baked as the input of its PROGRAM EFFECTS (P3), for the
     /// canvas occurrence the tiles draw. `step` is the bake density (image
     /// pixels per node-local unit) and `content_version` the node's content
-    /// stamp — or, while a live program needs it, the logical frame.
+    /// stamp, or, while a live program needs it, the logical frame.
     ProgramEffect { node_id: u32 },
 }
 
@@ -135,7 +135,7 @@ struct CachedSnapshot {
 #[derive(Default)]
 pub struct SnapshotPool {
     entries: HashMap<SnapshotKey, CachedSnapshot>,
-    /// Running Σ of every entry's `bytes` — the pool's own byte usage, kept in
+    /// Running Σ of every entry's `bytes`: the pool's own byte usage, kept in
     /// lockstep with `entries` (added on insert, subtracted on remove) so
     /// `byte_usage()` is O(1) and `vram_report` can sum a snapshot sub-budget.
     bytes: usize,
@@ -147,7 +147,7 @@ impl SnapshotPool {
     }
 
     /// The pool's total byte usage (Σ entry bytes). Wired into `vram_report`'s
-    /// per-pool attributed estimate (the `snapshot_est` term) — the snapshots
+    /// per-pool attributed estimate (the `snapshot_est` term): the snapshots
     /// already live in Skia's `resource_bytes` (the GATE number), this is the
     /// attributed split, mirroring `tile_est` / `instance_est`.
     pub fn byte_usage(&self) -> usize {
@@ -163,7 +163,7 @@ impl SnapshotPool {
         self.entries.is_empty()
     }
 
-    /// DIAGNOSTIC: number of cached `ResolvedInstance` snapshots — the share
+    /// DIAGNOSTIC: number of cached `ResolvedInstance` snapshots, the share
     /// reported as `instance_est`. Counts every override group + the zero-override
     /// key, so a variant with N distinct override groups contributes N.
     pub fn variant_count(&self) -> usize {
@@ -189,7 +189,7 @@ impl SnapshotPool {
         })
     }
 
-    /// Whether `key` has a LIVE snapshot valid at `(step, content_version)` — i.e.
+    /// Whether `key` has a LIVE snapshot valid at `(step, content_version)`, i.e.
     /// the next `get_or_bake` would HIT (no re-bake). The cache-hit predicate the
     /// effect-leaf test asserts: a second paint of the same tile at the same step
     /// + content is a hit.
@@ -204,13 +204,13 @@ impl SnapshotPool {
     /// task's correctness core):
     ///   * VALID (same `step` AND same `content_version`) → return the cached
     ///     `Image`, stamp it `last_used = frame` (LRU), NO bake (a pan/move within
-    ///     the same band reuses — the snapshot translates for free at the blit);
-    ///   * STALE (`step` changed — a zoom-step crossing — OR `content_version`
-    ///     changed — a delta touched the node's geometry/fills/strokes/effects) →
+    ///     the same band reuses: the snapshot translates for free at the blit);
+    ///   * STALE (`step` changed, a zoom-step crossing, OR `content_version`
+    ///     changed: a delta touched the node's geometry/fills/strokes/effects) →
     ///     drop the old entry, run `bake` to produce `(image, bytes)`, cache it.
     ///
     /// `bake` returns `None` when the snapshot can't be produced (GPU alloc
-    /// failure) — the pool then holds no entry for `key` and the caller falls back
+    /// failure): the pool then holds no entry for `key` and the caller falls back
     /// to the live path this frame, retrying next frame. Returns the cached
     /// `Image` on success (a cheap ref-counted GPU handle, not a copy), `None` on
     /// a failed bake.
@@ -232,7 +232,7 @@ impl SnapshotPool {
             return Some(&self.entries.get(&key).expect("present").image);
         }
 
-        // STALE or absent — drop the old bytes, bake fresh.
+        // STALE or absent: drop the old bytes, bake fresh.
         if let Some(old) = self.entries.remove(&key) {
             self.bytes -= old.bytes;
         }
@@ -251,15 +251,15 @@ impl SnapshotPool {
         Some(&self.entries.get(&key).expect("just inserted").image)
     }
 
-    /// Peek the cached `Image` for `key` IGNORING step / content_version — the
+    /// Peek the cached `Image` for `key` IGNORING step / content_version: the
     /// stale-but-present fallback for the budget-deferred + mid-zoom-sweep snapshot
     /// branches (#1-instance). When the snapshot for the CURRENT step isn't ready
     /// (a zoom band just changed and the re-bake is deferred / suppressed mid-sweep),
-    /// an instance blits whatever step it LAST baked at — slightly soft, but never a
+    /// an instance blits whatever step it LAST baked at: slightly soft, but never a
     /// BLANK flash. Stamps `last_used = frame` so the fallback we're actively showing
     /// isn't LRU-evicted out from under the pending re-bake. Crucially, unlike
     /// `get_or_bake` (which DROPS a stale entry before re-baking), `peek_any` KEEPS
-    /// it — so the fallback survives until the real re-bake replaces it. `None` only
+    /// it, so the fallback survives until the real re-bake replaces it. `None` only
     /// when the key has NEVER baked (nothing to fall back to → genuinely blank).
     pub fn peek_any(&mut self, key: SnapshotKey, frame: u64) -> Option<&Image> {
         let entry = self.entries.get_mut(&key)?;
@@ -268,7 +268,7 @@ impl SnapshotPool {
     }
 
     /// Drop the cached snapshot for `key` (a content-change invalidation). No-op
-    /// when absent. The delta-apply touched-set drives this — a touched variant
+    /// when absent. The delta-apply touched-set drives this: a touched variant
     /// subtree drops its snapshot.
     pub fn invalidate(&mut self, key: SnapshotKey) {
         if let Some(old) = self.entries.remove(&key) {
@@ -277,7 +277,7 @@ impl SnapshotPool {
     }
 
     /// Drop EVERY `ResolvedInstance` entry of `variant_id` regardless of
-    /// `props_hash` (B.1a — a variant content change stales ALL its override
+    /// `props_hash` (B.1a: a variant content change stales ALL its override
     /// groups, not just the zero-override key). The delta-apply invalidation
     /// path drives this. Keeps the byte accounting in lockstep.
     pub fn invalidate_variant(&mut self, variant_id: u32) {
@@ -294,7 +294,7 @@ impl SnapshotPool {
         }
     }
 
-    /// Drop every `ResolvedInstance` entry whose `variant_id` FAILS `keep` (8d.3) —
+    /// Drop every `ResolvedInstance` entry whose `variant_id` FAILS `keep` (8d.3):
     /// the pre-pass passes "is this variant still referenced by some instance?", so
     /// a variant whose every instance was deleted / re-pointed drops ALL its groups
     /// in one pass (retention is by variant reference, independent of props_hash).
@@ -318,7 +318,7 @@ impl SnapshotPool {
         self.entries.get(&key).map(|e| e.step)
     }
 
-    /// Σ bytes of the `ProgramEffect` entries — the attributed program-effect
+    /// Σ bytes of the `ProgramEffect` entries: the attributed program-effect
     /// bake VRAM share.
     pub fn program_effect_byte_usage(&self) -> usize {
         self.entries
@@ -328,7 +328,7 @@ impl SnapshotPool {
             .sum()
     }
 
-    /// Σ bytes of the `ResolvedInstance` entries (8d.3) — the attributed
+    /// Σ bytes of the `ResolvedInstance` entries (8d.3): the attributed
     /// instance-snapshot VRAM share (with `ResolvedInstance` as the pool's one
     /// consumer this equals `byte_usage()`; kept as the explicit `instance_est`
     /// source).
@@ -347,7 +347,7 @@ impl SnapshotPool {
     }
 
     /// Evict snapshots LRU-oldest-first until at least `need` bytes are freed (or
-    /// none remain), keeping every entry in `keep` (the WARM set — referenced by a
+    /// none remain), keeping every entry in `keep` (the WARM set: referenced by a
     /// visible node this frame). Returns the bytes freed + the count dropped. The
     /// 8b.2 cross-pool eviction calls this at the `Level2Layers`/snapshot priority
     /// slot. A `keep` filter that excludes nothing makes it a pure LRU sweep.
@@ -410,10 +410,10 @@ mod tests {
 
     #[test]
     fn step_at_or_above_one_is_the_exact_scale() {
-        // At-or-above 1× the EXACT scale is the step — the same anchor tiles
+        // At-or-above 1× the EXACT scale is the step; the same anchor tiles
         // bake at after a settle re-tile, so a settled instance is exactly as
         // sharp as the tiles around it (the old ladder band left an intra-band
-        // settle soft: 1.4 baked at 1.0 and stretched — the sharpness pulsing).
+        // settle soft: 1.4 baked at 1.0 and stretched, the sharpness pulsing).
         assert_eq!(stepped_snapshot_step(1.0, 1.0), 1.0);
         assert_eq!(stepped_snapshot_step(1.4, 1.0), 1.4);
         assert_eq!(stepped_snapshot_step(2.5, 1.0), 2.5);
@@ -423,14 +423,14 @@ mod tests {
 
     #[test]
     fn step_multiplies_by_dpr() {
-        // The (capped) scale × dpr — 2.5 on a dpr-2 display bakes at 5.
+        // The (capped) scale × dpr: 2.5 on a dpr-2 display bakes at 5.
         assert_eq!(stepped_snapshot_step(2.5, 2.0), 5.0);
     }
 
     #[test]
     fn step_tracks_the_debounced_input_not_a_ladder() {
         // The debounce is the CALLER's (bake_scale moves only on settle / the
-        // mid-sweep stretch cap) — the step itself tracks the input exactly, so
+        // mid-sweep stretch cap): the step itself tracks the input exactly, so
         // two different settled scales give two different steps (a re-bake), and
         // the SAME settled scale gives the same step (no churn).
         assert_eq!(stepped_snapshot_step(1.5, 1.0), 1.5);
@@ -536,7 +536,7 @@ mod tests {
 
     #[test]
     fn failed_bake_caches_nothing_and_falls_back() {
-        // A GPU alloc failure (bake → None) leaves no entry — the caller falls
+        // A GPU alloc failure (bake → None) leaves no entry: the caller falls
         // back to the live path and retries next frame.
         let mut pool = SnapshotPool::new();
         let key = SnapshotKey::ResolvedInstance {
@@ -744,7 +744,7 @@ mod tests {
     #[test]
     fn evict_lru_keep_filter_protects_kept_keys() {
         // The eviction `keep` closure protects selected keys (the warm-variant
-        // filter) while shedding the cold rest — the cross-pool priority order.
+        // filter) while shedding the cold rest: the cross-pool priority order.
         let mut pool = SnapshotPool::new();
         pool.get_or_bake(
             SnapshotKey::ResolvedInstance {

@@ -72,6 +72,33 @@ describe('textValueReader', () => {
     expect(resolveTextParagraphAt(doc, 9)?.attrs.textAlign).toBe('right');
   });
 
+  it('reads paragraph spacing over the painted gaps, the first paragraph only alone', () => {
+    // Positions: "one" 0..5, "two" 5..10, "three" 10..17.
+    const node = textNode(
+      [0, 12, 12].map((paragraphSpacing, index) => ({
+        attrs: { paragraphSpacing },
+        runs: [{ text: ['one', 'two', 'three'][index]!, marks: [] }],
+      })),
+    );
+    const spacing = (mode: Parameters<typeof readTextNodeValues>[1]) =>
+      readTextNodeValues(node, mode)?.paragraphSpacing;
+
+    expect(spacing({ kind: 'whole' })).toBe(12);
+    expect(spacing({ kind: 'range', from: 1, to: 8 })).toBe(12);
+    expect(spacing({ kind: 'cursor', pos: 2 })).toBe(0);
+    expect(spacing({ kind: 'range', from: 1, to: 3 })).toBe(0);
+
+    const differing = textNode(
+      [0, 12, 8].map((paragraphSpacing) => ({
+        attrs: { paragraphSpacing },
+        runs: [{ text: 'x', marks: [] }],
+      })),
+    );
+    expect(
+      readTextNodeValues(differing, { kind: 'whole' })?.paragraphSpacing,
+    ).toBe(MIXED);
+  });
+
   it('retains mark provenance for later sticky-property resolution', () => {
     const node = textNode([
       {

@@ -22,7 +22,7 @@ case "$cargo_output_root" in
 esac
 
 # Auto-locate emsdk so web and native dev/build commands work without the
-# caller pre-sourcing emsdk. render-core is the SOLE renderer — there is no fallback backend — so a
+# caller pre-sourcing emsdk. render-core is the SOLE renderer (there is no fallback backend) so a
 # missing/failed wasm build must FAIL HARD, never stub-succeed: a build that "succeeds" without a
 # render_core.wasm would leave the editor with no canvas at all.
 if ! command -v emcc >/dev/null 2>&1; then
@@ -34,13 +34,13 @@ if ! command -v emcc >/dev/null 2>&1; then
   done
 fi
 if ! command -v emcc >/dev/null 2>&1; then
-  echo "❌ render-core: emcc not found (emsdk not installed/active) — cannot build the wasm renderer." >&2
+  echo "❌ render-core: emcc not found (emsdk not installed/active); cannot build the wasm renderer." >&2
   echo "   Install emsdk + 'source ~/emsdk/emsdk_env.sh' (or set \$EMSDK). See docs/renderer-v2-toolchain.md." >&2
   exit 1
 fi
-# Requires an active emsdk (source emsdk_env.sh) — see docs/renderer-v2-toolchain.md.
-# GL in EXPORTED_RUNTIME_METHODS — the WebGL context is created and registered by JS (GL.registerContext), not Rust.
-# HEAPU8 + _malloc/_free — used for delta-buffer passing.
+# Requires an active emsdk (source emsdk_env.sh); see docs/renderer-v2-toolchain.md.
+# GL in EXPORTED_RUNTIME_METHODS: the WebGL context is created and registered by JS (GL.registerContext), not Rust.
+# HEAPU8 + _malloc/_free: used for delta-buffer passing.
 # Deliberately WITHOUT -sUSE_WEBGL2 (deprecated alias of MAX_WEBGL_VERSION) and WITHOUT -sOFFSCREEN_FRAMEBUFFER.
 #
 # EXCEPTION-HANDLING MODE. Skia's image codec (`Image::from_encoded` → libpng)
@@ -49,14 +49,14 @@ fi
 # EH/longjmp (they emit `invoke_` thunks), while rustc 1.96 compiles the `wasm32-unknown-emscripten`
 # target's prebuilt `libstd` with NATIVE wasm-EH (`-fwasm-exceptions`). Linking code that uses BOTH (the
 # codec's EH AND Rust std's `__cpp_exception`) is impossible while the two halves are in different EH
-# modes — emcc asserts "invoke_ functions exported but exceptions and longjmp are both disabled", and
+# modes: emcc asserts "invoke_ functions exported but exceptions and longjmp are both disabled", and
 # forcing emscripten-EH `-s` flags then collides with libstd's `-fwasm-exceptions`.
 #
 # FIX: rebuild Rust's `std`/`core` in EMSCRIPTEN-EH mode (`-Zemscripten-wasm-eh=no`) via `-Z build-std`
 # so BOTH halves agree, and select the matching emscripten longjmp/exception `-s` settings below. This
 # needs the `rust-src` rustup component (`rustup component add rust-src`) and uses `RUSTC_BOOTSTRAP=1`
-# to unlock the `-Z` flags on the stable toolchain. (Alternatives — building Skia from source with
-# wasm-EH, or waiting for a wasm-EH skia-safe prebuilt — are heavier; this keeps the pinned prebuilt.)
+# to unlock the `-Z` flags on the stable toolchain. (Alternatives (building Skia from source with
+# wasm-EH, or waiting for a wasm-EH skia-safe prebuilt) are heavier; this keeps the pinned prebuilt.)
 export EMCC_CFLAGS="-sDISABLE_EXCEPTION_CATCHING=0 -sSUPPORT_LONGJMP=emscripten \
  -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 \
  -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 \
@@ -77,8 +77,8 @@ export RUSTFLAGS="${RUSTFLAGS:-} -Zemscripten-wasm-eh=no -Cpanic=abort"
 # through a JavaScript `invoke_*` trampoline, and under `panic=unwind` that is
 # nearly every Rust call: a profile of a zoomed-out canvas spent a large share
 # of its render time in `invoke_*` / `getWasmTableEntry` around plain
-# `ShapesPool::get` lookups. Nothing in the module catches a Rust panic — every
-# entry point is `extern "C"`, where a panic aborts regardless — so aborting at
+# `ShapesPool::get` lookups. Nothing in the module catches a Rust panic (every
+# entry point is `extern "C"`, where a panic aborts regardless) so aborting at
 # the panic site is the behaviour the product already has, without paying for
 # the unwinding machinery on every call. C++ exceptions inside Skia's codec are
 # unaffected: they keep the emscripten EH settings below.

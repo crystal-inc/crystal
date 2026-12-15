@@ -29,7 +29,7 @@ export type NudgeDirection = 'left' | 'right' | 'up' | 'down';
 /** A plain arrow press nudges; Shift + arrow is the big nudge. */
 export type NudgeStep = 'nudge' | 'big-nudge';
 
-/** World units one press moves a layer — Figma's defaults (1 and 10). */
+/** World units one press moves a layer: Figma's defaults (1 and 10). */
 export const NUDGE_DISTANCE: Readonly<Record<NudgeStep, number>> = {
   nudge: 1,
   'big-nudge': 10,
@@ -68,13 +68,13 @@ type TargetSource = Omit<ResolveSceneTargetInput, 'target'>;
  *
  * The write is the same exact `transform.x` / `transform.y` property intent the
  * properties panel's X and Y fields emit, so it runs through the engine's edit
- * planner — locks, instance ownership and token bindings follow the one policy
+ * planner: locks, instance ownership and token bindings follow the one policy
  * every other edit path follows. A target whose move decision is disabled is
  * left where it is; the rest still move.
  *
  * The delta is a canvas direction, so it is carried into each layer's PARENT
  * space: under a turned frame a right-arrow press still moves the layer right
- * on screen. A target whose ancestor is also being nudged is skipped — the
+ * on screen. A target whose ancestor is also being nudged is skipped: the
  * ancestor already carries it, and moving both would move it twice.
  */
 export async function nudgeTargets(

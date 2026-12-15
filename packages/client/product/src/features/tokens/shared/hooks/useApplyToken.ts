@@ -54,7 +54,7 @@ export interface ApplyOptions {
  * Token the call writes nothing and reports `alreadyApplied`; otherwise it
  * binds what is missing. Unbinding is `useUnbindToken`.
  *
- * Routes through the unified `applyToken` entry point — atomic vs
+ * Routes through the unified `applyToken` entry point: atomic vs
  * composite dispatch is internal.
  *
  * Returns counts for toast display. Returns `{ applied: 0, ... }` when no
@@ -80,8 +80,7 @@ export function useApplyToken() {
       const applicable: Array<{
         resolved: ResolvedSceneTarget;
         targetOverride:
-          | ReturnType<NonNullable<typeof explicitTarget>>
-          | undefined;
+          ReturnType<NonNullable<typeof explicitTarget>> | undefined;
         targets: readonly BindingTarget[] | undefined;
         propertyTargets: readonly PropertySourceTarget[] | undefined;
       }> = [];

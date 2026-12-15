@@ -79,12 +79,10 @@ function setup(
   ) => Promise<CandidateRenderSetResultV1>,
 ) {
   const createRasterizer = vi.fn(() => ({ rasterize: vi.fn() }) as never);
-  const buildCorpus = vi.fn(
-    async (): Promise<CandidateRenderCorpus> => ({
-      rootId: CANDIDATE_RENDER_CAPABILITY_ROOT_ID,
-      materialization: materialization(),
-    }),
-  );
+  const buildCorpus = vi.fn(async (): Promise<CandidateRenderCorpus> => ({
+    rootId: CANDIDATE_RENDER_CAPABILITY_ROOT_ID,
+    materialization: materialization(),
+  }));
   const coordinator = new CandidateRenderCoordinator({
     buildCorpus,
     createRasterizer,

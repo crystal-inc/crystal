@@ -35,7 +35,7 @@ interface FamilyPlan {
 
 /**
  * One root instance of the family at `familyAt`. `deepOverride` adds a
- * two-segment override — the only shape reaching `rewriteLayerPath`'s
+ * two-segment override: the only shape reaching `rewriteLayerPath`'s
  * unscoped-union fallback.
  */
 interface InstancePlan {
@@ -62,7 +62,7 @@ const SWAP_DEF_ID = 'swap';
 const TEXT_DEF_ID = 'text';
 
 /**
- * Layer ids are deliberately SHARED across families — the collision the
+ * Layer ids are deliberately SHARED across families: the collision the
  * per-family identity scope exists to keep apart.
  */
 function layerIdAt(index: number) {
@@ -198,7 +198,7 @@ export function buildDuplicateForestScene(
     const swapTarget =
       family.swapsFamilyAt === null ? undefined : setIds[family.swapsFamilyAt];
     // Only some families declare a swap def, so an instance may carry a
-    // `swap` VALUE with no def behind it — which must be left alone.
+    // `swap` VALUE with no def behind it, which must be left alone.
     graph.updateComponent(setId, 'componentPropertyDefs', {
       definitions: [
         { id: TEXT_DEF_ID, name: 'Label', type: 'text', defaultValue: 'label' },
@@ -286,7 +286,7 @@ export function buildDuplicateForestScene(
 }
 
 /**
- * A bounded valid scene plan whose selection is non-empty — a plan with no
+ * A bounded valid scene plan whose selection is non-empty: a plan with no
  * candidate roots at all has nothing to duplicate and is filtered out.
  */
 export function arbDuplicateForestScene(): fc.Arbitrary<ForestScenePlan> {
@@ -579,7 +579,7 @@ export function assertDuplicateReferencesResolve(
 }
 
 /**
- * The reference-bearing state of every node that existed BEFORE a duplicate —
+ * The reference-bearing state of every node that existed BEFORE a duplicate:
  * a duplicate reads its sources and must never write to them.
  */
 export function referenceSnapshot(

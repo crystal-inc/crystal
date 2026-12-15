@@ -640,7 +640,7 @@ describe('PresenceModifierBridge', () => {
   });
 
   /**
-   * A gesture that does not touch the shear leaves the COMMITTED one showing —
+   * A gesture that does not touch the shear leaves the COMMITTED one showing:
    * the same fallback every other box field takes. `skew` and `flipHorizontal`
    * are OPTIONAL on a transform, so an override can legitimately arrive without
    * them; the node here is committed sheared and mirrored.
@@ -746,7 +746,7 @@ describe('PresenceModifierBridge', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
-    // A box gesture whose override carries no transform component — every field
+    // A box gesture whose override carries no transform component: every field
     // (x/y/w/h/rotation) falls back to the committed base box for 'a'.
     bridge.apply(presence('rotate', [['a', {}]]));
 
@@ -957,7 +957,7 @@ describe('PresenceModifierBridge', () => {
     bridge.apply(null);
 
     // First null while already idle still cleans once (start-from-unknown), but a
-    // second null is a no-op — no modifier traffic when nothing is active.
+    // second null is a no-op: no modifier traffic when nothing is active.
     expect(calls).toEqual([{ kind: 'clean' }]);
   });
 
@@ -986,14 +986,14 @@ describe('PresenceModifierBridge', () => {
 /**
  * P0 #20 (render-core audit, docs/render-core-audit/02-modifiers-presence.md):
  * the bridge used to `cleanModifiers()` + re-`set*` EVERY gesture frame,
- * unconditionally — even when nothing actually changed between frames, or when
+ * unconditionally, even when nothing actually changed between frames, or when
  * only one of several dragged nodes moved. That re-dirties + re-bakes tiles at
  * the COMMITTED position every frame and doubles the per-node subtree DFS. The
  * fix diffs the resolved (post base/offset) call against the previous frame's
  * and only touches the sink for what's new, changed, or gone.
  */
-describe('PresenceModifierBridge — frame-to-frame diffing (P0 #20)', () => {
-  it('a NEW gesture on the very next frame (no null in between) forces a clean — no stale-kind lingering', () => {
+describe('PresenceModifierBridge: frame-to-frame diffing (P0 #20)', () => {
+  it('a NEW gesture on the very next frame (no null in between) forces a clean: no stale-kind lingering', () => {
     // pointerup + pointerdown can land inside ONE rAF interval, so the bridge
     // can see gesture B's presence right after gesture A's with no `null`
     // frame between them. If B reuses a node id with a DIFFERENT modifier
@@ -1071,7 +1071,7 @@ describe('PresenceModifierBridge — frame-to-frame diffing (P0 #20)', () => {
     );
     calls.length = 0;
 
-    // Only 'b' actually moves this frame — 'a' and 'c' republish identical values.
+    // Only 'b' actually moves this frame: 'a' and 'c' republish identical values.
     bridge.apply(
       presence('drag', [
         ['a', boxOverride(15, 26, 40, 50, 0)],
@@ -1095,7 +1095,7 @@ describe('PresenceModifierBridge — frame-to-frame diffing (P0 #20)', () => {
     );
     calls.length = 0;
 
-    // Frame 2: unchanged for both — proves the diff-skip path is live BEFORE
+    // Frame 2: unchanged for both; proves the diff-skip path is live BEFORE
     // the shrink (i.e. the clean below is really shrink-triggered, not just
     // "always cleans" leftover behavior).
     bridge.apply(
@@ -1106,7 +1106,7 @@ describe('PresenceModifierBridge — frame-to-frame diffing (P0 #20)', () => {
     );
     expect(calls).toEqual([]);
 
-    // Frame 3: 'b' drops out of the presence (gesture continues on 'a' alone —
+    // Frame 3: 'b' drops out of the presence (gesture continues on 'a' alone,
     // e.g. 'b' was removed from the graph mid-drag).
     bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
 

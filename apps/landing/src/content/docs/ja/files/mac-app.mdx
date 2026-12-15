@@ -1,0 +1,88 @@
+CrystalはMacアプリです。Apple SiliconまたはIntel搭載のMacで動き、ローカルファイルをディスク上のライブラリに保存し、それらのファイルを接続なしで扱え、自動でアップデートされます。
+
+## 動作環境
+
+| 項目         | 詳細                              |
+| ------------ | --------------------------------- |
+| コンピュータ | Apple SiliconまたはIntel搭載のMac |
+| システム     | macOS 13 Ventura以降              |
+| アカウント   | サインイン用のCrystalアカウント   |
+
+Windows版はまだありません。
+
+## Crystalをインストールする
+
+<Steps>
+
+1. [ダウンロードページ](/download)を開きます。**Download for Apple Silicon**のように、お使いのMac用のビルドが表示されます。もう一方のビルドを選ぶには**Other version**をクリックします。ページがMacの種類を判別できない場合は、**Choose your Mac version**をクリックします。
+2. ダウンロードしたディスクイメージを開きます。
+3. CrystalをApplicationsフォルダにドラッグします。
+4. ApplicationsからCrystalを開き、サインインします。
+
+</Steps>
+
+外部サービスのアカウントでサインインする場合、Crystalはブラウザを開いてサインインを完了させ、その後アプリに戻します。
+
+## ファイルの保存場所
+
+Crystalはローカルアプリです。ファイルはMac上のライブラリに保存され、接続なしで開け、Crystalのサーバーに保存されることも、誰かと共有されることもありません。作業しながら保存されます。保存コマンドはありません。[ファイルとページ](/docs/files/files-and-pages)を参照してください。
+
+ライブラリは、ブラウザのキャッシュではなく、Mac上のCrystalのアプリケーションデータフォルダに保存されます。編集はするたびにディスクに書き込まれ、Crystalはライブラリの検証済みの復元用コピーをその横に保管します。
+
+サインアウトしても、Crystalのキャッシュを消去しても、アプリをアンインストールしても、ライブラリは削除されません。ただし、ディスクそのものを失ったり、そのフォルダを手で削除したりした場合は守れないので、大切な作業は別のコピーも残しておきましょう。ファイルを`.crystal`ファイルとして書き出します。[書き出し](/docs/files/export)を参照してください。
+
+`.crystal`ファイルをCrystalで開くには、ダッシュボードから**Import .crystal**で読み込みます。[読み込み](/docs/files/import)を参照してください。
+
+## オフラインで作業する
+
+起動時にCrystalがサーバーに接続できない場合、「Opening local files…」というメッセージとともに、最後に使ったローカルライブラリが開きます。ファイルは、いつもどおり開いて編集し、作成できます。
+
+**Import from web**では、ページをMac上のCrystalがキャプチャします。
+
+## アップデート
+
+Crystalは新しいバージョンを自動で確認し、バックグラウンドでダウンロードします。準備ができると「Update ready. Restart the app to use the new version.」と表示されます。**Restart now**をクリックすると新しいバージョンに切り替わります。そのまま作業を続ければ、次にCrystalを開いたときに適用されます。
+
+## 内蔵エージェント
+
+Macアプリのエージェントは、Mac上で動くClaude CodeまたはCodexを通じてファイルを扱います。サインインには、あなた自身のClaudeまたはChatGPTのプランを使います。エージェントに必要なものは、Crystalがバックグラウンドでインストールし準備します。ファイルの内容はMacの中にとどまります。[内蔵エージェント](/docs/agents/built-in-agent)を参照してください。Claude Code、Cursor、そのほかのMCPクライアントを使う場合は、[自分のエージェントをつなぐ](/docs/agents/connect-your-agent)を参照してください。
+
+## トラブルシューティング
+
+### Crystalがローカルファイルを書き込めなかったと表示する
+
+ディスクに書き込めない場合、Crystalは処理を止め、「Your disk is full.」「Crystal cannot write to this local library.」「Crystal could not finish writing this local file.」のように理由を表示します。それまでの作業はメモリ上に残っています。
+
+<Steps>
+
+1. ディスクの空き容量を増やすか、書き込みを妨げている原因を取り除きます。
+2. **Retry storage**をクリックします。
+3. それでもストレージが使えない場合は、**Export recovery copy**をクリックし、別のディスクなど、ほかの場所にコピーを保存します。
+
+</Steps>
+
+再試行か復元用コピーの保存が成功するまで、Crystalは開いたままにしてください。
+
+### 「This local library couldn't be opened」
+
+Crystalは元のファイルをそのままにしています。もう一度試し、繰り返し起こる場合はCrystalを再起動してください。検証済みの復元用コピーがある場合は画面に一覧表示され、その1つを別のライブラリとして開けます。**Show library in Finder**で、ライブラリが保存されているフォルダが開きます。
+
+### 「Couldn't restart. Close and reopen the app to update.」
+
+**Restart now**でCrystalを再起動できませんでした。Crystalを終了して、もう一度開いてください。起動時にアップデートが適用されます。
+
+<Callout kind='tip' title='大切なものはバックアップを'>
+  ローカルライブラリはサインアウトや再インストールでは消えませんが、ディスクを失えば消えます。
+  大切なファイルは、ときどき`.crystal`のコピーを書き出し、別の場所に保管しましょう。
+</Callout>
+
+## 次に読む
+
+<Related
+  pages={[
+    'files/files-and-pages',
+    'files/import',
+    'files/export',
+    'agents/built-in-agent',
+  ]}
+/>

@@ -2,15 +2,15 @@ import type { PluginFontName, PluginFonts } from '../session/types';
 
 /**
  * The R5 FONTS capability (layer D, neutral). Wraps a host-injected {@link FontPort}
- * (R5b implements it over crystal's font loader — `loadGoogleFont` + `FONT_LIST` +
+ * (R5b implements it over crystal's font loader: `loadGoogleFont` + `FONT_LIST` +
  * `awaitFontsReady`) into the plugin-facing {@link PluginFonts} the FIGMA session
  * façade reads off `runtime.fonts` (`figma.loadFontAsync` / `listAvailableFontsAsync`).
  *
- * The port groups styles BY FAMILY (`{ family, styles }[]`) — the shape a font
+ * The port groups styles BY FAMILY (`{ family, styles }[]`): the shape a font
  * loader naturally exposes; the capability FLATTENS that into figma's per-style
  * `{ family, style }[]`, so `listAvailableFontsAsync()` yields one entry per style.
  *
- * NEUTRAL by construction — no `@repo/*` import.
+ * NEUTRAL by construction: no `@repo/*` import.
  */
 
 /** A font family and the styles available under it (the host's grouped shape). */

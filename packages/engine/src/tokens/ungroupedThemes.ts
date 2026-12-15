@@ -28,8 +28,7 @@ export class UngroupedThemeGroups {
   }
 
   private sourceGroups:
-    | PersistentOrderedMap<string, TokenThemeGroup>
-    | undefined;
+    PersistentOrderedMap<string, TokenThemeGroup> | undefined;
   private sourceThemes: PersistentOrderedMap<string, TokenTheme> | undefined;
   private snapshot: PersistentOrderedMap<string, TokenThemeGroup> | undefined;
   private ungrouped: TokenThemeGroup | undefined;

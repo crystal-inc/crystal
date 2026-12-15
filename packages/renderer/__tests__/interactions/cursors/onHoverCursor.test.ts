@@ -183,7 +183,7 @@ function setupScopes() {
   };
 }
 
-describe('TransformInteraction.onHover — resize cursor', () => {
+describe('TransformInteraction.onHover: resize cursor', () => {
   it('changes the cursor along a thin selection with hidden corner squares', () => {
     const box = { x: 0, y: 0, width: 6, height: 100, rotation: 0, skew: 0 };
     const { interaction, lastCursor } = setup([{ id: 'a', ...box }]);

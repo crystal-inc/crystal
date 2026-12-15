@@ -73,7 +73,7 @@ export function TokenListPane({
   return (
     <>
       {entries.length === 0 && trimmed === '' ? (
-        <p className={MESSAGE}>No tokens apply — switch theme or open Manage</p>
+        <p className={MESSAGE}>No tokens apply. Switch theme or open Manage</p>
       ) : null}
       {sections.length === 0 && trimmed !== '' ? (
         <p className={MESSAGE}>{`No tokens match “${trimmed}”`}</p>

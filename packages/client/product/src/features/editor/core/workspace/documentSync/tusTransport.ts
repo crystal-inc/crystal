@@ -111,7 +111,7 @@ export function createTusTransport(input: {
           );
         // Every request presents the credential current when it is sent, so a rotation during
         // a long upload is picked up. A 401 still resumes on the ticket (tus HEADs first) with
-        // whatever the session answers — a refreshed bearer token rather than a sign-out.
+        // whatever the session answers: a refreshed bearer token rather than a sign-out.
         const denied = await withSessionAuthorization(
           input.session,
           () =>

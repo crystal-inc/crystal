@@ -2,7 +2,6 @@ import {
   parseWorkspaceRef,
   type WorkspaceRef,
   type WorkspaceOrigin,
-  type ProjectId,
 } from '@repo/workspace';
 import type { Route } from './routes';
 export function editorWorkspaceRef(
@@ -45,24 +44,9 @@ export function workspaceRoute(
         : {}),
   };
 }
-export function projectRoute(
-  projectId: ProjectId,
-  origin?: WorkspaceOrigin,
-): Extract<Route, { screen: 'project' }> {
-  return {
-    screen: 'project',
-    projectId,
-    ...(origin?.kind === 'local'
-      ? { libraryId: origin.libraryId }
-      : origin?.linkId
-        ? { linkId: origin.linkId }
-        : {}),
-  };
-}
 
 export type CatalogSelection =
-  | { kind: 'local'; libraryId: string }
-  | { kind: 'unavailable' };
+  { kind: 'local'; libraryId: string } | { kind: 'unavailable' };
 export function catalogSelectionForRoute(
   route: Route,
 ): CatalogSelection | undefined {
@@ -89,7 +73,7 @@ type CatalogRoute = Route extends infer R
 /**
  * The screens of a catalog, stated once and checked against the route type: a route that can carry
  * a `libraryId` and is missing here does not compile. A screen left out keeps no library, so moving
- * to it switches the catalog's key and reopens the catalog under the whole dashboard — Recents was
+ * to it switches the catalog's key and reopens the catalog under the whole dashboard: Recents was
  * missing, and every visit flashed the loading screen.
  */
 const CATALOG_SCREENS = {
@@ -100,8 +84,6 @@ const CATALOG_SCREENS = {
   'team-settings': true,
   drafts: true,
   recents: true,
-  favorites: true,
-  'resource-trash': true,
   'shared-with-me': true,
 } as const satisfies Record<CatalogRoute['screen'], true>;
 

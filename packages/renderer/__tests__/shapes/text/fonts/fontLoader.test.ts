@@ -7,7 +7,7 @@ import {
   it,
   vi,
 } from 'vitest';
-// Pure, stateless — imported directly from its leaf home (fontLoader no longer
+// Pure, stateless: imported directly from its leaf home (fontLoader no longer
 // re-exports it; the re-export existed only for this test).
 import { rangesCover } from '../../../../src/shapes/text/harfbuzzjs/unicodeRange';
 
@@ -168,7 +168,7 @@ describe('FontLoader', () => {
     vi.resetModules();
     vi.doUnmock('../../../../src/shapes/text/fonts/fontPersistence');
 
-    // Stub the IDB persistence module — the fontLoader calls into it for
+    // Stub the IDB persistence module: the fontLoader calls into it for
     // every fetch (read-before, write-after). Default mocks make every
     // call a cache miss + no-op write so existing tests behave as before.
     // Individual tests override to assert cache-hit / cache-write paths.
@@ -277,7 +277,7 @@ describe('FontLoader', () => {
     );
   });
 
-  it('static-font: per-(weight, style) fetch — Georgia 400 vs 700 italic are two fetches', async () => {
+  it('static-font: per-(weight, style) fetch; Georgia 400 vs 700 italic are two fetches', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
     const fetcher = vi.fn(
@@ -551,7 +551,7 @@ describe('FontLoader', () => {
     // Simulates: previous session cached Roboto latin TTF in IDB; doc-open
     // bootstrap registers it directly via `loadCachedFonts` without ever
     // running ensureFontLoaded → deferredSubsets stays empty. User types
-    // Polish — observer calls ensureSubsetForCodepoint for 0x17C; the
+    // Polish: observer calls ensureSubsetForCodepoint for 0x17C; the
     // loader must fetch metadata on demand and lazy-load latin-ext.
     const { createFontLoader } = await importLoader();
     const manifest = {
@@ -583,7 +583,7 @@ describe('FontLoader', () => {
       }),
     );
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
-    // Skip ensureFontLoaded entirely — simulating IDB cache hot path
+    // Skip ensureFontLoaded entirely: simulating IDB cache hot path
     // having registered the canonical font behind our back.
     await loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x17c);
     // Metadata fetched on demand.
@@ -597,7 +597,7 @@ describe('FontLoader', () => {
     expect(urlsFetched).toContain(
       'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/latin-ext-400-normal.ttf',
     );
-    // latin NOT fetched — the cache-hit fast path already registered it,
+    // latin NOT fetched: the cache-hit fast path already registered it,
     // and the prime path marks 'latin' as already-loaded so a sibling
     // ensureSubsetForCodepoint call for an ASCII char doesn't re-fetch it.
     expect(urlsFetched).not.toContain(
@@ -633,11 +633,11 @@ describe('FontLoader', () => {
       }),
     );
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
-    // 4-char Polish burst — all 4 codepoints kick off ensureSubsetForCodepoint
+    // 4-char Polish burst: all 4 codepoints kick off ensureSubsetForCodepoint
     // before the first metadata fetch resolves.
     await Promise.all([
       loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x17c), // ż
-      loader.ensureSubsetForCodepoint('Roboto', 400, false, 0xf3), // ó (latin BMP — covered by canonical's range)
+      loader.ensureSubsetForCodepoint('Roboto', 400, false, 0xf3), // ó (latin BMP: covered by canonical's range)
       loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x142), // ł
       loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x107), // ć
     ]);
@@ -757,9 +757,30 @@ describe('FontLoader', () => {
         'google',
         undefined,
       );
-      // No write — we already had it cached.
+      // No write: we already had it cached.
       expect(persistFontMock).not.toHaveBeenCalled();
       expect(loader.getLoadState('Inter', 400, false)).toBe('loaded');
+    });
+
+    it.each([
+      ['a static binary carries no weight axis', undefined],
+      // The sample manifest's Inter is variable: its one slot is 400.
+      ['a variable binary carries its slot weight', { wght: 400 }],
+    ] as const)('persists fetched axes: %s', async (_, expected) => {
+      const { syntheticFontFace } = await import('@repo/workspace/testing');
+      const bytes = syntheticFontFace({
+        weightClass: 300,
+        ...(expected ? { wght: { min: 100, default: 400, max: 900 } } : {}),
+      });
+      const { createFontLoader } = await importLoader();
+      const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
+      const loader = createFontLoader({
+        manifest: BUILTIN_SAMPLE_MANIFEST,
+        fetcher: vi.fn(async () => bytes.slice().buffer),
+      });
+      await loader.ensureFontLoaded('Inter', 300, false);
+      expect(persistFontMock).toHaveBeenCalledTimes(1);
+      expect(persistFontMock.mock.calls[0]![0].axes).toEqual(expected);
     });
 
     it('cache miss → fetches binary AND persists the result for next session', async () => {

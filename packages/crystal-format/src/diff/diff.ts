@@ -37,7 +37,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
       });
     }
   });
-  // A set present on both sides keeps its relative order — compare each side's order of the
+  // A set present on both sides keeps its relative order: compare each side's order of the
   // COMMON ids only, so an add/remove elsewhere never looks like a reorder of what's left.
   const aCommonOrder = a.tokenSets
     .map((s) => s.id)
@@ -112,7 +112,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   const aParentOf = (id: string): string | null =>
     a.nodes.get(id)?.parentId ?? null;
 
-  // A "re-added top" is a node whose OWN type changed — remove+add of its whole original
+  // A "re-added top" is a node whose OWN type changed: remove+add of its whole original
   // subtree. When one re-added top sits inside another (nested type changes), only the
   // OUTERMOST gets an explicit remove: the outer one's cascade, running before anything else,
   // unconditionally destroys the inner one's old copy too.
@@ -141,13 +141,13 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   // its OWN type changed (it IS a re-added top), or when its ORIGINAL (`a`-side) ancestor
   // chain passes through a re-added top. The second case covers BOTH a descendant that stays
   // under the re-typed node (its `a`-side parent IS that top) and one that escapes it in `b`
-  // (its `a`-side parent still was) — either way its old copy was unconditionally destroyed
+  // (its `a`-side parent still was): either way its old copy was unconditionally destroyed
   // by the outer node's step-4 cascade before anything could move it, so it can only be
   // reached by a fresh `add`.
   //
   // This is deliberately NOT "the node's `b`-side parent is re-added": a node from OUTSIDE
   // any re-added subtree in `a` that gets moved to become a child of a re-added node in `b`
-  // survives step 4 untouched — its old copy is never destroyed — so it needs a plain `move`,
+  // survives step 4 untouched (its old copy is never destroyed) so it needs a plain `move`,
   // not an `add` racing a stale id that `applyPatchToModel`'s `add` silently no-ops against.
   const reAddedMemo = new Map<string, boolean>();
   const reAdded = (id: string): boolean => {
@@ -178,7 +178,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
     }
     const parentChanged = before.parentId !== node.parentId;
     // A non-root node whose parent id is unchanged never needs its own move even when its
-    // page differs from `before` — that difference is the parent's own cross-page move, and
+    // page differs from `before`. That difference is the parent's own cross-page move, and
     // `applyPatchToModel`'s restamp already carries the whole subtree to the new page.
     const rootPageChanged =
       node.parentId === null && before.pageId !== node.pageId;
@@ -197,7 +197,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
 
   // Step 6: removes of gone tops. A node under a re-added top is already gone (step 4's
   // unconditional cascade). A node under a "gone" ancestor that itself SURVIVES in `b` (moved
-  // away in step 5, above) is not covered by that ancestor's cascade — the surviving ancestor
+  // away in step 5, above) is not covered by that ancestor's cascade: the surviving ancestor
   // severs it, so such a node needs its own entry.
   const goneTopIds = new Set<string>();
   const underGoneTop = (id: string): boolean => {
@@ -215,7 +215,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
     if (underGoneTop(node.id)) continue;
     const pageGone = node.parentId === null && !bPages.has(node.pageId);
     goneTopIds.add(node.id); // covers descendants via `underGoneTop`, whether or not an op is pushed below
-    if (pageGone) continue; // deferred to the page-remove cascade (last) — no separate op
+    if (pageGone) continue; // deferred to the page-remove cascade (last); no separate op
     ops.push({ op: 'remove', id: node.id });
   }
 

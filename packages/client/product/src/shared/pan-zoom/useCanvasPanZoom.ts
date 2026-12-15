@@ -60,10 +60,10 @@ function pressBelongsTo(
 }
 
 /**
- * A surface the reader can pan and zoom like a canvas — scroll or trackpad to pan; pinch,
+ * A surface the reader can pan and zoom like a canvas: scroll or trackpad to pan; pinch,
  * Cmd/Ctrl+wheel or Cmd/Ctrl +, −, 0 to zoom (a plain wheel over content that scrolls itself
  * scrolls it instead); drag with Space held or with the middle button to
- * move — kept inside `limits` so the content never leaves reach. A plain left drag away from a
+ * move: kept inside `limits` so the content never leaves reach. A plain left drag away from a
  * control draws a marquee, as on the canvas. Returns the surface's props, the transform for content
  * centred in it, the view and the marquee.
  */
@@ -71,7 +71,7 @@ export function useCanvasPanZoom(
   limits: PanZoomLimits,
   options: Readonly<{
     /**
-     * Each marquee change, in client px, with the surface it is drawn on — what the canvas would
+     * Each marquee change, in client px, with the surface it is drawn on: what the canvas would
      * select under it is the caller's to decide.
      */
     onMarquee?: (rect: DOMRectReadOnly, surface: HTMLElement) => void;

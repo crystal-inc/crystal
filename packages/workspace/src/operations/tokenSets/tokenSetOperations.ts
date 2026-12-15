@@ -15,7 +15,7 @@ import {
 } from '../values/propagateValueSources';
 
 /**
- * The canonical Token SET commands — delete, duplicate, and the manual status
+ * The canonical Token SET commands: delete, duplicate, and the manual status
  * override.
  *
  * They live beside the Token Theme operations rather than inside them: a Set's
@@ -45,7 +45,7 @@ export function deleteTokenSet(
  *
  * Every other command in this module answers with `TokenThemeStoreFailure`, and
  * this one does too for "there is nothing to copy". But the copy itself can be
- * refused for a reason the Token Theme reasons do not cover — the SOURCE Set is
+ * refused for a reason the Token Theme reasons do not cover: the SOURCE Set is
  * in a conflicted state, two Tokens merged onto one path, which the Store will
  * not accept as a fresh Set. Carrying the Store's own answer beats restating it
  * as a Token Theme reason it is not.
@@ -64,7 +64,7 @@ export type DuplicateTokenSetResult =
 /**
  * Copy a Token Set, its Tokens and its manual status into a new Set.
  *
- * Token CRUD — duplicate included — runs on ONE set of Store commands shared by
+ * Token CRUD, duplicate included, runs on ONE set of Store commands shared by
  * both Tokens surfaces, so this is the only place the copy is assembled.
  * Every copied Token gets a FRESH identity in the new Set: a Token id is live
  * document state, and `addSet` rejects a record that claims one already in use,
@@ -88,7 +88,7 @@ export function duplicateTokenSet(
 
   const sourceTokens = [...source.tokens.values()];
   // The Store's contract is exactly `count` identities or a thrown
-  // `TokenIdentityAllocationError` — it never returns a short list. That
+  // `TokenIdentityAllocationError`. It never returns a short list. That
   // throw is the right shape for what it reports (identity space exhausted is
   // an exceptional condition, not a refusal the caller can act on), so it is
   // left to propagate, and this command's OWN failures stay structured like
@@ -103,7 +103,7 @@ export function duplicateTokenSet(
   });
 
   // The status is SEEDED as part of creating the copy, not asserted afterwards.
-  // `setTokenSetStatus` clears every active Token Theme — correct for a manual
+  // `setTokenSetStatus` clears every active Token Theme: correct for a manual
   // status change, which is precisely the act of saying the document no longer
   // derives statuses from a Token Theme, and wrong for a duplicate, which is
   // neither that nor a Token Theme selection. Duplicating a Set used to wipe
@@ -111,7 +111,7 @@ export function duplicateTokenSet(
   //
   // The MANUAL status is what carries, not the effective one: an active Token
   // Theme grants status per Set, and the copy is in no Token Theme, so under
-  // one it reads as `disabled` until somebody adds it — its own fallback only
+  // one it reads as `disabled` until somebody adds it; its own fallback only
   // decides what happens once no Token Theme is active.
   const before = captureValueSourceResolutions(doc, options);
   const created = store.addSet(
@@ -129,7 +129,7 @@ export function duplicateTokenSet(
 }
 
 /**
- * `"<name> copy"`, then `"<name> copy 2"`, … — the first spelling no other Set
+ * `"<name> copy"`, then `"<name> copy 2"`, …: the first spelling no other Set
  * already owns. Set names are unique, so a duplicate has to be given one rather
  * than be refused for taking its source's obvious copy name twice.
  */

@@ -148,8 +148,8 @@ describe('corner values', () => {
       fc.property(
         fc.oneof(
           fc.integer().map((value): CornerValue<number> => uniformValue(value)),
-          arbitraryCorners.map(
-            (values): CornerValue<number> => perCornerValue(values),
+          arbitraryCorners.map((values): CornerValue<number> =>
+            perCornerValue(values),
           ),
         ),
         (value) => {
@@ -169,8 +169,8 @@ describe('corner values', () => {
       fc.property(
         fc.oneof(
           fc.integer().map((value): CornerValue<number> => uniformValue(value)),
-          arbitraryCorners.map(
-            (values): CornerValue<number> => perCornerValue(values),
+          arbitraryCorners.map((values): CornerValue<number> =>
+            perCornerValue(values),
           ),
         ),
         (value) => {

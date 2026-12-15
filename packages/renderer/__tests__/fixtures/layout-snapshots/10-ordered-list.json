@@ -1,6 +1,6 @@
 {
   "id": "10-ordered-list",
-  "description": "Three-item ordered list — checks \"1.\" / \"2.\" / \"3.\" prefix generation.",
+  "description": "Three-item ordered list: checks \"1.\" / \"2.\" / \"3.\" prefix generation.",
   "fragmentJson": {
     "type": "doc",
     "content": [

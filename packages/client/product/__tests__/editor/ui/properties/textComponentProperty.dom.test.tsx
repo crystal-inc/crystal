@@ -1,12 +1,12 @@
 /**
- * Integration test — the TEXT (characters) component property (CP-D), driven
+ * Integration test, the TEXT (characters) component property (CP-D), driven
  * end-to-end through the property panel exactly as a user would:
  *
  *   1. select the component SET → create a text property ("Label", default "Button")
  *   2. select a TEXT CHILD layer → apply the property to its content (characters)
  *   3. create TWO instances → set instance A's text value to "Submit"
  *   4. assert instance A resolves to "Submit" while instance B stays "Button"
- *      (via `resolveTextOverride` — jsdom can't run render-core)
+ *      (via `resolveTextOverride`: jsdom can't run render-core)
  *   5. delete the property → the child ref + instance value cascade away
  *      (no dangling ref)
  *
@@ -49,7 +49,7 @@ async function seed(doc: WorkspaceDoc) {
   const setId = c.data!.setId as string;
   const variantId = c.data!.variantIds[0] as string;
 
-  // A TEXT child inside the variant — the target for the characters property.
+  // A TEXT child inside the variant: the target for the characters property.
   const child = await insertNode({
     parentId: variantId,
     node: {
@@ -84,7 +84,7 @@ const defsOf = (doc: WorkspaceDoc, setId: string) =>
   doc.getPages()[0]!.sceneGraph.getNode(setId)!.components.componentPropertyDefs
     ?.definitions ?? [];
 
-describe('CP-D — text (characters) component property', () => {
+describe('CP-D: text (characters) component property', () => {
   it('author on set → apply to text child → override per instance → delete cascades', async () => {
     const rendered = await renderWithDoc(<div />);
     const { user, doc } = rendered;

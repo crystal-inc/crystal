@@ -22,17 +22,17 @@ import { crystalNodeFromBaseNode } from '../scene/nodeConversion';
 
 /**
  * The version of what a page preview is a picture OF. Folded into every
- * fingerprint, so bumping it re-renders every stored preview once — the lever
+ * fingerprint, so bumping it re-renders every stored preview once: the lever
  * for a change to the preset, the framing or to what this module hashes.
  */
 export const PAGE_PREVIEW_VERSION = 1;
 
 /**
- * The workspace surface a fingerprint reads — nothing that a view or a peer owns.
+ * The workspace surface a fingerprint reads. Nothing that a view or a peer owns.
  *
  * `programs` is optional only so callers that predate program definitions still
  * compile. A caller MUST pass it for a program edit to move the fingerprint: without
- * it every program a page uses is digested as {@link PROGRAMS_UNAVAILABLE} — the page
+ * it every program a page uses is digested as {@link PROGRAMS_UNAVAILABLE}; the page
  * still differs from one that uses no program, but editing the definition changes
  * nothing, so its preview would not follow.
  */
@@ -67,7 +67,7 @@ type FingerprintGraph = NonNullable<
  *
  * Owner and validity: the graph hands out a new `BaseNode` whenever any of the
  * node's components change and the same object while it does not, so the
- * printed form is a function of that object — except a text node's body, which
+ * printed form is a function of that object, except a text node's body, which
  * is edited in place and therefore keyed by its body revision as well. The weak
  * key releases a reading with its node (cache-lifecycle: owner-keyed weak cache).
  * It used to be keyed by the projected `CrystalNode`, which every call built
@@ -192,8 +192,8 @@ function textBindsToken(value: unknown): boolean {
 
 /**
  * One fingerprinting pass. Everything that is the same for every page of the
- * call — referenced-set readings, the token digest and the
- * registered fonts — is read once and shared; nothing outlives the call.
+ * call (referenced-set readings, the token digest and the
+ * registered fonts) is read once and shared; nothing outlives the call.
  */
 class FingerprintRun {
   private readonly setReadings = new Map<string, SubtreeReading | null>();
@@ -201,8 +201,7 @@ class FingerprintRun {
   /** Per program id, read once per run (a call-local memo; nothing outlives the run). */
   private readonly programDigests = new Map<string, string | null>();
   private fonts:
-    | readonly { readonly key: string; readonly digest: string }[]
-    | undefined;
+    readonly { readonly key: string; readonly digest: string }[] | undefined;
   private pageOrder: readonly string[] | undefined;
 
   private readonly workspace: PageFingerprintWorkspace;
@@ -323,7 +322,7 @@ class FingerprintRun {
    * `[id, digest]` per used program in id order, the digest of its canonical definition
    * (name included: a program is drawn the same whatever it is called, but hashing the
    * whole definition keeps this one rule rather than a list of fields), or `null` for an
-   * id the registry does not hold — a reference that draws nothing until it does — or
+   * id the registry does not hold (a reference that draws nothing until it does) or
    * {@link PROGRAMS_UNAVAILABLE} when the caller passed no registry at all.
    */
   private readPrograms(ids: ReadonlySet<string>): [string, string | null][] {

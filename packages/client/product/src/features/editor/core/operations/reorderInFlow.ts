@@ -2,10 +2,10 @@ import type { OperationResult } from '@repo/workspace/operations';
 import {
   componentFieldTarget,
   resolveEditDecision,
-  type BaseNode,
   type NodeId,
 } from '@repo/engine/nodes';
 import {
+  flowContainerOf,
   getNodeAutoLayout,
   isCurrentFlexFlowChild,
   type FlexDirection,
@@ -45,19 +45,6 @@ export function flowStepFor(
   return null;
 }
 
-/**
- * The auto layout container that positions `node`, or `null` when the node is
- * not in a flow — a root, a child of a plain frame, or an absolute / hidden /
- * non-participating child of an auto layout frame.
- */
-export function flowContainerOf(
-  node: BaseNode,
-  parent: BaseNode | null | undefined,
-): BaseNode | null {
-  if (!parent || getNodeAutoLayout(parent) === null) return null;
-  return isCurrentFlexFlowChild(node) ? parent : null;
-}
-
 /** One parent's move, in `_moveSelection`'s vocabulary. */
 interface FlowMove {
   readonly parentId: string;
@@ -71,7 +58,7 @@ interface FlowMove {
  *
  * The selection moves as one block: it lands, contiguous and in its current
  * order, one flow slot before its first member (earlier) or after its last
- * (later). At either end the block clamps — a block already there does not
+ * (later). At either end the block clamps: a block already there does not
  * move. Only FLOW siblings count as slots; an absolute or hidden sibling has no
  * place in the order and is stepped over.
  */
@@ -123,7 +110,7 @@ export interface ReorderInFlowInput {
 }
 
 /**
- * Move selected auto layout children one place along their flow — what an
+ * Move selected auto layout children one place along their flow: what an
  * arrow key does to a flow child, since its x/y are computed by the layout.
  *
  * Children are grouped by container and each group steps as a block (see

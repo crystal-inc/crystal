@@ -1,6 +1,6 @@
 /**
  * PKCE (RFC 7636, S256) for a provider sign-in that leaves the app. The code that comes back
- * through the deep link can be intercepted — any app can claim a URL scheme — so it is bound to a
+ * through the deep link can be intercepted (any app can claim a URL scheme) so it is bound to a
  * verifier that never leaves this process: the server stored only the challenge derived from it.
  */
 

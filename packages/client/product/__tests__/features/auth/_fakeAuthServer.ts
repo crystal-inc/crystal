@@ -13,7 +13,7 @@ import { pkceChallenge } from '@/features/auth/pkce';
  * `origin: 'native'` models a caller the server classifies as a native shell instead: sign-in and
  * confirmation answer with a token pair in the body and set no cookie, the session is read with
  * `Authorization: Bearer`, and the refresh token rotates through `/auth/native/refresh` with the
- * server's reuse detection — a spent token revokes its whole family. The server's CORS answer to a
+ * server's reuse detection; a spent token revokes its whole family. The server's CORS answer to a
  * native origin carries no credentials, so a credentialed request is refused like the webview
  * would refuse it.
  */
@@ -63,7 +63,7 @@ export function createFakeAuthServer(
   const resetTokens = new Map<string, Account>();
   const mailbox: MailedLink[] = [];
   const registrations: Record<string, unknown>[] = [];
-  // What reached the server, as `METHOD /path` — the server's own record, so a test can say "no
+  // What reached the server, as `METHOD /path`: the server's own record, so a test can say "no
   // link was spent just by opening the page" without spying on the client.
   const received: string[] = [];
   const jar: { session: string | null } = { session: null };
@@ -368,7 +368,7 @@ export function createFakeAuthServer(
     expireAccessTokens() {
       accessTokens.clear();
     },
-    /** Live server-side sessions of any carrier — what a sign-out has to leave empty. */
+    /** Live server-side sessions of any carrier: what a sign-out has to leave empty. */
     liveSessionCount: () => sessions.size,
     goOffline() {
       offline = true;

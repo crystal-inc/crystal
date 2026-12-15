@@ -170,13 +170,12 @@ function setup(decoded: DecodedCandidateResources = EMPTY_DECODED) {
         deviceHeight: 21,
       }),
     ),
-    exportNode: vi.fn(
-      (rootId: string): ExportResult =>
-        exportOk(
-          exportedBytes.get(rootId) ?? new Uint8Array([9]),
-          EMPTY_REPORT,
-          geometry.get(rootId === 'first' ? 11 : 12) ?? undefined,
-        ),
+    exportNode: vi.fn((rootId: string): ExportResult =>
+      exportOk(
+        exportedBytes.get(rootId) ?? new Uint8Array([9]),
+        EMPTY_REPORT,
+        geometry.get(rootId === 'first' ? 11 : 12) ?? undefined,
+      ),
     ),
   };
   const composer = {

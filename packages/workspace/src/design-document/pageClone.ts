@@ -1,9 +1,9 @@
 /**
  * Y.Map deep-clone + page duplication. Cloning a page means walking every node
- * Y.Map and reconstructing each nested Y-type — a Y-type can't be attached to
+ * Y.Map and reconstructing each nested Y-type: a Y-type can't be attached to
  * two parents, so a plain re-set won't do. Node ids are regenerated and every
  * cross-node reference is remapped so the new page's hierarchy is
- * self-contained. Pure structural work over Y types — no `WorkspaceDoc` state.
+ * self-contained. Pure structural work over Y types: no `WorkspaceDoc` state.
  */
 
 import * as Y from 'yjs';
@@ -179,16 +179,14 @@ function copyNode(
   const yNode = sourceNodes.get(oldId);
   if (!yNode) return false;
   const newId = idMap.get(oldId)!;
-  // Read remap-relevant fields from the SOURCE before cloning — the cloned
+  // Read remap-relevant fields from the SOURCE before cloning: the cloned
   // Y.Map must be attached to its parent before any reads/writes on it, so
   // we gather the remap inputs from the source first.
   const oldParent = placement.parentId as string | null | undefined;
   const oldDefaultVariant = yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as
-    | string
-    | undefined;
+    string | undefined;
   const oldMainComponent = yNode.get(INSTANCE_COMPONENT_SET_ID) as
-    | string
-    | undefined;
+    string | undefined;
   const oldActiveVariant = yNode.get(INSTANCE_VARIANT_ID) as string | undefined;
 
   const cloned = deepCloneYMap(yNode);
@@ -209,7 +207,7 @@ function copyNode(
     );
   }
   if (oldMainComponent !== undefined) {
-    // Instances may point at a component in another page — only remap when
+    // Instances may point at a component in another page: only remap when
     // the target was inside the duplicated page.
     cloned.set(
       INSTANCE_COMPONENT_SET_ID,
@@ -231,7 +229,7 @@ function copyNode(
  * as a safe universal fallback since Y stored values are always JSON-shaped).
  *
  * A Y-type cannot be attached to two parents, so we cannot just re-set the
- * original child on a new map — we have to reconstruct each nested type.
+ * original child on a new map. We have to reconstruct each nested type.
  */
 export function deepCloneYMap(src: Y.Map<unknown>): Y.Map<unknown> {
   const dst = new Y.Map<unknown>();

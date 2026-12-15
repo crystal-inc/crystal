@@ -146,7 +146,7 @@ export interface TokenRecordHandle {
 }
 
 /**
- * The record backing token `tokenId` at Set `setId` — the flat record when it
+ * The record backing token `tokenId` at Set `setId`: the flat record when it
  * names that Set (the layout `rebuildSetState` gives precedence), else the
  * legacy nested one.
  */
@@ -160,8 +160,7 @@ export function getTokenRecord(
     return { record: flat, layout: 'flat', container: internals.yTokens };
   }
   const nested = internals.ySets.get(setId)?.get(SET_TOKENS) as
-    | Y.Map<Y.Map<unknown>>
-    | undefined;
+    Y.Map<Y.Map<unknown>> | undefined;
   const record = nested?.get(tokenId);
   return record && nested
     ? { record, layout: 'nested', container: nested }
@@ -180,7 +179,7 @@ export function decodeTokenRecord(
 }
 
 /**
- * Delete the flat records naming Set `setId` — the members a removed Set
+ * Delete the flat records naming Set `setId`: the members a removed Set
  * leaves behind, or ORPHANS (records whose Set was removed concurrently) that
  * a Set re-created under the same id must not inherit. Call inside the
  * caller's transaction.

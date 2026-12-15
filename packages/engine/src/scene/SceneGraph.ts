@@ -15,7 +15,7 @@ import type {
  * `@repo/engine/scene/SceneGraph` closely so consumers (renderer, hooks)
  * don't see the switch.
  *
- * Backing store: `ydoc.getMap<Y.Map<unknown>>(nodesMapName)` — one Y.Map per
+ * Backing store: `ydoc.getMap<Y.Map<unknown>>(nodesMapName)`, one Y.Map per
  * node with prefixed keys (§3.4). POJO shadow cache (§4.3) keyed by node id
  * with structural sharing across component slots (§4.3.1).
  *
@@ -23,10 +23,10 @@ import type {
  * the `shadow` read mirror, and the five-phase `observeDeep` pipeline. Each
  * state-slice concern is delegated to a collaborator with a disjoint writer-set:
  *
- *   - `NodeIndex`               — `byParent` index + getAllNodes / sorted-children caches
- *   - `BatchSiblingAllocator`   — `sys:index` allocation + batch sibling cache
- *   - `RecentChanges`           — atomic dirty journal + independent metadata reads
- *   - `SubscriptionHub`         — subscriber sets + phase-5 fan-out
+ *   - `NodeIndex`: `byParent` index + getAllNodes / sorted-children caches
+ *   - `BatchSiblingAllocator`: `sys:index` allocation + batch sibling cache
+ *   - `RecentChanges`: atomic dirty journal + independent metadata reads
+ *   - `SubscriptionHub`: subscriber sets + phase-5 fan-out
  *   - `nodeWrites` / `collectionItems` / `observerBatch` (pure modules)
  *
  * Observer pipeline (§4.5): single `observeDeep` on the nodes map; phase-1
@@ -292,8 +292,8 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   }
 
   /** Index the freshly hydrated shadow as the rooted forest
-   *  `projectParentLinks` defines. Its first step — missing, non-string and
-   *  self parents become roots — is applied here directly. Once that is done
+   *  `projectParentLinks` defines. Its first step (missing, non-string and
+   *  self parents become roots) is applied here directly. Once that is done
    *  a forest whose every node is reachable from a root contains no cycle, so
    *  the projection would return exactly these links; only a document that
    *  fails the reachability count pays for the full projection's maps. */
@@ -643,8 +643,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
    * Inside a transaction it includes earlier writes in the same batch.
    */
   captureSettledChildOrder():
-    | ReadonlyMap<string | null, readonly string[]>
-    | undefined {
+    ReadonlyMap<string | null, readonly string[]> | undefined {
     return this.readState() === null
       ? this.nodeIndex.captureChildOrder()
       : undefined;
@@ -908,7 +907,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   /**
    * Every committed link is the node's own, and every pending one was checked
    * when it was written (`prepareHierarchyWrite`), so a parent's children are
-   * its committed ones less those that left, plus those that arrived — merged
+   * its committed ones less those that left, plus those that arrived: merged
    * by the transaction, never by projecting the whole scene.
    */
   private mergesPendingChildren(state: SceneTransaction): boolean {
@@ -979,7 +978,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   }
 
   /**
-   * Has the open transaction changed the effective hierarchy — anywhere, or
+   * Has the open transaction changed the effective hierarchy: anywhere, or
    * (with `nodeId`) along that node's ancestor chain? Node creation and
    * removal always count; otherwise only a written parent link that differs
    * from the committed one does (see `writtenParentLinkMoved`).
@@ -1018,7 +1017,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
 
   /**
    * Did a placement written in the open transaction move the node? Every
-   * placement write — a reorder included — restates the parent alongside the
+   * placement write, a reorder included, restates the parent alongside the
    * index (see `./hierarchyPlacement`), so a written placement alone does not
    * mean the node moved. While no link is projected the shadow holds every
    * node's raw parent exactly, so an equal written parent is no hierarchy
@@ -1199,7 +1198,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       );
     }
     if (node.components.radialShape) {
-      // Fail closed up-front (before any Yjs write) — a corrupt authoring node
+      // Fail closed up-front (before any Yjs write): a corrupt authoring node
       // is rejected without leaving partial state, mirroring constraints.
       decodeCanonicalRadialShape(
         node.components.radialShape.pointCount,
@@ -1315,7 +1314,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   /**
    * Delete only this node's own Y.Map entry without traversing descendants.
    * Use this in place of `removeNode` when all children have already been
-   * moved away (e.g. `unwrapContainer`) — especially when running inside an
+   * moved away (e.g. `unwrapContainer`), especially when running inside an
    * outer Yjs transaction where the `byParent` shadow index hasn't been
    * rebuilt yet and `collectDescendants` would return stale results.
    */
@@ -1388,11 +1387,11 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         const oldParentId =
           (readHierarchyParent(yNode) as string | null) ?? null;
         const sysIndex = this.batchSiblings.computeIndexAt(newParentId, index);
-        // One placement value (+ the legacy pair) — see hierarchyPlacement.
+        // One placement value (+ the legacy pair); see hierarchyPlacement.
         writeHierarchyPlacement(yNode, newParentId, sysIndex);
         writes.recordPlacement(id, { parentId: newParentId, index: sysIndex });
         // Batch sibling cache: the node leaves its old slot and lands at the
-        // new index — AFTER computeIndexAt, so a same-parent reposition sees
+        // new index; AFTER computeIndexAt, so a same-parent reposition sees
         // the same sibling set the live-scan path saw (self included).
         this.batchSiblings.drop(oldParentId, id);
         this.batchSiblings.drop(newParentId, id);
@@ -1406,7 +1405,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     this.assertNotNotifying('reorderChildren');
     let writes = 0;
     transact(this.ydoc, this.origin, () => {
-      // The reorder rewrites the parent's whole sys:index chain — drop the
+      // The reorder rewrites the parent's whole sys:index chain: drop the
       // batch sibling cache entry so a later nested computeIndexAt re-seeds
       // from the live (rewritten) state instead of the stale snapshot.
       this.batchSiblings.invalidateForReorder(parentId);
@@ -1494,8 +1493,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     transact(this.ydoc, this.origin, () => {
       const yNode = this.yNodes.get(id);
       const values = yNode?.get(COMPONENT_PROPERTIES) as
-        | Y.Map<string | boolean>
-        | undefined;
+        Y.Map<string | boolean> | undefined;
       if (!values?.has(defId)) return;
       values.delete(defId);
       this.recordWrites().recordComponent(id, 'componentProperties');
@@ -1885,7 +1883,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
 
   /**
    * The parent each moved node takes, when this batch keeps a complete,
-   * canonical forest canonical — or `null` when it may not (the forest is then
+   * canonical forest canonical, or `null` when it may not (the forest is then
    * projected whole). A batch qualifies when it only adds below an existing
    * parent, removes whole subtrees, and moves existing nodes onto a link that is its
    * own effective link: the new parent exists, survives the batch, and is not
@@ -1966,7 +1964,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     }
   }
 
-  /** Phase 1 — rebuild shadow cache + byParent index per NodeOp. */
+  /** Phase 1: rebuild shadow cache + byParent index per NodeOp. */
   private applyShadowChanges(
     batch: ObserverBatch,
     canReuseShadow: boolean,
@@ -2124,7 +2122,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     }
   }
 
-  /** Phase 1b — bump counters, drop stale caches. parentsAffected is computed
+  /** Phase 1b: bump counters, drop stale caches. parentsAffected is computed
    *  up front in `scanEvents` (phase purity: scan computes, apply applies). */
   private invalidateCaches(
     batch: ObserverBatch,
@@ -2143,7 +2141,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     this.nodeIndex.invalidateBatch(batch);
   }
 
-  /** Phase 2 — fire lifecycle hooks. */
+  /** Phase 2: fire lifecycle hooks. */
   private fireHooks(batch: ObserverBatch, hasStructural: boolean): void {
     const hooks = this.hooks;
     if (!hooks) return;

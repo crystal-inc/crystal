@@ -25,10 +25,10 @@ import type { AutomationProfile } from '../../core/runtime/automationProfile.ts'
  *
  * Split by which layer owns the invariant:
  *   - Runtime-pinned (WEB only, via WebDriver BiDi): `window`, `viewport`,
- *     `devicePixelRatio`, `theme` — `applyVisualProfile` sets these each run.
+ *     `devicePixelRatio`, `theme`; `applyVisualProfile` sets these each run.
  *   - Build-level: `bundledFontsOnly` + `animationsDisabled` come from the
  *     `build:e2e` bundle (no network font fetch, motion off), and `locale` from
- *     the browser/app launch — described here so the human baseline reviewer can
+ *     the browser/app launch; described here so the human baseline reviewer can
  *     confirm them, not re-applied at runtime.
  *
  * On the native macOS shell the window, DPR, and theme are owned by the built
@@ -44,7 +44,7 @@ export interface VisualPixelSize {
 export interface VisualProfile {
   /** OS window size in px (includes browser chrome on web). */
   readonly window: VisualPixelSize;
-  /** CSS layout viewport in px — the page's deterministic paint area. */
+  /** CSS layout viewport in px: the page's deterministic paint area. */
   readonly viewport: VisualPixelSize;
   /**
    * Expected canvas capture surface in px. In this editor the canvas is
@@ -141,7 +141,7 @@ const VISUAL_PROFILE_APPLIERS = Object.freeze({
  * WEB pins window size, CSS viewport + DPR, and color scheme through the
  * BiDi-backed `browser` commands. The native macOS shell exposes none of these
  * as runtime knobs (the app owns its window + theme), so there this is a
- * documented no-op — never a silently-faked resize.
+ * documented no-op, never a silently-faked resize.
  */
 export async function applyVisualProfile(
   target: Readonly<E2ETarget>,

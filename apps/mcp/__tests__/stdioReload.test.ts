@@ -257,7 +257,7 @@ test('an idle client updates after Crystal restarts its relay', async () => {
   }
 }, 30000);
 
-test('an update cannot silently move an existing client to a different document', async () => {
+test('an update cannot silently move an existing client to a different sign-in session', async () => {
   const fixture = new NativeFixture();
   let client: Client | undefined;
   try {
@@ -275,7 +275,7 @@ test('an update cannot silently move an existing client to a different document'
     assert.equal(disconnected.status, 204);
     await oldEditor.close();
     const other = await fixture.host(
-      await fixture.proof(randomUUID(), 'other-document'),
+      await fixture.proof(randomUUID(), 'other-session'),
     );
     // Suspend just the fixture relay. Its authenticated session still exists.
     const relay = fixture.child;
@@ -306,7 +306,7 @@ test('an update cannot silently move an existing client to a different document'
     await suspendedWrite;
     await install(
       installed.directory,
-      installed.source + '\n// updated while changing documents\n',
+      installed.source + '\n// updated while changing sign-in sessions\n',
     );
     await until(
       () => installed.changes() === 1,

@@ -6,7 +6,7 @@
 // GPU is interrupted, which no test can provoke on real hardware, so the only
 // way to pin what the channel does about it is to hand it a context that says it
 // happened. The same double covers the other two things a real GPU will not do
-// on demand — a query that stays unavailable for a while, and a context loss.
+// on demand: a query that stays unavailable for a while, and a context loss.
 import type {
   TimerQueryContext,
   TimerQueryHandle,
@@ -40,7 +40,7 @@ export class FakeTimerQueryContext implements TimerQueryContext {
   readonly queries: FakeQuery[] = [];
   /** How many times the extension was asked for. */
   extensionRequests = 0;
-  /** How many times `GPU_DISJOINT_EXT` was read — it clears on read. */
+  /** How many times `GPU_DISJOINT_EXT` was read. It clears on read. */
   disjointReads = 0;
 
   private readonly hasExtension: boolean;

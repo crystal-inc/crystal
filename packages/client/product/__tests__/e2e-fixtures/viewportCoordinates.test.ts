@@ -14,7 +14,7 @@ describe('E2E reserved-canvas viewport coordinates', () => {
 
   it('gives the same camera whether or not a space is docked beside the canvas', () => {
     // The reserved canvas is what the shell laid out, so it does not move when
-    // a space opens into the row — which is the whole point: a scenario asked
+    // a space opens into the row, which is the whole point: a scenario asked
     // for twice in one session has to be prepared the same way twice.
     const reserved = { x: 6, y: 42, width: 1188, height: 639 };
 

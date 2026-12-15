@@ -1,4 +1,4 @@
-// Stroke pass (B.4): the three stroke alignments — center / inside / outside —
+// Stroke pass (B.4): the three stroke alignments, center / inside / outside,
 // plus dashing, painted over the SAME local-space silhouette the fill pass
 // uses (`render/geometry.rs`), in stroke-array order with the fill pass's
 // opacity/blend chain.
@@ -6,46 +6,46 @@
 // STROKE-ALIGNMENT MECHANICS:
 //   * CENTER:  plain `PaintStyle::Stroke` draw of the silhouette at `width`.
 //   * INSIDE:  stroke at 2× width, clipped to the silhouette
-//     (`ClipOp::Intersect`) — the outer half of the doubled band is clipped
+//     (`ClipOp::Intersect`); the outer half of the doubled band is clipped
 //     away, leaving exactly `width` inside the outline.
 //   * OUTSIDE: stroke at 2× width into an offscreen layer, then erase the
-//     shape's interior with `BlendMode::Clear` — leaving exactly `width`
+//     shape's interior with `BlendMode::Clear`, leaving exactly `width`
 //     outside the outline. Rect-family shapes (plain rrect silhouette, no
 //     squircle smoothing) take a `draw_drrect(outer, inner)` fast path
 //     instead (no layer).
 //   NOT HANDLED HERE: no blur/sigma plumbing (effects are B.5), and
-//   dash intervals are NEVER derived from the doubled stroke width — see the
+//   dash intervals are NEVER derived from the doubled stroke width; see the
 //   dash note below. Folding dashing into the stroke paint would make it see
 //   the doubled width.
 //
-// DASH (decision D7): intervals are arc length along the NOMINAL silhouette —
+// DASH (decision D7): intervals are arc length along the NOMINAL silhouette;
 // alignment shifts the stroke's THICKNESS placement only, never the dash
 // pattern's path. Skia's `dash_path_effect` dashes the contour BEFORE
 // stroking, so passing the nominal intervals unchanged with the doubled
 // inside/outside width keeps the rhythm identical across alignments (pinned
 // by the inside-vs-center pixel-compare test). We do NOT fit-normalize
-// the pattern to close the contour — a dash can straddle
+// the pattern to close the contour: a dash can straddle
 // the path seam. The v2 wire now carries PER-STROKE dash (`stroke.dash` +
-// `stroke.dash_phase` + `stroke.cap`) — the paint walk builds each stroke's
+// `stroke.dash_phase` + `stroke.cap`): the paint walk builds each stroke's
 // `DashPattern` from those fields. The optional `dash` override argument still
 // exists for B.6's slice marker + tests (a SHAPE-WIDE dash applied to every
 // stroke); when `None`, each stroke uses its own wire dash.
 //
 // OPEN PATHS (parity matrix §3): inside/outside on
-// an open contour degrade to CENTER — there is no interior to clip against
+// an open contour degrade to CENTER. There is no interior to clip against
 // or erase. A `path` kind mixing closed and open sub-paths counts as closed
 // iff ALL sub-paths are closed (documented simplification).
 //
 // ARROWHEADS (B.5): NOTE a dashed arrow SHAFT is newly reachable in v2 (TS
-// ArrowShape bypassed drawStrokes entirely, so arrows were never dashed) —
+// ArrowShape bypassed drawStrokes entirely, so arrows were never dashed);
 // a re-baseline superset, heads stay solid via the pre-dash paint clone.
 // An arrow's per-end heads draw here, AFTER each stroke's
-// shaft and with that stroke's paint (`render/arrows.rs` — the ArrowShape.ts
+// shaft and with that stroke's paint (`render/arrows.rs`: the ArrowShape.ts
 // port; constants + direction + the documented `circle` choice live there).
 //
 // OUTSIDE CORNERS: a ROUNDED corner's outer radius grows by the
 // stroke width (`r + w`); a SHARP (r = 0) corner stays sharp. Unconditional
-// `r + w` would round the outer corners of sharp rects — diverging from our
+// `r + w` would round the outer corners of sharp rects, diverging from our
 // own layer route (whose default miter join keeps sharp
 // corners sharp).
 
@@ -73,10 +73,10 @@ fn skia_cap(cap: StrokeCap) -> SkCap {
     }
 }
 
-/// Dash pattern in NOMINAL silhouette arc-length units (D7 — never scaled by
+/// Dash pattern in NOMINAL silhouette arc-length units (D7: never scaled by
 /// the alignment's width doubling). `intervals` follows Skia's contract: even
 /// count of on/off lengths; `phase` is the offset into the pattern at the
-/// contour start. INTERNAL API — not on the v2 wire (see module note).
+/// contour start. INTERNAL API: not on the v2 wire (see module note).
 #[derive(Clone, Copy, Debug)]
 pub struct DashPattern<'a> {
     pub intervals: &'a [f32],
@@ -84,7 +84,7 @@ pub struct DashPattern<'a> {
 }
 
 /// Draw every VISIBLE stroke of one shape into `canvas` (whose matrix already
-/// carries the tile transform AND the shape's world matrix) in LOCAL space —
+/// carries the tile transform AND the shape's world matrix) in LOCAL space:
 /// the un-dashed entry the tile paint walk calls (the wire has no dash).
 pub fn draw_shape_strokes(
     canvas: &Canvas,
@@ -128,7 +128,7 @@ pub fn draw_shape_strokes_dashed(
     };
     let closed = silhouette_is_closed(shape);
     // Arrowheads (B.5, ArrowShape.ts): data-driven off the polyline's per-end
-    // kinds — only line/arrow carry `points`, and the wire writes
+    // kinds; only line/arrow carry `points`, and the wire writes
     // ENDPOINT_NONE for lines, so this fires for arrows with heads only.
     let heads = shape.points.as_ref().filter(|p| {
         p.points.len() >= 2
@@ -147,8 +147,8 @@ pub fn draw_shape_strokes_dashed(
         // PAINT BREAKDOWN: one stroke pass drawn.
         crate::metrics::with_paint(|p| p.strokes = p.strokes.saturating_add(1));
         // The stroke's blend is applied via `apply_user_blend` at EACH paint
-        // site below (not precomputed as a native mode) so linear-burn — which
-        // rides a custom blender, not a `SkBlendMode` — is honored on every
+        // site below (not precomputed as a native mode) so linear-burn (which
+        // rides a custom blender, not a `SkBlendMode`) is honored on every
         // route: per-side fill, alignment arms, arrowheads, and the outside layer.
         // A per-side ring carries only its widest side's width; its other sides can be hairlines.
         let thickness = if stroke.border_contour.is_some() {
@@ -167,7 +167,7 @@ pub fn draw_shape_strokes_dashed(
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
 
         // PER-SIDE stroke (task 4.7): the engine transported a precomputed
-        // even-odd `[outer, inner]` border contour — FILL it with the stroke
+        // even-odd `[outer, inner]` border contour; FILL it with the stroke
         // paint instead of Skia-stroking the silhouette. This is the ONE
         // seam that makes different top/right/bottom/left widths (and CSS
         // elliptical corners) paint seamlessly; render-core re-derives no
@@ -185,7 +185,7 @@ pub fn draw_shape_strokes_dashed(
         // Clone the prepared paint for this stroke's arrowheads BEFORE the
         // alignment arms mutate it (style/width/dash); heads draw after the
         // shaft below, once per stroke (the ArrowShape.ts per-stroke loop),
-        // with the same shader/opacity chain — gradients included.
+        // with the same shader/opacity chain: gradients included.
         let head_paint = heads.map(|_| {
             let mut p = paint.clone();
             apply_user_blend(&mut p, stroke.blend_mode);
@@ -206,7 +206,7 @@ pub fn draw_shape_strokes_dashed(
         };
         let cap = stroke.cap;
 
-        // Open contours have no interior to clip/erase against — inside and
+        // Open contours have no interior to clip/erase against: inside and
         // outside degrade to center (matrix §3).
         let position = if closed {
             stroke.position
@@ -241,7 +241,7 @@ pub fn draw_shape_strokes_dashed(
                 canvas.restore();
             }
             StrokePosition::Outside => {
-                // The drrect ring is a FILL — a dash needs real stroke
+                // The drrect ring is a FILL: a dash needs real stroke
                 // geometry, so dashed outside always takes the layer route.
                 let rings = if effective_dash.is_none() {
                     rect_family_rings(shape, eff, stroke.width)
@@ -266,7 +266,7 @@ pub fn draw_shape_strokes_dashed(
             }
         }
 
-        // Heads AFTER the shaft (on top), per stroke — ArrowShape.ts order.
+        // Heads AFTER the shaft (on top), per stroke: ArrowShape.ts order.
         if let (Some(points), Some(hp)) = (heads, head_paint) {
             draw_polyline_arrowheads(canvas, points, &hp);
         }
@@ -333,7 +333,7 @@ pub(crate) fn stroke_outline(
 
 /// Configure stroke style + width + cap + the optional dash effect on `paint`.
 /// `dash_path_effect::new` returns `None` on a malformed pattern (odd
-/// interval count, all-zero) — that falls back to a solid stroke. The cap
+/// interval count, all-zero). That falls back to a solid stroke. The cap
 /// shapes both the dash-segment ends AND (for a solid stroke) the open-contour
 /// line ends.
 /// `pub(crate)`: also consumed by the slice marker pass (`render/paint.rs`,
@@ -358,7 +358,7 @@ pub(crate) fn set_stroke_geometry(
 ///
 /// The per-stroke blend mode goes on the LAYER paint, not the stroke paint:
 /// inside the layer the destination is transparent, so blending there would
-/// be wrong (e.g. CSS multiply over Da=0 passes src through — the stroke
+/// be wrong (e.g. CSS multiply over Da=0 passes src through: the stroke
 /// would composite as `normal`). The stroke draws SrcOver into the layer; the
 /// restore composites the isolated ring against the scene with `mode` (routed
 /// through `apply_user_blend`, so linear-burn's custom blender composites the
@@ -379,7 +379,7 @@ fn draw_outside_layer(
     set_stroke_geometry(&mut paint, width * 2.0, cap, dash);
     canvas.draw_path(path, &paint);
 
-    // Erase the interior (the inner half of the doubled band) — fill the
+    // Erase the interior (the inner half of the doubled band): fill the
     // silhouette with Clear, leaving exactly `width` outside the outline.
     let mut clear = Paint::default();
     clear.set_anti_alias(true);
@@ -442,7 +442,7 @@ mod tests {
         }
     }
 
-    /// 100×100 rect at world (50, 50) — edges at 50 and 150 on both axes.
+    /// 100×100 rect at world (50, 50): edges at 50 and 150 on both axes.
     fn base_rect() -> Shape {
         Shape {
             id: 1,
@@ -508,7 +508,7 @@ mod tests {
         px
     }
 
-    /// The full RGBA buffer of a surface — for byte-identity comparisons.
+    /// The full RGBA buffer of a surface, for byte-identity comparisons.
     fn surface_rgba(surface: &mut Surface) -> Vec<u8> {
         let image = surface.image_snapshot();
         let info = skia_safe::ImageInfo::new(
@@ -528,7 +528,7 @@ mod tests {
         buf
     }
 
-    /// Per-channel closeness (±tol) — device AA / premul round-trips.
+    /// Per-channel closeness (±tol): device AA / premul round-trips.
     fn assert_px_close(got: [u8; 4], want: [u8; 4], tol: i16, ctx: &str) {
         for (i, (&g, &w)) in got.iter().zip(want.iter()).enumerate() {
             let d = (g as i16 - w as i16).abs();
@@ -542,7 +542,7 @@ mod tests {
     // ── per-side border fill (task 4.7) ──────────────────────────────────
 
     /// A closed axis-aligned rectangular sub-path (four straight corners) in
-    /// LOCAL space — one contour of a per-side border ring.
+    /// LOCAL space: one contour of a per-side border ring.
     fn rect_sub_path(l: f32, t: f32, r: f32, b: f32) -> SubPath {
         let v = |x: f32, y: f32| PathVertex {
             x,
@@ -597,7 +597,7 @@ mod tests {
             cap: StrokeCap::Butt,
             opacity: 1.0,
             // Scalar width the wire also carries (the max side). Irrelevant to the
-            // FILL path — set small so a NON-filling fallback (Skia-stroking the
+            // FILL path: set small so a NON-filling fallback (Skia-stroking the
             // silhouette) would paint a visibly different 1px band, keeping the
             // red→green distinction unambiguous.
             width: 1.0,
@@ -616,13 +616,13 @@ mod tests {
         // Rect at world (50, 50), 100×100 → local = world − 50. The engine
         // transported a per-side border ring (top 12 / right 4 / bottom 8 /
         // left 6); render-core FILLS that even-odd contour with the stroke
-        // paint — no Skia stroke, no dash.
+        // paint: no Skia stroke, no dash.
         let mut s = base_rect();
         s.strokes = vec![per_side_stroke(RED)];
         let mut surface = stroke_surface(&s, None);
 
         // Top band ~5px deep (local y 5.5): PAINTED. A non-filling fallback would
-        // Skia-stroke the 1px scalar width and leave this EMPTY — the load-bearing
+        // Skia-stroke the 1px scalar width and leave this EMPTY: the load-bearing
         // red→green discriminator.
         assert_px_close(
             read_px(&mut surface, 100, 55),
@@ -672,14 +672,14 @@ mod tests {
         let mut s = base_rect();
         s.strokes = vec![solid_stroke(RED, 8.0, StrokePosition::Center)];
         let mut surface = stroke_surface(&s, None);
-        // (47, 100): pixel center 47.5 — 2.5px OUTSIDE the edge → covered.
+        // (47, 100): pixel center 47.5; 2.5px OUTSIDE the edge → covered.
         assert_px_close(
             read_px(&mut surface, 47, 100),
             [255, 0, 0, 255],
             3,
             "outside half",
         );
-        // (52, 100): pixel center 52.5 — 2.5px INSIDE the edge → covered.
+        // (52, 100): pixel center 52.5; 2.5px INSIDE the edge → covered.
         assert_px_close(
             read_px(&mut surface, 52, 100),
             [255, 0, 0, 255],
@@ -737,7 +737,7 @@ mod tests {
             3,
             "8px outside",
         );
-        // Just-inside-edge (52, 100): center 52.5 — shape interior → EMPTY.
+        // Just-inside-edge (52, 100): center 52.5; shape interior → EMPTY.
         assert_eq!(
             read_px(&mut surface, 52, 100),
             [0, 0, 0, 0],
@@ -761,7 +761,7 @@ mod tests {
     #[test]
     fn outside_stroke_on_sharp_rect_keeps_sharp_corners() {
         // r=0, w=8 outside: the outer ring is a square frame [42, 158]² minus
-        // [50, 150]² — corners stay SHARP. Pixel (43, 43), center (43.5, 43.5),
+        // [50, 150]²; corners stay SHARP. Pixel (43, 43), center (43.5, 43.5),
         // is 1.5px inside both outer edges → covered. Under unconditional
         // r + w growth (outer radius 8, arc center (50, 50)) the same pixel
         // sits at dist 6.5·√2 ≈ 9.19 > 8 → would be cut away.
@@ -831,7 +831,7 @@ mod tests {
     fn dash_rhythm_is_identical_between_center_and_inside() {
         // w=4, dash 10/5. The silhouette (rect path, starts at the TL corner,
         // clockwise) is the SAME nominal contour for both alignments, so the
-        // on/off pattern along the top edge must be pixel-identical — only
+        // on/off pattern along the top edge must be pixel-identical: only
         // the thickness placement differs. A dash derived from the DOUBLED
         // inside width (intervals ×2) would shift every gap (e.g. arc 12.5,
         // x = 62, flips off→on) and fail the per-column compare.
@@ -900,7 +900,7 @@ mod tests {
     fn dash_rhythm_from_wire_is_identical_between_center_and_inside() {
         // Same invariant as `dash_rhythm_is_identical_between_center_and_inside`,
         // but the dash is carried on the STROKE itself (the v2 wire path) with
-        // NO override argument — proving the paint walk builds each stroke's
+        // NO override argument, proving the paint walk builds each stroke's
         // DashPattern from `stroke.dash` / `stroke.dash_phase`.
         let dashed = |position| {
             let mut s = base_rect();
@@ -943,7 +943,7 @@ mod tests {
 
     #[test]
     fn round_cap_dotted_from_wire_paints_dots_where_butt_paints_nothing() {
-        // A `[0, gap]` pattern renders as dots ONLY with a round cap — each
+        // A `[0, gap]` pattern renders as dots ONLY with a round cap: each
         // zero-length "on" segment becomes a round dot of diameter = width.
         // With a butt cap the zero-length dashes have no extent → empty.
         // Dot centers sit at arc 0, 12, 24, … along the top edge (world x = 50 + arc).
@@ -1019,7 +1019,7 @@ mod tests {
             surface_rgba(&mut outside_s),
             "outside == center on open path"
         );
-        // Sanity: the line actually painted — band y ∈ [96, 104] at w=8.
+        // Sanity: the line actually painted; band y ∈ [96, 104] at w=8.
         assert_px_close(
             read_px(&mut center_s, 100, 98),
             [255, 0, 0, 255],
@@ -1105,7 +1105,7 @@ mod tests {
     #[test]
     fn gradient_stroke_resolves_against_local_bounds() {
         // Left→right red→blue linear gradient on a center stroke: the
-        // gradient box is the shape's LOCAL (0,0,w,h) — left band reads the
+        // gradient box is the shape's LOCAL (0,0,w,h); left band reads the
         // red end, right band the blue end (t clamped past the endpoints).
         let mut s = base_rect();
         s.strokes = vec![Stroke {
@@ -1208,7 +1208,7 @@ mod tests {
             [0.5, 0.5, 0.5, 1.0],
             [0.5, 0.5, 0.5, 1.0],
         );
-        // opaque-over-opaque: G clamps to 0, B survives — per-channel darkening.
+        // opaque-over-opaque: G clamps to 0, B survives; per-channel darkening.
         check(
             "opaque-over-opaque",
             [0.5, 0.5, 0.9, 1.0],

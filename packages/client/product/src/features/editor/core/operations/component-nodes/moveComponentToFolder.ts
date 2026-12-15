@@ -7,7 +7,7 @@ import { renameComponentNode } from './renameComponentNode';
 /**
  * File a component in a folder of the Components panel. A folder is the path
  * in a component's name, so this renames `Old/Path/Button` to
- * `New/Path/Button` — on whichever page the component lives — as one undo
+ * `New/Path/Button`, on whichever page the component lives, as one undo
  * step. `folder` '' is the file's root.
  */
 export async function moveComponentToFolder(

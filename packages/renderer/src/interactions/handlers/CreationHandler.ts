@@ -40,6 +40,7 @@ import {
   type ContainedSiblingCaptureActivation,
   type ReversibleSiblingReparent,
 } from '@repo/engine/operations';
+import { measureSnapWriteError } from '@repo/engine/snapping';
 import { hasAutoLayout } from '@repo/engine/layout';
 import type {
   CanvasHistoryReceipt,
@@ -155,8 +156,7 @@ interface AuthoredCreationLifecycle {
   readonly containedSiblingCaptureActivation: ContainedSiblingCaptureActivation | null;
   /** Persists the settled node's creation defaults, as a transform commit does. */
   readonly creationPropertyCapture:
-    | ((targets: readonly SceneTarget[]) => void)
-    | null;
+    ((targets: readonly SceneTarget[]) => void) | null;
   latestPatch: AuthoredGeometryPatch;
 }
 
@@ -401,7 +401,7 @@ export class CreationHandler extends BaseInputHandler {
   onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): Promise<void> {
     // A cancellation settles exactly as Escape does: the node is already in the
     // document and stays, and a text box goes on to open its editor. The one
-    // thing it does NOT do is hand the tool back — that belongs to finishing a
+    // thing it does NOT do is hand the tool back. That belongs to finishing a
     // stroke on purpose, and the pointer here was taken away.
     //
     // Every cancellation reason arrives as a normalized `pointercancel` (see
@@ -681,11 +681,17 @@ export class CreationHandler extends BaseInputHandler {
           : rawPatch.transform,
       };
       const origin = this.localCreationPoint({ x: 0, y: 0 });
-      this.snapSession?.publishFinalBounds({
-        ...patch.transform,
-        x: patch.transform.x - origin.x,
-        y: patch.transform.y - origin.y,
+      const worldBox = (transform: typeof rawPatch.transform) => ({
+        x: transform.x - origin.x,
+        y: transform.y - origin.y,
+        width: transform.width,
+        height: transform.height,
       });
+      const written = worldBox(patch.transform);
+      this.snapSession?.publishFinalBounds(
+        written,
+        measureSnapWriteError(worldBox(rawPatch.transform), written),
+      );
       return patch;
     }
     const start = { x: this.startX, y: this.startY };
@@ -1251,7 +1257,7 @@ export class CreationHandler extends BaseInputHandler {
     // Creation-tool entry is intentional only ON the block itself. The shared
     // grab resolver also has a small accessibility padding halo; that halo must
     // not turn an empty-canvas creation click into editing. So the question is
-    // the grab resolver's own measurement asked with NO allowance at all —
+    // the grab resolver's own measurement asked with NO allowance at all,
     // rather than a second description of where the block is, which is how this
     // and the grab came to disagree the moment one of them learned to turn.
     if (nodeHitDistance(graph, hitNodeId, worldPoint) !== 0) return null;

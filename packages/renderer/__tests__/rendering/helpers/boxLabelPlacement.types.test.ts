@@ -10,14 +10,14 @@ import type { OrientedLabelBox } from '../../../src/rendering/helpers/boxLabelPl
  * entry point: every label placement describes its box as one of these records,
  * and `resolveBoxLabelPlacement` forwards the record's `skew` straight into
  * `getRotatedCornersWorld`. Making the field OPTIONAL would restore exactly the
- * silence the engine's rule removes — every construction site would compile
+ * silence the engine's rule removes: every construction site would compile
  * without a shear, each label would anchor to the corner of an unsheared box,
  * and the entry point's own rule would never see it.
  *
  * This is stronger than the forwarding-function arity check it replaces: the
  * record is the shared vocabulary, so a required field makes the compiler visit
  * every construction site there will ever be, including the one written
- * tomorrow — which is precisely what a runtime test cannot do, since it can only
+ * tomorrow, which is precisely what a runtime test cannot do, since it can only
  * exercise the call sites someone thought of.
  *
  * Two assertions because an optional field fails them differently: it drops out

@@ -85,9 +85,9 @@ function PdfTextCopy({ children }: { children: ReactNode }) {
       tabIndex={0}
       className='size-full outline-none'
       onPointerDownCapture={(event) => {
-        if (
-          !(event.target instanceof Element && event.target.closest('button'))
-        )
+        if (!(
+          event.target instanceof Element && event.target.closest('button')
+        ))
           root.current?.focus({ preventScroll: true });
       }}
       onCopy={(event) => {

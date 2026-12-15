@@ -8,7 +8,7 @@
  * The panel, because the control's own semantics are worthless if the panel
  * stops offering it: an earlier suite rendered the field in isolation, and
  * deleting the render site inside `AppearanceInputs` left every test green.
- * Reaching it the way a reader does — select a node, open Appearance — is what
+ * Reaching it the way a reader does (select a node, open Appearance) is what
  * makes that a failure.
  *
  * The document, because a mocked hook can only prove the component calls it.
@@ -35,8 +35,8 @@ type User = ReturnType<typeof userEvent.setup>;
 /**
  * Two Token Theme Groups, two Token Themes each.
  *
- * Two Groups because the multi-select promise — a node overrides Groups
- * INDEPENDENTLY — cannot be stated with one, and two Themes per Group because
+ * Two Groups because the multi-select promise, a node overrides Groups
+ * INDEPENDENTLY, cannot be stated with one, and two Themes per Group because
  * "replaces within a Group" needs a second one to replace with.
  *
  * `Scheme` rather than `Appearance`, which is the name of the section the
@@ -80,7 +80,7 @@ function seedTokenThemes(doc: WorkspaceDoc): void {
   });
 }
 
-/** No Token Theme Groups at all — the document a fresh workspace is. */
+/** No Token Theme Groups at all: the document a fresh workspace is. */
 function seedNothing(): void {}
 
 interface PanelOptions {
@@ -88,7 +88,7 @@ interface PanelOptions {
   readonly seed?: (doc: WorkspaceDoc) => void;
   /** The node's own overrides, as a document that already carries them would. */
   readonly overrides?: Readonly<Record<string, string>>;
-  /** The document's active Token Themes — what an un-overridden node inherits. */
+  /** The document's active Token Themes: what an un-overridden node inherits. */
   readonly activeThemes?: Readonly<Record<string, string>>;
   /** Extra sibling frames to create and select alongside the first node. */
   readonly extraContainers?: number;
@@ -139,7 +139,7 @@ async function renderPanel(options: PanelOptions = {}) {
   });
 }
 
-/** The control is inside Appearance — opened only if it was closed. */
+/** The control is inside Appearance: opened only if it was closed. */
 async function openAppearance(user: User): Promise<void> {
   const toggle = screen.getByRole('button', { name: 'Appearance' });
   if (toggle.getAttribute('aria-expanded') !== 'true') await user.click(toggle);
@@ -148,14 +148,14 @@ async function openAppearance(user: User): Promise<void> {
 const themeControl = (): HTMLElement =>
   screen.getByRole('combobox', { name: 'Theme overrides' });
 
-/** The trigger's own text — the summary the control reports its state with. */
+/** The trigger's own text: the summary the control reports its state with. */
 const summary = (): string => themeControl().textContent ?? '';
 
 /**
  * Pick `name` in the Theme-override menu.
  *
  * The menu STAYS OPEN across picks (that is what `multiple` means), so it is
- * opened only when closed — the same shape the Tokens panel's active-Themes
+ * opened only when closed: the same shape the Tokens panel's active-Themes
  * control is driven with, because it is the same control.
  */
 async function pickTheme(user: User, name: string): Promise<void> {
@@ -304,7 +304,7 @@ describe('Token Theme override in the properties panel', () => {
   });
 });
 
-describe('Token Theme override — stale references', () => {
+describe('Token Theme override: stale references', () => {
   /** A Group still listing a Token Theme the document no longer holds. */
   function seedWithDeletedTheme(doc: WorkspaceDoc): void {
     seedTokenThemes(doc);
@@ -319,8 +319,8 @@ describe('Token Theme override — stale references', () => {
 
     await openAppearance(user);
 
-    // The stale override is not reported as an override — there is nothing to
-    // name — so the summary falls through to the nothing-to-report branch.
+    // The stale override is not reported as an override (there is nothing to
+    // name) so the summary falls through to the nothing-to-report branch.
     expect(summary()).toContain('Select theme override');
 
     await user.click(themeControl());
@@ -335,8 +335,8 @@ describe('Token Theme override — stale references', () => {
    * One Group whose whole membership dangles, beside one that resolves.
    *
    * Two Groups, because a document whose ONLY Group has lost its Themes leaves
-   * the control `disabled` (see the case after next) and the menu never opens
-   * — a populated neighbour is what makes the empty one reachable at all.
+   * the control `disabled` (see the case after next) and the menu never opens:
+   * a populated neighbour is what makes the empty one reachable at all.
    */
   function seedOneEmptyGroup(doc: WorkspaceDoc): void {
     doc.tokenStore.addTokenThemeGroup({
@@ -372,7 +372,7 @@ describe('Token Theme override — stale references', () => {
   });
 
   /**
-   * KNOWN DEFECT — `it.fails` states the CORRECT behaviour and records that the
+   * KNOWN DEFECT: `it.fails` states the CORRECT behaviour and records that the
    * product does not have it, so this goes red the moment it is fixed and can
    * be flipped to a plain `it`. Reported rather than repaired: the fix is a
    * change to `TokenThemeOverrideField`'s behaviour, which is not this suite's

@@ -97,7 +97,7 @@ export function commitImportPlan(
         });
       }
       // One flat root holds every token, so an id already live elsewhere would
-      // be silently MOVED by this write — refuse it before anything is written.
+      // be silently MOVED by this write: refuse it before anything is written.
       if (
         !replaceExisting &&
         getTokenLocation(internals, tokenId).kind !== 'Missing'

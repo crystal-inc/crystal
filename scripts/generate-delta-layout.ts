@@ -2,7 +2,7 @@
  * Generates the delta-boundary binary layout from the single schema source
  * (packages/render-core/schema/delta-v2.json) into BOTH a TS writer module and
  * a Rust reader module. Field offsets/sizes are DERIVED from the field types so
- * a schema change re-flows the layout on both sides — the TS and Rust readers
+ * a schema change re-flows the layout on both sides: the TS and Rust readers
  * can never drift because they share one computed table.
  *
  * Emission scope: CORE offsets + wire enums (kinds, paints, effects, blends,
@@ -44,7 +44,7 @@ const rustV2Out = join(
   'generated_layout_v2.rs',
 );
 
-const HEADER_V2 = '// GENERATED — edit schema/delta-v2.json';
+const HEADER_V2 = '// GENERATED: edit schema/delta-v2.json';
 
 // ---------------------------------------------------------------------------
 // Schema types
@@ -68,7 +68,7 @@ interface Field {
   bits?: string[];
 }
 
-// Byte size per field type. Single source — offset derivation branches on this.
+// Byte size per field type. Single source: offset derivation branches on this.
 const TYPE_SIZE: Record<FieldType, number> = {
   u8: 1,
   u16: 2,
@@ -179,7 +179,7 @@ function rustFlagConsts(recordName: string, fields: Field[]): string {
 }
 
 // ---------------------------------------------------------------------------
-// Schema v2 — CORE offsets + wire enums + view constants ONLY. No writer or
+// Schema v2: CORE offsets + wire enums + view constants ONLY. No writer or
 // reader functions are emitted: the variable-section writer (TS) and reader
 // (Rust) are hand-written against these constants.
 // ---------------------------------------------------------------------------
@@ -283,7 +283,7 @@ const RADIAL_RECORD_SIZE = radialRecord.size;
 const INSTANCE_OVERRIDE_HEADER_SIZE = instanceOverrideHeader.size;
 const INSTANCE_OVERRIDE_RECORD_SIZE = instanceOverrideRecord.size;
 
-// TEXT section sub-records — fixed layouts (the trailing UTF-8 blob is variable
+// TEXT section sub-records: fixed layouts (the trailing UTF-8 blob is variable
 // and hand-walked by the reader). Each lays out back-to-back from offset 0.
 const textContainerHeader = layout(schemaV2.textLayout.containerHeader);
 const textParagraphHeader = layout(schemaV2.textLayout.paragraphHeader);
@@ -293,7 +293,7 @@ const TEXT_CONTAINER_HEADER_SIZE = textContainerHeader.size;
 const TEXT_PARAGRAPH_HEADER_SIZE = textParagraphHeader.size;
 const TEXT_SPAN_RECORD_SIZE = textSpanRecord.size;
 
-// CHROME channel sub-records — fixed layouts (the trailing UTF-8 blob holding
+// CHROME channel sub-records: fixed layouts (the trailing UTF-8 blob holding
 // label texts + cursor names is variable and hand-walked by the reader, indexed
 // by each record's *ByteLen). Each lays out back-to-back from offset 0.
 const chromeHeader = layout(schemaV2.chromeLayout.chromeHeader);
@@ -352,7 +352,7 @@ const MAGIC_V2_LE =
     (magicBytesV2[3] << 24)) >>>
   0;
 
-/** TS object key — quoted when not a valid identifier (e.g. 'pass-through'). */
+/** TS object key: quoted when not a valid identifier (e.g. 'pass-through'). */
 function tsKey(name: string): string {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : `'${name}'`;
 }
@@ -520,7 +520,7 @@ export const POSITION_OFFSETS = {
 ${positionOffsetEntries}
 } as const;
 
-// Fixed RADIAL section record — polygon/star parametric shape data.
+// Fixed RADIAL section record: polygon/star parametric shape data.
 export const RADIAL_RECORD_SIZE = ${RADIAL_RECORD_SIZE};
 export const RADIAL_OFFSETS = {
 ${radialOffsetEntries}
@@ -558,13 +558,13 @@ export const BLEND_MODES = {
 ${tsDictEntries(schemaV2.blendModes)}
 } as const;
 
-// UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
+// UPSERT v2 sectionMask bits, which variable sections follow the CORE block.
 export const SECTION_BITS = {
 ${tsDictEntries(schemaV2.sectionBits)}
 } as const;
 
 // Section sub-enums (stroke alignment, endpoints, path vertex types, fill
-// rules, image fits) — shared with the Rust reader through this one schema.
+// rules, image fits): shared with the Rust reader through this one schema.
 export const STROKE_POSITIONS = {
 ${tsDictEntries(schemaV2.strokePositions)}
 } as const;
@@ -1001,7 +1001,7 @@ pub const REMOVE_SIZE: usize = ${REMOVE_V2_SIZE};
 pub const POSITION_RECORD_SIZE: usize = ${POSITION_RECORD_SIZE};
 ${positionOffsetConsts}
 
-// Fixed RADIAL section record — polygon/star parametric shape data.
+// Fixed RADIAL section record: polygon/star parametric shape data.
 pub const RADIAL_RECORD_SIZE: usize = ${RADIAL_RECORD_SIZE};
 ${radialOffsetConsts}
 ${radialFlagConsts}
@@ -1023,11 +1023,11 @@ ${rustDictConsts('EFFECT', schemaV2.effectTypes, 'u8')}
 
 ${rustDictConsts('BLEND', schemaV2.blendModes, 'u8')}
 
-// UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
+// UPSERT v2 sectionMask bits, which variable sections follow the CORE block.
 ${rustDictConsts('SECTION_BIT', schemaV2.sectionBits, 'u16')}
 
 // Section sub-enums (stroke alignment, endpoints, path vertex types, fill
-// rules, image fits) — shared with the TS writer through this one schema.
+// rules, image fits): shared with the TS writer through this one schema.
 ${rustDictConsts('STROKE_POSITION', schemaV2.strokePositions, 'u8')}
 
 ${rustDictConsts('STROKE_CAP', schemaV2.strokeCaps, 'u8')}
@@ -1248,7 +1248,7 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_BYTELEN, 8);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
-        // CHROME channel — fixed-record sizes + key offsets + flag bits.
+        // CHROME channel: fixed-record sizes + key offsets + flag bits.
         assert_eq!(CHROME_HEADER_SIZE, 44);
         assert_eq!(CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT, 36);
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, 40);
@@ -1375,7 +1375,7 @@ mod tests {
 }
 
 // ---------------------------------------------------------------------------
-// Write all generated files (deterministic — idempotent output).
+// Write all generated files (deterministic: idempotent output).
 // ---------------------------------------------------------------------------
 
 function writeGenerated(path: string, contents: string): void {

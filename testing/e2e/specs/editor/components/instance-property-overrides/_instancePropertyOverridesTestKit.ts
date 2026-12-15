@@ -444,10 +444,7 @@ export async function selectComponentSet(harness: Harness): Promise<void> {
 export async function addToComponentThroughInspector(
   harness: Harness,
   item:
-    | 'Variant'
-    | 'Boolean property'
-    | 'Text property'
-    | 'Instance swap property',
+    'Variant' | 'Boolean property' | 'Text property' | 'Instance swap property',
 ): Promise<void> {
   const trigger = await waitForUniqueByAccessibleName(
     harness.target,
@@ -598,9 +595,9 @@ export async function selectInstances(
   for (const name of names.slice(1)) {
     await harness.input.clickBounds(
       await elementBounds(await topLevelLayerRow(harness, name)),
-      {
-        whileHolding: ['Shift'],
-      },
+      // Shift on a Layers row selects the range from the anchor, so add each
+      // row on its own with Cmd/Ctrl.
+      { whileHolding: ['Meta'] },
     );
   }
   await harness.editor.waitForSelectedNames(names);
@@ -629,8 +626,8 @@ async function actionableMenuItem(
             );
         // One item at a time: a WebDriver session runs one command at a time
         // (W3C WebDriver §8 request queue, §15.6 note), WebKit's remote end
-        // does not enforce it — https://bugs.webkit.org/show_bug.cgi?id=323444
-        // — and this suite has measured two concurrent lookups coming back
+        // does not enforce it (https://bugs.webkit.org/show_bug.cgi?id=323444)
+        // and this suite has measured two concurrent lookups coming back
         // crossed. A crossed menu item here activates the wrong action.
         const described: {
           item: (typeof namedItems)[number];

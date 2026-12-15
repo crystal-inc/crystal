@@ -81,19 +81,20 @@ afterEach(() => {
   clearLiveTestScene();
 });
 
-describe('Layout section — min/max size limits on a layout child', () => {
-  it('shows the limits once, disabled with the rest of the child when it is locked', async () => {
-    const { user } = await renderChild({ max: 200 }, { locked: true });
+describe('Layout section: min/max size limits on a layout child', () => {
+  it('shows the limits once, editable on a locked child: a lock protects the canvas only', async () => {
+    const { user, readChild } = await renderChild({ max: 200 }, { locked: true });
     const toggles = screen.getAllByRole('button', {
       name: 'Toggle size limits',
     });
     expect(toggles).toHaveLength(1);
-    expect(toggles[0]!.closest('fieldset[disabled]')).not.toBeNull();
-    const input = screen.getByLabelText('Max width');
-    expect(input.closest('fieldset[disabled]')).not.toBeNull();
-    // A disabled toggle cannot collapse the limits either.
-    await user.click(toggles[0]!);
-    expect(screen.getByLabelText('Max width')).toBeTruthy();
+    const input = screen.getByLabelText('Max width') as HTMLInputElement;
+    expect(input.closest('fieldset[disabled]')).toBeNull();
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '150');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(readChild()?.bounds.horizontal.max).toBe(150));
   });
 
   it('reveals the four size limits, then writes a typed max width to the child', async () => {

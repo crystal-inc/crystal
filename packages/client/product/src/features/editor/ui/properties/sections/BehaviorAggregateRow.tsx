@@ -13,8 +13,8 @@ import {
 } from './BehaviorEntryRow';
 
 /**
- * One listed behavior owned elsewhere — a descendant, a selected member, a
- * component layer — in the same strip as an own entry, but read-only: it shows
+ * One listed behavior owned elsewhere (a descendant, a selected member, a
+ * component layer) in the same strip as an own entry, but read-only: it shows
  * who owns it and how many, and jumps to the owners, where it is edited.
  * A broken one keeps its own row and, when not inherited, can be removed here.
  */

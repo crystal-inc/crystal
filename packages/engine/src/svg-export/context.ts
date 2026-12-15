@@ -3,8 +3,8 @@ import type { TextGeometryOccurrence, TextGeometryProvider } from './types';
 
 /**
  * Which per-element outcome a recorded degradation drains to:
- *  - `omitted`      — the feature is DROPPED from the output (default).
- *  - `approximated` — the feature is still DRAWN, but as a lossy substitute (an
+ *  - `omitted`: the feature is DROPPED from the output (default).
+ *  - `approximated`: the feature is still DRAWN, but as a lossy substitute (an
  *                     inside/outside stroke centered, a squircle as a plain rounded
  *                     corner). The geometry is present; the loss is reported.
  */
@@ -14,14 +14,14 @@ export type DegradationKind = 'omitted' | 'approximated';
  * The per-pass state threaded through every emit module. Kept in its own file
  * so the emit modules depend on a leaf type (no runtime cycle with `serialize`).
  *
- *  - `defs`          — accumulated `<defs>` children (gradients / filters / clipPaths).
- *  - `precision`     — coordinate decimal places.
- *  - `provider`      — optional text-outline source.
- *  - `textOccurrence`— effective virtual occurrence for outlined Slice text.
- *  - `nextId`        — monotonic id generator, prefixed per def kind.
- *  - `addDegradation`— record a fidelity loss for the node CURRENTLY being emitted.
+ *  - `defs`: accumulated `<defs>` children (gradients / filters / clipPaths).
+ *  - `precision`: coordinate decimal places.
+ *  - `provider`: optional text-outline source.
+ *  - `textOccurrence`: effective virtual occurrence for outlined Slice text.
+ *  - `nextId`: monotonic id generator, prefixed per def kind.
+ *  - `addDegradation`: record a fidelity loss for the node CURRENTLY being emitted.
  *                      The serializer drains these per node into the shared
- *                      {@link import('../export').ExportReport} — one outcome each,
+ *                      {@link import('../export').ExportReport}: one outcome each,
  *                      of the recorded `kind` (`omitted` by default, or
  *                      `approximated` for a still-drawn lossy substitute). A node
  *                      that records none is a faithful `vector` outcome.

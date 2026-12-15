@@ -3,7 +3,7 @@
  * whose effects reach past the list.
  *
  * These cases were written against the advanced manager, which no longer
- * exists. What they covered was never that surface's chrome — it was the
+ * exists. What they covered was never that surface's chrome. It was the
  * registry catalog, the canonical Store commands and the composite value
  * editors, all of which the panel already drove through the same shared units.
  * They are re-hosted here unchanged in substance; the cases that asserted the
@@ -51,7 +51,7 @@ async function valueGroup() {
 
 /**
  * A composite field's control, found by its REGISTRY KEY rather than by the
- * copy the editor happens to render — the contract is "every declared field is
+ * copy the editor happens to render: the contract is "every declared field is
  * authorable", not "the label reads exactly this". Spacing and capitalization
  * are normalized away so a humanized label still matches its key.
  */
@@ -66,7 +66,7 @@ function fieldControl(scope: HTMLElement, field: TokenCompositeField) {
  * Address the OPEN dialog's composite fields by registry key.
  *
  * Resolves the Value group once, so a test that touches several fields does not
- * re-query it per field — and fails loudly if the registry no longer declares
+ * re-query it per field, and fails loudly if the registry no longer declares
  * the key a test names, rather than quietly finding nothing.
  */
 async function compositeFields(
@@ -173,7 +173,7 @@ async function closeEditor(
 
 function renderPanel(setup: (doc: WorkspaceDoc) => void = seedOneSet) {
   // The composite cases fill a dozen registry fields between them, and every
-  // keystroke re-renders the draft — so the per-key wait, not the assertions,
+  // keystroke re-renders the draft, so the per-key wait, not the assertions,
   // is what makes this file the slowest in the suite.
   return renderWithDoc(<TokensView />, {
     setup,
@@ -181,11 +181,11 @@ function renderPanel(setup: (doc: WorkspaceDoc) => void = seedOneSet) {
   });
 }
 
-describe('Tokens panel — Token Set commands that reach past the list', () => {
+describe('Tokens panel: Token Set commands that reach past the list', () => {
   /**
    * The panel operates through the canonical Store commands. Set
    * duplicate had no command, so this surface cloned the record inline and
-   * kept every Token's LIVE identity — which the Store rejects, so duplicating
+   * kept every Token's LIVE identity, which the Store rejects, so duplicating
    * any non-empty Set produced a toast and nothing else.
    */
   it('duplicates a non-empty Token Set through the canonical command', async () => {
@@ -228,9 +228,9 @@ describe('Tokens panel — Token Set commands that reach past the list', () => {
   });
 });
 
-describe('Tokens panel — Set status propagation', () => {
+describe('Tokens panel: Set status propagation', () => {
   /**
-   * A status change also PROPAGATES affected bindings — which is the half
+   * A status change also PROPAGATES affected bindings, which is the half
    * only the canonical Workspace command performs. Two Sets define the same
    * path; disabling the later one has to hand the path back to the earlier one
    * AND re-materialize every layer bound to it, in the same action.
@@ -281,7 +281,7 @@ describe('Tokens panel — Set status propagation', () => {
       ),
     );
 
-    // Disabling `brand` hands `size.card` back to `core` — and the bound layer
+    // Disabling `brand` hands `size.card` back to `core`, and the bound layer
     // has to follow in the same action. Set status lives in the Table.
     await user.click(screen.getByRole('button', { name: 'Manage' }));
     await chooseSetStatus(
@@ -299,7 +299,7 @@ describe('Tokens panel — Set status propagation', () => {
   });
 });
 
-describe('Tokens panel — line height Tokens', () => {
+describe('Tokens panel: line height Tokens', () => {
   it('creates and applies percent, pixel, and unitless line heights to independent text nodes', async () => {
     const { user, doc } = await renderPanel();
     const page = doc.getPages()[0]!;
@@ -370,7 +370,7 @@ describe('Tokens panel — line height Tokens', () => {
   });
 });
 
-describe('Tokens panel — composite value editors', () => {
+describe('Tokens panel: composite value editors', () => {
   it('shows the supported shadow fields and round-trips the authored color alpha', async () => {
     const { user, doc } = await renderPanel();
     const dialog = await openCreate(user, 'Effect');
@@ -465,7 +465,7 @@ describe('Tokens panel — composite value editors', () => {
       textDecoration: 'underline',
     });
 
-    // UPDATE — reopen the Token and change one required part. Every other
+    // UPDATE: reopen the Token and change one required part. Every other
     // part, optional ones and units included, has to survive that write.
     // The pill's accessible name is the leaf segment followed by its preview,
     // so anchor on the leaf, don't bound it.

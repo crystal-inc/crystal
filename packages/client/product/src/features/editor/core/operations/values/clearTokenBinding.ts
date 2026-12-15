@@ -11,7 +11,7 @@ import {
 import { clearBindingAt as opClearBindingAt } from './apply';
 
 /**
- * Internal logic for clearTokenBinding — pure work, no atomic boundary.
+ * Internal logic for clearTokenBinding: pure work, no atomic boundary.
  * Use `clearTokenBinding` (without underscore) from external callers.
  */
 async function _clearTokenBinding(
@@ -42,7 +42,7 @@ async function _clearTokenBinding(
 }
 
 /**
- * Canonical clearTokenBinding — typed surface input, OperationResult envelope.
+ * Canonical clearTokenBinding: typed surface input, OperationResult envelope.
  * Drops the binding at the specified target without requiring knowledge of which
  * token was bound (used by auto-detach-on-edit flows and the AI bridge).
  */

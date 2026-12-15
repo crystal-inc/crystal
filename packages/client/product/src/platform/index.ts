@@ -8,13 +8,7 @@ export {
   type BrowserHost,
   type ExternalBrowserHost,
   type ExternalBrowserApplication,
-  type BrowserHtmlDocument,
-  type BrowserPickerAction,
-  type BrowserSession,
   type PageHostLookup,
-  type PreparedBrowserCapture,
-  type BrowserState,
-  type BrowserViewRect,
 } from './BrowserHost';
 export type {
   AppUpdatesHost,

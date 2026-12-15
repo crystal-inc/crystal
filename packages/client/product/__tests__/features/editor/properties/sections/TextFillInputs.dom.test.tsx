@@ -78,7 +78,7 @@ const render = (ids: string[], options?: { twoTone?: boolean }) =>
     { setup: seed(options) },
   );
 
-describe('FillInputs — text paint', () => {
+describe('FillInputs: text paint', () => {
   it('a new colour lands on every run of every selected text as one undo entry', async () => {
     const { doc, user } = await render(['a', 'b'], { twoTone: true });
     doc.undo.stopCapturing();

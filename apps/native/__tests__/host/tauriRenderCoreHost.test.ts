@@ -63,7 +63,7 @@ function makeWithReadiness(
 
 // ── frame-commit decoding ───────────────────────────────────────────────────
 // Per-frame pushes travel batched inside ONE `frame_commit` body (the frame must
-// be indivisible — see the host's FRAME-COMMIT WIRE FORMAT doc). These helpers
+// be indivisible; see the host's FRAME-COMMIT WIRE FORMAT doc). These helpers
 // decode that body so a test can assert on what the frame CARRIES, which is the
 // property that actually matters, rather than on how many invokes it took.
 
@@ -180,7 +180,7 @@ function requireCapability<T>(value: T | undefined): T {
   return value;
 }
 
-describe('createTauriRenderCoreHost — void fire-and-forget + dead latch', () => {
+describe('createTauriRenderCoreHost: void fire-and-forget + dead latch', () => {
   it('queues a fresh second frame until the first is acknowledged', async () => {
     let releaseFirst!: (value: unknown) => void;
     const first = new Promise((resolve) => {
@@ -250,7 +250,7 @@ describe('createTauriRenderCoreHost — void fire-and-forget + dead latch', () =
   });
 });
 
-describe('createTauriRenderCoreHost — binary payloads', () => {
+describe('createTauriRenderCoreHost: binary payloads', () => {
   it('sends group membership once and scalar updates as fixed-size records', async () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
     const host = make(invoke);
@@ -491,7 +491,7 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
   });
 });
 
-describe('createTauriRenderCoreHost — applyDeltas i32 mapping', () => {
+describe('createTauriRenderCoreHost: applyDeltas i32 mapping', () => {
   it('reject → latches dead + resolves -100, and stays bounded (0 after, no re-arm)', async () => {
     const onHostDead = vi.fn();
     const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('boom'));
@@ -505,7 +505,7 @@ describe('createTauriRenderCoreHost — applyDeltas i32 mapping', () => {
     // Carry-forward: once dead, applyDeltas resolves 0 (no-op success) so the
     // engine's late-error recovery does NOT re-arm bulk every frame.
     invoke.mockClear();
-    // Dead path may return a sync number OR a promise — await normalizes both.
+    // Dead path may return a sync number OR a promise: await normalizes both.
     const afterDeath = host.applyDeltas(new Uint8Array().buffer);
     host.render(0, 16);
     expect(await Promise.resolve(afterDeath)).toBe(0);
@@ -570,7 +570,7 @@ describe('createTauriRenderCoreHost — applyDeltas i32 mapping', () => {
   });
 });
 
-describe('createTauriRenderCoreHost — acknowledged readiness', () => {
+describe('createTauriRenderCoreHost: acknowledged readiness', () => {
   it('fires readiness only after the first successful delta acknowledgement', async () => {
     let resolveApply!: (status: number) => void;
     const invoke = vi
@@ -670,7 +670,7 @@ it('keeps the legacy viewport record when the dev shell has no ordered camera de
   host.teardown();
 });
 
-describe('createTauriRenderCoreHost — ordered camera', () => {
+describe('createTauriRenderCoreHost: ordered camera', () => {
   beforeEach(() => vi.stubGlobal('__CRYSTAL_ORDERED_CAMERA__', true));
   afterEach(() => vi.unstubAllGlobals());
 
@@ -1058,7 +1058,7 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
   });
 });
 
-describe('createTauriRenderCoreHost — frame scheduling', () => {
+describe('createTauriRenderCoreHost: frame scheduling', () => {
   it('sends the latest viewport over IPC while WebKit stops dispatching animation frames', () => {
     vi.useFakeTimers();
     const webkitFrame = vi
@@ -1112,7 +1112,7 @@ describe('createTauriRenderCoreHost — frame scheduling', () => {
   });
 });
 
-describe('createTauriRenderCoreHost — native resize', () => {
+describe('createTauriRenderCoreHost: native resize', () => {
   it('dispatches the native resize immediately and permits retry at the same size', async () => {
     const invoke = vi
       .fn<TauriInvoke>()
@@ -1137,7 +1137,7 @@ describe('createTauriRenderCoreHost — native resize', () => {
   });
 });
 
-describe('createTauriRenderCoreHost — read-back cache + background refresh', () => {
+describe('createTauriRenderCoreHost: read-back cache + background refresh', () => {
   it('retries null and empty layout replies, publishing readiness on the first bytes', async () => {
     let resolveSnapshot!: (value: ArrayBuffer) => void;
     const pending = new Promise<ArrayBuffer>((resolve) => {
@@ -1232,7 +1232,7 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     expect(host.layoutSnapshot(1)).toBeNull();
     await flush();
     expect(invoke).toHaveBeenCalledWith('text_layout_snapshot', { id: 1 });
-    // Metrics change per RENDER not per delta — the snapshot SURVIVES the
+    // Metrics change per RENDER not per delta: the snapshot SURVIVES the
     // invalidation (still 9, not the zero-singleton) so the HUD keeps reading it.
     expect(host.readFrameMetrics!().tilesPainted).toBe(9);
   });
@@ -1441,7 +1441,7 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
   });
 });
 
-describe('createTauriRenderCoreHost — addressed native export', () => {
+describe('createTauriRenderCoreHost: addressed native export', () => {
   it.each(['node', 'region', 'pdf'] as const)(
     'flushes buffered scene deltas and waits for their ACK before %s export',
     async (kind) => {
@@ -1648,7 +1648,7 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
         limit: 'scene',
         detail: 'render-core PDF scene walk exceeded its export limit',
         // A terminal status carries the degradation report alongside it, and a
-        // frame that produced no bytes has an empty one — the report travels
+        // frame that produced no bytes has an empty one: the report travels
         // WITH the export it describes, including when the export failed.
         reportJson: '',
       },
@@ -1763,7 +1763,7 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
   });
 });
 
-describe('createTauriRenderCoreHost — teardown', () => {
+describe('createTauriRenderCoreHost: teardown', () => {
   it('teardown clears caches + latches dead WITHOUT calling onHostDead', async () => {
     const onHostDead = vi.fn();
     const invoke = vi
@@ -1787,7 +1787,7 @@ describe('createTauriRenderCoreHost — teardown', () => {
   it('does not dispatch queued commands after teardown and settles queued reads', async () => {
     // The command that holds the FIFO has to be one the host actually issues.
     // Per-frame pushes buffer instead of invoking, so the in-flight request is
-    // the frame itself — and everything asked for after `render()` queues behind
+    // the frame itself, and everything asked for after `render()` queues behind
     // it, unsent, which is exactly what teardown must not let out.
     let releaseFrame!: (value: unknown) => void;
     const frame = new Promise((resolve) => {
@@ -1876,7 +1876,7 @@ describe('createTauriRenderCoreHost — teardown', () => {
   });
 });
 
-describe('createTauriRenderCoreHost — layer lifecycle', () => {
+describe('createTauriRenderCoreHost: layer lifecycle', () => {
   it('releases only its own activation when cleanup crosses a replacement host', async () => {
     let acknowledgeOld!: (owner: string) => void;
     const oldActivation = new Promise<string>((resolve) => {
@@ -2015,7 +2015,7 @@ describe('createTauriRenderCoreHost — layer lifecycle', () => {
 
     invoke.mockClear();
     // A regular void is a no-op once dead; setCanvasActive is EXEMPT (it only
-    // touches the main-thread layer, still valid) — the dispose `false` must
+    // touches the main-thread layer, still valid): the dispose `false` must
     // reach native or a stale Metal frame remains visible after renderer death.
     host.setViewport(1, 2, 3, 4, 5, 6);
     host.render(0, 16);
@@ -2030,7 +2030,7 @@ describe('createTauriRenderCoreHost — layer lifecycle', () => {
   });
 });
 
-describe('createTauriRenderCoreHost — queue coalescing', () => {
+describe('createTauriRenderCoreHost: queue coalescing', () => {
   /**
    * `resize_surface` and state-only frames are total-state pushes, so queued
    * state logs can be compacted without changing the final state.

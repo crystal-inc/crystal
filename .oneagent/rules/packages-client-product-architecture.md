@@ -9,7 +9,7 @@ paths:
 
 # @repo/product
 
-The editor product itself — every screen, feature, store and interaction a user
+The editor product itself: every screen, feature, store and interaction a user
 meets. `apps/web` and `apps/native` are composition roots of a handful of files
 each; they install a `ClientHost` and render this package's `ProductApp`. When a
 change sounds like "the editor does X", it belongs here.
@@ -25,10 +25,10 @@ Zustand, TanStack Router.
 ## Where it sits
 
 ```
-apps/web · apps/native  — composition roots: install a ClientHost, render ProductApp
-    └── @repo/product         — THIS PACKAGE: UI, stores, features, interactions
-            └── @repo/renderer      — render-core host, interactions, chrome projection
-                    └── @repo/engine      — pure TypeScript domain model (zero deps)
+apps/web · apps/native  # composition roots: install a ClientHost, render ProductApp
+    └── @repo/product         # THIS PACKAGE: UI, stores, features, interactions
+            └── @repo/renderer      # render-core host, interactions, chrome projection
+                    └── @repo/engine      # pure TypeScript domain model (zero deps)
 ```
 
 ## Realtime collaboration ownership
@@ -103,7 +103,7 @@ their first blocked lane, and account/auth/network failures still reject.
 
 ## Public surface
 
-Consumers import through explicit subpaths — there is no root barrel.
+Consumers import through explicit subpaths. There is no root barrel.
 
 | Import                                | What                                                                                                                                                                                                                    |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -112,8 +112,9 @@ Consumers import through explicit subpaths — there is no root barrel.
 | `@repo/product/createProductServices` | the account-scoped Pro/Free service factory                                                                                                                                                                             |
 | `@repo/product/platform`              | `ClientHost` contract + registry                                                                                                                                                                                        |
 | `@repo/product/editor-engine`         | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the view-scoped `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
-| `@repo/product/bench`                 | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens                                                                                          |
-| `@repo/product/testing`               | `__resetForMeasurement` — puts the editor's module-level singletons back                                                                                                                                                |
+| `@repo/product/bench`                 | `buildBenchScene` / `buildMixed` / `BENCH_SCENES`: the deterministic stress-scene generators used by the in-app bench screens                                                                                           |
+| `@repo/product/testing`               | `__resetForMeasurement`: puts the editor's module-level singletons back                                                                                                                                                 |
+| `@repo/product/plugin-ui-document`    | `createPluginUiDocument` / `PLUGIN_UI_IFRAME_SANDBOX`: the plugin UI frame, for the browser sandbox e2e                                                                                                                 |
 | `@repo/product/styles.css`            | the product stylesheet                                                                                                                                                                                                  |
 
 `editor-engine` is published for the headless `@repo/perf` harness, which boots
@@ -127,7 +128,7 @@ scene-building functions already produce and captures them as fixtures, so a
 second hand-written scene builder can never quietly diverge from the one the
 in-app bench screens use.
 
-## `ClientHost` — the one platform seam
+## `ClientHost`: the one platform seam
 
 Anything that genuinely differs between a browser and a Tauri shell enters
 through one injected object, never through runtime platform detection:
@@ -169,7 +170,7 @@ HttpOnly cookie pair plus the in-memory CSRF proof. The packaged native app,
 whose document is served from `tauri://`, uses `bearer`: the server answers
 that origin with a token pair in the body, the access token lives only in the
 session's memory, and the refresh token is kept by the host in the macOS
-Keychain — never in `localStorage`, `sessionStorage` or IndexedDB. Each rotation
+Keychain, never in `localStorage`, `sessionStorage` or IndexedDB. Each rotation
 replaces the kept token before the new access token is used, because the server
 revokes the whole session when a spent refresh token comes back. Request sites
 never branch on the carrier: they apply the session's `RequestAuthorization`
@@ -199,15 +200,15 @@ implementations. Shared product code is the default, and a capability on
 
 ```
 src/
-├── ProductApp.tsx        — the application root
-├── composition.ts        — service composition
+├── ProductApp.tsx        # the application root
+├── composition.ts        # service composition
 ├── createProductServices.ts
-├── navigation/           — router provider + route table
-├── platform/             — ClientHost contract, registry, probes (.web / .tauri), saveFile
-├── shared/               — cross-feature: api client, app-shell, panel, overlays,
+├── navigation/           # router provider + route table
+├── platform/             # ClientHost contract, registry, probes (.web / .tauri), saveFile
+├── shared/               # cross-feature: api client, app-shell, panel, overlays,
 │                           components, stores, capability, render-core glue
-├── features/             — one folder per product feature (see below)
-├── dev/                  — development-only surfaces
+├── features/             # one folder per product feature (see below)
+├── dev/                  # development-only surfaces
 ├── assets/ · styles/
 └── env.ts
 ```
@@ -215,65 +216,53 @@ src/
 ### Features
 
 ```
-editor                — the canvas editor (by far the largest; see below)
-ai-agent              — the agent surface and its transport
-agent                 — unified agent sessions, event timeline and chat hooks
-auth                  — the auth boundary, sign-in/sign-up/recovery screens, account menu
-profile               — the signed-in account's profile
-text-editor           — ProseMirror text editing surface
-tokens                — the Token manager: Sets, Themes, the picker, binding UI,
+editor                # the canvas editor (by far the largest; see below)
+ai-agent              # the agent surface and its transport
+agent                 # unified agent sessions, event timeline and chat hooks
+auth                  # the auth boundary, sign-in/sign-up/recovery screens, account menu
+profile               # the signed-in account's profile
+text-editor           # ProseMirror text editing surface
+tokens                # the Token manager: Sets, Themes, the picker, binding UI,
                         the canvas-side module, import/export
-plugin-host           — plugin runtime adapters, permission UI, sandboxed plugin panel
-workspace-catalog     — the workspace list
-workspace-dashboard   — a workspace's landing surface
-workspace-preview     — offscreen preview baking (has its own README)
-workspace-surface     — the WorkspaceSurface implementation
-figma-import          — .fig file import
-crystal-file          — .crystal export and import
-web-import            — the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
-import-jobs           — the one import path (`startImportJob`) every importer runs
+plugin-host           # plugin runtime adapters, permission UI, sandboxed plugin panel
+workspace-catalog     # the workspace list
+workspace-dashboard   # a workspace's landing surface
+workspace-preview     # offscreen preview baking (has its own README)
+workspace-surface     # the WorkspaceSurface implementation
+figma-import          # .fig file import
+crystal-file          # .crystal export and import
+web-import            # the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
+import-jobs           # the one import path (`startImportJob`) every importer runs
                         through: the job registry, the loading-surface gate, the
                         failure toast and its retry
-canvas-autocomplete   — the canvas ghost: a .crystal window around the selection,
-                        voted model completions previewed in LocalScene, Tab to
-                        apply as one undo entry, Esc to dismiss (has its own README)
-e2e-fixtures          — deterministic scenarios the E2E suite prepares
-tour                  — the in-app product tour: coach marks over the UI, after onboarding
+e2e-fixtures          # deterministic scenarios the E2E suite prepares
+tour                  # the in-app product tour: coach marks over the UI, after onboarding
 ```
 
-**Browser capture** — select / insert / copy from the built-in browser
-(`features/editor/core/browser`). `captureFromBrowser` asks the host's
-`capturePage` for a FRESH, hidden load of the browser's URL — never the visible
-page — and normalizes the layer tree into the shared source-import IR. **Insert
-page** loads the whole page at 1440 × 900 (`INSERT_PAGE_VIEWPORT`), whatever
-the pane's size, matching the dashboard's **Import from web**; an element
-capture loads at the pane's own size, so the element lays out as the user saw
-it, and finds it again by the picker's structural path. When the fresh load
-has no such element the capture fails with "This element isn't on a fresh load
-of the page." and the selection stays, since it is still on the live page.
-**Insert** places the result to the right of the page's content as one undo
-step (`core/operations/insertCapturedLayers`); **Copy** publishes it to the
-canvas clipboard for an ordinary paste. Only the native host provides
-`capturePage` today.
+**Page capture**: the device agent's `browser` tool (`features/editor/core/browser`).
+Web links always open in the system browser; the editor has no browser view.
+`captureFromBrowser` asks the host's `capturePage` for a fresh, hidden load of a
+URL at 1440 × 900 (`INSERT_PAGE_VIEWPORT`), matching the dashboard's **Import
+from web**, optionally rooted at the first match of a CSS `selector`, and
+normalizes the layer tree into the shared source-import IR. Only the native
+host provides `capturePage` today.
 
-The device agent places pages the same way, through its `browser` tool's
-`place_on_canvas` action (`core/browser/placeBrowserPageOnCanvas`): a `url`
-(an open tab showing it answers from its kept capture, else a fresh hidden
-load) or a `viewId`, and optionally one `element` — the first match of a CSS
-`selector`, or the element the picker would pick at a `point` of that tab's
-viewport (`BrowserSession.elementAt`, native `browser_element_at`). It lands
-on `pageId`, any page the user works on, or else the page the user is on, as
-Insert lands it (`core/operations/placeCapturedLayers`) but without touching
-anyone's view: no camera move, no selection, and a page the canvas does not
-show receives the content hidden until it is shown. Only the user's own Insert
-(`insertCapturedLayers`) selects what landed. One rule decides when an
-arrival moves the camera (`operations/viewport/revealFirstContent`): content
-that lands on a page the canvas shows, empty as the write began, is framed as
-opening that page would frame it (`revealOpeningView`); on a page with content
-the camera stays where the user left it. Insert applies it to its own write,
-and `core/workspace/revealAgentFirstContent` to an agent's live writes. It
-answers only the canvas `pageId` and the placed `rootIds`, so the agent never
-reads a page to rebuild it.
+`open` loads a URL hidden and answers a screenshot with the page's details
+(`createBrowserToolExecution`). `place_on_canvas` (`core/browser/placeBrowserPageOnCanvas`)
+captures a `url`, or one `element` of it (`selector`), and lands it on `pageId`,
+any page the user works on, or else the page the user is on
+(`core/operations/placeCapturedLayers`) without touching anyone's view: no
+camera move, no selection, and a page the canvas does not show receives the
+content hidden until it is shown. One rule decides when an arrival moves the
+camera (`operations/viewport/revealFirstContent`): content that lands on a page
+the canvas shows, empty as the write began, is framed as opening that page
+would frame it (`revealOpeningView`); on a page with content the camera stays
+where the user left it. `core/workspace/revealAgentFirstContent` applies it to
+an agent's live writes. It answers only the canvas `pageId` and the placed
+`rootIds`, so the agent never reads a page to rebuild it. A request in the
+1.0.0 shape (a `viewId`, `list`, `screenshot`, `reload`) is admitted by
+`@repo/api-contracts`' `compatibility/browser` and answered there: `list` with
+no views, the rest with `unknown-view`.
 
 `web-import/api/captureClient.createWebLayersCaptureRequest` owns API capture
 format and viewport defaults for both authenticated scoped requests and the
@@ -282,87 +271,28 @@ Omitting format 2 selects the server's older paint/effect unions and removes
 gradients and blur effects. Scoped request authorization remains with the
 original catalog runtime.
 
-Both are answered ahead of the click where they can be
-(`browserCaptureSource`, created per tab by `useBrowserCaptureActions`):
-
-- **Insert page.** Once a page has loaded without error, sat unchanged for
-  `PAGE_PREWARM_DELAY_MS` and the pane is on screen, the exact request Insert
-  page would make is captured in the background (`pageCapturePrewarm`). A click
-  uses that capture, or waits for the one under way; Insert then costs turning
-  the tree into layers. One page is kept per tab, keyed by document, address,
-  viewport and density, and dropped — cancelled when nobody waits for it — on a
-  navigation, a reload (a new `documentId`), the tab hiding or closing, and
-  after `KEPT_CAPTURE_TTL_MS` (a minute). A background failure is never shown:
-  the click makes its own attempt; a background capture that found the host
-  `busy` or was cancelled is tried again.
-- **Element Insert / Copy.** While the picker is on and the pane is shown, the
-  page is loaded at the pane's size and prepared once through the host's
-  `prepareCapture` (`elementCaptureWarmup`), so a pick costs that element's
-  capture alone. The prepared page is closed when the picker goes off, the pane
-  resizes or hides, the page changes, or after `PREPARED_PAGE_IDLE_MS` unused;
-  an expired one, or one prepared more than `KEPT_CAPTURE_TTL_MS` before a pick,
-  falls back to a fresh load. A preparation the host refused as `busy` is tried
-  again after `ELEMENT_PREPARE_RETRY_MS`. The last `MAX_KEPT_PICKS` elements are
-  kept per page, so Copy after Insert reuses the capture; they are forgotten
-  when the picker goes off or the tab hides. It is still a fresh load of the
-  page, so an element it lacks still fails with "This element isn't on a fresh
-  load of the page."
-
-**When a page is loaded a second time unasked.** Prewarming Insert page loads
-every page the user looks at a second time, in a hidden session with the
-browser's cookies. `pagePrewarmPolicy`'s `pagePrewarmAllowed` is the one rule
-for when that may happen: an `http:` / `https:` address that is not on this
-machine or the local network (`localhost`, `*.localhost`, `*.local`, and IP
-literals in loopback, private, link-local, carrier-grade NAT or unspecified
-ranges, IPv4 and IPv6), with no query or fragment parameter named like a
-credential or one-time grant (`token`, `code`, `sig`, `signature`, `otp`,
-`key`, `auth`, `session`, `reset`, `magic`, `invite`, also as a word of a longer
-name such as `access_token`). Any other page is captured only when the user
-clicks Insert page. The guest does not report whether a document was reached
-by a form POST, so that is not part of the rule; the hidden load is always a
-GET and never resubmits a form. The picker's prepared page is not subject to
-the rule: turning the picker on is the user asking for it.
-
-**How long a kept capture stands.** A kept page or pick is a fresh load from at
-most `KEPT_CAPTURE_TTL_MS` before the click. The guest reports no input events,
-so the closest signals stand in for them: a title change within the same
-document and the user focusing the guest drop what was kept (and re-prewarm the
-page once it is stable). A page that changes on its own within the minute — a
-timer, a live feed — can still answer from before the change.
-
-**One budget, and a click always wins.** Kept captures share one budget per
-host (`keptCaptures`: `MAX_KEPT_CAPTURES` entries and `MAX_KEPT_CAPTURE_BYTES`,
-measured as the UTF-8 size of the layer tree, oldest evicted first, every tab
-together). Background work for every tab of a host runs through one lane
-(`backgroundCaptureLane`): one capture at a time, the picker's before a page's,
-leaving the host's other session for a click. A click never waits behind
-background work it did not join, and when another tab's click holds that other
-session, a click answered `busy` preempts the background holder — it closes its
-session — and tries once more (`captureInForeground`). Background work a click
-already waits for is never preempted.
-
 ### Inside `features/editor`
 
 ```
-core/                 — the editor's domain layer (no JSX)
-│   ├── stores/          — Zustand stores: scene, selection, viewport, tools, editing,
+core/                 # the editor's domain layer (no JSX)
+│   ├── stores/          # Zustand stores: scene, selection, viewport, tools, editing,
 │   │                      activePage, frameLock, rendererStatus, canvasPreferences, …
-│   ├── hooks/           — where a component reads a store from (useScene, usePage,
+│   ├── hooks/           # where a component reads a store from (useScene, usePage,
 │   │                      useEditing, useRendererStatus, …). NOT complete: the
 │   │                      per-node reads (useSceneNode, useSceneNodes) still live
 │   │                      beside the scene store itself, so "components never
 │   │                      import a store" is unsatisfiable for those today. Moving
 │   │                      them here is the fix; until then, prefer this folder and
 │   │                      do not add new direct-store reads.
-│   ├── engine/          — stateProvider.ts: the CanvasStateProvider adapter
-│   ├── operations/      — user-level scene operations composed from engine primitives
+│   ├── engine/          # stateProvider.ts: the CanvasStateProvider adapter
+│   ├── operations/      # user-level scene operations composed from engine primitives
 │   ├── selection/ · creation-property-memory/ · text-creation-properties/
 │   ├── preview/ · text/ · values/ · tokens/ · constants/ · types/
-│   ├── accessibility/   — the DOM spatial mirror E2E measures
+│   ├── accessibility/   # the DOM spatial mirror E2E measures
 │   ├── fonts/ · images/ · storage/ · workspace/ · render-core/
-├── ui/                  — compound components, structure only (its own README)
+├── ui/                  # compound components, structure only (its own README)
 │   └── editor/ · toolbar/ · panel/ · layers/ · properties/ · values/ · tasks/ · ai/
-├── templates/primary/   — the layout that composes those compounds
+├── templates/primary/   # the layout that composes those compounds
 ├── ai-chat/ · devtools/ · bench/ · spike/
 ```
 
@@ -379,7 +309,7 @@ conversation store.
 `useAgentChat`. `features/editor/ui/agent-chat` supplies the visual compounds,
 and `templates/primary/AgentChatPanel` connects them to the editor.
 
-A new conversation opens on the composer alone — no heading or starter
+A new conversation opens on the composer alone: no heading or starter
 prompts. The composer is the work-surface variant of `AiChatInput`: the prompt
 card sits on a tray whose strip carries the attachment chips and **Add images
 or files**, which attaches from the picker; files can also be dropped natively.
@@ -414,8 +344,6 @@ its brief, status, final score when available and its own activity. **Przybliż
 do ramki** opens the page holding the child's frame and focuses it through
 `features/editor/core/operations/viewport/zoomToNodes`; a deleted frame gets a
 short notice. Replayed child events use `sessionPath` to join their parent card.
-
-Canvas autocomplete remains a separate Crystal-provided feature.
 
 ### On the device, for local documents
 
@@ -460,6 +388,10 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   `ClientHost.localAgent.handleEditorRequests` while a local document is
   mirrored). Geometry is measured with the main canvas's text metrics over the
   editor's own font residency (`@repo/design-render`'s `measureSceneGeometry`).
+  A file no canvas shows (one an MCP agent works on in the background) is
+  measured by the host's `measureAgentGeometry` with no canvas metrics: the
+  macOS geometry worker registers the scene's own resident faces, as a look's
+  detached render does, so `read` and lint see the laid-out boxes a look draws.
   A look is a detached render (see "Rendering away from the canvas") of a scene
   that carries the component sets the roots' instances render, limited
   in device pixels rather than world units, so a tall page is drawn at a smaller
@@ -467,7 +399,7 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   drawn as an export draws them (time 0, no pointer); a definition the session
   refuses is answered in `programsNotDrawn`. The live canvas reports no refusal,
   so a look that uses programs is never taken from it. When the editor cannot
-  answer (no canvas yet, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
+  answer (no canvas and no host geometry, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
   the stated geometry and reports `geometry-unavailable`; the turn itself ends
   cleanly either way.
 - **Failures** read as the panel's own copy: a helper that cannot take the
@@ -478,8 +410,7 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
 ## Rendering away from the canvas
 
 `features/detached-render` draws a design in a render-core of its own, never the
-canvas: an agent's `look`, an export of a node no canvas shows, and the program
-stills an HTML export needs. Each is a job (`DetachedRenderJob`: a look request,
+canvas: an agent's `look` and an export of a node no canvas shows. Each is a job (`DetachedRenderJob`: a look request,
 `op: 'render'`, or a `DesignExportJob`, `op: 'export'`) that carries its design
 as `.crystal` text, so it runs unchanged wherever it runs.
 
@@ -514,8 +445,58 @@ as `.crystal` text, so it runs unchanged wherever it runs.
 
 ## MCP tools the editor runs itself
 
-An external agent connected over MCP (Codex, Claude Code, Cursor) reaches the
-open document through `features/mcp-host`. Most tools are the document tools
+An external agent connected over MCP (Codex, Claude Code, Cursor) reaches
+Crystal through `features/mcp-host`. The app holds one host on the relay for as
+long as the user is signed in (`McpAppHost`, mounted above the routes, owning
+the connection through `createMcpHostOwner`): an open editor contributes its
+file and its own tools to it (`McpWorkspaceAttachment`). The host is admitted
+for the account's library, never a file, so a file opening or closing only
+changes where a call without `fileId` goes (`McpHostRun.adopt`): the relay
+connection, agents' sessions and calls in flight carry on, and the relay is
+told the tools changed. The owner has no lifetime of its own: a session runs
+exactly while a library or a file is provided, and `close()` ends it without
+retiring the owner, so React mounting the effects again (StrictMode in every
+dev build and in the DOM tests) leaves one live session. A file admitted otherwise (hosted) gets a host of its
+own in place of the library's; two hosts never compete for the relay.
+
+**Files with no file open.** Where the account's library is local and the host
+runs the on-device agent (macOS), the host serves the library itself
+(`mcpLibraryHost`, `withMcpFiles`), on the dashboard as in the editor:
+
+- `list_files` answers the library's files (drafts and project files, never the
+  trash), newest first, with `id`, `name`, `updatedAt` and whether the file is
+  the one open; `create_file` (`name`) makes an empty file in the drafts and
+  answers its `fileId`. The file appears in the file list like any other and is
+  not opened. A file the agent creates or writes (below) is the user's own work
+  on it: it counts as their visit, so it joins their Recents, newest first. No tool deletes a file.
+- Every document tool takes an optional `fileId`. Without it a call means the
+  file open in Crystal, exactly as before (the open editor's port receives the
+  same name and arguments); with the open file's id it goes there too. Any
+  other id runs in the background (`backgroundMcpFiles`): the file is borrowed
+  from the library through the document service (the same pooled document an
+  editor would hold, so a file the user has open shows the edits live),
+  mirrored into the helper while borrowed (`localAgentDocuments.retainEditor`),
+  and its tools run with no page and no selection, in a tool session of their
+  own per connection and file. Nothing in the background opens the file, shows
+  a page, moves a camera or changes the selection; a tool that would default to
+  the page the user is on uses the file's first page. Up to four idle files stay
+  borrowed between calls. They belong to the library (`createMcpLibrary`), not
+  to a host session, so a file opening or closing never gives them back. A
+  write there moves the file's modified time (`WorkspaceCatalog.markEdited`,
+  which the local catalog has), so `list_files` shows it first. `navigate`, `comments`, `code_project` and `browser`
+  work only on the open file. `guide` reads only reference text: with no file
+  open and no `fileId` it answers through a blank document, like the catalog
+  below, opening none of the user's files.
+- With no file open the catalog is the document tools' last description (kept
+  for the signed-in session), else one the helper describes through a blank
+  document that exists only for that question (no user file is opened); it
+  lists `export` and the file tools but none of the open-file-only tools. The
+  instructions gain a Files section (`FILE_TOOLS_INSTRUCTIONS`).
+
+A hosted library (Pro) and the web keep the open-file host alone: with no file
+open there is no host.
+
+Most tools are the document tools
 the server or the on-device helper executes; `McpWorkspaceAttachment` adds the
 ones only the open editor can answer (`createEditorMcpTools`), each appended to
 the catalog and answering its own calls (`withEditorMcpTools`). A tool whose
@@ -588,9 +569,9 @@ through `OnboardingSessionProvider` (`useOnboardingSession()`; `null` once there
 
 While it is pending, `AppRoutes` shows `OnboardingSurface` in place of any route, and the route is
 kept: finishing lands wherever the reader was going (the dashboard for a new account, an
-invitation they opened). The surface wears the editor's clothes — its frame, a titlebar whose tabs
+invitation they opened). The surface wears the editor's clothes (its frame, a titlebar whose tabs
 are the steps, the Tasks card where the left column sits, a canvas, and a tools row cut down to
-Move and **Skip questions** — with no document behind any of it. The canvas pans and zooms like a
+Move and **Skip questions**) with no document behind any of it. The canvas pans and zooms like a
 canvas (scroll, pinch, drag the background) within bounds (`shared/pan-zoom`), so the questions can
 never be lost. Number keys pick an answer and Enter continues.
 
@@ -598,17 +579,17 @@ The questions are the shared contract's steps (`getOnboardingSteps`: role, then 
 found Crystal); copy and icons live in `onboarding.definition.ts`. Where the host can sign in device
 agents, a **Connect agents** step follows, built on the same preparation and connection hooks as
 Settings → Agents → Integrated agents. Answers stay in the local draft until one completion write at the end of the
-flow. **Skip questions** leaves the questions with what was answered and goes on to the steps after
-them (Connect agents, the device's setup), or finishes when there are none; past the questions the same
-control reads **Set up later** and puts off one step at a time (Connect agents, then Connect MCP),
-finishing on the last. The devtools Onboarding tab replays it on an account that already
-finished it.
+flow. The tools row skips a whole run of steps at once: **Skip questions**, then **Skip agents**,
+then **Skip**. The devtools Onboarding tab replays it on an account that already finished it.
+
+**Usage data**, a new account's last step, asks for the same consent as Settings → Privacy
+(`answerShareUsage`); nothing optional is collected before it is answered.
 
 **The device setup** comes after the questions, once per device rather than per account
 (`features/onboarding/device`): **Connect agents**, then **Connect MCP**. It needs the host's
 `ClientHost.mcp.clientSetup` (the macOS app); its choice is the device's, so a second account on
 the same Mac never sees it, and a device that has not chosen yet (an existing user's, a new Mac)
-gets the same two steps on their own after sign-in, on the same surface (**Set up later** in the
+gets the same two steps on their own after sign-in, on the same surface (**Skip agents** in the
 tools row). The step looks for the agent apps on the Mac (Claude Code, Codex, Grok Build (formerly Cursor), Claude, VS
 Code, Gemini CLI, Windsurf, Antigravity, Kiro, Copilot CLI, Cline, opencode, Mistral Vibe, Muse Code, Grok Build CLI, Qwen Code, Zed)
 while a highlight sweeps their rows, ticks every app Crystal can add
@@ -683,12 +664,11 @@ reloads through the editor space's saved state. A file always opens on its
 first page, through the camera this device last showed it with; which page
 was shown last is not carried over (`mainOpeningPageId` in
 `core/workspace/mainOpening`, which the canvas, the tab strip and the loading
-picture all open by), behind a browser tab too. A Space opens on the page it
-shows beside. A page this device has never
-shown — and a pane with no saved camera — opens framed on its content at no
+picture all open by). A page this device has never
+shown opens framed on its content at no
 more than 100%, or with the origin in the middle on an empty page
-(`operations/viewport/frameOpeningView`). The editor space writes tabs and
-layout at once, but a moving camera only once it has been still for a second,
+(`operations/viewport/frameOpeningView`). The editor space writes Main's
+views at once, but a moving camera only once it has been still for a second,
 and at once when the window hides or closes, so saving never costs a frame. A
 camera from before the canvas is measured is never saved.
 
@@ -709,11 +689,10 @@ was the file's first page: opening shows the picture before the document can
 name its first page, so a picture not kept as the first page (one an older
 build kept of the page shown last) is not shown. Once the document names the
 page Main opens on, a picture of any other page (pages reordered elsewhere
-since, a Space's page deleted) is taken away (`confirmSceneMirrorPage`). The picture keeps no camera
+since) is taken away (`confirmSceneMirrorPage`). The picture keeps no camera
 of its own: it is shown through the camera Main will open that page with
 (`resolveMainOpening` over the editor space's saved view, the same rule the
-canvas opens by), and not at all when there is none or a Space opens on
-another page.
+canvas opens by), and not at all when there is none.
 Opening the file again, the canvas
 placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core
@@ -738,34 +717,20 @@ realtime client holds each local update until `whenImagesPublished` resolves
 for the images pending when it was queued. A document update therefore never
 names an image the server cannot yet serve. Reads go memory, then the device
 copy, then `GET …/images/:sha256` with the share link the document was opened
-by. The renderer, previews, `.crystal` and HTML export, the clipboard and the
+by. The renderer, previews, `.crystal` export, the clipboard and the
 fill thumbnail read through `loadImage`; imported and pasted image nodes point
 at their key rather than carrying a `data:` URL. Known gaps: the device copy is
 never evicted, and an image whose outbox enqueue fails stays on this device only
 (reported in the console, not to the user).
 
-## Pages, spaces and splits
+## Pages
 
-The titlebar strip is two lists. **Pages** on the left are open pages (grouped
-by document when more than one is open), followed by **New page**. **Spaces** on
-the right, after a divider, are everything else: browsers and splits.
-
-A split is a tab of its own (`EditorSplitResource` in
-`core/editor-tabs/editorTabs.ts`): Main's view — a page or a browser, which keeps
-its own tab — on `mainSide`, and one second view, side-pane content anchored to
-the split tab. Clicking a page shows it alone; clicking the split shows both.
-Opening anything beside Main (**Open in split**, **Open in browser**, a browser
-popup) makes a split of the view on screen, or replaces the second view of the
-split on screen.
-
-Dragging a tab onto a left or right dock card on a standalone page opens a
-Space (`useEditorTabActions().dockTab`). An inactive page or browser lands in
-the chosen pane beside the view on screen. Dragging the view on screen moves
-it to the chosen pane and leaves the other pane ready to pick a view. Inside a
-Space, the dock cards target existing panes or add a third pane below the right
-one. Dropping on a tab strip places the tab at the displayed insertion point.
-A browser placed beside Main moves its address into the Space and closes its
-standalone tab. Closing a split returns to the view it showed in Main.
+The titlebar strip lists the open pages (grouped by document when more than one
+is open), followed by **New page** (`core/editor-tabs/editorTabs.ts`). Clicking
+a page shows it on Main. Tabs and views saved by 1.0.0, which may name browser
+tabs, splits and side panes, are read through `compatibility/editor-tabs` and
+`compatibility/editor-space`: their pages and Main's views are kept, the rest
+is dropped, and what this client writes stays readable by 1.0.0.
 
 ### Page previews of a local file
 
@@ -777,9 +742,9 @@ snapshot of the document to a module worker, then forwards its Yjs updates,
 coalesced per frame. The worker holds a replica of the document, fingerprints
 the pages it is asked about (`workspacePageFingerprints`) and renders those
 whose stored fingerprint differs on an `OffscreenCanvas` through render-core's
-wasm — 720 × 450, framed on the page's primary content (`fillRatio` 0.92, at
+wasm: 720 × 450, framed on the page's primary content (`fillRatio` 0.92, at
 most 2×), on the page's own background. Every page is asked about on start
-and again once the document has been quiet for 2.5 s after an edit — every
+and again once the document has been quiet for 2.5 s after an edit: every
 page, since a page that instances a component set on another page changes with
 it, and the fingerprints say which pages did. Pictures are committed one at a
 time in arrival order against the fingerprint the store held, so a late one
@@ -800,8 +765,8 @@ served module in dev; `startPagePreviewWorker.tauri.ts`), and WebKit drops what
 is posted to a module worker before its module has run, so the editor waits for
 its `started` before sending anything. A host whose workers cannot render (no
 WebGL2 `OffscreenCanvas`) stops forwarding updates and bakes the same pages
-on the editor's thread instead — only while the editor is hidden, the rule the
-file card follows: rebuilding one copy of a 12k-node document blocks the thread
+on the editor's thread instead, only while the editor is hidden (the rule the
+file card follows): rebuilding one copy of a 12k-node document blocks the thread
 for about a second, which no idle slice bounds. A pass renders every queued
 page from one copy and ends when the editor is shown again or the document
 moves; pages queued while it is on screen wait. A compact-backed document bakes
@@ -825,8 +790,8 @@ native persistence barrier before capturing bytes. Hosted acquisition waits
 for authenticated authority; the helper never guesses a document store from
 an ID.
 
-**Importing a file into a new one.** Every importer — a web page, `.fig`,
-`.penpot`, `.crystal` — runs through one path (`features/import-jobs`,
+**Importing a file into a new one.** Every importer (a web page, `.fig`,
+`.penpot`, `.crystal`) runs through one path (`features/import-jobs`,
 `startImportJob`): it creates the file, starts its job, reports a failure once
 as a closed code and keeps the file for a retry; an importer brings only how
 it fills the file. A foreign format is a small spec (`convertedFileImport`):
@@ -889,7 +854,7 @@ parsed in the background and converted on the editor's thread inside the job
 Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls
 `addFont`, so a bundle carries zero fonts in practice. NATIVE DROP is not
-supported — the native host has no read-by-path capability, so the Tauri app
+supported: the native host has no read-by-path capability, so the Tauri app
 imports through the button only.
 
 ## Background tasks
@@ -919,8 +884,8 @@ emit }) })`, listed in `backgroundTaskRegistry.ts`. Input and output are
 The importers use it:
 
 - **Web pages** (`web-import/convert-captured-page`): the server's capture
-  answer, or a device's own unchecked capture (Import from web, Insert and
-  Copy in the built-in browser, the on-device agent's page capture), is
+  answer, or a device's own unchecked capture (Import from web, the
+  on-device agent's page capture), is
   checked against the layer-tree contract, converted to the source IR and,
   for a browser capture, renamed and validated there.
 - **`.fig`** (`figma-import/convert-fig-file`): parse, tree, component
@@ -938,7 +903,7 @@ and rebuilt on the editor's side, so its user copy is unchanged.
 
 ## An import holding its place
 
-Import from web and Insert from the built-in browser open at once: a frame
+Import from web opens at once: a frame
 holds the page's place on the canvas (`core/operations/landing/holdImportPlace`,
 over the workspace's `beginPlaceholderImport`), named after the page's host,
 while the page is converted in the background, written hidden in slices, prepared off screen and
@@ -961,8 +926,8 @@ render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
   edges together; each ring starts 390 ms after the one inside it, so the
   wave moves at the same pace on every frame. Within a ring the tiles start
   one after another, evenly spaced over up to a further 1.21 s (less in the
-  inner rings) in a fixed shuffled order. Each tile only fades — in over
-  350 ms, held until 0.52 s, out over 0.86 s — and is never resized. A new wave
+  inner rings) in a fixed shuffled order. Each tile only fades (in over
+  350 ms, held until 0.52 s, out over 0.86 s) and is never resized. A new wave
   leaves the middle every 2.25 s, before the last one reaches the edges, so
   the middle never sits empty for long; at most half of all tiles, and of the
   edge tiles, are lit at once, like the agent's loader. There is no first
@@ -972,8 +937,8 @@ render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
   colour: on a light canvas (relative luminance above 0.18) `#0F1320` at 9 %,
   on a dark one white at 10 %. A change of theme or page background draws
   the veil anew in the new tone.
-- **Hand-off.** Once a frame goes — its content revealed in its place, or the
-  import given up — its veil fades out over 320 ms (ease-out cubic) where it
+- **Hand-off.** Once a frame goes (its content revealed in its place, or the
+  import given up) its veil fades out over 320 ms (ease-out cubic) where it
   was, over the content showing beneath it.
 - **Reduced motion.** Every tile in place, still, and no fade-out.
 
@@ -1005,8 +970,8 @@ motion driven by pointer or state is absent from the video.
 `features/comments` pins comment threads on the canvas; they are stored in the
 document (`doc.comments`, see the `@repo/workspace` README), so they work the
 same on local and hosted files and sync with the document. With the Comment
-tool (`C`) a click opens a composer where it landed — nothing is stored until
-it is posted — anchored to the topmost element under the click (a layer inside
+tool (`C`) a click opens a composer where it landed (nothing is stored until
+it is posted), anchored to the topmost element under the click (a layer inside
 an instance anchors to the instance), or to the page point on empty canvas.
 `CommentLayer` (mounted in `EditorCanvas`) draws pins only while the tool is
 active or a thread is open; a pin follows its element, falls back to where it
@@ -1029,7 +994,7 @@ entries, editable, followed by everything its descendants carry, aggregated
 like Selection colors (siblings with the same kind and title collapse to ×n;
 a dangling navigate target or a twin diagnostic marks a warning row; a row
 selects its owners). A multi-selection lists only the aggregate. An instance's
-entries come from its component and are read-only — "Behavior is edited on the
+entries come from its component and are read-only: "Behavior is edited on the
 component." The aggregate re-collects only when a change lands inside the
 selected subtrees or a component source they render.
 
@@ -1037,15 +1002,15 @@ selected subtrees or a component source they render.
   minus. Clicking it opens it (one at a time) to its description and its
   params; title, kind and the CSS / JS / HTML sit behind a quiet **Code**
   disclosure inside it. Aggregate rows use the same strip, read-only.
-- Params are ordinary property fields — a number scrubs with its unit and is
+- Params are ordinary property fields: a number scrubs with its unit and is
   clamped to its range, a colour opens the colour picker, a select offers its
   options, a toggle is a checkbox. A scrub previews through the live-edit
   overlay and commits once on release; every other edit commits at once.
 - Editing the description never writes it. Enter (Shift+Enter for a new line)
   or **Apply** starts a NEW agent task on the layer
   (`core/operations/behavior/rewriteBehaviorEntry`, through
-  `AgentSessionService`) asking it to rewrite only that entry — same id and
-  enabled flag, the new description, matching code, params and title — on the
+  `AgentSessionService`) asking it to rewrite only that entry (same id and
+  enabled flag, the new description, matching code, params and title) on the
   document's last-used model, else the first available one. Blur or Escape put
   the stored text back. While the turn runs the entry shows a spinner and the
   description is read-only (`useBehaviorRewrite`, state in the
@@ -1056,7 +1021,7 @@ selected subtrees or a component source they render.
   written. Adding stops at 32 entries.
 - Every add, update and remove (`core/operations/behavior/`) commits the whole
   list as one `Edit behavior` action through a property intent, so the
-  engine's property decision — slice, instance layer, locked node — is the only
+  engine's property decision (slice, instance layer, read-only document) is the only
   editability rule.
 - **Open in browser** exports the selection as a standalone document whose
   extra pages are `collectNavigateClosure` of it, so navigate entries work
@@ -1107,6 +1072,19 @@ definition's order (`ProgramFillRow`, `ProgramEffectRow`, `useProgramKnobs`).
   as the definition arrives (it may sync later than the layer), and a
   redefined program shows its new inputs live.
 
+## Locked layers
+
+A lock protects a layer, and everything inside it, from accidental changes on
+the canvas only (the engine's `isLockedOnCanvas`; see the renderer README for
+the canvas gates). Arrow-key nudges and the canvas's keyboard and menu commands
+refuse it (`isSceneSelectionEditable`, except Shift+Cmd/Ctrl+L, which toggles
+the lock). The Layers panel still selects and renames it, and the properties
+panel still edits it. A row whose ancestor is locked shows a dimmed padlock;
+its padlock toggles the row's own lock. An instance layer's lock comes from its
+main component, so its row shows the lock without a button
+(`toggleLayerAppearance`, the one owner of the padlock and eye toggles, also
+behind the selection's).
+
 ## The three layers, and the rule that keeps them apart
 
 ```
@@ -1116,7 +1094,7 @@ hooks (core/hooks)  →  compounds (ui/)  →  templates (templates/)
 - **Domain hooks wrap the stores.** A component never imports a Zustand store
   directly; it calls a hook from `core/hooks/`. That indirection is what lets a
   store be split, renamed, or backed by something else without touching the UI.
-- **Compound components are structure only** — zero domain logic — and expose
+- **Compound components are structure only**, zero domain logic, and expose
   React context in the `{ state, actions, meta }` shape.
 - **Templates compose compounds into a layout.** Swapping the template swaps the
   UI style without touching a feature.
@@ -1130,10 +1108,10 @@ prop, no `forwardRef`.
   `ClientHost`, or add one. `.web` / `.tauri` suffixes are for module-level
   differences, not for branching on an environment check.
 - **Components never import a store.** Go through `core/hooks/`. The per-node
-  scene reads are the standing exception, not a licence — see `core/` above.
+  scene reads are the standing exception, not a licence; see `core/` above.
 - **Compounds hold no domain logic**; templates hold no domain logic either.
 - **Never re-export another workspace's symbol.** Import `@repo/engine/scene`,
-  `@repo/workspace`, `@repo/ui-kit/...` directly at the call site — a local
+  `@repo/workspace`, `@repo/ui-kit/...` directly at the call site: a local
   bridge module that only forwards a symbol is banned repo-wide.
 - **Every insertion or reparent calls `canAcceptChild`** (`canAcceptChildInGraph`
   when a graph is at hand) before writing. The scene graph does not enforce
@@ -1142,7 +1120,7 @@ prop, no `forwardRef`.
   lands as one labelled undo entry. Live gesture previews use
   `doc.ephemeralLive` plus one `atomic` on release.
 - **Colours come from theme tokens**, never hardcoded values.
-- **Never import `@repo/product/testing` from production code** — the subpath
+- **Never import `@repo/product/testing` from production code**: the subpath
   export exists so test-only usage stays visible in imports.
 
 ## Testing
@@ -1159,7 +1137,7 @@ production bundles.
 
 DOM tests are `*.dom.test.tsx` and run under jsdom through `renderWithDoc`,
 which opens a real in-memory `WorkspaceDoc`. Prefer integration-style tests that
-drive a whole feature the way a user does over isolated component tests — see
+drive a whole feature the way a user does over isolated component tests; see
 the repo's testing conventions.
 
 ### Teams and authenticated sharing
@@ -1201,9 +1179,9 @@ One composition supports two server-issued editions. `pro` retains cloud catalog
 
 The Pro agent origin owns one combined cancellation signal per verified hosted scope. Repeated document/catalog captures reuse that identity; a new capture must not reset the live conversation or its Undo history. Account/edition retirement aborts the same owner.
 
-`createProductServices` owns capability admission and origin-aware document services. UI capabilities, HTTP, realtime, resource links, autocomplete and AI all use the same access lifetime; the server independently enforces its current revision. A downgrade drains native work and retires cloud/AI lifetimes. A protected native library identity permits reopening its exact account/library offline without fabricating an authenticated cloud session.
+`createProductServices` owns capability admission and origin-aware document services. UI capabilities, HTTP, realtime, resource links and AI all use the same access lifetime; the server independently enforces its current revision. A downgrade drains native work and retires cloud/AI lifetimes. A protected native library identity permits reopening its exact account/library offline without fabricating an authenticated cloud session.
 
-The macOS local catalog exposes its library location, retained trash, explicit legacy-browser migration and recovery import. Migration copies a claimed source into a separate verified native library and retains the original. Full-document emergency exports import as separate idempotent files; pending-state archives require the original account, library and bootstrap. Regular edits save continuously; only real storage failures present Retry and recovery actions.
+The macOS local catalog exposes its library location and retained trash. Regular edits save continuously; a real storage failure pauses editing, keeps pending changes in the window and offers Retry.
 
 Native imports and editor views share the resource owner of the exact pooled
 document. Its storage lease survives catalog closure and import handoff. An

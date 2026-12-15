@@ -1,5 +1,5 @@
 /**
- * Round-trip test support (NON-runnable — underscore-prefixed per
+ * Round-trip test support (NON-runnable: underscore-prefixed per
  * `.oneagent/rules/testing-conventions.md`). Shared by the round-trip property
  * and the fidelity-matrix observation test.
  *
@@ -23,7 +23,7 @@ import type { ExportReport, ExportElementOutcome } from '../../../src/export';
 
 /**
  * The EXPLICIT allow-list of export degradations the round trip tolerates. A
- * degradation code the exporter emits that is NOT here fails the property — the
+ * degradation code the exporter emits that is NOT here fails the property: the
  * never-silent regression guard. Everything here is an audited, documented loss:
  * gradients with no SVG vector form, non-center stroke alignment, squircle
  * smoothing, non-CSS blend modes, endpoints, image adjustments,
@@ -109,7 +109,7 @@ export function allDegradationsTolerated(report: ExportReport): boolean {
 }
 
 /**
- * A tolerant SEMANTIC digest of a scene's VISIBLE content — the fixed point the
+ * A tolerant SEMANTIC digest of a scene's VISIBLE content: the fixed point the
  * round trip converges to. Deliberately invariant to the two structural
  * non-convergences the SVG round trip has by design:
  *   - a fill-less container (the root frame) emits an invisible `fill="none"`

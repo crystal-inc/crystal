@@ -9,7 +9,7 @@ export class EditGeometryRejectedError extends Error {}
 /**
  * A layout still moving at its pass cap, or repeating a cycle. Its result
  * carries no geometry patches: the source edit stands and the island keeps the
- * geometry it stores — what frames and the render wire show for it — rather
+ * geometry it stores, what frames and the render wire show for it, rather
  * than one layout that never settles vetoing every edit inside it.
  */
 export function isUnsettledLayoutDiagnostic(

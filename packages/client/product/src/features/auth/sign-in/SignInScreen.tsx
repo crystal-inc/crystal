@@ -12,7 +12,7 @@ import { SignInForm } from './SignInForm';
 
 /**
  * Sign-in wiring: the form, the providers the server publishes, and the ways out to sign-up and
- * password reset. It never navigates on success — the session the action opened is what switches
+ * password reset. It never navigates on success: the session the action opened is what switches
  * the product in, so there is one path to "signed in" and no history entry invented for it.
  */
 export function SignInScreen({

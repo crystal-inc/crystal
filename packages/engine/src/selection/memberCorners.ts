@@ -16,7 +16,7 @@ import type { ScopeMember } from './types';
  * `getRotatedCornersWorld` is named for its usual caller but is pure box maths:
  * it returns corners in whichever space `x`/`y` are expressed in, here the
  * parent's. It has no `flipHorizontal` parameter, so the reflection is dropped
- * inside it — which is sound rather than lossy, because the reflection is about
+ * inside it, which is sound rather than lossy, because the reflection is about
  * the box's own centre and therefore permutes the corner SET without moving any
  * of it. The enclosing box is identical either way.
  */

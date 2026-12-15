@@ -21,57 +21,15 @@ const renderPages = () =>
   });
 
 describe('tabs are the open views', () => {
-  it('closes a space with a middle click, but never a page', async () => {
-    const { user, doc, tabs } = await renderPages();
-    act(() => {
-      tabs().open(
-        { kind: 'canvas', workspaceId: 'other', pageId: 'other-home' },
-        'Home',
-        'Other',
-      );
-    });
-    const middleClick = (name: string) =>
-      user.pointer({
-        keys: '[MouseMiddle]',
-        target: within(strip()).getByRole('tab', { name }),
-      });
-
-    await middleClick('Other / Home');
-    expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
-
+  it('never closes a page with a middle click', async () => {
+    const { user, doc } = await renderPages();
     // A page is removed by deleting it, never by a stray middle click.
-    await middleClick('Home');
+    await user.pointer({
+      keys: '[MouseMiddle]',
+      target: within(strip()).getByRole('tab', { name: 'Home' }),
+    });
     expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
     expect(doc.getPages()).toHaveLength(3);
-  });
-
-  it('activates the neighbouring tab when the active space closes', async () => {
-    const { user, tabs, doc } = await renderPages();
-    act(() => {
-      tabs().open(
-        { kind: 'canvas', workspaceId: 'other', pageId: 'other-home' },
-        'Home',
-        'Other',
-      );
-    });
-    expect(
-      within(strip()).getByRole('tab', {
-        name: 'Other / Home',
-        selected: true,
-      }),
-    ).toBeTruthy();
-    await user.click(
-      screen.getByRole('button', { name: 'Close Other / Home' }),
-    );
-    expect(
-      within(strip()).getByRole('tab', { name: 'About', selected: true }),
-    ).toBeTruthy();
-    expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
-    expect(doc.getPages().map((page) => page.name)).toEqual([
-      'Page 1',
-      'Home',
-      'About',
-    ]);
   });
 
   it('keeps the final document page open and disables deleting it', async () => {

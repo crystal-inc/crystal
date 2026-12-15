@@ -7,8 +7,8 @@
 //! once per frame and the fill samples as `state`.
 //!
 //! The engine declares the built-in uniforms and children (the shared
-//! contract); authors never declare them. Everything a program does wrong — a compile error, a shader
-//! that cannot be built, a knob of the wrong size — is a [`ProgramDiagnostic`]
+//! contract); authors never declare them. Everything a program does wrong (a compile error, a shader
+//! that cannot be built, a knob of the wrong size) is a [`ProgramDiagnostic`]
 //! and draws nothing; the canvas never stops.
 
 mod codec;

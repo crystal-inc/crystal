@@ -16,7 +16,7 @@ export interface LayerDragControllerOptions {
   /**
    * Returns whether `sourceId` may be re-parented to `newParentId` (null = root).
    * Hook this up to the engine's `canAcceptChild` so layer-panel drops respect
-   * the same guard rules as canvas drops — e.g. slice nodes refuse any parent.
+   * the same guard rules as canvas drops, e.g. slice nodes refuse any parent.
    * If undefined, all drops are allowed (back-compat).
    */
   canDrop?(sourceId: string, newParentId: string | null): boolean;
@@ -105,7 +105,7 @@ export class LayerDragController {
     if (acceptsChildren) {
       // `after` means "beside the target, under the target's parent", and its
       // indicator is drawn along the target row's BOTTOM edge. When the target
-      // is expanded, the row under that edge is the target's own first child —
+      // is expanded, the row under that edge is the target's own first child,
       // so the gap the user is pointing at is INSIDE the container, and an
       // `after` there would draw a line promising one placement and perform its
       // opposite. The whole lower part of an expanded row is therefore `into`.
@@ -127,7 +127,7 @@ export class LayerDragController {
     }
 
     // Reject intents that would reparent in a way the engine's guard rules
-    // forbid — same `canAcceptChild` check the canvas drag path uses, so layer-
+    // forbid: same `canAcceptChild` check the canvas drag path uses, so layer-
     // panel and canvas behave consistently (e.g. slice nodes refuse any parent).
     if (this.options.canDrop) {
       const newParentId =
@@ -138,7 +138,7 @@ export class LayerDragController {
   }
 
   /**
-   * Whether this row currently shows its children beneath it — asked of the
+   * Whether this row currently shows its children beneath it: asked of the
    * rendered tree rather than of the graph, because the question is about what
    * the user is pointing AT. `aria-expanded` is the tree's own answer: the
    * treeitem carries it for keyboard and screen-reader users already, it is set

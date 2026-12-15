@@ -5,8 +5,8 @@
  * package-private.
  */
 
-// SceneGraph and its observer/transact plumbing live in `@repo/engine/scene`
-// — workspace re-exports them so the existing `@repo/workspace` import
+// SceneGraph and its observer/transact plumbing live in `@repo/engine/scene`:
+// workspace re-exports them so the existing `@repo/workspace` import
 // surface stays stable for downstream consumers.
 export {
   SceneGraph,

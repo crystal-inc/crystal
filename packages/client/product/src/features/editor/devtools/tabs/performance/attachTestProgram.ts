@@ -31,7 +31,7 @@ const PROGRAM_FILL: Fill = {
  * Upsert {@link TIME_FILL_PROGRAM} into `doc.programs` and replace the fills
  * of every layer in `nodeIds` whose fills the engine lets this edit set, in ONE
  * workspace action (one undo step). Text layers and layers the engine refuses
- * — a slice, an instance layer, a locked node — are skipped; nothing is
+ * (a slice, an instance layer, a locked node) are skipped; nothing is
  * written when none is left.
  */
 export async function attachTestProgram(input: {

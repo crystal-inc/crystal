@@ -287,7 +287,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -317,7 +317,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -351,7 +351,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -384,14 +384,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// B.5: textCase — UPPER / lower / Title (string transforms before layout)
+    /// B.5: textCase, UPPER / lower / Title (string transforms before layout)
     /// and small-caps (the OpenType `smcp` feature). The four rows render the
     /// SAME source string so the transform per row is unmistakable.
     #[test]
@@ -414,7 +414,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -445,7 +445,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -475,7 +475,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -506,7 +506,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -538,7 +538,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -547,7 +547,7 @@ mod metal_golden {
 
     /// Text STROKE ALIGNMENT: the same word with center / inside / outside strokes
     /// (red over black). EXPECT center red straddling the outline, inside red only
-    /// within the glyphs, outside red only around them — the double-width +
+    /// within the glyphs, outside red only around them: the double-width +
     /// mask-by-fill recipe per `StrokePosition`.
     #[test]
     fn golden_text_stroke_positions() {
@@ -572,7 +572,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -580,10 +580,10 @@ mod metal_golden {
     }
 
     /// B.10: per-grapheme font fallback chain wiring. The golden shows
-    /// "Hello Świat Привет" (Latin + Polish + Cyrillic — all real Inter glyphs)
+    /// "Hello Świat Привет" (Latin + Polish + Cyrillic: all real Inter glyphs)
     /// rendered WITH a non-empty fallback chain registered, proving the chain
     /// append doesn't break normal multi-script text. HONEST SCOPE: it does NOT
-    /// show CJK or emoji — those need real fallback fonts (no network here to
+    /// show CJK or emoji. Those need real fallback fonts (no network here to
     /// source a Noto CJK / color-emoji font); their glyph rendering is proven by
     /// the `render::text` unit tests (chain IS appended + emoji alias present)
     /// and is wired in production via the A.4 register_font channel. See
@@ -608,7 +608,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -645,14 +645,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 7b.2: the HOVER chrome pass — a 1.5 CSS-px selection-color outline around a
+    /// 7b.2: the HOVER chrome pass; a 1.5 CSS-px selection-color outline around a
     /// hovered (unselected) node, both axis-aligned and rotated. Renders via the
     /// production `paint_chrome` at dpr 2 and compares against the committed
     /// golden. Proves: the hover outline is a thin blue rect with no handles, and
@@ -677,14 +677,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 7c.1: the OBJECT-SNAPPING guide chrome — three red full-bleed snap lines
+    /// 7c.1: the OBJECT-SNAPPING guide chrome; three red full-bleed snap lines
     /// (two vertical: an edge + a center, one horizontal edge) painted via the
     /// production `paint_chrome` at dpr 2 and compared against the committed
     /// golden. Proves the snap-guide draw is the snap red, 1px-per-dpr, and spans the
@@ -712,14 +712,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 7b.1: the full SELECTION chrome pass — a multi-selection (per-node light
+    /// 7b.1: the full SELECTION chrome pass; a multi-selection (per-node light
     /// outlines + a primary combined bbox with handles + a size badge), a rotated
     /// COMPONENT node (purple), and a DROP-TARGET frame (dashed). Renders via the
     /// production `paint_chrome` at dpr 2 and compares against the committed
@@ -749,14 +749,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 7b.3: the CORNER-RADIUS chrome pass — the four inset white circles dragged
+    /// 7b.3: the CORNER-RADIUS chrome pass; the four inset white circles dragged
     /// to round a rect's corners. Renders an axis-aligned rounded rect (uniform
     /// radius) + a rotated one (per-corner radii, one falling back to the 16px
     /// floor) via the production `paint_chrome` at dpr 2 and compares against the
@@ -785,14 +785,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 7b.4: the PATH-EDIT overlay chrome pass — per-vertex anchor squares + bezier
+    /// 7b.4: the PATH-EDIT overlay chrome pass; per-vertex anchor squares + bezier
     /// control-handle stub lines + circles for a path being edited. Renders an
     /// axis-aligned 3-vertex path (middle vertex with both handles) + a rotated
     /// 2-vertex path via the production `paint_chrome` at dpr 2 and compares
@@ -822,14 +822,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// L2b: the LAYOUT-GRID overlay chrome pass — a frame's column/row grid drawn
+    /// L2b: the LAYOUT-GRID overlay chrome pass; a frame's column/row grid drawn
     /// as low-alpha world-space bands. Renders a 2-column grid (two vertical red
     /// bands with a white gap) + a full-width row band via the production
     /// `paint_chrome` at dpr 2 and compares against the committed golden. Proves:
@@ -860,14 +860,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 7b.5: the CONTAINER-LABELS chrome pass — name labels above frames /
+    /// 7b.5: the CONTAINER-LABELS chrome pass; name labels above frames /
     /// sections / component-sets. Renders five labels (gray idle, blue selected,
     /// purple component, an ellipsized one, a rotated one) via the production
     /// `paint_chrome` at dpr 2 and compares against the committed golden. Proves
@@ -894,7 +894,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -927,14 +927,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// The size badge on a 30°-turned selection — its name on the top
+    /// The size badge on a 30°-turned selection: its name on the top
     /// edge, its "70 × 44" pill centred under the bottom one. Renders via the
     /// production `paint_chrome` at dpr 2 and compares against the committed
     /// golden. Proves a label follows the edge it was GIVEN: both are tilted by
@@ -964,14 +964,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// The same pair at the QUADRANT BOUNDARY — a 45°-turned selection,
+    /// The same pair at the QUADRANT BOUNDARY: a 45°-turned selection,
     /// name and badge on opposite DIAGONAL edges. Renders via the production
     /// `paint_chrome` at dpr 2 and compares against the committed golden. The
     /// angle is the one where a producer that resolved "which edge" by quadrant
@@ -1000,20 +1000,20 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 7c.2: the LIVE-MEASUREMENT chrome — red dimension lines from a
+    /// 7c.2: the LIVE-MEASUREMENT chrome; red dimension lines from a
     /// dragged box to its nearest sibling/parent edges, each with a red distance
     /// number at the midpoint + short perpendicular end-ticks. Renders three
     /// measurement segments (left sibling, top sibling, right parent edge) + their
     /// numbers via the production `paint_chrome` at dpr 2 and compares against the
     /// committed golden. Proves the engine draws red 1px segments, constant-px end-
-    /// ticks, and the red numbers; the COMPUTE lives in the engine
+    /// ticks, and the numbers plated in red; the COMPUTE lives in the engine
     /// (`computeMeasurements`, TS-unit-tested).
     #[test]
     fn golden_chrome_measure() {
@@ -1038,7 +1038,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -1046,8 +1046,8 @@ mod metal_golden {
     }
 
     /// Equal-spacing affordance (7c.3): a dragged box centered between two
-    /// neighbors so its two X gaps equalize — the matched red segments + the small
-    /// `=` markers at each midpoint. COMPUTE lives in the engine
+    /// neighbors so its two X gaps equalize; the matched snap-coloured segments, the
+    /// small `=` markers at each midpoint, and the numbers plated clear of them. COMPUTE lives in the engine
     /// (`computeEqualSpacing`, TS-unit-tested); this proves the render.
     #[test]
     fn golden_chrome_equal_spacing() {
@@ -1072,7 +1072,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -1106,14 +1106,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 7f.3: the MULTIPLAYER CURSORS chrome — two remote collaborators' eased
+    /// 7f.3: the MULTIPLAYER CURSORS chrome; two remote collaborators' eased
     /// cursors (distinct colors + names "Ann"/"Bob") + their colored selection
     /// boxes, painted via the production `paint_chrome` at dpr 2 and compared
     /// against the committed golden. Proves multi-cursor rendering, per-cursor
@@ -1144,7 +1144,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -1177,14 +1177,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 9b.5: the DOT-GRID at a normal working zoom — a regular lattice of small
+    /// 9b.5: the DOT-GRID at a normal working zoom; a regular lattice of small
     /// constant-px dots at the LOD-folded spacing over the page color.
     #[test]
     fn golden_background_dot_grid() {
@@ -1209,14 +1209,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 9b.5: the DOT-GRID at far zoom-out — the LOD fold thins it to a sparse,
+    /// 9b.5: the DOT-GRID at far zoom-out; the LOD fold thins it to a sparse,
     /// readable lattice instead of a dense fog (the far-zoom LOD).
     #[test]
     fn golden_background_dot_grid_far() {
@@ -1241,14 +1241,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 9b.5: the fine PIXEL-GRID at high zoom — faint 1px world gridlines fully
+    /// 9b.5: the fine PIXEL-GRID at high zoom; faint 1px world gridlines fully
     /// present (the dot grid crossfaded out).
     #[test]
     fn golden_background_pixel_grid() {
@@ -1273,14 +1273,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// C.6: the backgroundBlur (frosted glass) backdrop pass — a translucent
+    /// C.6: the backgroundBlur (frosted glass) backdrop pass; a translucent
     /// rounded panel over a sharp blue|orange seam frosts (blurs) the backdrop
     /// beneath it, while the seam outside the panel stays sharp. Proves a
     /// backgroundBlur node now paints a blurred backdrop on the live renderer
@@ -1308,14 +1308,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// P4: a red→blue linear gradient with a 45° ROTATION transform — the ramp
+    /// P4: a red→blue linear gradient with a 45° ROTATION transform; the ramp
     /// runs along the main diagonal (red top-left, blue bottom-right), proving
     /// the 2×3 transform re-orients the gradient through the production
     /// `skia_paint` shader path.
@@ -1342,7 +1342,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -1352,7 +1352,7 @@ mod metal_golden {
     /// The `CandidateCapabilityProfileV1` declares radial gradients and §27 requires a
     /// committed parity fixture per declared capability. The other gradient goldens
     /// exercise `PaintData::Linear` only, so without this one the profile would declare
-    /// a capability nothing pins — exactly the "engine coverage measured as
+    /// a capability nothing pins, exactly the "engine coverage measured as
     /// representation quality" failure §27 warns about.
     #[test]
     fn golden_gradient_radial() {
@@ -1377,14 +1377,14 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// P4: the same gradient with a SHEAR transform — the iso-lines slant (a look
+    /// P4: the same gradient with a SHEAR transform; the iso-lines slant (a look
     /// the axis-aligned `angle` alone can't produce; this closes the documented
     /// linear shear gap).
     #[test]
@@ -1410,19 +1410,19 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// P1: per-stroke DASH (pattern + cap + phase). Three dashed strokes — a
+    /// P1: per-stroke DASH (pattern + cap + phase). Three dashed strokes: a
     /// dashed-center rounded rect, a round-cap "dotted" ellipse, and a dashed
     /// OUTSIDE stroke on a sharp rect (the offscreen-layer route). Renders via
     /// the production per-stroke paint path (`draw_shape_strokes` reads the
     /// dash off the wire mirror) and compares against the committed golden.
-    /// P3 Task 4: a program fill paints through the node's silhouette — a red
+    /// P3 Task 4: a program fill paints through the node's silhouette; a red
     /// program on a rounded rect leaves the corners white.
     #[test]
     fn golden_program_fill_solid() {
@@ -1447,7 +1447,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -1474,7 +1474,7 @@ mod metal_golden {
 
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -1485,7 +1485,7 @@ mod metal_golden {
     fn golden_metal_smoke() {
         // Create the offscreen Metal context + surface via the shared path. If no
         // Metal device is available (a truly headless CI box with no GPU access),
-        // skip rather than fail — the harness still proves it links/compiles.
+        // skip rather than fail: the harness still proves it links/compiles.
         let Some((mut ctx, mut surface)) = render_core::platform::metal::offscreen_pair(SIZE, SIZE)
         else {
             eprintln!(
@@ -1495,14 +1495,14 @@ mod metal_golden {
             return;
         };
 
-        // The SAME shared routine the metal_window example draws — one frame
+        // The SAME shared routine the metal_window example draws: one frame
         // description for both (see render_core::testing).
         render_core::testing::draw_reference_frame(surface.canvas(), SIZE as f32, SIZE as f32);
         ctx.flush_and_submit().expect("Skia flush");
 
         let image = surface.image_snapshot();
         // A GPU-backed image needs the DirectContext to read its pixels back for
-        // encoding — passing None returns None (the deprecated no-context path).
+        // encoding, passing None returns None (the deprecated no-context path).
         let png = image
             .encode(Some(&mut ctx), EncodedImageFormat::PNG, None)
             .expect("encode png");
@@ -1517,10 +1517,10 @@ mod metal_golden {
         }
 
         // A missing golden FAILS (it is committed); regenerate explicitly with
-        // UPDATE_GOLDEN=1 — never silently, so a deleted baseline can't pass.
+        // UPDATE_GOLDEN=1, never silently, so a deleted baseline can't pass.
         assert!(
             path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            "missing golden {}: run with UPDATE_GOLDEN=1 to (re)generate",
             path.display()
         );
         let expected = std::fs::read(&path).expect("read golden");
@@ -1532,7 +1532,7 @@ mod metal_golden {
 /// emscripten-only `wasm_api` shim into `render::engine`) is NATIVE-drivable.
 /// Builds an offscreen Metal `DirectContext` + `Surface`, constructs a
 /// `RenderState` over them WITHOUT any emscripten symbol, applies a tiny scene
-/// delta, and drives the render loop with a native `Instant`-backed `Clock` —
+/// delta, and drives the render loop with a native `Instant`-backed `Clock`,
 /// asserting `render` returns Full/Partial (the loop ran). This is what makes the
 /// phase-8 native headless bench possible (it constructs + drives `RenderState`
 /// the same way).
@@ -1549,7 +1549,7 @@ mod render_state_native {
 
     const SIZE: i32 = 256;
 
-    /// Build a BULK delta buffer carrying ONE visible rect at (10,10) 80×60 — a
+    /// Build a BULK delta buffer carrying ONE visible rect at (10,10) 80×60: a
     /// "tiny scene" assembled from the PUBLIC generated layout constants (the same
     /// fixed CORE block the TS writer emits), so the test stays in lockstep with
     /// the wire layout without duplicating the encoder.
@@ -1591,7 +1591,7 @@ mod render_state_native {
             return;
         };
 
-        // Construct the lifted RenderState over the native context + surface — the
+        // Construct the lifted RenderState over the native context + surface: the
         // platform boundary is creation-only; no emscripten symbol is touched.
         let viewport = Viewport {
             scale: 1.0,
@@ -1623,12 +1623,12 @@ mod render_state_native {
     }
 
     /// Task 9b.3 proof: the re-init path the WebGL `webglcontextrestored` handler
-    /// drives is sound natively — construct → drive a frame → DROP (frees the dead
+    /// drives is sound natively; construct → drive a frame → DROP (frees the dead
     /// GPU pool, the teardown the wasm `reinit_gl` performs) → reconstruct a FRESH
     /// `RenderState` over a NEW context+surface → bulk re-apply → render again.
     ///
     /// This is the platform-independent half of the fix: `reinit_gl` (wasm) does
-    /// exactly this — replaces the thread-local `STATE` with a fresh `RenderState`,
+    /// exactly this; replaces the thread-local `STATE` with a fresh `RenderState`,
     /// releasing the old one's `DirectContext` + tile/snapshot pools. The browser
     /// `restoreContext` event is synthetically BLOCKED (the 9a finding), so this
     /// native template is the executable proof that the re-init logic itself
@@ -1659,7 +1659,7 @@ mod render_state_native {
         let first = state.render(16.0, &clock);
         assert!(matches!(first, FrameType::Full | FrameType::Partial));
 
-        // CONTEXT LOSS: drop the RenderState — frees its DirectContext + every
+        // CONTEXT LOSS: drop the RenderState; frees its DirectContext + every
         // pooled tile/snapshot surface (the dead-GPU-object teardown). After this
         // the old context's resources are released (no leak toward the 16-context
         // cap on web).
@@ -1667,7 +1667,7 @@ mod render_state_native {
 
         // RE-INIT: a brand-new context + surface (the re-acquired WebGL2 context),
         // a fresh RenderState with empty pools/caches, then the BULK re-apply
-        // (the whole scene re-uploads — the page-switch path) + a render.
+        // (the whole scene re-uploads: the page-switch path) + a render.
         let (ctx2, screen2) =
             fresh_metal_context().expect("re-acquire a fresh Metal context after drop");
         let mut state2 = RenderState::new(ctx2, screen2, viewport);
@@ -1688,7 +1688,7 @@ mod render_state_native {
 /// 8a.0 template), applies a known small scene (2 rects), renders a COLD frame and
 /// asserts the cold-cache shape (misses > 0, no hits, tiles painted, walk visited
 /// every node, frame_type set), then renders a WARM no-change frame and asserts the
-/// cache now HITS (the tiles are resident). Pure observability — these counters do
+/// cache now HITS (the tiles are resident). Pure observability: these counters do
 /// not change what is drawn (the goldens cover that).
 #[cfg(all(target_os = "macos", feature = "metal"))]
 mod render_state_metrics {
@@ -1722,7 +1722,7 @@ mod render_state_metrics {
         buf.extend_from_slice(&core);
     }
 
-    /// A BULK delta carrying TWO visible root rects — the known small scene the
+    /// A BULK delta carrying TWO visible root rects: the known small scene the
     /// metrics assertions read against.
     fn two_rect_scene() -> Vec<u8> {
         let mut buf = Vec::new();
@@ -1779,7 +1779,7 @@ mod render_state_metrics {
             "paint walk visited at least the 2 scene rects, got {}",
             cold.paint_walk_nodes
         );
-        // frame_type is 0 (Full) or 1 (Partial) — both are valid; the assertion is
+        // frame_type is 0 (Full) or 1 (Partial): both are valid; the assertion is
         // that it's a defined outcome (not left at some uninitialized sentinel).
         assert!(
             cold.frame_type <= 1,
@@ -1796,7 +1796,7 @@ mod render_state_metrics {
 
         // WARM frame: re-dirty rect 1's tiles WITHOUT evicting their textures. A
         // presence drag overlay (`set_modifier`) re-derives the subtree's grid
-        // tiles (marking them dirty) but never touches the texture pool — so the
+        // tiles (marking them dirty) but never touches the texture pool, so the
         // tiles painted on the cold frame stay RESIDENT and the warm frame
         // reschedules them as cache HITS. (A scene-delta upsert would drop the
         // stale textures via `invalidate_stale_textures`, which is exactly the miss
@@ -1820,7 +1820,7 @@ mod render_state_metrics {
         );
         assert_eq!(
             warm.cache_misses, 0,
-            "the re-dirtied tiles were already resident — no fresh misses"
+            "the re-dirtied tiles were already resident: no fresh misses"
         );
         assert_eq!(
             warm.cache_hits, warm.tiles_painted,
@@ -1837,7 +1837,7 @@ mod render_state_metrics {
 /// draw/cull bug at the device-y=0 tile boundary, or (b) a web GL-readback artifact
 /// (Y-flip / partial-row edge read). The NATIVE Metal surface uses
 /// `SurfaceOrigin::TopLeft` and reads back through `SkSurface::read_pixels` with NO
-/// WebGL framebuffer in the loop — so this test ISOLATES render-core's drawing from
+/// WebGL framebuffer in the loop, so this test ISOLATES render-core's drawing from
 /// the web capture path. If the native top band is wrong → real render-core bug; if
 /// it's correct → the divergence is the web harness capture, and render-core draws
 /// the top band correctly.
@@ -1870,7 +1870,7 @@ mod top_band_isolation {
         origin: SurfaceOrigin,
     ) -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         // The shared `offscreen_pair` hardcodes a TopLeft origin, so the
-        // BottomLeft cross-origin proof below can't use it — but the context
+        // BottomLeft cross-origin proof below can't use it, but the context
         // creation (device/queue/skia) still routes through the single
         // `make_context` path; only the origin-parameterized render target stays
         // local, in the SAME RGBA8888/Premul format as `offscreen_surface`.
@@ -1962,7 +1962,7 @@ mod top_band_isolation {
     /// (0, 0) 160×80. Through the FULL native tile pipeline + a TopLeft-origin
     /// read-back, the TOPMOST device rows (y = 0, 1, 2) inside the rect's x-span
     /// MUST be red. If they are background instead, render-core drops/mis-draws the
-    /// top tile band — a real bug. If red, render-core's top-band drawing is
+    /// top tile band: a real bug. If red, render-core's top-band drawing is
     /// correct and the SSIM divergence is the web GL-readback capture.
     #[test]
     fn top_band_renders_through_native_tile_pipeline() {
@@ -1983,7 +1983,7 @@ mod top_band_isolation {
         let mut state = RenderState::new(ctx, surface, viewport);
         render_core::testing::configure_test_background(&mut state);
         // Plain page color (no dot grid) so the "is it the fill or the page?" check
-        // is unambiguous — the SSIM harness also runs the `plain` pattern.
+        // is unambiguous: the SSIM harness also runs the `plain` pattern.
         state.set_background(0xF6F7F8, 0xE0E0E0, 1 /* plain */);
         state.apply_deltas(&rect_scene(40.0, 40.0, 160.0, 80.0));
         // EXACT mixed-1k zoom-1x camera mapping: worldTx = camera.x / scale = -40.
@@ -1997,21 +1997,21 @@ mod top_band_isolation {
         );
 
         // The rect maps to device x ∈ [0, 160), y ∈ [0, 80). Sample inside the
-        // x-span, at the TOP rows — the band the SSIM gate flagged.
+        // x-span, at the TOP rows: the band the SSIM gate flagged.
         let mid_x = 80; // inside [0, 160)
         for y in [0, 1, 2, 5] {
             let px = px_at(&rgba, mid_x, y);
             assert!(
                 is_red(px),
-                "top band device ({mid_x}, {y}) must be the rect's red fill (got {px:?}) — \
+                "top band device ({mid_x}, {y}) must be the rect's red fill (got {px:?}): \
                  render-core dropped/mis-drew the top tile row"
             );
         }
-        // The top-LEFT corner pixel (device 0,0) is inside the rect — the most
+        // The top-LEFT corner pixel (device 0,0) is inside the rect: the most
         // boundary-sensitive sample. Must be red.
         assert!(
             is_red(px_at(&rgba, 0, 0)),
-            "device (0,0) — the exact top-left tile-boundary pixel — must be the rect's fill"
+            "device (0,0), the exact top-left tile-boundary pixel, must be the rect's fill"
         );
 
         // Sanity (non-vacuous): a device row BELOW the rect (y = 120, outside
@@ -2028,11 +2028,11 @@ mod top_band_isolation {
     /// BottomLeft surface). This test pins that claim natively: render the SAME
     /// top-band scene into a BottomLeft surface and read it back via the SAME
     /// `read_screen_rgba_for_test` → if the top band is STILL red (top-left space),
-    /// the read-back is origin-invariant — so a web BottomLeft framebuffer reads the
+    /// the read-back is origin-invariant, so a web BottomLeft framebuffer reads the
     /// SAME top-left space as native Metal, and a whole-frame Y-flip is ruled out as
     /// the SSIM-gate's top-band cause. If a BottomLeft surface instead returned the
-    /// flipped (bottom) rows here, the read would NOT be red — which would localize
-    /// the bug to the read-back flip. (It IS red — Skia flips internally.)
+    /// flipped (bottom) rows here, the read would NOT be red, which would localize
+    /// the bug to the read-back flip. (It IS red: Skia flips internally.)
     #[test]
     fn read_back_is_top_left_space_on_a_bottom_left_surface() {
         let Some((ctx, surface)) = make_surface_with_origin(SurfaceOrigin::BottomLeft) else {
@@ -2070,28 +2070,28 @@ mod top_band_isolation {
         assert!(
             is_red(px_at(&rgba, mid_x, 0)),
             "BottomLeft surface: device (0-band) must read the rect's red fill in TOP-LEFT space \
-             (got {:?}) — read-back is origin-invariant, so a Y-flip is NOT the top-band cause",
+             (got {:?}): read-back is origin-invariant, so a Y-flip is NOT the top-band cause",
             px_at(&rgba, mid_x, 0)
         );
         // And the bottom of the frame (device y = 200, below the 80px rect) is the
-        // page background — the inverse check that proves the read isn't flipped.
+        // page background: the inverse check that proves the read isn't flipped.
         assert!(
             is_background(px_at(&rgba, mid_x, 200)),
-            "BottomLeft surface: device (mid, 200) must be the page background — \
+            "BottomLeft surface: device (mid, 200) must be the page background; \
              a flipped read would show the rect here instead"
         );
     }
 }
 
 /// Task 8f.1 proof: the Ganesh shader warm-up (drawn at `RenderState`
-/// construction) is ISOLATED — it draws to a throwaway scratch surface, so the
+/// construction) is ISOLATED. It draws to a throwaway scratch surface, so the
 /// FIRST real frame is byte-identical to what it would be without warm-up. Two
 /// proofs over a native offscreen Metal surface:
-///   (a) an EMPTY-scene frame is uniformly the page background `0xFFF6F7F8` — no
+///   (a) an EMPTY-scene frame is uniformly the page background `0xFFF6F7F8`: no
 ///       warm-draw residue (a solid rect / gradient / glyph) leaked into any
 ///       corner of the real surface;
 ///   (b) two independently-constructed `RenderState`s (each runs warm-up) render
-///       the SAME scene + viewport to BYTE-IDENTICAL PNGs — warm-up is
+///       the SAME scene + viewport to BYTE-IDENTICAL PNGs: warm-up is
 ///       deterministic and never bleeds into the on-screen pixels.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 mod warmup_isolation {
@@ -2118,7 +2118,7 @@ mod warmup_isolation {
     /// (CORE block + a one-item fills section, mirroring `apply_delta_v2`'s wire
     /// order). The fill makes the rect paint visible pixels, so the (b) byte-
     /// identical proof compares a frame that actually drew content (not just the
-    /// background) — a non-vacuous determinism + isolation check.
+    /// background): a non-vacuous determinism + isolation check.
     fn one_rect_scene() -> Vec<u8> {
         // FILLS section: count u16 = 1, then one FILL (visible u8 + blend u8 +
         // pad u16 + opacity f32 + PAINT_SOLID + rgba u32).
@@ -2161,12 +2161,12 @@ mod warmup_isolation {
         state.read_screen_rgba_for_test()
     }
 
-    /// (a) An EMPTY-scene frame is the uniform page background — no warm-draw
+    /// (a) An EMPTY-scene frame is the uniform page background: no warm-draw
     /// residue leaked onto the real surface.
     #[test]
     fn empty_frame_is_uniform_background_after_warmup() {
         let Some((ctx, surface)) = make_surface() else {
-            eprintln!("empty_frame_is_uniform_background_after_warmup: no Metal device — skipping");
+            eprintln!("empty_frame_is_uniform_background_after_warmup: no Metal device, skipping");
             return;
         };
         let viewport = Viewport {
@@ -2180,7 +2180,7 @@ mod warmup_isolation {
         let mut state = RenderState::new(ctx, surface, viewport);
         render_core::testing::configure_test_background(&mut state);
         // Push a PLAIN canvas background (9b.5) so the empty frame is a TRUE
-        // uniform field — the dot grid (default `dots`) would otherwise lay dots
+        // uniform field: the dot grid (default `dots`) would otherwise lay dots
         // over the page color and the per-pixel uniformity assertion below would
         // (correctly) no longer hold. This test's intent is "no warm-up residue
         // leaked onto the real surface", which is exactly a uniform page color.
@@ -2197,13 +2197,13 @@ mod warmup_isolation {
             assert_eq!(
                 px,
                 [0xF6, 0xF7, 0xF8, 0xFF],
-                "pixel {i} is not the uniform background — warm-up leaked onto the real frame: {px:?}"
+                "pixel {i} is not the uniform background; warm-up leaked onto the real frame: {px:?}"
             );
         }
     }
 
     /// (b) Two independent warm-up'd states render the SAME scene to byte-identical
-    /// PNGs — warm-up is deterministic and never bleeds into the on-screen frame.
+    /// PNGs: warm-up is deterministic and never bleeds into the on-screen frame.
     #[test]
     fn first_real_frame_is_byte_identical_across_two_warmed_states() {
         let render_one = || -> Option<Vec<u8>> {
@@ -2225,20 +2225,20 @@ mod warmup_isolation {
         };
 
         let Some(a) = render_one() else {
-            eprintln!("first_real_frame_is_byte_identical_across_two_warmed_states: no Metal device — skipping");
+            eprintln!("first_real_frame_is_byte_identical_across_two_warmed_states: no Metal device, skipping");
             return;
         };
         let b = render_one().expect("second render after the first succeeded");
         assert!(!a.is_empty(), "screen read-back returned no pixels");
         assert_eq!(
             a, b,
-            "two independently-warmed states produced different first frames — warm-up is not isolated"
+            "two independently-warmed states produced different first frames: warm-up is not isolated"
         );
         // Non-vacuous: the red-filled rect actually painted (some pixel differs
         // from the page background), so the byte-equality is over real content.
         assert!(
             a.chunks_exact(4).any(|px| px != [0xF6, 0xF7, 0xF8, 0xFF]),
-            "the filled rect painted nothing — the byte-equality would be vacuous"
+            "the filled rect painted nothing: the byte-equality would be vacuous"
         );
     }
 }

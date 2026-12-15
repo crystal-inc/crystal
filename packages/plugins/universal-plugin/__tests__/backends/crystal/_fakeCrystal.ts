@@ -4,7 +4,7 @@ import type {
 } from '../../../src/backends/crystal/surface';
 
 /**
- * A PURE in-memory {@link CrystalSurface} — the crystal equivalent of `_fakeFigma` /
+ * A PURE in-memory {@link CrystalSurface}: the crystal equivalent of `_fakeFigma` /
  * `_fakePenpot`. Underscore-prefixed so vitest's test discovery ignores it.
  *
  * crystal is a DEFERRED / async-command host: the adapter buffers every mutation
@@ -19,7 +19,7 @@ import type {
  * store so an edit stream can hydrate + target pre-existing nodes.
  */
 
-/** A crystal snapshot as `getNodeSnapshot` returns it (no `id` — the caller keys by id). */
+/** A crystal snapshot as `getNodeSnapshot` returns it (no `id`: the caller keys by id). */
 export type CrystalSnapshot = NonNullable<
   ReturnType<CrystalSurface['getNodeSnapshot']>
 >;
@@ -36,14 +36,14 @@ export interface RecordedNode {
   parentId: string | null;
 }
 
-/** One recorded `updateComponent` call — lets a test prove a fresh create used NO per-component write. */
+/** One recorded `updateComponent` call: lets a test prove a fresh create used NO per-component write. */
 export interface UpdateComponentCall {
   nodeId: string;
   key: string;
   patch: Record<string, unknown>;
 }
 
-/** One recorded `setInstanceProperty` call — a DESIGN component-property write (not the ECS bag). */
+/** One recorded `setInstanceProperty` call: a DESIGN component-property write (not the ECS bag). */
 export interface SetInstancePropertyCall {
   nodeId: string;
   defId: string;
@@ -54,7 +54,7 @@ export interface FakeCrystal {
   surface: CrystalSurface;
   /** Live array of every node materialized via `insertNode` (post-flush). */
   nodes: RecordedNode[];
-  /** Every `updateComponent` the adapter sent — empty for a fresh NEW-node create. */
+  /** Every `updateComponent` the adapter sent: empty for a fresh NEW-node create. */
   updateComponentCalls: UpdateComponentCall[];
   /** Every `setInstanceProperty` (DESIGN component-property write) the adapter sent. */
   setInstancePropertyCalls: SetInstancePropertyCall[];
@@ -209,8 +209,7 @@ export function createFakeCrystal(): FakeCrystal {
       if (rec) {
         const props =
           (rec.components.componentProperties as
-            | { values?: Record<string, unknown> }
-            | undefined) ?? {};
+            { values?: Record<string, unknown> } | undefined) ?? {};
         const values = props.values ?? {};
         values[defId] = value;
         rec.components.componentProperties = { ...props, values };

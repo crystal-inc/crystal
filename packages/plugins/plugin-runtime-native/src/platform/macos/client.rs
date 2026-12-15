@@ -1,4 +1,4 @@
-//! The macOS XPC **client** — the host app's safe handle to the `.xpc` service.
+//! The macOS XPC **client**: the host app's safe handle to the `.xpc` service.
 //!
 //! [`XpcPluginClient::connect`] opens a connection to the service named by
 //! [`XpcHostConfig::service_name`], PINS the peer's code signature
@@ -6,9 +6,9 @@
 //! message is delivered), and installs an event handler that marks the client dead
 //! on interruption/invalidation. `authenticate` and `execute` send one request each
 //! and block up to `timeout` for the reply (async send + a condvar, so a wedged
-//! service can't hang the caller — the guest's own limits bound execution time).
+//! service can't hang the caller: the guest's own limits bound execution time).
 //!
-//! The one app-specific value — the service bundle id — arrives via [`XpcHostConfig`];
+//! The one app-specific value, the service bundle id, arrives via [`XpcHostConfig`];
 //! nothing here hard-codes an app identity.
 
 use std::ffi::{CStr, CString};
@@ -32,7 +32,7 @@ use super::{
     OP_EXECUTE, SECRET_LEN,
 };
 
-/// Identifies the XPC service to connect to. Both fields are app-supplied — the
+/// Identifies the XPC service to connect to. Both fields are app-supplied: the
 /// service's bundle id and the code-signing requirement its binary must satisfy.
 #[derive(Debug, Clone)]
 pub struct XpcHostConfig {

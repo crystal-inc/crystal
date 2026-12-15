@@ -183,7 +183,7 @@ fn rejects_wrong_magic_and_unknown_op() {
 
 #[test]
 fn forward_parent_reference_is_legal() {
-    // Incremental buffer: child (parent=1) BEFORE its parent's own UPSERT —
+    // Incremental buffer: child (parent=1) BEFORE its parent's own UPSERT,
     // the documented forward-reference contract.
     let mut buf = Vec::new();
     write_header(&mut buf, 2, false);
@@ -219,7 +219,7 @@ fn self_parent_upsert_is_rejected_as_parent_cycle() {
 #[test]
 fn two_buffer_cycle_is_rejected_at_the_closing_upsert() {
     // Buffer 1 establishes 1←2 (2 under 1). Buffer 2 tries to reparent 1
-    // under 2 — closing 1→2→1. The guard walks 2's EXISTING chain (2→1),
+    // under 2, closing 1→2→1. The guard walks 2's EXISTING chain (2→1),
     // reaches child id 1, and rejects. Pins the cross-buffer case the
     // doc comment claims but no test exercised.
     let mut b1 = Vec::new();

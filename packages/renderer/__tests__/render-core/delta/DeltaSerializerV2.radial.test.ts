@@ -74,7 +74,7 @@ function staleBakedPath() {
   };
 }
 
-describe('DeltaSerializerV2 — radial parameter transport', () => {
+describe('DeltaSerializerV2: radial parameter transport', () => {
   it('encodes polygon, star and authored path into their exact distinct wire sections', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(

@@ -21,7 +21,7 @@ export function useInstanceCollections<K extends CollectionKey>(
   key: K,
 ): {
   readonly nodes: readonly ResolvedSceneTarget['node'][];
-  /** The EFFECTIVE items each selected node displays — its own override when it
+  /** The EFFECTIVE items each selected node displays: its own override when it
    *  has one, else the collection inherited from its active variant. */
   readonly itemsByTarget: ReadonlyMap<string, readonly CollectionItem<K>[]>;
   readonly sourceNodesByTarget: ReadonlyMap<
@@ -64,8 +64,7 @@ export function useInstanceCollections<K extends CollectionKey>(
           : target.node;
       const items = (
         source?.components[key] as
-          | Record<K, readonly CollectionItem<K>[]>
-          | undefined
+          Record<K, readonly CollectionItem<K>[]> | undefined
       )?.[key];
       if (items !== undefined && source !== undefined) {
         const targetKey = sceneTargetKey(target.target);

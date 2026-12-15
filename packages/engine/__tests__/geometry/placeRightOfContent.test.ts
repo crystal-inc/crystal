@@ -61,4 +61,19 @@ describe('placeRightOfContent', () => {
       y: -10,
     });
   });
+
+  it('measures what a root draws: its rotated box', () => {
+    const g = createStandaloneSceneGraph();
+    // A 100×100 square turned 90° about its centre covers the same square.
+    // Turned 45°, it reaches 50·√2 out from its centre (50, 50) each way.
+    g.addNode(
+      createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 45 },
+      }),
+    );
+    const reach = 50 * Math.SQRT2;
+    const placed = placeRightOfContent(g);
+    expect(placed.x).toBeCloseTo(50 + reach + PLACE_RIGHT_GAP, 6);
+    expect(placed.y).toBeCloseTo(50 - reach, 6);
+  });
 });

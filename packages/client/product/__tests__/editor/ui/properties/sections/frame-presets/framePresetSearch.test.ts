@@ -36,13 +36,13 @@ describe('matchesFramePreset', () => {
     );
 
     // The motivating case: `x` is a substring of the `WxH` spelling of every
-    // preset, so an unguarded predicate answers this query with all 55 sizes —
+    // preset, so an unguarded predicate answers this query with all 55 sizes;
     // strictly worse than not filtering. Typing `x` must find "X post".
     expect(hits.map((preset) => preset.name)).toContain('X post');
     expect(hits.map((preset) => preset.name)).toContain('X header');
 
     // A digit-free query is matched on the NAME ONLY, so the hits are exactly
-    // the presets with an `x` in the name — which includes every "… Pro Max",
+    // the presets with an `x` in the name, which includes every "… Pro Max",
     // not just the two X sizes. That is a small slice of the catalog, and the
     // bound is what fails if the dimension spellings are tested anyway.
     expect(hits).toEqual(

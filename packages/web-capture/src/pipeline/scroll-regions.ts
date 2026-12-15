@@ -252,42 +252,6 @@ export function discoverCaptureScrollRegions(
   );
 }
 
-export function seekCaptureScrollRegion(
-  host: CaptureHost,
-  stateKey: string,
-  region: CaptureScrollRegion,
-  left: number,
-  top: number,
-) {
-  return host.evaluate(
-    ({ stateKey, index, documentTop, left, top }) => {
-      const entries = (globalThis as unknown as Record<string, unknown>)[
-        stateKey
-      ] as { el: HTMLElement; document: boolean }[] | undefined;
-      const entry = entries?.[index];
-      if (!entry?.el.isConnected)
-        throw new Error('Capture scroll region was removed during capture');
-      if (entry.document)
-        scrollTo({ left, top: documentTop + top, behavior: 'instant' });
-      else {
-        entry.el.scrollIntoView({
-          block: 'start',
-          inline: 'nearest',
-          behavior: 'instant',
-        });
-        entry.el.scrollTo({ left, top, behavior: 'instant' });
-      }
-    },
-    {
-      stateKey,
-      index: region.index,
-      documentTop: region.documentTop,
-      left,
-      top,
-    },
-  );
-}
-
 export function restoreCaptureScrollRegions(
   host: CaptureHost,
   stateKey: string,
@@ -297,8 +261,7 @@ export function restoreCaptureScrollRegions(
     ({ stateKey, keepRegistry }) => {
       const state = globalThis as unknown as Record<string, unknown>;
       const entries = state[stateKey] as
-        | { el: HTMLElement; left: number; top: number }[]
-        | undefined;
+        { el: HTMLElement; left: number; top: number }[] | undefined;
       for (const entry of entries ?? []) {
         if (
           entry.el.scrollLeft !== entry.left ||
@@ -315,8 +278,7 @@ export function restoreCaptureScrollRegions(
         delete state[`${stateKey}_roots`];
         delete state[`${stateKey}_identity`];
         for (const root of (state[`${stateKey}_componentRoots`] as
-          | string[]
-          | undefined) ?? [])
+          string[] | undefined) ?? [])
           delete state[root];
         delete state[`${stateKey}_componentRoots`];
       }

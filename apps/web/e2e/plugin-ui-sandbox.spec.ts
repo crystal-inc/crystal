@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   PLUGIN_UI_IFRAME_SANDBOX,
   createPluginUiDocument,
-} from '../src/features/plugin-host/ui/pluginUiDocument';
+} from '@repo/product/plugin-ui-document';
 
 test('plugin UI is opaque and every ambient browser egress channel stays blocked', async ({
   page,

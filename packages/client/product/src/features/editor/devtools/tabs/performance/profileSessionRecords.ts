@@ -1,6 +1,5 @@
 import {
   LossLedger,
-  type TraceLossSummaryV2,
   type TraceRecordV2,
 } from '@repo/renderer/render-core/trace';
 import {
@@ -11,7 +10,6 @@ import {
 
 export const PROFILE_MEASUREMENT_VERSION = 1;
 export { LossLedger };
-export type ProfileLossSummary = TraceLossSummaryV2;
 
 export interface ReactCommitSample {
   kind: 'react-commit';
@@ -38,9 +36,7 @@ export interface RecordsDroppedSample {
 }
 
 export type ProfileMeasurementSample =
-  | ReactCommitSample
-  | RenderFrameSample
-  | RecordsDroppedSample;
+  ReactCommitSample | RenderFrameSample | RecordsDroppedSample;
 
 interface ProfileRecordCoordinates {
   v: typeof PROFILE_MEASUREMENT_VERSION;
@@ -59,9 +55,7 @@ export type RecordsDroppedRecord = ProfileRecordCoordinates &
   RecordsDroppedSample;
 
 export type ProfileMeasurementRecord =
-  | ReactCommitRecord
-  | RenderFrameRecord
-  | RecordsDroppedRecord;
+  ReactCommitRecord | RenderFrameRecord | RecordsDroppedRecord;
 
 export function measurementRecord(
   sessionId: string,

@@ -27,19 +27,17 @@ export function createPagePreviewMainResources(
       // once, however many slots share it.
       return getAllRegistered()
         .filter((font) => font.bundled === true)
-        .map(
-          (font): PagePreviewFontFace => ({
-            family: font.family,
-            weight: font.weight,
-            italic: font.italic,
-            bytes: new Uint8Array(font.buffer),
-            hash: font.hash,
-            ...(font.subsetTag === undefined
-              ? {}
-              : { subsetTag: font.subsetTag }),
-            ...(font.isFallback ? { isFallback: true } : {}),
-          }),
-        );
+        .map((font): PagePreviewFontFace => ({
+          family: font.family,
+          weight: font.weight,
+          italic: font.italic,
+          bytes: new Uint8Array(font.buffer),
+          hash: font.hash,
+          ...(font.subsetTag === undefined
+            ? {}
+            : { subsetTag: font.subsetTag }),
+          ...(font.isFallback ? { isFallback: true } : {}),
+        }));
     },
     async fonts(tuples, knownFonts = []) {
       await editorPreviewFontSource.ensureResident(

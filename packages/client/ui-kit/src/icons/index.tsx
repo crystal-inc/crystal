@@ -62,6 +62,7 @@ import {
   Language as IconoirLanguage,
   List as IconoirList,
   Lock as IconoirLock,
+  LockSlash as IconoirLockSlash,
   LogOut as IconoirLogOut,
   MediaImage as IconoirMediaImage,
   MediaVideo as IconoirMediaVideo,
@@ -322,6 +323,7 @@ export const Link = createIcon(IconoirLink, 'Link');
 export const List = createIcon(IconoirList, 'List');
 export const ListOrdered = createIcon(IconoirNumberedListLeft, 'ListOrdered');
 export const Lock = createIcon(IconoirLock, 'Lock');
+export const Unlock = createIcon(IconoirLockSlash, 'Unlock');
 /** A loading spinner: a faint ring with one arc, spun by `animate-spin`. */
 export function Loader2({
   size = '1.5em',
@@ -457,7 +459,7 @@ export const User = createIcon(IconoirUser, 'User');
 export const ViewColumns2 = createIcon(IconoirViewColumns2, 'ViewColumns2');
 export const WrapText = createIcon(IconoirWrapText, 'WrapText');
 export const X = createIcon(IconoirXmark, 'X');
-/** The X (formerly Twitter) brand mark — not a close icon; that is `X`. */
+/** The X (formerly Twitter) brand mark, not a close icon; that is `X`. */
 export const XLogo = createIcon(IconoirXLogo, 'XLogo');
 export const Rocket = createIcon(IconoirRocket, 'Rocket');
 export const Youtube = createIcon(IconoirYoutube, 'Youtube');
@@ -468,7 +470,7 @@ export const SkipNext = createIcon(IconoirSkipNext, 'SkipNext');
 // --- Corner Radius Icons ---
 
 /**
- * Compose: a sheet open at one corner with a pen writing into it — "start
+ * Compose: a sheet open at one corner with a pen writing into it; "start
  * something new to write", the new-chat glyph. Iconoir has no such mark, so it
  * is drawn here on the same 24 grid, round caps and joins.
  */

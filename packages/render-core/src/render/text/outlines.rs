@@ -1,5 +1,5 @@
-//! A laid-out text node as OUTLINES: every mark `paint_text` draws — body glyphs,
-//! list markers, underlines and strikethroughs — as vector paths in NODE-LOCAL
+//! A laid-out text node as OUTLINES: every mark `paint_text` draws (body glyphs,
+//! list markers, underlines and strikethroughs) as vector paths in NODE-LOCAL
 //! space, grouped by the span whose paint fills them. A vector export that must
 //! not depend on the reader having the fonts (SVG) draws these instead of text.
 //!
@@ -235,7 +235,7 @@ fn run_extent(run: &PositionedRun) -> Option<(f32, f32)> {
 }
 
 /// A decoration line from `x0` to `x1` centred on `y`, `thickness` thick, in the
-/// span's decoration style (0 solid, 1 wavy, 2 dotted, 3 dashed), as a fill —
+/// span's decoration style (0 solid, 1 wavy, 2 dotted, 3 dashed), as a fill;
 /// SkParagraph's own geometry (`Decorations.cpp`): a dash or dot pattern scaled by
 /// `font_size / 14`, a wave of quarter-length `thickness`.
 fn stroked_line(

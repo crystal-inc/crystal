@@ -106,7 +106,7 @@ export type PrepareTokenStoreImportResult =
       readonly ok: true;
       readonly value: PreparedTokenStoreImport;
       /**
-       * Non-fatal notices — retired types skipped, foreign types converted.
+       * Non-fatal notices: retired types skipped, foreign types converted.
        * Always present, frequently empty. An import that silently discarded a
        * Token would be indistinguishable from one that never saw it.
        */

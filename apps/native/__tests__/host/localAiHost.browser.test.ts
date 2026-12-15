@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { createNativeLocalAiHost } from '../../src/host/localAiHost';
 
+const OPEN = { action: 'open' as const, url: 'https://example.com/' };
+
 function setup() {
   const invoke = vi.fn(async () => null);
   const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
@@ -12,14 +14,36 @@ it('executes the registered local browser without a broker connection', async ()
   host.registerBrowserWorkspace!('doc', 'owner', execute);
   await host.bindPrincipal('owner');
   await expect(
+    host.executeBrowserWorkspace!('doc', 'owner', OPEN, 'op'),
+  ).resolves.toEqual({ result: { views: [] } });
+  expect(execute).toHaveBeenCalledWith(OPEN, 'op', expect.any(AbortSignal));
+  expect(invoke.mock.calls).toHaveLength(1);
+});
+it('answers a 1.0.0 browser view request without executing it', async () => {
+  const { host } = setup();
+  const execute = vi.fn(async () => ({ result: { views: [] } }));
+  host.registerBrowserWorkspace!('doc', 'owner', execute);
+  await host.bindPrincipal('owner');
+  await expect(
     host.executeBrowserWorkspace!('doc', 'owner', { action: 'list' }, 'op'),
   ).resolves.toEqual({ result: { views: [] } });
-  expect(execute).toHaveBeenCalledWith(
-    { action: 'list' },
-    'op',
-    expect.any(AbortSignal),
-  );
-  expect(invoke.mock.calls).toHaveLength(1);
+  await expect(
+    host.executeBrowserWorkspace!(
+      'doc',
+      'owner',
+      { action: 'screenshot', viewId: 'view' },
+      'op',
+    ),
+  ).rejects.toThrow('unknown-view');
+  await expect(
+    host.executeBrowserWorkspace!(
+      'doc',
+      'owner',
+      { action: 'open', url: 'https://example.com/', viewId: 'view' },
+      'op',
+    ),
+  ).rejects.toThrow('unknown-view');
+  expect(execute).not.toHaveBeenCalled();
 });
 it('rejects missing, foreign and detached browser workspaces before execution', async () => {
   const { host } = setup();
@@ -27,14 +51,14 @@ it('rejects missing, foreign and detached browser workspaces before execution', 
   const stop = host.registerBrowserWorkspace!('doc', 'owner', execute);
   await host.bindPrincipal('owner');
   await expect(
-    host.executeBrowserWorkspace!('missing', 'owner', { action: 'list' }, 'op'),
+    host.executeBrowserWorkspace!('missing', 'owner', OPEN, 'op'),
   ).rejects.toThrow('workspace-unavailable');
   await expect(
-    host.executeBrowserWorkspace!('doc', 'other', { action: 'list' }, 'op'),
+    host.executeBrowserWorkspace!('doc', 'other', OPEN, 'op'),
   ).rejects.toThrow('workspace-unavailable');
   stop();
   await expect(
-    host.executeBrowserWorkspace!('doc', 'owner', { action: 'list' }, 'op'),
+    host.executeBrowserWorkspace!('doc', 'owner', OPEN, 'op'),
   ).rejects.toThrow('workspace-unavailable');
   expect(execute).not.toHaveBeenCalled();
 });
@@ -55,7 +79,7 @@ it.each(['abort', 'detach', 'replace'] as const)(
     const pending = host.executeBrowserWorkspace!(
       'doc',
       'owner',
-      { action: 'screenshot', viewId: 'view' },
+      OPEN,
       'op',
       controller.signal,
     );
@@ -154,7 +178,7 @@ it('keeps the original Pro assignment identity fence after an unbind and same-ow
     kind: 'browser.execute' as const,
     workspaceId: 'doc',
     operationId: 'op',
-    input: { action: 'list' as const },
+    input: OPEN,
   };
   const controller = new AbortController();
   const pending = host

@@ -1,5 +1,5 @@
 // Rust scene mirror: a flat shape pool kept in sync with the engine via the
-// binary delta boundary. This is the READER half — the TS `DeltaSerializerV2`
+// binary delta boundary. This is the READER half: the TS `DeltaSerializerV2`
 // writes buffers, `apply_delta_v2` applies them onto a `ShapesPool`.
 
 pub mod apply_delta_v2;

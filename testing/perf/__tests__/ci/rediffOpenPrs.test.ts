@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Exercises `rediffOpenPullRequests` (`src/ci/rediff.ts`) directly — `cli/rediffOpenPrs.ts` is
+ * Exercises `rediffOpenPullRequests` (`src/ci/rediff.ts`) directly: `cli/rediffOpenPrs.ts` is
  * only a thin argv/`gh api` wrapper around it. GitHub calls are injected, no subprocess, no
  * network; fixture comment bodies stand in for a real pull request's sticky comment.
  */
@@ -40,7 +40,7 @@ const rec = (over: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult => ({
   ...over,
 });
 
-/** Mirrors `comment.test.ts`'s `embedRaw` — builds a raw results line from
+/** Mirrors `comment.test.ts`'s `embedRaw`: builds a raw results line from
  *  an arbitrary payload, so a fixture can carry a wrong version or shape
  *  without going through `renderComment`, which always stamps the running
  *  version against a real `PerfResult[]`. */
@@ -57,7 +57,7 @@ const baseline: BaselineRecord = {
   results: [rec({ value: 100 })],
 };
 
-/** A fake `GitHubCommentsApi` — one open pull request per entry, one
+/** A fake `GitHubCommentsApi`: one open pull request per entry, one
  *  comment thread each, and a spy on every `updateComment` call. */
 function fakeApi(
   comments: Record<number, RawComment[]>,
@@ -121,7 +121,7 @@ describe('rediffOpenPullRequests', () => {
 
     const md = api.updates[0]!.body;
     // Re-diffed against the NEW baseline (100), not the old sha the fixture
-    // carried — distance 0 means neither renders in the body text, so the
+    // carried: distance 0 means neither renders in the body text, so the
     // delta itself (100 -> 130, not "no baseline") is what proves it.
     expect(md).not.toContain('No baseline found');
     expect(md).not.toContain('old-sha');
@@ -324,7 +324,7 @@ describe('summarizeOutcomes', () => {
     expect(summarizeOutcomes([]).systemicFailure).toBe(false);
   });
 
-  it('is not systemic for a partial failure — at least one update succeeded', () => {
+  it('is not systemic for a partial failure, at least one update succeeded', () => {
     const summary = summarizeOutcomes([
       updated(1),
       updated(2),

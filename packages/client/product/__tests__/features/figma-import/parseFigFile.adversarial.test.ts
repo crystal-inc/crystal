@@ -8,7 +8,7 @@ import {
 } from '@/features/figma-import/parseFigFile';
 
 /**
- * Adversarial / malformed `.fig` archives. Every case must FAIL GRACEFULLY —
+ * Adversarial / malformed `.fig` archives. Every case must FAIL GRACEFULLY:
  * a clean typed rejection, never a crash, hang, or unbounded decompression.
  * The oversized / zip-bomb budget rejections proper live in
  * `parseFigFile.budgets.test.ts`; this file guards the malformed-input paths
@@ -47,9 +47,9 @@ function fileOf(bytes: Uint8Array, name = 'input.fig'): File {
   return new File([new Uint8Array(bytes)], name);
 }
 
-describe('parseFigFile — adversarial inputs', () => {
+describe('parseFigFile: adversarial inputs', () => {
   it('rejects unrecognized garbage bytes with a clean typed error', async () => {
-    // Not a ZIP (no "PK") and not a fig-kiwi prelude — pure noise.
+    // Not a ZIP (no "PK") and not a fig-kiwi prelude: pure noise.
     const garbage = new Uint8Array(4096);
     for (let i = 0; i < garbage.length; i++) garbage[i] = (i * 37 + 11) & 0xff;
     await expect(parseFigFile(fileOf(garbage))).rejects.toMatchObject({
@@ -69,7 +69,7 @@ describe('parseFigFile — adversarial inputs', () => {
   });
 
   it('rejects a fig-kiwi archive whose chunks are undecodable garbage without hanging', async () => {
-    // Valid framing, two chunks — but the "schema" bytes are noise, so the kiwi
+    // Valid framing, two chunks, but the "schema" bytes are noise, so the kiwi
     // schema decode fails. It must throw cleanly (bounded read), never hang.
     const schema = new Uint8Array(256);
     for (let i = 0; i < schema.length; i++) schema[i] = (i * 53 + 7) & 0xff;
@@ -80,7 +80,7 @@ describe('parseFigFile — adversarial inputs', () => {
 
   it('rejects a ZIP bomb by its declared expanded size before decompressing', async () => {
     // A highly-compressible entry whose advertised uncompressed size dwarfs a
-    // tiny budget is rejected up-front — the bytes are never expanded. Zip-bomb
+    // tiny budget is rejected up-front: the bytes are never expanded. Zip-bomb
     // shape; the budget system is exercised in depth in the budgets suite.
     const zip = new JSZip();
     zip.file('canvas.fig', new Uint8Array(4 * 1024 * 1024));

@@ -21,13 +21,13 @@ const INSPECTOR_GROUPS = FRAME_PRESET_GROUPS.toSorted(
 );
 
 /**
- * The inspector's content while the frame tool is active — pick a size, get a
+ * The inspector's content while the frame tool is active: pick a size, get a
  * frame at the viewport centre.
  *
  * Groups use the raw ui-kit `Section` rather than `Properties.Section` because
  * the rows are full-bleed (they own their own horizontal padding so the hover
  * background spans the panel), which needs `bodyClassName`. `Properties.Section`
- * deliberately does not forward it — its job is property-field bodies with 12px
+ * deliberately does not forward it: its job is property-field bodies with 12px
  * gutters.
  *
  * There is no outer collapsible wrapper: this panel IS the whole inspector in
@@ -47,18 +47,18 @@ export function FramePresetsPanel(): JSX.Element {
 
   // Whether the Custom group still has something to show. The `!searching`
   // short-circuit is what keeps `matchesFramePreset` from being asked about an
-  // empty query — `''` is a substring of every name, so it would answer `true`
+  // empty query: `''` is a substring of every name, so it would answer `true`
   // for everything and hide the fact that filtering was skipped.
   const hasCustomMatch =
     !searching ||
     customPresets.some((preset) => matchesFramePreset(preset, normalized));
 
   // While searching, every rendered group is forced open, so the state `Section`
-  // reports back is a constant `false` — it carries no information, and
+  // reports back is a constant `false`. It carries no information, and
   // honouring it would null the accordion while the section stays visually open:
   // a dead header that silently discards the state the query-clearing path
-  // restores. Read the click for what it means instead — "this is the group I
-  // care about" — so clearing the query lands on the group the user was reading.
+  // restores. Read the click for what it means instead ("this is the group I
+  // care about") so clearing the query lands on the group the user was reading.
   const handleOpenChange = (id: FramePresetSectionId, next: boolean) => {
     if (searching) {
       setExpandedId(id);
@@ -98,7 +98,7 @@ export function FramePresetsPanel(): JSX.Element {
           label={group.label}
           // While searching, the accordion is bypassed so every hit is visible
           // at once. Typing never touches `expandedId`, so clearing the query
-          // returns to whatever the user had open — or to the group whose
+          // returns to whatever the user had open, or to the group whose
           // header they clicked while filtered (see `handleOpenChange`).
           open={searching || expandedId === group.id}
           onOpenChange={(next) => handleOpenChange(group.id, next)}
@@ -121,7 +121,7 @@ export function FramePresetsPanel(): JSX.Element {
 
       {/* `CustomFramePresetsSection` renders nothing while searching with no
           hits, so this is the single message shown when the WHOLE catalog
-          misses — never a "nothing found" sitting above a found custom row. */}
+          misses, never a "nothing found" sitting above a found custom row. */}
       {groups.length === 0 && !hasCustomMatch && (
         <div className='px-3 pb-2'>
           <Properties.EmptyState>No sizes match</Properties.EmptyState>

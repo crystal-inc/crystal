@@ -113,7 +113,7 @@ describe('hierarchy placement invariants', () => {
       const merged = readHierarchyPlacement(yA());
 
       // Whole placements only: the merge is A's, B's, or (when neither write
-      // touched the target) the original — never a mix of their fields.
+      // touched the target) the original, never a mix of their fields.
       expect([placedA, placedB, before]).toContainEqual(merged);
       // Composite and legacy pair agree after the merge.
       expect(yA().get(SYS_PLACEMENT)).toEqual(merged);

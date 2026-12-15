@@ -65,7 +65,7 @@ test('builds gestures from canonical program ticks and explicit wait ticks', () 
     'utf8',
   );
 
-  assert.match(source, /from "\.\/program\.ts"/);
+  assert.match(source, /from ['"]\.\/program\.ts['"]/);
   assert.match(source, /\bcreateInputProgram\b/);
   assert.match(source, /\bwaitTick\(DOUBLE_CLICK_PAUSE_MS\)/);
   assert.match(source, /\bwaitTick\(LONG_PRESS_HOLD_MS\)/);

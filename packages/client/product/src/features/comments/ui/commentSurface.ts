@@ -1,8 +1,8 @@
 import type { CSSProperties } from 'react';
 
 /**
- * The comment cards wear the dashboard's raised card — `bg.raised`, the raised
- * shadow, `radius.xl` — and carry its token scope themselves (`dashboard-surface`),
+ * The comment cards wear the dashboard's raised card (`bg.raised`, the raised
+ * shadow, `radius.xl`) and carry its token scope themselves (`dashboard-surface`),
  * as the dashboard's floating menus do.
  */
 export const COMMENT_CARD_CLASS =

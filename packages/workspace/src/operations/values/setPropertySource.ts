@@ -123,12 +123,12 @@ export function setPropertySources(
  * A binding and the value it drives are two halves of one act, and this is the
  * only place they can come apart. The planner emits both as one set of intents,
  * so a SUCCESSFUL preparation always writes both. A refused one writes NEITHER
- * a value nor a binding — the source it names cannot become the Property's
+ * a value nor a binding: the source it names cannot become the Property's
  * declared driver on the strength of a plan that was turned down.
  *
  * What a refusal may still do is keep a declaration the document ALREADY
- * carries. A source that cannot be evaluated right now — its Token was deleted,
- * a percentage has no basis — stays authored, keeps the value it last produced,
+ * carries. A source that cannot be evaluated right now (its Token was deleted,
+ * a percentage has no basis) stays authored, keeps the value it last produced,
  * and gains a diagnostic, because the world may cooperate again and the user's
  * work is worth keeping. A source the document FORBIDS here is not kept at all;
  * see `tokenSetPolicyRefusal`.
@@ -175,7 +175,7 @@ export function setPropertySource(
       // Re-evaluating a source the document ALREADY carries, unchanged, still
       // diagnoses: the Set was turned off underneath a binding that was legal
       // when it was made, and that is exactly the state a designer must see.
-      // Nothing is written either way — the source is already what we would
+      // Nothing is written either way: the source is already what we would
       // have written.
       if (address && carriesSource(doc, address, source)) {
         doc.propertySourceDiagnostics.record(address, source, prepared.error);

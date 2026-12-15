@@ -10,7 +10,7 @@ import {
 /**
  * Resolves an TokenValue against the current flat context. Returns `null` for
  * literal tokens (nothing to resolve) and for references/expressions returns
- * `{ text, error }` — `error: true` when the resolver can't produce a value
+ * `{ text, error }`: `error: true` when the resolver can't produce a value
  * (missing reference, disabled set, etc.).
  *
  * Re-reads when the token store version bumps, so set-status toggles

@@ -1,10 +1,10 @@
 //! Preparing on-device AI, and what stands in its way.
 //!
-//! The Node runtime comes first — every helper needs it — then the provider CLIs, those the user
-//! already works with ahead of the rest. Preparation runs once at app launch — before anyone
-//! signs in, since none of it depends on the account — and again whenever it
+//! The Node runtime comes first (every helper needs it) then the provider CLIs, those the user
+//! already works with ahead of the rest. Preparation runs once at app launch (before anyone
+//! signs in, since none of it depends on the account) and again whenever it
 //! could now succeed: the editor asks to resume when its window gains focus (at most once per
-//! `RESUME_INTERVAL`) or the network comes back (at once — that is the moment a failed download
+//! `RESUME_INTERVAL`) or the network comes back (at once: that is the moment a failed download
 //! can succeed), both only while something is missing (`local_ai_resume_setup`), and the user can
 //! ask directly (`local_ai_retry_setup`). Nothing polls.
 //!
@@ -32,7 +32,7 @@ use tauri::{Emitter, Manager, State};
 const CHANGED: &str = "crystal://local-ai-setup-issues";
 
 /// What the editor shows: the issues, and the space to free for every step that lacks it
-/// together — not the sum of each step's own shortage, which counts the free space twice.
+/// together, not the sum of each step's own shortage, which counts the free space twice.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SetupState {
@@ -295,8 +295,8 @@ async fn run(app: tauri::AppHandle, trigger: Trigger) {
         && node.installed().await
         && tools.used_installed()
     {
-        // Everything is in place — possibly installed by another Crystal app sharing the store,
-        // which no event here announced — so nothing stands in the way any more.
+        // Everything is in place (possibly installed by another Crystal app sharing the store,
+        // which no event here announced) so nothing stands in the way any more.
         for component in [Component::Node, Component::Codex, Component::Claude] {
             state.settle(&app, component, Outcome::Ready);
         }
@@ -358,7 +358,7 @@ async fn run(app: tauri::AppHandle, trigger: Trigger) {
     state.end_installing(&app);
 }
 
-/// Follow the runtime however it gets installed — a helper launch waiting on `ready` installs it
+/// Follow the runtime however it gets installed; a helper launch waiting on `ready` installs it
 /// too, outside any preparation run: its progress counts toward a user's retry, and once it is
 /// in place its issue is cleared.
 fn follow_node(app: &tauri::AppHandle) {

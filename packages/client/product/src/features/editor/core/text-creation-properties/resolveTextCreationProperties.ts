@@ -45,8 +45,7 @@ interface Candidate {
 }
 
 type CandidateResult =
-  | { status: 'resolved'; value: Candidate }
-  | { status: 'unresolvable' };
+  { status: 'resolved'; value: Candidate } | { status: 'unresolvable' };
 
 function sourceFor(
   sources: ReadonlyMap<string, TextMarkSource>,

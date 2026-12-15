@@ -19,17 +19,17 @@ const LAYER_ROW_LEADING_INSET = MENU_INDENT_PX;
  * Where a layer row's content begins, in pixels, measured from the row's own
  * left edge.
  *
- * The leading inset above, then one step per level of nesting — and it is the
+ * The leading inset above, then one step per level of nesting, and it is the
  * SHELL's step: `MenuIndent`'s `ml-2`, the same amount the dashboard moves a
  * nested group by and the same the Token tree moves a folder by. Taking the
- * number rather than the component is deliberate — see `MENU_INDENT_PX`: the
+ * number rather than the component is deliberate; see `MENU_INDENT_PX`: the
  * tree is one flat list of rows carrying their depth as a number, because its
  * drag controller hit-tests one element per layer, so there is no group here
  * to wrap.
  *
  * It is PADDING on the row, never a margin: the row's box stays full-width at
- * every depth, so the drop zone the drag controller measures — and the hover
- * surface the pointer meets — is the whole row wherever the row sits.
+ * every depth, so the drop zone the drag controller measures, and the hover
+ * surface the pointer meets, is the whole row wherever the row sits.
  */
 export function layerRowIndent(depth: number): number {
   return LAYER_ROW_LEADING_INSET + MENU_INDENT_PX * Math.max(0, depth);
@@ -40,7 +40,7 @@ export function layerRowIndent(depth: number): number {
  * used to be the list's `gap-0.5`.
  *
  * The gap became padding on the slot because the tree is virtualized, and a
- * virtualizer places rows by arithmetic rather than by flow — a gap BETWEEN
+ * virtualizer places rows by arithmetic rather than by flow: a gap BETWEEN
  * children is one fewer than the children, so a window starting at row 500
  * would sit two pixels off for every row above it. Padding belongs to the row,
  * so N rows are exactly N slots wherever the window starts.

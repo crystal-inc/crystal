@@ -20,18 +20,18 @@ interface PathLocalization {
  * path back at its original position.
  *
  * Engine `path` nodes need a meaningful transform AABB for selection /
- * hover / hit-testing — fresh-from-the-parser paths have transform
+ * hover / hit-testing: fresh-from-the-parser paths have transform
  * `(0,0,0,0)` with absolute vertex coords, which gives a degenerate 0×0
  * AABB in the layers panel and tooling. This helper closes that gap.
  *
  * Handles are stored as offsets from their anchor vertex, not absolute
- * coords — so the offset itself is preserved; only `vertex.x/y` are
+ * coords, so the offset itself is preserved; only `vertex.x/y` are
  * translated.
  */
 export function localizePath(pathComp: PathComponent): PathLocalization {
   const { minX, minY, maxX, maxY } = computeSubPathsBounds(pathComp.subPaths);
 
-  // Empty path — degenerate but valid (e.g. <path d=""/>).
+  // Empty path: degenerate but valid (e.g. <path d=""/>).
   if (!Number.isFinite(minX)) {
     return {
       pathComp,

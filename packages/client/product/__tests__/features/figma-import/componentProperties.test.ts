@@ -63,7 +63,7 @@ const cpWarn = (warnings: ImportWarning[]) =>
 
 // ── Explicit variant axes and typed defs ────────────────────────────────────
 
-describe('component-property import — explicit axes + typed defs', () => {
+describe('component-property import: explicit axes + typed defs', () => {
   it('establishes stable axes and coordinates once at the import boundary', () => {
     const set = treeNode('COMPONENT_SET', 'Button', { guid: g(10) }, [
       treeNode('COMPONENT', 'Size=Small, State=Default', { guid: g(1) }),
@@ -225,7 +225,7 @@ describe('component-property import — explicit axes + typed defs', () => {
 
 // ── Child refs → componentPropertyRefs ──────────────────────────────────────
 
-describe('component-property import — child refs', () => {
+describe('component-property import: child refs', () => {
   it('maps VISIBLE / TEXT_DATA / OVERRIDDEN_SYMBOL_ID node fields onto refs', () => {
     const set = treeNode('COMPONENT_SET', 'Button', { guid: g(10) }, [
       treeNode('COMPONENT', 'Default', { guid: g(1) }, [
@@ -285,7 +285,7 @@ describe('component-property import — child refs', () => {
 
 // ── Instance assignments → componentProperties.values ───────────────────────
 
-describe('component-property import — instance values', () => {
+describe('component-property import: instance values', () => {
   it('maps componentPropAssignments (bool + text) onto componentProperties.values', () => {
     const instance = treeNode('INSTANCE', 'Use', {
       guid: g(200),
@@ -318,9 +318,9 @@ describe('component-property import — instance values', () => {
   });
 });
 
-// ── symbolOverrides — visible applied, text/swap warned ─────────────────────
+// ── symbolOverrides: visible applied, text/swap warned ─────────────────────
 
-describe('component-property import — instance symbol overrides', () => {
+describe('component-property import: instance symbol overrides', () => {
   // Component "Icon" 24×24 with a single vector "glyph" (triangle geometry, blob 0).
   function iconLibrary() {
     const glyph = treeNode('VECTOR', 'glyph', {
@@ -386,9 +386,9 @@ describe('component-property import — instance symbol overrides', () => {
   });
 });
 
-// ── Never-silent — unmappable kinds warn ────────────────────────────────────
+// ── Never-silent: unmappable kinds warn ────────────────────────────────────
 
-describe('component-property import — lossy-report (unmappable kinds)', () => {
+describe('component-property import: lossy-report (unmappable kinds)', () => {
   it('warns for a COLOR component-property def (no crystal equivalent)', () => {
     const set = treeNode(
       'COMPONENT_SET',

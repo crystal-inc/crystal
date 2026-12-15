@@ -1,10 +1,10 @@
 /**
- * NodeDragInteraction — Shift axis-lock on move.
+ * NodeDragInteraction: Shift axis-lock on move.
  *
  * - Drag + Shift constrains motion to a SINGLE axis (whichever of the two
  *   committed deltas dominates): a mostly-horizontal drag locks y to the start,
  *   a mostly-vertical drag locks x.
- * - The lock must apply LIVE — taking effect the instant Shift
+ * - The lock must apply LIVE: taking effect the instant Shift
  *   is pressed or released MID-gesture, even WITHOUT moving the pointer. The
  *   gesture recomputes from the last pointer position and re-writes presence.
  */

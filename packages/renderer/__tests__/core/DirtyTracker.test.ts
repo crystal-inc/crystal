@@ -313,7 +313,7 @@ describe('DirtyTracker', () => {
   it('reports specific dirty node IDs instead of __all__ on property changes', () => {
     let version = 0;
 
-    // Stable graph reference — DirtyTracker uses reference inequality on
+    // Stable graph reference: DirtyTracker uses reference inequality on
     // getGraph() as a page-switch signal that forces __all__. Returning a
     // fresh object per call would mask the "specific-ids" path being tested.
     const graph = createNodeChangesGraph(() => version);

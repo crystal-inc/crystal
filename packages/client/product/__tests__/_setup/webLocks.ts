@@ -12,8 +12,7 @@ Object.defineProperty(navigator, 'locks', {
     request<T>(
       name: string,
       optionsOrOperation:
-        | { mode?: 'shared' | 'exclusive'; ifAvailable?: boolean }
-        | Operation<T>,
+        { mode?: 'shared' | 'exclusive'; ifAvailable?: boolean } | Operation<T>,
       operation?: Operation<T>,
     ): Promise<T> {
       if (typeof optionsOrOperation === 'function')

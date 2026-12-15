@@ -63,7 +63,7 @@ afterEach(() => {
   clearAllToasts();
 });
 
-describe('Token import — preview, merge or replace', () => {
+describe('Token import: preview, merge or replace', () => {
   it('previews a DTCG file and merges it beside the existing Sets', async () => {
     pick(DTCG, 'brand.tokens.json');
     const { user, doc } = await startImport();

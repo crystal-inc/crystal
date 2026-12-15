@@ -45,8 +45,8 @@ export function measurePageTabWorkSurfaceCutout(
 }
 
 /**
- * `frameCornerRadius` is the frame's OUTER corner radius — larger than the
- * standard one while the frame holds split panes — since a tab's shoulder has
+ * `frameCornerRadius` is the frame's OUTER corner radius (larger than the
+ * standard one while the frame holds split panes) since a tab's shoulder has
  * to clear whichever corner the frame actually draws. The optional viewport
  * records the tab strip's visible interval for paint clipping. It never
  * changes the connected state just because a tab is partially scrolled out.
@@ -88,14 +88,4 @@ export function resolvePageTabWorkSurfaceCutout(
     frameWidth: frameRect.width,
     frameHeight: frameRect.height,
   };
-}
-
-export function resolvePageTabWorkSurfaceExtension(
-  tabRect: RectLike,
-  frameRect: RectLike,
-): WorkSurfaceTopExtension | null {
-  return resolvePageTabWorkSurfaceCutout(
-    measurePageTabWorkSurfaceCutout(tabRect, frameRect),
-    frameRect,
-  );
 }

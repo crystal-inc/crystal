@@ -157,6 +157,58 @@ it('measures the requested design locally when the host declines its metrics', a
   }
 });
 
+describe('a file no canvas shows (worked on in the background)', () => {
+  const noCanvas = (findDocument: (id: string) => unknown) => ({
+    ...deps(findDocument),
+    provider: () => null,
+    canvas: () => undefined,
+  });
+
+  it('is measured by the host with no canvas metrics', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+    const result = {
+      op: 'geometry' as const,
+      boxes: [],
+      textExtents: [],
+      substitutedFontIds: [],
+      diagnostics: ['host-result'],
+    };
+    const host = vi.fn<HostGeometry>(async (_request, provider) => {
+      expect(provider).toBeNull();
+      return result;
+    });
+    try {
+      expect(
+        await handleLocalAgentEditorRequest(
+          GEOMETRY,
+          new AbortController().signal,
+          { ...noCanvas(() => doc), measureAgentGeometry: host },
+        ),
+      ).toBe(result);
+      expect(host).toHaveBeenCalledOnce();
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('answers canvas not ready when the host cannot measure it either', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+    try {
+      await expect(
+        handleLocalAgentEditorRequest(GEOMETRY, new AbortController().signal, {
+          ...noCanvas(() => doc),
+          measureAgentGeometry: async () => null,
+        }),
+      ).rejects.toMatchObject({
+        code: 'unavailable',
+        message: 'canvas not ready',
+      });
+    } finally {
+      await doc.destroy();
+    }
+  });
+});
+
 it('propagates a host refusal with its error code and performs no second measurement', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
   const error = new LocalAgentEditorRequestError(

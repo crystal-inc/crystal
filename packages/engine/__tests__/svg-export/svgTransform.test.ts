@@ -20,7 +20,7 @@ const TRANSLATION_KEYS = ['tx', 'ty'] as const;
  * quantities and the attribute rounds them differently on purpose.
  *
  * A basis cell is dimensionless and goes through `coef`, which keeps six
- * significant digits — so on a unit-axis matrix the residue is at most 5e-7.
+ * significant digits, so on a unit-axis matrix the residue is at most 5e-7.
  * `tx`/`ty` are lengths and go through `fmt` at three decimals, where the
  * residue is up to half a step, 5e-4. One number cannot bound both without
  * being far too loose for the half it does not describe.
@@ -95,15 +95,15 @@ describe('nodeTransformAttr', () => {
    * `matrix()` is not a stylistic choice: CSS Transforms Level 1 says a
    * transform list serializes to exactly one `matrix()`, and the alternative
    * here cannot express this model's shear. SVG's `skewX(k)` sends the Y axis to
-   * `(tan k, 1)` where ours is the UNIT `(sin k, cos k)` — the same direction,
-   * `sec k` too long — so the faithful named form needs a compensating
+   * `(tan k, 1)` where ours is the UNIT `(sin k, cos k)` (the same direction,
+   * `sec k` too long) so the faithful named form needs a compensating
    * `scale(1, cos k)`, and needing that `cos` is the tell that named operations
    * are the wrong tool.
    *
    * This asserts the attribute MEANS the canonical matrix rather than merely
    * mentioning the right words: the emitted list is evaluated under SVG's own
    * grammar by `_svgTransformList.ts` and compared component by component. It is
-   * therefore independent of which notation the exporter picks — a future
+   * therefore independent of which notation the exporter picks: a future
    * change of text form keeps this test, and a future change of GEOMETRY breaks
    * it.
    *

@@ -82,7 +82,7 @@ describe('propertyPanelRegistry', () => {
     expect(selection.sections).not.toBe(sections);
   });
 
-  it('allows an instance wrapper without bypassing locks, read-only documents or protected internals', () => {
+  it('allows an instance wrapper, and a locked one, without bypassing read-only documents or protected internals', () => {
     const root = ordinary(
       createTestNode('frame', {
         instance: { componentSetId: 'set', variantId: 'variant' },
@@ -100,9 +100,9 @@ describe('propertyPanelRegistry', () => {
         appearance: { locked: true },
       }),
     );
+    // A lock protects the canvas; the properties panel still edits.
     expect(autoLayoutCreationAvailability([root, locked]).decision).toEqual({
-      enabled: false,
-      reason: 'locked',
+      enabled: true,
     });
     expect(
       autoLayoutCreationAvailability([root, instanceLayer()]).decision,

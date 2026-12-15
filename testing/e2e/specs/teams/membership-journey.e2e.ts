@@ -30,8 +30,7 @@ describe('Teams membership journey', () => {
     let sharedWorkspacePath: string | undefined;
     let observer: TeamsBrowser | undefined;
     let beforeRevoke:
-      | Awaited<ReturnType<typeof readCanonicalWorkspace>>
-      | undefined;
+      Awaited<ReturnType<typeof readCanonicalWorkspace>> | undefined;
 
     try {
       const ui = teamsUi();

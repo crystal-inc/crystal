@@ -26,7 +26,7 @@ function value(
  * CAN: the definition channel (`registerProgram` / `unregisterProgram` on the
  * recording host) and every frame the TypeScript loop initiates.
  *
- * CANNOT: render-core's own liveness. A live program keeps the RENDERER busy —
+ * CANNOT: render-core's own liveness. A live program keeps the RENDERER busy:
  * render-core reports it through `readFrameMetrics` (`programLiveVisible`,
  * `programEffectBakes`) and asks for another frame by returning nonzero from
  * `render`. No render-core runs here: the recording host implements no

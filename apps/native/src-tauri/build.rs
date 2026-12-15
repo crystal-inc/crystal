@@ -11,7 +11,6 @@ fn main() {
         "local_close_complete",
         "local_library_verify_account",
         "local_library_read_identity",
-        "local_library_create_migration",
         "local_library_recovery_copies",
         "local_library_restore_copy",
         "local_library_recovery_reveal",

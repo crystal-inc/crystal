@@ -51,8 +51,8 @@ async function waitForSourceToBeAbsent(
   );
 }
 
-describe('editor component instance property overrides — lifecycle', () => {
-  it('CMP-OVR-011 — a new instance inherits the current main collection', async () => {
+describe('editor component instance property overrides: lifecycle', () => {
+  it('CMP-OVR-011: a new instance inherits the current main collection', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
       await setStrokes(harness, OVERRIDE_COLLECTIONS.customStrokesB);
@@ -69,7 +69,7 @@ describe('editor component instance property overrides — lifecycle', () => {
     });
   });
 
-  it('CMP-OVR-012 — duplicating an overridden instance copies an independent override', async () => {
+  it('CMP-OVR-012: duplicating an overridden instance copies an independent override', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
       await setEffects(harness, OVERRIDE_COLLECTIONS.customEffectsA);
@@ -86,7 +86,7 @@ describe('editor component instance property overrides — lifecycle', () => {
     });
   });
 
-  it('CMP-OVR-013 — undo and redo restore fill override presence', async () => {
+  it('CMP-OVR-013: undo and redo restore fill override presence', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectMain(harness);
       await setFillItem(harness, 1, { color: '#00ff00' });
@@ -102,7 +102,7 @@ describe('editor component instance property overrides — lifecycle', () => {
     });
   });
 
-  it('CMP-OVR-014 — resetting an instance restores all appearance inheritance', async () => {
+  it('CMP-OVR-014: resetting an instance restores all appearance inheritance', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
       await setFillItem(harness, 1, { color: '#0000ff' });
@@ -126,7 +126,7 @@ describe('editor component instance property overrides — lifecycle', () => {
     });
   });
 
-  it('CMP-OVR-015 — resetting one change preserves the instance other overrides', async () => {
+  it('CMP-OVR-015: resetting one change preserves the instance other overrides', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
       await setFillItem(harness, 1, { color: '#0000ff' });
@@ -145,7 +145,7 @@ describe('editor component instance property overrides — lifecycle', () => {
     });
   });
 
-  it('CMP-OVR-016 — resetting one change applies across two selected instances', async () => {
+  it('CMP-OVR-016: resetting one change applies across two selected instances', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
       await setFillItem(harness, 1, { color: '#0000ff' });
@@ -171,7 +171,7 @@ describe('editor component instance property overrides — lifecycle', () => {
     });
   });
 
-  it('CMP-OVR-017 — deleting a used variant detaches its instances and one undo restores the relation', async () => {
+  it('CMP-OVR-017: deleting a used variant detaches its instances and one undo restores the relation', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       const before = await harness.editor.canvas.nodePixel('Instance A');
 
@@ -203,7 +203,7 @@ describe('editor component instance property overrides — lifecycle', () => {
     });
   });
 
-  it('CMP-OVR-018 — deleting a used component detaches its instances and one undo restores the relation', async () => {
+  it('CMP-OVR-018: deleting a used component detaches its instances and one undo restores the relation', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       const before = await harness.editor.canvas.nodePixel('Instance A');
 

@@ -6,8 +6,8 @@
 // by every page's serializer), then kept in sync as more faces load. A face is
 // pushed once per render-core: a page switch finds every face already resident.
 //
-// This is also the only call site of `core.registerFont`.
-// — nothing else in the package pushes font bytes into render-core. That makes
+// This is also the only call site of `core.registerFont`:
+// nothing else in the package pushes font bytes into render-core. That makes
 // `pushFont` the single choke point at which render-core's answer to "what does
 // this face measure?" can change, which is exactly the moment a consumer that
 // measured before this call may now be holding a stale answer. `onFontPushed`
@@ -23,7 +23,7 @@ import {
   type RegisteredFont,
 } from '../../shapes/text/harfbuzzjs/fontRegistry';
 
-/** The engine state the font push channel reads — all LIVE getters, no snapshots. */
+/** The engine state the font push channel reads: all LIVE getters, no snapshots. */
 export interface FontPushChannelDeps {
   /** The render-core handle (or `null` before init / after destroy). */
   getCore(): RenderCoreHost | null;
@@ -35,7 +35,7 @@ export interface FontPushChannelDeps {
   usesFont?(entry: RegisteredFont): boolean;
   /**
    * Called every time a font's bytes are (re)pushed into render-core's font
-   * table — i.e. every time `core.registerFont` runs. A caller that measured
+   * table, i.e. every time `core.registerFont` runs. A caller that measured
    * text before this moment may have measured against a fallback face; this is
    * the choke point where that answer becomes knowably stale. Optional so
    * existing deps literals that have nothing to invalidate need not supply it.
@@ -46,7 +46,7 @@ export interface FontPushChannelDeps {
 export interface FontPushChannel {
   /**
    * Push every currently-registered face under the live serializer's ids,
-   * whether or not render-core already holds it — for a render-core whose font
+   * whether or not render-core already holds it, for a render-core whose font
    * table was lost (context restore).
    */
   pushAll(): void;
@@ -60,7 +60,7 @@ export interface FontPushChannel {
 
 /**
  * Build the font push channel over `deps`. Without it, every text span resolves
- * to render-core's fallback face (the scheme is numeric — a span never resolves
+ * to render-core's fallback face (the scheme is numeric: a span never resolves
  * to the bundled-Inter literal aliases).
  */
 export function createFontPushChannel(

@@ -92,7 +92,7 @@ fn effective_layout_box_uses_modifier_width_when_active() {
         (90.0, 50.0),
     );
     // Auto-width hugs content regardless of modifier (lays out unbounded), so the
-    // modifier width does NOT clamp wrapping — it only changes the box height.
+    // modifier width does NOT clamp wrapping. It only changes the box height.
     let (w, h) = effective_layout_box(AutoResize::AutoWidth, (200.0, 80.0), Some((90.0, 50.0)));
     assert_eq!(w, f32::MAX);
     assert_eq!(h, 50.0);
@@ -113,12 +113,12 @@ fn narrower_modifier_width_wraps_into_more_lines() {
         ..Default::default()
     };
 
-    // Committed (wide) box — derive the constraint with NO modifier.
+    // Committed (wide) box: derive the constraint with NO modifier.
     let (cw, ch) = effective_layout_box(AutoResize::Fixed, (400.0, 100.0), None);
     let wide = layout_text(&fonts, &text, cw, ch, 1, None);
     let wide_lines: usize = wide.paragraphs[0].get_line_metrics().len();
 
-    // Active resize modifier shrinks the width — same node, same content.
+    // Active resize modifier shrinks the width: same node, same content.
     let (nw, nh) = effective_layout_box(AutoResize::Fixed, (400.0, 100.0), Some((120.0, 100.0)));
     let narrow = layout_text(&fonts, &text, nw, nh, 1, None);
     let narrow_lines: usize = narrow.paragraphs[0].get_line_metrics().len();
@@ -498,7 +498,7 @@ fn paragraph_layout_exposes_carets_hit_positions_and_selection() {
     // The second paragraph's first-char y matches its block offset region.
     assert!(y_p2 >= cached.block_offsets[1] - 1.0);
 
-    // pm 7 is the start of paragraph 2 — the caret lands on paragraph 2's
+    // pm 7 is the start of paragraph 2: the caret lands on paragraph 2's
     // leading edge, not paragraph 1's trailing edge (different y).
     let (_, y_p1_end, _) = caret_rect_for(&cached, 6); // end of paragraph 1
     assert!(y_p2 > y_p1_end, "boundary yields to the next line");
@@ -761,7 +761,7 @@ fn snapshot_preserves_center_and_right_alignment_with_vertical_paint_offsets() {
 #[test]
 fn snapshot_advances_position_caret_mid_word() {
     // The glyph-complete snapshot must let a caret land BETWEEN glyphs of a
-    // word — the precision the editor needs after the flip. We decode the
+    // word: the precision the editor needs after the flip. We decode the
     // run's advances and check the mid-word offset matches what the discrete
     // `caret_rect_for` query reports for the same PM position (same SkParagraph
     // layout, so they must agree within sub-pixel).
@@ -808,7 +808,7 @@ fn snapshot_advances_position_caret_mid_word() {
 fn snapshot_advances_track_multi_run_line() {
     // Two runs on one paragraph (regular + bold). The second run's advances
     // are RUN-LOCAL (start near 0), and the second run's x_offset accounts for
-    // the first run's width — so a caret across the run boundary is precise.
+    // the first run's width, so a caret across the run boundary is precise.
     let fonts = FontStore::with_bundled();
     let mut r0 = span("Hello ", "inter-400-normal", 24.0, 0x000000FF);
     r0.pm_start = 1;
@@ -927,7 +927,7 @@ fn truncated_tail_caret_clamps_to_visible_edge() {
 // real document text renders as Inter once the push lands.
 
 /// The canonical run→alias the wire span resolves to AND `register_font`
-/// keys on — `{id}-{weight}-{style}`, kept in lockstep with the three Rust
+/// keys on: `{id}-{weight}-{style}`, kept in lockstep with the three Rust
 /// copies + the TS `fontAlias`.
 fn numeric_alias(id: u32, weight: u32, italic: bool) -> String {
     format!("{id}-{weight}-{}", if italic { "italic" } else { "normal" })
@@ -935,7 +935,7 @@ fn numeric_alias(id: u32, weight: u32, italic: bool) -> String {
 
 #[test]
 fn font_pushed_under_numeric_id_renders_as_real_inter() {
-    // Push Inter under the SERIALIZER's numeric id (id=7) — what the bootstrap
+    // Push Inter under the SERIALIZER's numeric id (id=7): what the bootstrap
     // font-push does via `register_font(7, 7, inter_bytes, 400, normal)`. The wire
     // span carries `font_id=7` → family alias "7-400-normal".
     use crate::text::fonts::FontFlags;
@@ -963,7 +963,7 @@ fn font_pushed_under_numeric_id_renders_as_real_inter() {
     let w = cached.content_width;
     assert!(w > 0.0, "numeric-id Inter must shape glyphs");
 
-    // CROSS-CHECK: the numeric-aliased face IS Inter — its content width
+    // CROSS-CHECK: the numeric-aliased face IS Inter; its content width
     // matches the SAME text laid out against the bundled literal-alias Inter
     // (same bytes → same face → identical metrics). A fallback/tofu face
     // would measure differently.
@@ -1149,7 +1149,7 @@ fn logical_font_family_uses_secondary_face_for_a_missing_script() {
 #[test]
 fn span_weight_and_style_select_the_matching_numeric_face() {
     // Each (weight, style) slot pushes under its own numeric alias. The span's
-    // weight/style build the alias it resolves to — proving the push must use
+    // weight/style build the alias it resolves to: proving the push must use
     // the face whose weight/style match the id's tuple (the cross-check the TS
     // round-trip test asserts on the write side).
     use crate::text::fonts::FontFlags;
@@ -1170,7 +1170,7 @@ fn span_weight_and_style_select_the_matching_numeric_face() {
     }
 
     // A bold-italic span (id=4) resolves its own numeric alias, not another
-    // slot's — `span_to_text_style` puts the run's own family first.
+    // slot's: `span_to_text_style` puts the run's own family first.
     let mut s = span(
         "Bold italic",
         &numeric_alias(4, 700, true),
@@ -1187,7 +1187,7 @@ fn span_weight_and_style_select_the_matching_numeric_face() {
 
 /// The rect the tile index, the tile cull and the export framing cover for a text
 /// node. It NEVER shrinks below the box, it grows to the laid-out block, and it
-/// grows to the ink in all FOUR directions — a text node that is indexed only for
+/// grows to the ink in all FOUR directions: a text node that is indexed only for
 /// the tiles its box touches is pruned by the paint walk in every tile its marks
 /// escape into, which is the "ragged cut" bug, in whichever direction it happens.
 #[test]
@@ -1235,7 +1235,7 @@ fn text_paint_extent_covers_the_box_the_block_and_the_ink() {
 }
 
 /// A FIXED box with slack distributes it as a vertical-align shift, and the
-/// extent has to describe where the glyphs were actually drawn — the same shift
+/// extent has to describe where the glyphs were actually drawn: the same shift
 /// `paint_text` applies. The auto modes hug their content, so there is no slack
 /// and no shift.
 #[test]
@@ -1290,7 +1290,7 @@ fn text_paint_extent_follows_the_vertical_align_shift() {
     );
 }
 
-/// An authored underline is not a glyph, so glyph bounds cannot see it — and
+/// An authored underline is not a glyph, so glyph bounds cannot see it, and
 /// `decoration_offset` / `decoration_thickness` are per-run with no ceiling, so
 /// no constant can stand in for them. The node paints that band, so the ink and
 /// the extent both have to reach it.
@@ -1317,8 +1317,8 @@ fn authored_decorations_are_part_of_the_painted_ink() {
     let underlined_ink = underlined_cached.paint_ink.expect("glyphs + the band");
 
     // The band's own geometry: it hangs off the line box's bottom by the authored
-    // offset and then by its own thickness. Sized from those two fields — not from
-    // any constant — so doubling either moves this number.
+    // offset and then by its own thickness. Sized from those two fields, not from
+    // any constant, so doubling either moves this number.
     let line_bottom = plain_cached.total_height;
     assert!(
         underlined_ink.y + underlined_ink.height >= line_bottom + 90.0 + 12.0,
@@ -1341,7 +1341,7 @@ fn authored_decorations_are_part_of_the_painted_ink() {
         "extent bottom {bottom} vs ink {underlined_ink:?}",
     );
 
-    // A run that authors NEITHER field is left to the line box — Skia places the
+    // A run that authors NEITHER field is left to the line box: Skia places the
     // line from the font's own metrics, so no extra reach is added.
     let mut default_span = span("Underlined", "inter-400-normal", 100.0, 0x000000FF);
     default_span.decoration = TextDecoration::Underline;
@@ -1353,11 +1353,11 @@ fn authored_decorations_are_part_of_the_painted_ink() {
     assert_eq!(defaulted_cached.paint_ink, plain_ink.into());
 }
 
-/// P0 #2: `paint_text` must apply the text node's OWN opacity — before the
+/// P0 #2: `paint_text` must apply the text node's OWN opacity, before the
 /// fix it ignored the parameter entirely (`paint_text_shadows`, painted
 /// right next to it for the same node, already faded correctly, so the
 /// bug was an inconsistency WITHIN one node, not a missing concept).
-/// CPU-raster (no GPU/Metal needed) — draws the same cached layout at
+/// CPU-raster (no GPU/Metal needed): draws the same cached layout at
 /// three opacities and compares raw pixel buffers directly.
 #[test]
 fn paint_text_applies_node_opacity_and_hides_glyphs_at_zero() {
@@ -1415,7 +1415,7 @@ fn paint_text_applies_node_opacity_and_hides_glyphs_at_zero() {
     );
     assert_eq!(
         invisible, blank,
-        "opacity 0.0 must paint nothing — identical to an untouched blank canvas"
+        "opacity 0.0 must paint nothing: identical to an untouched blank canvas"
     );
 }
 
@@ -1457,7 +1457,7 @@ fn auto_width_raster_keeps_single_cluster_ink_at_its_natural_x() {
     assert_eq!(render_left_edge(-10.0), natural);
 }
 
-// ── CP-D — TEXT (characters) override helpers ────────────────────────────
+// ── CP-D: TEXT (characters) override helpers ────────────────────────────
 
 #[test]
 fn override_text_hash_is_stable_and_distinguishes_strings() {
@@ -1469,7 +1469,7 @@ fn override_text_hash_is_stable_and_distinguishes_strings() {
 
 #[test]
 fn override_text_data_replaces_content_in_the_base_style() {
-    // Base node: one paragraph, one span "Base" at 24px / red — the base STYLE.
+    // Base node: one paragraph, one span "Base" at 24px / red, the base STYLE.
     let base = TextData {
         paragraphs: vec![paragraph(vec![span(
             "Base",
@@ -1505,7 +1505,7 @@ fn override_layout_differs_from_base_for_a_different_string_and_matches_for_the_
     // The per-(node) override layout is `layout_text(override_text_data(...))`. A
     // DIFFERENT override string yields a DIFFERENT laid-out width than the node's
     // own base text; the SAME string reproduces the base geometry (a no-override
-    // instance — string == base — is byte-identical to the base layout).
+    // instance, string == base, is byte-identical to the base layout).
     let fonts = FontStore::with_bundled();
     let base = TextData {
         paragraphs: vec![paragraph(vec![span(
@@ -1564,7 +1564,7 @@ fn list_marker_is_included_in_layout_memory_admission() {
 
 // ───────────────────────────── CANONICAL METRICS ─────────────────────────────
 //
-// The behaviour contract of `render::text::metrics` — the ONE answer to "how
+// The behaviour contract of `render::text::metrics`: the ONE answer to "how
 // big is this text", taken from the same layout that paints it.
 //
 // Fixture numbers are asserted with a small epsilon where the font binary is
@@ -1800,7 +1800,7 @@ mod canonical_metrics {
 
     #[test]
     fn auto_line_height_comes_from_font_metrics_and_explicit_px_is_honoured() {
-        // Auto for the bundled Inter at 100 px is exactly 121 — NOT the 120 a
+        // Auto for the bundled Inter at 100 px is exactly 121: NOT the 120 a
         // 1.2 multiplier would produce. The multiplier is measurably wrong.
         let fonts = FontStore::with_bundled();
         let measure_height = |text: &str, line_height| {
@@ -2023,7 +2023,7 @@ mod canonical_metrics {
         //   internal total ......... 60
         // Skia's own total is 2×40 + 2×0 = 80, of which the ends are
         // (40 + 0)/2 = 20. Removing only the LAST run's rate would remove 0 and
-        // leave the width 20 px wide — which is exactly the case that
+        // leave the width 20 px wide, which is exactly the case that
         // distinguishes the two conventions.
         let fonts = FontStore::with_bundled();
         let base = width("ABCD");
@@ -2194,13 +2194,17 @@ B", AUTO, 0.0,
 
     #[test]
     fn ink_stays_inside_the_logical_box_for_ordinary_latin() {
-        let metrics = measure("A");
-        let ink = metrics.ink_bounds.expect("A paints ink");
-        assert!(ink.x >= 0.0 && ink.y >= 0.0, "no overhang for A: {ink:?}");
+        // `H`, not `A`: at 100 px the run is at Inter's opsz 32, whose `A` has a
+        // left side bearing of 20/2048 em (0.98 px), less than the pixel Skia's
+        // glyph bounds round out by, so its reported ink starts at -1 although
+        // the outline itself does not overhang.
+        let metrics = measure("H");
+        let ink = metrics.ink_bounds.expect("H paints ink");
+        assert!(ink.x >= 0.0 && ink.y >= 0.0, "no overhang for H: {ink:?}");
         assert!(
             ink.x + ink.width <= metrics.logical_width + 0.01
                 && ink.y + ink.height <= metrics.logical_height + 0.01,
-            "A's ink fits its own box: ink {ink:?} box {}x{}",
+            "H's ink fits its own box: ink {ink:?} box {}x{}",
             metrics.logical_width,
             metrics.logical_height,
         );
@@ -2975,7 +2979,7 @@ fn authored_balance_reflows_the_title_and_preserves_full_column_centering() {
 fn authored_pretty_avoids_a_one_word_last_line_without_adding_a_line() {
     use crate::text::doc::TextWrapStrategy;
     let fonts = FontStore::with_bundled();
-    let content = "Crystal is an AI design editor for user interfaces. Create with AI agents, design autocomplete, and a collaborative canvas — so your ideas get more of your time.";
+    let content = "Crystal is an AI design editor for user interfaces. Create with AI agents, design autocomplete, and a collaborative canvas, so that your ideas get more of your time.";
     let mut run = span(content, "inter-400-normal", 16.56, 0x000000ff);
     run.letter_spacing = -0.2484;
     run.letter_spacing_unit = LetterSpacingUnit::Px;
@@ -3677,4 +3681,93 @@ fn program_fill_on_text_draws_nothing() {
         }),
         0
     );
+}
+
+// ───────────────────────── OPTICAL SIZE (opsz) ─────────────────────────
+
+/// Width of `text` shaped through the store's own collection with the bundled
+/// Inter at an EXPLICIT `wght`/`opsz` instance: the reference a run of that
+/// size must match once it gets automatic optical sizing.
+fn width_at_instance(fonts: &FontStore, text: &str, size: f32, weight: f32, opsz: f32) -> f32 {
+    use skia_safe::font_arguments::{variation_position::Coordinate, VariationPosition};
+    use skia_safe::textlayout::{ParagraphBuilder, ParagraphStyle, TextStyle};
+    use skia_safe::{FontArguments, FourByteTag};
+
+    let mut style = TextStyle::new();
+    style.set_font_size(size);
+    style.set_font_families(&["inter-400-normal"]);
+    let coords = [
+        Coordinate {
+            axis: FourByteTag::from_chars('w', 'g', 'h', 't'),
+            value: weight,
+        },
+        Coordinate {
+            axis: FourByteTag::from_chars('o', 'p', 's', 'z'),
+            value: opsz,
+        },
+    ];
+    let args = FontArguments::new().set_variation_design_position(VariationPosition {
+        coordinates: &coords,
+    });
+    style.set_font_arguments(Some(&args));
+    let mut paragraph_style = ParagraphStyle::new();
+    paragraph_style.set_text_style(&style);
+    let mut builder = ParagraphBuilder::new(&paragraph_style, fonts.collection());
+    builder.push_style(&style);
+    builder.add_text(text);
+    let mut paragraph = builder.build();
+    paragraph.layout(f32::MAX);
+    paragraph.max_intrinsic_width()
+}
+
+fn laid_out_width(fonts: &FontStore, text: &str, size: f32, weight: i32) -> f32 {
+    let mut s = span(text, "inter-400-normal", size, 0x000000FF);
+    s.font_weight = weight;
+    let data = TextData {
+        paragraphs: vec![paragraph(vec![s])],
+        ..Default::default()
+    };
+    layout_text(fonts, &data, 100_000.0, f32::MAX, 1, None).content_width
+}
+
+/// Browsers set a variable font's `opsz` axis to the font size in CSS px
+/// (`font-optical-sizing: auto`). The bundled Inter has `opsz` 14–32 (default
+/// 14) and its large-size masters are tighter, so without this a 32px Inter
+/// line lays out ~8% wider than the same text in Chrome.
+#[test]
+fn optical_size_follows_the_font_size_within_the_faces_axis_range() {
+    const TEXT: &str = "The quick brown fox jumps over the lazy dog Weight 300 design";
+    let fonts = FontStore::with_bundled();
+
+    // The axis is real for this face: its two ends differ by well over 5%.
+    let opsz14 = width_at_instance(&fonts, TEXT, 32.0, 400.0, 14.0);
+    let opsz32 = width_at_instance(&fonts, TEXT, 32.0, 400.0, 32.0);
+    assert!(opsz32 < opsz14 * 0.95, "opsz32 {opsz32} vs opsz14 {opsz14}");
+
+    for weight in [300, 400, 700] {
+        let w = weight as f32;
+        // In range: opsz = font size.
+        for size in [20.0_f32, 24.0, 32.0] {
+            let got = laid_out_width(&fonts, TEXT, size, weight);
+            let want = width_at_instance(&fonts, TEXT, size, w, size);
+            assert!(
+                (got - want).abs() < 0.01,
+                "{weight} at {size}px: laid out {got}, opsz={size} instance {want}"
+            );
+        }
+        // Below the axis: the face's minimum (14).
+        let got = laid_out_width(&fonts, TEXT, 12.0, weight);
+        let want = width_at_instance(&fonts, TEXT, 12.0, w, 14.0);
+        assert!(
+            (got - want).abs() < 0.01,
+            "{weight} at 12px: {got} vs opsz14 {want}"
+        );
+        // Above the axis: the face's maximum (32).
+        let got = laid_out_width(&fonts, TEXT, 48.0, weight);
+        let want = width_at_instance(&fonts, TEXT, 48.0, w, 32.0);
+        assert!(
+            (got - want).abs() < 0.01,
+            "{weight} at 48px: {got} vs opsz32 {want}"
+        );
+    }
 }

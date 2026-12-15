@@ -84,7 +84,7 @@ interface PendingGlyph {
  * The mapping has length `transformedText.length + 1`. For length-changing
  * transforms (e.g. 'ß' → 'SS'), multiple transformed offsets can map to the
  * same source offset. The sentinel at index `transformedText.length` is the
- * source text's full length — `sourceText.length`.
+ * source text's full length: `sourceText.length`.
  */
 interface RunSourceMap {
   transformedText: string;
@@ -205,7 +205,7 @@ export function wrapRunsIntoLines(
     if (trimTrailingWhitespace) {
       // Soft-wrapped lines drop trailing whitespace (CSS `white-space: normal`).
       // A space that fit right at the wrap point would otherwise inflate the
-      // line's inlineSize — shifting center / right alignment — and extend the
+      // line's inlineSize, shifting center / right alignment, and extend the
       // line's pmEnd so a select-to-line-end over-highlights the dangling space.
       let end = glyphs.length;
       while (end > 0 && /^\s+$/.test(glyphs[end - 1]!.text)) end--;
@@ -238,7 +238,7 @@ export function wrapRunsIntoLines(
     for (const token of tokens) {
       const tokenWidth = widthOf(token.text, run);
       // buildRunsFromGlyphs lays out a source run's glyphs with a letterSpacing
-      // gap between EVERY consecutive grapheme — including across the whitespace
+      // gap between EVERY consecutive grapheme, including across the whitespace
       // boundaries `tokenize` split on. So a token appended after another glyph
       // of the SAME run on this line costs one extra letterSpacing gap the
       // per-token width doesn't include. Counting it keeps the fit check in
@@ -351,7 +351,7 @@ export function wrapRunsIntoLines(
     }
   }
 
-  // Final line keeps its trailing whitespace — only SOFT-WRAPPED lines hang it.
+  // Final line keeps its trailing whitespace: only SOFT-WRAPPED lines hang it.
   // This preserves the caret/selection position at the very end of the doc
   // (a user's trailing spaces stay addressable).
   flushLine(false);
@@ -403,7 +403,7 @@ function buildRunsFromGlyphs(
     const lastCharEndIndex = lastGlyph.charIndex + lastGlyph.text.length;
     setFont(ctx, source);
     // Per-grapheme cumulative advances (shared with truncate.ts's rebuildRun
-    // via the single source in measure.ts — the two must agree glyph-for-glyph).
+    // via the single source in measure.ts: the two must agree glyph-for-glyph).
     const {
       graphemeStarts,
       glyphAdvances,
@@ -513,7 +513,7 @@ function charBreak(
   if (text.length === 0) return { fitted: '', remainder: '' };
   setFont(ctx, run);
   // Break ONLY at grapheme boundaries so a surrogate pair (astral emoji) or a
-  // combining / ZWJ cluster is never split across lines — a raw code-unit cut
+  // combining / ZWJ cluster is never split across lines: a raw code-unit cut
   // would leave a lone surrogate that renders as a .notdef box. `grapheme
   // Boundaries` returns grapheme START offsets; the valid cut points are those
   // starts past 0, plus the string end.
@@ -541,7 +541,7 @@ function charBreak(
       hi = mid - 1;
     }
   }
-  // Nothing fits — force-emit the first WHOLE grapheme (cuts[0]) so the caller
+  // Nothing fits: force-emit the first WHOLE grapheme (cuts[0]) so the caller
   // always makes progress (no infinite loop on a single too-wide grapheme)
   // without splitting it into lone surrogates.
   const cut = best === -1 ? cuts[0]! : cuts[best]!;

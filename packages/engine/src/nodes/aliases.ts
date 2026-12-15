@@ -27,7 +27,7 @@ export type FrameNode = BaseNode & {
 
 /**
  * A box-less, auto-fitting container. Unlike a frame it carries no
- * fills / strokes / cornerRadius / clip / auto-layout — only `children`
+ * fills / strokes / cornerRadius / clip / auto-layout: only `children`
  * (the container discriminator) and `effects` (shadow / blur, 1:1 Figma).
  * Its children scale with the group rather than reflowing per constraints
  * (`parenting.constrainsChildren: false`), and the group refits its bounds to
@@ -77,7 +77,7 @@ export type PolygonNode = BaseNode & {
   };
 };
 
-/** A parametric star — a radial shape whose `radialShape.innerRatio` is set. */
+/** A parametric star: a radial shape whose `radialShape.innerRatio` is set. */
 export type StarNode = BaseNode & {
   type: 'star';
   components: NodeComponents & {

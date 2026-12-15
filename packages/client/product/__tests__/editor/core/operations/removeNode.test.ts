@@ -11,9 +11,9 @@ import { createTestNode } from '@repo/engine/testing';
 
 /**
  * A group cannot exist empty: deleting its last child removes the group too,
- * cascading up through nested groups — all as ONE undo entry.
+ * cascading up through nested groups, all as ONE undo entry.
  */
-describe('removeNode — atomic deletion', () => {
+describe('removeNode: atomic deletion', () => {
   let doc: WorkspaceDoc;
   let graph: SceneGraph;
 

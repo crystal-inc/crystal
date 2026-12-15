@@ -37,17 +37,17 @@ interface TokenRowProps {
   token: Token;
   /** Carries the originating click event (when available) so the caller can
    *  anchor the edit modal at the row's screen rect. The context-menu "Edit"
-   *  path fires it with no event — the caller falls back to a centered modal. */
+   *  path fires it with no event: the caller falls back to a centered modal. */
   onEdit?: (e?: React.MouseEvent) => void;
   onDelete?: (path: string) => void;
   /** Copy this Token beside itself. Omitted → no Duplicate entry. */
   onDuplicate?: (path: string) => void;
   /** Move-between-Sets affordance: where it can go, and how to send it. */
   moveToSet?: MoveToSetAction;
-  /** Optional left-click handler — fired only when there's no canvas
+  /** Optional left-click handler: fired only when there's no canvas
    *  selection (selection mode click-to-apply takes precedence). The Picker
    *  uses this for "select to apply"; the Manager omits it because the row
-   *  no longer opens the edit modal on click — Edit is in the context menu. */
+   *  no longer opens the edit modal on click: Edit is in the context menu. */
   onClick?: () => void;
   icon?: ReactNode;
   /** When true, wraps the row in a ContextMenu exposing apply / edit / delete. */
@@ -60,7 +60,7 @@ interface TokenRowProps {
   applied?: boolean;
   /**
    * Whether a layer may TAKE this Token. `false` renders it inert: readable,
-   * hoverable for its value, reachable by keyboard — and with NO click handler
+   * hoverable for its value, reachable by keyboard, and with NO click handler
    * and no apply menu, so there is no path from a press to a write.
    *
    * The absence is the point. `aria-disabled` is advisory and the browser still
@@ -68,7 +68,7 @@ interface TokenRowProps {
    * write path that merely declines today. Not wiring the handler is the same
    * promise made structurally.
    *
-   * Default `true` — a Token in an enabled Set is applicable, which is nearly
+   * Default `true`: a Token in an enabled Set is applicable, which is nearly
    * every Token on nearly every surface.
    */
   applicable?: boolean;
@@ -79,7 +79,7 @@ interface TokenRowProps {
  *
  * A colour reports through `color` rather than through the generic resolver.
  * The generic one only speaks up for a source carrying a reference, so a
- * literal colour lightened by its own modifier would go unreported — and that
+ * literal colour lightened by its own modifier would go unreported, and that
  * Token's swatch shows the lightened colour, which the tooltip then failed to
  * account for. `color` is total over colour Tokens, so the line and the swatch
  * are two readings of the same answer.
@@ -97,7 +97,7 @@ function useRowTooltip(
       lines.push(`Value: ${stored}`);
     }
     const resolvedLine = resolvedTooltipLine(color, resolved);
-    // A literal already reads as its own resolution — repeating it as a second
+    // A literal already reads as its own resolution, repeating it as a second
     // identical line says nothing and only makes the two lines look like a
     // disagreement waiting to happen.
     if (resolvedLine !== null && resolvedLine !== `Resolved: ${stored}`) {
@@ -124,7 +124,7 @@ function resolvedTooltipLine(
       : // Naming the reason is the difference between the panel reporting a
         // problem and the panel shrugging: "unresolved" alone leaves a typo, a
         // disabled Set and a reference loop looking identical.
-        `Resolved: unresolved — ${color.reason}`;
+        `Resolved: unresolved (${color.reason})`;
   }
   if (resolved === null) return null;
   return resolved.error ? 'Resolved: unresolved' : `Resolved: ${resolved.text}`;
@@ -193,10 +193,10 @@ export function TokenRow({
   // edit form).
   const selectedTargets = useTokenTargetSelection();
   const applyToken = useApplyToken();
-  // Inline fanout for "All paddings", "Horizontal", "Sizing All" etc. — apply
+  // Inline fanout for "All paddings", "Horizontal", "Sizing All" etc. apply
   // a token to several explicit targets in ONE labeled transaction. Each
   // target is checked for compatibility per node; incompatible legs are
-  // silently skipped, the rest still apply. No toggle semantics — fanout
+  // silently skipped, the rest still apply. No toggle semantics: fanout
   // always applies, never unbinds.
   const applyTokenFanout = (
     v: { name: string; type: TokenType },
@@ -213,7 +213,7 @@ export function TokenRow({
     }
   };
 
-  // "Apply to ..." menu — every applicable target on the first selected
+  // "Apply to ..." menu: every applicable target on the first selected
   // node is offered explicitly, even when there's only one. Right-click
   // intent is "pick a slot", so listing the single option is still useful
   // confirmation. Uses the first selected node as the reference; applying
@@ -230,7 +230,7 @@ export function TokenRow({
   );
 
   // Inert: no handler rather than a declining one, and `aria-disabled` rather
-  // than `disabled` — the row stays in the tab order and is announced as
+  // than `disabled`; the row stays in the tab order and is announced as
   // unavailable, which is the promise being made ("read these, don't apply
   // them"). `disabled` would take it out of the tab order and out of a screen
   // reader's element navigation, which promises something else: that there is
@@ -245,7 +245,7 @@ export function TokenRow({
     //
     // The swatch shows what the Token RESOLVES to, not what its source string
     // happens to spell. `{primitives.color.base}` is a designer saying "the
-    // brand colour", and the answer to that is a colour — reading the source as
+    // brand colour", and the answer to that is a colour, reading the source as
     // CSS gave `null` for every reference, so exactly the Tokens a library is
     // built out of were the ones drawn as if they had no colour at all. When
     // there is no colour to show the type icon returns and the unresolved
@@ -263,12 +263,12 @@ export function TokenRow({
           'transition-[color,background-color,transform]',
           // Nothing on hover. A chip is one of dozens in a wrapped run, and a
           // surface that lights under the pointer turns scanning the list into
-          // a flicker. What it owes the user is the PRESS — the same give the
+          // a flicker. What it owes the user is the PRESS: the same give the
           // canvas controls have, so a click reads as landing somewhere.
           //
           // An inert chip owes the opposite: the give is the whole signal that
           // a press lands, so a chip that cannot be applied must not have it.
-          // It recedes instead — the same reduced presence a Set row takes when
+          // It recedes instead: the same reduced presence a Set row takes when
           // it is not participating, so "this is here but not in play" reads
           // the same wherever the surface says it.
           applicable

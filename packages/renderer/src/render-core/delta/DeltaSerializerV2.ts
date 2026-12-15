@@ -142,9 +142,9 @@ const EMPTY_REVEAL: ReadonlySet<string> = new Set();
 /**
  * The TypeScript writer for the render-core v2 delta boundary.
  *
- * Reads the MERGED scene — the committed {@link SceneGraph} with the
+ * Reads the MERGED scene (the committed {@link SceneGraph} with the
  * {@link LocalScene} overlay applied (ghosts, hides, overrides, reparents,
- * reorders) — and produces compact binary delta `ArrayBuffer`s the Rust render
+ * reorders)) and produces compact binary delta `ArrayBuffer`s the Rust render
  * core applies to its scene mirror. Wire scope: every node type, with
  * multi-paint fills/strokes, effects, points, paths, image asset references,
  * and text docs (paragraphs + spans + a trailing UTF-8 blob) as
@@ -152,23 +152,23 @@ const EMPTY_REVEAL: ReadonlySet<string> = new Set();
  *
  * Four ops: UPSERT (CORE + sections), POSITION (interned id + XY), REMOVE
  * (interned id), REORDER (parent +
- * FULL ordered child list — emitted whenever the graph's child order diverges
+ * FULL ordered child list: emitted whenever the graph's child order diverges
  * from the order the Rust mirror would predictably hold, see
  * `reconcileChildOrder`).
  *
  * OVERLAY CONTRACT: bulk iterates `mergedEntries(localScene)` and serializes
  * each entry under its EFFECTIVE parent (`entry.parentId`, never
- * `node.parentId` — a reparented real node keeps its committed `parentId`
+ * `node.parentId`: a reparented real node keeps its committed `parentId`
  * field). While an overlay is ACTIVE, `serializeIncremental()` emits an
- * O(overlay) diff (task 9b.1) — only the changed overlay entries + the normal
- * committed-graph dirty-pull — NEVER a per-frame re-bulk of the untouched
+ * O(overlay) diff (task 9b.1), only the changed overlay entries + the normal
+ * committed-graph dirty-pull, NEVER a per-frame re-bulk of the untouched
  * committed scene (see `serializeOverlayIncremental`). When the overlay is
  * pass-through (disabled or empty), the plain committed-graph dirty-pull runs.
  *
  * FORWARD-PARENT-REFERENCE CONTRACT: incremental UPSERTs may reference a
  * parent id BEFORE that parent's own UPSERT in the same buffer (only bulk is
  * guaranteed parents-first), so non-bulk readers must tolerate forward
- * references — the Rust mirror already does.
+ * references; the Rust mirror already does.
  *
  * The wire mechanics are split into siblings: the id space + intern helpers
  * live in `deltaWireRegistry.ts`, per-node section collection in
@@ -209,8 +209,7 @@ export class DeltaSerializerV2 {
   private readonly getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null;
   private readonly maxInstanceTextMeasurementBytes?: number;
   private readonly instanceResolution:
-    | InstanceOverrideResolutionContext
-    | undefined;
+    InstanceOverrideResolutionContext | undefined;
 
   /** Exact last emitted text revision and geometry/content fingerprint parts.
    * POSITION preserves the content part; live readback still validates both. */
@@ -355,7 +354,7 @@ export class DeltaSerializerV2 {
     });
     // Exact changed ids carry the overlay snapshot forward (only they are
     // re-keyed) and drive component-source invalidation; they include nodes
-    // reparented out of a set. `dispose()` releases the subscription — see
+    // reparented out of a set. `dispose()` releases the subscription; see
     // its page-switch leak contract.
     this.unsubscribeOverlay = localScene.subscribe((change) => {
       for (const id of change.affectedIds) this.invalidatedOverlayIds.add(id);
@@ -403,7 +402,7 @@ export class DeltaSerializerV2 {
   /**
    * Release the LocalScene subscription. MUST be called when the serializer is
    * retired (e.g. a page switch constructs a new serializer for a new graph
-   * against the SAME long-lived LocalScene — without this, the dead closure
+   * against the SAME long-lived LocalScene, without this, the dead closure
    * pins the serializer + its old SceneGraph in the overlay's subscriber set).
    */
   dispose(): void {
@@ -542,7 +541,7 @@ export class DeltaSerializerV2 {
 
   /**
    * Resolve (assigning on first sight) the wire fontId for a `(family, weight,
-   * italic)` tuple — the SAME id `fontIdFor` writes into every span of that
+   * italic)` tuple: the SAME id `fontIdFor` writes into every span of that
    * tuple. The serializer is the SOURCE OF TRUTH for the wire id, so the font
    * PUSH (`register_font`) must register the face's bytes under THIS id: the
    * Rust mirror resolves a span's face by the alias `{fontId}-{weight}-{style}`
@@ -550,7 +549,7 @@ export class DeltaSerializerV2 {
    * so a tuple's run renders as the registered face only when the push used the
    * id this method returns.
    *
-   * Idempotent — the same tuple always returns the same id within a serializer
+   * Idempotent: the same tuple always returns the same id within a serializer
    * instance (the intern map is NOT reset by a bulk). Mirrors `internedId`'s
    * role for node ids: external code (the bootstrap font-push) drives this to
    * stay in lockstep with what the serializer writes on the wire.
@@ -574,14 +573,14 @@ export class DeltaSerializerV2 {
   }
 
   /**
-   * Resolve (assigning on first sight) the wire assetId for an image `src` — the
+   * Resolve (assigning on first sight) the wire assetId for an image `src`: the
    * SAME id `assetIdFor` writes into every image section of that src. The
    * serializer is the SOURCE OF TRUTH for the wire id, so the asset PUSH
    * (`register_asset`) must register the bytes under THIS id: the Rust mirror
    * resolves an image node's bitmap by `asset_id` (see `render/images.rs`), so a
    * node's image paints only when the push used the id this method returns.
    *
-   * Idempotent — the same src always returns the same id within a serializer
+   * Idempotent: the same src always returns the same id within a serializer
    * instance (the intern map is NOT reset by a bulk). Mirrors `resolveFontId`'s
    * role for fonts: external code (the engine's asset-push) drives this to stay
    * in lockstep with what the serializer writes on the wire.
@@ -709,8 +708,8 @@ export class DeltaSerializerV2 {
    * Full MERGED-scene snapshot (committed graph + LocalScene overlay). Sets
    * the header BULK flag and RESETS the intern table + child-order mirror (a
    * bulk delta re-establishes the id space from scratch). Records are emitted
-   * in `mergedEntries` order — DFS, parents before children, children in the
-   * EFFECTIVE sibling order — and that order DEFINES the mirror's bulk
+   * in `mergedEntries` order (DFS, parents before children, children in the
+   * EFFECTIVE sibling order) and that order DEFINES the mirror's bulk
    * z-order, so no REORDER records are needed. Each record serializes under
    * `entry.parentId` (the effective parent), never `node.parentId`.
    */
@@ -751,7 +750,7 @@ export class DeltaSerializerV2 {
     this.invalidatedOverlayIds.clear();
     // A bulk re-establishes the merged scene wholesale. Snapshot the overlay's
     // current contribution so the next incremental diffs against THIS bulk's
-    // state (not a stale prior frame) — and record whether the bulk emitted an
+    // state (not a stale prior frame), and record whether the bulk emitted an
     // active overlay so the clear transition fires exactly once.
     this.overlayPrev = snapshotOverlayEmit(this.localScene);
     this.overlaySourceVersion = this.graph.getVersion();
@@ -760,7 +759,7 @@ export class DeltaSerializerV2 {
 
     // Every node type maps to a wire kind (text is kind 10 since phase 5), so
     // `mergedEntries` (parents-before-children, effective sibling order) is
-    // emitted as-is — that order DEFINES the mirror's bulk z-order.
+    // emitted as-is. That order DEFINES the mirror's bulk z-order.
     const records: RecordV2[] = [];
     const roots = orderedEffectiveChildEntries(this.localScene, null);
     const emitted = this.planStreamedBulk(roots);
@@ -804,7 +803,7 @@ export class DeltaSerializerV2 {
    * The page roots a bulk emits now, or `null` for all of them (see
    * `sceneStream.ts`): the roots whose subtrees meet the view, and every
    * component set with the way down to it. Only a committed scene is
-   * streamed — with a preview overlay present the bulk stays whole — and only
+   * streamed (with a preview overlay present the bulk stays whole) and only
    * a page larger than one streamed frame.
    */
   private planStreamedBulk(
@@ -877,7 +876,7 @@ export class DeltaSerializerV2 {
   /**
    * Scope a committed incremental to the part of the page the mirror holds,
    * and pick the deferred roots this frame streams in. A change inside a
-   * deferred root is dropped — the root arrives later as it then stands —
+   * deferred root is dropped, the root arrives later as it then stands,
    * unless the node is already in the mirror (it moved into a deferred root)
    * or is a component set (instances may draw from it): then the stream
    * finishes, or that set and the way down to it come now.
@@ -974,7 +973,7 @@ export class DeltaSerializerV2 {
       // Already in the mirror under another parent: it moved in here, which
       // made it a change of this very frame, and the ordinary path re-places
       // it. That path sweeps descendants only for a node new to the mirror,
-      // so what moved under it from another deferred root — never emitted —
+      // so what moved under it from another deferred root, never emitted,
       // is emitted here, under it.
       if (this.registry.parentOf.has(node.id)) {
         return children;
@@ -1354,10 +1353,10 @@ export class DeltaSerializerV2 {
    * the graph (or no longer serializable) → REMOVE + recursive intern
    * retirement; present + serializable → UPSERT. After processing the changed
    * ids, each affected parent's child order is reconciled against the order
-   * the mirror predictably holds — divergence emits a REORDER (full list).
+   * the mirror predictably holds: divergence emits a REORDER (full list).
    *
-   * OVERLAY DIFF (task 9b.1): while an overlay is ACTIVE — or just transitioned
-   * active → pass-through this frame — the delta is O(overlay), not O(scene).
+   * OVERLAY DIFF (task 9b.1): while an overlay is ACTIVE, or just transitioned
+   * active → pass-through this frame, the delta is O(overlay), not O(scene).
    * The committed graph does NOT change during a drag/preview (the gesture
    * writes to PRESENCE + the LocalScene overlay, never the Yjs graph), so the
    * committed nodes are already in the Rust mirror from the last committed-graph
@@ -1369,7 +1368,7 @@ export class DeltaSerializerV2 {
    * frame; only the changed nodes' tiles dirty (the 212ms→<16ms win).
    *
    * The diff is byte-identical to what a `serializeBulk()` would have produced
-   * that frame (the bulk is the equivalence reference — covered by
+   * that frame (the bulk is the equivalence reference: covered by
    * `DeltaSerializerV2.overlay.test.ts`).
    *
    * SHARED-DRAIN CONTRACT (`changedIds` arg): `getRecentNodeChanges()` is a
@@ -1381,7 +1380,7 @@ export class DeltaSerializerV2 {
    * bug). Callers that own the drain pass the tracker's already-flushed node-id
    * set in `changedIds`; this serializer then consumes THAT set and does NOT
    * touch the graph accumulators. Standalone callers (the integration spike,
-   * tests) omit the arg and the serializer pulls + drains the graph itself — the
+   * tests) omit the arg and the serializer pulls + drains the graph itself: the
    * single-consumer case where competing for the drain is correct.
    */
   serializeIncremental(
@@ -1445,8 +1444,8 @@ export class DeltaSerializerV2 {
       // (materialized text is identity-stable per source and override). The
       // stall rule is the backstop for whatever could still charge ahead of
       // the owed instances every batch: a batch that re-encoded only what was
-      // owed and still owes as many drops the debt rather than spinning —
-      // those occurrences keep their source boxes.
+      // owed and still owes as many drops the debt rather than spinning.
+      // Those occurrences keep their source boxes.
       const stalled = tailOnly && collected.size >= owed.length;
       this.deferredInstanceText = stalled ? new Set() : collected;
       return buffer;
@@ -1723,7 +1722,7 @@ export class DeltaSerializerV2 {
       this.stagedArrivals,
     );
     const climb = (start: string | null | undefined) => {
-      for (let id = start; id != null; ) {
+      for (let id = start; id != null;) {
         if (containers.has(id) || departing?.(id)) break;
         const parent = getNode(id);
         if (!parent?.components.children?.flexLayout) break;
@@ -1809,14 +1808,14 @@ export class DeltaSerializerV2 {
    * Re-emit every instance whose variant was assigned a NEW wire number.
    *
    * An instance carries its variant by that number. Interning is monotonic and a
-   * REMOVE retires the entry, so a variant that comes back — an undone delete —
+   * REMOVE retires the entry, so a variant that comes back, an undone delete,
    * is a different number to the mirror while the untouched instances still hold
    * the old one and resolve to nothing. On screen the component reappears in the
    * layers panel and its instances stay blank until something unrelated forces
    * them to re-emit.
    *
-   * Only a RETURN triggers the scene walk — a node interned for the first time
-   * is nobody's stale reference — so an ordinary incremental never pays for it.
+   * Only a RETURN triggers the scene walk (a node interned for the first time
+   * is nobody's stale reference) so an ordinary incremental never pays for it.
    */
   private withInstancesOfReinternedVariants(
     changedIds: ReadonlySet<string>,
@@ -1855,7 +1854,7 @@ export class DeltaSerializerV2 {
   ): ArrayBuffer {
     const records: RecordV2[] = dependencyRecords;
     const affectedParents = new Set<string | null>();
-    /** Ids newly arrived under each parent, in UPSERT emission order — the
+    /** Ids newly arrived under each parent, in UPSERT emission order: the
      *  order the mirror's upsert APPENDS them to the parent's child list. */
     const arrivals = new DeltaArrivals(this.registry);
 
@@ -1884,7 +1883,7 @@ export class DeltaSerializerV2 {
         // Removed from the graph → REMOVE (if it was ever emitted). A direct
         // removeNode surfaces every descendant too (each Y.Map entry is
         // deleted), but a subtree that LEAVES the serializable scene (reparent
-        // under a text ancestor) surfaces only its root — the recursive
+        // under a text ancestor) surfaces only its root: the recursive
         // retirement through our own childOrder mirror covers both paths, so
         // interned ids never leak and an already-retired id is skipped here.
         if (!this.registry.isEmitted(nodeId)) continue;
@@ -1943,7 +1942,7 @@ export class DeltaSerializerV2 {
           );
         }
       } else {
-        // Same parent — but SYS_INDEX may have moved it within the list (the
+        // Same parent, but SYS_INDEX may have moved it within the list (the
         // mirror keeps its position). Reconcile detects the divergence.
         affectedParents.add(newParent);
       }
@@ -1957,7 +1956,7 @@ export class DeltaSerializerV2 {
     }
 
     // Pass-through frame: the overlay contributes nothing, so any prior overlay
-    // snapshot is stale — clear it so a later activate diffs from empty.
+    // snapshot is stale; clear it so a later activate diffs from empty.
     this.overlayWasActive = false;
     this.overlaySourceVersion = null;
     if (this.overlayPrev.size > 0) this.overlayPrev.clear();
@@ -2007,7 +2006,7 @@ export class DeltaSerializerV2 {
    * REORDER RULE. Predict the order the Rust mirror holds after this batch's
    * UPSERT/REMOVE records: (old cached list − departed ids) + newly-arrived
    * ids APPENDED AT THE END (the pool's upsert appends). If the graph's actual
-   * child order differs, emit a REORDER with the FULL ordered list — this
+   * child order differs, emit a REORDER with the FULL ordered list. This
    * covers pure reorders AND insert/move at an index mid-list. Either way the
    * cache is updated to the actual order (post-REORDER the mirror holds it;
    * without one, predicted === actual).
@@ -2018,7 +2017,7 @@ export class DeltaSerializerV2 {
     records: RecordV2[],
   ): void {
     if (parent !== null && !this.registry.isEmitted(parent)) {
-      // Parent retired (or never emitted) this batch — its own REMOVE cascades
+      // Parent retired (or never emitted) this batch: its own REMOVE cascades
       // the children on the reader side; nothing to reorder.
       this.registry.childOrder.delete(parent);
       return;
@@ -2072,7 +2071,7 @@ export class DeltaSerializerV2 {
 
   /**
    * DFS sweep under a freshly-arrived node (parents before children, children
-   * in `getChildIds` order — `getDescendants` is not used so text subtrees can
+   * in `getChildIds` order: `getDescendants` is not used so text subtrees can
    * be pruned wholesale, mirroring the bulk visit). Every serializable,
    * not-yet-interned descendant is emitted as an UPSERT and recorded as an
    * arrival under its parent so `reconcileChildOrder` absorbs it like any
@@ -2129,11 +2128,11 @@ function textLayoutPayload(node: BaseNode): string {
 }
 
 /**
- * Wire kinds that are CONTAINERS — every {@link NodeType} whose typeConfig
+ * Wire kinds that are CONTAINERS: every {@link NodeType} whose typeConfig
  * `parenting.acceptsChildren` is `true`, mapped to its {@link KINDS_V2} wire
  * number. DERIVED once at module load from the engine's authoritative
- * `NODE_TYPES` list + the `getParentingConfigByType` accessor — NOT a
- * hand-maintained list — so a new container type is picked up automatically and
+ * `NODE_TYPES` list + the `getParentingConfigByType` accessor, NOT a
+ * hand-maintained list, so a new container type is picked up automatically and
  * ONLY types that genuinely carry that config can ever appear here (`instance`,
  * a read-only wire kind that is not a `NodeType`, can never slip in). Membership
  * is O(1) at serialize time.

@@ -67,7 +67,7 @@ function classifyTokenKind(
  * of the store, builds a Map keyed by token path. O(nodes + tokens)
  * single pass.
  *
- * The `graph` parameter is optional — when omitted (and `pages` is also
+ * The `graph` parameter is optional. When omitted (and `pages` is also
  * omitted), only token-to-token usages are counted (useful during
  * serialization/import where the graph isn't yet available).
  */

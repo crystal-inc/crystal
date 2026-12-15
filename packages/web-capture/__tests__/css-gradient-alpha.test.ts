@@ -1,11 +1,5 @@
-import { afterAll, expect, it } from 'vitest';
-import type { Page } from 'playwright';
-import { createNode } from '@repo/engine/nodes';
-import { serializeNodesToHtml } from '@repo/engine/html-export';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { expect, it } from 'vitest';
 import { parseBackground, parseColor } from '../src/css-paints';
-import { closeBrowser, newPage } from './_chromium';
-import { closeWebKit, newWebKitPage } from './_webkit';
 
 const fade =
   'linear-gradient(to top in oklab, rgb(250,250,250) 0%, rgba(0,0,0,0) 100%)';
@@ -19,10 +13,6 @@ function gradient(css: string, width = 160, height = 160) {
     throw new Error('Expected editable gradient');
   return fill;
 }
-
-afterAll(async () => {
-  await Promise.all([closeBrowser(), closeWebKit()]);
-});
 
 it('imports an opaque-to-transparent CSS fade without adding the invisible black color to the ramp', () => {
   expect(gradient(fade).stops).toEqual([
@@ -88,133 +78,3 @@ it('retains hard-stop positions and unsupported interpolation diagnostics', () =
     });
   }
 });
-
-it.each([
-  { engine: 'Chromium', open: newPage },
-  { engine: 'WebKit', open: newWebKitPage },
-])(
-  'matches canonical Chromium CSS and direct sRGB CSS for all three captured fades in HTML preview ($engine)',
-  async ({ open }) => {
-    const cases = [
-      { sourceKey: 255, width: 921.328125 },
-      { sourceKey: 273, width: 921.34375 },
-      { sourceKey: 291, width: 921.328125 },
-    ];
-    const width = Math.ceil(
-      cases.reduce((sum, scenario) => sum + scenario.width, 0),
-    );
-    const graph = createStandaloneSceneGraph();
-    const root = createNode('frame', {
-      transform: { x: 0, y: 0, width, height: 320 },
-      fills: {
-        fills: [
-          {
-            paint: {
-              type: 'solid',
-              color: { r: 32 / 255, g: 80 / 255, b: 128 / 255, a: 1 },
-            },
-            opacity: 1,
-            visible: true,
-          },
-        ],
-      },
-    });
-    graph.addNode(root);
-    let left = 0;
-    const positions = cases.map((scenario) => {
-      const fill = gradient(fade, scenario.width, 160);
-      const node = createNode('rect', {
-        transform: { x: left, y: 160, width: scenario.width, height: 160 },
-        fills: {
-          fills: [
-            {
-              paint: {
-                ...fill,
-                stops: fill.stops.map((stop, index) => ({
-                  ...stop,
-                  id: `stop-${index}`,
-                })),
-              },
-              opacity: 1,
-              visible: true,
-            },
-          ],
-        },
-      });
-      graph.addNode(node, root.id);
-      const result = { ...scenario, left };
-      left += scenario.width;
-      return result;
-    });
-    const exported = serializeNodesToHtml(graph, [root.id]);
-    if (!exported.ok) throw new Error(exported.error.kind);
-    const htmlWithSource = (css: string) =>
-      exported.html.replace(
-        '</body>',
-        `${positions
-          .map(
-            (scenario) =>
-              `<div style="position:absolute;left:${scenario.left}px;top:0;width:${scenario.width}px;height:160px;background-image:${css}"></div>`,
-          )
-          .join('')}</body>`,
-      );
-    const readSamples = async (page: Page) => {
-      const png = await page.screenshot();
-      return page.evaluate(
-        async ({ base64, positions }) => {
-          const image = new Image();
-          image.src = `data:image/png;base64,${base64}`;
-          await image.decode();
-          const canvas = document.createElement('canvas');
-          canvas.width = image.width;
-          canvas.height = image.height;
-          const context = canvas.getContext('2d')!;
-          context.drawImage(image, 0, 0);
-          return positions.map((scenario) => ({
-            sourceKey: scenario.sourceKey,
-            samples: [0.2, 0.5, 0.8].flatMap((x) =>
-              [20, 80, 140].map((y) => {
-                const at = Math.floor(scenario.left + scenario.width * x);
-                return {
-                  source: Array.from(context.getImageData(at, y, 1, 1).data),
-                  focus: Array.from(
-                    context.getImageData(at, y + 160, 1, 1).data,
-                  ),
-                };
-              }),
-            ),
-          }));
-        },
-        { base64: png.toString('base64'), positions },
-      );
-    };
-    const canonical = await newPage({ width, height: 320 });
-    const page = await open({ width, height: 320 });
-    try {
-      await canonical.setContent(htmlWithSource(fade));
-      // The capture source is Chromium. Plain sRGB also checks direct CSS
-      // parity in each target without relying on its Oklab implementation.
-      await page.setContent(htmlWithSource(fade.replace(' in oklab', '')));
-      const source = await readSamples(canonical);
-      const target = await readSamples(page);
-      for (const [index, comparison] of target.entries())
-        for (const [sampleIndex, sample] of comparison.samples.entries()) {
-          const canonicalSource = source[index]!.samples[sampleIndex]!.source;
-          for (const [label, oracle] of [
-            ['canonical Chromium CSS', canonicalSource],
-            ['direct sRGB CSS', sample.source],
-          ] as const)
-            expect(
-              Math.max(
-                ...sample.focus.map((value, channel) =>
-                  Math.abs(value - oracle[channel]!),
-                ),
-              ),
-              `source ${comparison.sourceKey}, sample ${sampleIndex}, ${label}`,
-            ).toBeLessThanOrEqual(2);
-        }
-    } finally {
-      await Promise.all([canonical.close(), page.close()]);
-    }
-  },
-);

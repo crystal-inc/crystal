@@ -52,13 +52,13 @@ function buildPassthroughArgs(opts: RunAllOptions, jsonPath: string): string[] {
 }
 
 /**
- * Runs the perf CLI as it existed at `commit`, inside an isolated `git worktree` — never
+ * Runs the perf CLI as it existed at `commit`, inside an isolated `git worktree`, never
  * touching the caller's own checkout, branch, or uncommitted changes. Deliberately the
  * LITERAL "run twice and diff": no cached checkout, no incremental sync, just `pnpm install`
  * against its content-addressable store.
  *
  * Exported so `compare.test.ts` can exercise it directly against a git ref, WITHOUT also
- * paying for `compareAgainstRef`'s in-process "after" run — the failure-path test points
+ * paying for `compareAgainstRef`'s in-process "after" run: the failure-path test points
  * `root` at a disposable fixture repo instead.
  */
 export async function runAtCommit(
@@ -82,7 +82,7 @@ export async function runAtCommit(
     const cliPath = join(worktreeDir, 'testing/perf/cli/main.ts');
     if (!existsSync(cliPath)) {
       throw new Error(
-        `--compare: ${commit.slice(0, 12)} has no testing/perf/cli/main.ts — this CLI must exist ` +
+        `--compare: ${commit.slice(0, 12)} has no testing/perf/cli/main.ts. This CLI must exist ` +
           `at both refs to compare them`,
       );
     }
@@ -119,7 +119,7 @@ export async function runAtCommit(
       });
     } catch {
       // Best-effort fallback: registration may never have completed, or `remove` itself
-      // failed — either way, delete the temp directory directly.
+      // failed; either way, delete the temp directory directly.
       rmSync(worktreeDir, { recursive: true, force: true });
     }
   }
@@ -157,7 +157,7 @@ export async function compareAgainstRef(
       ? 'Every selected script ran against every --scene given, on both sides.'
       : 'No --scene given: each side ran every selected script against ITS OWN declared scene. ' +
         "If a script's default scene differs between the two refs, its rows appear as " +
-        'before-only/after-only rather than a diff — pass --scene explicitly to force a pairing.';
+        'before-only/after-only rather than a diff: pass --scene explicitly to force a pairing.';
 
   return {
     ref,

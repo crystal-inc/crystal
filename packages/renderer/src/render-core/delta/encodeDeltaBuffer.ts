@@ -104,7 +104,7 @@ export interface EncodeContext {
 /**
  * Write the fixed CORE block (`UPSERT_CORE_SIZE` bytes). Pads/_reserved stay
  * zero (fresh buffer).
- * `parentId` is the EFFECTIVE parent the record was visited under — never
+ * `parentId` is the EFFECTIVE parent the record was visited under, never
  * `node.parentId` (a LocalScene-reparented real node keeps its committed
  * parent on the node object).
  */
@@ -118,12 +118,12 @@ function writeCore(
   sourcePageId?: string,
 ): void {
   const { registry, graph, coreBlendMode } = ctx;
-  // C.7 — instance kind override. An instance is
+  // C.7: instance kind override. An instance is
   // a `frame`-typed node carrying the `instance` component; on the wire it is
   // its OWN kind (11), so the Rust mirror snapshots its variant subtree to an
   // offscreen surface instead of painting the bare frame body. `variantId`
   // rides in the CORE `_reserved` u32 (interned like any node id; 0 when the
-  // variant isn't in the serializable scene — the reader paints nothing).
+  // variant isn't in the serializable scene: the reader paints nothing).
   const instance = node.components.instance;
   const kind = instance !== undefined ? KINDS_V2.instance : KINDS_V2[node.type];
   const t = node.components.transform;
@@ -410,7 +410,7 @@ function encodeMeasuredRecords(
       );
       // Measure/write drift assertion (kept in production): a measure* twin
       // disagreeing with its encode* would silently desync every subsequent
-      // record for the Rust reader — fail loudly at the source instead.
+      // record for the Rust reader; fail loudly at the source instead.
       if (end !== bodyOff + plan.bodyLen) {
         throw new Error(
           `DeltaSerializerV2: measured bodyLen ${plan.bodyLen} but wrote ` +

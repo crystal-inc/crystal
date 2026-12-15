@@ -10,9 +10,9 @@ Resolve the skill directory and run:
 
 It prints a git-ignored directory under `.superpowers/ticket-driven/`. Store:
 
-- `progress.md` — durable ledger
-- `tickets/<id>.md` — fetched snapshots
-- `reports/<id>.md` — implementation and correction evidence
+- `progress.md`: durable ledger
+- `tickets/<id>.md`: fetched snapshots
+- `reports/<id>.md`: implementation and correction evidence
 
 Start the ledger with the stable handle and manifest SHA-256 digest. Record the
 control mode, tracker, parent spec, branch, worktree, fork point, initial dirty

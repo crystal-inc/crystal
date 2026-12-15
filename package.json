@@ -5,7 +5,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "turbo run lint && pnpm lint:platform-boundaries",
+    "lint": "turbo run lint && pnpm lint:platform-boundaries && pnpm verify:patches",
     "test": "turbo run test",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",
@@ -53,6 +53,7 @@
     "perf:measure-drag-commit": "CRYSTAL_MEASURE_DRAG_PIPELINE=1 pnpm --filter=@repo/workspace exec vitest run __tests__/bench/multiDragCommit.measure.test.ts --reporter=verbose --no-color",
     "perf:measure-drag-native": "cargo test --release --manifest-path packages/render-core/Cargo.toml --features metal --test multi_drag_pipeline_measure_metal -- --ignored --nocapture",
     "lint:platform-boundaries": "tsx scripts/check-platform-boundaries.ts",
+    "verify:patches": "tsx scripts/verify-patched-dependencies.ts",
     "gen:delta": "tsx scripts/generate-delta-layout.ts",
     "gen:profiler-trace": "tsx scripts/generate-profiler-trace.ts --write",
     "profiler:qualify": "tsx scripts/qualify-profile.ts",
@@ -68,17 +69,16 @@
     "setup:submodules": "bash scripts/setup-submodules.sh"
   },
   "devDependencies": {
-    "@sentry/cli": "3.8.2",
+    "@sentry/cli": "3.8.4",
     "@stryker-mutator/core": "catalog:testing",
     "@stryker-mutator/vitest-runner": "catalog:testing",
     "@vitest/coverage-v8": "catalog:testing",
-    "prettier": "^3.7.4",
+    "prettier": "3.10.2",
     "tsx": "catalog:",
-    "turbo": "^2.11.13",
-    "typescript-task6": "npm:typescript@5.9.2"
+    "turbo": "^2.11.14"
   },
   "packageManager": "pnpm@12.26.0",
   "engines": {
-    "node": ">=26"
+    "node": ">=26.12.1"
   }
 }

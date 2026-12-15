@@ -12,7 +12,7 @@ function paragraphs(...texts: string[]) {
   );
 }
 
-describe('layoutTextDoc — truncation', () => {
+describe('layoutTextDoc: truncation', () => {
   it('ignores the line cap when truncation is off and ellipsizes the last visible paragraph when on', () => {
     const fragment = makeFragmentFromSpec(
       ['one', 'two', 'three'].map((text) => ({
@@ -201,7 +201,7 @@ describe('layoutTextDoc — truncation', () => {
     // Regression: ellipsizeLine used to mutate `text` without touching
     // `pmEnd`, leaving truncated runs claiming PM positions for characters
     // that no longer existed. caretPosition / selectionRects then mapped
-    // PM positions onto wrong glyph offsets — clicking near the ellipsis
+    // PM positions onto wrong glyph offsets, clicking near the ellipsis
     // placed the caret at stale original document positions instead of
     // at the truncated-text boundary.
     const fragment = makeFragmentFromSpec([
@@ -225,7 +225,7 @@ describe('layoutTextDoc — truncation', () => {
     const line = layout.lines[0]!;
     expect(line.runs.length).toBeGreaterThan(0);
     const lastRun = line.runs[line.runs.length - 1]!;
-    // Surviving rendered text ends in ellipsis — strip it for the PM count.
+    // Surviving rendered text ends in ellipsis: strip it for the PM count.
     expect(lastRun.text.endsWith(ELLIPSIS)).toBe(true);
     const pmText = lastRun.text.slice(0, -1);
 

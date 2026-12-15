@@ -25,7 +25,7 @@ function expectPointsClose(
   });
 }
 
-describe('radialShapePoints — polygon goldens', () => {
+describe('radialShapePoints: polygon goldens', () => {
   it('triangle (3): top apex, clockwise base', () => {
     expectPointsClose(radialShapePoints({ pointCount: 3 })!, [
       [0.5, 0],
@@ -55,23 +55,23 @@ describe('radialShapePoints — polygon goldens', () => {
   });
 });
 
-describe('radialShapePoints — star goldens', () => {
+describe('radialShapePoints: star goldens', () => {
   it('5-point default star (ratio 0.382): 10 interleaved vertices', () => {
     const pts = radialShapePoints({
       pointCount: 5,
       innerRatio: DEFAULT_STAR_INNER_RATIO,
     })!;
     expect(pts.length).toBe(10);
-    // outer_0 — top apex.
+    // outer_0: top apex.
     expect(pts[0]!.x).toBeCloseTo(0.5, 6);
     expect(pts[0]!.y).toBeCloseTo(0, 6);
-    // outer_1 — right-most extent (normalized x = 1).
+    // outer_1: right-most extent (normalized x = 1).
     expect(pts[2]!.x).toBeCloseTo(1, 6);
     expect(pts[2]!.y).toBeCloseTo(0.381966, 5);
-    // outer_2 — lower extent (normalized y = 1).
+    // outer_2: lower extent (normalized y = 1).
     expect(pts[4]!.x).toBeCloseTo(0.809017, 5);
     expect(pts[4]!.y).toBeCloseTo(1, 6);
-    // inner_2 — bottom-of-arm on the vertical axis.
+    // inner_2: bottom-of-arm on the vertical axis.
     expect(pts[5]!.x).toBeCloseTo(0.5, 6);
     expect(pts[5]!.y).toBeCloseTo(0.763951, 5);
   });
@@ -100,7 +100,7 @@ describe('radialShapePoints — star goldens', () => {
   });
 });
 
-describe('buildRadialContour — scaled box space', () => {
+describe('buildRadialContour: scaled box space', () => {
   it('triangle scaled to a 200×100 box, sharp corners', () => {
     const sub = buildRadialContour({ pointCount: 3, width: 200, height: 100 })!;
     expect(sub.closed).toBe(true);

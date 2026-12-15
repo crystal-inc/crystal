@@ -69,7 +69,7 @@ pub(super) fn parse_paint(c: &mut Cursor) -> Result<Paint, DeltaError> {
             knobs: knobs.into_vec(),
         });
     }
-    // Reject an unknown type byte BEFORE consuming the stop list — otherwise
+    // Reject an unknown type byte BEFORE consuming the stop list; otherwise
     // garbage bytes get read as a stop count and the wire-drift case surfaces
     // as a misleading `Truncated` instead of `UnknownKind`.
     if !matches!(
@@ -159,11 +159,11 @@ pub(super) fn parse_fills(c: &mut Cursor) -> Result<Vec<Fill>, DeltaError> {
 /// width f32 + phase f32 + dashCount u16 + perSideFlag u8 + pad u8 +
 /// dashCount×f32 intervals + PAINT + [PATH section when perSideFlag == 1].
 ///
-/// The per-side flag @18 (the former `_pad` byte) is 0 for a UNIFORM stroke —
+/// The per-side flag @18 (the former `_pad` byte) is 0 for a UNIFORM stroke:
 /// no trailing block, byte-identical to before. When it is 1 a PER-SIDE
 /// rectangle stroke follows its paint with a PATH-section-encoded even-odd
 /// `[outer, inner]` border contour (the engine's `borderRegion` output), decoded
-/// by REUSING `parse_path` — the exact same layout a path node writes — into
+/// by REUSING `parse_path`, the exact same layout a path node writes, into
 /// `Stroke::border_contour` for the render pass to FILL (task 4.7).
 pub(super) fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
     let count = c.u16()? as usize;
@@ -180,7 +180,7 @@ pub(super) fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
         let width = c.f32()?;
         let dash_phase = c.f32()?;
         let dash_count = c.u16()? as usize;
-        let per_side_flag = c.u8()?; // @18 — 0 uniform, 1 per-side (border follows the paint)
+        let per_side_flag = c.u8()?; // @18: 0 uniform, 1 per-side (border follows the paint)
         c.skip(1)?; // pad @19
         let mut dash = Vec::with_capacity(dash_count.min(c.remaining() / 4));
         for _ in 0..dash_count {
@@ -188,7 +188,7 @@ pub(super) fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
         }
         let paint = parse_paint(c)?;
         // A per-side stroke carries its `[outer, inner]` even-odd border contour
-        // AFTER the paint, encoded as a PATH section — decode it by reusing the
+        // AFTER the paint, encoded as a PATH section: decode it by reusing the
         // exact path/sub-path reader (no geometry twin).
         let border_contour = if per_side_flag != 0 {
             Some(parse_path(c)?)
@@ -278,7 +278,7 @@ pub(super) fn parse_points(c: &mut Cursor) -> Result<PointsData, DeltaError> {
 /// PATH: fillRule u8 + pad u8 + subPathCount u16; per sub-path closed u8 + pad
 /// u8 + vertexCount u16; per vertex 28 B (x, y, hIn, hOut f32×6 + vertexType
 /// u8 + handleFlags u8 + pad u8×2). A handle is `None` when its flag bit is
-/// cleared — the f32 slots are carried on the wire but ignored.
+/// cleared: the f32 slots are carried on the wire but ignored.
 pub(super) fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
     let rule_byte = c.u8()?;
     let fill_rule = FillRule::from_byte(rule_byte).ok_or(DeltaError::UnknownKind(rule_byte))?;
@@ -311,11 +311,11 @@ pub(super) fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
         sub_paths.push(SubPath::new(closed, vertices));
     }
 
-    // 8c.3 — GEOMETRY LOD: compute the per-vertex Visvalingam-Whyatt effective
+    // 8c.3 (GEOMETRY LOD): compute the per-vertex Visvalingam-Whyatt effective
     // areas ONCE here, on geometry change (a delta carries the new path → this
     // recomputes). Gated on the TOTAL vertex count across sub-paths: below
     // `SIMPLIFY_MIN_VERTICES` the overhead isn't worth it, so the weights stay
-    // EMPTY (the paint filter then uses the full vertex list — byte-identical).
+    // EMPTY (the paint filter then uses the full vertex list: byte-identical).
     // A sub-path below `SIMPLIFY_MIN_SUB_PATH_VERTICES` keeps every vertex too,
     // so a compound path's small parts never collapse. Computed in the mirror, never crossing back into the engine; the stored
     // vertices are untouched (simplification is a draw-time filter only).
@@ -357,13 +357,13 @@ pub(super) fn parse_radial(c: &mut Cursor) -> Result<RadialShapeData, DeltaError
     })
 }
 
-// IMAGE flags-byte bits — gate the OPTIONAL tone / crop / tile blocks. Mirror
+// IMAGE flags-byte bits: gate the OPTIONAL tone / crop / tile blocks. Mirror
 // the TS writer's `imageRefFlags` (encodeSections.ts).
 const IMAGE_FLAG_ADJUST: u8 = 1;
 const IMAGE_FLAG_CROP: u8 = 2;
 const IMAGE_FLAG_TILE: u8 = 4;
 
-/// IMAGE (VARIABLE, flags-gated — 8..64 B):
+/// IMAGE (VARIABLE, flags-gated: 8..64 B):
 ///   base 8 B : assetId u32 + fit u8 + flags u8 + _pad u16
 ///   [ADJUST] 28 B : f32×7 (exposure … shadows)
 ///   [CROP]   24 B : f32×6 (2×3 affine [a, b, tx, c, d, ty])

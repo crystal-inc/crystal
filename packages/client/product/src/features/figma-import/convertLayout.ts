@@ -16,11 +16,7 @@ import {
 } from '@repo/engine/layout';
 
 export type FigmaLayoutSurface =
-  | 'fig-legacy'
-  | 'fig-current'
-  | 'plugin-current'
-  | 'rest-current'
-  | 'unknown';
+  'fig-legacy' | 'fig-current' | 'plugin-current' | 'rest-current' | 'unknown';
 
 export interface FigmaAlignmentProvenance {
   readonly surface: FigmaLayoutSurface;
@@ -46,12 +42,7 @@ export interface FigmaAlignmentDecodeResult {
 export function encodeFigmaCurrentPrimaryAxisAlignment(
   value: FigmaCurrentPrimaryAxisValue,
 ):
-  | 'MIN'
-  | 'CENTER'
-  | 'MAX'
-  | 'SPACE_BETWEEN'
-  | 'SPACE_AROUND'
-  | 'SPACE_EVENLY' {
+  'MIN' | 'CENTER' | 'MAX' | 'SPACE_BETWEEN' | 'SPACE_AROUND' | 'SPACE_EVENLY' {
   switch (value) {
     case 'start':
       return 'MIN';
@@ -497,7 +488,7 @@ export function convertLayout(
  * One axis of a raw Kiwi min/max `OptionalVector`. Figma clamps each axis
  * independently and writes an unclamped axis as a non-finite number (a max
  * width with no max height has a non-finite `y`), so a non-finite axis means
- * "no bound" — not a malformed file.
+ * "no bound", not a malformed file.
  */
 function optionalVectorAxis(
   vector: FigmaOptionalVector | undefined,

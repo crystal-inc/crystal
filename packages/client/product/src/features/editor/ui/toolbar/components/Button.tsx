@@ -31,7 +31,7 @@ export function ToolbarButton({
   className,
   disabled = false,
 }: ToolbarButtonProps) {
-  // Hooks must run unconditionally and in the same order on every render —
+  // Hooks must run unconditionally and in the same order on every render:
   // call them up front, then branch the JSX below.
   const menuCtx = useMenuContext();
   const { state } = useToolbarContext();
@@ -41,14 +41,14 @@ export function ToolbarButton({
   const ownsSelection =
     isUnifiedHorizontal && active && state.selectionOwner === 'tool';
 
-  // Inside Menu dropdown — render as item row
+  // Inside Menu dropdown: render as item row
   if (menuCtx) {
     return (
       <button
         type='button'
         aria-label={label}
-        // A menu of sub-tools is a choice among alternatives — exactly one is in
-        // effect — so each row is a radio item, not a toggle. `aria-pressed` is
+        // A menu of sub-tools is a choice among alternatives (exactly one is in
+        // effect) so each row is a radio item, not a toggle. `aria-pressed` is
         // not allowed on a menu item at all, and a row that says nothing leaves
         // a screen-reader user unable to tell which sub-tool is running.
         role='menuitemradio'
@@ -82,7 +82,7 @@ export function ToolbarButton({
       disabled={disabled}
       // A tool button is a TOGGLE: it stays on until another tool takes over.
       // Without this, assistive technology is told the text tool was pressed but
-      // never that it is the one currently in effect — while the tools that open
+      // never that it is the one currently in effect, while the tools that open
       // menus, which carry the attribute, announce theirs.
       aria-pressed={active}
       icon={

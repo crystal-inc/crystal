@@ -20,8 +20,7 @@ export type NativePointerButton = 'primary' | 'auxiliary' | 'secondary';
 export type NativePointerModifier = 'shift' | 'control' | 'alt' | 'meta';
 export type NativePointerKey = 'escape' | 'tab' | 'c' | 'v' | 'x' | 'z';
 export type NativePointerCoordinateSpace =
-  | 'viewport-css-pixels'
-  | 'screen-points';
+  'viewport-css-pixels' | 'screen-points';
 
 export interface NativePointerMoveAction {
   readonly type: 'pointerMove';

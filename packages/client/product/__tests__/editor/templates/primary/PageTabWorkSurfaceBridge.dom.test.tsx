@@ -351,8 +351,8 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
       expect.objectContaining({ left: 220 }),
     );
 
-    // Let the initial settling window run out — including the strip's own
-    // style writes, whose mutation records arrive a microtask later — so only
+    // Let the initial settling window run out (including the strip's own
+    // style writes, whose mutation records arrive a microtask later) so only
     // a new signal measures.
     for (let round = 0; round < 3; round++) {
       for (let i = 0; i < 20; i++) frames.flush();

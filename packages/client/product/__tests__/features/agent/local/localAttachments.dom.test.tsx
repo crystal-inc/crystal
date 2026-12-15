@@ -42,9 +42,6 @@ beforeEach(() => {
     },
   );
   document.elementFromPoint ??= () => null;
-  Range.prototype.getClientRects ??= () =>
-    Object.assign([], { item: () => null });
-  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 });
 afterEach(async () => {
   cleanup();

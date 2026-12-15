@@ -21,7 +21,7 @@ import {
   TEXT_SPAN_OFFSETS,
 } from '../../../src/render-core/generated/deltaLayoutV2';
 
-/** Minimal span with sensible defaults — callers override only what they test. */
+/** Minimal span with sensible defaults: callers override only what they test. */
 function span(
   text: string,
   overrides: Partial<FlatTextSpan> = {},

@@ -36,8 +36,7 @@ import {
 } from './autoLayoutCanvasGeometry';
 
 export type AutoLayoutCanvasHandle =
-  | AutoLayoutGapHandle
-  | AutoLayoutPaddingHandle;
+  AutoLayoutGapHandle | AutoLayoutPaddingHandle;
 export interface AutoLayoutCanvasHit {
   readonly frameId: string;
   readonly target: SceneTarget;

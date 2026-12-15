@@ -5,10 +5,10 @@ import type {
 } from './ports';
 
 /**
- * The neutral runtime events hub — the inverse of a plugin-specific
+ * The neutral runtime events hub: the inverse of a plugin-specific
  * `bridge/asyncStream.ts` `makeAsyncStream` (which turns a callback into an
  * `AsyncIterable`). Here we pump each of the workspace's `AsyncIterable` event
- * streams back into a classic `on(kind, cb)` / `off(kind, cb)` fan-out — exactly
+ * streams back into a classic `on(kind, cb)` / `off(kind, cb)` fan-out, exactly
  * the shape `figma.on(...)` / `penpot.on(...)` expect.
  *
  * Three neutral kinds are the intersection crystal can serve today:
@@ -19,14 +19,12 @@ import type {
  *
  * Loops are LAZY (a stream is subscribed only when the first callback for its
  * kind registers) and torn down when the session `signal` aborts or `dispose()`
- * is called — so a hub that is never subscribed touches zero streams, and every
+ * is called, so a hub that is never subscribed touches zero streams, and every
  * loop is cancelled on teardown (leak-free).
  */
 
 export type NeutralEventKind =
-  | 'selectionchange'
-  | 'pagechange'
-  | 'documentchange';
+  'selectionchange' | 'pagechange' | 'documentchange';
 
 export interface NeutralSelectionChange {
   kind: 'selectionchange';
@@ -72,7 +70,7 @@ function safeCall<T>(cb: (payload: T) => void, payload: T): void {
   try {
     cb(payload);
   } catch {
-    // a throwing subscriber must not poison the batch — swallow, like the
+    // a throwing subscriber must not poison the batch: swallow, like the
     // engine's observer `safeCall`.
   }
 }
@@ -115,7 +113,7 @@ export function createEventsHub(
     try {
       for await (const ev of stream) onEach(ev);
     } catch {
-      // stream teardown / a rejected iterator — nothing to recover, the loop just ends.
+      // stream teardown / a rejected iterator. Nothing to recover, the loop just ends.
     }
   }
 

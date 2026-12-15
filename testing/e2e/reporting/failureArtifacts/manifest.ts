@@ -2,7 +2,7 @@
  * The versioned index a failed test attempt leaves behind. One manifest per
  * attempt names every other artifact it wrote (kind + path + byte size), the
  * exact synchronized input that was driven, the observed renderer, and the
- * viewport window — enough to reconstruct the failure without rerunning.
+ * viewport window: enough to reconstruct the failure without rerunning.
  *
  * The manifest owns no IO: `buildFailureArtifactManifest` is a pure assembler
  * over inputs the collector has already gathered, so the shape is unit-testable

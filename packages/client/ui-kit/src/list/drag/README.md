@@ -60,7 +60,7 @@ Hook for making an element draggable. Returns:
 
 | Field           | Type                                | Description                                                                        |
 | --------------- | ----------------------------------- | ---------------------------------------------------------------------------------- |
-| `ref`           | `(el: HTMLElement \| null) => void` | Callback ref — attach to the draggable element.                                    |
+| `ref`           | `(el: HTMLElement \| null) => void` | Callback ref: attach to the draggable element.                                     |
 | `isDragging`    | `boolean`                           | `true` if this element is the drag source.                                         |
 | `isGroupMember` | `boolean`                           | `true` if this element is part of the active drag group but is **not** the source. |
 
@@ -91,7 +91,7 @@ cleanup();
 manager.destroy();
 ```
 
-Note: `onDragMove` is only available on `DragManager` directly — `DragProvider` does not expose it (move tracking is typically handled externally via `pointermove` on `window`).
+Note: `onDragMove` is only available on `DragManager` directly; `DragProvider` does not expose it (move tracking is typically handled externally via `pointermove` on `window`).
 
 ## Events
 
@@ -128,7 +128,7 @@ Note: `onDragMove` is only available on `DragManager` directly — `DragProvider
 
 ## Design decisions
 
-- **Activation threshold** — drag doesn't start until the pointer moves beyond `activationDistance`. This prevents accidental drags on click.
-- **Group dragging** — `getDragGroup` resolves which items move together (e.g. a folder and its children). The source is always included automatically.
-- **No built-in reordering** — the library handles drag detection and state only. Reorder logic (where to drop, how to reparent) is left to the consumer. This keeps the library generic.
-- **Window-level listeners** — move/up/cancel listeners are attached to `window` during active drag so the gesture continues even if the pointer leaves the element.
+- **Activation threshold**: drag doesn't start until the pointer moves beyond `activationDistance`. This prevents accidental drags on click.
+- **Group dragging**: `getDragGroup` resolves which items move together (e.g. a folder and its children). The source is always included automatically.
+- **No built-in reordering**: the library handles drag detection and state only. Reorder logic (where to drop, how to reparent) is left to the consumer. This keeps the library generic.
+- **Window-level listeners**: move/up/cancel listeners are attached to `window` during active drag so the gesture continues even if the pointer leaves the element.

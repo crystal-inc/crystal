@@ -1,8 +1,8 @@
 /**
  * Register Scene Geometry's text-sizing provider against a font-id space.
  *
- * The render-core graph binding calls this once per render-core it is bound to
- * — not per page: the font numbering is the binding's (`WireFontIds`), shared by
+ * The render-core graph binding calls this once per render-core it is bound to,
+ * not per page: the font numbering is the binding's (`WireFontIds`), shared by
  * every page's serializer, so the provider and the measurements cached against
  * it survive a page switch. It is cleared on destroy. One install site, one
  * teardown site.

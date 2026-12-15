@@ -2,7 +2,7 @@
  * How far opening a file has come, measured rather than guessed.
  *
  * Opening a file passes the same milestones every time. Each one is MARKED
- * where it happens — the document acquisition, the canvas engine — so the
+ * where it happens (the document acquisition, the canvas engine) so the
  * loading bar stands exactly on the last milestone reached and is full only
  * once the editor's canvas has painted the file.
  *
@@ -10,7 +10,7 @@
  * pace that same stretch took the last time this file was opened on this
  * device. The thread is often blocked for seconds inside a stretch (the
  * document's own decode), so the bar is driven as a compositor animation from
- * a start, a target and a duration — never by JavaScript frame by frame.
+ * a start, a target and a duration, never by JavaScript frame by frame.
  */
 
 /** The milestones, in order. Reaching the last one means the file is open. */
@@ -152,8 +152,8 @@ export function beginOpening(workspaceId: string): void {
 
 /**
  * `milestone` was reached while opening `workspaceId`. Marks outside an
- * opening — the engine restarting on a page switch long after the file opened
- * — and marks out of order are ignored.
+ * opening (the engine restarting on a page switch long after the file opened)
+ * and marks out of order are ignored.
  */
 export function markOpening(
   workspaceId: string,
@@ -186,7 +186,7 @@ export function abandonOpening(workspaceId: string): void {
 }
 
 /**
- * Where opening `workspaceId` stands: `null` when no opening is under way —
+ * Where opening `workspaceId` stands: `null` when no opening is under way;
  * none has begun, or the file is open (the last notice carries `done`).
  */
 export function getOpeningProgress(
@@ -215,7 +215,7 @@ export function subscribeOpeningProgress(
 /**
  * Where the bar should be drawn at `at`: the reached milestone plus the share
  * of its stretch the expected pace has covered, never past `STRETCH_LEAD` of
- * it — the bar waits for the milestone rather than run ahead of it.
+ * it; the bar waits for the milestone rather than run ahead of it.
  */
 export function openingBarPosition(
   progress: OpeningProgress,

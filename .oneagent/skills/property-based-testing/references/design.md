@@ -59,23 +59,21 @@ export const arbValidRect = fc
     rotation: fc.float({ min: 0, max: 360, noNaN: true }),
     opacity: fc.float({ min: 0, max: 1, noNaN: true }),
   })
-  .map(
-    ({ id, x, y, width, height, rotation, opacity }): BaseNode => ({
-      id,
-      type: 'rect',
-      name: `Rect-${id}`,
-      parentId: null,
-      components: {
-        transform: { x, y, width, height, rotation },
-        appearance: {
-          opacity,
-          visible: true,
-          locked: false,
-          blendMode: 'normal',
-        },
+  .map(({ id, x, y, width, height, rotation, opacity }): BaseNode => ({
+    id,
+    type: 'rect',
+    name: `Rect-${id}`,
+    parentId: null,
+    components: {
+      transform: { x, y, width, height, rotation },
+      appearance: {
+        opacity,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
       },
-    }),
-  );
+    },
+  }));
 ```
 
 For stateful features, the "input" is an op sequence — the arbitrary documents the user-visible vocabulary:

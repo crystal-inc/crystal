@@ -1,33 +1,15 @@
 import type { BaseNode } from '../nodes/types';
 import {
   behaviorParamCssValue,
-  behaviorParamValues,
   validateBehaviorEntry,
   MAX_BEHAVIOR_CODE_BYTES,
   MAX_BEHAVIOR_ENTRIES_PER_NODE,
   type BehaviorEntry,
 } from '../nodes/behavior';
-import type { Warn } from './emitPaint';
-import { cssString, escapeHtml, scriptJson, styleText } from './format';
-import type { TwinBehaviorEntry } from './twin/types';
-import { BEHAVIOR_OWNER_ATTRIBUTE } from './runtime/bodyIndex';
+import { cssString, styleText } from './format';
 
-/** What the behavior runtime reads from `#crystal-behavior`. */
-export interface BehaviorManifest {
-  readonly host: 'twin' | 'standalone';
-  /** Every admitted entry with its `enabled` flag; `js` is '' when absent. */
-  readonly entries: readonly TwinBehaviorEntry[];
-  /** Page root keys, primary first. */
-  readonly roots: readonly string[];
-  /**
-   * The node id each page stands for, parallel to `roots`: what
-   * `crystal.navigate(frameId)` names. It differs from the root key when the
-   * page root is a component instance (whose key is its occurrence key).
-   */
-  readonly pageNodes: readonly string[];
-}
-
-export const BEHAVIOR_MANIFEST_ELEMENT_ID = 'crystal-behavior';
+/** Reports one diagnostic: a stable code and its human detail. */
+export type Warn = (code: string, detail: string) => void;
 
 const CODE_FIELDS = ['css', 'js', 'html'] as const;
 const utf8 = new TextEncoder();
@@ -181,7 +163,7 @@ type CssToken =
  * and block or declaration punctuation outside strings, comments and url
  * tokens. Returns whether the CSS keeps its blocks inside the scope rule: no
  * `}` closes the scope, every block closes, and nothing is left that would
- * reach past the scope's own closing brace — an unterminated comment or
+ * reach past the scope's own closing brace; an unterminated comment or
  * string, a newline ending a string early, a bad `url(` or a trailing
  * backslash.
  */
@@ -282,7 +264,7 @@ const ANIMATION_PROPERTIES = new Set([
 ]);
 /**
  * Names a keyframes block may not take: CSS-wide keywords, `none`, and every
- * keyword of the `animation` shorthand — a reference to one of those is read
+ * keyword of the `animation` shorthand; a reference to one of those is read
  * as the keyword, so renaming it would change what the declaration means.
  */
 const RESERVED_KEYFRAMES_NAMES = new Set([
@@ -335,7 +317,7 @@ function shortHash(value: string): string {
 /**
  * The namespaced name a keyframes block of one entry is emitted under:
  * `crystal-<digest of owner and entry>-<name>`. Stable across exports, so an
- * unrelated edit never renames — and restarts — a running animation.
+ * unrelated edit never renames, and restarts, a running animation.
  */
 export function behaviorKeyframesName(
   ownerId: string,
@@ -347,8 +329,8 @@ export function behaviorKeyframesName(
 
 /**
  * Admit one entry's CSS: it must stay scoped, and each `@keyframes` block in
- * it is hoisted to the stylesheet's top level — where a browser keeps it; one
- * nested in a style rule is dropped — under a namespaced name, with the
+ * it is hoisted to the stylesheet's top level, where a browser keeps it; one
+ * nested in a style rule is dropped: under a namespaced name, with the
  * `animation` / `animation-name` references of the same entry renamed to
  * match. Null when the CSS escapes its scope or a keyframes block cannot be
  * hoisted safely: not at the entry's top level, no plain-ident name, a
@@ -465,33 +447,14 @@ function renameAnimationReferences(
   return out + css.slice(from);
 }
 
-export { BEHAVIOR_OWNER_ATTRIBUTE };
-
-/**
- * The selector of one owner's behavior scope: its own bodies, plus — when any
- * occurrence inherits its behavior — every body naming it as the owner.
- */
-function behaviorScopeSelector(
-  ownerId: string,
-  inherited: boolean,
-  hasMuted = false,
-): string {
-  const id = cssString(ownerId);
-  const enabled = hasMuted ? ':not([data-crystal-behavior-muted])' : '';
-  const own = `[data-crystal-id=${id}]${enabled}>.crystal-body`;
-  return inherited
-    ? `${own},[${BEHAVIOR_OWNER_ATTRIBUTE}=${id}]${enabled}>.crystal-body`
-    : own;
+/** The selector of one owner's behavior scope: its own bodies. */
+function behaviorScopeSelector(ownerId: string): string {
+  return `[data-crystal-id=${cssString(ownerId)}]>.crystal-body`;
 }
 
-function scopedRules(
-  ownerId: string,
-  prepared: PreparedBehaviorCss,
-  inherited: boolean,
-  hasMuted = false,
-): string {
+function scopedRules(ownerId: string, prepared: PreparedBehaviorCss): string {
   return styleText(
-    `${prepared.keyframes.join('')}${behaviorScopeSelector(ownerId, inherited, hasMuted)}{${prepared.declarations}}`,
+    `${prepared.keyframes.join('')}${behaviorScopeSelector(ownerId)}{${prepared.declarations}}`,
   );
 }
 
@@ -506,11 +469,10 @@ function scopedRules(
 export function behaviorParamsRule(
   nodeId: string,
   params: BehaviorEntry['params'],
-  inherited = false,
 ): string | null {
   const declarations = paramsDeclarations(params);
   if (declarations === null) return null;
-  return behaviorCssRule(nodeId, declarations, { inherited });
+  return behaviorCssRule(nodeId, declarations);
 }
 
 function paramsDeclarations(params: BehaviorEntry['params']): string | null {
@@ -521,20 +483,19 @@ function paramsDeclarations(params: BehaviorEntry['params']): string | null {
 }
 
 /**
- * The body-scoped rules for one entry's authored CSS — its hoisted keyframes
- * first, then the scope rule — or null when it cannot stay scoped (see
- * `prepareBehaviorCss`). `entryId` namespaces the keyframes; `inherited` adds
- * the owner-attribute selector.
+ * The body-scoped rules for one entry's authored CSS (its hoisted keyframes
+ * first, then the scope rule) or null when it cannot stay scoped (see
+ * `prepareBehaviorCss`). `entryId` namespaces the keyframes.
  */
 export function behaviorCssRule(
   nodeId: string,
   css: string,
-  options: { readonly entryId?: string; readonly inherited?: boolean } = {},
+  options: { readonly entryId?: string } = {},
 ): string | null {
   const prepared = prepareBehaviorCss(css, nodeId, options.entryId ?? '');
   return prepared === null
     ? null
-    : scopedRules(nodeId, prepared, options.inherited ?? false);
+    : scopedRules(nodeId, prepared);
 }
 
 const FORBIDDEN_TAG =
@@ -656,149 +617,4 @@ function inForeignContent(open: readonly string[]): boolean {
     if (HTML_INTEGRATION_POINTS.has(name)) return false;
   }
   return false;
-}
-
-/** One admitted entry and its emittable HTML (null when absent or rejected). */
-interface EmittedBehavior {
-  readonly entry: BehaviorEntry;
-  readonly html: string | null;
-}
-
-/** Accumulates one document's behavior output as its occurrences are visited. */
-export interface BehaviorCollector {
-  /**
-   * Behavior HTML for one occurrence. `owner` is the node whose behavior the
-   * occurrence runs when that is not the occurrence's own node — an instance
-   * root inheriting its variant's entries; the occurrence must then carry
-   * `BEHAVIOR_OWNER_ATTRIBUTE` naming it. The owner's entries are admitted on
-   * first sight, whichever occurrence that is. `muted` keeps an inherited
-   * root behavior overridden by the physical instance out of that scope.
-   */
-  occurrenceHtml(node: BaseNode, owner?: BaseNode, muted?: boolean): string;
-  /**
-   * Every behavior CSS rule, in admission order. Call once every occurrence
-   * has been visited: whether an owner's scope includes inheriting
-   * occurrences is only known then.
-   */
-  rules(): readonly string[];
-  /** Manifest entries in admission order, disabled ones included. */
-  readonly entries: readonly TwinBehaviorEntry[];
-  /** Whether an admitted enabled entry carries script. */
-  hasScript(): boolean;
-}
-
-/**
- * Admission is per OWNER node id — every occurrence of a node, and every
- * occurrence inheriting that node's behavior, shares one entry set and one
- * CSS rule each — while HTML is emitted for every occurrence. An entry id
- * already owned by another node is dropped (`behavior-entry-duplicate`).
- */
-export function createBehaviorCollector(
-  warn: (nodeId: string, code: string, detail: string) => void,
-): BehaviorCollector {
-  const byNode = new Map<string, readonly EmittedBehavior[]>();
-  const owners = new Map<string, string>();
-  const entries: TwinBehaviorEntry[] = [];
-  /** Scope bodies per owner, in admission order. */
-  const scoped: Array<{
-    readonly ownerId: string;
-    readonly css: PreparedBehaviorCss;
-  }> = [];
-  /** Owners some occurrence inherits behavior from. */
-  const inherited = new Set<string>();
-  const muted = new Set<string>();
-  let script = false;
-  const admit = (node: BaseNode): readonly EmittedBehavior[] => {
-    const cached = byNode.get(node.id);
-    if (cached) return cached;
-    const warnNode: Warn = (code, detail) => warn(node.id, code, detail);
-    const emitted: EmittedBehavior[] = [];
-    for (const entry of admitNodeBehavior(node, warnNode)) {
-      const owner = owners.get(entry.id);
-      if (owner !== undefined) {
-        warnNode(
-          'behavior-entry-duplicate',
-          `Behavior entry ${entry.id} already belongs to node ${owner}`,
-        );
-        continue;
-      }
-      owners.set(entry.id, node.id);
-      entries.push({
-        entryId: entry.id,
-        nodeId: node.id,
-        js: entry.js ?? '',
-        enabled: entry.enabled,
-        ...(entry.nodeRefs === undefined
-          ? {}
-          : { nodeRefs: { ...entry.nodeRefs } }),
-        ...(entry.params && entry.params.length > 0
-          ? { params: behaviorParamValues(entry.params) }
-          : {}),
-      });
-      let html: string | null = null;
-      if (entry.enabled) {
-        if (entry.js) script = true;
-        // Params precede the entry's own CSS, and every rule lands in entry
-        // order, so when two enabled entries of one node declare the same key
-        // the later entry's value wins by the cascade.
-        const params = paramsDeclarations(entry.params);
-        if (params !== null) {
-          const prepared = prepareBehaviorCss(params, node.id, entry.id);
-          if (prepared === null)
-            warnNode(
-              'behavior-params-rejected',
-              `Behavior entry ${entry.id} params escape their scope`,
-            );
-          else scoped.push({ ownerId: node.id, css: prepared });
-        }
-        if (entry.css) {
-          const prepared = prepareBehaviorCss(entry.css, node.id, entry.id);
-          if (prepared === null)
-            warnNode(
-              'behavior-css-rejected',
-              `Behavior entry ${entry.id} CSS escapes its scope or has a keyframes block that cannot be hoisted`,
-            );
-          else scoped.push({ ownerId: node.id, css: prepared });
-        }
-        if (entry.html !== undefined) {
-          if (behaviorHtmlIsSafe(entry.html)) html = entry.html;
-          else
-            warnNode(
-              'behavior-html-rejected',
-              `Behavior entry ${entry.id} HTML is not a safe balanced fragment`,
-            );
-        }
-      }
-      emitted.push({ entry, html });
-    }
-    byNode.set(node.id, emitted);
-    return emitted;
-  };
-  return {
-    occurrenceHtml(node, owner, suppressed) {
-      if (suppressed) {
-        muted.add(node.id);
-        return '';
-      }
-      const source = owner ?? node;
-      if (!source.components.behavior) return '';
-      if (source.id !== node.id) inherited.add(source.id);
-      let out = '';
-      for (const { entry, html } of admit(source))
-        if (html !== null)
-          out += `<div data-crystal-behavior="${escapeHtml(entry.id)}">${html}</div>`;
-      return out;
-    },
-    rules: () =>
-      scoped.map(({ ownerId, css }) =>
-        scopedRules(ownerId, css, inherited.has(ownerId), muted.has(ownerId)),
-      ),
-    entries,
-    hasScript: () => script,
-  };
-}
-
-/** Manifest JSON safe as `<script type="application/json">` text. */
-export function serializeBehaviorManifest(manifest: BehaviorManifest): string {
-  return scriptJson(manifest);
 }

@@ -77,7 +77,7 @@ export function serializeComponents(
 /**
  * Refuse a preview the protocol cannot carry BEFORE serializing it. The schema
  * would refuse it anyway, but only after every entry had been serialized and
- * validated — on each frame of a drag carrying more than the cap.
+ * validated, on each frame of a drag carrying more than the cap.
  */
 function admitPreviewEntries(count: number): void {
   if (count > MAX_COLLABORATION_PREVIEW_ENTRIES)

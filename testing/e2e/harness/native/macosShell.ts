@@ -19,7 +19,7 @@ import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
  * OS window, the application menu, the system pasteboard, open/save panels,
  * deep links, and permission prompts. Each function is a thin, typed wrapper
  * over a `macos:` execute-method, a W3C key action through the native input
- * binding, or a Mac2 element query — never an editor gesture and never a
+ * binding, or a Mac2 element query, never an editor gesture and never a
  * product-command backdoor.
  *
  * BOUNDARY: this is core E2E code, so it never imports editor harness. It is
@@ -85,7 +85,7 @@ export function createMacOsShell(
 ): MacOsShell {
   // The macOS key binding is the same one `createInput` uses for the macOS
   // target, so menu key equivalents and dialog typing go through the exact W3C
-  // action path the rest of the harness does — no parallel keystroke logic.
+  // action path the rest of the harness does: no parallel keystroke logic.
   const executeProgram: InputProgramExecutor = async (program) => {
     await createInputProgramTransport(
       target,

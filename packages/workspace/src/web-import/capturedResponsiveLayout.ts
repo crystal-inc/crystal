@@ -126,7 +126,7 @@ export function capturedResponsiveLayout(
     });
   }
   // A column the source sizes by its content (shrink-to-fit) is exactly as
-  // wide as its text. Filling it is circular — the column hugs what fills it —
+  // wide as its text. Filling it is circular, the column hugs what fills it,
   // and settles at the browser's width, so a wider face wraps the text inside.
   const shrinkToFit = source?.flow?.sizing.horizontal === 'hug';
   const keepTextContentSized = () => {

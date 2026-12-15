@@ -29,7 +29,7 @@ export function wheelToViewport(
   wheel: WheelInput,
   pointer: { readonly x: number; readonly y: number },
 ): Partial<ViewportState> {
-  // Normalize line-mode (deltaMode === 1) deltas to px ONCE — both zoom and
+  // Normalize line-mode (deltaMode === 1) deltas to px ONCE: both zoom and
   // pan below consume these, so line-reporting mice/browsers don't crawl.
   // deltaMode === 2 (page) is left as-is: no real browser emits it for wheel,
   // so handling it would be speculative.
@@ -38,7 +38,7 @@ export function wheelToViewport(
   const deltaY = wheel.deltaY * unit;
 
   if (wheel.zoom) {
-    // Zoom — ONE path for every device. Trackpad pinch (Mac + Win) and
+    // Zoom: ONE path for every device. Trackpad pinch (Mac + Win) and
     // Ctrl/Cmd+wheel all arrive here. The magnitude of deltaY carries intent:
     // pinch streams tiny deltas (smooth), a mouse notch sends a big one. Clamp
     // so a chunky notch can't overshoot while pinch stays continuous, then map
@@ -58,7 +58,7 @@ export function wheelToViewport(
 
   if (wheel.horizontal) {
     // Shift + scroll → horizontal pan. A mouse wheel only reports deltaY, so
-    // route the active axis to X — the standard "lock to horizontal" modifier.
+    // route the active axis to X: the standard "lock to horizontal" modifier.
     // Firefox pre-swaps the axes under Shift so the delta arrives in deltaX,
     // Chrome leaves it in deltaY; `deltaX || deltaY` covers both without
     // double-counting.

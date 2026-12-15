@@ -10,12 +10,12 @@ interface TokenSetJsonViewProps {
 }
 
 /**
- * One Token Set as the DTCG document it describes — read-only, copyable.
+ * One Token Set as the DTCG document it describes: read-only, copyable.
  *
  * The projection is built in a `useMemo`, so a Set that cannot be expressed as
  * DTCG must not escape as a render-time throw: `projectTokenSetToDtcgJson`
  * returns the conflict as a value and this view reports it, naming both paths.
- * A partial tree is never rendered — a user copying one out would be copying an
+ * A partial tree is never rendered: a user copying one out would be copying an
  * incomplete export.
  */
 export function TokenSetJsonView({ setId }: TokenSetJsonViewProps) {
@@ -34,7 +34,7 @@ export function TokenSetJsonView({ setId }: TokenSetJsonViewProps) {
     <div className='flex min-h-0 flex-1 flex-col overflow-hidden'>
       <div className='flex shrink-0 items-center justify-between border-b border-[var(--panel-separator)] px-3 py-1.5'>
         <span className='truncate text-label text-[var(--foreground-muted)]'>
-          {set.name} — DTCG JSON
+          {set.name}: DTCG JSON
         </span>
         {projection.kind === 'json' ? (
           <Tooltip label='Copy to clipboard'>

@@ -11,17 +11,16 @@ import {
 
 /**
  * `code` is the server's own `{ error: <code> }` whenever it sent one, so a screen maps exactly
- * what the server decided. The two codes minted here — `AUTH_NETWORK_UNAVAILABLE` and
- * `AUTH_HTTP_<status>` — cover the answers the server never shaped (no connection, a proxy's
+ * what the server decided. The two codes minted here, `AUTH_NETWORK_UNAVAILABLE` and
+ * `AUTH_HTTP_<status>`, cover the answers the server never shaped (no connection, a proxy's
  * HTML error page).
  */
 export type PasswordAuthResult =
-  | Readonly<{ ok: true }>
-  | Readonly<{ ok: false; code: string }>;
+  Readonly<{ ok: true }> | Readonly<{ ok: false; code: string }>;
 
 /**
  * A sign-in or confirmation that the server answered with a session. `issued` is that answer's
- * body, handed on untouched to `BrowserAuthSession.establish` — the session, not this API,
+ * body, handed on untouched to `BrowserAuthSession.establish`: the session, not this API,
  * decides what of it to keep (for a bearer carrier: the token pair).
  */
 export type SessionIssuingResult =
@@ -55,14 +54,13 @@ export interface PasswordAuthApi {
   resendVerification(email: string): Promise<PasswordAuthResult>;
   listProviders(): Promise<ProviderListResult>;
   /**
-   * The in-app provider sign-in, or `null` where the host has none — there the provider button
+   * The in-app provider sign-in, or `null` where the host has none. There the provider button
    * is a plain link to the server's start URL, whose redirect comes back with the cookie set.
    * Given a provider's `startUrl`, it runs the provider in the system browser and redeems the
    * code that comes back, bound by PKCE to a verifier held only for this attempt.
    */
   providerSignIn():
-    | ((startUrl: string) => Promise<SessionIssuingResult>)
-    | null;
+    ((startUrl: string) => Promise<SessionIssuingResult>) | null;
 }
 
 /**
@@ -114,7 +112,7 @@ async function serverCode(response: Response): Promise<string> {
  * The password routes, spoken exactly as the server expects them. On a cookie carrier every
  * request carries `credentials: 'include'`: the API is on another origin in development, and
  * without it the browser would neither keep the session cookie `sign-in` and `confirm` set nor
- * send it back — a sign-in that "succeeds" and leaves nobody signed in. On a bearer carrier none
+ * send it back; a sign-in that "succeeds" and leaves nobody signed in. On a bearer carrier none
  * does: the server answers a native origin with the token pair in the body instead of a cookie,
  * and refuses a credentialed request from it.
  *

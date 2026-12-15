@@ -1,12 +1,12 @@
 /**
  * The Table's Theme-columns mode (spec §6): one column per Theme of a group,
- * and for every path the Set that SUPPLIES it under each Theme — the Set an
+ * and for every path the Set that SUPPLIES it under each Theme; the Set an
  * edit to that cell writes to.
  *
  * Both the value and its supplier come from the engine's resolution snapshot
  * for that Theme (`getResolutionSnapshot({ themeOverrides })`): the token its
  * `flatContext` holds for a path carries the `id` and `setId` of the Set that
- * won the cascade — including a live preview (a rename in flight) the canonical
+ * won the cascade, including a live preview (a rename in flight) the canonical
  * Sets do not show yet. A path absent from the snapshot has no supplier.
  */
 import type {

@@ -15,7 +15,9 @@ import {
 } from './createSessionStickyPropertyStore';
 
 type PropertyMemoryDefinitionMap<PropertiesByType extends object> = {
-  readonly [Type in keyof PropertiesByType]: PropertiesByType[Type] extends object
+  readonly [
+    Type in keyof PropertiesByType
+  ]: PropertiesByType[Type] extends object
     ? SessionStickyPropertyMemory<PropertiesByType[Type]>
     : PropertiesByType[Type] extends null
       ? null

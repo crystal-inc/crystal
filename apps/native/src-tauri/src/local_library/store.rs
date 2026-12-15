@@ -81,26 +81,17 @@ fn receipt(
 
 impl LibraryStore {
     pub fn create(root: &Path, identity: LibraryIdentity) -> Result<Self, LocalLibraryError> {
-        Self::create_initial(root, identity, None, false)
-    }
-    pub fn create_for_migration(
-        root: &Path,
-        identity: LibraryIdentity,
-        source: &str,
-        revision: &str,
-    ) -> Result<Self, LocalLibraryError> {
-        Self::create_initial(root, identity, Some((source, revision)), false)
+        Self::create_initial(root, identity, false)
     }
     pub(super) fn create_for_restore(
         root: &Path,
         identity: LibraryIdentity,
     ) -> Result<Self, LocalLibraryError> {
-        Self::create_initial(root, identity, None, true)
+        Self::create_initial(root, identity, true)
     }
     fn create_initial(
         root: &Path,
         identity: LibraryIdentity,
-        migration: Option<(&str, &str)>,
         restoring: bool,
     ) -> Result<Self, LocalLibraryError> {
         let path = database_path(root, &identity)?;
@@ -150,13 +141,6 @@ impl LibraryStore {
         )?;
         if restoring {
             transaction.execute_batch("CREATE TABLE restore_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1),complete INTEGER NOT NULL CHECK(complete IN (0,1))) STRICT;INSERT INTO restore_meta VALUES(1,0);")?;
-        }
-        if let Some((source, revision)) = migration {
-            transaction.execute_batch("CREATE TABLE migration_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1),source_id TEXT NOT NULL,source_revision TEXT NOT NULL,complete INTEGER NOT NULL DEFAULT 0 CHECK(complete IN (0,1))) STRICT;")?;
-            transaction.execute(
-                "INSERT INTO migration_meta(singleton,source_id,source_revision) VALUES(1,?1,?2)",
-                params![source, revision],
-            )?;
         }
         transaction
             .commit()

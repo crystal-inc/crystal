@@ -31,8 +31,8 @@ const DEFAULT_FILE_NAME = 'Untitled';
 const DRAFTS = 'drafts';
 
 /**
- * The project a new file goes to when its author picks none: the team's first project — the one
- * a local library is seeded with ("Default's project") — so creating a file never asks first.
+ * The project a new file goes to when its author picks none: the team's first project (the one
+ * a local library is seeded with ("Default's project")) so creating a file never asks first.
  */
 export function defaultProjectId(
   projects: readonly Pick<Project, 'id' | 'createdAt' | 'sortKey'>[],

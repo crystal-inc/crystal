@@ -12,7 +12,7 @@ export interface TransformResult {
   /**
    * Present (and `true`) only when Figma's matrix carries a mirror. Absent for
    * plain nodes so the common case round-trips as `{ x, y, width, height,
-   * rotation }`. The engine has no `flipVertical` bit — a vertical flip is
+   * rotation }`. The engine has no `flipVertical` bit: a vertical flip is
    * carried as `flipHorizontal` + a 180° rotation (see `flipTransform`).
    */
   flipHorizontal?: boolean;
@@ -33,7 +33,7 @@ export function convertTransform(
   // has UNIT columns (scale lives in `size`), but the two are NOT necessarily
   // perpendicular: the source format's axis vectors are documented as unit and
   // free to shear (spec §2, citing the producer's own docs). The determinant is
-  // therefore ±cos(shear), not ±1 — its SIGN is what discriminates, and the sign
+  // therefore ±cos(shear), not ±1: its SIGN is what discriminates, and the sign
   // survives shear because |shear| < 90° keeps cos positive, so it goes negative
   // exactly when a flip is baked in.
   const det = matrix ? matrix.m00 * matrix.m11 - matrix.m01 * matrix.m10 : 1;
@@ -42,7 +42,7 @@ export function convertTransform(
   // Rotation. render-core builds the node-local matrix's linear part as
   // `R(rotation) · K(skew) · F(flipH)` where `F` is `scale(-1, 1)` (the full
   // factorisation is written out once, in render-core `render/transform.rs`'s
-  // module header). THIS IMPORTER RECOVERS ONLY `R` AND `F` — it has no `skew`
+  // module header). THIS IMPORTER RECOVERS ONLY `R` AND `F`. It has no `skew`
   // to write into, so a sheared source node imports as a plain rotated rectangle
   // with its shear silently squared off:
   //  - no mirror  → the X column IS R(θ)'s: m00 = cos θ, m10 = sin θ  → θ = atan2(m10, m00).
@@ -61,8 +61,8 @@ export function convertTransform(
   // `geometry/affine.ts`'s `decomposeAffine` solves exactly this system, mirror
   // branch included, and returns `{rotation, skew}`. The cost is an export from
   // `@repo/engine/geometry` (that function is engine-internal today), a `skew`
-  // field on `TransformResult` — `convertNode` spreads this result straight into
-  // `createNode`, so it would flow through — and one confirmation: our model reads
+  // field on `TransformResult` (`convertNode` spreads this result straight into
+  // `createNode`, so it would flow through) and one confirmation: our model reads
   // `width`/`height` as the parallelogram's SIDE LENGTHS, and spec §4.2 measured
   // that convention in the source app's panel, but the `.fig` `size` field itself
   // is UNVERIFIED here. The x/y below needs no change either way: it maps the
@@ -83,7 +83,7 @@ export function convertTransform(
   // The engine instead positions the node by its CENTER ((x+w/2, y+h/2)) and
   // rotates around that center (see renderer applyTransform). For an unrotated
   // node the two agree (x = m02), but under rotation the mapped origin is no
-  // longer the visual top-left — so derive x/y from where the LOCAL CENTER maps,
+  // longer the visual top-left, so derive x/y from where the LOCAL CENTER maps,
   // then back out the half-extent. This keeps rotated instances (e.g. an arrow
   // flipped 180° to point the other way) both correctly placed AND oriented.
   let x = matrix?.m02 ?? 0;

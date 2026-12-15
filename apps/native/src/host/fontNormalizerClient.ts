@@ -122,8 +122,8 @@ export function createWorkerFontNormalizer(
  * null without ever being posted. One that ends while it runs is answered null at once; the
  * worker's reply for it is ignored when it comes.
  *
- * `loadWasm` fetches harfbuzz-subset's bytes on the main thread — from the document's own
- * origin — once per worker, which receives them before its first font; a failed load answers
+ * `loadWasm` fetches harfbuzz-subset's bytes on the main thread, from the document's own
+ * origin, once per worker, which receives them before its first font; a failed load answers
  * that worker's fonts `null` and the next font starts over with a fresh worker.
  */
 function createSingleWorkerFontNormalizer(
@@ -272,7 +272,7 @@ function createSingleWorkerFontNormalizer(
       signal?.addEventListener(
         'abort',
         () => {
-          // Queued: never posted. Running: answered now, its reply ignored when it comes — its
+          // Queued: never posted. Running: answered now, its reply ignored when it comes; its
           // deadline still stands, so a worker stuck on it is retired all the same.
           if (job.settled) return;
           job.settled = true;

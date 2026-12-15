@@ -48,23 +48,21 @@ export function createMoveWorkspaceDestinations({
   );
 
   // Every destination is a project, so the workspace's own is the only one
-  // filtered out — a move is always from one project to another.
+  // filtered out: a move is always from one project to another.
   return availableProjects
-    .map(
-      (project): MoveWorkspaceDestination => ({
-        key: `project:${project.id}`,
-        label: project.name,
-        description:
-          projectNameCounts.get(project.name) === 1
-            ? 'Project'
-            : `Project · ${shortProjectId(project.id)}`,
-        location: {
-          kind: 'project',
-          teamId: project.teamId,
-          projectId: project.id,
-        },
-      }),
-    )
+    .map((project): MoveWorkspaceDestination => ({
+      key: `project:${project.id}`,
+      label: project.name,
+      description:
+        projectNameCounts.get(project.name) === 1
+          ? 'Project'
+          : `Project · ${shortProjectId(project.id)}`,
+      location: {
+        kind: 'project',
+        teamId: project.teamId,
+        projectId: project.id,
+      },
+    }))
     .filter(
       (destination) =>
         !locationsEqual(destination.location, workspace.location),

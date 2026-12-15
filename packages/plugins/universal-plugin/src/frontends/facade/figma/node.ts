@@ -108,7 +108,7 @@ export interface FigmaRichCtx {
  * only when the node's kind is known at construction (a freshly created node); a
  * `getNodeById` handle omits it, so reading `.type` there throws `Unimplemented`.
  *
- * `get fills` returns the stored NEUTRAL paints (a bounded read — empty for an
+ * `get fills` returns the stored NEUTRAL paints (a bounded read: empty for an
  * existing node that wasn't written this run); `set fills` accepts figma paints.
  */
 export interface FigmaNode {
@@ -131,10 +131,10 @@ export interface FigmaNode {
   get cornerRadius(): CornerRadius;
   set cornerRadius(v: CornerRadius);
   /**
-   * figma `node.constraints` — the child's `{ horizontal, vertical }` pin/scale
+   * figma `node.constraints`: the child's `{ horizontal, vertical }` pin/scale
    * relative to its containing frame. Read/write are figma's own enum
    * (`MIN|CENTER|MAX|STRETCH|SCALE`); the façade maps to/from the neutral value on
-   * the staged handle. The getter is a BOUNDED read (the staged buffer — the
+   * the staged handle. The getter is a BOUNDED read (the staged buffer: the
    * default `MIN/MIN` for an existing node not written this run).
    */
   get constraints(): Constraints;
@@ -147,7 +147,7 @@ export interface FigmaNode {
   resize(w: number, h: number): void;
 
   /**
-   * figma `node.exportAsync(settings?)` — render THIS node to bytes (PNG/JPG/PDF) or a
+   * figma `node.exportAsync(settings?)`: render THIS node to bytes (PNG/JPG/PDF) or a
    * string (SVG / SVG_STRING). Present only on a SESSION run (the export capability
    * is threaded via the {@link import('../runWithFacade').FacadeContext}); on a
    * one-shot run reaching for it throws `Unimplemented('figma.node.exportAsync')`.
@@ -156,12 +156,12 @@ export interface FigmaNode {
   exportAsync(settings?: FigmaExportSettings): Promise<Uint8Array | string>;
 
   /**
-   * figma `instance.setProperties({ [name]: value })` — set one or more
+   * figma `instance.setProperties({ [name]: value })`: set one or more
    * component/variant properties on THIS instance. Each entry stages one
    * `set-component-property` op (keyed by the property's stable host key). Present
    * on every node (a write), but only an instance can carry these properties: a
    * non-instance target is REJECTED by the backend adapter with a typed
-   * `Unavailable` at commit — never a silent no-op at the host.
+   * `Unavailable` at commit, never a silent no-op at the host.
    */
   setProperties(values: Record<string, string | boolean>): void;
   setPluginData(key: string, value: string): void;
@@ -175,15 +175,15 @@ export interface FigmaNode {
   get absoluteBoundingBox(): RenderedBounds | null;
   get characters(): string;
   set characters(value: string);
-  /** figma `instance.variantProperties` — a variant/instance's current axis values. */
+  /** figma `instance.variantProperties`: a variant/instance's current axis values. */
   get variantProperties(): Record<string, string>;
-  /** figma `instance.componentProperties` — the instance's typed `{ type, value }` props. */
+  /** figma `instance.componentProperties`: the instance's typed `{ type, value }` props. */
   get componentProperties(): Record<string, ComponentPropertyValue>;
 }
 
 /**
  * Wrap a recorder {@link StagedAll} handle as a figma node. A pure name map onto
- * the staged read/write surface — no logic beyond the inbound paint conversion —
+ * the staged read/write surface, no logic beyond the inbound paint conversion,
  * behind {@link makeStrictProxy} so any unmapped figma node API (`node.effects`,
  * `node.constraints`, `node.strokes`, …) throws `Unimplemented('figma.node.<x>')`
  * rather than reading back a silent `undefined`.
@@ -323,7 +323,7 @@ export function figmaNodeProxy(
 
   // On a rich run, expose the read-only rich getters. Without a rich ctx they stay
   // ABSENT, so `makeStrictProxy` keeps throwing `Unimplemented('figma.node.<x>')`
-  // for the recorder path — never a silent `undefined`.
+  // for the recorder path, never a silent `undefined`.
   if (richCtx !== undefined) {
     const { rich, resolve } = richCtx;
     Object.defineProperty(impl, 'strokes', {
@@ -348,7 +348,7 @@ export function figmaNodeProxy(
       enumerable: true,
     });
     // `variantProperties` / `componentProperties` exist ONLY on a variant / instance
-    // node — a plain node reaching for either throws `Unimplemented`, matching figma
+    // node: a plain node reaching for either throws `Unimplemented`, matching figma
     // (a rectangle has no `.componentProperties`). Absent → the strict proxy throws.
     if (rich.variantProperties !== undefined) {
       Object.defineProperty(impl, 'variantProperties', {

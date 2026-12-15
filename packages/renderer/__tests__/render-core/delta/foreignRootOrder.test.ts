@@ -153,8 +153,8 @@ describe('foreign wire root membership receiver regressions', () => {
       f.consumer.addNode(a);
       f.consumer.addNode(b);
       f.apply(f.serializer.serializeBulk());
-      const definitions = f.families.map(
-        ({ set }) => f.serializer.internedId(set.id)!,
+      const definitions = f.families.map(({ set }) =>
+        f.serializer.internedId(set.id)!,
       );
       const before = f.rootIds();
       const reversed = [...f.consumer.getRootIds()].reverse();

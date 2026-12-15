@@ -17,8 +17,6 @@ describe('independent team routes', () => {
       ],
       ['/drafts', { screen: 'drafts' }],
       ['/shared-with-me', { screen: 'shared-with-me' }],
-      ['/favorites', { screen: 'favorites' }],
-      ['/trash', { screen: 'resource-trash' }],
     ] as const satisfies readonly (readonly [string, Route])[];
     for (const [path, route] of routes) {
       expect.soft(parseRoute(path), path).toEqual(route);

@@ -8,14 +8,14 @@ import { TokenSetsSection } from '../../panel/views/TokenSetsSection';
  *
  * Deliberately the panel's own components rather than read-only copies. These
  * decide what resolves, so a second implementation would be a second place for
- * the rules to drift — and a Set's status control is the whole reason to open
+ * the rules to drift, and a Set's status control is the whole reason to open
  * this.
  *
  * Set SELECTION is the panel's too, through `useActiveTokenSet`, because
  * choosing a Set is one act with one meaning: the Set a designer is authoring
  * into. It used to be held in this component's own `useState`, which nothing
  * else read, so a click here marked a row in a popover that is unmounted on
- * close and left the panel in whatever Set it was already in — the Set's
+ * close and left the panel in whatever Set it was already in: the Set's
  * status control was the only thing on this surface that reached the document
  * at all, which is why turning a Set off and on again was the only way to end
  * up in it.

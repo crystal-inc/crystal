@@ -7,7 +7,6 @@ import {
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import { observedValue, waitUntilValue } from '../core/wait.ts';
-import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
 import type {
   Point,
   PointerInput,
@@ -38,8 +37,7 @@ interface MenuToolSelection {
 }
 
 type ToolSelection =
-  | MenuToolSelection
-  | Readonly<{ control: string; menu?: never; item?: never }>;
+  MenuToolSelection | Readonly<{ control: string; menu?: never; item?: never }>;
 
 const TOOL_SELECTIONS = {
   rectangle: { menu: 'Shapes', item: 'Rectangle' },
@@ -193,51 +191,6 @@ export async function selectFramePreset(
   await input.clickControl(match);
 }
 
-async function setNamedToggleState(
-  target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
-  input: PointerInput,
-  desiredControlName: string,
-  oppositeControlName: string,
-): Promise<void> {
-  const desired = await findAllByAccessibleName(
-    target,
-    automationProfile,
-    desiredControlName,
-    browser,
-  );
-  if (desired.length > 1) {
-    throw new Error(
-      `Expected at most one accessible name ${JSON.stringify(desiredControlName)}, found ${desired.length}`,
-    );
-  }
-  if (desired.length === 1) return;
-
-  const opposite = await waitForUniqueByAccessibleName(
-    target,
-    automationProfile,
-    oppositeControlName,
-  );
-  // Panel state is a test precondition, not the interaction under test. Drive
-  // it atomically through the page runtime on native targets so a chrome
-  // control cannot make canvas-gesture coverage flaky. Tool selection and all
-  // canvas gestures continue through the target's real pointer adapter.
-  if (target.os === 'macos') {
-    requireNativeRuntimeCommand(browser, 'crystalActivateAccessibleControl');
-    await browser.crystalActivateAccessibleControl({
-      controlName: oppositeControlName,
-      textInput: null,
-    });
-  } else {
-    await input.clickControl(opposite);
-  }
-  await waitForUniqueByAccessibleName(
-    target,
-    automationProfile,
-    desiredControlName,
-  );
-}
-
 function relativeCanvasPoint(bounds: Rect, point: Point): RelativePoint {
   return {
     x: (point.x - bounds.x) / bounds.width,
@@ -318,8 +271,8 @@ async function selectMenuTool(
       `Actionable menu item query lost its sole match for ${JSON.stringify(selection.item)}`,
     );
   }
-  // A menu item is not activated by name on Mac2 — the menu stays open and
-  // nothing fires — so this one is aimed at.
+  // A menu item is not activated by name on Mac2 (the menu stays open and
+  // nothing fires) so this one is aimed at.
   await input.clickControl(control, { mustBeAimed: 'menu-item' });
 }
 
@@ -351,15 +304,30 @@ export function createCreationActions(
       );
     },
     async setPanels(state: 'open' | 'closed'): Promise<void> {
-      // Layers now float directly on the canvas once content exists; only the
-      // inspector remains a collapsible panel with a shell toggle.
-      await setNamedToggleState(
+      // The inspector now opens on selection or a tool change. There is no
+      // manual toggle. Before selection, the ready surface is the toolbar.
+      await waitForUniqueByAccessibleName(
         target,
         automationProfile,
-        input,
-        state === 'open' ? 'Hide inspector' : 'Show inspector',
-        state === 'open' ? 'Show inspector' : 'Hide inspector',
+        EDITOR_TOOLBAR_NAME,
       );
+      if (state === 'closed') {
+        await waitUntilValue(
+          async () => {
+            const panels = await findAllByAccessibleName<WebdriverIO.Element>(
+              target,
+              automationProfile,
+              'Inspector',
+              browser,
+            );
+            return observedValue(
+              await Promise.all(panels.map((panel) => panel.isDisplayed())),
+            );
+          },
+          (visible) => !visible.some(Boolean),
+          { description: 'no visible inspector before creation' },
+        );
+      }
     },
     async clickCanvas(point: Point): Promise<void> {
       const pointSnapshot = { x: point.x, y: point.y };

@@ -1,17 +1,17 @@
 /**
- * Property-based invariants for `borderRegion` — the per-side stroke border.
+ * Property-based invariants for `borderRegion`: the per-side stroke border.
  *
  *   I-B1: every contour vertex + handle is finite;
  *   I-B2: every returned contour is closed;
  *   I-B3: every returned contour is free of PROPER self-intersection once its
  *         cubic corner arcs are flattened to a dense polyline (an anchor-only
- *         check is blind to arc bulge — see the I-R8 note);
+ *         check is blind to arc bulge; see the I-R8 note);
  *   I-B4: a uniform weight and an all-equal per-side weight produce byte-equal
  *         contours for any box / radii / alignment;
  *   I-B5: an all-zero weight paints nothing ([]); any non-zero weight yields
  *         exactly the [outer, inner] pair;
- *   I-B6: an inside-aligned border's OUTER contour is the fill's own silhouette
- *         — every corner exactly the radius the corner kernel draws it with, at
+ *   I-B6: an inside-aligned border's OUTER contour is the fill's own silhouette:
+ *         every corner exactly the radius the corner kernel draws it with, at
  *         every radius, however the four of them divide their edges.
  */
 import { uniformValue, perSideValue } from '@repo/shared';

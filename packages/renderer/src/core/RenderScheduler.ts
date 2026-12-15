@@ -2,15 +2,15 @@
 
 /**
  * Pure decision state machine for the render-on-demand rAF loop. Holds no
- * renderer, rAF, or DOM state — just the booleans the loop reads to decide whether
+ * renderer, rAF, or DOM state: just the booleans the loop reads to decide whether
  * to run a frame and whether to re-arm for the next one. The engine owns the
  * actual `requestAnimationFrame` plumbing and consults this on every frame.
  *
  * Two sources keep the loop awake:
- *   - `needsRender` — a one-shot "something changed, paint once" flag, set by
+ *   - `needsRender`: a one-shot "something changed, paint once" flag, set by
  *     `invalidate()` (wake sources: store/presence/token subscriptions,
  *     `requestRender()` from preview renderers, external `markDirty()`).
- *   - `animations` — a set of active continuous-animation tokens. While
+ *   - `animations`: a set of active continuous-animation tokens. While
  *     non-empty the loop runs every frame (e.g. a future caret-blink ticker).
  *     Nothing registers an animation today; the mechanism exists so adding a
  *     continuous animator later doesn't require re-touching the loop.
@@ -52,7 +52,7 @@ export class RenderScheduler {
    * Should this woken frame run the dirty pipeline + a stage render?
    *
    * @param dirtyEmpty        `DirtyFlags.isEmpty` from the just-flushed poll.
-   * @param trackerHasPending `DirtyTracker.hasPending()` — work queued but not
+   * @param trackerHasPending `DirtyTracker.hasPending()`: work queued but not
    *                          yet flushed (a `markAll`/`markNode` that landed
    *                          before this frame's poll).
    */

@@ -54,7 +54,7 @@ interface SourceablePropertyInputProps {
   /** The resolved px value to display when idle (blurred). */
   value: number;
   /**
-   * Plain-number write path used by the scrub live-drag — the SAME setter the
+   * Plain-number write path used by the scrub live-drag: the SAME setter the
    * plain numeric field uses (e.g. `useTransform().setWidth`), so a drag lands
    * as one undo entry on release (it routes through `useLiveEditSession().write`,
    * previewing during the gesture). Numeric commits with an exact scene target
@@ -73,11 +73,11 @@ interface SourceablePropertyInputProps {
   precision?: number;
   mixed?: boolean;
   className?: string;
-  /** `Input.Root` variant — `'inline'` drops the box background (for fields
+  /** `Input.Root` variant: `'inline'` drops the box background (for fields
    * that already sit inside another bordered row, e.g. a fill's opacity in
    * `InputRow`). Forwarded straight to `Input.Root`. Defaults to `'default'`. */
   variant?: 'default' | 'inline';
-  /** Accessible name for the focused-edit input — forwarded so DOM tests can
+  /** Accessible name for the focused-edit input: forwarded so DOM tests can
    * query via `getByLabelText`. */
   ariaLabel?: string;
   ariaDescribedBy?: string;
@@ -109,7 +109,7 @@ type ScrubAwareValueSourceInputProps = Omit<
   focused: boolean;
   draft: string;
   precision: number;
-  /** The selection disagrees about this value — see the blanking below. */
+  /** The selection disagrees about this value; see the blanking below. */
   mixed?: boolean;
   displayValueOverride?: string;
 };
@@ -129,7 +129,7 @@ function ScrubAwareValueSourceInput({
   //
   // The placeholder was always set; it just never got the chance to render,
   // because a placeholder only shows in an empty field and every caller hands
-  // this one a concrete number — a `valueOrFallback(x, 0)`, or a corner
+  // this one a concrete number: a `valueOrFallback(x, 0)`, or a corner
   // radius's top-left standing in for four that disagree. So the field stated
   // one of the values as though it were THE value, and the reader had no way
   // to tell a genuine 4 from four corners of which one happens to be 4.
@@ -153,7 +153,7 @@ function ScrubAwareValueSourceInput({
 }
 
 /**
- * A property-panel number field that ALSO accepts advanced values — math
+ * A property-panel number field that ALSO accepts advanced values: math
  * (`25 + 3`), unit literals (`1rem`, `50%`), and token references
  * (`{spacing.base}`).
  *
@@ -166,12 +166,12 @@ function ScrubAwareValueSourceInput({
  *   `ValueSourceInput`).
  * - **Commit (Enter/blur):** a plain number with an exact scene target uses the
  *   semantic setter so instance ownership is preserved; advanced source text
- *   routes through `setValueSource`. Invalid text **fails closed** — the field
+ *   routes through `setValueSource`. Invalid text **fails closed**: the field
  *   reverts to the prior value and shows a brief inline error.
  * - **Scrub (drag the label):** collapses the field to a plain px number. Each
  *   tick the `onChange` setter previews the dragged px AND a `valueSources`
  *   detach patch (the target's source entry removed) rides the SAME gesture, so
- *   the whole drag — detach included — lands as ONE undo entry on release, and
+ *   the whole drag, detach included, lands as ONE undo entry on release, and
  *   Escape/cancel reverts everything (px and source) for free (the committed
  *   graph was never touched during the drag).
  *
@@ -191,7 +191,7 @@ function ScrubAwareValueSourceInput({
  * way to show a source string on focus, so nesting `ValueSourceInput` inside it
  * would have the two editing models fight. Instead the value cell is a single
  * always-mounted `ValueSourceInput` whose controlled `text` swaps between the
- * formatted px (blurred) and the editable source draft (focused) — keeping the
+ * formatted px (blurred) and the editable source draft (focused), keeping the
  * same element focused across the swap (no unmount-on-focus focus loss).
  */
 export function SourceablePropertyInput({
@@ -325,7 +325,7 @@ export function SourceablePropertyInput({
     // back 4000%.
     //
     // Scaled here rather than routed through `onChange`, because that would take
-    // TWO workspace actions — the source entry has to be dropped as well, and
+    // TWO workspace actions: the source entry has to be dropped as well, and
     // the runner rejects nesting, so a token-bound field would split one edit
     // into two undo entries. One `setValueSource` clears the entry and writes
     // the value together, and a bare fraction is still a trivial literal, so a
@@ -353,7 +353,7 @@ export function SourceablePropertyInput({
         captureSelection: scene?.captureSelection,
       });
       // `no-op` means the text already matches the Property (a focus and
-      // blur with no edit) — nothing to write, and nothing invalid.
+      // blur with no edit). Nothing to write, and nothing invalid.
       setError(!result.ok && result.error?.code !== 'no-op');
       return;
     }
@@ -389,7 +389,7 @@ export function SourceablePropertyInput({
       true,
     );
     if (!result.ok) {
-      // Fail closed — the field reverts to the prior px (text falls back to
+      // Fail closed: the field reverts to the prior px (text falls back to
       // pxText now that focused is false) and a brief inline error is shown.
       setError(true);
       return;
@@ -415,7 +415,7 @@ export function SourceablePropertyInput({
     // Live drag: preview the dragged px through `onChange` (the setter routes it
     // through `useLiveEditSession().write` → an overlay preview). Then preview the
     // source-entry detach as a `valueSources` patch on the SAME gesture. Neither
-    // touches the committed graph — on release both land as ONE atomic; on Escape
+    // touches the committed graph, on release both land as ONE atomic; on Escape
     // both revert. Idempotent per tick (the patch is deterministic).
     onChange(n);
     const intent = detachIntent();
@@ -435,7 +435,7 @@ export function SourceablePropertyInput({
 
   function handleDraftChange(next: string) {
     // `{` as the first edit of this focus asks for the picker rather than
-    // starting a reference by hand — wherever the caret sat (a click on a
+    // starting a reference by hand: wherever the caret sat (a click on a
     // right-aligned field can leave it at the start); `{` after other edits (an
     // expression) keeps the inline autocomplete. Leave editing without
     // committing and hand the keyboard to the picker.
@@ -540,7 +540,7 @@ export function SourceablePropertyInput({
               directBindingOnly
               ariaLabel={inputAriaLabel}
               placeholder={mixed ? 'Mixed' : undefined}
-              // The wrapper is the flex child of the value cell — it must grow/shrink
+              // The wrapper is the flex child of the value cell. It must grow/shrink
               // to the cell (`flex-1 min-w-0`); the input then fills the wrapper
               // (`w-full min-w-0`). Putting `flex-1` on the input instead is inert
               // (its parent is the block `relative` wrapper) and the input overflows
@@ -580,7 +580,7 @@ export function SourceablePropertyInput({
 
 /**
  * Whether `next` is the unedited `initial` draft with exactly one `{` inserted
- * (at any caret position), or a lone `{` — the first-edit picker request.
+ * (at any caret position), or a lone `{`: the first-edit picker request.
  */
 function isPickerRequestEdit(initial: string, next: string): boolean {
   if (next.trim() === '{') return true;

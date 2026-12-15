@@ -1,17 +1,17 @@
 import type { PathVertex, SubPath } from '@repo/engine/nodes';
 
 /**
- * Decode Figma's `fillGeometry[].commandsBlob` — the flattened render path —
+ * Decode Figma's `fillGeometry[].commandsBlob`, the flattened render path,
  * into the engine's `SubPath[]` (vertex + relative-bezier-handle model).
  *
  * Blob format (little-endian), verified clean against the full .fig corpus:
  *
  *   stream of [u8 tag][f32 coords…]
- *     0 = CLOSE   (0 floats)  — closes the current subpath
- *     1 = MOVE_TO (2 floats)  — starts a new subpath at (x, y)
- *     2 = LINE_TO (2 floats)  — straight segment to (x, y)
- *     3 = QUAD_TO (4 floats)  — quadratic to (x, y) via control (cx, cy)
- *     4 = CUBIC_TO(6 floats)  — cubic to (x, y) via controls (c1, c2)
+ *     0 = CLOSE   (0 floats) (closes the current subpath
+ *     1 = MOVE_TO (2 floats)) starts a new subpath at (x, y)
+ *     2 = LINE_TO (2 floats) (straight segment to (x, y)
+ *     3 = QUAD_TO (4 floats)) quadratic to (x, y) via control (cx, cy)
+ *     4 = CUBIC_TO(6 floats): cubic to (x, y) via controls (c1, c2)
  *
  * Handles are stored RELATIVE to their vertex (matching the SVG importer and
  * the renderer's convention): a vertex's `handleOut` is the outgoing control
@@ -33,7 +33,7 @@ export function decodeVectorCommands(bytes: Uint8Array): SubPath[] {
 
     switch (tag) {
       case 1: {
-        // MOVE_TO — start a new subpath
+        // MOVE_TO: start a new subpath
         if (current && current.length > 0)
           subPaths.push({ vertices: current, closed: false });
         current = [vertex(f(o), f(o + 4))];
@@ -48,7 +48,7 @@ export function decodeVectorCommands(bytes: Uint8Array): SubPath[] {
         break;
       }
       case 4: {
-        // CUBIC_TO — c1, c2, end
+        // CUBIC_TO: c1, c2, end
         if (!current) current = [];
         const c1x = f(o),
           c1y = f(o + 4);
@@ -65,7 +65,7 @@ export function decodeVectorCommands(bytes: Uint8Array): SubPath[] {
         break;
       }
       case 3: {
-        // QUAD_TO — control, end (raised to cubic)
+        // QUAD_TO: control, end (raised to cubic)
         if (!current) current = [];
         const qcx = f(o),
           qcy = f(o + 4);
@@ -93,7 +93,7 @@ export function decodeVectorCommands(bytes: Uint8Array): SubPath[] {
         }
         break;
       }
-      default: // unknown tag — stop decoding, keep what we have
+      default: // unknown tag: stop decoding, keep what we have
         o = bytes.length;
         break;
     }

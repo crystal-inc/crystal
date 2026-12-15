@@ -3,7 +3,7 @@
  * scene and hierarchy are unchanged. Structural edits use the ordinary plan.
  */
 import type { Affine2D, Bounds, Point } from '@repo/engine/geometry';
-import { isCurrentFlexFlowChild } from '@repo/engine/layout';
+import type { SnapWriteError } from '@repo/engine/snapping';
 import {
   normalizeTransformForWrite,
   shouldWriteExactTransformByType,
@@ -19,6 +19,7 @@ import {
   parentPlacement,
   type ParentPlacement,
 } from '../../helpers/parentPlacement';
+import { flexFlowParent } from '../../../systems/sceneGeometry/flexFlow';
 
 interface Member {
   readonly node: BaseNode;
@@ -33,6 +34,9 @@ interface Member {
 export interface TranslationFrame {
   readonly presence: NodePresenceFrame;
   readonly bounds: Bounds;
+  /** How far, per axis, the whole-pixel write moved any member off the exact
+   *  translation: what a snap guide may be short by and still be a snap. */
+  readonly writeError: SnapWriteError;
 }
 
 export class PreparedDragTranslation {
@@ -111,7 +115,10 @@ export class PreparedDragTranslation {
     const add = (id: string, start: Point): boolean => {
       const node = input.graph.getNode(id);
       if (!node) return false;
-      const normalize = !isCurrentFlexFlowChild(node);
+      // The preview shows what the commit writes: whole pixels, unless an
+      // Auto Layout flow places the node (it writes no position) or its type
+      // keeps exact geometry.
+      const normalize = flexFlowParent(input.graph, id) === null;
       let placement: ParentPlacement | null = null;
       if (normalize && node.parentId !== null) {
         placement =
@@ -152,10 +159,15 @@ export class PreparedDragTranslation {
   project(primaryTarget: Point): TranslationFrame {
     const dx = primaryTarget.x - this.primaryStart.x;
     const dy = primaryTarget.y - this.primaryStart.y;
-    const rootFrame = this.rootTranslation?.project(primaryTarget);
+    // Back where it started, nothing is written (the commit's no-motion
+    // rule), so an authored fractional position is shown as it is.
+    const moved = dx !== 0 || dy !== 0;
+    const rootFrame = moved
+      ? this.rootTranslation?.project(primaryTarget)
+      : undefined;
     const { overrides, bounds, errorX, errorY } = rootFrame
       ? { ...rootFrame, errorX: rootFrame.error, errorY: rootFrame.error }
-      : this.projectMembers(primaryTarget, dx, dy);
+      : this.projectMembers(primaryTarget, dx, dy, moved);
     this.readout.register(overrides, primaryTarget);
     return {
       presence: {
@@ -177,10 +189,16 @@ export class PreparedDragTranslation {
           : {}),
       },
       bounds,
+      writeError: { x: errorX, y: errorY },
     };
   }
 
-  private projectMembers(primaryTarget: Point, dx: number, dy: number) {
+  private projectMembers(
+    primaryTarget: Point,
+    dx: number,
+    dy: number,
+    normalize: boolean,
+  ) {
     const overrides = new Map<string, NodeComponentOverride>();
     let errorX = 0,
       errorY = 0,
@@ -193,7 +211,7 @@ export class PreparedDragTranslation {
         member.id === this.primaryId ? primaryTarget.x : member.start.x + dx;
       let y =
         member.id === this.primaryId ? primaryTarget.y : member.start.y + dy;
-      if (member.normalize) {
+      if (normalize && member.normalize) {
         if (member.placement) {
           const local = normalizeTransformForWrite(
             member.type,

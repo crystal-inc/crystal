@@ -19,7 +19,7 @@ import {
 
 /**
  * GUARD: the frame-commit wire is written in TS and read in Rust, and the two
- * sides agree only by convention — a silently renumbered tag would mis-apply
+ * sides agree only by convention; a silently renumbered tag would mis-apply
  * every frame (a chrome buffer decoded as a viewport, say), which no unit test on
  * either side alone can catch.
  *

@@ -1,6 +1,6 @@
 //! Program definitions travel on their own registration channel and may arrive
 //! after the usages that name them, or replace a definition those usages
-//! already paint with. Either way the nodes using the wire id — and only them —
+//! already paint with. Either way the nodes using the wire id, and only them,
 //! must repaint, without a bulk delta (plan Review Focus 1).
 //!
 //! What is pinned here is the invalidation: which tiles a registration

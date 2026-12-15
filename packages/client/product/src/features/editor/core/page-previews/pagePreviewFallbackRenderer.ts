@@ -62,7 +62,7 @@ export interface PagePreviewFallbackRendererDependencies extends PreviewHostLeas
 /**
  * The page-card renderer on this thread: the file-card host lease with a page
  * preview's framing, size and resources. Everything it does blocks the editor
- * — rebuilding the copy, measuring and serializing the page, the export — so
+ * (rebuilding the copy, measuring and serializing the page, the export) so
  * the baker calls it only while the editor is hidden; see `localPagePreviewBaker`.
  */
 export function createPagePreviewFallbackRenderer(

@@ -21,7 +21,7 @@ function docEnd(layout: ReturnType<typeof layoutTextDoc>): number {
   return layout.lines.reduce((acc, l) => Math.max(acc, l.pmEnd), 0);
 }
 
-describe('buildSelectionRects — invariants', () => {
+describe('buildSelectionRects: invariants', () => {
   it.prop([
     arbShortAsciiText,
     fc.integer({ min: 0, max: 50 }),
@@ -208,8 +208,8 @@ describe('buildSelectionRects — invariants', () => {
         layout,
         containerInlineSize: 200,
       });
-      // Pick a non-empty middle rect. Empty paragraphs get marker rects (stub)
-      // — skip those, they're not flow-extended.
+      // Pick a non-empty middle rect. Empty paragraphs get marker rects (stub):
+      // skip those, they're not flow-extended.
       const middle = rects[1];
       if (!middle || middle.isEmptyMarker) return true;
       // The non-last line should extend to container's inline end (200).

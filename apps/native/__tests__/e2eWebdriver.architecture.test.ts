@@ -30,7 +30,7 @@ describe('test-only embedded WebDriver', () => {
       /tauri-plugin-wdio\s*=\s*\{[^}]*version\s*=\s*"=2\.0\.0-next\.1"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
-      /e2e-runtime\s*=\s*\[\s*"render-core\/input-presentation-probe",\s*"objc2-quartz-core\/CABase",\s*"dep:objc2-screen-capture-kit",\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",\s*"dep:tauri-plugin-crystal-e2e-runtime",?\s*\]/,
+      /e2e-runtime\s*=\s*\[\s*"render-core\/input-presentation-probe",\s*"objc2-quartz-core\/CABase",\s*"dep:objc2-screen-capture-kit",\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",\s*"dep:tauri-plugin-crystal-e2e-runtime",\s*"tauri-plugin-crystal-credentials\/e2e-memory-store",?\s*\]/,
     );
     expect(cargo).toMatch(
       /tauri-plugin-wdio-webdriver\s*=\s*\{[^}]*version\s*=\s*"=2\.0\.0-next\.1"[^}]*optional\s*=\s*true[^}]*\}/,
@@ -63,6 +63,18 @@ describe('test-only embedded WebDriver', () => {
       'protocol-asset',
     ]);
     expect(cargo).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-runtime"/);
+    // The in-memory credential store reaches only E2E builds: nothing else in
+    // the app manifest may enable it, the dependency line included.
+    expect(cargo.match(/e2e-memory-store/g)).toHaveLength(1);
+    expect(
+      readFileSync(
+        resolve(
+          tauriRoot,
+          'plugins/tauri-plugin-crystal-credentials/Cargo.toml',
+        ),
+        'utf8',
+      ),
+    ).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-memory-store"/);
     expect(lib).toMatch(
       /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*\.plugin\(tauri_plugin_wdio::init\(\)\)/,
     );

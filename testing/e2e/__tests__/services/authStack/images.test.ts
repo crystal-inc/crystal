@@ -22,7 +22,7 @@ const COMPOSE_SERVICE_BY_ROLE: Readonly<
 /**
  * Minimal docker-compose parser: locate the `  <service>:` block header, then read the
  * first `image:` line before the next top-level service header starts. Regex-only on
- * purpose (see images.ts's own header comment) — the E2E workspace has no YAML
+ * purpose (see images.ts's own header comment): the E2E workspace has no YAML
  * dependency and this file's shape (2-space service names, image on its own line) is
  * simple enough not to need one.
  */

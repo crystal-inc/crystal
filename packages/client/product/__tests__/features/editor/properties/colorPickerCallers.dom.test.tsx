@@ -137,7 +137,7 @@ describe('contextual color picker capability matrix', () => {
       setup: seedDocumentColor,
     });
 
-    // The modal carries no modifier control of its own any more — a Token's
+    // The modal carries no modifier control of its own any more: a Token's
     // colour is edited exactly where a node's is.
     expect(screen.queryByRole('button', { name: '+ Modify' })).toBeNull();
 

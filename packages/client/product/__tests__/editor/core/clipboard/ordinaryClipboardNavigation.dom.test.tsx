@@ -1,36 +1,19 @@
-import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { useState, type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   WorkspaceRealtimeProvider,
   useWorkspaceRealtimeConfiguration,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
-import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
-import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
-import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import {
   editorStorage,
   EDITOR_STORAGE_KEYS,
 } from '@/features/editor/core/storage/editorStorage';
-import {
-  createFakeWorkspaceCatalog,
-  fakeProjectId,
-  fakeTeamId,
-  fakeUserId,
-} from '../../../features/workspace-catalog/_fakeCatalog';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import axios from 'axios';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  render,
-  screen,
-  within,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   createNode,
@@ -51,9 +34,6 @@ import {
   WorkspaceActionRunner,
   setPropertySource,
   propagateValueSources,
-  type ProjectId,
-  type WorkspaceId,
-  type WorkspaceSummary,
 } from '@repo/workspace';
 import { __resetForMeasurement } from '@/testing';
 import * as platform from '@/platform';
@@ -332,14 +312,12 @@ it('routes external text and image pastes once to the focused chat or canvas', a
         onDraftAttachmentsChange={setAttachments}
         onAttachFiles={(files) => {
           attached(files);
-          return files.map(
-            (file): AiAttachmentRef => ({
-              id: 'pasted-image',
-              kind: 'image',
-              name: file.name,
-              file,
-            }),
-          );
+          return files.map((file): AiAttachmentRef => ({
+            id: 'pasted-image',
+            kind: 'image',
+            name: file.name,
+            file,
+          }));
         }}
         onSubmit={() => {}}
       />
@@ -1430,20 +1408,21 @@ it('keeps the current runtime-only font when authored user paste navigates to an
   const original = doc.getPages()[0]!;
   const destination = doc.getPage(doc.addPage('Runtime destination'))!;
   const family = 'Authored runtime clipboard face';
+  // The current face sets wght 650, so it must be the file with a weight axis:
+  // InterVariable-Bold.ttf varies only in optical size.
   const oldBody = new Uint8Array(
     await readFile(
-      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
     ),
   );
   const currentBody = new Uint8Array(
     await readFile(
-      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
     ),
   );
   await registerFont(family, new Uint8Array(oldBody).buffer, {
     subsetTag: 'latin',
     unicodeRange: 'U+0000-00FF',
-    axes: { wght: 400 },
     bundled: true,
   });
   const text = createNode(
@@ -1986,108 +1965,6 @@ it('freezes nested swaps, hidden layers, text properties, token literals and exa
   ).toEqual(uniformValue(24));
 });
 
-function renderWorkspacePair(main: WorkspaceDoc, side: WorkspaceDoc) {
-  const { catalog } = createFakeWorkspaceCatalog();
-  const otherProject = 'reference-project' as ProjectId;
-  catalog.listProjects = async () =>
-    [fakeProjectId, otherProject].map((id) => ({
-      id,
-      teamId: fakeTeamId,
-      name: id === fakeProjectId ? 'Main project' : 'Other project',
-      sortKey: id,
-      createdBy: fakeUserId,
-      updatedBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-      trashedAt: null,
-    }));
-  const entries: WorkspaceSummary[] = [main, side].map(
-    (doc, index): WorkspaceSummary => ({
-      id: doc.id as WorkspaceId,
-      name: index === 0 ? 'Main document' : 'Side document',
-      location: {
-        kind: 'project',
-        teamId: fakeTeamId,
-        projectId: index === 0 ? fakeProjectId : otherProject,
-      },
-      sortKey: doc.id,
-      thumbnail: null,
-      createdBy: fakeUserId,
-      updatedBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-      trashedAt: null,
-      lastOpenedAt: 1,
-    }),
-  );
-  catalog.getWorkspace = async (id) =>
-    entries.find((entry) => entry.id === id) ?? null;
-  catalog.listWorkspaces = async (query) =>
-    query.kind === 'project'
-      ? entries.filter(
-          (entry) =>
-            entry.location.kind === 'project' &&
-            entry.location.projectId === query.projectId,
-        )
-      : entries;
-  const opened: string[] = [];
-  const connections: string[] = [];
-  const retired: string[] = [];
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  const navigation = vi.spyOn(platform.getClientHost().navigation, 'push');
-  const mounted = render(
-    <QueryClientProvider client={queryClient}>
-      <WorkspaceCatalogProvider
-        service={{
-          ...createTestProductServices().workspaceCatalog,
-          createWorkspaceCatalog: async () => catalog,
-        }}
-      >
-        <RouterProvider>
-          <WorkspaceRealtimeProvider
-            documentId={main.id}
-            endpoint='wss://crystal.test/realtime/workspace'
-            webSocketProtocols={['crystal-workspace-v2']}
-            openDocument={async ({ workspaceId }) => {
-              opened.push(workspaceId);
-              return workspaceId === main.id ? main : side;
-            }}
-            createClient={({ document }) => ({
-              start: async () => {
-                connections.push(document.id);
-              },
-              dispose: async () => {
-                retired.push(document.id);
-              },
-              retryConnection: async () => undefined,
-            })}
-          >
-            <input aria-label='Clipboard source' defaultValue='image' />
-            <DocumentEditor doc={main}>
-              <TopBarWorkspace panelCloseVisible={false} />
-            </DocumentEditor>
-          </WorkspaceRealtimeProvider>
-        </RouterProvider>
-      </WorkspaceCatalogProvider>
-    </QueryClientProvider>,
-  );
-  return { ...mounted, opened, connections, retired, navigation };
-}
-
-async function openWorkspaceMenu(
-  user: ReturnType<typeof userEvent.setup>,
-  name = 'Side document',
-) {
-  await user.click(
-    await screen.findByRole('button', { name: 'Main project / Main document' }),
-  );
-  await user.click(
-    await screen.findByRole('menuitem', { name: `Open ${name} beside main` }),
-  );
-}
-
 async function seedSimpleInstance(doc: WorkspaceDoc) {
   const page = doc.getPages()[0]!;
   const definitions = doc.getPage(doc.addPage('Definitions'))!;
@@ -2113,271 +1990,77 @@ async function seedSimpleInstance(doc: WorkspaceDoc) {
   return { page, definitions, set, variant, child, instance };
 }
 
-it.each(
-  (SPACES_ENABLED ? ['ordinary', 'split'] : ['ordinary']) as readonly (
-    | 'ordinary'
-    | 'split'
-  )[],
-)(
-  'preserves the same workspace instance and token links through %s Page transfer',
-  async (mode) => {
-    const doc = await openDoc(`same-instance-${mode}`);
-    const { page, definitions, set, variant, instance } =
-      await seedSimpleInstance(doc);
-    const destination = doc.getPage(doc.addPage('Destination'))!;
-    await doc.atomic('Bind source instance', () => {
-      doc.tokenStore.addSet({
-        id: 'values',
-        name: 'Values',
-        tokens: {
-          width: {
-            id: parseTokenId('width'),
-            path: 'width',
-            name: 'Width',
-            type: 'dimension',
-            value: { type: 'dimension', source: '120px' },
-          },
+it('preserves the same workspace instance and token links through ordinary Page transfer', async () => {
+  const doc = await openDoc('same-instance-ordinary');
+  const { page, definitions, set, variant, instance } =
+    await seedSimpleInstance(doc);
+  const destination = doc.getPage(doc.addPage('Destination'))!;
+  await doc.atomic('Bind source instance', () => {
+    doc.tokenStore.addSet({
+      id: 'values',
+      name: 'Values',
+      tokens: {
+        width: {
+          id: parseTokenId('width'),
+          path: 'width',
+          name: 'Width',
+          type: 'dimension',
+          value: { type: 'dimension', source: '120px' },
         },
-      });
-      page.sceneGraph.updateComponent(instance.id, 'valueSources', {
-        sources: { 'transform:width': { source: '{width}' } },
-      });
-    });
-    const user = userEvent.setup();
-    render(<DocumentEditor doc={doc} />);
-    await screen.findByText(`Ready same-instance-${mode}`);
-    const mainCanvas = await waitFor(() => {
-      const canvas = document.querySelector('canvas');
-      if (!canvas) throw new Error('Canvas not mounted');
-      return canvas;
-    });
-    const clipboard = await copyCanvas(user, mainCanvas);
-    if (mode === 'ordinary')
-      await user.click(screen.getByRole('tab', { name: 'Destination' }));
-    else {
-      await user.pointer({
-        keys: '[MouseRight]',
-        target: screen.getByRole('tab', { name: 'Destination' }),
-      });
-      await user.click(
-        await screen.findByRole('menuitem', { name: 'Open in split' }),
-      );
-      await waitFor(() =>
-        expect(document.querySelectorAll('canvas')).toHaveLength(2),
-      );
-    }
-    const targetCanvas =
-      mode === 'split'
-        ? [...document.querySelectorAll('canvas')].find(
-            (canvas) => canvas !== mainCanvas,
-          )!
-        : document.querySelector('canvas')!;
-    await user.click(targetCanvas);
-    await user.paste(clipboard);
-    await waitFor(() =>
-      expect(destination.sceneGraph.getAllNodes().size).toBe(1),
-    );
-    const pasted = destination.sceneGraph.getNode(
-      destination.sceneGraph.getRootIds()[0]!,
-    )!;
-    expect(pasted.components.instance).toEqual({
-      componentSetId: set.id,
-      variantId: variant.id,
-    });
-    expect(pasted.components.valueSources?.sources).toEqual({
-      'transform:width': { source: '{width}' },
-    });
-    expect(pasted.components.componentSet).toBeUndefined();
-    expect(
-      resolveInstanceTree({
-        pageId: destination.id,
-        graph: destination.sceneGraph,
-        components: doc.componentIndex,
-        instanceId: pasted.id,
-      })?.layers,
-    ).toHaveLength(1);
-    await user.keyboard('{Control>}z{/Control}');
-    await waitFor(() =>
-      expect(destination.sceneGraph.getAllNodes().size).toBe(0),
-    );
-    expect(page.sceneGraph.getRootIds()).toEqual([instance.id]);
-    expect(
-      definitions.sceneGraph.getNode(set.id)?.components.componentSet,
-    ).toBeDefined();
-    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
-    await waitFor(() =>
-      expect(destination.sceneGraph.getAllNodes().size).toBe(1),
-    );
-  },
-);
-
-it.skipIf(!SPACES_ENABLED)(
-  'copies a side workspace instance into the clicked main canvas after its real source canvas and document close',
-  async () => {
-    const target = await openDoc('split-component-target');
-    const source = await openDoc('split-component-source');
-    const { definitions, variant } = await seedSimpleInstance(source);
-    const user = userEvent.setup();
-    renderWorkspacePair(target, source);
-    await screen.findByText('Ready split-component-target');
-    await openWorkspaceMenu(user);
-    await waitFor(() =>
-      expect(document.querySelectorAll('canvas')).toHaveLength(2),
-    );
-    const sideCanvas = screen
-      .getByRole('region', { name: 'Pane 2' })
-      .querySelector('canvas')!;
-    const clipboard = await copyCanvas(user, sideCanvas);
-    await source.atomic('Source edit after capture', () =>
-      definitions.sceneGraph.updateComponent(variant.id, 'transform', {
-        width: 999,
-      }),
-    );
-    await closeSideView(user);
-    await waitFor(() =>
-      expect(document.querySelectorAll('canvas')).toHaveLength(1),
-    );
-    await source.destroy();
-    expect(() => source.tokenStore).toThrow();
-    await user.click(document.querySelector('canvas')!);
-    await user.paste(clipboard);
-    const graph = target.getPages()[0]!.sceneGraph;
-    await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
-    const local = graph.getNode(graph.getRootIds()[0]!)!;
-    expect(local.components.componentSet).toBeDefined();
-    expect(local.components.instance).toBeUndefined();
-    expect(local.components.transform).toMatchObject({
-      x: 20,
-      y: 30,
-      width: 120,
-      height: 80,
-    });
-    const variantNode = graph.getNode(
-      local.components.componentSet!.defaultVariantId,
-    )!;
-    expect(variantNode.components.transform.width).toBe(120);
-    await user.keyboard('{Control>}z{/Control}');
-    await waitFor(() => expect(graph.getAllNodes().size).toBe(0));
-    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
-    await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
-  },
-);
-
-it.skipIf(!SPACES_ENABLED)(
-  'keeps the admitted component snapshot and clicked target while real font hashing awaits and another canvas overwrites copy',
-  async () => {
-    const source = await openDoc('async-component-source');
-    const target = await openDoc('async-component-target');
-    const { page, definitions, variant, instance } =
-      await seedSimpleInstance(source);
-    const family = 'Clipboard admission face';
-    const bytes = new Uint8Array(
-      await readFile(
-        resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
-      ),
-    );
-    await registerFont(family, new Uint8Array(bytes).buffer, { bundled: true });
-    await source.atomic('Font fixture', () => {
-      source.addFont({
-        id: 'admitted-face',
-        family,
-        weight: 400,
-        italic: false,
-        bytes,
-      });
-      definitions.sceneGraph.addNode(
-        createNode(
-          'text',
-          { componentLayer: { id: componentLayerId('font-label') } },
-          {
-            creationProperties: {
-              ...DEFAULT_TEXT_CREATION_PROPERTIES,
-              fontFamily: family,
-            },
-            content: { textContent: 'Admitted copy' },
-          },
-        ),
-        variant.id,
-      );
-    });
-    const user = userEvent.setup();
-    renderWorkspacePair(source, target);
-    await screen.findByText('Ready async-component-source');
-    await openWorkspaceMenu(user);
-    await waitFor(() =>
-      expect(document.querySelectorAll('canvas')).toHaveLength(2),
-    );
-    const sideCanvas = screen
-      .getByRole('region', { name: 'Pane 2' })
-      .querySelector('canvas')!;
-    const mainCanvas = screen
-      .getByRole('region', { name: 'Pane 1' })
-      .querySelector('canvas')!;
-    const admittedClipboard = await copyCanvas(user, mainCanvas);
-    let announce = () => {};
-    let release = () => {};
-    const admitted = new Promise<void>((resolve) => {
-      announce = resolve;
-    });
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let armed = true;
-    const digest = crypto.subtle.digest.bind(crypto.subtle);
-    vi.spyOn(crypto.subtle, 'digest').mockImplementation(
-      async (algorithm, data) => {
-        // Web Crypto is the host I/O boundary. The real registry, transfer adapter,
-        // font safety checks, copy admission and document action remain intact.
-        const input = ArrayBuffer.isView(data)
-          ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-          : new Uint8Array(data);
-        if (
-          armed &&
-          input.byteLength === bytes.byteLength &&
-          input.every((value, index) => value === bytes[index])
-        ) {
-          armed = false;
-          announce();
-          await held;
-        }
-        return digest(algorithm, data);
       },
-    );
-    await user.click(sideCanvas);
-    await user.paste(admittedClipboard);
-    await admitted;
-    try {
-      await source.atomic('Later source definition edit', () =>
-        definitions.sceneGraph.updateComponent(variant.id, 'transform', {
-          width: 333,
-        }),
-      );
-      await copyCanvas(user, mainCanvas);
-    } finally {
-      release();
-    }
-    const targetGraph = target.getPages()[0]!.sceneGraph;
-    await waitFor(() => expect(targetGraph.getAllNodes().size).toBe(7));
-    const local = targetGraph.getNode(targetGraph.getRootIds()[0]!)!;
-    expect(local.components.componentSet).toBeDefined();
-    expect(local.components.transform.width).toBe(120);
-    expect(target.getFont('admitted-face')?.bytes).toEqual(bytes);
-    expect(page.sceneGraph.getRootIds()).toEqual([instance.id]);
-    expect(
-      definitions.sceneGraph.getNode(variant.id)?.components.transform.width,
-    ).toBe(333);
-    await user.click(sideCanvas);
-    await user.keyboard('{Control>}z{/Control}');
-    await waitFor(() => expect(targetGraph.getAllNodes().size).toBe(0));
-    expect(page.sceneGraph.getRootIds()).toEqual([instance.id]);
-    expect(
-      definitions.sceneGraph.getNode(variant.id)?.components.transform.width,
-    ).toBe(333);
-    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
-    await waitFor(() => expect(targetGraph.getAllNodes().size).toBe(7));
-    expect(targetGraph.getNode(local.id)?.components.transform.width).toBe(120);
-  },
-);
+    });
+    page.sceneGraph.updateComponent(instance.id, 'valueSources', {
+      sources: { 'transform:width': { source: '{width}' } },
+    });
+  });
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} />);
+  await screen.findByText('Ready same-instance-ordinary');
+  const mainCanvas = await waitFor(() => {
+    const canvas = document.querySelector('canvas');
+    if (!canvas) throw new Error('Canvas not mounted');
+    return canvas;
+  });
+  const clipboard = await copyCanvas(user, mainCanvas);
+  await user.click(screen.getByRole('tab', { name: 'Destination' }));
+  const targetCanvas = document.querySelector('canvas')!;
+  await user.click(targetCanvas);
+  await user.paste(clipboard);
+  await waitFor(() =>
+    expect(destination.sceneGraph.getAllNodes().size).toBe(1),
+  );
+  const pasted = destination.sceneGraph.getNode(
+    destination.sceneGraph.getRootIds()[0]!,
+  )!;
+  expect(pasted.components.instance).toEqual({
+    componentSetId: set.id,
+    variantId: variant.id,
+  });
+  expect(pasted.components.valueSources?.sources).toEqual({
+    'transform:width': { source: '{width}' },
+  });
+  expect(pasted.components.componentSet).toBeUndefined();
+  expect(
+    resolveInstanceTree({
+      pageId: destination.id,
+      graph: destination.sceneGraph,
+      components: doc.componentIndex,
+      instanceId: pasted.id,
+    })?.layers,
+  ).toHaveLength(1);
+  await user.keyboard('{Control>}z{/Control}');
+  await waitFor(() =>
+    expect(destination.sceneGraph.getAllNodes().size).toBe(0),
+  );
+  expect(page.sceneGraph.getRootIds()).toEqual([instance.id]);
+  expect(
+    definitions.sceneGraph.getNode(set.id)?.components.componentSet,
+  ).toBeDefined();
+  await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+  await waitFor(() =>
+    expect(destination.sceneGraph.getAllNodes().size).toBe(1),
+  );
+});
 
 it('pastes a selected foreign instance at the shared placement without adopting a colliding foreign parent ID', async () => {
   const source = await openDoc('parented-instance-source');
@@ -2638,209 +2321,6 @@ it('preserves current rotated and skewed occurrence corners through canonical lo
   }
 });
 
-it.skipIf(!SPACES_ENABLED)(
-  'measures pasted side instance Hug text with the pasting canvas and its own font ids for the captured face',
-  async () => {
-    const target = await openDoc('metrics-main-target');
-    const source = await openDoc('metrics-side-source');
-    const { page, definitions, variant, child, instance } =
-      await seedSimpleInstance(source);
-    const sideFamily = 'Side namespace face';
-    const sideBytes = new Uint8Array(
-      await readFile(
-        resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
-      ),
-    );
-    const layerId = componentLayerId('source-hug-text');
-    const label = createNode(
-      'text',
-      {
-        transform: { x: 5, y: 5, width: 20, height: 10, rotation: 0 },
-        componentLayer: { id: layerId },
-      },
-      {
-        content: { textContent: 'Base' },
-        creationProperties: {
-          ...DEFAULT_TEXT_CREATION_PROPERTIES,
-          fontFamily: sideFamily,
-          fontWeight: 400,
-        },
-      },
-    );
-    label.components.text!.autoResize = 'auto-both';
-    const mainLabel = createNode(
-      'text',
-      {},
-      {
-        content: { textContent: 'Main face' },
-        creationProperties: {
-          ...DEFAULT_TEXT_CREATION_PROPERTIES,
-          fontFamily: 'Main fallback namespace',
-          fontWeight: 400,
-        },
-      },
-    );
-    mainLabel.components.text!.autoResize = 'auto-both';
-    await target.atomic('Main text fixture', () =>
-      target.getPages()[0]!.sceneGraph.addNode(mainLabel),
-    );
-    await source.atomic('Hug text fixture', () => {
-      source.addFont({
-        id: 'side-metrics-face',
-        family: sideFamily,
-        weight: 400,
-        italic: false,
-        bytes: sideBytes,
-      });
-      definitions.sceneGraph.removeNode(child.id);
-      definitions.sceneGraph.addNode(label, variant.id);
-      definitions.sceneGraph.updateComponent(variant.id, 'children', {
-        clipContent: false,
-        flexLayout: {
-          mode: 'flex',
-          direction: 'horizontal',
-          sizing: { horizontal: 'hug', vertical: 'hug' },
-          alignment: { horizontal: 'start', vertical: 'start' },
-          distribution: { mode: 'packed', gap: 0 },
-          wrap: false,
-          counterAxis: { mode: 'auto' },
-          stacking: 'last-on-top',
-          padding: { top: 5, right: 5, bottom: 5, left: 5 },
-          strokesIncludedInLayout: true,
-        },
-      });
-      page.sceneGraph.updateComponent(instance.id, 'instanceOverrides', {
-        properties: [
-          {
-            layerPath: [layerId],
-            property: { kind: 'text-field', field: 'content' },
-            value: { kind: 'value', value: 'Side captured' },
-          },
-        ],
-      });
-    });
-    const requests: { hostIndex: number; content: string; fontId: number }[] =
-      [];
-    // Each host interns the captured face under its own id; the same face
-    // measures the same in every render-core, whichever id names it.
-    const capturedFace: (number | undefined)[] = [];
-    metricsTransport = (hostIndex) => (document, _width, _height, revision) => {
-      const content = new TextDecoder().decode(document);
-      const view = new DataView(
-        document.buffer,
-        document.byteOffset,
-        document.byteLength,
-      );
-      requests.push({ hostIndex, content, fontId: view.getUint32(28, true) });
-      const bytes = new Uint8Array(28);
-      const result = new DataView(bytes.buffer);
-      result.setUint32(0, 1, true);
-      result.setUint32(4, revision, true);
-      result.setFloat32(
-        8,
-        content.includes('Side captured')
-          ? view.getUint32(28, true) === capturedFace[hostIndex]
-            ? 210
-            : 70
-          : 20,
-        true,
-      );
-      result.setFloat32(12, 20, true);
-      result.setUint32(16, 1, true);
-      result.setFloat32(20, 20, true);
-      result.setFloat32(24, 15, true);
-      return bytes;
-    };
-    const user = userEvent.setup();
-    renderWorkspacePair(target, source);
-    await screen.findByText('Ready metrics-main-target');
-    // Main's authored fallback family occupies its own serializer slot before
-    // the exact source face is registered. Side binds afterward, giving the
-    // same captured face a different numeric id without replacing providers.
-    await waitFor(() =>
-      expect(
-        requests.some(
-          (request) =>
-            request.hostIndex === 0 && request.content.includes('Main face'),
-        ),
-      ).toBe(true),
-    );
-    await registerFont(sideFamily, sideBytes.buffer, {
-      weight: 400,
-      italic: false,
-    });
-    const mainSourceFaceId = hostFonts
-      .filter((font) => font.hostIndex === 0)
-      .at(-1)!.familyId;
-    await openWorkspaceMenu(user);
-    await waitFor(() =>
-      expect(document.querySelectorAll('canvas')).toHaveLength(2),
-    );
-    const sideCanvas = screen
-      .getByRole('region', { name: 'Pane 2' })
-      .querySelector('canvas')!;
-    const sideSourceFaceId = hostFonts
-      .filter((font) => font.hostIndex === 1)
-      .at(-1)!.familyId;
-    expect(sideSourceFaceId).not.toBe(mainSourceFaceId);
-    capturedFace[0] = mainSourceFaceId;
-    capturedFace[1] = sideSourceFaceId;
-    const before = requests.length;
-    const clipboard = await copyCanvas(user, sideCanvas);
-    // The copy measures nothing: only another file's paste sizes the text.
-    expect(
-      requests
-        .slice(before)
-        .some((request) => request.content.includes('Side captured')),
-    ).toBe(false);
-    await closeSideView(user);
-    await waitFor(() =>
-      expect(document.querySelectorAll('canvas')).toHaveLength(1),
-    );
-    await source.destroy();
-    await user.click(document.querySelector('canvas')!);
-    await user.paste(clipboard);
-    const graph = target.getPages()[0]!.sceneGraph;
-    await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
-    const local = [...graph.getAllNodes().values()].find(
-      (node) => node.components.componentSet,
-    )!;
-    expect(target.getFont('side-metrics-face')?.bytes).toEqual(sideBytes);
-    expect(local.components.transform).toMatchObject({
-      width: 220,
-      height: 30,
-    });
-    expect(
-      requests.some(
-        (request) =>
-          request.hostIndex === 0 &&
-          request.content.includes('Side captured') &&
-          request.fontId === mainSourceFaceId,
-      ),
-    ).toBe(true);
-    const copiedText = [...graph.getAllNodes().values()].find(
-      (node) => node.id !== mainLabel.id && node.components.text,
-    )!;
-    expect(textFragmentToPmJson(copiedText.components.text!.doc)).toMatchObject(
-      {
-        type: 'doc',
-      },
-    );
-    expect(copiedText.components.text!.doc.toString()).toContain(
-      'Side captured',
-    );
-    expect(
-      [...graph.getAllNodes().values()].every(
-        (node) => !node.components.instance,
-      ),
-    ).toBe(true);
-    await user.keyboard('{Control>}z{/Control}');
-    await waitFor(() => expect(graph.getRootIds()).toEqual([mainLabel.id]));
-    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
-    await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
-  },
-);
-
 it('preserves projected Hug clip bounds separately from the retained variant child affine after source close', async () => {
   const source = await openDoc('hug-clip-source');
   const target = await openDoc('hug-clip-target');
@@ -3041,8 +2521,3 @@ it('preserves a live runtime-only font used only by an off-Page instance when fo
     expect(page.sceneGraph.getRootIds()).toEqual([instance.id]),
   );
 });
-
-async function closeSideView(user: ReturnType<typeof userEvent.setup>) {
-  const pane = screen.getByRole('region', { name: 'Pane 2' });
-  await user.click(within(pane).getByRole('button', { name: /^Close / }));
-}

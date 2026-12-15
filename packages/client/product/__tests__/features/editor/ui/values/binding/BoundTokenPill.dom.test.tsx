@@ -143,7 +143,7 @@ describe('<BoundTokenPill>', () => {
     await renderWithDoc(pill('space.gone'), { setup: seed });
     const open = screen.getByRole('button', {
       name: 'Change token for Width',
-      description: 'space.gone — unresolved',
+      description: 'space.gone: unresolved',
     });
     expect(open.textContent).toBe('gone?');
     const surface = open.parentElement!;

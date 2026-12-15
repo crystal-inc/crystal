@@ -46,52 +46,6 @@ it('late offline read cannot revive identity after forget', async () => {
   await expect(reading).rejects.toThrow('RETIRED');
   await expect(host.open('account-a')).rejects.toThrow('UNVERIFIED');
 });
-it('keeps migration leases separate from public opens until native publication', async () => {
-  let published = false;
-  const { decodeLibraryFrame, encodeLibraryFrame } =
-    await import('../../src/host/local-library/localLibraryCodec');
-  const invoke = vi.fn(
-    async (command: string, input?: unknown): Promise<unknown> => {
-      if (command === 'local_library_create_migration')
-        return {
-          handleId: 'private-migration',
-          libraryId: 'library-a',
-          accountId: 'account-a',
-        };
-      if (command === 'local_library_open') {
-        if (!published) throw Error('LOCAL_MIGRATION_INCOMPLETE');
-        return {
-          handleId: 'public-library',
-          libraryId: 'library-a',
-          accountId: 'account-a',
-        };
-      }
-      if (command === 'local_library_io') {
-        const { header } = decodeLibraryFrame(input);
-        if (header.operation === 'migration_complete') published = true;
-        return encodeLibraryFrame({ kind: 'ok' }).buffer;
-      }
-    },
-  );
-  const host = createNativeLocalLibrary({ invoke });
-  await host.verifyAccount({
-    accountId: 'account-a',
-    authorization: { authorization: 'Bearer opaque' },
-    epoch: 'epoch-a',
-  });
-  const migration = await host.createMigration!(
-    'account-a',
-    'a'.repeat(64),
-    'b'.repeat(64),
-  );
-  await expect(host.open('account-a', 'library-a')).rejects.toThrow(
-    'INCOMPLETE',
-  );
-  await migration.completeMigration!('a'.repeat(64), 'b'.repeat(64));
-  const library = await host.open('account-a', 'library-a');
-  await migration.close();
-  await library.close();
-});
 it('does not retire a same-account online verification when reading the remembered preference', async () => {
   let release!: (value: unknown) => void;
   let calls = 0;

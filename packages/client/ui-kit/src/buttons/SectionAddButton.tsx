@@ -4,7 +4,7 @@ import { cn } from '../utils/cn';
 
 /**
  * The look of an action on a section header: a small square icon button, muted
- * until hovered, with a subtle hover background — and ALWAYS visible, never
+ * until hovered, with a subtle hover background, and ALWAYS visible, never
  * hover-gated.
  *
  * Exported because `+` is not the only such action. A section-header control
@@ -18,15 +18,15 @@ interface SectionAddButtonProps {
   /** Click handler. The event is forwarded so callers that anchor a popover to
    *  the trigger (e.g. the variables create modal) can read `e.currentTarget`. */
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  /** Accessible name — also the tooltip. */
+  /** Accessible name: also the tooltip. */
   label: string;
   className?: string;
-  /** Shown but inert — e.g. a list already at its maximum. */
+  /** Shown but inert, e.g. a list already at its maximum. */
   disabled?: boolean;
 }
 
 /**
- * The `+` affordance on a section header — used across the left panel (Pages,
+ * The `+` affordance on a section header: used across the left panel (Pages,
  * variable groups) AND the right properties panel (Fill / Stroke / Effects).
  * Wears `SECTION_HEADER_ACTION_CLASS`, shared so every section's add control
  * reads identically.

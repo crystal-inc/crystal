@@ -1,21 +1,21 @@
 @import 'tailwindcss';
-@import './toolkit.css';
+@import 'lenis/dist/lenis.css';
 @import './footer.css';
-@import './teamwork.css';
-@import './tour-demo.css';
-@import './tour-canvas.css';
-
-/* The hero's editor chrome is built from the REAL `@repo/ui-kit` components;
-   Tailwind must scan their sources for utility classes... */
-@source '../../../../packages/client/ui-kit/src';
-
-@theme {
-  /* ui-kit component tokens — mirrors the product theme (light). */
-  --color-primary: #3550e0;
-  --color-foreground: #111318;
-  --color-foreground-secondary: #111318;
-  --color-surface-hover: rgba(255, 255, 255, 0.85);
-}
+@import './landing-section.css';
+@import './agent-section.css';
+@import './directions.css';
+@import './effects-section.css';
+@import './toolkit.css';
+@import './faq.css';
+@import './contact.css';
+@import './blog.css';
+@import './docs.css';
+@import './entrance.css';
+@import './nav-menu.css';
+@import './download-section.css';
+@import './download-page.css';
+@import './sky-page.css';
+@import './pricing.css';
 
 @theme {
   --color-ink: #0b0b0b;
@@ -25,23 +25,10 @@
 }
 
 :root {
+  /* The one curve for things that enter, leave or answer a press. */
+  --motion-out: cubic-bezier(0.23, 1, 0.32, 1);
+
   --landing-preview-radius: 14px;
-  /* The closing chapters share one vertical rhythm, independent of the tour. */
-  --landing-chapter-height: max(760px, 100svh);
-  --landing-chapter-padding: clamp(128px, 14svh, 200px);
-  /* ui-kit surface tokens for the hero's editor chrome — values copied from
-     the product's light theme (packages/client/product/src/styles/index.css). */
-  --floating-bg: #ffffff;
-  --floating-fg: #111318;
-  --floating-shadow: 0 0 2px rgba(0, 0, 0, 0.05), 0 0 16px rgba(0, 0, 0, 0.045);
-  --glass-surface-rgb: 255 255 255;
-  --glass-bg: rgba(255, 255, 255, 0.55);
-  --glass-border: rgba(255, 255, 255, 0.6);
-  --glass-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.04),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
-  --glass-blur: 20px;
-  --panel-separator: rgba(0, 0, 0, 0.05);
 }
 
 body {
@@ -59,12 +46,30 @@ body:has([data-invite-confirmation]) {
   min-height: 0;
 }
 
+/* On touch the press state below answers a tap, not the browser's grey flash
+   or its wait for a double tap. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+a,
+button,
+summary {
+  touch-action: manipulation;
+}
+
+button,
+summary {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 ::selection {
   background: var(--color-ink);
   color: #ffffff;
 }
 
-/* Brand focus ring — a hairline white gap, then a soft peach halo from the
+/* Brand focus ring: a hairline white gap, then a soft peach halo from the
    mark's gradient. Unlayered on purpose so it also wins over the browser
    default on elements no utility touches. */
 :focus-visible {
@@ -75,358 +80,636 @@ body:has([data-invite-confirmation]) {
 }
 
 /* The header and preview share the reference's generous side margins. */
+:root {
+  /* Fixed sizes like a product page, not a poster: on wide screens only the
+     margins grow; on narrow ones the side gutters stay. */
+  /* One grid for the page, set by the editor window (up to 1312px, as wide as
+     Linear's): its left edge is the window's traffic lights, its right the end
+     of "Agents", each 19px in at 1280px. */
+  --hero-editor-width: min(1312px, calc(100vw - 96px));
+  --hero-content-width: calc(var(--hero-editor-width) * 1242 / 1280);
+}
+
+@media (max-width: 899px) {
+  :root {
+    --hero-editor-width: calc(100vw - 64px);
+  }
+}
+
+@media (max-width: 640px) {
+  :root {
+    --hero-editor-width: calc(100vw - 40px);
+  }
+}
+
 .landing-container {
   width: min(79%, 1440px);
   margin-inline: auto;
 }
 
-.landing-story {
-  height: var(--tour-height, 100vh);
-  margin-bottom: calc(-1 * var(--tour-collapse-gap, 0px));
+/* The editor's own materials (light theme of
+   packages/client/product/src/styles/index.css), so the sections under the
+   hero and the footer are built from what the window above them is: the grey
+   white work surfaces, the panel's shadow, its rows and labels. */
+:root {
+  --editor-surface: #ffffff;
+  --editor-subtle: #fafafa;
+  --editor-row-hover: #f0f0f0;
+  --editor-muted: #737373;
+  --editor-separator: rgb(0 0 0 / 5%);
+  /* The hairline round the editor window (.hero-editor, .agent-window). */
+  --editor-edge: rgb(10 10 13 / 12%);
+  --editor-panel-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 5%), 0 2px 4px rgb(0 0 0 / 2%),
+    0 8px 20px rgb(0 0 0 / 4%), 0 24px 48px rgb(0 0 0 / 6%);
 }
 
+/* A section's intro, set small as Raycast sets its own: the title in ink, the
+   lead under it in muted grey, both at one size. */
+.section-intro {
+  max-width: 880px;
+  margin: 0;
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.section-intro h1,
+.section-intro h2,
+.section-intro p {
+  display: block;
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.section-intro p {
+  color: #6b6b74;
+}
+
+@media (max-width: 640px) {
+  .section-intro {
+    font-size: 20px;
+    line-height: 1.3;
+  }
+}
+
+/* As Linear spaces its hero: more air over the headline than between the
+   actions and the editor window, so the copy belongs to the window. */
 .landing-page {
+  --hero-copy-gap: 140px;
+  --hero-editor-gap: 72px;
+  overflow-x: clip;
+}
+
+/* The header stays while the page scrolls under it, as Notion's does: plain
+   white, with a hairline once the page has moved (site-header.tsx). */
+:root {
+  --header-height: 72px;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --header-height: 64px;
+  }
+}
+
+html {
+  scroll-padding-top: var(--header-height);
+}
+
+.site-header {
   position: sticky;
-  z-index: 1;
+  z-index: 40;
   top: 0;
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  padding-bottom: clamp(16px, 3.5vh, 64px);
+  background: #ffffff;
+  box-shadow: 0 1px 0 transparent;
+  transition: box-shadow 200ms cubic-bezier(0.42, 0, 1, 1);
 }
 
-/* Only the shrinking panel should cover the next section, not its old white stage. */
-.landing-story:has(.tour-panel[data-outgoing='true']) .landing-page {
-  background: transparent;
+.site-header[data-scrolled] {
+  box-shadow: 0 1px 0 rgb(0 0 0 / 10%);
 }
 
-[data-tour-chrome] {
-  opacity: var(--tour-chrome-opacity, 1);
+/* The white reaches up past the header: on iOS the page also shows under the
+   status bar. */
+.site-header::before {
+  position: absolute;
+  inset: auto 0 100%;
+  height: 100px;
+  background: inherit;
+  content: '';
 }
 
 .landing-navigation {
-  flex-shrink: 0;
-  padding-top: clamp(24px, 3.9vh, 72px);
-}
-
-.landing-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  text-decoration: none;
-  min-height: 44px;
-  padding: 10px 22px;
-  font-size: 14px;
-  line-height: 1.4;
-}
-
-.hero {
   display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
+  height: var(--header-height);
+  align-items: center;
 }
 
+.landing-navigation > .nav-bar {
+  flex: 1;
+}
+
+/* The copy sits in the white above the floor. */
 .hero-copy {
-  flex-shrink: 0;
-  margin-top: clamp(48px, 7.5vh, 112px);
+  position: relative;
+  z-index: 1;
+  padding-block: var(--hero-copy-gap) var(--hero-editor-gap);
+}
+
+/* Two equal columns on one grid with the editor: the headline and the
+   actions on the left, the supporting line on the right with its last
+   line level with the headline's (stacked when narrow). */
+.hero-copy-grid {
+  display: grid;
+  width: var(--hero-content-width);
+  margin-inline: auto;
+  gap: 20px;
+}
+
+@media (min-width: 900px) {
+  .hero-copy-grid {
+    /* Equal, unless the headline needs more to keep its two lines. */
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'title description'
+      'actions news';
+    column-gap: 52px;
+    row-gap: 28px;
+  }
+
+  .hero-title {
+    grid-area: title;
+  }
+
+  /* Its lines break where the copy does, and the block sits at the right
+     edge, flush with the news under it. */
+  .hero-description {
+    grid-area: description;
+    align-self: end;
+    justify-self: end;
+    white-space: pre-line;
+  }
+
+  .hero-actions {
+    grid-area: actions;
+  }
+
+  /* Under the supporting line, level with the actions, at the right edge. */
+  .hero-news {
+    grid-area: news;
+    align-self: center;
+    justify-self: end;
+    margin-top: 12px;
+  }
+}
+
+.hero-description {
+  margin: 0;
+  color: #2a2a30;
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
 }
 
 .hero-title {
   margin: 0;
-  font-size: clamp(38px, 3.35vw, 64px);
-  font-weight: 600;
-  line-height: 1.12;
-  letter-spacing: -0.04em;
-}
-
-.hero-description {
-  max-width: 600px;
-  margin: clamp(20px, 1.9vh, 36px) auto 0;
-  font-size: clamp(16px, 1.15vw, 22px);
-  line-height: 1.5;
-  letter-spacing: -0.015em;
-}
-
-.hero-actions {
-  gap: clamp(20px, 1.4vw, 28px);
-  margin-top: clamp(24px, 3.8vh, 72px);
-  font-size: 14px;
-}
-
-.hero-contact {
-  position: relative;
-  z-index: 40;
-  text-align: left;
-}
-
-.hero-contact summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
+  font-size: clamp(32px, 4.2vw, 44px);
   font-weight: 500;
-  list-style: none;
-  cursor: pointer;
-  user-select: none;
-}
-
-.hero-contact summary::-webkit-details-marker {
-  display: none;
-}
-
-.hero-contact summary:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
-.hero-contact-message {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(300px, calc(100vw - 48px));
-  border: 1px solid #17191f0d;
-  border-radius: 16px;
-  background: #fff;
-  box-shadow:
-    0 4px 8px #17191f04,
-    0 16px 40px #17191f0f;
-  color: var(--color-muted);
-  animation: contact-in 180ms ease-out both;
-}
-
-.hero-contact-link {
-  display: grid;
-  grid-template-columns: 20px 1fr 16px;
-  align-items: start;
-  gap: 12px;
-  padding: 20px;
-  border-radius: inherit;
-  color: inherit;
-  text-decoration: none;
-  transition: background-color 150ms;
-}
-
-.hero-contact-link:hover {
-  background: #fafafa;
-}
-
-.hero-contact-text {
-  display: grid;
-  gap: 4px;
-}
-
-.hero-contact-email {
-  color: var(--color-ink);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
-  white-space: nowrap;
-}
-
-.hero-contact-caption {
-  font-size: 12px;
-  line-height: 18px;
-  color: #85858d;
-}
-
-.hero-contact-mail {
-  width: 20px;
-  height: 20px;
-  color: #85858d;
-}
-
-.hero-contact-arrow {
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-  color: #a0a1a8;
-}
-
-@keyframes contact-in {
-  from {
-    opacity: 0;
-    translate: 0 6px;
-  }
-  to {
-    opacity: 1;
-    translate: 0 0;
-  }
-}
-
-@media (max-width: 640px) {
-  .hero-contact-message {
-    left: auto;
-    right: 0;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hero-contact-message {
-    animation: none;
-  }
-}
-
-.hero-preview {
-  flex: 1;
-  min-height: 0;
-  margin-top: clamp(40px, 6vh, 96px);
-  border-radius: var(--landing-preview-radius);
-}
-
-.tour-panel {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: inherit;
-  background: #d7d9f6;
-}
-
-.tour-panel[data-expanding='true'] {
-  z-index: 60;
-}
-
-.hero-background {
-  background-image: url('/hero-background.webp');
-  background-size: cover;
-  background-position: center 44%;
-  background-repeat: no-repeat;
-}
-
-.hero-editor {
-  top: var(--tour-editor-top, 34%);
-  left: var(--tour-editor-left, 11.4%);
-  width: var(--tour-editor-width, 77.2%);
-  border-radius: 16px;
-  background: #ffffff;
-  box-shadow: 0 24px 80px -20px rgb(20 24 33 / 12%);
-}
-
-.tour-navigation {
-  position: absolute;
-  z-index: 10;
-  top: clamp(24px, 5.5vh, 72px);
-  left: 50%;
-  display: flex;
-  gap: 12px;
-  transform: translateX(-50%);
-}
-
-.tour-point {
-  display: grid;
-  width: 56px;
-  height: 44px;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.tour-progress-bar {
-  width: 100%;
-  height: 4px;
-  border-radius: 99px;
-  background: rgb(255 255 255 / 35%);
-  transition: background 180ms;
-}
-
-.tour-point:hover .tour-progress-bar {
-  background: rgb(255 255 255 / 60%);
-}
-
-.tour-point[aria-current] .tour-progress-bar {
-  background: #ffffff;
-}
-
-.tour-close {
-  position: absolute;
-  z-index: 10;
-  top: calc(clamp(24px, 5.5vh, 72px) + 6px);
-  right: clamp(24px, 3vw, 60px);
-  display: grid;
-  width: 32px;
-  height: 32px;
-  padding: 8px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: #ffffff;
-  color: #0b0b0b;
-  cursor: pointer;
-}
-
-.tour-close::after {
-  position: absolute;
-  inset: -6px;
-  content: '';
-}
-
-.tour-close svg {
-  width: 16px;
-  height: 16px;
-}
-
-.tour-copy {
-  position: absolute;
-  top: 22%;
-  left: 6.2%;
-  width: 42%;
-}
-
-.tour-copy-content > * {
-  position: relative;
-  z-index: 5;
-  animation: tour-copy-in 320ms ease-out backwards;
-}
-
-.tour-title {
-  margin: 0;
-  color: #ffffff;
-  mix-blend-mode: difference;
-  font-size: clamp(32px, 4.1vw, 76px);
-  font-weight: 600;
-  line-height: 1.18;
+  line-height: 1.05;
   letter-spacing: -0.035em;
   white-space: pre-line;
 }
 
-.tour-description {
-  max-width: 490px;
-  margin: clamp(28px, 6vh, 80px) 0 0;
-  font-size: clamp(16px, 1.35vw, 24px);
-  line-height: 1.5;
-  letter-spacing: -0.015em;
-}
-
-.landing-continuation {
+.hero-actions {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 32px;
-  padding-block: var(--landing-chapter-padding) clamp(64px, 8svh, 112px);
-  text-align: center;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.landing-continuation h2 {
-  margin: 0;
-  font-size: clamp(32px, 4vw, 64px);
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.04em;
+/* Pill actions: colour (.hero-primary, .hero-secondary) and size
+   (.nav-action, .hero-action) are separate, so a pair always matches. The
+   secondary's outline is an inset shadow, not a border, so it adds no size. */
+.hero-primary {
+  background: linear-gradient(180deg, #424245 0%, #0a0a0d 100%);
+  text-decoration: none;
+  transition:
+    filter 150ms ease,
+    transform 160ms var(--motion-out);
 }
 
-@keyframes tour-copy-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
+@media (hover: hover) and (pointer: fine) {
+  .hero-primary:hover {
+    filter: brightness(1.25);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+}
+
+.hero-secondary {
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px rgb(10 10 13 / 12%);
+  text-decoration: none;
+  transition:
+    box-shadow 150ms ease,
+    transform 160ms var(--motion-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hero-secondary:hover {
+    box-shadow: inset 0 0 0 1px rgb(10 10 13 / 32%);
+  }
+}
+
+/* A press gives a little, on every pill and round button. */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-primary:active,
+  .hero-secondary:active {
+    transform: scale(0.97);
+  }
+}
+
+.nav-item:active,
+.blog-news:active {
+  color: var(--color-ink);
+}
+
+.nav-action {
+  height: 32px;
+  padding: 0 13px;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+}
+
+/* Brand, links and actions; the links sit at the bar's centre whatever the
+   two sides measure. */
+.nav-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 24px;
+}
+
+/* Without the centre (nav-menu.css hides the links under 900px): the brand
+   on the left, the actions at the right edge. Kept beside the bar's own
+   columns, which would otherwise win over an earlier stylesheet's. */
+@media (max-width: 899px) {
+  .nav-bar {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+/* The mark's own box has a little air; its ink stands on the grid. */
+.nav-brand {
+  display: inline-flex;
+  margin-left: -1.75px;
+  min-height: 44px;
+  align-items: center;
+}
+
+.nav-actions {
+  display: flex;
+  justify-self: end;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The newest post (blog-news.tsx), as Linear announces its own: the label in
+   ink, the title muted, an arrow; the whole of it inks on hover. */
+.blog-news {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  color: #6b6b74;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.blog-news-label {
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .blog-news:hover {
+    color: var(--color-ink);
+  }
+}
+
+.hero-action {
+  height: 40px;
+  padding: 0 18px;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+/* A logo leads some actions, 0.55em from the label (8px at 14px, as
+   Raycast and Linear space theirs). The label's capitals sit a little below
+   the pill's middle, so a round mark is lowered to centre on them (a top
+   margin moves a flex-centred item by half its size). */
+.action-mark {
+  width: 1em;
+  height: 1em;
+  margin-top: 0.125em;
+  margin-right: 0.55em;
+  flex: none;
+}
+
+/* The Apple glyph's leaf rises above its body: lifted, the body sits on the
+   baseline like the letters beside it. */
+.action-mark[data-mark='apple'] {
+  margin-top: -0.15em;
+}
+
+/* The editor window stands on its sky, centred, with room below it for the
+   band of blue to run back to white. Scrolled to (hero-merge.ts,
+   data-merge-ready), it holds in the middle of the screen for a short stretch
+   (--hero-runway) while --merge runs 0 to 1: the copy has gone, the window
+   settles to --merge-scale and its offset, and Claude Code's terminal comes
+   out from behind its lower left. */
+.hero-preview {
+  /* Where the sky is white again below the window, in window heights
+     (footTo in hero-stage.tsx). */
+  --hero-sky-foot: 0.22;
+  --merge: 0;
+
+  position: relative;
+}
+
+/* The window and its sky (hero-stage.tsx, measured from the window), edge to
+   edge: white above the band of blue and again below the window. */
+.hero-pin {
+  position: relative;
+  isolation: isolate;
+  padding-bottom: calc(
+    var(--hero-editor-width) * 10 / 16 * var(--hero-sky-foot)
+  );
+}
+
+.hero-preview[data-merge-ready] .hero-pin {
+  position: sticky;
+  top: var(--hero-pin-top, 0px);
+}
+
+/* The stretch it holds for: in the preview's content, which is all a sticky
+   box may travel through. */
+.hero-preview[data-merge-ready]::after {
+  content: '';
+  display: block;
+  height: var(--hero-runway, 0px);
+}
+
+.hero-stage {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  /* Stand-in until (or without) WebGL. */
+  background: linear-gradient(
+    180deg,
+    #ffffff 0%,
+    #8ca6f7 12%,
+    #1336c4 32%,
+    #0a1f7a 56%,
+    #1336c4 72%,
+    #8ca6f7 88%,
+    #ffffff 100%
+  );
+  pointer-events: none;
+}
+
+.hero-stage-sky {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The two windows, moved and scaled as one from their top left, over the
+   section's intro while they still pass it. */
+.hero-window {
+  position: relative;
+  z-index: 1;
+  width: var(--hero-editor-width);
+  margin-inline: auto;
+  transform: translate(
+      calc(var(--merge-x, 0px) * var(--merge)),
+      calc(var(--merge-y, 0px) * var(--merge))
+    )
+    scale(calc(1 + (var(--merge-scale, 1) - 1) * var(--merge)));
+  transform-origin: 0 0;
+}
+
+/* The editor is a little wider than the header's and the copy's grid. */
+.hero-editor {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  /* A macOS window: a hairline edge round the whole of it. */
+  border: 1px solid rgb(10 10 13 / 12%);
+  border-radius: 16px;
+  background: #f2f2f2;
+  /* Lifted off the stage it stands on, in the stage's own deep blue. */
+  box-shadow:
+    0 2px 6px rgb(10 31 122 / 10%),
+    0 24px 64px rgb(10 31 122 / 28%);
+}
+
+/* The agent turn, over the hero's own scene once the window holds. */
+.hero-agent-scene.hero-agent-scene {
+  position: absolute;
+  inset: 0;
+  opacity: clamp(0, (var(--merge) - 0.3) / 0.4, 1);
+}
+
+/* Claude Code's terminal, a second window half out from behind the editor's
+   lower left until it is picked (data-hero-mode, hero-merge.ts), then in
+   front. */
+.hero-terminal {
+  position: absolute;
+  z-index: 0;
+  bottom: -6%;
+  left: -25%;
+  width: 44%;
+  margin: 0;
+  overflow: hidden;
+  /* The editor window's own edge, grey, corners and lift, never a
+     terminal's black. */
+  border: 1px solid var(--editor-edge);
+  border-radius: 16px;
+  background: #f2f2f2;
+  box-shadow:
+    0 2px 6px rgb(10 31 122 / 10%),
+    0 24px 64px rgb(10 31 122 / 28%);
+  opacity: var(--merge);
+  translate: calc((1 - var(--merge)) * -40px) calc((1 - var(--merge)) * 40px);
+}
+
+.hero-window[data-hero-mode='mcp'] .hero-terminal {
+  z-index: 2;
+}
+
+.hero-preview:not([data-merged]) .hero-terminal {
+  pointer-events: none;
+}
+
+/* Settled: the section's intro on the left, the switch on the right, in the
+   page's column under the header (--merge-head-top, hero-merge.ts). */
+.hero-merge-head {
+  position: absolute;
+  z-index: 0;
+  top: var(--merge-head-top, 0px);
+  left: 50%;
+  display: flex;
+  width: var(--hero-content-width);
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 48px;
+  color: #0a0a0d;
+  opacity: 0;
+  translate: -50% 0;
+  pointer-events: none;
+  /* Going: a quick fade. Coming, it is there at once and its parts arrive
+     (entrance.css). */
+  transition: opacity 200ms ease;
+}
+
+.hero-preview[data-merge-head] .hero-merge-head {
+  opacity: 1;
+  pointer-events: auto;
+  transition: none;
+}
+
+.hero-preview:not([data-merge-ready]) .hero-merge-head {
+  display: none;
+}
+
+/* The lead runs on after the title on one line where the column allows. */
+.hero-merge-head .section-intro {
+  max-width: none;
+}
+
+.hero-modes {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+/* The pill pair: the one picked dark (.hero-primary), the other white. */
+.hero-mode {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px rgb(10 10 13 / 12%);
+  color: #0a0a0d;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    box-shadow 150ms ease,
+    transform 160ms var(--motion-out);
+}
+
+.hero-mode[aria-pressed='true'] {
+  background: linear-gradient(180deg, #424245 0%, #0a0a0d 100%);
+  box-shadow: none;
+  color: #ffffff;
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hero-mode[aria-pressed='false']:hover {
+    box-shadow: inset 0 0 0 1px rgb(10 10 13 / 32%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-mode:active {
+    transform: scale(0.97);
+  }
+}
+
+/* The window behind steps back, so the one in front reads as the one at
+   work (and, over MCP, is the larger, below): both stay solid, and only the
+   one at work has its traffic lights in colour (the scenes). The editor's
+   own scene veils it in white until the MCP agent starts on its canvas
+   (agent-turn/window.css). */
+.hero-terminal {
+  transform-origin: 0 100%;
+  transition: scale 420ms var(--motion-out);
+}
+
+/* Over MCP the terminal is the larger: it grows from its lower left, up over
+   the editor, inside the room the two were fitted to. The editor keeps its
+   size in both modes. */
+.hero-preview[data-merged] .hero-window[data-hero-mode='mcp'] .hero-terminal {
+  scale: 1.1;
+}
+
+/* The window behind can be brought to the front. */
+.hero-preview[data-merged]
+  .hero-window:not([data-hero-mode='mcp'])
+  .hero-terminal,
+.hero-preview[data-merged] .hero-window[data-hero-mode='mcp'] .hero-editor {
+  cursor: pointer;
+}
+
+/* Only where the window holds: on a phone, under reduced motion or without
+   script the hero is its own scene alone. */
+.hero-preview:not([data-merge-ready]) :is(.hero-terminal, .hero-agent-scene) {
+  display: none;
+}
+
+/* At the editor's scale: 44% of its 1280 scene px. */
+.hero-terminal-scene {
+  --embed-width: 563;
+
+  position: relative;
+  aspect-ratio: 563 / 500;
+}
+
+.hero-terminal-scene iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--embed-width) * 1px);
+  height: var(--embed-frame-height, 500px);
+  border: 0;
+  transform: scale(var(--embed-scale, 1));
+  transform-origin: 0 0;
+}
+
+/* The scene page is a Mac window, 16:10 at every size, scaled to the box
+   (SceneFrame). */
+.hero-editor-scene {
+  /* The window's width: the scene lays itself out in it and fills the box. */
+  --embed-width: 1280;
+
+  position: relative;
+  aspect-ratio: 16 / 10;
+}
+
+.hero-editor-scene iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--embed-width) * 1px);
+  height: var(--embed-frame-height, 800px);
+  border: 0;
+  transform: scale(var(--embed-scale, 0.8875));
+  transform-origin: 0 0;
+}
+
+/* The header shares the hero copy's width. */
+@media (min-width: 900px) {
+  .landing-navigation {
+    width: var(--hero-content-width);
   }
 }
 
@@ -435,18 +718,20 @@ body:has([data-invite-confirmation]) {
     width: calc(100% - 64px);
   }
 
-  .hero-copy {
-    margin-top: clamp(48px, 7.5vh, 96px);
+  /* Sized for a finger. */
+  .nav-action {
+    height: 40px;
+    padding: 0 16px;
+    font-size: 14px;
   }
 
-  .hero-description {
-    max-width: 560px;
+  .landing-page {
+    --hero-copy-gap: 112px;
+    --hero-editor-gap: 64px;
   }
 
-  .hero-editor {
-    top: var(--tour-editor-top, 28%);
-    left: var(--tour-editor-left, 7%);
-    width: var(--tour-editor-width, 86%);
+  .hero-copy-grid {
+    width: calc(100% - 64px);
   }
 }
 
@@ -455,126 +740,83 @@ body:has([data-invite-confirmation]) {
     width: calc(100% - 40px);
   }
 
-  .landing-navigation {
-    padding-top: 24px;
-  }
-
-  .hero-copy {
-    margin-top: 72px;
+  /* GitHub and the menu; the rest of the links are in the menu. */
+  .nav-action.hero-primary {
+    display: none;
   }
 
   .hero-title {
-    font-size: clamp(34px, 8.8vw, 46px);
+    font-size: clamp(26px, 8.5vw, 40px);
   }
 
-  .hero-description {
-    margin-top: 24px;
+  /* Side by side where both fit, else one under the other at full width. */
+  .hero-action {
+    height: 44px;
+    padding: 0 14px;
+    flex: 1 1 auto;
   }
 
-  .hero-actions {
-    gap: 20px;
-    margin-top: 32px;
-    flex-wrap: wrap;
+  .landing-page {
+    --hero-copy-gap: 56px;
+    --hero-editor-gap: 40px;
+  }
+
+  .hero-editor {
+    border-radius: 12px;
+  }
+
+  .hero-copy-grid {
+    width: calc(100% - 40px);
   }
 
   :root {
     --landing-preview-radius: 12px;
   }
-
-  .hero-preview {
-    margin-top: 56px;
-  }
-
-  .hero-editor {
-    top: var(--tour-editor-top, 24%);
-    left: var(--tour-editor-left, 5%);
-    width: var(--tour-editor-width, 110%);
-  }
-
-  .tour-navigation {
-    top: 24px;
-    gap: 10px;
-  }
-
-  .tour-point {
-    width: 40px;
-  }
-
-  .tour-close {
-    top: 30px;
-    right: 16px;
-  }
-
-  .tour-copy {
-    top: 16%;
-    left: 8%;
-    width: 84%;
-  }
-
-  .tour-title {
-    font-size: clamp(30px, 8.5vw, 48px);
-  }
-
-  .tour-description {
-    margin-top: 24px;
-    font-size: 15px;
-    line-height: 1.45;
-  }
 }
 
-/* ——— Hero playground: the cursor crossing into the pictured tool sprays
-   gradient-colored particles upward from the entry point. Per-particle
-   trajectory rides on custom properties set inline. */
-
-@keyframes playground-particle {
-  /* Full strength for most of the flight — an early linear fade left white
-     particles reading gray against the gradient band. */
-  0% {
-    opacity: 1;
-    transform: translate(0, 0) scale(1);
-  }
-
-  65% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0;
-    transform: translate(var(--particle-x), var(--particle-y)) scale(0.35);
-  }
+/* ——— A page that is not here ([locale]/not-found.tsx). */
+.not-found {
+  display: grid;
+  min-height: 70vh;
+  place-content: center;
+  justify-items: center;
+  gap: 32px;
+  padding: 96px 20px;
+  text-align: center;
 }
 
-/* The "agent" finishing a drawn rect: the plain shape springs into a real
-   UI element (button, card, …) the moment the agent cursor clicks it. */
-@keyframes element-pop {
-  0% {
-    opacity: 0;
-    transform: scale(0.92);
-  }
-
-  60% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
+/* ——— Languages Inter does not draw. Inter sets their Latin words; their own
+   script falls through to the system's face for it: PingFang and Hiragino
+   on Apple devices, YaHei, Yu Gothic and Nirmala on Windows, Noto
+   elsewhere. */
+:root:lang(zh) {
+  --font-sans:
+    var(--font-inter), 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Noto Sans SC', sans-serif;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation: none !important;
-    transition: none !important;
-  }
+:root:lang(ja) {
+  --font-sans:
+    var(--font-inter), 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
+    'Yu Gothic UI', Meiryo, 'Noto Sans JP', sans-serif;
 }
 
-@media (max-width: 640px) {
-  :root {
-    --landing-chapter-height: max(620px, 85svh);
-    --landing-chapter-padding: 96px;
-  }
+:root:lang(hi) {
+  --font-sans:
+    var(--font-inter), 'Kohinoor Devanagari', 'Nirmala UI',
+    'Noto Sans Devanagari', sans-serif;
+}
+
+/* The site's tracking is Inter's, tightened for Latin display type. Chinese
+   and Japanese are set solid, and tracking breaks the line Devanagari hangs
+   its letters from: in those languages no text is tracked. */
+html:is(:lang(zh), :lang(ja), :lang(hi)) * {
+  letter-spacing: normal !important;
+}
+
+/* Their glyphs stand taller than Latin's: the tight leading of the display
+   titles would let lines touch. */
+html:is(:lang(zh), :lang(ja), :lang(hi))
+  :is(h1, h2, .section-intro, .hero-title) {
+  line-height: 1.3;
 }

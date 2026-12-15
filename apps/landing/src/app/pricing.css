@@ -1,0 +1,78 @@
+/* ——— Pricing (pricing-page.tsx), a sky page (sky-page.css): the title as
+   every landing section sets its intro, the chat, the line and the actions. */
+
+.pricing-intro {
+  /* One gap between the page's blocks: title, chat, line and actions. */
+  --pricing-gap: 48px;
+}
+
+/* ——— The title as a chat: the question in the primary pill's dark on the
+   right, the answer in a light bubble on the left; each bubble's corner
+   nearest its speaker is tight, as in a messages app. */
+
+/* Over .section-intro's own zero margin. */
+.pricing-intro .pricing-heading {
+  margin-bottom: var(--pricing-gap);
+}
+
+.pricing-chat {
+  display: flex;
+  width: min(100%, 520px);
+  flex-direction: column;
+  gap: 10px;
+  /* A little more than the gap: the bubbles' weight sits low, and the
+     line under them is light, so an equal gap looks short. */
+  margin: 0 0 calc(var(--pricing-gap) + 16px);
+  font-size: clamp(18px, 1.7vw, 22px);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  text-align: left;
+}
+
+.pricing-bubble {
+  max-width: 85%;
+  padding: 0.5em 0.8em 0.55em;
+  border-radius: 1.05em;
+  text-wrap: balance;
+}
+
+.pricing-bubble.is-question {
+  align-self: flex-end;
+  border-bottom-right-radius: 0.3em;
+  background: linear-gradient(180deg, #424245 0%, #0a0a0d 100%);
+  color: #ffffff;
+}
+
+.pricing-bubble.is-answer {
+  /* Its own line break, so the bubble hugs its longer line. */
+  align-self: flex-start;
+  white-space: pre-line;
+  border-bottom-left-radius: 0.3em;
+  background: linear-gradient(180deg, #f7f7f8 0%, #e9e9eb 100%);
+  color: #0a0a0d;
+}
+
+/* The question arrives, then the answer, once, as the page opens. */
+@media (prefers-reduced-motion: no-preference) {
+  .pricing-bubble {
+    animation: pricing-bubble-in 520ms var(--motion-out) backwards;
+  }
+
+  .pricing-bubble.is-question {
+    transform-origin: 100% 100%;
+    animation-delay: 120ms;
+  }
+
+  .pricing-bubble.is-answer {
+    transform-origin: 0 100%;
+    animation-delay: 720ms;
+  }
+}
+
+@keyframes pricing-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.92);
+  }
+}

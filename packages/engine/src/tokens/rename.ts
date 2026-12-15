@@ -1,6 +1,6 @@
 /**
  * Pure helpers for renaming a token and rewriting references to it. The
- * `TokenStore.renameToken` method only moves the entry within its set —
+ * `TokenStore.renameToken` method only moves the entry within its set,
  * rewriting references across other tokens and node value sources lives in
  * the consumer layer (e.g. the product's `renameConsumers.ts`) because it needs
  * to wrap the whole rewrite in a single labeled undo transaction.

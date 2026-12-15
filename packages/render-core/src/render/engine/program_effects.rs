@@ -2,16 +2,16 @@
 //!
 //! A node whose effects include a program is drawn from a node-local image of
 //! its subtree (`paint::program_effect`). For the canvas occurrence of such a
-//! node — the one tiles draw — this pre-pass bakes that image ONCE per change,
+//! node, the one tiles draw, this pre-pass bakes that image ONCE per change,
 //! before the tile walk, and keeps it in the budgeted `SnapshotPool`
 //! (`SnapshotKey::ProgramEffect`): a pan that paints new tiles of the node, or a
 //! second tile of the same frame, samples the same bake.
 //!
 //! A bake is valid while three things hold:
-//! - its **content stamp** — bumped whenever anything in the node's subtree is
+//! - its **content stamp**: bumped whenever anything in the node's subtree is
 //!   re-projected into the tile grid (an edit, a removal, a resource that
 //!   arrived, a gesture), see [`note_projected`];
-//! - its **density** — the bake factor × the node's world scale, capped so no
+//! - its **density**: the bake factor × the node's world scale, capped so no
 //!   side exceeds the state side limit;
 //! - for a node that is **live this logical frame** (its own effect, or a live
 //!   program anywhere under it, reads the clock or the pointer) the logical
@@ -19,8 +19,8 @@
 //!
 //! The declared bleed of a program effect is the definition's, not the wire's,
 //! so it is stamped onto the node's `ProgramUse` here ([`stamp_program_bleed`])
-//! whenever the node or the definition changes; the node's painted reach — what
-//! schedules its tiles — then reads it off the shape like any other reach.
+//! whenever the node or the definition changes; the node's painted reach, what
+//! schedules its tiles, then reads it off the shape like any other reach.
 
 use std::collections::HashSet;
 

@@ -29,8 +29,8 @@ import {
   type DuplicateForestPlacement,
 } from '@repo/engine/operations';
 import {
-  DEFAULT_FLEX_LAYOUT,
   hasAutoLayout,
+  planAutoLayoutCreation,
   type FlexLayout,
 } from '@repo/engine/layout';
 import type { TransformComponent } from '@repo/engine/nodes';
@@ -44,7 +44,7 @@ export interface LocalSceneOperationContext {
 }
 
 /**
- * Effective node lookup — checks ghosts first, then the real scene. Lets
+ * Effective node lookup: checks ghosts first, then the real scene. Lets
  * an op that references a previously-staged ghost (e.g. addVariant on a
  * ghost componentSet from an earlier batch) resolve correctly. Falls back
  * to mainScene for committed nodes.
@@ -62,7 +62,7 @@ const NO_PLACEMENT: DuplicateForestPlacement = new Map();
 
 /**
  * Reduces the appearance opacity of a ghost node so it reads as a preview.
- * Multiplies by 0.5 — if the node already has 80% opacity the ghost shows at 40%.
+ * Multiplies by 0.5: if the node already has 80% opacity the ghost shows at 40%.
  */
 function patchOpacity(node: BaseNode, alpha: number): BaseNode {
   const a = node.components.appearance;
@@ -80,27 +80,27 @@ function patchOpacity(node: BaseNode, alpha: number): BaseNode {
  * top of the real scene WITHOUT ever mutating it. Every op the agent can
  * buffer maps to one of LocalScene's five mechanics:
  *
- *  - **addNode** — new ghost nodes (insertNode, insertNodeAtPoint,
+ *  - **addNode**: new ghost nodes (insertNode, insertNodeAtPoint,
  *    createPresetFrame, addVariant, createInstance, createComponent,
  *    wrapInContainer, wrapVariantInComponentSet, duplicateNodes).
- *  - **override** — component patches on real nodes (updateComponent,
+ *  - **override**: component patches on real nodes (updateComponent,
  *    collection-item insert/update/remove, auto-layout config, align/
  *    distribute transforms, setTextContent + text-mark/paragraph/list edits).
- *  - **reparent** — structural moves (moveNode, moveSelection, unwrapContainer
+ *  - **reparent**: structural moves (moveNode, moveSelection, unwrapContainer
  *    child promotion; also createComponent / wrapInContainer / wrapVariant
  *    pulling sources into a ghost container).
- *  - **hide** — node removal (removeNode, unwrapContainer's container).
- *  - **reorder** — z-order changes (reorderChildren).
+ *  - **hide**: node removal (removeNode, unwrapContainer's container).
+ *  - **reorder**: z-order changes (reorderChildren).
  *
  * Ops with no canvas-visible effect are DELIBERATE no-ops (not warns):
  * lock ops, token-authoring (TokenStore-only), applyToken /
  * clearTokenBinding (resolved value needs the TokenStore, unavailable
  * here; binding metadata is invisible), convertNodeType (type isn't a
- * component slot — flip is visually identical), renameSelection (name isn't a
+ * component slot: flip is visually identical), renameSelection (name isn't a
  * component slot, surfaces only in labels/layers), and detachInstance
  * (rendered appearance is unchanged by detach).
  *
- * No op-kind falls through to a warn — the `default` arm is an exhaustiveness
+ * No op-kind falls through to a warn: the `default` arm is an exhaustiveness
  * check. The only `console.warn`s left are genuine error cases inside an
  * implemented op (missing componentSet, empty createComponent selection).
  */
@@ -127,7 +127,7 @@ export function applyOpToLocalScene(
         id: raw.id ?? created.id,
         parentId,
         // Thread `name` so the ghost label matches what the real insertNode
-        // would produce — otherwise the preview shows the factory default.
+        // would produce; otherwise the preview shows the factory default.
         ...(raw.name !== undefined ? { name: raw.name } : {}),
       };
       const ghost = patchOpacity(base, 0.5);
@@ -135,7 +135,7 @@ export function applyOpToLocalScene(
       // slotting between the real children's keys at that position. The
       // merged view also includes ghosts / reparented entries, but the
       // real-children slice is the only stable reference the producer can
-      // reason about — matches what the committed `insertNode` would do.
+      // reason about: matches what the committed `insertNode` would do.
       const fracIndex = resolveInsertIndex(mainScene, parentId, op.input.index);
       localScene.addGhost(ghost, parentId, fracIndex);
       return;
@@ -161,7 +161,7 @@ export function applyOpToLocalScene(
     }
 
     case 'createInstance': {
-      // Resolve variantId the same way real createInstance does —
+      // Resolve variantId the same way real createInstance does:
       // fall back to the set's defaultVariantId when the caller omits one.
       // Using the set id (a non-variant node) would break instance rendering
       // and child resolution downstream. Effective lookup so a ghost
@@ -223,7 +223,7 @@ export function applyOpToLocalScene(
     }
 
     case 'createComponent': {
-      // Need at least one source to act as the default variant — the set id
+      // Need at least one source to act as the default variant: the set id
       // itself is NOT a valid fallback (it's not a variant, would break
       // instance rendering / child resolution). Mirror real createComponent
       // which rejects empty selections with a `no-selection` error.
@@ -264,7 +264,7 @@ export function applyOpToLocalScene(
       const base = createNode(type as NodeType, { transform: bbox });
       const ghost = patchOpacity(base, 0.5);
       localScene.addGhost(ghost, null);
-      // Reparent source nodes into the ghost container — `reparent`
+      // Reparent source nodes into the ghost container: `reparent`
       // short-circuits unknown ids, so the per-iteration lookup is redundant.
       for (const id of op.input.nodeIds) {
         localScene.reparent(id, ghost.id);
@@ -275,7 +275,7 @@ export function applyOpToLocalScene(
     // ── Group B: reparent ─────────────────────────────────────────────────
 
     case 'moveNode': {
-      // Reparent the node under the requested parent — ghost, committed real
+      // Reparent the node under the requested parent: ghost, committed real
       // node, or the document root (null). `reparent` records a claim in the
       // overlay; the real SceneGraph is never mutated. A numeric `index` is
       // resolved to a fractional key against the destination's real children.
@@ -292,7 +292,7 @@ export function applyOpToLocalScene(
 
     case 'updateComponent': {
       // Patch a single component. `localScene.override` no-ops on unknown ids
-      // and never mutates the real scene — the merged view reads the patch.
+      // and never mutates the real scene: the merged view reads the patch.
       localScene.overrideNode(op.input.nodeId, {
         [op.input.key]: op.input.patch,
       } as LocalSceneComponentPatch);
@@ -327,11 +327,10 @@ export function applyOpToLocalScene(
       if (!node) return;
       const collection = op.input.collection;
       // The component is `{ <collection>: Item[] }` for each of fills/strokes/
-      // effects — read the same-named array slot via a record view so the
+      // effects: read the same-named array slot via a record view so the
       // union key doesn't trip TS's index narrowing.
       const component = node.components[collection] as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
       const current = (component?.[collection] ?? []) as Record<
         string,
         unknown
@@ -376,7 +375,7 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── Auto-layout ghosts — override the frame's current flex slot ────────
+    // ── Auto-layout ghosts, override the frame's current flex slot ────────
     // Minimal scope: only host frames are ghosted. The real applyAutoLayout
     // also wraps primitives in a NEW frame; replicating that wrap-and-reparent
     // here is out of scope for the layout-config preview (the wrapInContainer
@@ -386,11 +385,7 @@ export function applyOpToLocalScene(
       for (const id of op.input.nodeIds) {
         const node = getEffectiveNode(localScene, mainScene, id);
         if (!node || !getAutoLayoutConfig(node).hosts) continue;
-        overrideFlexLayout(
-          localScene,
-          id,
-          mergeFlexLayout(DEFAULT_FLEX_LAYOUT, op.input.config),
-        );
+        previewAutoLayoutCreation(localScene, mainScene, node, op.input.config);
       }
       return;
     }
@@ -411,19 +406,20 @@ export function applyOpToLocalScene(
         if (hasAutoLayout(node)) {
           overrideFlexLayout(localScene, id, null);
         } else {
-          overrideFlexLayout(
+          previewAutoLayoutCreation(
             localScene,
-            id,
-            mergeFlexLayout(DEFAULT_FLEX_LAYOUT, op.input.config),
+            mainScene,
+            node,
+            op.input.config,
           );
         }
       }
       return;
     }
 
-    // ── Token binding — intentional no-op ──────────────────────────────
+    // ── Token binding (intentional no-op ──────────────────────────────
     // applyToken / clearTokenBinding need the TokenStore to resolve
-    // the literal that lands on the bound component (fill color, width, …) —
+    // the literal that lands on the bound component (fill color, width, …))
     // and the interpreter only receives `localScene` + `mainScene`, never the
     // store. The binding METADATA (valueSources component) is invisible to
     // the renderer on its own, so overriding it would produce no visible
@@ -435,7 +431,7 @@ export function applyOpToLocalScene(
     case 'setTextContent': {
       // Build a FRESH Y.XmlFragment from the plain text and override the
       // node's `text` component with it. The real node's `text.doc` fragment
-      // is never touched — the plain-text edit writes into our throwaway
+      // is never touched: the plain-text edit writes into our throwaway
       // doc, and the override merge swaps the slot's `doc` reference only.
       const node = getEffectiveNode(localScene, mainScene, op.input.nodeId);
       if (!node?.components.text) return;
@@ -448,7 +444,7 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── convertNodeType — intentional no-op ───────────────────────────────
+    // ── convertNodeType: intentional no-op ───────────────────────────────
     // The conversion only flips `BaseNode.type` (all components are preserved).
     // `type` is NOT a component, and `LocalSceneComponentPatch` is keyed on
     // `keyof NodeComponents`, so the overlay patch type cannot carry it. The
@@ -456,7 +452,7 @@ export function applyOpToLocalScene(
     // clipping / descendant-scaling behaviour differs, which the preview's
     // static render doesn't exercise), so there is nothing to ghost. Drawn as
     // nothing rather than warned. Extending LocalScene with a `type` override
-    // slot would be the path to a real ghost — out of scope (YAGNI).
+    // slot would be the path to a real ghost: out of scope (YAGNI).
     case 'convertNodeType':
       return;
 
@@ -473,7 +469,7 @@ export function applyOpToLocalScene(
       const { node: raw, componentOverrides, transform } = geometry.value;
       // Same world-point → (parent, localXY) resolution the real
       // insertNodeAtPoint uses, so the ghost lands where the committed op
-      // would. No componentSet/component skipping — bare insert finds the
+      // would. No componentSet/component skipping: bare insert finds the
       // deepest containing frame.
       const { parentId, localX, localY } = resolveDropPoint(
         mainScene,
@@ -564,7 +560,7 @@ export function applyOpToLocalScene(
     case 'moveSelection': {
       // Reparent every selected node onto the target parent. The precise
       // anchored ordering (dropIndex / DFS-relative placement) the committed
-      // op computes is out of scope for the preview — the ghost shows the new
+      // op computes is out of scope for the preview: the ghost shows the new
       // parent membership, which is the load-bearing visual change.
       for (const id of op.input.nodeIds) {
         localScene.reparent(id, op.input.targetParentId);
@@ -578,6 +574,7 @@ export function applyOpToLocalScene(
         op.input.nodeIds,
         op.input.axis,
         op.input.anchor,
+        op.input.target,
       );
       for (const [id, delta] of deltas) {
         localScene.overrideNode(id, { transform: delta });
@@ -597,7 +594,7 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── Text content edits — override a fresh, marked fragment ────────────
+    // ── Text content edits: override a fresh, marked fragment ────────────
     // Each text op mutates a Y.XmlFragment in place. To keep the real node's
     // fragment pristine we clone the node (cloneNode regenerates an
     // independent fragment), apply the edit to the CLONE's fragment, then
@@ -630,7 +627,7 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── renameSelection — intentional no-op ───────────────────────────────
+    // ── renameSelection: intentional no-op ───────────────────────────────
     // The rename only changes `BaseNode.name`, which (like `type`) is not a
     // component and so cannot ride a `LocalSceneComponentPatch`. Names surface
     // only in container labels / the layers panel, never in the canvas body,
@@ -638,7 +635,7 @@ export function applyOpToLocalScene(
     case 'renameSelection':
       return;
 
-    // ── setInstanceProperty — override the instance's resolved values ─────
+    // ── setInstanceProperty: override the instance's resolved values ─────
     case 'setInstanceProperty': {
       if (context === undefined) {
         throw new Error(
@@ -692,19 +689,19 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── detachInstance — intentional no-op ────────────────────────────────
+    // ── detachInstance (intentional no-op ────────────────────────────────
     // Detaching swaps the read-only instance texture for editable cloned
-    // children, but the RENDERED appearance is identical before and after —
+    // children, but the RENDERED appearance is identical before and after)
     // the instance already paints the active variant's content. Nothing
     // visible changes in the preview, so this is a deliberate no-op rather
     // than a half-modelled ghost.
     case 'detachInstance':
       return;
 
-    // ── Component-property authoring — set/child metadata, no canvas ghost ──
+    // ── Component-property authoring (set/child metadata, no canvas ghost ──
     // Creating/editing/deleting a typed property def, or binding a child's
     // visibility/text/swap to one, mutates the component set's defs or a child's
-    // refs — authoring-time changes with no live-edit projection to draw (the
+    // refs) authoring-time changes with no live-edit projection to draw (the
     // instance re-render is a committed effect, not a preview overlay).
     // Intentional no-op, like the token-authoring group below.
     case 'addComponentProperty':
@@ -713,14 +710,14 @@ export function applyOpToLocalScene(
     case 'setComponentPropertyRef':
       return;
 
-    // ── Group D: lock ops — no visual representation, intentional no-op ──
+    // ── Group D: lock ops; no visual representation, intentional no-op ──
 
     case 'setEscapeLock':
     case 'setEnterLock':
     case 'clearLocks':
       return;
 
-    // ── Group F: token authoring — TokenStore mutations, no node visual ──
+    // ── Group F: token authoring; TokenStore mutations, no node visual ──
     // These never change a node's appearance, so the preview overlay has nothing
     // to draw. Intentional no-op (not a warn).
     case 'createTokenSet':
@@ -734,7 +731,7 @@ export function applyOpToLocalScene(
 
     case 'unwrapContainer': {
       // Promote each container's children to its grandparent and hide the
-      // container — the merged view drops the wrapper while keeping its
+      // container: the merged view drops the wrapper while keeping its
       // contents. Mirrors the engine's unwrapContainer effect without the
       // world-position recompute (overlay reparent keeps the child's local
       // transform, which previews acceptably for a non-rotated wrapper).
@@ -760,7 +757,7 @@ export function applyOpToLocalScene(
 /**
  * Translate a numeric insertion index into a fractional key by slotting
  * between the real children's keys at that position. Returns `undefined`
- * when the caller didn't specify an index — LocalScene then leaves the
+ * when the caller didn't specify an index: LocalScene then leaves the
  * ghost without an index, which the merged-view sort places at the end.
  */
 function resolveInsertIndex(
@@ -792,20 +789,32 @@ function overrideFlexLayout(
   localScene.overrideNode(nodeId, { children: { flexLayout } });
 }
 
-function mergeFlexLayout(
-  base: FlexLayout,
-  patch: Partial<FlexLayout> | undefined,
-): FlexLayout {
-  if (!patch) return base;
-  return {
-    ...base,
-    ...patch,
-    sizing: patch.sizing ?? base.sizing,
-    alignment: patch.alignment ?? base.alignment,
-    distribution: patch.distribution ?? base.distribution,
-    counterAxis: patch.counterAxis ?? base.counterAxis,
-    padding: patch.padding ?? base.padding,
-  };
+/**
+ * Draw "add auto layout" on a host exactly as the commit writes it: the same
+ * engine plan (inferred layout, on-screen flow order, Fill children made
+ * Fixed under a Hug host), applied as overrides instead of writes.
+ */
+function previewAutoLayoutCreation(
+  localScene: OwnedLocalScene,
+  mainScene: SceneGraphLike,
+  host: BaseNode,
+  config: Partial<FlexLayout> | undefined,
+): void {
+  const childIds = mainScene.getChildIds(host.id);
+  const children = childIds.flatMap((childId) => {
+    const child = getEffectiveNode(localScene, mainScene, childId);
+    return child ? [child] : [];
+  });
+  const plan = planAutoLayoutCreation(host, children, config);
+  overrideFlexLayout(localScene, host.id, plan.layout);
+  if (plan.childOrder.some((childId, index) => childId !== childIds[index])) {
+    const keys = indicesBetween(null, null, plan.childOrder.length);
+    plan.childOrder.forEach((childId, index) =>
+      localScene.reorder(childId, keys[index]!),
+    );
+  }
+  for (const [childId, layoutChild] of plan.childLayouts)
+    localScene.overrideNode(childId, { layoutChild });
 }
 
 function bboxOf(nodes: readonly BaseNode[]): TransformComponent {

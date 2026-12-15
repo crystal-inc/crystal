@@ -2,7 +2,7 @@ import { productAccessSchema } from '@repo/api-contracts/product-access';
 /**
  * Creates the E2E run's account the way a person would: register (email + name, no password),
  * open the mailed confirmation link, choose a password on confirm. There is no server-side
- * shortcut for this on purpose — the run signs in only with an account the real flow produced.
+ * shortcut for this on purpose: the run signs in only with an account the real flow produced.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createORPCClient } from '@orpc/client';

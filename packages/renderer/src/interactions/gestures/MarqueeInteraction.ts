@@ -1,14 +1,15 @@
 /**
  * Handles marquee (rubber-band) selection on the canvas.
  *
- * Claimed when the user presses empty space with the move tool active — empty
+ * Claimed when the user presses empty space with the move tool active: empty
  * of ELEMENTS and outside every drawn selection box, whose interior is a drag
  * surface claimed ahead of this one (see `SelectionHandler`). Under Shift the
  * box is not offered, so a shift-press inside it still rubber-bands from here.
  * Tracks the drag rectangle in world space at the default pointing depth.
  * Closed containers need overlap; root workspaces require full enclosure.
  * A whole-frame hit makes other touched frames select as wholes too.
- * Shift-drag preserves the existing selection.
+ * Shift-drag preserves the existing selection. Holding Cmd/Ctrl (checked on
+ * every move) reaches the deepest layers at any depth instead.
  * The rectangle itself is rendered by RenderLoop via the `marquee` getter
  * on SelectionHandler.
  */
@@ -20,7 +21,12 @@ import {
   type Bounds,
   type Point,
 } from '@repo/engine/geometry';
-import { getHitTestConfig, getParentingConfig } from '@repo/engine/nodes';
+import { normalizeCanvasModifiers } from '@repo/shared';
+import {
+  getHitTestConfig,
+  getParentingConfig,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import {
   collectTopLevelSceneTargets,
   nodeSceneTargets,
@@ -34,7 +40,10 @@ import { exceedsDragThreshold } from '../helpers/DragTracker';
 import { resolveGuardedBodyTarget } from '../helpers/parentEntryGuard';
 import { countedResolveSceneTarget } from '../helpers/countedResolveSceneTarget';
 import { MarqueeSceneQuery } from '../helpers/MarqueeSceneQuery';
-import { preferWholeMarqueeContainers } from '../helpers/marqueeSelectionPolicy';
+import {
+  collectDeepestMarqueeHits,
+  preferWholeMarqueeContainers,
+} from '../helpers/marqueeSelectionPolicy';
 
 export interface MarqueeState {
   startX: number;
@@ -47,6 +56,8 @@ export class MarqueeInteraction implements CanvasInteraction {
   private state: MarqueeState | null = null;
   /** Selection snapshot from before the marquee started (for shift-drag union). */
   private previousSelection: readonly SceneTarget[] = [];
+  /** Cmd/Ctrl held on the latest pointer event: pick layers at any depth. */
+  private deep = false;
   private readonly sceneQuery: MarqueeSceneQuery;
 
   private readonly context: SharedEngineContext;
@@ -59,14 +70,21 @@ export class MarqueeInteraction implements CanvasInteraction {
     return this.state;
   }
 
+  /**
+   * `clickTarget` is what the press selects until the marquee travels: a
+   * Cmd/Ctrl press on a top-level frame's background still selects that frame
+   * on a click, and becomes a deep marquee once dragged.
+   */
   onPointerDown(
     e: PointerEvent,
     worldPoint: Point,
     _canvasRect: DOMRect,
+    clickTarget?: SceneTarget,
   ): boolean {
     const { activeTool } = this.context.state.getActiveTool();
     if (activeTool !== 'move') return false;
     this.sceneQuery.begin();
+    this.deep = normalizeCanvasModifiers(e).primary;
 
     if (e.shiftKey) {
       this.previousSelection = [
@@ -74,7 +92,8 @@ export class MarqueeInteraction implements CanvasInteraction {
       ];
     } else {
       this.previousSelection = [];
-      this.context.state.clearSelection('preview');
+      if (clickTarget) this.context.state.select([clickTarget], 'preview');
+      else this.context.state.clearSelection('preview');
     }
 
     this.state = {
@@ -89,16 +108,19 @@ export class MarqueeInteraction implements CanvasInteraction {
   }
 
   onPointerMove(
-    _e: PointerEvent,
+    e: PointerEvent,
     worldPoint: Point,
     _canvasRect: DOMRect,
   ): void {
     if (!this.state) return;
+    const deep = normalizeCanvasModifiers(e).primary;
     if (
       this.state.currentX === worldPoint.x &&
-      this.state.currentY === worldPoint.y
+      this.state.currentY === worldPoint.y &&
+      this.deep === deep
     )
       return;
+    this.deep = deep;
     this.state.currentX = worldPoint.x;
     this.state.currentY = worldPoint.y;
     this.updateSelection();
@@ -119,6 +141,7 @@ export class MarqueeInteraction implements CanvasInteraction {
     if (this.state === null) return;
     this.state = null;
     this.previousSelection = [];
+    this.deep = false;
     // Gesture-only chrome is not part of document/selection dirty tracking.
     // Publish its mutation through the same invalidation used by snap guides.
     this.context.requestRender();
@@ -167,6 +190,39 @@ export class MarqueeInteraction implements CanvasInteraction {
         ? graph.getNode(target.nodeId) !== undefined
         : countedResolveSceneTarget({ ...input, target }) !== undefined,
     );
+    const hitsNode = (
+      node: BaseNode,
+      mode: 'overlap' | 'enclosure',
+    ): boolean => {
+      if (getHitTestConfig(node).outlineOnly) {
+        return marqueeOverlapsOutline(nodeBounds(node.id), marqueeBounds);
+      }
+      // Root workspaces retain full enclosure. Closed containers use overlap
+      // at their own box; a deeper child's overflow cannot select its parent.
+      if (mode === 'enclosure') {
+        const corners = getNodeWorldCorners(graph, node.id);
+        return (
+          corners !== null &&
+          corners.every(
+            ({ x, y }) => x >= mx && x <= mx + mw && y >= my && y <= my + mh,
+          )
+        );
+      }
+      return overlaps(node.id);
+    };
+    if (this.deep) {
+      const deepHits = collectDeepestMarqueeHits(graph, candidateIds, hitsNode);
+      this.publish(
+        this.previousSelection.length === 0
+          ? deepHits
+          : collectTopLevelSceneTargets(
+              graph,
+              [...this.previousSelection, ...deepHits],
+              () => true,
+            ),
+      );
+      return;
+    }
     const hits = collectTopLevelSceneTargets(
       graph,
       nodeSceneTargets(candidateIds),
@@ -176,24 +232,7 @@ export class MarqueeInteraction implements CanvasInteraction {
         if (node === undefined) return false;
         const mode = selectionMode(node);
         if (mode === null) return false;
-        if (getHitTestConfig(node).outlineOnly) {
-          return marqueeOverlapsOutline(
-            nodeBounds(target.nodeId),
-            marqueeBounds,
-          );
-        }
-        // Root workspaces retain full enclosure. Closed containers use overlap
-        // at their own box; a deeper child's overflow cannot select its parent.
-        if (mode === 'enclosure') {
-          const corners = getNodeWorldCorners(graph, node.id);
-          return (
-            corners !== null &&
-            corners.every(
-              ({ x, y }) => x >= mx && x <= mx + mw && y >= my && y <= my + mh,
-            )
-          );
-        }
-        return overlaps(target.nodeId);
+        return hitsNode(node, mode);
       },
     );
     // Only actual top-level hits need coincident parent entry; enclosed
@@ -227,6 +266,10 @@ export class MarqueeInteraction implements CanvasInteraction {
       overlaps,
       selectionMode,
     );
+    this.publish(selected);
+  }
+
+  private publish(selected: readonly SceneTarget[]): void {
     const current = this.context.state.getSelection();
     if (
       current.targets.size === selected.length &&

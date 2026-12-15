@@ -2,6 +2,15 @@ name: Landing CI and deployment
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy main
+        required: true
+        default: production
+        type: choice
+        options:
+          - production
+          - development
   pull_request:
     branches: [main]
     paths:
@@ -24,11 +33,15 @@ on:
 permissions:
   contents: read
 
-# Automatic runs remain paused to conserve GitHub Actions minutes.
-# A manual run from main validates and deploys the landing.
+# A push to main that touches the landing validates it and deploys it to
+# development (dev.crystal.design). Production (crystal.design) deploys only
+# from a manual run on main, so what reaches it is a commit already seen on
+# development. A manual run can also target development, to redeploy it
+# without a landing change. Pull request runs remain paused to conserve
+# Actions minutes.
 jobs:
   validate:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'
     name: Validate landing
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -45,7 +58,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version-file: .node-version
           cache: pnpm
 
       - name: Install
@@ -73,11 +86,59 @@ jobs:
         run: pnpm --filter=landing verify:cloudflare:built
 
       - name: Validate generated Worker bundle
-        run: pnpm --filter=landing exec wrangler deploy --dry-run --config dist/server/wrangler.json
+        run: pnpm --filter=landing exec cf deploy --prebuilt --dry-run
+
+  deploy-development:
+    name: Deploy landing to development
+    if: (github.event_name == 'push' || inputs.target == 'development') && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: development
+      url: https://dev.crystal.design
+    concurrency:
+      group: landing-development
+      cancel-in-progress: true
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # No dependency cache here: this job publishes, so it must not restore a
+      # cache another run could have written.
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # The dev mode selects the development Worker in cloudflare.config.ts;
+      # the Build Output records it, so the deploy needs no mode of its own.
+      - name: Build landing for Workers
+        run: pnpm --filter=landing build:vinext --mode dev
+
+      - name: Verify generated Worker configuration
+        run: pnpm --filter=landing verify:cloudflare:built --mode dev
+
+      - name: Deploy Worker
+        working-directory: apps/landing
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec cf deploy --prebuilt
 
   deploy:
     name: Deploy landing to production
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'production' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -102,26 +163,18 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version-file: .node-version
           package-manager-cache: false
 
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Apply D1 migrations
-        working-directory: apps/landing
-        run: pnpm exec wrangler d1 migrations apply crystal-waitlist --remote --config wrangler.jsonc
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-
       - name: Build landing for Workers
         run: pnpm --filter=landing build:vinext
 
       - name: Deploy Worker
-        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: apps/landing
-          command: deploy --config dist/server/wrangler.json
+        working-directory: apps/landing
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec cf deploy --prebuilt

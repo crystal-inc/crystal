@@ -35,8 +35,7 @@ export function componentPatchEditIntents<
 
   for (const [field, value] of Object.entries(patch)) {
     const definition = Reflect.get(schema.fields, field) as
-      | { readonly kind: string }
-      | undefined;
+      { readonly kind: string } | undefined;
     if (definition === undefined) {
       return {
         ok: false,

@@ -5,12 +5,12 @@ import type { PreparedTranslationTransport } from '../../core/PreparedRootTransl
  * gestures already write) to render-core's modifier API (spec §7e.1).
  *
  * The transform/corner-radius gestures express a live preview as a per-frame
- * `GesturePresence` — `{ kind, nodeIds, overrides: Map<id, NodeComponentOverride> }`
- * — NOT as a scene-graph write (the graph commits once on pointerup). render-core,
+ * `GesturePresence` (`{ kind, nodeIds, overrides: Map<id, NodeComponentOverride> }`)
+ * NOT as a scene-graph write (the graph commits once on pointerup). render-core,
  * being read-only over the scene, receives the preview through
  * its modifier overlay (`set_modifier` / `set_modifier_box` / `set_modifier_corner`).
  * This bridge is the one translator: presence snapshot → modifier calls. The
- * gestures stay render-core-agnostic — they only ever write presence.
+ * gestures stay render-core-agnostic. They only ever write presence.
  *
  * COORDINATE SEMANTICS:
  *   - Drag override x/y are true WORLD positions. render-core's modifier speaks
@@ -27,7 +27,7 @@ import type { PreparedTranslationTransport } from '../../core/PreparedRootTransl
  *     position, relative to the local box after the serializer's layout
  *     projection. Zero when the override has no x/y.
  *   - `set_modifier_box(id, x, y, w, h, rotation, skew, flipHorizontal)` replaces
- *     the LOCAL box WHOLE — the exact output of the shared hybrid decoder.
+ *     the LOCAL box WHOLE: the exact output of the shared hybrid decoder.
  *
  * PER-FRAME DISCIPLINE: `apply()` resolves the calls it would send and compares
  * them with the previous frame. An unchanged snapshot costs zero FFI calls.
@@ -41,28 +41,28 @@ import type { PreparedTranslationTransport } from '../../core/PreparedRootTransl
  * per-node diff path. Rust chooses at the frame boundary whether a translation
  * can stay in compose or needs the live-raster fallback.
  *
- * render-core has no PER-ID clean export — only the global `cleanModifiers()`,
+ * render-core has no PER-ID clean export: only the global `cleanModifiers()`,
  * which wipes every overlay. So a full
  * `cleanModifiers()` + reapply-everything-current pass is reserved for the two
  * cases that actually need it:
  *   - the FIRST `apply()` call this bridge instance ever makes (`previous ===
- *     null`, "unknown baseline") — defends against page-switch: a NEW bridge
+ *     null`, "unknown baseline") (defends against page-switch): a NEW bridge
  *     is constructed per page, but render-core's overlay maps are NOT reset on
  *     a page switch (only on a real gesture end), so a page swapped mid-gesture
  *     could otherwise leave a stale overlay keyed by an interned id the new
  *     page's serializer reuses for an unrelated node.
  *   - a node PRESENT in the previous frame's resolved set but ABSENT from this
- *     frame's (the "shrinking id set" case — e.g. a dragged node removed from
+ *     frame's (the "shrinking id set" case, e.g. a dragged node removed from
  *     the graph mid-gesture). There's no per-id clean to surgically drop just
  *     that id, so the bridge falls back to the same full clean+reapply it
- *     already needs for the unknown-baseline case — cheap because this is rare
+ *     already needs for the unknown-baseline case: cheap because this is rare
  *     (an external mutation mid-gesture), not the 60fps steady state.
- * Every other frame — unchanged values, changed values, growing the id set —
+ * Every other frame (unchanged values, changed values, growing the id set)
  * never calls `cleanModifiers()` at all; `set_modifier*` is last-write-wins on
  * the Rust side, so updating a value in place needs no clean first.
  *
  * The diff compares the RESOLVED call (post `baseLocalBox`/`bodyParentOffset`),
- * not the raw `NodeComponentOverride` — a reparent-preview target change can
+ * not the raw `NodeComponentOverride`: a reparent-preview target change can
  * shift the resolved local delta even when the WORLD override itself is
  * byte-identical, so diffing the raw override would under-detect changes.
  */
@@ -94,7 +94,7 @@ export interface BaseLocalBox {
   width: number;
   height: number;
   rotation: number;
-  /** Shear in degrees — 0 for a node the model never sheared. */
+  /** Shear in degrees: 0 for a node the model never sheared. */
   skew: number;
   /** Reflection across the vertical axis. */
   flipHorizontal: boolean;
@@ -204,7 +204,7 @@ type ResolvedCall =
  * @param sink         render-core modifier surface (live: `LoadedRenderCore`).
  * @param idResolver   string node id → interned numeric id (reuse the delta
  *                     serializer's `internedId`, the SAME table the delta path +
- *                     read-back channel use — do NOT invent a second interning).
+ *                     read-back channel use: do NOT invent a second interning).
  * @param baseLocalBox string node id → committed local box (drag delta + missing
  *                     box-field fallback).
  * @param bodyParentOffset string node id → placement of the EFFECTIVE parent
@@ -232,9 +232,9 @@ export function createPresenceModifierBridge(
   // `null` = UNKNOWN baseline: this bridge has never applied a frame, so it
   // can't assume render-core's overlay maps are empty (see the module doc's
   // page-switch note). Once primed, `previous` is the exact set of resolved
-  // calls the sink was last told about — the ground truth `apply()` diffs
+  // calls the sink was last told about: the ground truth `apply()` diffs
   // against. An id absent from `previous` (a fresh Map after a real clean, or
-  // after gesture end) is simply "new", not "changed" — no clean needed for it.
+  // after gesture end) is simply "new", not "changed": no clean needed for it.
   let previous: Map<string, ResolvedCall> | null = null;
   // The gesture the `previous` map belongs to. Two gestures CAN land on
   // consecutive frames with no `null` in between (pointerup + pointerdown
@@ -356,7 +356,7 @@ export function createPresenceModifierBridge(
           previous = new Map();
           return;
         }
-        if (previous.size === 0) return; // already idle & known-clean — no-op.
+        if (previous.size === 0) return; // already idle & known-clean: no-op.
         sink.cleanModifiers(); // gesture end.
         previous = new Map();
         previousGestureId = null;
@@ -365,7 +365,7 @@ export function createPresenceModifierBridge(
         return;
       }
 
-      // Resolve every override into the concrete args its kind would send —
+      // Resolve every override into the concrete args its kind would send:
       // WITHOUT touching the sink yet, so unresolvable ids (bad id, missing
       // base) are simply absent from `current`, same as the old skip-'em logic.
       const current = new Map<string, ResolvedCall>();
@@ -447,7 +447,7 @@ export function createPresenceModifierBridge(
             gestureSwitched ||
             previousWasGroup
           ) {
-            // No per-id clean export exists (render-core audit P0 #20) — fall back
+            // No per-id clean export exists (render-core audit P0 #20): fall back
             // to the full clean+reapply, reserved for exactly these cases (unknown
             // baseline / shrink / back-to-back gesture switch with no null frame).
             sink.cleanModifiers();
@@ -501,7 +501,7 @@ function homogeneousTranslationGroup(
 
 /**
  * Resolve one node's override into the concrete args its gesture kind would
- * send to the {@link ModifierSink} — WITHOUT calling the sink. `null` when the
+ * send to the {@link ModifierSink}: WITHOUT calling the sink. `null` when the
  * override/base didn't supply enough to form a valid call.
  */
 function resolveOne(
@@ -623,7 +623,7 @@ function resolveOne(
   }
 }
 
-/** Send one resolved call to the sink — the only place that touches `sink`. */
+/** Send one resolved call to the sink: the only place that touches `sink`. */
 function dispatch(sink: ModifierSink, call: ResolvedCall): void {
   switch (call.kind) {
     case 'modifier':
@@ -656,7 +656,7 @@ function dispatch(sink: ModifierSink, call: ResolvedCall): void {
 /**
  * Field-by-field equality of two resolved calls for the same node. `kind` can
  * only differ across an intervening `null` (a gesture's kind is fixed for its
- * whole non-null presence lifetime — see the module doc), which always resets
+ * whole non-null presence lifetime; see the module doc), which always resets
  * `previous` to a fresh Map first, so a same-node kind mismatch never reaches
  * this comparison in practice; the check is still here defensively.
  */

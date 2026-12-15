@@ -82,8 +82,7 @@ export interface DraftWorkspaceLocation {
 
 /** Drafts are personal resources outside the team hierarchy. */
 export type WorkspaceLocation =
-  | DraftWorkspaceLocation
-  | ProjectWorkspaceLocation;
+  DraftWorkspaceLocation | ProjectWorkspaceLocation;
 
 export interface Workspace {
   id: WorkspaceId;

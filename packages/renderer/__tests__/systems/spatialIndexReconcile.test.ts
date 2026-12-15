@@ -22,7 +22,7 @@ beforeEach(() => {
   setIdGenerator(() => `n${++counter}`);
 });
 
-/** A point-sized search rect — returns ids whose AABB contains (x, y). */
+/** A point-sized search rect: returns ids whose AABB contains (x, y). */
 function pointRect(x: number, y: number): Bounds {
   return { x, y, width: 0, height: 0 };
 }
@@ -95,7 +95,7 @@ describe('reconcileSpatialIndex', () => {
     // Child is at its original world position.
     expect(index.search(pointRect(30, 30))).toContain(child.id);
 
-    // Move the frame by (1000, 1000). Only the FRAME id is marked dirty —
+    // Move the frame by (1000, 1000). Only the FRAME id is marked dirty:
     // the engine fires no per-descendant change, so reconcile's cascade must
     // re-derive the child's world AABB.
     g.updateComponent(frame.id, 'transform', { x: 1000, y: 1000 });

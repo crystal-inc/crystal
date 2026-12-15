@@ -10,7 +10,7 @@ import { seedTokenLibrary } from '@/features/editor/core/workspace/devTokenLibra
 /**
  * The dev Token library is data, and data with no test rots in silence: a type
  * renamed in the registry, a reference whose target moved, a composite part
- * that stopped being accepted — none of it would raise anything until someone
+ * that stopped being accepted; none of it would raise anything until someone
  * opened the panel and found half a library missing.
  *
  * So this asserts the two things that make it worth seeding at all: every

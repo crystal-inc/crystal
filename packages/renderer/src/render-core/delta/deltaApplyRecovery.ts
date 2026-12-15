@@ -18,7 +18,7 @@ import {
 import { reportDeltaApplyError } from '../instrumentation/renderInstrumentation';
 
 /**
- * Synthetic status code for an IPC transport failure — a `Promise`-returning
+ * Synthetic status code for an IPC transport failure: a `Promise`-returning
  * `applyDeltas` that REJECTED (the round-trip errored, e.g. the native host died
  * mid-call) rather than resolving to a `DeltaError`. Out of the Rust
  * `DeltaError` codes (-1..-8, -10 and -11; -9 is the uninitialized-core sentinel)
@@ -38,7 +38,7 @@ export interface DeltaRecoveryHost {
     isBulk: boolean,
     wireVersion: number,
   ): (status: number) => void;
-  /** True once the engine is torn down — a late recovery must be an inert no-op. */
+  /** True once the engine is torn down: a late recovery must be an inert no-op. */
   isDestroyed(): boolean;
   /** The sticky deployment-skew hard stop (a late recovery skips once it's set). */
   isReloadRequired(): boolean;
@@ -63,21 +63,21 @@ export interface DeltaRecoveryHost {
  *    length, whether this push was BULK) and report it to
  *    {@link reportDeltaApplyError} for the dev-tools profiler.
  * 2. If the REJECTED push was incremental, attempt EXACTLY ONE recovery: a
- *    full resync (`serializer.serializeBulk()` — the same buffer a page
+ *    full resync (`serializer.serializeBulk()`: the same buffer a page
  *    switch sends). It unconditionally rebuilds both the Rust scene pool
  *    and the tile grid, so the partial-apply state a body-level failure can
  *    leave behind (see `RenderState::apply_deltas`'s Rust-side doc comment)
  *    is never something this layer has to reconcile field-by-field.
  * 3. If the REJECTED push was already a BULK (either the top-level call or
  *    step 2's recovery attempt), there is no further retry within this
- *    call — recursion stops here (the guard against an unbounded loop). A
- *    `Magic`/`Version` code (a deployment skew — the wasm binary and the JS
+ *    call: recursion stops here (the guard against an unbounded loop). A
+ *    `Magic`/`Version` code (a deployment skew: the wasm binary and the JS
  *    bundle disagree on the wire format) can never be fixed by resyncing,
  *    so it fires {@link DeltaRecoveryHost.signalReloadRequired} instead.
  *
  * An IPC host may answer with a Promise (the status arrives after the
- * round-trip). Treat it as optimistic success for THIS frame — the frame
- * proceeds without blocking — and route a LATE negative code (or a rejected
+ * round-trip). Treat it as optimistic success for THIS frame, the frame
+ * proceeds without blocking, and route a LATE negative code (or a rejected
  * round-trip) into the SAME recovery ladder the sync path uses, on the NEXT
  * frame ({@link recoverFromLateDeltaError}). The WASM host always returns a
  * number, so that branch is inert on web.
@@ -108,8 +108,8 @@ export function applyDeltaWithRecovery(
     throw error;
   }
   // An IPC host may answer with a Promise (the status arrives after the
-  // round-trip). Treat it as optimistic success for THIS frame — the frame
-  // proceeds without blocking — and route a LATE negative code (or a rejected
+  // round-trip). Treat it as optimistic success for THIS frame, the frame
+  // proceeds without blocking, and route a LATE negative code (or a rejected
   // round-trip) into the SAME recovery ladder the sync path uses, on the NEXT
   // frame (`recoverFromLateDeltaError`). The WASM host always returns a number,
   // so this branch is inert on web.
@@ -136,7 +136,7 @@ export function applyDeltaWithRecovery(
     `render-core: apply_deltas rejected a ${isBulk ? 'BULK' : 'incremental'} delta ` +
       `(code=${status}, variant=${reason}, bufLen=${buf.byteLength}, wasBulk=${isBulk}). ` +
       (isBulk
-        ? 'This was already the recovery attempt — no further retry this call.'
+        ? 'This was already the recovery attempt: no further retry this call.'
         : 'Attempting one full re-BULK resync.'),
   );
   reportDeltaApplyError(status, reason, isBulk);
@@ -157,7 +157,7 @@ export function applyDeltaWithRecovery(
 }
 
 /**
- * Recover from a LATE async `applyDeltas` failure (Task F2-2) — a
+ * Recover from a LATE async `applyDeltas` failure (Task F2-2): a
  * `Promise`-returning host whose status arrived after the frame committed, or a
  * rejected round-trip ({@link DELTA_TRANSPORT_ERROR}). The sync path re-BULKs
  * IN-FRAME; a late error can't, so this arms the SAME ladder for the NEXT
@@ -170,8 +170,8 @@ export function applyDeltaWithRecovery(
  * A late resolution can land AFTER teardown: a live `applyDeltas` rejection
  * that drove `onHostDead` → backend fallback → `engine.destroy()` chains its
  * `-100` here one microtask later. On a destroyed engine there's nothing to
- * recover — arming a BULK / waking the loop would touch a disposed serializer
- * and scheduler — so the guard makes it an inert no-op.
+ * recover (arming a BULK / waking the loop would touch a disposed serializer
+ * and scheduler) so the guard makes it an inert no-op.
  */
 export function recoverFromLateDeltaError(
   host: DeltaRecoveryHost,

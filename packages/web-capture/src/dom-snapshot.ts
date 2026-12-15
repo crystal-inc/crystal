@@ -76,7 +76,10 @@ export interface DomSnapshotOptions {
   maxDepth: number;
   maxSnapshotBytes: number;
   stateKey: string;
-  /** globalThis key holding the Element to capture; absent = document.body. */
+  /**
+   * globalThis key holding the Element to capture; absent = document.body, or the document
+   * element of a document without a body (a standalone SVG file).
+   */
   rootKey?: string;
   /** Session-scoped DOM identities shared by the document and its local component observations. */
   identityKey?: string;
@@ -102,8 +105,11 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     (!(requested instanceof Element) || !requested.isConnected)
   )
     throw new Error('CRYSTAL_CAPTURE_ROOT_DETACHED');
+  // A standalone SVG (or other XML) document has no body: its document element is the page.
   const captureRoot: Element =
-    (requested as Element | undefined) ?? document.body;
+    (requested as Element | undefined) ??
+    document.body ??
+    document.documentElement;
   const pseudoNodes: {
     owner: Element;
     node: Element;
@@ -324,6 +330,34 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     }
   >();
   const contentScales = new Map<number, number>();
+  // Each transformed layer's own box space in document space, as painted: its parent's
+  // composed with its parent-relative `transform` (the composition `nodeWorld` makes after
+  // import). Scale is already baked into the boxes, so only translation and rotation compose.
+  const paintedWorlds = new Map<number, DOMMatrixReadOnly>();
+  const paintedWorld = (layer: DomLayer): DOMMatrixReadOnly | undefined => {
+    const box = layer.transform;
+    if (!box) return undefined;
+    const cx = box.x + box.width / 2,
+      cy = box.y + box.height / 2;
+    return (paintedWorlds.get(layer.parent) ?? new DOMMatrixReadOnly())
+      .translate(cx, cy)
+      .rotate(box.rotation)
+      .translate(-box.width / 2, -box.height / 2);
+  };
+  /** Where a layer's box starts painting in document space, transforms applied. */
+  const paintedTop = (layer: DomLayer): number => {
+    const world = paintedWorld(layer);
+    if (!world) return layer.rect.y;
+    const { width, height } = layer.transform!;
+    return Math.min(
+      ...[
+        [0, 0],
+        [width, 0],
+        [0, height],
+        [width, height],
+      ].map(([x, y]) => world.transformPoint({ x: x!, y: y! }).y),
+    );
+  };
   const transformableElement = (
     el: Element,
     cs: CSSStyleDeclaration,
@@ -1045,6 +1079,8 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       layers.length,
       layer.paintScale ?? contentScales.get(layer.parent) ?? 1,
     );
+    const world = paintedWorld(layer);
+    if (world) paintedWorlds.set(layers.length, world);
     layers.push(layer);
     elements.push(element);
     return layers.length - 1;
@@ -1329,7 +1365,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         // text and no ancestor effect can extend its paint into this viewport.
         // Keep every ancestor and still visit overflowing/fixed descendants.
         let safe = true;
-        for (let ancestor: Element | null = el; ancestor && safe; ) {
+        for (let ancestor: Element | null = el; ancestor && safe;) {
           const matrix = transforms.get(ancestor)?.matrix;
           const style = ancestor === el ? cs : getComputedStyle(ancestor);
           safe =
@@ -1541,7 +1577,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       if (which === 'before') owner.prepend(node);
       else owner.append(node);
     for (const { el } of marked) el.setAttribute(attr, '');
-    document.head.append(style);
+    (document.head ?? document.documentElement).append(style);
     // Measure layout with the supported affine orientation neutralized. Identity matrix
     // preserves CSS containing blocks; scale is baked into every descendant's geometry.
     for (const [el] of transforms) {
@@ -1560,7 +1596,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     const fullHeight = Math.max(
       innerHeight,
       root.scrollHeight,
-      document.body.scrollHeight,
+      document.body?.scrollHeight ?? 0,
     );
     const stack: { node: Node; parent: number; depth: number }[] = [
       { node: captureRoot, parent: -1, depth: 0 },
@@ -1603,7 +1639,9 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       const paintParent =
         cs.position === 'fixed' ? fixedPaintParent(parent) : parent;
       const layer = baseline(node, cs, paintParent);
-      if (layer.rect.y >= options.maxHeight) continue;
+      // Cut at the captured height where the box paints, not where it is laid out: a scaled
+      // world lays out far below the page yet paints on screen.
+      if (paintedTop(layer) >= options.maxHeight) continue;
       const rendered =
         layer.rect.width > 0 &&
         layer.rect.height > 0 &&
@@ -1611,7 +1649,26 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         cs.display !== 'contents';
       let nextParent = parent,
         terminal = false;
-      if (rendered) {
+      if (
+        !rendered &&
+        transforms.has(node) &&
+        cs.display !== 'contents' &&
+        node !== captureRoot
+      ) {
+        // A transformed box that paints nothing of its own (0×0, hidden) still moves and
+        // scales everything inside it. It stays as a frame that paints and clips nothing, so
+        // its transform and scale reach its descendants.
+        Object.assign(layer, {
+          clipsContent: false,
+          background: 'none',
+          backgroundColor: 'rgba(0, 0, 0, 0)',
+          boxShadow: 'none',
+          filter: 'none',
+          backdropFilter: 'none',
+          borders: layer.borders.map((border) => ({ ...border, width: 0 })),
+        });
+        nextParent = add(layer, node);
+      } else if (rendered) {
         if (depth >= options.maxDepth) {
           layer.kind = 'image';
           layer.rasterReason = 'DOM nesting exceeds the editable depth budget';

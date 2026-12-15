@@ -82,7 +82,7 @@ export function createViewportPort(surface: WorkspaceSurface): ViewportPort {
 
     focusBounds(nodeIds) {
       // The port method is sync (void); the rendered-bounds reads are async, so
-      // fire-and-forget — matching figma's non-awaited `scrollAndZoomIntoView`. The
+      // fire-and-forget, matching figma's non-awaited `scrollAndZoomIntoView`. The
       // `nodeIds` are plain strings; the engine's `NodeId` is a string alias, so
       // no cast is needed. A rejected read surfaces via `.catch` (never-silent).
       void (async () => {

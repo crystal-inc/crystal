@@ -425,7 +425,7 @@ test('Mac2 activates property controls within the visible Inspector viewport', a
 
   // `click()` only activates the control, so it asks for the Inspector as its
   // scroll container and nothing more. Asking for focus would claim something a
-  // button-like control does not need — `setValue`, which types, asks for it.
+  // button-like control does not need: `setValue`, which types, asks for it.
   assert.deepEqual(activations, [
     { element: property, options: { scrollContainer: inspector } },
   ]);
@@ -433,7 +433,7 @@ test('Mac2 activates property controls within the visible Inspector viewport', a
 
 test('a property edit asks to hold focus; opening a chooser does not', async () => {
   // Typing follows an edit, and naming a control activates a web input without
-  // focusing it — so the edit says why it must be aimed at. Opening a chooser
+  // focusing it, so the edit says why it must be aimed at. Opening a chooser
   // says nothing, because a click never leaves a button holding focus and
   // claiming otherwise would make it fail when the rect cannot be reached.
   const activations: unknown[] = [];

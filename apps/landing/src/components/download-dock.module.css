@@ -1,0 +1,115 @@
+/* A Mac's Dock over the downloads (download-dock.tsx), in units of --icon:
+   one place's width. Each icon is drawn as macOS draws it, its face inset
+   from the edges of its place. */
+
+.stage {
+  display: grid;
+  justify-items: center;
+  gap: 48px;
+  width: 100%;
+}
+
+.dock {
+  --icon: clamp(72px, 6.4vw, 96px);
+
+  display: flex;
+  align-items: flex-end;
+  gap: calc(var(--icon) * 0.04);
+  padding: calc(var(--icon) * 0.1) calc(var(--icon) * 0.16);
+  border-radius: calc(var(--icon) * 0.42);
+  background: rgb(240 240 236 / 78%);
+  box-shadow:
+    inset 0 0 0 1px rgb(10 10 13 / 7%),
+    inset 0 1px 0 rgb(255 255 255 / 70%),
+    0 18px 40px -16px rgb(10 10 13 / 22%),
+    0 2px 6px rgb(10 10 13 / 5%);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+  animation: rise 700ms var(--motion-out) both;
+}
+
+.place {
+  position: relative;
+  display: grid;
+  width: var(--icon);
+  height: var(--icon);
+  flex: none;
+  place-items: center;
+  transform-origin: 50% 100%;
+  transition:
+    scale 260ms var(--motion-out),
+    translate 260ms var(--motion-out);
+}
+
+.icon {
+  width: 100%;
+  height: 100%;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* Running: the dot under an open app. */
+.crystal::after {
+  content: '';
+  position: absolute;
+  bottom: calc(var(--icon) * -0.07);
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgb(10 10 13 / 55%);
+  translate: -50% 0;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* Magnified under the pointer, its neighbours a little less. */
+  .place:hover {
+    scale: 1.32;
+    translate: 0 -6px;
+  }
+
+  .place:has(+ .place:hover),
+  .place:hover + .place {
+    scale: 1.14;
+    translate: 0 -2px;
+  }
+
+  .stage:has(a:hover) .icon {
+    animation: bounce 1200ms ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock {
+    animation: none;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+
+@keyframes bounce {
+  0%,
+  50%,
+  100% {
+    translate: 0 0;
+  }
+
+  20% {
+    translate: 0 calc(var(--icon) * -0.42);
+  }
+}
+
+@media (max-width: 640px) {
+  .stage {
+    gap: 40px;
+  }
+
+  .dock {
+    --icon: 58px;
+  }
+}

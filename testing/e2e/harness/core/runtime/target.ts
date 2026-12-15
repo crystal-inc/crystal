@@ -30,8 +30,8 @@ interface TargetDefinition {
   /**
    * The product rendering backend. `wasm` = render-core over WebGL (web);
    * `metal` = render-core native over Metal (macOS AND iOS share this backend).
-   * `skia-gl` is a PLACEHOLDER for the not-yet-built Android render-core backend
-   * — revise it the moment an Android product renderer ships (there is no
+   * `skia-gl` is a PLACEHOLDER for the not-yet-built Android render-core backend:
+   * revise it the moment an Android product renderer ships (there is no
    * Android product host today; see `packagedAppPath`).
    */
   renderer: 'wasm' | 'metal' | 'skia-gl';
@@ -146,7 +146,7 @@ export function supportsCapability(
 
 /**
  * Thrown when a scenario asks for a capability the current target cannot honor.
- * Never silently emulated — e.g. a multi-touch pinch on a mouse-keyboard target
+ * Never silently emulated, e.g. a multi-touch pinch on a mouse-keyboard target
  * fails loudly instead of being faked with mouse input.
  */
 export class CapabilityUnavailableError extends Error {
@@ -166,7 +166,7 @@ export class CapabilityUnavailableError extends Error {
 /**
  * The complete, order-stable runtime enumeration of `E2ETarget["os"]`. Derived
  * from a `Record<E2ETarget["os"], true>` so adding an os to the union WITHOUT
- * adding it here is a compile error — the single source registries key off (the
+ * adding it here is a compile error: the single source registries key off (the
  * locator-strategy registry in `element.ts`, and this file's target set) are
  * checked against it at runtime, so a new os can't slip in half-wired.
  */
@@ -202,7 +202,7 @@ let activeTarget: Readonly<E2ETarget> | undefined;
 
 /**
  * Register the target this WDIO run drives. Called from the target-specific
- * config at construction time. The passed OBJECT is the single source of truth —
+ * config at construction time. The passed OBJECT is the single source of truth:
  * no id round-trip, no environment cross-check.
  */
 export function setActiveTarget(target: Readonly<E2ETarget>): void {
@@ -210,7 +210,7 @@ export function setActiveTarget(target: Readonly<E2ETarget>): void {
 }
 
 /**
- * Register `target` as active and return it — the one call a target config
+ * Register `target` as active and return it; the one call a target config
  * makes: `const target = configureTarget(WEB_TARGET)`.
  */
 export function configureTarget(
@@ -238,7 +238,7 @@ export function currentTarget(): Readonly<E2ETarget> {
 // ── Packaged-native app path ─────────────────────────────────────────────────
 //
 // A packaged-native target's application bundle is produced out-of-band by that
-// target's e2e build script, but its LOCATION is fixed by the toolchain — a
+// target's e2e build script, but its LOCATION is fixed by the toolchain: a
 // deterministic path under the monorepo build output. So it is DERIVED here from
 // the repo root + build mode, never passed in and never read from an env var.
 
@@ -347,7 +347,7 @@ export function requireWebAppArtifact({
   });
 }
 
-/** Which build the app-path resolves — the config passes this deliberately. */
+/** Which build the app-path resolves: the config passes this deliberately. */
 export type BuildMode = 'debug' | 'release';
 
 /**
@@ -363,19 +363,19 @@ export type BuildMode = 'debug' | 'release';
  *   generated yet, so this is the expected Tauri Gradle output location.
  *
  * INTENTIONALLY `Partial` (unlike a compile-total `Record<E2ETarget["id"], …>`):
- * a non-native os (web) has NO packaged application bundle — it is served as
- * static `dist` — so the missing `web-chromium-wasm` row is correct, not a gap.
- * The contract is enforced at RUNTIME instead — `requirePackagedApp` /
+ * a non-native os (web) has NO packaged application bundle (it is served as
+ * static `dist`) so the missing `web-chromium-wasm` row is correct, not a gap.
+ * The contract is enforced at RUNTIME instead: `requirePackagedApp` /
  * `packagedAppPath` throw naming the target when one with no bundle is asked for
  * a path.
  */
 const PACKAGED_APP_BUILD_OUTPUT = {
   'macos-metal': (mode: BuildMode) =>
     `apps/native/src-tauri/target/${mode}/bundle/macos/Crystal.app`,
-  // UNVERIFIED — expected Xcode simulator product path for a Tauri iOS build.
+  // UNVERIFIED: expected Xcode simulator product path for a Tauri iOS build.
   'ios-simulator': (mode: BuildMode) =>
     `apps/native/src-tauri/gen/apple/build/Build/Products/${mode === 'debug' ? 'Debug' : 'Release'}-iphonesimulator/crystal.app`,
-  // UNVERIFIED — expected Gradle APK output for a Tauri Android build.
+  // UNVERIFIED: expected Gradle APK output for a Tauri Android build.
   'android-emulator': (mode: BuildMode) =>
     `apps/native/src-tauri/gen/android/app/build/outputs/apk/universal/${mode}/app-universal-${mode}.apk`,
 } as const satisfies Partial<
@@ -389,7 +389,7 @@ const PACKAGED_NATIVE_TARGET_IDS = Object.keys(
 ) as PackagedNativeTargetId[];
 
 /**
- * The e2e build script that produces each packaged-native target's bundle —
+ * The e2e build script that produces each packaged-native target's bundle:
  * named in the fail-fast error so an absent artifact tells you exactly what to
  * run. iOS/Android E2E build scripts do not exist yet; these names describe the
  * commands the live platform proof must add after verifying real outputs.
@@ -421,7 +421,7 @@ export interface PackagedAppPathOptions {
 
 /**
  * Resolve a packaged-native target's app-bundle path from the deterministic
- * build-output location. PURE — path arithmetic only, no filesystem access.
+ * build-output location. PURE: path arithmetic only, no filesystem access.
  * Throws for a target that has no packaged bundle (e.g. web, which is served as
  * static `dist` and has no binary).
  */
@@ -458,7 +458,7 @@ export type RequirePackagedAppOptions = PackagedAppPathOptions &
 
 /**
  * Resolve the packaged app path AND fail fast when the artifact is absent on
- * disk — throwing an error that names the expected path AND the build script to
+ * disk, throwing an error that names the expected path AND the build script to
  * run. Called from the target config's `onPrepare` hook (before Appium starts),
  * so a missing build surfaces as an actionable message instead of an opaque
  * driver error mid-session. Replaces the old "missing env var" fail-fast.

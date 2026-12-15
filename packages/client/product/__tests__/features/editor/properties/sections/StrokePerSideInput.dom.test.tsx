@@ -4,14 +4,14 @@ import {
   PropertyPanelSelectionHarness,
 } from '@test/_sceneTargetTestUtils';
 /**
- * Per-side rectangle stroke authoring — the property-panel UI that mirrors the
+ * Per-side rectangle stroke authoring: the property-panel UI that mirrors the
  * per-corner radius toggle. A rect stroke can flip its uniform width into four
  * independent top/right/bottom/left widths and back, each side individually
  * editable + token-bindable (`{ kind:'borderSide', side, aspect:'width' }`).
  *
  * These tests drive the REAL `StrokeInputs` the way a user does (click the
  * link/unlink toggle, type into a side input) and assert against the committed
- * scene weight — not spies. Per-side is rect-only, so the toggle must be ABSENT
+ * scene weight, not spies. Per-side is rect-only, so the toggle must be ABSENT
  * for a non-rect node and for a mixed multi-selection.
  */
 import { uniformValue, perSideValue } from '@repo/shared';
@@ -68,7 +68,7 @@ async function setupStroke(
   return { doc, user, nodeId: node.id };
 }
 
-describe('StrokeInputs — per-side rectangle stroke', () => {
+describe('StrokeInputs: per-side rectangle stroke', () => {
   afterEach(() => {
     cleanup();
     clearLiveTestScene();

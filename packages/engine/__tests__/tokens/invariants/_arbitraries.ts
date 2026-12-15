@@ -10,7 +10,7 @@ import type {
   ColorSpace,
 } from '../../../src/tokens/types';
 
-/** Bare token path — letters/digits/underscore/hyphen, dot-separated. */
+/** Bare token path: letters/digits/underscore/hyphen, dot-separated. */
 export const arbPath = fc
   .array(
     fc
@@ -57,25 +57,25 @@ const arbColorSpace: fc.Arbitrary<ColorSpace> = fc.constantFrom(
 );
 
 export const arbColorModifier: fc.Arbitrary<ColorModifier> = fc.oneof(
-  fc
-    .tuple(arbSource, arbColorSpace)
-    .map(
-      ([value, space]): ColorModifier => ({ type: 'lighten', value, space }),
-    ),
+  fc.tuple(arbSource, arbColorSpace).map(([value, space]): ColorModifier => ({
+    type: 'lighten',
+    value,
+    space,
+  })),
   fc
     .tuple(arbSource, arbColorSpace)
     .map(([value, space]): ColorModifier => ({ type: 'darken', value, space })),
   fc
     .tuple(arbSource, arbColorSpace)
     .map(([value, space]): ColorModifier => ({ type: 'alpha', value, space })),
-  fc.tuple(arbSource, arbColorSpace, arbSource).map(
-    ([value, space, color]): ColorModifier => ({
+  fc
+    .tuple(arbSource, arbColorSpace, arbSource)
+    .map(([value, space, color]): ColorModifier => ({
       type: 'mix',
       value,
       space,
       color,
-    }),
-  ),
+    })),
 );
 
 const arbEffectPart: fc.Arbitrary<EffectPart> = fc
@@ -104,13 +104,12 @@ export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
   // Color with optional modifier
   fc
     .tuple(arbSource, fc.option(arbColorModifier, { nil: undefined }))
-    .map(
-      ([source, modifier]): TokenValue =>
-        modifier === undefined
-          ? { type: 'color', source }
-          : { type: 'color', source, modifier },
+    .map(([source, modifier]): TokenValue =>
+      modifier === undefined
+        ? { type: 'color', source }
+        : { type: 'color', source, modifier },
     ),
-  // Composite — typography (parts)
+  // Composite: typography (parts)
   fc
     .record({
       fontFamily: fc.option(arbSource, { nil: undefined }),
@@ -118,11 +117,12 @@ export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
       fontWeight: fc.option(arbSource, { nil: undefined }),
     })
     .map((parts): TokenValue => ({ type: 'typography', parts })),
-  // Composite — typography (whole-source ref)
-  arbReferenceForm.map(
-    (source): TokenValue => ({ type: 'typography', source }),
-  ),
-  // Composite — border (parts)
+  // Composite: typography (whole-source ref)
+  arbReferenceForm.map((source): TokenValue => ({
+    type: 'typography',
+    source,
+  })),
+  // Composite: border (parts)
   fc
     .record({
       color: fc.option(arbSource, { nil: undefined }),
@@ -130,17 +130,15 @@ export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
       style: fc.option(arbSource, { nil: undefined }),
     })
     .map((parts): TokenValue => ({ type: 'stroke', parts })),
-  // Composite — one effect
+  // Composite: one effect
   arbEffectPart.map((parts): TokenValue => ({ type: 'effect', parts })),
   fc
     .tuple(
       fc.constantFrom<'blur' | 'backgroundBlur'>('blur', 'backgroundBlur'),
       arbSource,
     )
-    .map(
-      ([type, radius]): TokenValue => ({
-        type: 'effect',
-        parts: { type, radius },
-      }),
-    ),
+    .map(([type, radius]): TokenValue => ({
+      type: 'effect',
+      parts: { type, radius },
+    })),
 );

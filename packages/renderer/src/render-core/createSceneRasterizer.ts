@@ -1539,8 +1539,7 @@ function createSceneRasterizerLifecycle(
       }
 
       let rawSessionValue:
-        | SceneRasterizerHostSessionV1
-        | Promise<SceneRasterizerHostSessionV1>;
+        SceneRasterizerHostSessionV1 | Promise<SceneRasterizerHostSessionV1>;
       try {
         phase('session', 'async');
         invocationAt = performance.now();
