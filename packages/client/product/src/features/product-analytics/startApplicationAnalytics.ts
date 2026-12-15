@@ -123,9 +123,6 @@ export function startApplicationAnalytics(
       return createAccountApiClient({ session, userId }).productAnalytics;
     },
     changed: updateBrowser,
-    // Early access: every remote build shares by default, without asking at start. Opting
-    // out stays in Settings → Privacy.
-    shareByDefault: env.VITE_ANALYTICS_MODE === 'remote',
   });
   const stopPrivacy = installAnalyticsPrivacy(privacy);
   const storageChanged = (event: StorageEvent) =>
