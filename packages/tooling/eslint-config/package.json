@@ -24,7 +24,7 @@
     "eslint-plugin-only-warn": "^1.2.1",
     "eslint-plugin-react": "catalog:eslint-9",
     "eslint-plugin-react-hooks": "catalog:eslint-9",
-    "eslint-plugin-turbo": "^2.11.13",
+    "eslint-plugin-turbo": "^2.11.14",
     "globals": "^17.15.0",
     "typescript": "catalog:typescript-5",
     "typescript-eslint": "catalog:eslint-9"
