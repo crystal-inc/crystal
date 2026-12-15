@@ -2,7 +2,11 @@ import {
   mainCanvasViewState,
   type CanvasViewStatePorts,
 } from '../../engine/canvasStateBinding';
-import type { Bounds, ViewportState } from '@repo/engine/geometry';
+import {
+  getUnionWorldBounds,
+  type Bounds,
+  type ViewportState,
+} from '@repo/engine/geometry';
 import {
   getFramingBounds,
   type LocalScene,
@@ -29,6 +33,11 @@ export interface FocusNodesGeometrySource {
   getTextLayoutMetricsProvider(): TextLayoutMetricsProvider | null;
 }
 
+type BoundsMeasure = (
+  graph: SceneGraphLike,
+  ids: readonly string[],
+) => Bounds | null;
+
 /**
  * The caller supplies its view geometry to include drawn layout, previews and measured instances.
  * Canonical geometry is used when that view has no matching renderer projection.
@@ -39,6 +48,8 @@ export interface FocusNodesGeometrySource {
  * frames what the page paints). Mirror of `createPresetFrameFromViewport`'s session-state
  * pattern: read viewport-side state, delegate to engine primitives, write
  * back via the viewport store's `animateTo`.
+ * If descendant projection cannot complete, the requested layers' world bounds
+ * can still frame the camera when their own projection succeeds.
  *
  * This function's own job is the RESOLUTION: ids to a world rectangle; the framing itself belongs
  * to `focusBounds`, which callers holding a rectangle already (a projected overlay, a measured
@@ -54,10 +65,7 @@ export function focusNodes(
   ids: readonly string[],
   ports: CanvasViewStatePorts = mainCanvasViewState,
   geometry?: FocusNodesGeometrySource | null,
-  measure: (
-    graph: SceneGraphLike,
-    ids: readonly string[],
-  ) => Bounds | null = getFramingBounds,
+  measure: BoundsMeasure = getFramingBounds,
 ): ViewportState | null {
   if (ids.length === 0) return null;
   const graph = ports.scene.getState().graph;
@@ -67,27 +75,40 @@ export function focusNodes(
   const effective = localScene?.isBasedOn(graph)
     ? effectiveSceneGraph(graph, localScene)
     : graph;
-  const textProjection = source
-    ? createInstanceTextLayoutProjection(
-        source.getTextLayoutMetricsProvider(),
-        MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
-      )
-    : undefined;
-  const drawn = source
-    ? resolvedInstanceGeometryGraph({
-        pageId: source.state.getActivePageId(),
-        graph: effective,
-        components: source.state.getComponentIndex(),
-        textProjection,
-      })
-    : null;
-  const bounds = measure(drawn ?? effective, ids);
+  let bounds = source
+    ? measureDrawnBounds(effective, ids, source, measure)
+    : measure(effective, ids);
+  if (bounds === undefined && source) {
+    // Give the requested layers their own admission budget. Measuring paint
+    // reach may have visited a descendant whose layout cannot be resolved.
+    bounds = measureDrawnBounds(effective, ids, source, getUnionWorldBounds);
+  }
+  return bounds ? focusBounds(bounds, ports) : null;
+}
+
+/** A refused/incomplete projection is undefined. A measured empty region is null. */
+function measureDrawnBounds(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+  source: FocusNodesGeometrySource,
+  measure: BoundsMeasure,
+): Bounds | null | undefined {
+  const textProjection = createInstanceTextLayoutProjection(
+    source.getTextLayoutMetricsProvider(),
+    MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+  );
+  const drawn = resolvedInstanceGeometryGraph({
+    pageId: source.state.getActivePageId(),
+    graph,
+    components: source.state.getComponentIndex(),
+    textProjection,
+  });
+  const bounds = measure(drawn, ids);
   if (
-    !bounds ||
     textProjection?.deferredInstanceIds.size ||
     textProjection?.refusedKeys.size ||
-    drawn?.rejectedInstanceId()
+    drawn.rejectedInstanceId()
   )
-    return null;
-  return focusBounds(bounds, ports);
+    return undefined;
+  return bounds;
 }

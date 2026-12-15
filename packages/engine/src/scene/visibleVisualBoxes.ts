@@ -1,8 +1,5 @@
 import { createNodeWorldAffineReader } from '../geometry/affine';
-import {
-  getNodeRotatedVisualBounds,
-  padVisualBounds,
-} from '../geometry/bounds';
+import { padVisualBounds } from '../geometry/bounds';
 import type { Bounds } from '../geometry/types';
 import { getNodeWorldCornerBounds } from '../geometry/worldCorners';
 import { isInertContainer, type BaseNode } from '../nodes';
@@ -58,16 +55,7 @@ export function* visibleVisualBoxes(
   graph: SceneGraphLike,
   startIds: readonly string[],
 ): Generator<Bounds> {
-  yield* paintedSubtreeBoxes(
-    {
-      getNode: (id) => graph.getNode(id),
-      getParent: (id) => graph.getParent(id),
-      getChildIds: (id) => graph.getChildIds(id),
-      cornerBounds: (id) => getNodeWorldCornerBounds(graph, id),
-      visualBounds: (_node, id) => getNodeRotatedVisualBounds(graph, id),
-    },
-    startIds,
-  );
+  yield* paintedSubtreeBoxes(createVisualBoxQuery(graph), startIds);
 }
 
 export function* framingVisualBoxes(

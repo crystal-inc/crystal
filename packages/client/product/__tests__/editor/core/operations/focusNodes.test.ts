@@ -184,12 +184,13 @@ describe('focusNodes', () => {
   });
 
   it.each([
-    { count: 1, refused: false },
-    { count: 60, refused: false },
-    { count: 1, refused: true },
+    { count: 1, refused: false, frameSelected: false },
+    { count: 60, refused: false, frameSelected: false },
+    { count: 1, refused: true, frameSelected: false },
+    { count: 1, refused: true, frameSelected: true },
   ])(
-    'fits complete measured instance geometry or leaves the camera unchanged when refused ($count instances, refused: $refused)',
-    ({ count, refused }) => {
+    'fits drawn instance geometry when available and handles text refusal ($count instances, refused: $refused, frame selected: $frameSelected)',
+    ({ count, refused, frameSelected }) => {
       const graph = doc!.getPages()[0]!.sceneGraph;
       const set = createTestNode('frame', {
         componentSet: { defaultVariantId: 'variant', variantAxes: [] },
@@ -217,12 +218,24 @@ describe('focusNodes', () => {
       text.components.text!.autoResize = 'auto-both';
       setPlainTextOnYFragment(text.components.text!.doc, 'Base');
       graph.addNode({ ...text, id: 'label' }, 'variant');
+      const frameBounds = box(350, 760, 300, 120);
+      if (frameSelected) {
+        graph.addNode({
+          ...createTestNode('frame', {
+            transform: frameBounds,
+            children: { clipContent: true },
+          }),
+          id: 'frame',
+        });
+      }
       const ids: string[] = [];
       for (let index = 0; index < count; index++) {
         const instance = createInstanceNode({
           componentSetId: 'set',
           variantId: 'variant',
-          transform: box(400, 800 + index * 60, 30, 20),
+          transform: frameSelected
+            ? box(50, 40, 30, 20)
+            : box(400, 800 + index * 60, 30, 20),
         });
         instance.components.instanceOverrides = {
           properties: [
@@ -241,7 +254,7 @@ describe('focusNodes', () => {
           ],
         };
         const id = `instance-${index}`;
-        graph.addNode({ ...instance, id });
+        graph.addNode({ ...instance, id }, frameSelected ? 'frame' : null);
         ids.push(id);
       }
       const metrics: TextLayoutMetricsProvider = {
@@ -259,22 +272,24 @@ describe('focusNodes', () => {
       };
 
       focusNodes(
-        ids,
+        frameSelected ? ['frame'] : ids,
         mainCanvasViewState,
         geometrySource(new LocalScene(graph), metrics),
       );
 
-      if (refused) {
+      if (refused && !frameSelected) {
         expect(animated).toEqual([]);
         return;
       }
       const fitted = fitBoundsToViewport(
-        {
-          x: 400,
-          y: 800,
-          width: count > 1 ? 1010 : 130,
-          height: (count - 1) * 60 + 50,
-        },
+        frameSelected
+          ? frameBounds
+          : {
+              x: 400,
+              y: 800,
+              width: count > 1 ? 1010 : 130,
+              height: (count - 1) * 60 + 50,
+            },
         { width: 800, height: 600 },
       );
       expect(animated).toEqual([

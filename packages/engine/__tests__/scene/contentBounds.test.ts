@@ -50,6 +50,41 @@ describe('getVisibleContentBounds', () => {
     expect(unclipped.height).toBeGreaterThan(clipBounds.height);
   });
 
+  it('uses a bounded number of graph reads per layer when fitting nested clipping frames', () => {
+    const graph = createStandaloneSceneGraph();
+    const depth = 200;
+    let parentId = null;
+    for (let index = 0; index < depth; index++) {
+      const frame = createNode('frame', { children: { clipContent: true } });
+      graph.addNode(frame, parentId);
+      parentId = frame.id;
+    }
+
+    let reads = 0;
+    const countedGraph = Object.assign(Object.create(graph) as SceneGraphLike, {
+      getNode(id: string) {
+        reads++;
+        return graph.getNode(id);
+      },
+      getParent(id: string) {
+        reads++;
+        return graph.getParent(id);
+      },
+      getChildIds(id: string | null) {
+        reads++;
+        return graph.getChildIds(id);
+      },
+    });
+
+    expect(getVisibleContentBounds(countedGraph)).toEqual({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    });
+    expect(reads).toBeLessThanOrEqual(4 * depth);
+  });
+
   it('reports no content for an empty page', () => {
     expect(getVisibleContentBounds(createStandaloneSceneGraph())).toBeNull();
   });
