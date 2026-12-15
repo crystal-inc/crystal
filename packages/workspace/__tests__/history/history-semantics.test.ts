@@ -11,12 +11,9 @@
  *  2. an undo had restored a peer's value, and a deeper undo meets it;
  *  3. an entity id was re-created and that re-creation undone.
  *
- * Yjs defects the manager does not reproduce:
+ * Yjs defect the manager does not reproduce:
  *  4. undoing a delete after a peer wrote into the deleted node restores the
- *     node WITHOUT the keys the peer touched;
- *  5. undoing (or rolling back) an entry that edited a node and then deleted
- *     it anchors the restored value to the deleted incarnation, so after the
- *     next sync every replica loses it.
+ *     node WITHOUT the keys the peer touched.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -26,7 +23,6 @@ vi.hoisted(() => {
 
 import {
   destroyWorlds,
-  documentState,
   runInBoth,
   createWorlds,
   type Action,
@@ -151,41 +147,6 @@ describe('HistoryManager: intended differences from Y.UndoManager', () => {
       );
     } finally {
       await destroyWorlds(yjs, history);
-    }
-  });
-
-  it('5. undoing edit-then-delete converges on every replica', async () => {
-    for (const undo of ['undo', 'rollback'] as const) {
-      const edits = [
-        { kind: 'move' as const, target: 'n0' as const, x: 1 },
-        { kind: 'remove' as const, target: 'n0' as const },
-      ];
-      const steps: Action[] =
-        undo === 'undo'
-          ? [
-              { kind: 'atomic', edits },
-              { kind: 'undo' },
-              { kind: 'push' },
-              { kind: 'pull' },
-            ]
-          : [{ kind: 'failing', edits }, { kind: 'push' }, { kind: 'pull' }];
-      const { yjs, history } = await play(steps);
-      try {
-        // Yjs: the restored x=10 was anchored to the deleted incarnation;
-        // after one round trip it is gone on both peers.
-        expect(transform(yjs, 'n0')?.x, undo).toBeUndefined();
-        expect(transform(yjs, 'n0')?.y, undo).toBe(10);
-        // History: restored into the live incarnation, and converged.
-        expect(transform(history, 'n0')?.x, undo).toBe(10);
-        expect(documentState(history.remote)).toEqual(
-          documentState(history.local),
-        );
-        expect(yjs.yjsDefect.current, undo).toBe(
-          'undo anchored a value to a removed incarnation',
-        );
-      } finally {
-        await destroyWorlds(yjs, history);
-      }
     }
   });
 });

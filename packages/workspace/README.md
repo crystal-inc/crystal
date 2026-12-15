@@ -372,11 +372,9 @@ which keeps a test-only `Y.UndoManager` oracle, `_yjsUndoOracle.ts`, injected th
 `WorkspaceTesting.openFromUpdate`'s undo factory): the manager judges the store's state
 where Yjs judges item history: a peer storing the value we wrote does not make our undo
 dead; a peer value restored by our own undo is not overwritten by a deeper undo; a
-re-created and undone id does not block restoring the original. It also avoids two Yjs
-defects: undoing a delete after a peer wrote into the deleted node restores the node
-without the keys the peer touched, and undoing (or rolling back) an edit-then-delete entry
-anchors the restored value to the removed incarnation, so every replica loses it after the
-next sync.
+re-created and undone id does not block restoring the original. It also avoids a Yjs
+defect: undoing a delete after a peer wrote into the deleted node restores the node
+without the keys the peer touched.
 
 ### `atomicWithStackItemMeta(doc, label, patchMeta, fn)`
 
