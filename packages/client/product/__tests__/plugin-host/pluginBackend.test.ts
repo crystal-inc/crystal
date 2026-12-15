@@ -35,6 +35,7 @@ import {
 } from '@crystal/universal-plugin/session';
 import {
   colorVariable,
+  linearGradient,
   nodeId,
   variableRef,
   variableSetRef,
@@ -842,6 +843,78 @@ describe('createPluginBackend / openPlugin: a real plugin over a WorkspaceTestin
       'multiply',
     );
     expect(snapshot).not.toHaveBeenCalled();
+  });
+
+  it('keeps Crystal 1.0.0 RPC paint angles and applies CSS angles for the current SDK', async () => {
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const legacy = createTestNode('rect');
+    const current = createTestNode('rect');
+    graph.addNode(legacy);
+    graph.addNode(current);
+    const artifact = {
+      pluginId: 'plugin.gradients',
+    } as InstalledPluginArtifact;
+    const dispatch = vi.fn(
+      createPluginRpcDispatcher({
+        backend: createPluginBackend(surface, {
+          pluginId: artifact.pluginId,
+          doc,
+        }),
+        artifact,
+      }),
+    );
+    const stops = [
+      { color: '#000000', position: 0 },
+      { color: '#ffffff', position: 1 },
+    ];
+    const nativeAngle = (id: string) => {
+      const paint = graph.getNode(id)?.components.fills?.fills[0]?.paint;
+      return paint?.type === 'linear-gradient' ? paint.angle : undefined;
+    };
+
+    // The guest at fb96bb468f sends neutral operations unchanged.
+    const legacyPaint = { type: 'linear-gradient', angle: 0, stops };
+    await expect(
+      dispatch('workspace.applyOperations', {
+        label: 'Legacy gradients',
+        operations: [
+          { kind: 'set-fills', ref: legacy.id, value: [legacyPaint] },
+          {
+            kind: 'create',
+            ref: 'legacy-gradient',
+            nodeKind: 'rect',
+            config: { name: 'Legacy gradient', fills: [legacyPaint] },
+          },
+        ],
+      }),
+    ).resolves.toEqual({ warnings: [] });
+    const created = [...graph.getAllNodes().values()].find(
+      (node) => node.name === 'Legacy gradient',
+    );
+    expect(created).toBeDefined();
+    expect(nativeAngle(created!.id)).toBe(0);
+    expect(nativeAngle(legacy.id)).toBe(0);
+
+    await expect(
+      createCrystalRpcBackend(dispatch).commit('CSS gradient', [
+        {
+          kind: 'set-fills',
+          ref: nodeId(current.id),
+          value: [linearGradient({ angle: 0, stops })],
+        },
+      ]),
+    ).resolves.toEqual([]);
+    expect(dispatch).toHaveBeenLastCalledWith('workspace.applyOperations', {
+      label: 'CSS gradient',
+      operations: [
+        {
+          kind: 'set-fills',
+          ref: current.id,
+          value: [{ type: 'linear-gradient', angle: -90, stops }],
+        },
+      ],
+    });
+    expect(nativeAngle(current.id)).toBe(-90);
   });
 
   it('rolls back earlier writes when an applicable component property action fails', async () => {

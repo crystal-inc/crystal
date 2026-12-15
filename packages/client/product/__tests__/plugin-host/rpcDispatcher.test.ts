@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { installDevTrace } from '@repo/shared';
 import type { SessionBackend } from '@crystal/universal-plugin/session';
 import { nodeId } from '@crystal/universal-plugin';
 import type {
@@ -47,7 +48,11 @@ function decodeCrystal100Warnings(response: JsonValue): JsonValue[] {
 }
 
 describe('createPluginRpcDispatcher', () => {
-  it('lets released bundles decode commit warnings and delivers additional fields to current bundles', async () => {
+  it('keeps the released warning response readable and traces additional warnings on the host', async ({
+    onTestFinished,
+  }) => {
+    const trace = installDevTrace();
+    onTestFinished(() => trace.dispose());
     const warnings = [
       {
         host: 'crystal',
@@ -86,6 +91,16 @@ describe('createPluginRpcDispatcher', () => {
       operations: [...operations],
     });
     expect(decodeCrystal100Warnings(response)).toEqual([warnings[0]]);
+    expect(trace.entries).toEqual([
+      expect.objectContaining({
+        event: 'workspace.plugin-commit-warnings',
+        details: {
+          pluginId: artifact.pluginId,
+          count: 2,
+          fields: ['textStructure', 'componentProperty'],
+        },
+      }),
+    ]);
     await expect(
       createCrystalRpcBackend(dispatch).commit('Edit', [...operations]),
     ).resolves.toEqual(warnings);

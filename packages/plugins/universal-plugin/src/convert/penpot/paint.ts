@@ -27,7 +27,8 @@ function neutralStopToPenpot(s: NeutralStop): PenpotStop {
  * - `solid` → `{ fillColor, fillOpacity }`, folding the paint-level opacity into
  *   the hex's own alpha.
  * - `linear-gradient` → `fillColorGradient` with `type: 'linear'`, box-normalized
- *   [0,1] endpoints from the CSS angle, and per-stop color+opacity+offset.
+ *   [0,1] endpoints from the CSS angle, per-stop color+opacity+offset, and
+ *   separate fill opacity.
  * - `radial-gradient` → the SAME shape with `type: 'radial'`: Penpot supports
  *   radial gradients NATIVELY, so this is a real conversion (unlike Figma, which
  *   throws here). Endpoints default to a box-centered radial; only the stops are
@@ -74,6 +75,9 @@ export function convertPaintToPenpot(
       }
       return {
         value: {
+          ...(paint.opacity === undefined
+            ? {}
+            : { fillOpacity: paint.opacity }),
           fillColorGradient: {
             type: 'linear',
             ...points,
@@ -93,6 +97,9 @@ export function convertPaintToPenpot(
         paint.radius.y === 0.5;
       return {
         value: {
+          ...(paint.opacity === undefined
+            ? {}
+            : { fillOpacity: paint.opacity }),
           fillColorGradient: {
             type: 'radial',
             startX: 0.5,

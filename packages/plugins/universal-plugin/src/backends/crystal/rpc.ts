@@ -9,6 +9,7 @@ import {
 } from '../../ir/operation';
 import type { HostBackend } from '../HostBackend';
 import { createCrystalCapabilities } from './capabilities';
+import { encodeCrystalRpcOperations } from './compatibility/index';
 
 export type CrystalRpc = (
   method: string,
@@ -144,7 +145,7 @@ export function createCrystalRpcBackend(rpc: CrystalRpc): HostBackend {
       const response = record(
         await rpc('workspace.applyOperations', {
           label,
-          operations,
+          operations: encodeCrystalRpcOperations(operations),
         } as unknown as JsonValue),
       );
       if (

@@ -29,7 +29,7 @@ import { crystalRGBAToHex, hexToCrystalRGBA } from './color';
  * this package imports nothing from the editor (license boundary), so the
  * cross-host test pins it against the Penpot and Figma converters instead.
  */
-const CRYSTAL_ANGLE_OFFSET = 90;
+export const CRYSTAL_ANGLE_OFFSET = 90;
 
 export function convertPaintToCrystal(paint: NeutralPaint): CrystalPaint {
   switch (paint.type) {

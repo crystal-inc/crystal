@@ -163,6 +163,36 @@ describe('penpot façade: rich reads over a stubbed rich backend', () => {
     expect(read).toEqual([penpotSolid('#ff0000'), penpotSolid('#0000ff')]);
   });
 
+  it('retains the independent opacity of linear and radial fills when appending a fill', async () => {
+    const stops = [
+      { color: '#ff000080', position: 0 },
+      { color: '#0000ff', position: 1 },
+    ];
+    const linear = linearGradient({ angle: 0, opacity: 0.25, stops });
+    const radial = radialGradient({ opacity: 0, stops });
+    const box = rich({ id: 'b', fills: [linear, radial] });
+    const { backend, committed } = richBackend({
+      nodes: [box],
+      selection: ['b'],
+    });
+
+    const read = await runPenpotPluginRich(backend, (penpot) => {
+      const node = penpot.selection[0]!;
+      const fills = node.fills;
+      node.fills = [...fills, { fillColor: '#ffffff', fillOpacity: 1 }];
+      return fills;
+    });
+
+    expect(read.map((fill) => fill.fillOpacity)).toEqual([0.25, 0]);
+    expect(committed[0]?.ops).toEqual([
+      {
+        kind: 'set-fills',
+        ref: box.id,
+        value: [expect.objectContaining(linear), radial, solid('#ffffff')],
+      },
+    ]);
+  });
+
   it.each([
     [
       'a sheared linear gradient',

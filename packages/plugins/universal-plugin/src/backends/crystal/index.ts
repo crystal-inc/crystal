@@ -19,7 +19,10 @@ export const createCrystalBackend = (
   onDegrade?: DegradeSink,
 ): HostBackend => createBackend(crystalAdapter(surface, onDegrade));
 export { createCrystalRpcBackend } from './rpc';
-export { encodeCrystalCommitWarnings } from './compatibility/index';
+export {
+  decodeCrystalRpcOperations,
+  encodeCrystalCommitWarnings,
+} from './compatibility/index';
 export type { CrystalRpc } from './rpc';
 export { componentPropertyValueProblem } from '../../ir/componentProperty';
 

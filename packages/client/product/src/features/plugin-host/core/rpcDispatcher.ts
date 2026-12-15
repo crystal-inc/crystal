@@ -1,6 +1,10 @@
 import { validateOps, type Operation } from '@crystal/universal-plugin';
-import { encodeCrystalCommitWarnings } from '@crystal/universal-plugin/crystal';
+import {
+  decodeCrystalRpcOperations,
+  encodeCrystalCommitWarnings,
+} from '@crystal/universal-plugin/crystal';
 import type { SessionBackend } from '@crystal/universal-plugin/session';
+import { devTrace } from '@repo/shared';
 import {
   parseOpaqueDocumentHandle,
   type InstalledPluginArtifact,
@@ -220,9 +224,19 @@ export function createPluginRpcDispatcher(
   );
   const commitOperations = async (params: JsonValue): Promise<JsonValue> => {
     const batch = operationBatch(params);
-    return encodeCrystalCommitWarnings(
-      await backend.commit(batch.label, batch.operations),
+    const warnings = await backend.commit(
+      batch.label,
+      decodeCrystalRpcOperations(batch.operations),
     );
+    if (warnings.length > 0) {
+      // Older SDKs only read the original warning fields in the RPC response.
+      devTrace('workspace.plugin-commit-warnings', () => ({
+        pluginId: artifact.pluginId,
+        count: warnings.length,
+        fields: [...new Set(warnings.map(({ field }) => field))],
+      }));
+    }
+    return encodeCrystalCommitWarnings(warnings);
   };
 
   const handlers = new Map<string, PluginRpcMethodHandler>([
