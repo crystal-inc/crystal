@@ -10,6 +10,7 @@ import { resolveSceneTarget } from '@repo/engine/scene';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes';
+import { moveNode } from '@/features/editor/core/operations/moveNode';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { openEditorDoc } from '../../../../_editorDoc';
@@ -244,5 +245,104 @@ describe('createInstance', () => {
         value: { kind: 'value', value: 'Component 2' },
       },
     ]);
+  });
+
+  describe('inside a component', () => {
+    /** "Button": a component whose variant holds an empty "Icon slot" frame. */
+    async function buttonWithIconSlot() {
+      const {
+        doc,
+        graph,
+        setId: cardSetId,
+      } = await componentWithInstance('Card');
+      const button = createTestNode('frame', {
+        transform: { x: 2000, y: 0, width: 300, height: 200, rotation: 0 },
+      });
+      graph.addNode({ ...button, name: 'Button' });
+      const slot = createTestNode('frame', {
+        transform: { x: 100, y: 50, width: 100, height: 100, rotation: 0 },
+      });
+      graph.addNode({ ...slot, name: 'Icon slot' }, button.id);
+      const component = await createComponent({ nodeIds: [button.id] });
+      expect(component.ok).toBe(true);
+      const world = getWorldTransform(graph, slot.id);
+      return {
+        doc,
+        graph,
+        cardSetId,
+        buttonSetId: component.data!.setId,
+        slotId: slot.id,
+        slotCentre: { x: world.x + 50, y: world.y + 50 },
+      };
+    }
+
+    it('lands another component in the frame under the point', async () => {
+      const { graph, cardSetId, slotId, slotCentre } =
+        await buttonWithIconSlot();
+
+      const result = await createInstance({
+        componentSetId: cardSetId,
+        position: slotCentre,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(graph.getNode(result.data!.instanceId)!.parentId).toBe(slotId);
+    });
+
+    it('never puts a component inside itself, landing above it instead', async () => {
+      const { graph, buttonSetId, slotCentre } = await buttonWithIconSlot();
+
+      const result = await createInstance({
+        componentSetId: buttonSetId,
+        position: slotCentre,
+      });
+
+      expect(result.ok).toBe(true);
+      const parentId = graph.getNode(result.data!.instanceId)!.parentId;
+      const inside = new Set([
+        buttonSetId,
+        ...graph.getDescendants(buttonSetId).map((node) => node.id),
+      ]);
+      expect(inside.has(parentId ?? '')).toBe(false);
+    });
+
+    it('never puts a component inside one it already holds, from the panel or by a move', async () => {
+      const { graph, buttonSetId, slotId, slotCentre } =
+        await buttonWithIconSlot();
+      // "Badge" holds an instance of "Button": Badge inside Button's "Icon
+      // slot" would make Button contain itself.
+      const badgeFrame = createTestNode('frame', {
+        transform: { x: 5000, y: 0, width: 400, height: 300, rotation: 0 },
+      });
+      graph.addNode({ ...badgeFrame, name: 'Badge' });
+      const held = await createInstance({
+        componentSetId: buttonSetId,
+        position: { x: 5050, y: 50 },
+      });
+      expect(graph.getNode(held.data!.instanceId)!.parentId).toBe(
+        badgeFrame.id,
+      );
+      const badge = await createComponent({ nodeIds: [badgeFrame.id] });
+      expect(badge.ok).toBe(true);
+      const badgeSetId = badge.data!.setId;
+
+      const inserted = await createInstance({
+        componentSetId: badgeSetId,
+        position: slotCentre,
+      });
+      expect(inserted.ok).toBe(true);
+      expect(graph.getNode(inserted.data!.instanceId)!.parentId).toBe(
+        graph.getNode(buttonSetId)!.parentId,
+      );
+
+      const moved = await moveNode({
+        nodeId: inserted.data!.instanceId,
+        newParentId: slotId,
+      });
+      expect(moved.ok).toBe(false);
+      expect(graph.getNode(inserted.data!.instanceId)!.parentId).not.toBe(
+        slotId,
+      );
+    });
   });
 });

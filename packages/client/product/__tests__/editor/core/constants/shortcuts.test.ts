@@ -3,7 +3,8 @@ import {
   SHORTCUTS,
   SHORTCUT_KEYS,
 } from '@/features/editor/core/constants/shortcuts';
-import { matchesShortcut, isApplePlatform } from '@/shared/utils/keyboard';
+import { matchesShortcut } from '@repo/shared';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 
 describe('SHORTCUT_KEYS', () => {
   it('publishes the detach shortcut the instance menu reads its hint from', () => {

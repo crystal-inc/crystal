@@ -43,6 +43,14 @@ export interface ResolvedComponentSet {
   readonly scene: ComponentSourceScene;
 }
 
+/** The component-source lookup available on a workspace page graph. */
+export interface PageComponentSources {
+  readonly pageId: string;
+  resolveComponentSet(
+    reference: ComponentNodeAddress,
+  ): ResolvedComponentSet | undefined;
+}
+
 /**
  * Minimal live component index consumed by Engine target resolution.
  *

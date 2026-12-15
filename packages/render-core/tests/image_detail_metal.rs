@@ -5,27 +5,15 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-use std::time::Instant;
-
-use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    IMAGE_FIT_FILL, KIND_IMAGE, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT,
-    SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
-};
+use render_core::delta::generated_layout_v2::{IMAGE_FIT_FILL, KIND_IMAGE, SECTION_BIT_IMAGE};
 use render_core::render::images::MAX_IMAGE_UPLOAD_PX;
-use render_core::render::{Clock, RenderState, Viewport};
+use render_core::render::InstantClock;
+use render_core::render::{RenderState, Viewport};
+use render_core::testing::delta::{core_bytes, delta, image_section, upsert_record};
 
 const SURFACE: i32 = 512;
 /// Past the longest whole-image texture: at 1:1 only a detail draws it sharp.
 const NATIVE: i32 = 2560;
-
-struct InstantClock(Instant);
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.0.elapsed().as_secs_f64() * 1000.0
-    }
-}
 
 /// A pattern with detail at the pixel: alternating 1 px stripes in both
 /// directions, broken by a slow ramp so no two rows read the same.
@@ -44,33 +32,12 @@ fn fine_pattern() -> Vec<u8> {
 
 /// One full-size image node at the origin.
 fn image_scene() -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&1u32.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&10u32.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
-    core[OFFSET_KIND] = KIND_IMAGE;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&0f32.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&0f32.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&(NATIVE as f32).to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&(NATIVE as f32).to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
-        .copy_from_slice(&SECTION_BIT_IMAGE.to_le_bytes());
-    let mut section = 1u32.to_le_bytes().to_vec();
-    section.push(IMAGE_FIT_FILL);
-    section.extend_from_slice(&[0u8; 3]);
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]);
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + section.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(&core);
-    buf.extend_from_slice(&section);
-    buf
+    let (w, h) = (NATIVE as f32, NATIVE as f32);
+    let core = core_bytes(10, 0, KIND_IMAGE, 0.0, 0.0, w, h, SECTION_BIT_IMAGE);
+    delta(
+        true,
+        &[upsert_record(&core, &image_section(1, IMAGE_FIT_FILL))],
+    )
 }
 
 /// Mean absolute difference between neighbours over the top-left `n`² pixels:
@@ -106,7 +73,7 @@ fn a_photo_past_its_texture_is_drawn_from_the_source_at_one_to_one() {
     render_core::testing::configure_test_background(&mut state);
     state.register_asset_rgba(1, rgba, NATIVE as u32, NATIVE as u32);
     state.apply_deltas(&image_scene());
-    let clock = InstantClock(Instant::now());
+    let clock = InstantClock::new();
     // At the origin, then panned to a part no earlier detail held.
     for (x, y) in [(0, 0), (1500, 1900)] {
         state.set_viewport(
@@ -199,7 +166,7 @@ fn a_photo_prepared_by_a_worker_holding_its_source_is_as_sharp() {
     render_core::testing::configure_test_background(&mut state);
     state.register_asset(1, png);
     state.apply_deltas(&image_scene());
-    let clock = InstantClock(Instant::now());
+    let clock = InstantClock::new();
     let (x, y) = (1500, 1900);
     state.set_viewport(
         -x as f32,

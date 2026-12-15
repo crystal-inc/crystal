@@ -1,6 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { TransformComponent } from '../nodes/types';
-import type { Point, WorldTransform } from './types';
+import type { Bounds, Point, WorldTransform } from './types';
 import {
   concatAffine,
   decomposeAffine,
@@ -141,17 +141,28 @@ export function localPositionUnderParent(
 ): Point {
   const node = graph.getNode(id);
   if (!node) return { x: 0, y: 0 };
-
-  const world = getWorldTransform(graph, id);
-  // A root-level node's local space IS world space.
-  if (!parentId) return { x: world.x, y: world.y };
-
+  const { x, y } = getWorldTransform(graph, id);
   const { width, height } = node.components.transform;
+  return localPositionForWorldBox(graph, { x, y, width, height }, parentId);
+}
+
+/**
+ * {@link localPositionUnderParent} for a box not in the graph yet: the local
+ * `x`/`y` under `parentId` that keeps the centre of a box whose world origin
+ * is `x`/`y`.
+ */
+export function localPositionForWorldBox(
+  graph: SceneGraphLike,
+  { x, y, width, height }: Bounds,
+  parentId: string | null,
+): Point {
+  // A root-level node's local space IS world space.
+  if (!parentId) return { x, y };
   const centre = mapAffinePoint(
     invertAffine(nodeWorldAffine(graph, parentId)),
     {
-      x: world.x + width / 2,
-      y: world.y + height / 2,
+      x: x + width / 2,
+      y: y + height / 2,
     },
   );
   return { x: centre.x - width / 2, y: centre.y - height / 2 };

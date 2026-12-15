@@ -1,4 +1,7 @@
-import { McpToolError } from '@repo/api-contracts/mcp-host/relay';
+import {
+  buildMcpToolResult,
+  McpToolError,
+} from '@repo/api-contracts/mcp-host/relay';
 import {
   COMMENTS_TOOL,
   COMMENTS_TOOL_LIMITS,
@@ -13,7 +16,6 @@ import {
   type WorkspaceDoc,
 } from '@repo/workspace';
 import {
-  jsonResult,
   parseToolInput,
   type EditorMcpTool,
 } from './editorMcpTools';
@@ -115,7 +117,7 @@ export function createCommentsMcpTool(
             threads: threads.slice(-limit).reverse().map(summary),
             total: threads.length,
           };
-          return jsonResult(result);
+          return buildMcpToolResult(result);
         }
         case 'read': {
           const found = thread(request.threadId);
@@ -136,7 +138,7 @@ export function createCommentsMcpTool(
               omittedMessages: messages.length - kept.length,
             },
           };
-          return jsonResult(result);
+          return buildMcpToolResult(result);
         }
         case 'reply': {
           thread(request.threadId);
@@ -147,14 +149,14 @@ export function createCommentsMcpTool(
             }),
           );
           own(context.connectionId, messageId);
-          return jsonResult({ threadId: request.threadId, messageId });
+          return buildMcpToolResult({ threadId: request.threadId, messageId });
         }
         case 'resolve':
         case 'reopen': {
           thread(request.threadId);
           const status = request.action === 'resolve' ? 'resolved' : 'open';
           write(() => doc.comments.setStatus(request.threadId, status, AGENT));
-          return jsonResult({ threadId: request.threadId, status });
+          return buildMcpToolResult({ threadId: request.threadId, status });
         }
         case 'edit':
         case 'delete': {
@@ -172,7 +174,7 @@ export function createCommentsMcpTool(
                 AGENT,
               ),
             );
-            return jsonResult({
+            return buildMcpToolResult({
               threadId: request.threadId,
               messageId: request.messageId,
             });
@@ -186,7 +188,7 @@ export function createCommentsMcpTool(
             ),
           );
           mine.delete(request.messageId);
-          return jsonResult({
+          return buildMcpToolResult({
             threadId: request.threadId,
             messageId: request.messageId,
             deleted: whole ? 'thread' : 'message',

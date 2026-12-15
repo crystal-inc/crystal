@@ -161,6 +161,16 @@ function initialSharingSnapshot(): ResourceSharingSnapshot {
   };
 }
 
+/** A dialog moves focus into itself on the frame after it opens; a person
+ * never acts inside it sooner, so a test waits for that before going on. */
+async function focusedDialog(name: string): Promise<HTMLElement> {
+  const dialog = await screen.findByRole('dialog', { name });
+  await waitFor(() =>
+    expect(dialog.contains(document.activeElement)).toBe(true),
+  );
+  return dialog;
+}
+
 function fixture(
   surface:
     'share' | 'request' | 'denied-editor' | 'project' | 'invitation' = 'share',
@@ -1020,8 +1030,9 @@ it('editor Share traps nested tabs and restores both actual triggers after unfoc
     const invite = await screen.findByRole('button', {
       name: 'Invite by email',
     });
+    await focusedDialog('Share');
     await f.user.click(invite);
-    const dialog = screen.getByRole('dialog', { name: 'Invite to resource' });
+    const dialog = await focusedDialog('Invite to resource');
     for (let tab = 0; tab < 8; tab++) {
       await f.user.tab();
       await waitFor(() =>
@@ -1052,8 +1063,9 @@ it('keeps every focused invitation control and refuses submission during each he
   const trigger = await screen.findByRole('button', {
     name: 'Invite by email',
   });
+  await focusedDialog('Share');
   await f.user.click(trigger);
-  const dialog = screen.getByRole('dialog', { name: 'Invite to resource' });
+  const dialog = await focusedDialog('Invite to resource');
   const email = within(dialog).getByRole('textbox', {
     name: 'Email address',
   });
@@ -1124,6 +1136,7 @@ it('nested invitation returns focus to its unavailable trigger while sharing ref
   const trigger = await screen.findByRole<HTMLButtonElement>('button', {
     name: 'Invite by email',
   });
+  await focusedDialog('Share');
   await f.user.click(trigger);
   let finishRefresh!: () => void;
   const refreshing = new Promise<void>((resolve) => {

@@ -91,14 +91,3 @@ export function parseToolInput<Schema extends z.ZodType>(
   if (parsed.success) return parsed.data;
   throw new McpToolError(`invalid-input: ${z.prettifyError(parsed.error)}`);
 }
-
-/** A successful result whose JSON is both the text and the structured content. */
-export function jsonResult(
-  value: JsonObject,
-  extra: McpToolResult['content'] = [],
-): McpToolResult {
-  return {
-    structuredContent: value,
-    content: [{ type: 'text', text: JSON.stringify(value) }, ...extra],
-  };
-}

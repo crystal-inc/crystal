@@ -1,10 +1,9 @@
 import * as Y from 'yjs';
 import {
-  DEFAULT_FONT_FAMILY,
-  DEFAULT_FONT_STYLE,
-  DEFAULT_FONT_WEIGHT,
+  applyLeafFontMark,
+  createDefaultLeafFontTuple,
   textFragmentToPmJson,
-  resolveTextRunFills,
+  resolveTextFillMark,
 } from '@repo/engine/nodes';
 import type { BaseNode, TextComponent } from '@repo/engine/nodes';
 import { cssToRgba, isProgramPaint, type Fill, type RGBA } from '@repo/paint';
@@ -317,9 +316,7 @@ function resolveMarks(
   marks: PmNode['marks'],
   defaultFills: readonly Fill[] = [],
 ): ResolvedMarks {
-  let family = DEFAULT_FONT_FAMILY;
-  let weight = DEFAULT_FONT_WEIGHT;
-  let italic = DEFAULT_FONT_STYLE === ('italic' as string);
+  const font = createDefaultLeafFontTuple();
   let fontSize = 16;
   let lineHeight: { value: number; unit: FlatTextSpan['lineHeightUnit'] } = {
     value: 0,
@@ -338,18 +335,18 @@ function resolveMarks(
   let decorationColor: FlatTextSpan['decorationColor'] = null;
   let decorationThickness: FlatTextSpan['decorationThickness'] = null;
   let decorationOffset: FlatTextSpan['decorationOffset'] = null;
+  let fillsMark: NonNullable<PmNode['marks']>[number] | undefined;
 
   for (const mark of marks ?? []) {
     const value = mark.attrs?.value;
     switch (mark.type) {
       case 'fontFamily':
-        if (typeof value === 'string' && value.length > 0) family = value;
-        break;
       case 'fontWeight':
-        if (typeof value === 'number') weight = value;
-        break;
       case 'fontStyle':
-        if (typeof value === 'string') italic = value === 'italic';
+        applyLeafFontMark(font, mark.type, value);
+        break;
+      case 'fills':
+        fillsMark ??= mark;
         break;
       case 'fontSize':
         if (typeof value === 'number') fontSize = value;
@@ -387,6 +384,7 @@ function resolveMarks(
     }
   }
 
+  const { family, weight, italic } = font;
   return {
     family,
     weight,
@@ -394,7 +392,7 @@ function resolveMarks(
     span: {
       fontSize,
       fontWeight: weight,
-      fills: withoutProgramFills(resolveTextRunFills(marks, defaultFills)),
+      fills: withoutProgramFills(resolveTextFillMark(fillsMark, defaultFills)),
       letterSpacing: letterSpacing.value,
       letterSpacingUnit: letterSpacing.unit,
       lineHeight: lineHeight.value,

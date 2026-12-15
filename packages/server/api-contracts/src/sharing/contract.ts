@@ -1,3 +1,4 @@
+import { accountEmailSchema } from '../account-email';
 import { oc } from '@orpc/contract';
 import { z } from 'zod';
 import {
@@ -58,7 +59,7 @@ export const updateResourceLinkSchema = contentResourceInputSchema.extend({
 export const createResourceInvitationSchema = z
   .object({
     resource: contentResourceRefSchema,
-    email: z.string().email(),
+    email: accountEmailSchema,
     level: accessLevelSchema,
   })
   .strict();

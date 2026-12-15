@@ -4507,7 +4507,7 @@ describe('CanvasNodeDragSession: Duplicate semantics and placement legality', ()
 
     // The instance's children are unchanged.
     expect(s.graph.getChildIds('inst')).toEqual(['r1', 'r2']);
-    // `findDropTargetContainer` never offers the instance, so the copy falls out
+    // The insertion target never offers the instance, so the copy falls out
     // to the page root.
     expect(s.graph.getNode(copyId)!.parentId).toBeNull();
     expect(s.graph.getRootIds()).toEqual(['inst', copyId]);
@@ -5898,4 +5898,52 @@ describe('NodeDragInteraction: leaving an Auto Layout', () => {
       expect(dropped.components.transform.width).toBe(180);
     },
   );
+});
+
+describe('sections absorbing after a multi-layer move', () => {
+  // r1 (10,10 100×100) is the grabbed layer; two sections and a rectangle
+  // inside the first one ride along, 1000 to the right, each section landing
+  // over its own still rectangle.
+  const build = () => {
+    const s = setup({ select: ['r1', 'secA', 'secB', 'carried'] });
+    const add = (
+      type: 'section' | 'rect',
+      id: string,
+      x: number,
+      size: number,
+    ) =>
+      s.graph.addNode({
+        ...createNode(type, {
+          transform: { x, y: 0, width: size, height: size, rotation: 0 },
+        }),
+        id,
+      });
+    add('section', 'secA', 400, 200);
+    add('section', 'secB', 700, 200);
+    add('rect', 'carried', 450, 40);
+    add('rect', 'stillA', 1450, 40);
+    add('rect', 'stillB', 1750, 40);
+    return s;
+  };
+  const carried = ['r1', 'secA', 'secB', 'carried'];
+
+  it('lets every carried section absorb, whichever layer was grabbed', async () => {
+    const s = build();
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, carried);
+    session.sample(at(1050, 50));
+    const outcome = await session.finish();
+    expect(outcome.kind).toBe('committed');
+    expect(s.graph.getNode('stillA')!.parentId).toBe('secA');
+    expect(s.graph.getNode('stillB')!.parentId).toBe('secB');
+  });
+
+  it('never absorbs a layer carried with the section', async () => {
+    const s = build();
+    const session = startSession(s, 'secA', { x: 500, y: 50 }, carried);
+    session.sample(at(1500, 50));
+    await session.finish();
+    expect(s.graph.getNode('stillA')!.parentId).toBe('secA');
+    expect(s.graph.getNode('stillB')!.parentId).toBe('secB');
+    expect(s.graph.getNode('carried')!.parentId).toBeNull();
+  });
 });

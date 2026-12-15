@@ -83,6 +83,22 @@ describe('svg-import: <text> → native text node', () => {
     expect(markValue(runs[1], 'fontWeight')).toBeUndefined();
   });
 
+  it('keeps intermediate font-weight values instead of collapsing them to 400 / 700', async () => {
+    const { tree } = await parseSvg(
+      IDENTITY_SVG(
+        '<text x="0" y="20">' +
+          '<tspan font-weight="500">Medium</tspan>' +
+          '<tspan font-weight="semibold">Semi</tspan>' +
+          '<tspan font-weight="300">Light</tspan>' +
+          '</text>',
+      ),
+    );
+    const runs = runsOf(firstText(tree));
+    expect(runs.map((run) => markValue(run, 'fontWeight'))).toEqual([
+      500, 600, 300,
+    ]);
+  });
+
   it('maps text-anchor="middle" to centered paragraph alignment', async () => {
     const { tree } = await parseSvg(
       IDENTITY_SVG('<text x="50" y="20" text-anchor="middle">Centered</text>'),

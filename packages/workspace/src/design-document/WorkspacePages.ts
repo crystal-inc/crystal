@@ -113,6 +113,11 @@ export function bindPageIndexes(
   storageHooks: NodeLifecycleHooks = {},
 ): void {
   page.sceneGraph.setChangeSourceClassifier(host.classifyChangeSource);
+  page.sceneGraph.setComponentSources({
+    pageId: page.id,
+    resolveComponentSet: (reference) =>
+      host.componentRegistry.resolveComponentSet(reference),
+  });
   const valueSourceHooks = host.valueSourceIndex.createHooksForPage(
     page.id,
     () => page.sceneGraph,

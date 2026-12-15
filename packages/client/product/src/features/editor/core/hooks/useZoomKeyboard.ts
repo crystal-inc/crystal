@@ -1,8 +1,12 @@
 import type { CanvasSession } from '../workspace/canvasSession';
 import { dispatchFocusedEditorKeydown } from '../workspace/currentMainCanvasSession';
-import { hasMod, isInputOwnedEvent } from '@repo/shared';
+import {
+  hasMod,
+  hasPrimaryModifier,
+  isInputOwnedEvent,
+  matchesShortcut,
+} from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
-import { matchesShortcut } from '@/shared/utils/keyboard';
 import {
   fitCanvas,
   fitSelection,
@@ -36,10 +40,8 @@ type ZoomAction = keyof typeof ZOOM_ACTIONS;
 const isPlus = (e: KeyboardEvent) => e.key === '+' || e.key === '=';
 const isMinus = (e: KeyboardEvent) => e.key === '-' || e.key === '_';
 
-/** Shift + digit alone: neither Cmd nor Ctrl, on any platform. */
+/** Shift + digit alone: `matchesShortcut` refuses any other modifier held. */
 const isShiftDigit = (e: KeyboardEvent, digit: string) =>
-  !e.metaKey &&
-  !e.ctrlKey &&
   matchesShortcut(e, { key: digit, modifiers: ['shift'] });
 
 interface ZoomShortcut {
@@ -50,16 +52,17 @@ interface ZoomShortcut {
 
 const ZOOM_SHORTCUTS: readonly ZoomShortcut[] = [
   // Cmd/Ctrl + +/-/0, when the canvas owns keyboard input.
-  { matches: (e) => hasMod(e) && isPlus(e), action: 'in' },
+  { matches: (e) => hasPrimaryModifier(e) && isPlus(e), action: 'in' },
   {
-    matches: (e) => hasMod(e) && isMinus(e),
+    matches: (e) => hasPrimaryModifier(e) && isMinus(e),
     action: 'out',
   },
   {
-    matches: (e) => hasMod(e) && e.key === '0',
+    matches: (e) => hasPrimaryModifier(e) && e.key === '0',
     action: 'reset',
   },
-  // Bare +/-: only when not typing (bare 0 is just a digit, so it has no row).
+  // Bare +/-: neither Cmd nor Ctrl held, and only when not typing (bare 0 is
+  // just a digit, so it has no row).
   { matches: (e) => !hasMod(e) && isPlus(e), action: 'in' },
   {
     matches: (e) => !hasMod(e) && isMinus(e),

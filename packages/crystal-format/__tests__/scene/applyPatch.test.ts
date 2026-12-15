@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createNode, MAX_NODE_NAME_LENGTH } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { unpack } from '../../src/container/container';
 import { diff } from '../../src/diff/diff';
 import {
   childrenOf,
@@ -15,6 +17,7 @@ import type {
 } from '../../src/model/types';
 import { applyPatch } from '../../src/scene/applyPatch';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
+import { packWorkspaceDocument } from '../../src/scene/packWorkspaceDocument';
 import { parse } from '../../src/text/parse';
 
 let doc: WorkspaceDoc;
@@ -83,6 +86,92 @@ async function open(
 }
 
 describe('applyPatch', () => {
+  it.each(['strict', 'lenient'] as const)(
+    'round-trips an existing long layer name through a file and a %s import into Yjs',
+    async (mode) => {
+      doc = await WorkspaceTesting.open({
+        workspaceId: `legacy-layer-name-${mode}`,
+        backend: 'yjs',
+      });
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const legacy = createNode('rect');
+      const name = 'x'.repeat(MAX_NODE_NAME_LENGTH + 1);
+      graph.addNode(legacy, null);
+      graph.updateNode(legacy.id, { name });
+
+      const unpacked = unpack(
+        await packWorkspaceDocument(doc, fromWorkspace(doc)),
+      );
+      expect(unpacked.ok).toBe(true);
+      if (!unpacked.ok) throw new Error(unpacked.error);
+      const parsed = parse(unpacked.bundle.text, { mode });
+      expect(parsed.diagnostics).toEqual([]);
+      expect(parsed.doc.nodes.get(legacy.id)?.attrs.name).toBe(name);
+
+      graph.removeNode(legacy.id);
+      const imported = await applyPatch(
+        doc,
+        diff(fromWorkspace(doc), parsed.doc),
+        { label: 'Import .crystal' },
+      );
+      expect(imported.rejected).toEqual([]);
+      expect(graph.getNode(legacy.id)?.name).toBe(name);
+
+      const edited = await applyPatch(
+        doc,
+        [{ op: 'set', id: legacy.id, attrs: { x: 20 }, unset: [] }],
+        { label: 'Move legacy layer', authority: { kind: 'agent' } },
+      );
+      expect(edited.rejected).toEqual([]);
+      expect(graph.getNode(legacy.id)?.name).toBe(name);
+      expect(graph.getNode(legacy.id)?.components.transform.x).toBe(20);
+    },
+  );
+
+  it.each([
+    { backend: 'compact', kind: 'user' },
+    { backend: 'yjs', kind: 'agent' },
+  ] as const)(
+    'refuses long names authored by $kind on $backend storage',
+    async ({ backend, kind }) => {
+      doc = await WorkspaceTesting.open({
+        workspaceId: `bounded-names-${backend}`,
+        backend,
+      });
+      const { id: page, sceneGraph } = doc.getPages()[0]!;
+      const existing = createNode('rect');
+      sceneGraph.addNode(existing, null);
+      const name = 'x'.repeat(MAX_NODE_NAME_LENGTH + 1);
+      const result = await applyPatch(
+        doc,
+        [
+          {
+            op: 'add',
+            node: node('new', page, null, 'rect', { name }),
+            index: 0,
+          },
+          { op: 'set', id: existing.id, attrs: { name }, unset: [] },
+        ],
+        { label: 'Write names', authority: { kind } },
+      );
+
+      expect(result.rejected).toEqual([
+        expect.objectContaining({
+          id: 'new',
+          reason: 'invalid-attrs',
+          message: expect.stringContaining(String(MAX_NODE_NAME_LENGTH)),
+        }),
+        expect.objectContaining({
+          id: existing.id,
+          reason: 'invalid-attrs',
+          message: expect.stringContaining(String(MAX_NODE_NAME_LENGTH)),
+        }),
+      ]);
+      expect(sceneGraph.getNode('new')).toBeUndefined();
+      expect(sceneGraph.getNode(existing.id)?.name).toBe(existing.name);
+    },
+  );
+
   it('applies a diff so that fromWorkspace matches the target, including pages and tokens', async () => {
     const { model } = await open('ap-1');
     let target: CrystalDocument = {

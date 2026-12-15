@@ -28,75 +28,18 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-use std::time::Instant;
-
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    AlphaType, ColorType, ImageInfo,
-};
-
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_BLUR,
-    HEADER_FLAG_BULK, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT,
-    PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    EFFECT_BLUR, KIND_RECT, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
 };
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, RenderState, Viewport};
+use render_core::platform::metal::offscreen_pair;
+use render_core::render::InstantClock;
+use render_core::render::{RenderState, Viewport};
+use render_core::testing::delta::{bulk_header, core_bytes, solid_fills, write_upsert};
 
 const SURFACE: i32 = 1024;
 const RED: u32 = 0xFF0000FF;
-
-struct InstantClock {
-    start: Instant,
-}
-impl Clock for InstantClock {
-    fn now_ms(&self) -> f64 {
-        self.start.elapsed().as_secs_f64() * 1000.0
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn core_bytes(
-    id: u32,
-    parent: u32,
-    kind: u8,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    mask: u16,
-) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    core[OFFSET_KIND] = kind;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    core
-}
-
-fn fills_section(rgba: u32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes());
-    b.push(1);
-    b.push(BLEND_NORMAL);
-    b.extend_from_slice(&[0u8; 2]);
-    b.extend_from_slice(&1.0f32.to_le_bytes());
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
 
 /// One LAYER-BLUR effect (24 B), count-prefixed. A layer blur pushes a `save_layer`
 /// (`push_layer_blurs`) on the LIVE paint path → `save_layers > 0` when a tile
@@ -116,27 +59,10 @@ fn blur_effect_section(radius: f32) -> Vec<u8> {
     b
 }
 
-fn write_upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]);
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(core);
-    buf.extend_from_slice(sections);
-}
-
-fn bulk_header(count: u32) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&count.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    buf
-}
-
 /// A single RECT leaf carrying a LAYER BLUR: the effects payload that drops out
 /// under fast-mode. Modest size so the whole leaf is visible in the 1024² viewport.
 fn blur_leaf() -> Vec<u8> {
-    let mut s = fills_section(RED);
+    let mut s = solid_fills(RED);
     s.extend_from_slice(&blur_effect_section(12.0));
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     let mut buf = bulk_header(1);
@@ -148,42 +74,11 @@ fn blur_leaf() -> Vec<u8> {
     buf
 }
 
-fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new(
-        (SURFACE, SURFACE),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
-    Some((ctx, surface))
-}
-
 /// Drive one frame at an explicit viewport (real 16ms budget so the timeslice is
 /// live), returning `(fast_mode_active, save_layers)` for THIS frame.
 fn render_at(state: &mut RenderState, x: f32, y: f32, scale: f32) -> (bool, u32) {
     state.set_viewport(x, y, scale, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(16.0, &clock);
     (
         state.fast_mode_active_for_test(),
@@ -192,7 +87,7 @@ fn render_at(state: &mut RenderState, x: f32, y: f32, scale: f32) -> (bool, u32)
 }
 
 fn fresh_state() -> Option<RenderState> {
-    let (ctx, screen) = make_metal()?;
+    let (ctx, screen) = offscreen_pair(SURFACE, SURFACE)?;
     let viewport = Viewport {
         scale: 1.0,
         dpr: 1.0,
@@ -405,9 +300,7 @@ fn zoom_re_tiles_without_further_viewport_events() {
 
     // The LAST event of a wheel-zoom: jump to 2× and then send NOTHING more.
     state.set_viewport(0.0, 0.0, 2.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
 
     // Drive frames with NO further set_viewport: the loop is kept awake by
     // `retile_owed`, the render-driven settle counter climbs, and the re-tile must
@@ -443,9 +336,7 @@ fn fast_zoom_re_tiles_mid_sweep_before_settling() {
     // Jump to 3× (> 2×): the FIRST render is in-motion (settle counter resets), so
     // ONLY the stretch bound can trigger the re-tile here.
     state.set_viewport(0.0, 0.0, 3.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(16.0, &clock);
     // The stretch bound re-tiled THIS frame: the bake scale advanced to ~3×, so the
     // blit stretch dropped from 3× back to ~1.0, not stuck stretched until the zoom
@@ -469,9 +360,7 @@ fn presence_gesture_engages_fast_mode_immediately() {
     // A presence drag overlay = an active transform gesture. It must engage
     // fast-mode IMMEDIATELY (no magnitude / sustain gate): the legitimate case.
     assert!(state.set_modifier_group(&[1], 5.0, 5.0));
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(16.0, &clock);
     assert!(
         state.fast_mode_active_for_test(),
@@ -487,9 +376,7 @@ fn first_full_frame_after_motion_has_restored_fidelity() {
     };
     settle_at_rest(&mut state);
     assert!(state.set_modifier_group(&[1], 5.0, 5.0));
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(1000.0, &clock);
     assert!(state.fast_mode_active_for_test());
     state.clean_modifiers();
@@ -528,14 +415,12 @@ fn first_full_pixels_do_not_change_with_extra_idle_frames() {
             120.4,
             SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
         ),
-        &[fills_section(RED), vec![0, 0]].concat(),
+        &[solid_fills(RED), vec![0, 0]].concat(),
     );
     state.apply_deltas(&scene);
     settle_at_rest(&mut state);
     state.set_modifier(1, 5.0, 5.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(1000.0, &clock);
     state.clean_modifiers();
     let mut completed = false;
@@ -570,9 +455,7 @@ fn explicit_fast_mode_override_does_not_keep_the_host_awake_forever() {
     };
     settle_at_rest(&mut state);
     state.set_fast_mode(true);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     let mut completed = false;
     for _ in 0..20 {
         if state.render(1000.0, &clock) == render_core::render::FrameType::Full {
@@ -597,9 +480,7 @@ fn terminal_quality_frame(
     scale: f32,
 ) -> render_core::render::FrameType {
     state.set_viewport(x, y, scale, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock {
-        start: Instant::now(),
-    };
+    let clock = InstantClock::new();
     state.render(1000.0, &clock)
 }
 
@@ -788,7 +669,7 @@ fn canonical_delta_then_clean_paints_full_quality_once_and_matches_fresh_pixels(
             120.4,
             SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
         ),
-        &[fills_section(RED), vec![0, 0]].concat(),
+        &[solid_fills(RED), vec![0, 0]].concat(),
     );
     state.apply_deltas(&committed);
     reference.apply_deltas(&committed);
@@ -854,7 +735,7 @@ fn new_per_node_translation_and_corner_after_clean_cancel_terminal() {
         write_upsert(
             &mut scene,
             &core_bytes(id, 0, KIND_RECT, x, 200.0, 160.0, 120.0, SECTION_BIT_FILLS),
-            &fills_section(RED),
+            &solid_fills(RED),
         );
     }
     state.apply_deltas(&scene);

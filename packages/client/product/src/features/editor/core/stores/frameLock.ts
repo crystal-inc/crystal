@@ -7,7 +7,7 @@ import { create } from 'zustand';
  *
  * kind='escape': node was dragged OUT of a frame via the layers panel.
  *   Canvas drag must not pull it back in until the cursor leaves the frame body.
- *   Checked by findDropTargetContainer via isEscapeBlocked().
+ *   Checked by the canvas node drag via isEscapeLocked().
  *
  * kind='enter': node was dragged INTO a frame via the layers panel.
  *   Canvas drag must not pull it back out until the cursor enters the frame body.
@@ -28,7 +28,7 @@ interface FrameLockState {
   clearLocks: (nodeIds: readonly string[]) => void;
   /** Generic check: true when node has a lock of the given kind for frameId */
   isLocked: (nodeId: string, frameId: string, kind: LockKind) => boolean;
-  /** Node has escaped frameId and is locked out of re-entering (used by findDropTargetContainer) */
+  /** Node has escaped frameId and is locked out of re-entering (used by the canvas node drag) */
   isEscapeLocked: (nodeId: string, frameId: string) => boolean;
   /** Node has entered frameId and is locked inside (used by NodeDragInteraction) */
   isEnterLocked: (nodeId: string, frameId: string) => boolean;

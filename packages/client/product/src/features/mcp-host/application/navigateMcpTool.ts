@@ -1,12 +1,15 @@
-import { McpToolError } from '@repo/api-contracts/mcp-host/relay';
+import {
+  buildMcpToolResult,
+  McpToolError,
+} from '@repo/api-contracts/mcp-host/relay';
 import {
   NAVIGATE_TOOL,
   NAVIGATE_TOOL_LIMITS,
   NavigateInputSchema,
   type NavigateResult,
 } from '@repo/api-contracts/mcp-host/editor-tools';
-import { getUnionWorldBounds, type ViewportState } from '@repo/engine/geometry';
-import { nodeSceneTargets } from '@repo/engine/scene';
+import { type ViewportState } from '@repo/engine/geometry';
+import { getFramingBounds, nodeSceneTargets } from '@repo/engine/scene';
 import type { WorkspacePage } from '@repo/workspace';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { focusNodes } from '@/features/editor/core/operations/interactive/focusNodes';
@@ -14,7 +17,6 @@ import { focusBounds } from '@/features/editor/core/operations/interactive/focus
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
 import {
-  jsonResult,
   parseToolInput,
   type EditorMcpTool,
 } from './editorMcpTools';
@@ -107,12 +109,12 @@ export function createNavigateMcpTool(session: CanvasSession): EditorMcpTool {
               ? frameStored(page, ids)
               : null;
       }
-      return jsonResult(report(framed, request.zoomTo !== undefined));
+      return buildMcpToolResult(report(framed, request.zoomTo !== undefined));
     },
   };
 
   function frameStored(page: WorkspacePage, ids: readonly string[]) {
-    const bounds = getUnionWorldBounds(page.sceneGraph, ids);
+    const bounds = getFramingBounds(page.sceneGraph, ids);
     return bounds ? focusBounds(bounds, ports) : null;
   }
 

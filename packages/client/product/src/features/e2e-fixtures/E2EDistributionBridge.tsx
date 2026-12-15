@@ -2,6 +2,7 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 import { env } from '@/env';
 import { useAuthServices } from '@/features/auth/core/authServices';
 import { useRef, useState } from 'react';
+import { sha256Async } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
 import { z } from 'zod';
 import { canonicalSnapshotFrameSchema } from './canonicalSnapshotFrame';
@@ -32,7 +33,6 @@ import { getClientHost } from '@/platform';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import type { OpenedWorkspace } from '@/features/workspace-runtime/types';
-import { sha256Hex } from '@/features/local-library/sha256Hex';
 const schema = z
   .object({
     action: z.enum([
@@ -62,9 +62,11 @@ type Command = z.infer<typeof schema>;
 async function hashes(doc: WorkspaceDoc) {
   const values: string[] = [];
   for (const font of doc.getFonts())
-    values.push(`font:${font.id}:${await sha256Hex(font.bytes)}`);
+    values.push(
+      `font:${font.id}:${await sha256Async(new Uint8Array(font.bytes))}`,
+    );
   for (const [id, bytes] of doc.ydoc.getMap<Uint8Array>('images'))
-    values.push(`image:${id}:${await sha256Hex(bytes)}`);
+    values.push(`image:${id}:${await sha256Async(new Uint8Array(bytes))}`);
   return values.sort();
 }
 async function addResources(doc: WorkspaceDoc, image: string) {
@@ -271,7 +273,8 @@ export function E2EDistributionBridge({
         }
         if (
           frame.snapshotUpdateDigest !== undefined &&
-          `sha256:${await sha256Hex(update)}` !== frame.snapshotUpdateDigest
+          `sha256:${await sha256Async(new Uint8Array(update))}` !==
+            frame.snapshotUpdateDigest
         )
           throw Error('Canonical snapshot digest mismatch');
         head = {
@@ -441,7 +444,7 @@ export function E2EDistributionBridge({
           if (!redPixels || !darkPixels)
             throw Error('The actual preview is missing image or text pixels');
           return {
-            sha256: await sha256Hex(asset.bytes),
+            sha256: await sha256Async(new Uint8Array(asset.bytes)),
             redPixels,
             darkPixels,
             renderMs: performance.now() - started,

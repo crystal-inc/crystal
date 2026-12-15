@@ -116,6 +116,7 @@ export {
 } from './email-change';
 
 export * from './catalog/types';
+export * from './account-email';
 
 export * from './catalog/contract';
 export * from './catalog/preview';

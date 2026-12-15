@@ -2,6 +2,7 @@ import { hasComponent } from '../guards';
 import type { NodeComponents, NodeType } from '../types';
 import { DEFAULT_COMPONENT_CONFIG } from './baseDefinition';
 import type { ComponentConfig, ComponentConfigMap } from './types';
+import { wouldCreateComponentCycle } from './wouldCreateComponentCycle';
 
 const DEFAULT = DEFAULT_COMPONENT_CONFIG;
 
@@ -151,8 +152,9 @@ export const COMPONENT_CONFIG: ComponentConfigMap = {
       return false;
     },
   },
-  // Cycle prevention: a subtree containing instance(s) cannot enter
-  // its source componentSet's tree.
+  // Cycle prevention: a subtree cannot enter the tree of any componentSet it
+  // renders, directly or through the instances inside the sets it renders
+  // (X into Y while X already holds an instance of Y, at any depth).
   // Hover: instances render as a texture snapshot of the active variant,
   // so they're leaf-like for selection purposes; force `'body'`.
   instance: {
@@ -160,28 +162,7 @@ export const COMPONENT_CONFIG: ComponentConfigMap = {
     allowedNodeTypes: COMPONENT_HOST_TYPES,
     acceptsChildren: 'none',
     hoverBehaviorOverride: 'body',
-    validate: ({ parent, child, getAncestors, getDescendants }) => {
-      const referencedSetIds = new Set<string>();
-      if (hasComponent(child, 'instance')) {
-        referencedSetIds.add(child.components.instance.componentSetId);
-      }
-      if (getDescendants) {
-        for (const desc of getDescendants(child.id)) {
-          if (hasComponent(desc, 'instance')) {
-            referencedSetIds.add(desc.components.instance.componentSetId);
-          }
-        }
-      }
-      if (referencedSetIds.size === 0) return false;
-      if (referencedSetIds.has(parent.id)) return true;
-      const ancestors = getAncestors?.();
-      if (ancestors) {
-        for (const ancestor of ancestors) {
-          if (referencedSetIds.has(ancestor.id)) return true;
-        }
-      }
-      return false;
-    },
+    validate: wouldCreateComponentCycle,
   },
 };
 

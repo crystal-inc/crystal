@@ -1,3 +1,4 @@
+import { ACCOUNT_EMAIL_MAX_LENGTH } from '@repo/api-contracts';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -46,7 +47,7 @@ export function AccountRecoveryDialog({ onClose }: { onClose: () => void }) {
               label='Email'
               type='email'
               autoComplete='email'
-              maxLength={512}
+              maxLength={ACCOUNT_EMAIL_MAX_LENGTH}
               value={email}
               onChange={setEmail}
               disabled={request.isPending}

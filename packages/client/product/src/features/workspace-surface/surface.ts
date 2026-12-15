@@ -1,6 +1,7 @@
 import type {
   WorkspaceSurface,
   WorkspaceActions,
+  WorkspaceTransactionReads,
 } from '@repo/workspace/surface';
 import {
   AtomicError,
@@ -20,7 +21,7 @@ import { workspaceControls } from './controls';
  *   - events / reads / awareness: wired to product stores, document, and presence
  *   - actions: direct re-exports of canonical core/operations (SSOT)
  *   - controls: session-state mutators (viewport focus, etc.)
- *   - transact: runs plugin batches through the canonical workspace action boundary
+ *   - transact: acquires a page for both reads and writes in a workspace action
  *   - signal: a long-lived AbortSignal that fires when the workspace exits
  */
 export function createWorkspaceSurface(
@@ -37,7 +38,10 @@ export function createWorkspaceSurface(
 
   async function transact<T>(
     label: string,
-    fn: (a: WorkspaceActions) => Promise<T>,
+    fn: (
+      actions: WorkspaceActions,
+      reads: WorkspaceTransactionReads,
+    ) => Promise<T>,
   ): Promise<T> {
     const result = await actionRunner.run(
       label,
@@ -48,10 +52,30 @@ export function createWorkspaceSurface(
           origin: actionScope.origin,
           signal: workspaceSignal,
         });
+        const { graph, page } = binding.context;
         try {
           binding.assertSucceeded();
           const value = await fn(
             actions.createBoundWorkspaceActions(binding.context),
+            {
+              ownsDocument(document) {
+                binding.assertSucceeded();
+                return document === doc;
+              },
+              getNode(id) {
+                binding.assertSucceeded();
+                return graph.getNode(id) ?? null;
+              },
+              resolveComponentSet(id) {
+                binding.assertSucceeded();
+                return (
+                  doc.componentRegistry.resolveComponentSet({
+                    pageId: page.id,
+                    nodeId: id,
+                  })?.node ?? null
+                );
+              },
+            },
           );
           binding.assertSucceeded();
           return value;

@@ -22,22 +22,15 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-use skia_safe::{
-    gpu::{self, mtl, Budgeted, SurfaceOrigin},
-    AlphaType, ColorType, ImageInfo,
-};
+use skia_safe::gpu::{self};
 
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
-    SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    HEADER_FLAG_BULK, KIND_RECT, OFFSET_OPACITY, SECTION_BIT_FILLS,
 };
+use render_core::platform::metal::offscreen_pair;
 use render_core::render::{Clock, FrameType, RenderState, Viewport};
+use render_core::testing::delta::{core_bytes, header, solid_fills, write_upsert};
 
 const SURFACE: i32 = 1024;
 
@@ -64,94 +57,8 @@ impl Clock for StepClock {
     }
 }
 
-/// The schema-generated CORE block for one node.
-#[allow(clippy::too_many_arguments)]
-fn core_bytes(
-    id: u32,
-    parent: u32,
-    kind: u8,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    mask: u16,
-) -> Vec<u8> {
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
-    core[OFFSET_KIND] = kind;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
-    core
-}
-
-/// One opaque FILL item with a solid paint, count-prefixed.
-fn fills_section(rgba: u32) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&1u16.to_le_bytes()); // count
-    b.push(1); // visible
-    b.push(BLEND_NORMAL);
-    b.extend_from_slice(&[0u8; 2]); // pad
-    b.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
-    b.push(PAINT_SOLID);
-    b.extend_from_slice(&rgba.to_le_bytes());
-    b
-}
-
-fn write_upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]); // pad
-    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
-    buf.extend_from_slice(core);
-    buf.extend_from_slice(sections);
-}
-
-fn header(count: u32, flags: u16) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&count.to_le_bytes());
-    buf.extend_from_slice(&flags.to_le_bytes());
-    buf
-}
-
 const GREEN: u32 = 0x00FF00FF;
 const RED: u32 = 0xFF0000FF;
-
-fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-    let device = MTLCreateSystemDefaultDevice()?;
-    let command_queue = device.newCommandQueue()?;
-    let backend = unsafe {
-        mtl::BackendContext::new(
-            Retained::as_ptr(&device) as mtl::Handle,
-            Retained::as_ptr(&command_queue) as mtl::Handle,
-        )
-    };
-    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new(
-        (SURFACE, SURFACE),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let surface = gpu::surfaces::render_target(
-        &mut ctx,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    )?;
-    Some((ctx, surface))
-}
 
 fn fresh_state(ctx: gpu::DirectContext, screen: skia_safe::Surface) -> RenderState {
     let viewport = Viewport {
@@ -185,7 +92,7 @@ fn different_pixels(left: &[u8], right: &[u8]) -> usize {
 /// off-screen) tiles and leave the right end blank until frame 3.
 #[test]
 fn pan_mid_drain_repaints_the_new_viewport_first() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("partial_reprioritization: no system-default Metal device, skipping");
         return;
     };
@@ -212,7 +119,7 @@ fn pan_mid_drain_repaints_the_new_viewport_first() {
                     240.0,
                     mask,
                 ),
-                &fills_section(GREEN),
+                &solid_fills(GREEN),
             );
         }
     }
@@ -252,7 +159,7 @@ fn pan_mid_drain_repaints_the_new_viewport_first() {
 /// its old position, not the stale cached texture.
 #[test]
 fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("partial_reprioritization: no system-default Metal device, skipping");
         return;
     };
@@ -272,7 +179,7 @@ fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
             200.0,
             SECTION_BIT_FILLS,
         ),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     state.apply_deltas(&buf);
 
@@ -303,7 +210,7 @@ fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
             200.0,
             SECTION_BIT_FILLS,
         ),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     state.apply_deltas(&mv);
 
@@ -332,7 +239,7 @@ fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
 /// that are still shown at their committed positions.
 #[test]
 fn partial_multi_drag_never_presents_mixed_selected_positions() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("partial_multi_drag: no system-default Metal device, skipping");
         return;
     };
@@ -352,7 +259,7 @@ fn partial_multi_drag_never_presents_mixed_selected_positions() {
         write_upsert(
             &mut buf,
             &core_bytes(id, 0, KIND_RECT, x, y, 200.0, 200.0, SECTION_BIT_FILLS),
-            &fills_section(GREEN),
+            &solid_fills(GREEN),
         );
     }
     assert_eq!(state.apply_deltas(&buf), 0);
@@ -373,7 +280,7 @@ fn partial_multi_drag_never_presents_mixed_selected_positions() {
     );
     let presented = state.sample_pixels(0, 0, SURFACE, SURFACE);
 
-    let Some((reference_ctx, reference_screen)) = make_metal() else {
+    let Some((reference_ctx, reference_screen)) = offscreen_pair(SURFACE, SURFACE) else {
         unreachable!("the same test already created one Metal context");
     };
     let mut reference = fresh_state(reference_ctx, reference_screen);
@@ -412,7 +319,7 @@ fn partial_multi_drag_never_presents_mixed_selected_positions() {
 
 #[test]
 fn partial_400_drag_matches_a_fully_rendered_frame() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("partial_400_drag: no system-default Metal device, skipping");
         return;
     };
@@ -424,7 +331,7 @@ fn partial_400_drag_matches_a_fully_rendered_frame() {
         write_upsert(
             &mut buf,
             &core_bytes(id, 0, KIND_RECT, x, y, 24.0, 24.0, SECTION_BIT_FILLS),
-            &fills_section(GREEN),
+            &solid_fills(GREEN),
         );
     }
     write_upsert(
@@ -439,7 +346,7 @@ fn partial_400_drag_matches_a_fully_rendered_frame() {
             24.0,
             SECTION_BIT_FILLS,
         ),
-        &fills_section(RED),
+        &solid_fills(RED),
     );
     let selected: Vec<u32> = (1..=400).collect();
     let full = StepClock::new(0.0);
@@ -455,7 +362,7 @@ fn partial_400_drag_matches_a_fully_rendered_frame() {
     assert_eq!(frame, FrameType::Partial);
     let presented = state.sample_pixels(0, 0, SURFACE, SURFACE);
 
-    let Some((reference_ctx, reference_screen)) = make_metal() else {
+    let Some((reference_ctx, reference_screen)) = offscreen_pair(SURFACE, SURFACE) else {
         unreachable!()
     };
     let mut reference = fresh_state(reference_ctx, reference_screen);
@@ -485,7 +392,7 @@ fn partial_400_drag_matches_a_fully_rendered_frame() {
 /// is fine), but at the CORRECT screen coords, before any settle re-tile.
 #[test]
 fn a_delta_landing_mid_zoom_paints_at_the_correct_live_position() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("mid_zoom_delta: no system-default Metal device, skipping");
         return;
     };
@@ -505,7 +412,7 @@ fn a_delta_landing_mid_zoom_paints_at_the_correct_live_position() {
             200.0,
             SECTION_BIT_FILLS,
         ),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     state.apply_deltas(&buf);
 
@@ -538,7 +445,7 @@ fn a_delta_landing_mid_zoom_paints_at_the_correct_live_position() {
             200.0,
             SECTION_BIT_FILLS,
         ),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     state.apply_deltas(&mv);
     for s in [1.55f32, 1.6] {
@@ -574,7 +481,7 @@ fn a_delta_landing_mid_zoom_paints_at_the_correct_live_position() {
 /// (the Figma model) relies on, WITHOUT camera-relative rebase machinery.
 #[test]
 fn f32_precision_stays_subpixel_within_the_document_envelope() {
-    let Some((ctx, screen)) = make_metal() else {
+    let Some((ctx, screen)) = offscreen_pair(SURFACE, SURFACE) else {
         eprintln!("f32_envelope: no system-default Metal device, skipping");
         return;
     };
@@ -586,7 +493,7 @@ fn f32_precision_stays_subpixel_within_the_document_envelope() {
     write_upsert(
         &mut buf,
         &core_bytes(1, 0, KIND_RECT, FAR_X, 100.0, 50.0, 50.0, SECTION_BIT_FILLS),
-        &fills_section(GREEN),
+        &solid_fills(GREEN),
     );
     state.apply_deltas(&buf);
 
@@ -642,7 +549,7 @@ fn released_translation_never_flashes_pixels_at_the_old_position() {
     for (id, x, y) in roots {
         let mut core = core_bytes(id, 0, KIND_RECT, x, y, 200., 200., SECTION_BIT_FILLS);
         core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&0.5f32.to_le_bytes());
-        write_upsert(&mut initial, &core, &fills_section(GREEN));
+        write_upsert(&mut initial, &core, &solid_fills(GREEN));
     }
     assert_eq!(state.apply_deltas(&initial), 0);
     let full = StepClock::new(0.);

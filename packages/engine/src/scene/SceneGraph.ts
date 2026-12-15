@@ -1,4 +1,5 @@
 import { visitSceneHierarchy } from './visitSceneHierarchy';
+import type { PageComponentSources } from './ComponentIndexReader';
 import {
   copyChangeFacts,
   scanEvents,
@@ -443,6 +444,19 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     classifier: SceneChangeSourceClassifier | null,
   ): void {
     this.classifySource = classifier ?? this.classifyOwnWrites;
+  }
+
+  private componentSources: PageComponentSources | null = null;
+
+  /**
+   * Connect placement validation to the document's component source index.
+   */
+  setComponentSources(lookup: PageComponentSources | null): void {
+    this.componentSources = lookup;
+  }
+
+  getComponentSources(): PageComponentSources | null {
+    return this.componentSources;
   }
 
   private readonly classifyOwnWrites: SceneChangeSourceClassifier = ({

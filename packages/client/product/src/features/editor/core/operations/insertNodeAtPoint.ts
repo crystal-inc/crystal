@@ -67,9 +67,9 @@ async function _insertNodeAtPoint(
 }
 
 /**
- * Coord-based insertion. Finds the frame under (worldX, worldY) and inserts
- * inside it (or at root if no frame found). Adjusts the node's position by
- * the parent frame's world offset so coordinates stay correct. Attaches any
+ * Coord-based insertion. Inserts into the container a canvas tool would pick
+ * at (worldX, worldY), or the root, keeping the node where it was asked to
+ * land under that container's transform. Attaches any
  * transient `_children` subtree (e.g. from SVG parse) and runs the
  * post-place absorb step.
  *

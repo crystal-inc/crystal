@@ -96,18 +96,6 @@ export function isInComponentDefinitionByLookup(
   return inside;
 }
 
-export function isValidInstanceParent(
-  node: BaseNode,
-  getNode: NodeLookup,
-  getParentId?: ParentIdLookup,
-): boolean {
-  return (
-    !hasComponent(node, 'componentSet') &&
-    !hasComponent(node, 'componentVariant') &&
-    !isInsideComponentByLookup(node.id, getNode, getParentId)
-  );
-}
-
 /**
  * True when `node` is an explicit variant and its parent is its ComponentSet.
  */

@@ -5,12 +5,15 @@
 import type { Point } from '@repo/engine/geometry';
 import { componentFieldTarget, resolveEditDecision } from '@repo/engine/nodes';
 import { isTargetLockedOnCanvas } from '@repo/engine/scene';
-import { normalizeCanvasModifiers, type ModifierState } from '@repo/shared';
+import {
+  isModifierKeyEvent,
+  normalizeCanvasModifiers,
+  type ModifierState,
+} from '@repo/shared';
 import { projectSelectedTargets } from '../../../selection/projectSceneSelection';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import { drawnSceneRead } from '../../helpers/drawnSceneRead';
 import type { CanvasInteraction } from '../../CanvasInteraction';
-import { isModifierKeyEvent } from '../../../shortcuts/matching';
 import type { NodeDragOrigin } from './NodeDragOrigin';
 import {
   startCanvasNodeDrag,

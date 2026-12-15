@@ -4,6 +4,7 @@ import {
   getToastsSnapshot,
 } from '@repo/ui-kit/feedback/notify';
 import { notifyFailure } from '@/shared/notifyFailure';
+import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { CrystalImportError } from '@/features/crystal-file/crystalImportReport';
 
 afterEach(clearAllToasts);
@@ -46,4 +47,24 @@ it('does not use an inherited user message', () => {
     'Import failed',
   );
   expect(getToastsSnapshot().at(-1)?.message).toBe('Import failed');
+});
+
+it('says storage is full when a notified action fails on quota', async () => {
+  await expect(
+    runNotifiedAction('rename Token Set', () =>
+      Promise.reject(new DOMException('quota', 'QuotaExceededError')),
+    ),
+  ).resolves.toBe(false);
+  expect(getToastsSnapshot().at(-1)?.message).toBe(
+    'This device has run out of storage space. Free some space and try again.',
+  );
+});
+
+it('keeps a notified action’s own wording for any other failure', async () => {
+  await runNotifiedAction('rename Token Set', () =>
+    Promise.reject(new Error('raw detail')),
+  );
+  expect(getToastsSnapshot().at(-1)?.message).toBe(
+    'Could not rename Token Set',
+  );
 });

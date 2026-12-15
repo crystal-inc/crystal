@@ -96,8 +96,11 @@ import {
 } from '../cursors';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
-import { measureDevWork, normalizeCanvasModifiers } from '@repo/shared';
-import { isModifierKeyEvent } from '../../shortcuts/matching';
+import {
+  isModifierKeyEvent,
+  measureDevWork,
+  normalizeCanvasModifiers,
+} from '@repo/shared';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
 import { resizeSelectionScopes } from './resizeSelectionScopes';
 import { rotateSelectionScopes } from './rotateSelectionScopes';

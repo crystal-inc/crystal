@@ -11,14 +11,21 @@ export function bindImageNodeAssets(
   page: Pick<SourceImportPage, 'nodes' | 'imageNodeAssets'>,
 ): readonly BaseNode[] {
   if (page.imageNodeAssets.size === 0) return page.nodes;
-  return page.nodes.map((node) => {
-    const key = page.imageNodeAssets.get(node.id);
-    const image = node.components.image;
-    if (key === undefined || image === undefined || image.src === key)
-      return node;
-    return {
-      ...node,
-      components: { ...node.components, image: { ...image, src: key } },
-    };
-  });
+  return page.nodes.map((node) =>
+    bindImageNodeAsset(node, page.imageNodeAssets),
+  );
+}
+
+export function bindImageNodeAsset(
+  node: BaseNode,
+  assets: SourceImportPage['imageNodeAssets'],
+): BaseNode {
+  const image = node.components.image;
+  if (!image) return node;
+  const key = assets.get(node.id);
+  if (key === undefined || image.src === key) return node;
+  return {
+    ...node,
+    components: { ...node.components, image: { ...image, src: key } },
+  };
 }

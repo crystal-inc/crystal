@@ -1,14 +1,111 @@
 import { describe, expect, it, vi } from 'vitest';
+import { installDevTrace } from '@repo/shared';
 import type { SessionBackend } from '@crystal/universal-plugin/session';
+import { nodeId } from '@crystal/universal-plugin';
 import type {
   InstalledPluginArtifact,
   JsonValue,
 } from '@crystal/plugin-runtime';
 import { createPluginRpcDispatcher } from '@/features/plugin-host/core/rpcDispatcher';
+import { createCrystalRpcBackend } from '@crystal/universal-plugin/crystal';
 
 const artifact = { pluginId: 'plugin.rpc-test' } as InstalledPluginArtifact;
 
+// workspace.applyOperations response check from the 1.0.0 source
+// fb96bb468f46d715b8927ec60e8d1642c7b068a6, backends/crystal/rpc.ts.
+function decodeCrystal100Warnings(response: JsonValue): JsonValue[] {
+  const fields = new Set([
+    'gradientShear',
+    'strokeDash',
+    'imageScaleMode',
+    'textStructure',
+  ]);
+  if (
+    response === null ||
+    typeof response !== 'object' ||
+    Array.isArray(response) ||
+    !('warnings' in response) ||
+    !Array.isArray(response.warnings) ||
+    response.warnings.some(
+      (warning) =>
+        warning === null ||
+        typeof warning !== 'object' ||
+        Array.isArray(warning) ||
+        warning.host !== 'crystal' ||
+        typeof warning.ref !== 'string' ||
+        typeof warning.field !== 'string' ||
+        !fields.has(warning.field) ||
+        typeof warning.reason !== 'string' ||
+        !Object.hasOwn(warning, 'from') ||
+        !Object.hasOwn(warning, 'to'),
+    )
+  ) {
+    throw new Error(
+      'invalid workspace.applyOperations response from Crystal host',
+    );
+  }
+  return response.warnings;
+}
+
 describe('createPluginRpcDispatcher', () => {
+  it('keeps the released warning response readable and traces additional warnings on the host', async ({
+    onTestFinished,
+  }) => {
+    const trace = installDevTrace();
+    onTestFinished(() => trace.dispose());
+    const warnings = [
+      {
+        host: 'crystal',
+        ref: 'node_1',
+        field: 'textStructure',
+        reason: 'Plain text',
+        from: 'rich',
+        to: 'plain',
+      },
+      {
+        host: 'crystal',
+        ref: 'node_1',
+        field: 'componentProperty',
+        reason: 'Wrong type',
+        from: { defId: 'title', value: false },
+        to: null,
+      },
+    ] as const;
+    const commit = vi.fn<SessionBackend['commit']>(async () =>
+      warnings.map((warning) => ({ ...warning, ref: nodeId(warning.ref) })),
+    );
+    const dispatch = createPluginRpcDispatcher({
+      backend: { commit },
+      artifact,
+    });
+    const operations = [
+      {
+        kind: 'set-scalar',
+        ref: nodeId('node_1'),
+        prop: 'name',
+        value: 'Edited',
+      },
+    ] as const;
+    const response = await dispatch('workspace.applyOperations', {
+      label: 'Edit',
+      operations: [...operations],
+    });
+    expect(decodeCrystal100Warnings(response)).toEqual([warnings[0]]);
+    expect(trace.entries).toEqual([
+      expect.objectContaining({
+        event: 'workspace.plugin-commit-warnings',
+        details: {
+          pluginId: artifact.pluginId,
+          count: 2,
+          fields: ['textStructure', 'componentProperty'],
+        },
+      }),
+    ]);
+    await expect(
+      createCrystalRpcBackend(dispatch).commit('Edit', [...operations]),
+    ).resolves.toEqual(warnings);
+  });
+
   it('validates and commits document operations through the neutral backend', async () => {
     const commit = vi.fn(async () => []);
     const dispatch = createPluginRpcDispatcher({
