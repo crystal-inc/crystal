@@ -1,8 +1,8 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 9e19c8772fbae43c77458083a314a89a97db57ca..fd4b2daf9cbf6ad7d6a14b05c846c00767258a16 100644
+index 9525f33695ec3877732fe0763b90145cf63ad179..f79b3fe26a6414503bf299e3655e43f0ff61391b 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -1605,7 +1605,7 @@ async function importDocxBuffer(buffer, options = {}) {
+@@ -2065,7 +2065,7 @@ async function importDocxBuffer(buffer, options = {}) {
    }
    let worker;
    try {
@@ -11,7 +11,7 @@ index 9e19c8772fbae43c77458083a314a89a97db57ca..fd4b2daf9cbf6ad7d6a14b05c846c007
    } catch (error) {
      if (options.useWorker === "required") {
        throw new Error("Unable to start the DOCX import worker", { cause: error });
-@@ -16711,7 +16711,12 @@ function resolveEffectiveZoomScale(element) {
+@@ -21260,7 +21260,12 @@ function resolveEffectiveZoomScale(element) {
    let current = element;
    let scale = 1;
    while (current) {
@@ -25,7 +25,7 @@ index 9e19c8772fbae43c77458083a314a89a97db57ca..fd4b2daf9cbf6ad7d6a14b05c846c007
      if (zoomRaw && zoomRaw !== "normal") {
        const zoom = Number.parseFloat(zoomRaw);
        if (Number.isFinite(zoom) && zoom > 0) {
-@@ -43469,9 +43474,19 @@ function DocxEditorViewer({
+@@ -48607,9 +48612,19 @@ function DocxEditorViewer({
      };
      const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(bumpZoomProbe) : void 0;
      resizeObserver?.observe(rootElement);
@@ -45,34 +45,34 @@ index 9e19c8772fbae43c77458083a314a89a97db57ca..fd4b2daf9cbf6ad7d6a14b05c846c007
        window.removeEventListener("resize", bumpZoomProbe);
      };
    }, [editor.documentLoadNonce]);
-@@ -62902,7 +62917,8 @@ async function parseDocxForViewer(source, options = {}) {
-   const importResult = await importDocxBuffer(buffer, {
+@@ -68941,7 +68956,8 @@ async function parseDocxForViewer(source, options = {}) {
      signal: options.signal,
      transferBuffer: options.transferBuffer ?? !(source instanceof ArrayBuffer),
--    useWorker: options.useWorker
-+    useWorker: options.useWorker,
+     useWorker: options.useWorker,
+-    include3dModels: options.include3dModels
++    include3dModels: options.include3dModels,
 +    createWorker: options.createWorker
    });
    const importFinishedAt = now();
-   let faces = [];
+   let faces7 = [];
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index d6fb649e8be6d87d206322ebfa7075f52e8d2069..49c83af50868db98fc7693e8c6b1f01702fd8aef 100644
+index 9e24cbb1ae7d3fe7b3a4605bb7f1934c3aa7fe71..d603f341f6d0f0308b5c06ff2fbc2d09ef566842 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -938,6 +938,8 @@ interface DocxImportResult {
+@@ -1264,6 +1264,8 @@ interface DocxImportResult {
      timings?: DocxImportWorkerTimings;
  }
- interface DocxImportOptions {
+ interface DocxImportOptions extends DocxParseOptions {
 +    /** Override worker creation for hosts with custom document origins. */
 +    createWorker?: () => Worker;
      signal?: AbortSignal;
      transferBuffer?: boolean;
      useWorker?: boolean | "required";
 diff --git a/dist/index.js b/dist/index.js
-index ad0728c0054000f1d1bbfef3571c084863530cb1..6e58f7c50b369232863fbdd57487e004104d04df 100644
+index 4e0ab7ca788fa905dc3e4e017bd0af10bf3aa328..182b9fb2968b9e14eff16bb5db30ed30422f7b6c 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -586,7 +586,7 @@ async function importDocxBuffer(buffer, options = {}) {
+@@ -664,7 +664,7 @@ async function importDocxBuffer(buffer, options = {}) {
    }
    let worker;
    try {
@@ -81,7 +81,7 @@ index ad0728c0054000f1d1bbfef3571c084863530cb1..6e58f7c50b369232863fbdd57487e004
    } catch (error) {
      if (options.useWorker === "required") {
        throw new Error("Unable to start the DOCX import worker", { cause: error });
-@@ -15621,7 +15621,12 @@ function resolveEffectiveZoomScale(element) {
+@@ -19732,7 +19732,12 @@ function resolveEffectiveZoomScale(element) {
    let current = element;
    let scale = 1;
    while (current) {
@@ -95,7 +95,7 @@ index ad0728c0054000f1d1bbfef3571c084863530cb1..6e58f7c50b369232863fbdd57487e004
      if (zoomRaw && zoomRaw !== "normal") {
        const zoom = Number.parseFloat(zoomRaw);
        if (Number.isFinite(zoom) && zoom > 0) {
-@@ -42379,9 +42384,19 @@ function DocxEditorViewer({
+@@ -47079,9 +47084,19 @@ function DocxEditorViewer({
      };
      const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(bumpZoomProbe) : void 0;
      resizeObserver?.observe(rootElement);
@@ -115,18 +115,18 @@ index ad0728c0054000f1d1bbfef3571c084863530cb1..6e58f7c50b369232863fbdd57487e004
        window.removeEventListener("resize", bumpZoomProbe);
      };
    }, [editor.documentLoadNonce]);
-@@ -61811,7 +61826,8 @@ async function parseDocxForViewer(source, options = {}) {
-   const importResult = await importDocxBuffer(buffer, {
+@@ -67412,7 +67427,8 @@ async function parseDocxForViewer(source, options = {}) {
      signal: options.signal,
      transferBuffer: options.transferBuffer ?? !(source instanceof ArrayBuffer),
--    useWorker: options.useWorker
-+    useWorker: options.useWorker,
+     useWorker: options.useWorker,
+-    include3dModels: options.include3dModels
++    include3dModels: options.include3dModels,
 +    createWorker: options.createWorker
    });
    const importFinishedAt = now();
    let faces = [];
 diff --git a/package.json b/package.json
-index 4c4fff322a82c53e491161f2a41c17ad8f4ecbb0..13bf77ac2b24c6c34c5e504ef258e7cffa5b2f42 100644
+index c70af7bbd244a0a16a5d928f8382d102320d2dce..0bac1969da052b9d4c8bb14c8f13d1054e752e26 100644
 --- a/package.json
 +++ b/package.json
 @@ -40,7 +40,8 @@
