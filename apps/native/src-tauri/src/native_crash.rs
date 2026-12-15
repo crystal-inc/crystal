@@ -655,6 +655,10 @@ impl Capture {
         }
     }
 }
+
+/// `MACH_RCV_TOO_LARGE` from `<mach/message.h>`, typed by crash-context's own mach2.
+const MACH_RCV_TOO_LARGE: crash_context::ipc::mach_msg_return_t = 0x1000_4004;
+
 /// Connects to the reporter process and attaches the crash handler. On a
 /// crash `gate` runs first, then the reporter writes the dump and the app
 /// exits without raising the signal, so Apple's crash dialog never shows.
@@ -684,7 +688,7 @@ fn attach_handler(
                 // reads the ack into a buffer without room for the trailer the
                 // kernel adds.
                 Err(minidumper::Error::PortError(crash_context::ipc::Error::Message(
-                    mach2::message::MACH_RCV_TOO_LARGE,
+                    MACH_RCV_TOO_LARGE,
                 ))) => true,
                 Err(_) => false,
             };
