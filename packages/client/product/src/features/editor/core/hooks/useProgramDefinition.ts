@@ -68,3 +68,33 @@ export function useProgramDefinition(
   );
   return useSyncExternalStore(store.subscribe, store.getSnapshot);
 }
+
+const AWAITING_VERSION = -1;
+
+function createProgramRegistryVersionStore(doc: WorkspaceDoc) {
+  return {
+    subscribe(listener: () => void): () => void {
+      if (!doc.isAwaitingAuthority()) return doc.programs.subscribe(listener);
+      let detach: (() => void) | null = null;
+      let active = true;
+      doc.whenHydrated().then(() => {
+        if (!active) return;
+        detach = doc.programs.subscribe(listener);
+        listener();
+      });
+      return () => {
+        active = false;
+        detach?.();
+      };
+    },
+    getSnapshot: () =>
+      doc.isAwaitingAuthority() ? AWAITING_VERSION : doc.programs.version,
+  };
+}
+
+/** Moves with every change to the open document's program definitions. */
+export function useProgramRegistryVersion(): number {
+  const doc = useWorkspaceDoc();
+  const store = useMemo(() => createProgramRegistryVersionStore(doc), [doc]);
+  return useSyncExternalStore(store.subscribe, store.getSnapshot);
+}
