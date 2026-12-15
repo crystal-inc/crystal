@@ -86,7 +86,7 @@ function LegalLink({
     <ExternalBrowserLink
       href={href}
       className={cn(
-        'rounded-sm text-[var(--auth-text)] hover:underline hover:underline-offset-4',
+        'cursor-default rounded-sm text-[var(--auth-text)] hover:underline hover:underline-offset-4',
         FOCUS_RING,
       )}
     >
