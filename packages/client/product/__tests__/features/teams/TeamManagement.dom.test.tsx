@@ -1175,7 +1175,8 @@ it('account retirement during avatar upload prevents finalize and obsolete edito
 });
 it('authenticated team images own and revoke scoped URLs while external avatars never send credentials', async () => {
   const app = fixture({ section: 'general' });
-  app.setAvatar('/rpc/teams/avatar/image/team/image');
+  const avatarUrl = '/rpc/teams/avatar/image/team/image';
+  app.setAvatar(avatarUrl);
   app.handlers.set(
     'teams/avatar/image/team/image',
     () =>
@@ -1200,8 +1201,18 @@ it('authenticated team images own and revoke scoped URLs while external avatars 
   expect(replacement).toMatch(/^blob:/);
   expect(revokedUrls).toContain(src);
   expect(revokedUrls).not.toContain(replacement);
+  const avatarQueryKey = workspaceCatalogQueryKeys.resource([
+    ...teamQueryKeys.all(app.scope.key),
+    'avatar',
+    avatarUrl,
+    '1',
+  ]);
+  expect(app.client.getQueryData(avatarQueryKey)).toBeDefined();
   app.view.unmount();
   expect(revokedUrls).toContain(replacement);
+  await waitFor(() =>
+    expect(app.client.getQueryData(avatarQueryKey)).toBeUndefined(),
+  );
   const external = fixture({ section: 'general' });
   external.setAvatar('https://public.example.test/photo.webp');
   await screen.findByRole('img', { name: 'Team photo' });

@@ -16,6 +16,7 @@ export function useTeamAvatar(avatar: AvatarReference) {
       avatar.url,
       avatar.revision,
     ],
+    gcTime: 0,
     staleTime: Infinity,
     queryFn: async ({ signal }): Promise<Blob | string> => {
       const scope = hosted!.scope;
