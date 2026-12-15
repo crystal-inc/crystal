@@ -49,8 +49,8 @@ export const previewNetworkCommands = {
       return element.offsetWidth;
     });
     const scale = bounds.width / width;
-    // B2: 40px row header, 60px columns; 24px column header, 21px rows.
-    await page.mouse.click(bounds.x + 130 * scale, bounds.y + 56 * scale);
+    // B2: 40px row header, 70.667px columns; 24px column header, 20px rows.
+    await page.mouse.click(bounds.x + 146 * scale, bounds.y + 54 * scale);
   },
   scrollPreview: async ({ page, iframe }) => {
     await iframe.getByRole('group', { name: 'Document viewport' }).hover();
