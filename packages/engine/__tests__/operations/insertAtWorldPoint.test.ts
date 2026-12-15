@@ -148,6 +148,41 @@ describe('insertAtWorldPoint', () => {
     expect(graph.getParent(clipped.id)).toBeNull();
   });
 
+  it('keeps the border of a nested rotated frame inside the insertion target', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = (rotation: number) =>
+      createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation },
+        children: { clipContent: false },
+      });
+    const outer = frame(-170);
+    const middle = frame(-155);
+    const inner = frame(325);
+    graph.addNode(outer);
+    graph.addNode(middle, outer.id);
+    graph.addNode(inner, middle.id);
+
+    const interior = insertAtWorldPoint(
+      graph,
+      createNode('rect'),
+      99.999999,
+      50,
+    );
+    const edge = insertAtWorldPoint(graph, createNode('rect'), 100, 50);
+    const corner = insertAtWorldPoint(graph, createNode('rect'), 100, 100);
+    const exterior = insertAtWorldPoint(
+      graph,
+      createNode('rect'),
+      100.000001,
+      50,
+    );
+
+    expect(graph.getParent(interior)?.id).toBe(inner.id);
+    expect(graph.getParent(edge)?.id).toBe(inner.id);
+    expect(graph.getParent(corner)?.id).toBe(inner.id);
+    expect(graph.getParent(exterior)?.id).toBe(middle.id);
+  });
+
   it('passes the candidate frame to the predicate and falls back to root when rejected', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
