@@ -34,6 +34,9 @@ updates:
     groups:
       document-format:
         patterns: ["yjs", "y-*", "prosemirror-*"]
+      # 0.x, so a minor can break: the document viewers move and are checked together.
+      extend-ai:
+        patterns: ["@extend-ai/*"]
       tauri:
         patterns: ["@tauri-apps/*"]
       vitest:
@@ -90,12 +93,8 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "prosemirror-*"
         update-types: ["version-update:semver-major"]
-      # Patched in patches/ for one exact version: a bump needs the patch remade
-      # with it, and the install refuses a patch that no longer applies.
       - dependency-name: "yjs"
-      - dependency-name: "wawoff2"
-      - dependency-name: "@extend-ai/react-docx"
-      - dependency-name: "@extend-ai/react-xlsx"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directories:
