@@ -60,7 +60,7 @@
     "prosemirror-schema-list": "catalog:prosemirror",
     "prosemirror-state": "catalog:prosemirror",
     "rbush": "^4.0.1",
-    "svgpath": "^2.6.0",
+    "svgpath": "^2.7.0",
     "svgson": "^5.3.1",
     "y-prosemirror": "catalog:prosemirror",
     "yjs": "catalog:",
