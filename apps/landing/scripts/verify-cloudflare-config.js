@@ -34,8 +34,6 @@ assert.equal(
   packageJson.scripts['verify:cloudflare:built'],
   'node scripts/verify-cloudflare-config.js --built',
 );
-assert.equal(packageJson.dependencies.vinext, '1.4.7');
-assert.equal(packageJson.dependencies['@vinext/cloudflare'], '1.5.0');
 assert.equal(packageJson.dependencies.react, 'catalog:landing-react-19');
 assert.equal(packageJson.dependencies['react-dom'], 'catalog:landing-react-19');
 assert.equal(
@@ -45,9 +43,15 @@ assert.equal(
 // The deploy toolchain is pinned to exact versions so a deploy never picks up an
 // untested release. Which version is Dependabot's to bump (its cloudflare group).
 const exactVersion = /^\d+\.\d+\.\d+$/;
-for (const name of ['@cloudflare/vite-plugin', '@vitejs/plugin-rsc', 'wrangler']) {
+for (const name of [
+  'vinext',
+  '@vinext/cloudflare',
+  '@cloudflare/vite-plugin',
+  '@vitejs/plugin-rsc',
+  'wrangler',
+]) {
   assert.match(
-    packageJson.devDependencies[name] ?? '',
+    packageJson.dependencies[name] ?? packageJson.devDependencies[name] ?? '',
     exactVersion,
     `${name} must be pinned to an exact version`,
   );
