@@ -105,7 +105,9 @@ function start(
 async function waitFor(url: string): Promise<void> {
   while (!stopping) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(15_000),
+      });
       await response.body?.cancel();
       if (response.ok) return;
     } catch {
