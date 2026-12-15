@@ -63,6 +63,6 @@
     "typescript": "catalog:typescript-5",
     "vite": "catalog:vite-8",
     "vitest": "catalog:testing",
-    "wrangler": "4.171.0"
+    "wrangler": "4.172.0"
   }
 }
