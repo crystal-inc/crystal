@@ -120,6 +120,62 @@ describe('keyboard shortcuts: selection navigation', () => {
   });
 });
 
+describe('keyboard shortcuts: hierarchy navigation (Enter / Shift+Enter)', () => {
+  function press(key: 'Enter', shiftKey = false) {
+    const event = new KeyboardEvent('keydown', {
+      key,
+      code: key,
+      shiftKey,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => document.body.dispatchEvent(event));
+    return event;
+  }
+
+  async function hierarchyFixture() {
+    return renderWithDoc(<ShortcutHost />, {
+      setup(doc) {
+        const graph = doc.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        graph.addNode({ ...createTestNode('frame'), id: 'f1' });
+        graph.addNode({ ...createTestNode('frame'), id: 'inner' }, 'f1');
+        graph.addNode({ ...createTestNode('rect'), id: 'leaf' }, 'inner');
+        graph.addNode({ ...createTestNode('text'), id: 'label' }, 'f1');
+        useSelectionStore.setState(selectionState(['f1']));
+      },
+    });
+  }
+
+  it('Enter selects the children and Shift+Enter walks back up to the parent', async () => {
+    await hierarchyFixture();
+    expect(press('Enter').defaultPrevented).toBe(true);
+    expect([...selectedNodeIds()]).toEqual(['inner', 'label']);
+
+    act(() => useSelectionStore.setState(selectionState(['inner'])));
+    press('Enter');
+    expect([...selectedNodeIds()]).toEqual(['leaf']);
+
+    expect(press('Enter', true).defaultPrevented).toBe(true);
+    expect([...selectedNodeIds()]).toEqual(['inner']);
+    press('Enter', true);
+    expect([...selectedNodeIds()]).toEqual(['f1']);
+    // A top-level layer has no parent to climb to.
+    expect(press('Enter', true).defaultPrevented).toBe(false);
+    expect([...selectedNodeIds()]).toEqual(['f1']);
+  });
+
+  it('leaves Enter on a text layer or a leaf to the canvas', async () => {
+    await hierarchyFixture();
+    for (const id of ['label', 'leaf']) {
+      act(() => useSelectionStore.setState(selectionState([id])));
+      // Not consumed: the renderer's Enter still starts text editing.
+      expect(press('Enter').defaultPrevented).toBe(false);
+      expect([...selectedNodeIds()]).toEqual([id]);
+    }
+  });
+});
+
 function FocusedControls() {
   useSelectionShortcuts();
   return (

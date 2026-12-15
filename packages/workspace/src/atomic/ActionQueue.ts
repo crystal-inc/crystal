@@ -75,7 +75,7 @@ export class ActionQueue {
     };
     const next = this.chain.then(run, run);
     // `chain` advances on either outcome; we swallow rejection on the
-    // chain (not on `next` — caller still sees the error).
+    // chain (not on `next`: caller still sees the error).
     this.chain = next.catch(() => {});
     return next as Promise<T>;
   }

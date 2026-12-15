@@ -556,8 +556,8 @@ export const LocalAgentRenderResultSchema = z.discriminatedUnion('ok', [
         .max(10_000),
       missingImages: z.array(z.string().max(512)).max(10_000),
       /**
-       * Programs the look drew nothing for — the renderer refused them, they have no definition, or
-       * the look carried too many — and why. Absent when none.
+       * Programs the look drew nothing for (the renderer refused them, they have no definition, or
+       * the look carried too many) and why. Absent when none.
        */
       programsNotDrawn: z
         .array(

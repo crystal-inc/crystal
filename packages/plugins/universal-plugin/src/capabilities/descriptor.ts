@@ -48,10 +48,10 @@ export type NonOperationProbe = ReadRouteProbe | RuntimeRouteProbe;
  * The single source of truth for the write surface. Each row carries a
  * capability's audited per-host support plus its explicit route and analyzer
  * syntax. Operation rows also carry create-config metadata:
- *  - `configField` — the create-config field that maps to this capability
+ *  - `configField`: the create-config field that maps to this capability
  *    (or `null` for capabilities with no create-config field, e.g. raw
  *    operations like remove/reparent or host-specific escape hatches).
- *  - `op` — the `OpKind` this capability emits. Read/runtime/unavailable rows
+ *  - `op`: the `OpKind` this capability emits. Read/runtime/unavailable rows
  *    carry `null` by construction.
  *
  * Flip a capability's per-host support by editing ONE cell here.
@@ -298,7 +298,7 @@ const DESCRIPTORS = [
     hosts: H({ figma: 'degrade', crystal: 'degrade', penpot: 'degrade' }),
     note: 'explicit full plain-text replacement with structured-text loss',
   },
-  // --- Rich reads (R1) — READ-only substrate (no write op). All three hosts expose
+  // --- Rich reads (R1): READ-only substrate (no write op). All three hosts expose
   //     children/parent/a rendered box, so these are lossless-common `map`. ---
   {
     method: 'node.children',
@@ -310,7 +310,7 @@ const DESCRIPTORS = [
     syntax: { reads: ['children'] },
     async: true,
     hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
-    note: 'rich read — childrenIds traversal',
+    note: 'rich read: childrenIds traversal',
   },
   {
     method: 'node.parent',
@@ -322,7 +322,7 @@ const DESCRIPTORS = [
     syntax: { reads: ['parent'] },
     async: true,
     hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
-    note: 'rich read — parentId',
+    note: 'rich read: parentId',
   },
   {
     method: 'node.renderedBounds',
@@ -334,7 +334,7 @@ const DESCRIPTORS = [
     syntax: { reads: ['absoluteBoundingBox', 'bounds'] },
     async: true,
     hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
-    note: 'rich read — rendered bounds',
+    note: 'rich read: rendered bounds',
   },
   {
     method: 'selection.read',
@@ -373,7 +373,7 @@ const DESCRIPTORS = [
   // ---- Extended (emulate/degrade per host) ----
   // `node.gradientFill` shares the `fills` config field with `node.solidFill`
   // (a solid vs gradient paint is classified at runtime). `descriptorForConfigField('fills')`
-  // returns the FIRST match (`node.solidFill`) by design — the paint-type
+  // returns the FIRST match (`node.solidFill`) by design: the paint-type
   // classifier picks the precise capability.
   {
     method: 'node.gradientFill',
@@ -441,7 +441,7 @@ const DESCRIPTORS = [
     hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'degrade' }),
     note: 'child sizing carries its parent explicitly so primary/cross axes are deterministic',
   },
-  // --- Runtime events (R2) — event subscription hub (no write op). The neutral
+  // --- Runtime events (R2): event subscription hub (no write op). The neutral
   //     intersection crystal can serve maps on all three hosts; the full host kind
   //     sets diverge (see note), so this is `extended`, not lossless-common core. ---
   {
@@ -456,7 +456,7 @@ const DESCRIPTORS = [
     hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
     note: 'neutral event subscription hub',
   },
-  // --- Runtime UI host (R4) — iframe UI panel + postMessage bridge (no write op).
+  // --- Runtime UI host (R4): iframe UI panel + postMessage bridge (no write op).
   //     The neutral PluginUI speaks UNWRAPPED payloads; each façade owns its envelope,
   //     so the plugin-facing shapes diverge (see note) → extended, not core. ---
   {
@@ -471,7 +471,7 @@ const DESCRIPTORS = [
     hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
     note: 'iframe UI host + postMessage bridge',
   },
-  // --- Runtime side-channels (R5) — notify / viewport / image / clientStorage /
+  // --- Runtime side-channels (R5): notify / viewport / image / clientStorage /
   //     fonts. Each is a neutral capability over a host-injected port (crystal backs
   //     them via the toaster / focusBounds / doc image registry / per-plugin IDB KV
   //     / font loader). Plugin-facing shapes diverge per host, so all `extended`. ---
@@ -538,10 +538,10 @@ const DESCRIPTORS = [
     hosts: H({ figma: 'map', crystal: 'map', penpot: 'degrade' }),
     note: 'host-injected font port',
   },
-  // --- Runtime EXPORT (D) — figma node.exportAsync / penpot shape.export over the
+  // --- Runtime EXPORT (D): figma node.exportAsync / penpot shape.export over the
   //     neutral `exportNode` capability (X1 svg serializer for svg, render-core
   //     for png/jpg/pdf). A ROW PER FORMAT so the per-host cell is honest. Export
-  //     is a READ — no create-config field, no write op. ---
+  //     is a READ: no create-config field, no write op. ---
   {
     method: 'node.export.png',
     route: 'runtime',
@@ -770,7 +770,7 @@ export function targetKindsFor(
  * equals `field`. When a field is shared across rows (`fills`, split by solidFill +
  * gradientFill), this returns the base capability (solidFill); the runtime
  * classifier resolves the precise one. `effects` is owned by the single
- * `node.dropShadow` row — its one field carries every effect kind, so there is no
+ * `node.dropShadow` row: its one field carries every effect kind, so there is no
  * per-kind classification. Alias matches (e.g. `width` → `node.transform`) are
  * considered only after no primary `configField` matches.
  */

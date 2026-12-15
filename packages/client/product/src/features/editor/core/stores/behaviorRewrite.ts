@@ -11,7 +11,7 @@ interface BehaviorRewriteState {
   setStatus(key: string, status: BehaviorRewriteStatus | null): void;
 }
 
-/** One entry of one layer of one document — a rewrite outlives the panel row that started it. */
+/** One entry of one layer of one document: a rewrite outlives the panel row that started it. */
 export function behaviorRewriteKey(
   documentId: string,
   nodeId: string,

@@ -1,0 +1,143 @@
+Um programa é um pequeno shader que desenha no canvas. Ele deixa uma camada mostrar algo que as ferramentas comuns não conseguem: um degradê em movimento, um campo de linhas que se curva em volta do ponteiro, uma foto com dithering, uma ondulação que segue um clique. Programas rodam ao vivo no canvas, então podem ser animados ao longo do tempo e responder ao ponteiro.
+
+Quem escreve programas são os agentes. Você descreve o visual, um agente escreve o código e decide quais valores um designer deve poder mudar. Esses valores são os controles (knobs) do programa, e você os ajusta no painel de propriedades como qualquer outra configuração, sem tocar no código.
+
+<Figure
+  id='program-canvas'
+  alt='Um frame chamado Hero background, de 640 por 360, preenchido com uma faixa de aurora azul suave sobre um fundo claro, desenhada por um programa animado.'
+  caption='Um frame preenchido por um programa Aurora. No Live mode, a faixa se move devagar.'
+/>
+
+## O que um programa pode fazer
+
+Um programa é usado de uma de duas formas:
+
+| Uso                    | Onde aparece        | O que faz                                                                                                             |
+| ---------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Como preenchimento** | A seção **Fill**    | Pinta a forma da camada como um degradê faria, dentro dos cantos e do recorte dela.                                   |
+| **Como efeito**        | A seção **Effects** | Pega o que a camada já mostra, inclusive uma imagem, e transforma: distorção, meio-tom, duotone, pixelização, brilho. |
+
+Um programa muda só a aparência da sua camada. Ele não move outras camadas, não altera o layout nem roda lógica de app. Mantenha textos, botões e layout reais como camadas comuns e use um programa na parte que precisa de desenho personalizado, como um fundo, uma textura ou um tratamento de imagem.
+
+Um programa pode ser usado por várias camadas de um arquivo, e cada camada guarda os próprios valores de controle.
+
+## Adicione um programa
+
+Não existe editor de código para programas no Crystal. Você pede a um agente.
+
+<Steps>
+
+1. Selecione a camada em que o programa vai desenhar, como um frame para um fundo.
+2. Clique em **Crystal** no fim da barra de ferramentas para abrir o [agente integrado](/docs/agents/built-in-agent), ou use um [agente que você conectou](/docs/agents/connect-your-agent).
+3. Descreva o visual. Seja específico sobre movimento, cor e interação, por exemplo "uma faixa de aurora lenta em azul profundo atrás do hero" ou "aplique dithering nesta foto com duas tintas".
+4. O agente escreve o programa, cria os controles e o aplica na sua camada.
+
+</Steps>
+
+Para mudar o que o programa faz além dos controles, peça de novo ao agente: "deixe a faixa mais fina e adicione uma segunda cor", "faça reagir ao ponteiro".
+
+### Reutilize um programa
+
+Copie uma camada que usa o programa e cole, no mesmo arquivo ou em outro. O programa vai junto com a camada. Se o outro arquivo já tiver o mesmo programa, a colagem o reutiliza em vez de criar uma duplicata.
+
+## Ajuste os controles de um programa
+
+Selecione a camada. O programa aparece como uma linha na seção **Fill** ou **Effects**, com o nome dele, os botões de sempre para mostrar e remover e um campo de opacidade.
+
+<Figure
+  id='program-fill'
+  alt='A seção Fill mostrando uma linha de preenchimento de programa chamada Aurora, com um ícone de brilho, em 100% de opacidade.'
+  caption='Um preenchimento de programa aparece como uma linha, com o nome do programa.'
+/>
+
+Clique no nome do programa para expandir os controles.
+
+<Figure
+  id='program-knobs'
+  alt='O preenchimento Aurora expandido, com controles em três grupos: Motion com Speed 0.40, Shape com Spread 1.20 e Color com Tint #1336C4.'
+  caption='Controles agrupados em Motion, Shape e Color. O agente escolheu os grupos e os intervalos.'
+/>
+
+Cada controle tem um tipo de campo:
+
+| Tipo de controle | Campo                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Número           | Um campo de arrastar (scrub), limitado ao intervalo do controle. Pode mostrar uma unidade, como `px`, `%`, `deg`, `s` ou `ms`. |
+| Ponto            | Um par X e Y, medido ao longo da camada de 0 a 1                                                                               |
+| Cor              | O seletor de cores                                                                                                             |
+| Liga/desliga     | Um botão liga/desliga                                                                                                          |
+| Escolha          | Um controle segmentado, ou um menu quando há muitas opções                                                                     |
+
+Controles relacionados ficam juntos sob um título, como **Motion** ou **Color**. Arrastar um número ou mexer no seletor de cores mostra a prévia ao vivo e conta como um único passo de desfazer quando você solta.
+
+Um programa tem no máximo 16 controles, e um controle de escolha no máximo 12 opções.
+
+### Ajuste várias camadas de uma vez
+
+Selecione camadas que usam o mesmo programa. Os controles aparecem juntos, e um controle com valores diferentes mostra **Mixed**. Defina um valor e ele é gravado em todas as camadas.
+
+Se as camadas selecionadas usam programas diferentes, a linha mostra **Mixed** e nenhum controle.
+
+### Controles em instâncias de componente
+
+Em uma instância de componente, mudar um controle é um override como qualquer outro. Desfaça-o em **Instance options**, ao lado do nome da camada. Veja [Componentes](/docs/editor/components).
+
+## Visualize animação e efeitos de ponteiro
+
+O seletor no fim da barra de ferramentas define o modo do canvas:
+
+| Modo            | O que você vê                                 |
+| --------------- | --------------------------------------------- |
+| **Live mode**   | Os programas são animados.                    |
+| **Static mode** | Cada programa fica parado no primeiro quadro. |
+
+O Static mode é útil quando o movimento distrai enquanto você trabalha no layout em volta de um programa.
+
+Normalmente, cliques no canvas selecionam e movem camadas. Para testar a resposta de um programa ao ponteiro, segure <Kbd keys='Q' />. Enquanto <Kbd keys='Q' /> estiver pressionada, o ponteiro pertence aos programas do canvas, e o editor não seleciona, não destaca nem move nada. Solte para ter o ponteiro normal de volta.
+
+<Callout kind='tip' title='Teste efeitos de ponteiro sem perder a seleção'>
+  Segure <Kbd keys='Q' /> e mova o ponteiro ou clique sobre a camada. Sua
+  seleção continua exatamente como estava.
+</Callout>
+
+## Exporte um programa
+
+O resultado de um programa depende do formato. Veja [Exportação](/docs/files/export) para o passo a passo completo.
+
+| Exportação    | O que você recebe                                                                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PNG, JPG, PDF | Uma imagem estática da camada.                                                                                                                                  |
+| Vídeo MP4     | O programa em movimento. Defina **Duration** (de 0,5 a 60 segundos), a escala (de 0,25× a 4×) e **Frame rate** (24, 30 ou 60 fps) e clique em **Export video**. |
+
+A exportação de vídeo funciona com uma camada selecionada por vez.
+
+**Open in browser**, ao lado do nome da camada, mostra a prévia de um frame como página web. Preenchimentos de programa aparecem ali como imagens estáticas do primeiro quadro.
+
+## Solução de problemas
+
+### A linha do programa diz "Missing program"
+
+A camada usa um programa que o arquivo não tem, então não há controles. Isso acontece quando uma colagem não conseguiu trazer o programa junto. Peça ao agente para aplicar o programa de novo.
+
+### Meu programa não se move
+
+O canvas está em Static mode. Clique no seletor no fim da barra de ferramentas para ligar o **Live mode**. Se ainda não se mover, talvez o programa não seja animado: peça ao agente para adicionar movimento.
+
+### Clicar na camada a seleciona em vez de acionar o efeito
+
+Segure <Kbd keys='Q' /> enquanto clica ou move o ponteiro.
+
+### Mudar um controle no componente não chega a uma instância
+
+A instância tem o próprio valor para esse controle ou faz override da lista inteira de preenchimentos ou efeitos. Desfaça o override em **Instance options**.
+
+## E agora?
+
+<Related
+  pages={[
+    'agents/built-in-agent',
+    'agents/connect-your-agent',
+    'editor/components',
+    'files/export',
+  ]}
+/>

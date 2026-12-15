@@ -3,9 +3,9 @@
  * Underscore-prefixed so Vitest doesn't pick it up as a runnable test suite.
  *
  * The `AtomicOp` type encodes three shapes of write:
- *  - `sync-write`  — adds a node synchronously; no async boundary.
- *  - `async-write` — adds a node after one microtask tick (Promise.resolve()).
- *  - `nested`      — wraps inner ops in a `doc.atomic(...)` call, exercising
+ *  - `sync-write`: adds a node synchronously; no async boundary.
+ *  - `async-write`: adds a node after one microtask tick (Promise.resolve()).
+ *  - `nested`: wraps inner ops in a `doc.atomic(...)` call, exercising
  *                    the re-entrant / nested-atomic path.
  *
  * Used by the invariant test to fuzz random nesting + interleaving patterns

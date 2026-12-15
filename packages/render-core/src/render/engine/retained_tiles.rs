@@ -3,8 +3,8 @@
 //! A zoom settle moves `bake_scale`, so every visible tile has to be baked again
 //! at the new factor, and until it is the screen shows whatever the previous
 //! factors left behind. One settle can follow the next faster than a dense view
-//! re-bakes — a mouse wheel lands a notch every ~50 ms, and a notch is a settle
-//! — so at any moment the screen can be covered by SEVERAL partly finished
+//! re-bakes (a mouse wheel lands a notch every ~50 ms, and a notch is a settle)
+//! so at any moment the screen can be covered by SEVERAL partly finished
 //! generations at once. Keeping only the newest of them threw away the
 //! coverage the older ones still provided, and the screen showed the page
 //! background wherever the newest had not reached yet.
@@ -48,7 +48,7 @@ impl<I> RetainedGeneration<I> {
         });
     }
 
-    /// Whether this generation holds a tile at every key `world` overlaps — i.e.
+    /// Whether this generation holds a tile at every key `world` overlaps, i.e.
     /// it paints the whole region.
     fn covers_rect(&self, world: &Bounds) -> bool {
         world_to_tiles(world, self.factor, 1.0)

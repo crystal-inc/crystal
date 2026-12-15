@@ -285,7 +285,7 @@ describe('equalEffect', () => {
       false,
     );
 
-    // An omitted value and its default are the same rendered effect — a patch
+    // An omitted value and its default are the same rendered effect: a patch
     // that only spells one of them out must not read as a change.
     const bare: Effect = { type: 'blur', visible: true, radius: 4 };
     expect(equalEffect(bare, { ...bare, spread: 0 })).toBe(true);

@@ -112,7 +112,7 @@ describe('renameTokenWithConsumers', () => {
       );
     });
 
-    // Assert — background source is rewritten.
+    // Assert: background source is rewritten.
     const bgAfter = getTestToken(doc.tokenStore, 'colors', 'colors.background');
     expect(bgAfter).toBeDefined();
     expect((bgAfter!.value as { source: string }).source).toBe(

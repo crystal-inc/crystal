@@ -127,7 +127,7 @@ export interface FigmaFontName {
 }
 
 /**
- * One entry of a text node's `styleOverrideTable` — a SPARSE per-run style
+ * One entry of a text node's `styleOverrideTable`: a SPARSE per-run style
  * override. In the `.fig` kiwi schema each entry is itself a (partial)
  * `NodeChange` carrying a `styleID` plus ONLY the text fields that differ from
  * the node's base style; every unset field falls back to the base. `styleID`
@@ -156,7 +156,7 @@ export interface FigmaTextStyleOverride {
  * one entry per hard-break line of `characters`. `lineType` gives the list
  * membership; `indentationLevel` gives the 0-based nesting depth (Figma
  * reconstructs the list tree from consecutive indentation, not structural
- * nesting). There is NO per-line ordered-list start offset in the schema —
+ * nesting). There is NO per-line ordered-list start offset in the schema:
  * ordered lists always begin at 1.
  */
 export interface FigmaTextLineData {
@@ -199,7 +199,7 @@ export interface FigmaNumberValue {
  * A single entry of a node's `exportSettings` in the `.fig` kiwi schema.
  * `imageType` is the format enum (`PNG` / `JPG` / `SVG` / `PDF`), `constraint`
  * carries the size rule (`CONTENT_SCALE` / `CONTENT_WIDTH` / `CONTENT_HEIGHT`
- * + a numeric `value`). Every field is optional — Figma omits defaults.
+ * + a numeric `value`). Every field is optional: Figma omits defaults.
  */
 export interface FigmaExportSettings {
   suffix?: string;
@@ -218,7 +218,7 @@ export interface FigmaBlob {
  * share this uppercase convention): `pattern` ∈ `COLUMNS`/`ROWS`/`GRID`,
  * `alignment` ∈ `MIN`/`MAX`/`STRETCH`/`CENTER`. `sectionSize` is the band width /
  * cell edge, `gutterSize` the gap, `offset` the outer margin, `count` the number
- * of columns/rows. Every field is optional — Figma omits defaults.
+ * of columns/rows. Every field is optional: Figma omits defaults.
  */
 export interface FigmaLayoutGrid {
   pattern?: string;
@@ -235,10 +235,10 @@ export interface FigmaLayoutGrid {
 //
 // The `.fig` kiwi schema names these `componentPropDefs` / `componentPropRefs` /
 // `componentPropAssignments` (verified against the reverse-engineered kiwi
-// schema — NOT the plugin-API `componentPropertyDefinitions`). A def's identity
+// schema: NOT the plugin-API `componentPropertyDefinitions`). A def's identity
 // is a GUID; its display name may carry Figma's `#X:Y` collision suffix.
 
-/** BOOL / TEXT / COLOR / INSTANCE_SWAP — there is NO `VARIANT` type here (variant
+/** BOOL / TEXT / COLOR / INSTANCE_SWAP. There is NO `VARIANT` type here (variant
  *  axes are represented separately by explicit set axes and variant coordinates).
  *  `COLOR` has no crystal equivalent. */
 export type FigmaComponentPropType =
@@ -248,7 +248,7 @@ export type FigmaComponentPropType =
 export type FigmaComponentPropNodeField =
   'VISIBLE' | 'TEXT_DATA' | 'OVERRIDDEN_SYMBOL_ID' | 'INHERIT_FILL_STYLE_ID';
 
-/** A property value — exactly one of the three fields is populated per the kiwi
+/** A property value: exactly one of the three fields is populated per the kiwi
  *  union (bool → BOOL, text → TEXT, guid → INSTANCE_SWAP / COLOR-style). */
 export interface FigmaComponentPropValue {
   boolValue?: boolean;
@@ -440,7 +440,7 @@ export interface FigmaNodeChange {
   // each entry shares the override `guidPath` space AND carries the same LOCAL
   // `transform` + `size` as the matching component-definition node. That makes it
   // the bridge that maps an override (derived guid space) to the flattened engine
-  // node (matched by local transform + size) — see `applyInstanceOverrides`.
+  // node (matched by local transform + size); see `applyInstanceOverrides`.
   derivedSymbolData?: Array<{
     guidPath?: { guids?: FigmaGUID[] };
     size?: FigmaVector;
@@ -448,7 +448,7 @@ export interface FigmaNodeChange {
     fillGeometry?: Array<{ commandsBlob?: number; windingRule?: string }>;
     strokeGeometry?: Array<{ commandsBlob?: number; windingRule?: string }>;
   }>;
-  // Flattened render geometry — Figma stores the resolved fill path (incl.
+  // Flattened render geometry: Figma stores the resolved fill path (incl.
   // boolean-op results) as a command stream in a blob. `commandsBlob` indexes
   // into the parsed `blobs` array.
   fillGeometry?: Array<{
@@ -456,7 +456,7 @@ export interface FigmaNodeChange {
     windingRule?: string;
     styleID?: number;
   }>;
-  // Outlined stroke region — present on stroke-only vectors (outline icons).
+  // Outlined stroke region: present on stroke-only vectors (outline icons).
   strokeGeometry?: Array<{
     commandsBlob?: number;
     windingRule?: string;
@@ -698,7 +698,7 @@ export async function parseFigFile(
     } catch (error) {
       if (error instanceof FigImportError && error.code === 'limit-exceeded')
         throw error;
-      // Not compressed — return as-is
+      // Not compressed: return as-is
       return data;
     }
   }

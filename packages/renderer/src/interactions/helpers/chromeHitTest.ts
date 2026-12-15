@@ -1,11 +1,11 @@
 /**
- * Screen-space hit-testing for selection chrome — the resize handles and the
+ * Screen-space hit-testing for selection chrome: the resize handles and the
  * off-corner rotation hot-zones. The gesture layer can pick a handle or rotation
  * gesture independently from the render pass that painted the chrome.
  *
  * All coordinates are screen-space px. The geometry (handle screen points +
  * corner outward vectors) is produced by the selection renderer each frame and
- * handed in — this module is pure, no engine/renderer state.
+ * handed in. This module is pure, no engine/renderer state.
  */
 import type {
   Point,
@@ -289,7 +289,7 @@ export function hitTestHandles<
 //
 // The four inset circles dragged to round a rect's corners. The SCREEN positions
 // depend on a per-corner inset offset (`max(radius, 16px-floor)`), so the offset
-// formula is owned HERE — `cornerHandleScreenPositions` is the single source of
+// formula is owned HERE: `cornerHandleScreenPositions` is the single source of
 // truth consumed by `hitTestCornerHandles`. The render-core pass re-derives the same
 // math in Rust from the pure world record (no shared code across the language
 // boundary, but identical formula).
@@ -327,7 +327,7 @@ export interface CornerHandleGeometryInput {
   /**
    * Effective corner radii in VISUAL-corner order (TL/TR/BR/BL of the box on
    * screen). Callers that read straight from a node's stored `cornerRadius` must
-   * first remap through `visualToStoredCorner` for a flipped node — a horizontal
+   * first remap through `visualToStoredCorner` for a flipped node: a horizontal
    * flip mirrors WHICH stored index paints at each box corner WITHOUT moving the
    * box corners themselves, so the handle inset must use the radius that actually
    * paints there. See `flipCorner.ts`.
@@ -360,13 +360,13 @@ const MIN_HANDLE_OFFSET = 16;
  * is `offset = max(min(radius_i, min(w,h)/2), 16px-in-world)`; the inset point is
  * placed in the box's LOCAL space, carried into world by the canonical transform
  * matrix, then projected to screen. This is the single owner of the offset
- * formula — the renderer's draw + the hit-test below both call it, so they can
+ * formula: the renderer's draw + the hit-test below both call it, so they can
  * never drift.
  *
  * The box-to-world step is `transformAffine`, not a rotation written out here. A
  * hand-rolled `{cos, sin, -sin, cos}` agrees with the canonical converter on
  * every unsheared box and would silently disagree the day this input gains a
- * shear — the divergence nobody sees until a sheared node's handles are already
+ * shear: the divergence nobody sees until a sheared node's handles are already
  * in the wrong place. There is one converter, so there is nothing to diverge.
  */
 export function cornerHandleScreenPositions(
@@ -400,7 +400,7 @@ export function cornerHandleScreenPositions(
  * Pick the corner-radius handle under the screen point, or null. A hit is within
  * `CORNER_RADIUS_HANDLE_HIT` px of a handle's screen center. `handles` come from
  * `cornerHandleScreenPositions` (the renderer computes them each frame and hands
- * them in — this module stays pure).
+ * them in; this module stays pure).
  */
 export function hitTestCornerHandles(
   screenX: number,
@@ -425,7 +425,7 @@ export function hitTestCornerHandles(
 // Clicking a container's name label always selects that container, regardless of
 // drill scope (the only way to select a top-level frame with children, whose
 // body is label-only). The hit test runs against each label's ORIENTED SCREEN
-// QUAD — the very quad `boxLabelBounds` derived from the placement render-core
+// QUAD: the very quad `boxLabelBounds` derived from the placement render-core
 // paints into, so what is clickable is what is drawn even when the frame is
 // turned. The gesture layer can pick a label independently from painting. Pure:
 // the caller hands in the per-label quads.
@@ -435,7 +435,7 @@ export function hitTestCornerHandles(
  *
  * The quad is `BoxLabelBounds.quad`: the four corners of the rectangle the name
  * paints into, in the label's own frame. It is a quad rather than an anchor plus
- * a size because a label follows the edge it hangs off — on a turned frame the
+ * a size because a label follows the edge it hangs off, on a turned frame the
  * painted rectangle is turned with it, and an upright box around the same text
  * would claim pixels the name never touches while missing pixels it does.
  *

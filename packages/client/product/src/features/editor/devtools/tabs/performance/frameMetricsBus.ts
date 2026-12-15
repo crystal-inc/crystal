@@ -142,7 +142,7 @@ export function getDebugTilesOverlay(): boolean {
 
 // ── PHANTOM-CHECK CONTROL CHANNEL (overlay → engine) ─────────────────────────
 // Same pattern: the engine registers its phantom-pixel-probe toggle here and the
-// overlay flips it. Off by default — the per-tile re-bake + read-back is costly.
+// overlay flips it. Off by default: the per-tile re-bake + read-back is costly.
 type PhantomCheckHandler = (on: boolean) => void;
 let phantomCheckHandler: PhantomCheckHandler | null = null;
 let phantomCheckOn = false;

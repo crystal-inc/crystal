@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
 import { makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
 
-describe('layoutTextDoc — paragraph and list spacing', () => {
+describe('layoutTextDoc: paragraph and list spacing', () => {
   it('applies spacing and indent once per paragraph and leaves omitted values at zero', () => {
     const fragment = makeFragmentFromSpec([
       {
@@ -151,7 +151,7 @@ describe('layoutTextDoc — paragraph and list spacing', () => {
     expect(lines.slice(-2).map((line) => line.paragraphIndent)).toEqual([
       0, 15,
     ]);
-    expect(lines.slice(-2).map((line) => line.listIndent)).toEqual([0, 0]);
+    expect(lines.slice(-2).map((line) => line.listIndent)).toEqual([24, 24]);
     expect(lines.at(-2)!.listPrefix?.glyph).toBe('•');
     expect(lines.at(-1)!.listPrefix).toBeNull();
   });

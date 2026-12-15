@@ -182,7 +182,7 @@ for (const [target, profile] of [
     assert.equal(delayed.state.rows[11]?.selected, true);
   });
 
-  test(`${profile.id} adds an exact repeated child with Shift without replacing current selection`, async () => {
+  test(`${profile.id} adds an exact repeated child with Meta without replacing current selection`, async () => {
     const f = layerWindowFixture(
       [
         { ...uiRow('Existing'), selected: true },
@@ -201,6 +201,21 @@ for (const [target, profile] of [
     assert.equal(f.state.rows[0]?.selected, true);
     assert.equal(f.state.rows[2]?.selected ?? false, false);
     assert.equal(f.state.rows[4]?.selected, true);
+  });
+  test(`${profile.id} leaves an already selected row selected instead of toggling it out`, async () => {
+    const f = layerWindowFixture(
+      [
+        { ...uiRow('Existing'), selected: true },
+        { ...uiRow('Target'), selected: true },
+      ],
+      { profile },
+    );
+    await createLayerActions(target, profile, f.input).addLayerPathToSelection([
+      'Target',
+    ]);
+    assert.deepEqual(f.clicks, []);
+    assert.equal(f.state.rows[0]?.selected, true);
+    assert.equal(f.state.rows[1]?.selected, true);
   });
   test(`${profile.id} uses the visible row portion and reveals a horizontally clipped disclosure`, async () => {
     const f = layerWindowFixture(

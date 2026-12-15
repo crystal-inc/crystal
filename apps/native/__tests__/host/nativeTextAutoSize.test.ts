@@ -88,7 +88,7 @@ function installFrom(
   ).textLayoutMetrics;
   expect(
     transport,
-    'the native host must publish a synchronous measurement transport — without it Scene Geometry installs no provider and text never sizes',
+    'the native host must publish a synchronous measurement transport: without it Scene Geometry installs no provider and text never sizes',
   ).toBeTypeOf('function');
   const serializer = new DeltaSerializerV2(
     graph,

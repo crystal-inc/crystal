@@ -1,0 +1,164 @@
+O editor do Crystal tem um agente de design integrado. Você descreve uma tela, um componente ou uma mudança em um chat ao lado do canvas, e o agente monta tudo no seu canvas enquanto você acompanha. O que ele cria é design comum: frames com auto layout, textos, vetores, componentes e tokens que você seleciona e continua editando à mão.
+
+## Como o agente integrado funciona
+
+O agente não roda em um modelo próprio do Crystal. Ele roda no **Claude Code**, da Anthropic, ou no **Codex**, da OpenAI, instalado e conectado no seu Mac com a sua conta: uma assinatura do Claude ou do ChatGPT, ou uma chave de API. O Crystal baixa o agente para você e o inicia quando você envia uma mensagem.
+
+O agente lê e escreve seu design como [texto .crystal](/docs/agents/crystal-format), a forma textual exata de cada camada, token, tema e programa. Ele usa as mesmas ferramentas de um [agente que você mesmo conecta](/docs/agents/connect-your-agent): lê parte de uma página, edita e renderiza o resultado com o próprio renderizador do Crystal para conferir o trabalho.
+
+| Você precisa de                | Detalhes                                                   |
+| ------------------------------ | ---------------------------------------------------------- |
+| O app para Mac                 | O agente roda no seu Mac, então não está disponível na web |
+| Um arquivo guardado no seu Mac | O agente trabalha com arquivos da sua biblioteca local     |
+| Claude Code ou Codex           | Conectado em **Settings**, na seção **Agents**             |
+
+## Conecte o Claude Code ou o Codex
+
+Na primeira vez que você abre o app para Mac, a configuração inicial oferece conectar um agente. Você pode conectar um, ou mudar a forma de login dele, a qualquer momento em **Settings**.
+
+<Steps>
+
+1. Abra **Settings** pelo menu da conta, ou pressione <Kbd keys='⌘ ,' />, e vá para **Agents**.
+2. Encontre **Claude Code** ou **Codex** e clique em **Connect**.
+3. Em **Connection method**, escolha **Subscription** para entrar com seu plano do Claude ou do ChatGPT, ou **Direct API** para usar uma chave de API. **Direct API** pede uma **Anthropic API key** ou uma **OpenAI API key**.
+4. Clique em **Connect with subscription** ou **Connect with API**.
+5. Com **Subscription**, conclua o login na janela do navegador que se abre e volte ao Crystal.
+
+</Steps>
+
+Se o agente ainda não estiver instalado, o Crystal o baixa e verifica primeiro, mostrando o progresso no mesmo lugar. Você nunca precisa de um terminal. A linha de cada agente mostra o status dele:
+
+| Status           | Significado                                                  |
+| ---------------- | ------------------------------------------------------------ |
+| **Ready**        | Instalado e conectado. O botão mostra **Change connection**. |
+| **Setup needed** | Ainda não instalado ou não conectado. Clique em **Connect**. |
+| **Checking…**    | O Crystal está verificando o agente no seu Mac.              |
+| **Unavailable**  | O Crystal não consegue acessar o agente agora.               |
+
+Você pode conectar os dois agentes e escolher entre os modelos deles em cada conversa.
+
+## Comece uma conversa
+
+<Figure
+  id='toolbar'
+  alt='A barra de ferramentas inferior com Move, Frame, Shapes, Pen, Text e Comment, o seletor Live mode e o botão Crystal na ponta direita.'
+  caption='O botão Crystal, na ponta direita da barra de ferramentas, abre um prompt para o agente.'
+/>
+
+<Steps>
+
+1. Abra um arquivo guardado no seu Mac.
+2. Clique no botão **Crystal** na ponta direita da barra de ferramentas. Um prompt se abre acima da barra.
+3. Digite o que você quer, por exemplo "uma tela de configurações para um app de podcast, com barra lateral e formulário de perfil".
+4. Pressione <Kbd keys='↩' /> para enviar. Use <Kbd keys='⇧ ↩' /> para uma nova linha.
+
+</Steps>
+
+A conversa se abre no painel de chat ao lado do canvas, e as mensagens seguintes vão no prompt do painel. Pressione <Kbd keys='⌘ E' /> para mostrar ou esconder o chat; ele reabre na última conversa que você deixou aberta, ou em uma nova.
+
+Cada arquivo guarda as próprias conversas. Clique em **New chat** para começar do zero e em **Show chats** para listar as anteriores. As conversas ficam salvas, então continuam lá depois que você reinicia o Crystal. Com o prompt vazio, <Kbd keys='↑' /> traz de volta a última mensagem enviada.
+
+## Aponte o agente para as camadas certas
+
+O agente sabe em que página você está e o que você selecionou. Quando você seleciona camadas com o prompt aberto, elas aparecem na sua mensagem como referências, então "deixe este card mais compacto" significa o card que você selecionou. Selecionar um frame antes de pedir é a forma mais confiável de direcionar o agente.
+
+O agente ainda pode trabalhar em qualquer parte do arquivo. Ele pode adicionar páginas, mas nunca exclui uma.
+
+## Anexe arquivos e links
+
+Você pode adicionar até 8 anexos a uma mensagem: solte arquivos no chat, cole-os ou use **Add attachments** no prompt. **Attach a reference link** adiciona um endereço web.
+
+| Anexo   | Compatível               |
+| ------- | ------------------------ |
+| Imagens | PNG, JPEG, SVG           |
+| Texto   | TXT, MD, CSV, HTML, JSON |
+| Tamanho | Até 10 MB cada           |
+
+Alguns modelos não conseguem ver imagens. Com um deles selecionado, o Crystal avisa: "This model cannot view images; it can only see their attachment names."
+
+## Escolha um modelo
+
+O seletor **AI model** fica no prompt. Os modelos são agrupados pelo agente que os roda: **Claude** ("via your Claude Code sign-in") e **Codex** ("via your Codex sign-in"). Um ícone ao lado do nome do modelo mostra onde ele roda.
+
+Você pode trocar de modelo no meio de uma conversa. O Crystal pergunta antes, em uma caixa de diálogo **Switch to …?**: o novo modelo revisa a conversa até ali, então a primeira resposta dele pode demorar mais. Escolha **Switch model** ou **Keep current**.
+
+## Acompanhe e direcione o trabalho
+
+As mudanças aparecem no canvas à medida que o agente as faz, e o Crystal marca os frames em que ele está trabalhando. No chat, cada passo do agente aparece como uma linha, então você vê quando ele lê, edita ou renderiza um frame para olhá-lo.
+
+Você pode continuar trabalhando enquanto o agente roda. Se você mudar uma camada que o agente também está mudando, sua edição prevalece: o agente mantém seus valores e se adapta.
+
+- Para interromper uma rodada, clique em **Stop generation** ou pressione <Kbd keys='esc' /> duas vezes no prompt. As mudanças feitas até ali permanecem.
+- Quando uma rodada termina, **Show changes** seleciona tudo o que ela criou e enquadra no canvas.
+- Quando uma rodada falha ou você a interrompeu, **Try again** a executa de novo.
+
+## O que o agente pode fazer
+
+O agente trabalha com os mesmos blocos que você:
+
+- montar telas e seções com frames, [auto layout](/docs/editor/frames-and-auto-layout), textos, formas e vetores
+- reestilizar, mover, redimensionar, duplicar e reestruturar camadas existentes
+- criar e ampliar [design tokens](/docs/editor/design-tokens) e temas, e vincular camadas a eles
+- criar [componentes](/docs/editor/components) com variantes e inserir instâncias
+- inserir ícones da biblioteca do Crystal como vetores editáveis e preencher frames com fotos de banco de imagens
+- escrever [programas](/docs/editor/programs), os preenchimentos e efeitos em shader com controles que você ajusta no painel de propriedades
+- renderizar o que criou e corrigir espaçamento, contraste e textos que não cabem
+
+## Passe um comentário para o agente
+
+Uma thread de comentários pode virar uma tarefa. Abra a thread e clique em **Send to agent** no cabeçalho dela. O painel de chat se abre na conversa que assume a thread, e o botão fica desativado enquanto essa execução estiver em andamento.
+
+## Desfaça o que o agente fez
+
+<Callout kind='warning' title='O desfazer cobre só as suas edições'>
+
+Em um arquivo guardado no seu Mac, as mudanças do agente não fazem parte do seu histórico de <Kbd keys='⌘ Z' />. Desfazer reverte as suas edições e nunca as do agente, e vice-versa.
+
+</Callout>
+
+Para reverter algo que o agente fez, diga isso a ele na mesma conversa, por exemplo "volte o cabeçalho para como estava", ou edite as camadas você mesmo. Antes de uma mudança grande, você pode duplicar o frame que vai ser alterado para ter uma cópia para comparar.
+
+## O que sai do seu Mac
+
+Em um arquivo guardado no seu Mac, o agente trabalha em uma cópia do documento mantida no seu Mac, e nada do documento é enviado aos servidores do Crystal. Quando o agente busca uma foto de banco de imagens, só as palavras da busca saem. Seu provedor de IA recebe o que o Claude Code ou o Codex enviam a ele, como em qualquer outro uso dessas ferramentas.
+
+## Solução de problemas
+
+### O prompt diz "Set up your agents"
+
+Nenhum agente está conectado ainda. Clique em **Set up** para abrir **Settings** em **Agents** e conecte o Claude Code ou o Codex como descrito acima.
+
+### Settings mostra "Agents are available on desktop"
+
+Você não está no app para Mac. O agente integrado precisa do Claude Code ou do Codex no seu Mac, então só está disponível lá.
+
+### "Couldn't open the sign-in browser"
+
+O login por **Subscription** abre o seu navegador padrão. Confira se há um navegador padrão definido no macOS e clique em **Connect with subscription** de novo. Se preferir não usar um navegador, escolha **Direct API** e cole uma chave de API.
+
+### "There isn't enough free space for Claude Code"
+
+O Crystal não conseguiu baixar o agente. Libere espaço em disco e clique em **Try again** na linha do agente.
+
+### "This file is too large for AI on this device."
+
+O agente no dispositivo tem um limite de tamanho por arquivo. Mova a parte em que você quer trabalhar para um arquivo menor, por exemplo copiando os frames dela para um arquivo novo, e peça lá.
+
+### "The AI usage limit was reached"
+
+Seu plano do Claude ou do ChatGPT atingiu o limite. A mensagem diz quando ele é renovado, quando o seu provedor informa isso. Espere até lá ou mude a conexão para **Direct API**.
+
+### "This turn gathered more context than the agent can hold"
+
+O pedido envolveu mais do design do que cabe em uma rodada. Selecione uma parte menor do design e peça de novo.
+
+## E agora?
+
+<Related
+  pages={[
+    'agents/connect-your-agent',
+    'agents/crystal-format',
+    'editor/programs',
+    'files/mac-app',
+  ]}
+/>

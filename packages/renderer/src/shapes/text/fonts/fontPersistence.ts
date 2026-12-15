@@ -1,11 +1,11 @@
 /**
- * fontPersistence — client-side IndexedDB cache of font TTF binaries.
+ * fontPersistence: client-side IndexedDB cache of font TTF binaries.
  *
  * Today: Google Fonts CDN binaries land in the `cache` store with LRU
  * eviction (cap 150 entries / ~15 MB) so the second-and-subsequent uses of
  * a non-bundled font ('Roboto', 'Montserrat', …) skip the network entirely.
  *
- * Tomorrow: user-uploaded TTFs land in `userAssets`, which NEVER evicts —
+ * Tomorrow: user-uploaded TTFs land in `userAssets`, which NEVER evicts;
  * the user's own assets must survive forever per device. The API is typed
  * with `source: 'google' | 'upload'` from day one so when the upload
  * feature ships, callers swap one literal and the storage path lights up
@@ -13,7 +13,7 @@
  *
  * Failure mode: IndexedDB is unavailable in Safari private browsing and a
  * handful of misconfigured environments. Every public function in this
- * module degrades gracefully — `loadCachedFonts()` returns `[]`,
+ * module degrades gracefully: `loadCachedFonts()` returns `[]`,
  * `loadCachedFontBinary()` returns `null`, `persistFont()` / `touchFont()`
  * swallow the error and warn. The caller's font-loading path is never
  * blocked by a persistence problem.
@@ -28,9 +28,9 @@ const STORE_USER_ASSETS = 'userAssets';
 const LAST_USED_INDEX = 'lastUsed';
 
 /**
- * Hard caps for the `cache` store. `userAssets` is unbounded — if a future
+ * Hard caps for the `cache` store. `userAssets` is unbounded: if a future
  * upload flow pushes past the browser's quota, the storage error surfaces
- * to that flow's UI (which doesn't exist yet — TODO when upload lands).
+ * to that flow's UI (which doesn't exist yet: TODO when upload lands).
  */
 const MAX_CACHE_ENTRIES = 150;
 const MAX_CACHE_BYTES = 15 * 1024 * 1024; // ~15 MB
@@ -66,7 +66,7 @@ export interface CachedFontEntry {
   /**
    * Variation-axis values stamped on the registered font (e.g.
    * `{ wght: 500 }`). Persisted alongside the binary so a warm-cache
-   * registration can pass them through to `registerFont` — without this
+   * registration can pass them through to `registerFont`, without this
    * round-trip, a variable font cached for one weight would re-register
    * without axes and the renderer would fall back to the font's default
    * weight (typically 400) on every cold start. Undefined for static
@@ -160,7 +160,7 @@ function openDb(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       const db = request.result;
       const store = db.createObjectStore(STORE_CACHE, { keyPath: 'key' });
-      // LRU eviction reads entries in ascending lastUsed order — index is
+      // LRU eviction reads entries in ascending lastUsed order: index is
       // mandatory for cache, redundant for userAssets (no eviction there).
       store.createIndex(LAST_USED_INDEX, 'lastUsed', { unique: false });
       db.createObjectStore(STORE_USER_ASSETS, { keyPath: 'key' });
@@ -169,7 +169,7 @@ function openDb(): Promise<IDBDatabase> {
     request.onerror = () =>
       reject(request.error ?? new Error('IDB open failed'));
     // `blocked` fires when an older-version connection is still open in
-    // another tab — surface as an error so the caller knows to degrade
+    // another tab: surface as an error so the caller knows to degrade
     // rather than hang. In practice the same tab is the only writer.
     request.onblocked = () =>
       reject(new Error('IDB open blocked by another connection'));
@@ -297,7 +297,7 @@ export async function loadCachedFontBinary(
  *   - `'google'` → `cache` store. After the write, runs LRU eviction:
  *     while the store has > 150 entries OR > ~15 MB of binary bytes, deletes
  *     the oldest entry by `lastUsed`. Re-persisting an existing key updates
- *     the record in place and bumps `lastUsed` — it does NOT count as a
+ *     the record in place and bumps `lastUsed`. It does NOT count as a
  *     new entry, so a hot font naturally avoids eviction without special
  *     casing.
  *
@@ -307,7 +307,7 @@ export async function loadCachedFontBinary(
  *     upload UI (not yet built) is expected to handle the user-facing
  *     error.
  *
- * Fire-and-forget from font-loading callers — any failure here MUST NOT
+ * Fire-and-forget from font-loading callers: any failure here MUST NOT
  * break the in-progress font registration. The function returns a Promise
  * for tests + future telemetry, but production call sites ignore it.
  */
@@ -359,7 +359,7 @@ export async function persistFont(entry: CachedFontEntry): Promise<void> {
  * queue. Without this, a font used every day would still age out if 150
  * NEW fonts came through in the meantime.
  *
- * No-op when the entry doesn't exist — touching a missing key is benign
+ * No-op when the entry doesn't exist: touching a missing key is benign
  * (the caller's fresh-fetch path will land it via `persistFont`).
  */
 export async function touchFont(
@@ -392,7 +392,7 @@ export async function touchFont(
     store.put(existing);
     await awaitTransaction(tx);
   } catch (err) {
-    // Aborted transactions surface here as DOMExceptions — that's the
+    // Aborted transactions surface here as DOMExceptions. That's the
     // "missing entry, no-op" path above; only warn for actually-unexpected
     // failures.
     if (!isAbortError(err)) {
@@ -418,7 +418,7 @@ function isAbortError(err: unknown): boolean {
  * transaction so concurrent writes don't interleave with the eviction sweep.
  *
  * The two-pass approach (count + size first, then evict) reads the whole
- * cache twice per write — that's fine at this scale (150 entries × 100 KB
+ * cache twice per write. That's fine at this scale (150 entries × 100 KB
  * average = quick scan; happens after a font fetch which is the slow op).
  * If we ever cache thousands of entries, switch to incremental size tracking
  * in a separate `meta` row.
@@ -434,13 +434,13 @@ async function evictIfNeeded(db: IDBDatabase): Promise<void> {
   for (const record of all) totalBytes += record.ttf.byteLength;
 
   if (all.length <= MAX_CACHE_ENTRIES && totalBytes <= MAX_CACHE_BYTES) {
-    // Within both caps — nothing to evict. Let the transaction close.
+    // Within both caps: nothing to evict. Let the transaction close.
     await awaitTransaction(tx);
     return;
   }
 
   // Evict oldest-first via the lastUsed index cursor. We delete by key path
-  // (not by cursor.delete) inside the same transaction — `cursor.delete()`
+  // (not by cursor.delete) inside the same transaction: `cursor.delete()`
   // works in real browsers but fake-indexeddb has the same behavior and
   // either is fine.
   const index = store.index(LAST_USED_INDEX);
@@ -452,7 +452,7 @@ async function evictIfNeeded(db: IDBDatabase): Promise<void> {
     cursorReq.onsuccess = () => {
       const cursor = cursorReq.result;
       if (!cursor) {
-        // Cursor exhausted (defensive — caps should have been satisfied first).
+        // Cursor exhausted (defensive: caps should have been satisfied first).
         resolve();
         return;
       }

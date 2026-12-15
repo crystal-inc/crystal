@@ -13,8 +13,8 @@ import {
   waitForTokenChipAbsent,
 } from './_tokensTestKit.ts';
 
-describe('editor tokens — references and expressions', () => {
-  it('TOK-RESOLVE-001 — resolves references and arithmetic from reference-only sets', async () => {
+describe('editor tokens: references and expressions', () => {
+  it('TOK-RESOLVE-001: resolves references and arithmetic from reference-only sets', async () => {
     await runTokensCase(async (harness) => {
       await prepareTokensLibrary(harness);
       await waitForTokenChipAbsent(

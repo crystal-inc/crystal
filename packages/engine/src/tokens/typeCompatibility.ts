@@ -4,7 +4,7 @@
  * A Token's authored source may reference another Token, and §12's
  * "reference type mismatch" is decided here: a reference resolves when the
  * referenced Token's type IS the expected type, or when the expected type is
- * an umbrella that subsumes it. `number` is the only umbrella today — a Token
+ * an umbrella that subsumes it. `number` is the only umbrella today: a Token
  * declared `number` accepts a `sizing`, `spacing` or `opacity` reference,
  * because every one of those resolves to a bare number.
  *
@@ -22,7 +22,7 @@ const UMBRELLA_SUBTYPES: Readonly<Record<string, ReadonlySet<string>>> =
 
 /**
  * True when `umbrella` subsumes the more specific `specific`. A type never
- * subsumes itself — callers check exact equality first.
+ * subsumes itself: callers check exact equality first.
  */
 export function subsumesTokenType(umbrella: string, specific: string): boolean {
   return UMBRELLA_SUBTYPES[umbrella]?.has(specific) ?? false;

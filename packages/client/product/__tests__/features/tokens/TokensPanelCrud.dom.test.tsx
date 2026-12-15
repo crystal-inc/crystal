@@ -1,7 +1,7 @@
 /**
  * Token CRUD from the basic Tokens panel: create (including the lazy Global
  * Set), edit, duplicate, move between Sets, delete, and rename with reference
- * rewriting — all through the canonical Store commands, each as one labeled
+ * rewriting; all through the canonical Store commands, each as one labeled
  * undo entry.
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -38,8 +38,8 @@ async function openRowMenu(
 }
 
 /**
- * Open the create editor — from "Add token", or from the empty state's
- * "Create first token" while there are none — and pick `type` in its grid.
+ * Open the create editor (from "Add token", or from the empty state's
+ * "Create first token" while there are none) and pick `type` in its grid.
  */
 async function openCreate(
   user: ReturnType<typeof userEvent.setup>,
@@ -64,7 +64,7 @@ async function typeName(
   await user.keyboard(value);
 }
 
-describe('Tokens panel — Token CRUD', () => {
+describe('Tokens panel: Token CRUD', () => {
   afterEach(() => {
     cleanup();
     useSelectionStore.setState(useSelectionStore.getInitialState());

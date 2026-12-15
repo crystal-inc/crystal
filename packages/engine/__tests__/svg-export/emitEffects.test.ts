@@ -3,7 +3,7 @@ import type { Effect } from '@repo/paint';
 import { emitEffectsFilter } from '../../src/svg-export/emitEffects';
 import { makeCtx } from './_ctx';
 
-describe('emitEffectsFilter — program', () => {
+describe('emitEffectsFilter: program', () => {
   it('program effect emits no filter and a program-unsupported diagnostic', () => {
     const ctx = makeCtx();
     const ref = emitEffectsFilter(

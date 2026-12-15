@@ -35,7 +35,7 @@ describe('useSession', () => {
     });
   });
 
-  it('reads unavailable — not anonymous — when the session could not be asked', async () => {
+  it('reads unavailable, not anonymous, when the session could not be asked', async () => {
     const server = createFakeAuthServer();
     const { hook, session } = renderAuthHooks(
       server,

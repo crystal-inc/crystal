@@ -1,13 +1,13 @@
 /**
  * The structural mirror of `@repo/workspace`'s `WorkspaceEvents` that the SDK's
- * runtime consumes — NEUTRAL by construction, so `@crystal/universal-plugin` never imports
+ * runtime consumes: NEUTRAL by construction, so `@crystal/universal-plugin` never imports
  * `@repo/workspace` (same rule the read model in `ir/read.ts` and the crystal
  * backend surface follow).
  *
  * `WorkspaceEventsLike` is the port the {@link import('./events').createEventsHub}
  * pumps: the host (apps/web) hands it a real `WorkspaceSurface.events`, which is
  * assignable BY STRUCTURE (branded `NodeId` ⊂ `string`, a `BaseNode` node ⊂
- * `unknown`). The mirror carries only the five streams the events hub reads —
+ * `unknown`). The mirror carries only the five streams the events hub reads:
  * the surface's `viewportChanged` / `toolChanged` / `variableChanged` / `awareness`
  * are intentionally absent (no neutral event kind is backed by them yet).
  *
@@ -17,12 +17,12 @@
  * differ structurally but reconcile bivariantly).
  */
 
-/** Mirrors `SubscriptionOptions` — the abort handle a stream honors. */
+/** Mirrors `SubscriptionOptions`: the abort handle a stream honors. */
 export interface SubscriptionOptionsLike {
   signal?: AbortSignal;
 }
 
-/** Mirrors `NodeFilter` — never consumed by the events hub (it passes `undefined`), present only so the port shape matches. */
+/** Mirrors `NodeFilter`: never consumed by the events hub (it passes `undefined`), present only so the port shape matches. */
 export interface NodeFilterLike {
   type?: string | readonly string[];
   hasComponent?: string | readonly string[];

@@ -22,15 +22,21 @@
       "custom_domain": true
     }
   ],
-  "d1_databases": [
-    {
-      "binding": "WAITLIST_DB",
-      "database_name": "crystal-waitlist",
-      "database_id": "7f2105cc-0f34-4748-a38e-1e192d7cfa55",
-      "migrations_dir": "db/migrations"
-    }
-  ],
   "observability": {
     "enabled": true
+  },
+  "env": {
+    "development": {
+      "name": "crystal-landing-dev",
+      "routes": [
+        {
+          "pattern": "dev.crystal.design",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "API_PUBLIC_ORIGIN": "https://dev-api.crystal.design"
+      }
+    }
   }
 }

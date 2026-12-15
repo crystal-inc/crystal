@@ -50,7 +50,7 @@ function gradientFills(stops: readonly unknown[]): unknown {
   };
 }
 
-describe('native scene snapshot — current paint model', () => {
+describe('native scene snapshot: current paint model', () => {
   it('carries round endpoints on each line and arrow', () => {
     const graph = createStandaloneSceneGraph();
     const nodes = (['line', 'arrow'] as const).map((type) => {
@@ -256,7 +256,7 @@ describe('native scene snapshot — current paint model', () => {
     ];
     // The gradient-bearing node is a CHILD of a fixed-id root, so the varied
     // node id occurs ONLY inside `nodes[]`. Putting it at the root would repeat
-    // it in `rootIds`, which the projection never walks — the assertion would
+    // it in `rootIds`, which the projection never walks: the assertion would
     // then hold even for a stripper widened to delete every `id` recursively,
     // and would prove nothing about the projection's narrowness.
     const build = (childId: string, referenceId: string) => {
@@ -349,7 +349,7 @@ describe('native scene snapshot — current paint model', () => {
   });
 });
 
-describe('native scene snapshot — programs', () => {
+describe('native scene snapshot: programs', () => {
   const programFill = {
     paint: {
       type: 'program',

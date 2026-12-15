@@ -70,7 +70,7 @@ function shimmed(expression: string): string {
 
 /**
  * One region grab's opening call: the layout viewport and scroll the grab is framed in, read
- * before the region is isolated (`isolateVisualRegion`) in the same evaluation — one round trip
+ * before the region is isolated (`isolateVisualRegion`) in the same evaluation; one round trip
  * where reading and isolating would be two. Self-contained once composed: every function it
  * calls is spliced in as source.
  */
@@ -134,8 +134,8 @@ function scrollPageTo({ x, y }: { x: number; y: number }): void {
 }
 
 /**
- * Puts the page's scroll back where a region grab found it — instantly, so it is back when the
- * grab answers — and issues no scroll when nothing moved it. Self-contained: it is serialized
+ * Puts the page's scroll back where a region grab found it (instantly, so it is back when the
+ * grab answers) and issues no scroll when nothing moved it. Self-contained: it is serialized
  * into the page.
  */
 function restoreScroll({ x, y }: { x: number; y: number }): void {
@@ -303,7 +303,7 @@ export function createWebViewCaptureHost(
     if ((clip.width + padLeft) * (clip.height + padTop) * 4 > budget)
       return null;
     const savedKey = session?.savedKey ?? `${stateKey}_styles`;
-    // Native snapshots only what is in the viewport, so a larger region is tiled — in the
+    // Native snapshots only what is in the viewport, so a larger region is tiled, in the
     // layout viewport, which a classic scrollbar would leave narrower than the window. The
     // scroll is read in the same call: a grab leaves the page scrolled where it found it.
     let viewport:
@@ -474,7 +474,7 @@ export function createWebViewCaptureHost(
     // timeout) and swallow their failures; this port never rejects.
     readLoadedAsset,
     async readStyleSheets() {
-      // The page reads every stylesheet whose CSSOM it may — imported ones too — so only the
+      // The page reads every stylesheet whose CSSOM it may, imported ones too, so only the
       // sheets whose rules it cannot read, at any import depth, need their bodies fetched.
       const listed = await evaluate(listProtectedStyleSheetUrls, undefined);
       // A fetched body's own imports are invisible to the page (its rules are unreadable), so

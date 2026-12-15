@@ -42,11 +42,11 @@ export class PathEditInteraction implements CanvasInteraction {
   /**
    * The live-edit session for the current vertex/handle drag: previews the
    * moved subPaths through the interaction's owner-bound projection every frame (committed graph
-   * untouched) and lands ONE atomic `commit` on release — so a >500ms pause
+   * untouched) and lands ONE atomic `commit` on release, so a >500ms pause
    * mid-drag can no longer split the edit into two undo entries. Escape finishes
    * the visible preview through that release path; pointercancel reverts it.
    * `null` between drags. Discrete edits (delete / toggle-vertex-type) don't go
-   * through here — they stay one-shot writes.
+   * through here. They stay one-shot writes.
    */
   private gesture: SceneLiveEditSession | null = null;
 
@@ -75,8 +75,8 @@ export class PathEditInteraction implements CanvasInteraction {
   }
 
   /** Arm a fresh live-edit session for a vertex/handle drag. The default overlay
-   *  (no `overlay` option) auto-routes the `path` patch to the owned projection
-   *  — the generic component-override overlay both renderers merge natively. */
+   *  (no `overlay` option) auto-routes the `path` patch to the owned projection:
+   *  the generic component-override overlay both renderers merge natively. */
   private beginDrag(worldToLocal: Affine2D): void {
     this.dragWorldToLocal = worldToLocal;
     this.gesture = new SceneLiveEditSession({
@@ -133,7 +133,7 @@ export class PathEditInteraction implements CanvasInteraction {
     });
 
     if (planned.kind === 'empty') {
-      // All vertices deleted — exit edit mode
+      // All vertices deleted: exit edit mode
       this.context.state.setEditingPathId(null);
       return;
     }
@@ -268,7 +268,7 @@ export class PathEditInteraction implements CanvasInteraction {
       }
     }
 
-    // Click on nothing — exit edit mode
+    // Click on nothing: exit edit mode
     this.context.state.setEditingPathId(null);
     return false;
   }
@@ -322,7 +322,7 @@ export class PathEditInteraction implements CanvasInteraction {
       return;
     }
 
-    // pointercancel abandons the gesture — no commit, revert to committed path.
+    // pointercancel abandons the gesture: no commit, revert to committed path.
     if (event.type === 'pointercancel') {
       this.cancelDrag();
       return;

@@ -16,16 +16,16 @@ import { useOptionalWorkspaceDocumentBinding } from './WorkspaceDocContext';
  *     store shim, and subscribe so page switches re-point the shim.
  *
  * Returns `{ state: 'loading' | 'ready' | 'error', doc, error }`. Caller
- * branches on `state` — rendering `<WorkspaceDocProvider value={doc}>`
+ * branches on `state`: rendering `<WorkspaceDocProvider value={doc}>`
  * under the `'ready'` branch.
  *
  * Lifecycle: the `workspaceId` is treated as immutable for the lifetime of
- * this hook — the consumer (`<PrimaryLayout key={workspaceId} />`) forces a
+ * this hook; the consumer (`<PrimaryLayout key={workspaceId} />`) forces a
  * full remount when the user navigates to a different workspace, so the
  * mount-effect runs once per id without dependency-array choreography.
  *
  * What this hook does NOT own: the product-wide acquisitions an open workspace
- * feeds — the catalog it records a visit in, the preview runtime it bakes
+ * feeds; the catalog it records a visit in, the preview runtime it bakes
  * through. Both are `null` on a cold deep link and arrive later, so they are
  * observed by components mounted under the ready document
  * (`WorkspaceVisitRecorder`, `WorkspacePreviewLifecycle`) rather than captured
@@ -75,7 +75,7 @@ interface BootContext {
   activate: () => void;
   disposeOwnedOnly: () => void;
   /**
-   * Full teardown — own subscriptions + own doc + shared module-state reset
+   * Full teardown: own subscriptions + own doc + shared module-state reset
    * (`setActivePageId(null)`). Used by the WINNING bootstrap's React cleanup
    * when the workspace is actually being torn down.
    */
@@ -275,7 +275,7 @@ async function bootstrapWorkspace(
 
     // Block the "Loading..." → "ready" transition until the bundled fonts
     // (Inter + variants) are renderable on the canvas and registered with
-    // harfbuzzjs. Naturally adaptive —
+    // harfbuzzjs. Naturally adaptive:
     // resolves in <50ms on warm cache, ~100-300ms on cold start. See
     // `bootstrapBundledFonts` header for the trade-off rationale and the
     // one-line switch to progressive-load if we ever flip it.
@@ -309,7 +309,7 @@ async function bootstrapWorkspace(
     // this device cached are awaited: the canvas then measures its text once,
     // against them. Arriving after its first projection, each face sent every
     // text using it through measurement and layout again. Faces fetched from
-    // the network stay fire-and-forget — bundled Inter paints until they land.
+    // the network stay fire-and-forget: bundled Inter paints until they land.
     //
     // Pass the handle so the prescan can gate its shared module writes
     // (`setCurrentDocFontCount`) on still being the current owner. A StrictMode
@@ -352,7 +352,7 @@ async function bootstrapWorkspace(
 
       // Dev-only perf harness: `window.__seed(n)` drops n rects into the active
       // page so the renderer can be stress-tested from the console. Not a
-      // product feature — tree-shaken out of production builds.
+      // product feature: tree-shaken out of production builds.
       if (import.meta.env.DEV) {
         setupCleanups.push(installDevSeed(doc));
         // Dev-only Token vocabulary: `window.__seedTokens()` writes a realistic
@@ -369,8 +369,8 @@ async function bootstrapWorkspace(
     signal.throwIfAborted();
 
     // Note: `setCurrentDoc` is intentionally NOT called here. Publication of
-    // the doc to the global singleton is the hook caller's responsibility —
-    // gated by its `cancelled` flag — so a StrictMode-double-mount race
+    // the doc to the global singleton is the hook caller's responsibility,
+    // gated by its `cancelled` flag, so a StrictMode-double-mount race
     // can't have the loser's cleanup null out the winner's published doc.
     // The same race-protection applies to `setActivePageId`: it remains
     // unpublished here, and the hook's winner branch publishes the first page.
@@ -462,7 +462,7 @@ function installDevSeed(doc: WorkspaceDoc): () => void {
  *     /editor/tokens-playground?seed=tokens
  *
  * A URL rather than only a console call, because the thing you want is to
- * BOOKMARK it — and reading a dev switch off the query string is already how
+ * BOOKMARK it, and reading a dev switch off the query string is already how
  * this file works (`?stream=` arms the profiler feed a few lines up).
  *
  * ONLY WHEN THE DOCUMENT HOLDS NO TOKENS YET. That is the whole of the rule,

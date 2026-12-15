@@ -17,7 +17,7 @@ import { FIELD_LABEL_CLASS } from './fieldLabel';
 
 /** Line-height accepts a non-negative number (px), `<n>%` (percent), or the
  *  literal `"auto"`. Parses with a single `useDraftEditor` so transient garbage
- *  (`"1."`, `"1.x"`) doesn't snap the field mid-typing — and so binding detach
+ *  (`"1."`, `"1.x"`) doesn't snap the field mid-typing, and so binding detach
  *  fires exactly once on commit instead of per keystroke. When lineHeight is
  *  MIXED, treats it as auto and lets the placeholder carry intent. */
 export function LineHeightInput({

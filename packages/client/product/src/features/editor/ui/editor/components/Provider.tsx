@@ -3,11 +3,6 @@ import {
   EditorTabsProvider,
   useOptionalEditorTabsOwner,
 } from '@/features/editor/core/hooks/useEditorTabs';
-import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
-import { restoreWorkspaceCanvasContent } from '@/features/editor/core/workspace/workspaceCanvasContent';
-import { BrowserView } from './BrowserView';
-import { WorkspaceCanvas } from './WorkspaceCanvas';
-import { getClientHost } from '@/platform';
 import { useMainCanvasSession } from '@/features/editor/core/workspace/useMainCanvasSession';
 import {
   useEditorSpace,
@@ -20,8 +15,6 @@ import { useUndoKeyboard } from '@/features/editor/core/workspace/useUndoKeyboar
 import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUndo';
 import { usePageChangeExitEditing } from '@/features/editor/core/workspace/usePageChangeExitEditing';
 import { useKeyDown } from '@repo/shared/react';
-import { usePageEditorSpaceAnchor } from '@/features/editor/core/workspace/usePageEditorSpaceAnchor';
-import type { CanvasStateBinding } from '@/features/editor/core/engine/canvasStateBinding';
 import { McpWorkspaceAttachment } from '@/features/mcp-host/ui/McpWorkspaceAttachment';
 
 /** Installs editor-wide workspace and keyboard hooks. */
@@ -29,37 +22,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const owner = useOptionalEditorTabsOwner();
   if (owner) return <ReadyEditorProvider>{children}</ReadyEditorProvider>;
   return (
-    <EditorTabsProvider
-      ownerId='standalone'
-      createBrowser={(paneId, url, workspaceId, codeProject) =>
-        createBrowserContent(
-          getClientHost().browser,
-          (request) => <BrowserView request={request} />,
-          url,
-          { paneId, workspaceId, codeProject },
-        )
-      }
-      createCanvas={(workspaceId, pageId, title, reference, paneId = 'side') =>
-        restoreWorkspaceCanvasContent(
-          {
-            descriptor: {
-              viewId: crypto.randomUUID(),
-              paneId,
-              resource: {
-                kind: 'canvas',
-                key: workspaceId + ':' + pageId,
-                workspaceId,
-                pageId,
-                reference,
-              },
-            },
-            title,
-            viewState: null,
-          },
-          (request) => <WorkspaceCanvas request={request} />,
-        )
-      }
-    >
+    <EditorTabsProvider ownerId='standalone'>
       <ReadyEditorProvider>{children}</ReadyEditorProvider>
     </EditorTabsProvider>
   );
@@ -75,7 +38,7 @@ function ReadyEditorProvider({ children }: { children: ReactNode }) {
 
   const content = (
     <>
-      <PageAnchor documentId={doc.id} binding={session.binding} />
+      <EditorTabsBinding />
       <McpWorkspaceAttachment document={doc} />
       {children}
     </>
@@ -91,15 +54,8 @@ function ReadyEditorProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Inside whichever space provider is in force, so it registers with that one. */
-function PageAnchor({
-  documentId,
-  binding,
-}: {
-  documentId: string;
-  binding: CanvasStateBinding;
-}) {
+/** Keeps the tab strip following the open document. */
+function EditorTabsBinding() {
   useEditorTabsBinding();
-  usePageEditorSpaceAnchor(documentId, binding);
   return null;
 }

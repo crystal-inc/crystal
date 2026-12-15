@@ -277,26 +277,6 @@ export type WorkspaceRealtimeClientUpdateFrameV1 = Readonly<{
   gesture?: { readonly viewId: string; readonly gestureId: string };
 }>;
 
-export type WorkspaceRealtimeServerUpdateFrameV1 =
-  | Readonly<{
-      kind: 'headAdvanced';
-      documentId: string;
-      generation: number;
-      serverSeq: number;
-      stateHash: string;
-      updateId?: string;
-      update?: string;
-      author?: RealtimeAuthor;
-    }>
-  | Readonly<{
-      kind: 'updateAccepted';
-      documentId: string;
-      generation: number;
-      updateId: string;
-      serverSeq: number;
-      stateHash: string;
-    }>;
-
 export interface WorkspaceRealtimeSocket {
   readonly readyState: number;
   readonly bufferedAmount?: number;
@@ -370,7 +350,7 @@ export interface WorkspaceRealtimeClientOptions {
   readonly retireCoveredUpdates?: (state: CoveredState) => Promise<void>;
   /**
    * The server refused the credential in `rejected` as unauthenticated. Resolves to the
-   * protocols to reconnect with, or `null` when the session is over — it has then already
+   * protocols to reconnect with, or `null` when the session is over. It has then already
    * published what it became, and the socket only reports itself revoked. The session decides,
    * not the socket: an expired bearer token refreshes first, a cookie session ends.
    * A rejected lookup is inconclusive and follows the normal reconnect backoff.
@@ -577,7 +557,7 @@ function assertBootstrapUpdateCoversServerStateVector(
   update: Uint8Array,
   encodedServerStateVector: Uint8Array,
 ): void {
-  // Proven from the update alone, the check needs no copy of the document —
+  // Proven from the update alone, the check needs no copy of the document,
   // which for a large file is a full encode and re-integration on every connect.
   try {
     if (
@@ -773,7 +753,7 @@ export function createWorkspaceRealtimeClient(
   const stagedUpdates = new Set<string>();
   const stagedReceipts = new Map<string, LargeUpdateReceipt>();
   let socket: WorkspaceRealtimeSocket | null = null;
-  /** The protocols the current socket was opened with — the credential the server judges. */
+  /** The protocols the current socket was opened with: the credential the server judges. */
   let socketProtocols: readonly [string, ...string[]] | null = null;
   let detachSocketListeners: (() => void) | null = null;
   let socketEpoch = 0;
@@ -802,7 +782,7 @@ export function createWorkspaceRealtimeClient(
   let cachedStateAtAttach: AttachedStateCapture | null = null;
   let cachedPendingUpdateId: string | null = null;
   /**
-   * The server lacks local state no queued update carries — a queued update
+   * The server lacks local state no queued update carries: a queued update
    * was refused for building on it, or a local write never became durable.
    * The next state-vector bootstrap sends everything the LIVE document holds
    * that the server does not, as one update ahead of the queue.
@@ -1143,7 +1123,7 @@ export function createWorkspaceRealtimeClient(
 
   /**
    * Everything the live document holds that the server, at
-   * `serverStateVector`, lacks — sent as one update ahead of the queue, so the
+   * `serverStateVector`, lacks: sent as one update ahead of the queue, so the
    * queued updates that build on that history can apply after it. The live
    * document holds every queued update's change, so once the server accepts
    * the catch-up the durable queue retires what it covers by proof.
@@ -1943,8 +1923,8 @@ export function createWorkspaceRealtimeClient(
   };
 
   /**
-   * The server refused the socket's credential. Whatever the signal — a close, a kick, a
-   * rejected hello — the session decides what that means, exactly as it does for a rejected
+   * The server refused the socket's credential. Whatever the signal (a close, a kick, a
+   * rejected hello) the session decides what that means, exactly as it does for a rejected
    * request, and the socket reconnects only with what the session hands back.
    */
   const credentialRejected = (
@@ -2788,7 +2768,7 @@ export function createWorkspaceRealtimeClient(
             new WorkspaceRealtimeProtocolError('SESSION_REVOKED'),
           );
           // The server rechecks the socket's ORIGINAL credential, which a rotation or an expiry
-          // invalidates without the session being over — so a 4401 is the session's to judge.
+          // invalidates without the session being over, so a 4401 is the session's to judge.
           if (code === CLOSE.unauthenticated) credentialRejected(protocols);
           else options.head.setConnectivity('revoked');
           return;
@@ -2816,8 +2796,8 @@ export function createWorkspaceRealtimeClient(
     };
     // The first connection opens on the access the caller just read to open
     // the document, and the server authorizes the hello and answers with the
-    // access it grants. Re-reading it first only put an HTTP round trip — and
-    // whatever the main thread was busy with when it returned — between the
+    // access it grants. Re-reading it first only put an HTTP round trip (and
+    // whatever the main thread was busy with when it returned) between the
     // document load and the hello. A reconnect re-reads it: time has passed.
     const refresh =
       connectionAttempts++ > 0 ? options.refreshAccess : undefined;

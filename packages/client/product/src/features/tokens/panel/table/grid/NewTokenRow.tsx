@@ -15,7 +15,7 @@ import { editsValueInline, valueSource } from './TokenCellEditor';
 
 interface NewTokenRowProps {
   readonly setId: string | null;
-  /** `null` asks for a type first. Never a composite — those open the editor. */
+  /** `null` asks for a type first. Never a composite: those open the editor. */
   readonly type: TokenType | null;
   readonly editor: TokenEditorController;
   readonly onDone: (createdSetId: string | null) => void;

@@ -35,7 +35,7 @@ const PAR_PATTERN = /^x(Min|Mid|Max)Y(Min|Mid|Max)$/;
 /**
  * Parse `preserveAspectRatio` per SVG spec: `<align> [<meetOrSlice>]`.
  *
- * `none` is special — scale x and y independently (no aspect ratio
+ * `none` is special: scale x and y independently (no aspect ratio
  * preservation). Default per SVG spec is `xMidYMid meet`.
  */
 export function parsePreserveAspectRatio(
@@ -59,7 +59,7 @@ export function parsePreserveAspectRatio(
 
 function parseLengthAttr(v: string | undefined): number | null {
   if (v === undefined) return null;
-  // Percentage means "fit container" — not meaningful for a static import.
+  // Percentage means "fit container", not meaningful for a static import.
   if (v.endsWith('%')) return null;
   const n = parseFloat(v);
   return Number.isFinite(n) && n > 0 ? n : null;
@@ -72,7 +72,7 @@ function parseLengthAttr(v: string | undefined): number | null {
  * Per SVG spec a viewBox with zero or negative width/height is invalid
  * (the visible region collapses to nothing). Treating it as "no viewBox"
  * here means `computeViewBoxTransform` returns its empty-string fast path
- * and content stays in raw coords — no `Infinity` / `NaN` leaks into the
+ * and content stays in raw coords: no `Infinity` / `NaN` leaks into the
  * svgpath transform string from `frameSize / 0`. Negative x / y are fine;
  * the spec allows shifted viewBox origins.
  */
@@ -134,7 +134,7 @@ export function resolveRootSize(attrs: SvgRootAttrs): {
  * The emitted transform reads right-to-left under svgpath: each point is
  * translated to viewBox-origin first, then scaled, then translated again to
  * apply alignment offset. Identity scales/translates are emitted
- * unconditionally — svgpath collapses them into the identity matrix.
+ * unconditionally: svgpath collapses them into the identity matrix.
  */
 export function computeViewBoxTransform(
   viewBox: ViewBox | null,

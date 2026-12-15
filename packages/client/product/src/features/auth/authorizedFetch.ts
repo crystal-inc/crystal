@@ -49,8 +49,8 @@ export async function withSessionAuthorization<T>(
 }
 
 /**
- * `fetch` for an authenticated host: every request carries the session's current authorization —
- * the CSRF proof with the browser's cookies, or a bearer token with none — overriding the
+ * `fetch` for an authenticated host: every request carries the session's current authorization
+ * (the CSRF proof with the browser's cookies, or a bearer token with none) overriding the
  * caller's `credentials`, and a 401 recovers through `withSessionAuthorization`.
  */
 export function createAuthorizedFetch(

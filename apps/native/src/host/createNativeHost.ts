@@ -120,7 +120,7 @@ const CREDENTIALS_PLUGIN = 'plugin:crystal-credentials';
  * Which carrier this shell's session rides on, decided by where the document was loaded from.
  *
  * The packaged app serves its document from `tauri://localhost`. The server hands that origin
- * no cookie — it is not an origin a browser could ever present — and answers it with a token
+ * no cookie (it is not an origin a browser could ever present) and answers it with a token
  * pair instead, so the session is a bearer token and its refresh token lives in the Keychain.
  *
  * A bare Vite preview over `http://` is an ordinary browser origin and uses cookies. The
@@ -240,7 +240,6 @@ export function createNativeHost(
       ? {
           browser: createNativeBrowserHost(
             (command, args) => invoke(command, args),
-            (receive) => new Channel<unknown>(receive),
             (url) => openUrl(url),
             {
               externalBrowsers: createExternalBrowserHost((command, args) =>
@@ -322,7 +321,7 @@ export function createNativeHost(
           onReady,
           onHostDead,
           // Native drives TWO render-cores: Metal paints through `invoke` above,
-          // and this in-webview wasm instance measures text synchronously —
+          // and this in-webview wasm instance measures text synchronously,
           // which the IPC transport cannot do, and which Scene Geometry requires
           // in the frame an edit lands. Created per host so it is torn down with
           // it; the load starts here and the mount awaits `host.whenReady()`.

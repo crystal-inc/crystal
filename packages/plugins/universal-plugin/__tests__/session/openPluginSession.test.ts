@@ -5,7 +5,7 @@ import type { FigmaSessionLike } from '../../src/frontends/facade/figma/figmaFac
 import { Unimplemented } from '../../src/errors';
 import { makeFakeSessionBackend, settle } from './_fakeSessionBackend';
 
-describe('openPluginSession — lifecycle', () => {
+describe('openPluginSession: lifecycle', () => {
   it('does not run main when the supplied signal is already aborted', async () => {
     const { backend, committed } = makeFakeSessionBackend();
     const ac = new AbortController();
@@ -183,7 +183,7 @@ describe('openPluginSession — lifecycle', () => {
   });
 });
 
-describe('openPluginSession — never-silent R5 stubs (R3)', () => {
+describe('openPluginSession: never-silent R5 stubs (R3)', () => {
   it('figma.clientStorage.getAsync and figma.showUI throw Unimplemented (not a silent empty / no-op)', async () => {
     const { backend } = makeFakeSessionBackend();
 

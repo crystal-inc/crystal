@@ -1,5 +1,5 @@
 /**
- * Token-set CRUD ops for `TokenStore` — create / update / remove /
+ * Token-set CRUD ops for `TokenStore`: create / update / remove /
  * reorder a set, plus the manual per-set status override. Free functions over
  * `TokenStoreInternals`; the facade keeps thin public delegators. Also holds
  * `lastSetIndex`, which the import apply lane in `storeOps` shares, and
@@ -94,7 +94,7 @@ export interface AddSetOptions {
    *
    * Deliberately only available AT CREATION. `setTokenSetStatus` clears every
    * active Token Theme, because asserting a manual status is exactly the act of
-   * saying the document no longer derives statuses from a Token Theme — so a
+   * saying the document no longer derives statuses from a Token Theme, so a
    * general "set the status without clearing" would be a way to bypass that
    * rule on an existing Set. A Set being CREATED has no status to override and
    * is in no Token Theme, so seeding its fallback asserts nothing and clears

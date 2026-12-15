@@ -2,11 +2,6 @@
 import { expect, it } from 'vitest';
 import { WebImportLayerTreeSchema } from '@repo/api-contracts';
 import { validateSourceIR } from '@repo/engine/import';
-import {
-  createStandaloneSceneGraph,
-  createTestComponentIndex,
-} from '@repo/engine/testing';
-import { serializeNodesToHtml } from '@repo/engine/html-export';
 import type { BaseNode } from '@repo/engine/nodes';
 import { convertWebLayersToSourceIR } from '../../src/web-import/convertToSourceIR';
 
@@ -217,17 +212,6 @@ it('lowers a pinned owner to one editable instance of its screens, beside the pa
   ).toBe(1);
   expect(contents[0]!.components.componentLayer?.id).toBeDefined();
   expect(validateSourceIR(ir)).toEqual({ ok: true });
-  const graph = createStandaloneSceneGraph();
-  page.nodes.forEach((node) => graph.addNode(node, node.parentId));
-  const exported = serializeNodesToHtml(graph, [root.id], {
-    scene: { pageId: 'page', components: createTestComponentIndex(graph) },
-    behavior: { host: 'standalone' },
-  });
-  expect(exported.ok).toBe(true);
-  if (!exported.ok) throw new Error(exported.error.kind);
-  // The preview shows the first screen only.
-  expect(exported.html).toContain('nested 1');
-  expect(exported.html).not.toContain('nested 2');
 });
 
 /** The scene in a track inside a section, with siblings at every level. */

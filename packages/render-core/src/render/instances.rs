@@ -3,37 +3,37 @@
 // offscreen SkSurface and shared across every instance of that variant.
 //
 // TS parity source: the former TS renderer's `InstanceRenderer`.
-//   * snapshot — the variant subtree is rasterized to ONE texture per variant,
+//   * snapshot: the variant subtree is rasterized to ONE texture per variant,
 //     cached and shared across instances of that variant.
-//   * placement — the variant image is drawn at the instance's ORIGIN, at the
-//     variant's NATURAL size — NOT stretched to the instance box. The instance's
+//   * placement (the variant image is drawn at the instance's ORIGIN, at the
+//     variant's NATURAL size) NOT stretched to the instance box. The instance's
 //     own world matrix (already on the canvas) carries placement, so the variant
 //     content shows top-left-aligned inside the instance, 1:1.
-//   * invalidation — the variant texture is regenerated when the variant OR any
+//   * invalidation: the variant texture is regenerated when the variant OR any
 //     descendant is dirty. The render cache mirrors this: a touched variant
 //     subtree drops the cached snapshot so the next render pre-pass re-snapshots.
 //
-// RESOLUTION / CAP DECISION (8d.3 — ZOOM-STEPPED, supersedes the C.7 flat-1.0
-// parity). The snapshot is baked at `stepped_snapshot_step(scale, dpr)` — the SAME
-// quantized zoom ladder the effect cache uses — so a zoomed-IN instance whose band
+// RESOLUTION / CAP DECISION (8d.3: ZOOM-STEPPED, supersedes the C.7 flat-1.0
+// parity). The snapshot is baked at `stepped_snapshot_step(scale, dpr)`, the SAME
+// quantized zoom ladder the effect cache uses, so a zoomed-IN instance whose band
 // already re-baked is SHARP (more snapshot pixels per local unit), not blurry. The
 // step is DEBOUNCED to the settled tile band (no per-band re-bake mid-zoom-sweep;
 // the existing snapshot blits stretched during the sweep), and constant WITHIN a
-// band (a within-band zoom shows it slightly soft — an accepted quality tradeoff).
+// band (a within-band zoom shows it slightly soft: an accepted quality tradeoff).
 // The device snapshot size (`variant box × step`) is capped at
 // `MAX_SNAPSHOT_TEXTURE_PX` (4096); a step that would exceed it for a large variant
 // is reduced to fit (down to the flat 1.0 floor) so we never demand an oversized
 // texture (`snapshot_factor_stepped`).
 //
-// CTX OWNERSHIP — like `render/images.rs`, the per-tile DRAW here never builds a
+// CTX OWNERSHIP, like `render/images.rs`, the per-tile DRAW here never builds a
 // surface: it takes an already-rendered `Option<(&Image, local rect)>` (None → paint
 // nothing). The render engine owns the unified `SnapshotPool` and the snapshot
-// pre-pass (which DOES need a surface factory — GPU on the device, raster in
+// pre-pass (which DOES need a surface factory: GPU on the device, raster in
 // tests), threading a read-only `InstanceProvider` into the paint walk. This keeps
 // the per-tile draw pure + unit-testable without the cache/ctx.
 //
 // COORDINATE SPACE: like every other body painter, the DRAW works in LOCAL space
-// `(0, 0)` — the canvas matrix already carries the instance's world placement.
+// `(0, 0)`; the canvas matrix already carries the instance's world placement.
 
 use std::collections::HashSet;
 
@@ -46,7 +46,7 @@ use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
 
 /// The largest snapshot surface dimension (device px). A variant whose `box ×
 /// step` would exceed this in either axis has its bake step reduced to fit (down
-/// to the flat 1.0 floor) — see `snapshot_factor_stepped`. Equal to the unified
+/// to the flat 1.0 floor); see `snapshot_factor_stepped`. Equal to the unified
 /// snapshot pool's GPU texture cap (`MAX_SNAPSHOT_TEXTURE_PX`, 4096) so an instance
 /// snapshot never exceeds the same texture limit the effect cache respects.
 pub const MAX_SNAPSHOT_PX: i32 = MAX_SNAPSHOT_TEXTURE_PX as i32;
@@ -61,17 +61,17 @@ pub const MAX_SNAPSHOT_PX: i32 = MAX_SNAPSHOT_TEXTURE_PX as i32;
 /// A local RECT rather than a size, for two reasons that both matter. The
 /// snapshot is baked at a zoom-stepped factor (8d.3), so its PIXEL dimensions
 /// are the local extent × step, not the local extent itself. And the surface
-/// covers `snapshot_bake_bounds` — the variant box GROWN by the reach its
-/// effects paint outside it — so it starts at a negative offset. Carrying the
+/// covers `snapshot_bake_bounds` (the variant box GROWN by the reach its
+/// effects paint outside it) so it starts at a negative offset. Carrying the
 /// rect keeps both facts in one value the blit can use directly.
 pub trait InstanceProvider {
     /// The rendered snapshot for the RESOLVED instance `(variant_id, props_hash)`
     /// plus the LOCAL rect it occupies, or `None` when no snapshot exists
     /// (missing/unserializable variant, a below-threshold variant that paints
-    /// inline, an override group not baked yet, or a failed alloc) — the caller
+    /// inline, an override group not baked yet, or a failed alloc): the caller
     /// then falls back to the inline paint (or paints nothing).
     ///
-    /// B.1a: `props_hash == 0` is the ZERO-OVERRIDE key — the shared-per-variant
+    /// B.1a: `props_hash == 0` is the ZERO-OVERRIDE key; the shared-per-variant
     /// snapshot (today's fast path, common case). A non-zero `props_hash`
     /// identifies one distinct override group so instances with DIFFERENT
     /// component-property values don't share a texture, while instances with
@@ -82,7 +82,7 @@ pub trait InstanceProvider {
         props_hash: u64,
     ) -> Option<(&Image, Rect)>;
 
-    /// The `props_hash` the pre-pass computed for INSTANCE node `instance_id` — the
+    /// The `props_hash` the pre-pass computed for INSTANCE node `instance_id`: the
     /// second half of its `resolved_instance_snapshot` key. Computed ONCE in the
     /// snapshot pre-pass (a stable digest of the referenced-only value subset) and
     /// read back here so the walk's lookup key matches the bake key exactly.
@@ -93,7 +93,7 @@ pub trait InstanceProvider {
     }
 }
 
-/// An `InstanceProvider` with no snapshots — every lookup misses. Used by
+/// An `InstanceProvider` with no snapshots: every lookup misses. Used by
 /// paint-walk callers (and tests) that never reference an instance, so they
 /// always get nothing. Cheaper than threading an empty map.
 pub struct EmptyInstanceProvider;
@@ -109,7 +109,7 @@ impl InstanceProvider for EmptyInstanceProvider {
 }
 
 /// Linear sampling for the variant snapshot. The snapshot is baked at a zoom-
-/// stepped factor (8d.3) — drawn into the variant's local box, so a zoomed-in
+/// stepped factor (8d.3): drawn into the variant's local box, so a zoomed-in
 /// instance whose band already re-baked is 1:1 sharp, and within a band it's
 /// blitted scaled (the accepted soft tradeoff). Linear keeps any up/down-scale
 /// smooth rather than blocky. No mipmaps: the snapshot is regenerated on content
@@ -119,7 +119,7 @@ fn snapshot_sampling() -> SamplingOptions {
 }
 
 /// Draw an instance node's body in LOCAL space: the variant snapshot into `dst`,
-/// the local rect it was baked over (TS parity — Sprite at (0,0), scale 1; NOT
+/// the local rect it was baked over (TS parity: Sprite at (0,0), scale 1; NOT
 /// stretched to the instance box). `None` → paint nothing (a missing/unresolved
 /// variant; an instance whose variant left the serializable scene).
 /// `world_opacity` is the accumulated ancestor opacity, folded into the
@@ -150,14 +150,14 @@ pub fn draw_instance(
 ///
 /// The surface has to hold everything the variant paints, not merely the
 /// variant. A drop shadow lands wholly outside the box, and a layer blur only
-/// softens the EDGES of a solid fill — so a surface cut at the box would lose
+/// softens the EDGES of a solid fill, so a surface cut at the box would lose
 /// the shadow entirely and hand back a hard-edged body whose interior, which the
 /// blur never changes, looks untouched.
 ///
 /// The reach is rounded UP to whole local units. The body has to keep landing on
 /// the same pixel grid it did unpadded: a fractional left/top pad shifts the blit
 /// rect by a fraction of a pixel, and with linear sampling that resamples the
-/// WHOLE instance — every interior edge softens, not just the margin. Standard
+/// WHOLE instance; every interior edge softens, not just the margin. Standard
 /// shadow presets produce exactly such pads (the tail is `1.5 × radius`, so an
 /// odd radius lands on `.5`).
 ///
@@ -220,8 +220,8 @@ pub(crate) fn variant_bake_bounds(
 /// `painted_outset_per_side`, resolved THROUGH an instance to the variant it
 /// draws.
 ///
-/// An inheriting instance carries no effects of its own — the appearance lives on
-/// the variant — while the snapshot it blits covers that variant's reach. Reading
+/// An inheriting instance carries no effects of its own, the appearance lives on
+/// the variant, while the snapshot it blits covers that variant's reach. Reading
 /// only the instance's own bag would report a node that paints nothing outside
 /// its box, so the tiles holding its shadow would neither be scheduled nor
 /// dirtied, and the shadow would stop at the first tile boundary it crosses.
@@ -302,7 +302,7 @@ pub(crate) fn subtree_painted_outset(
 
 /// Where a snapshot baked over `bake_bounds` lands in an INSTANCE's local space.
 /// The variant's own box sits at the instance origin, so the padded surface
-/// starts at the negative reach — the offset is what keeps a shadow on the side
+/// starts at the negative reach: the offset is what keeps a shadow on the side
 /// it was authored on instead of shifting the whole body.
 pub fn snapshot_blit_rect(variant: &Shape, bake_bounds: Rect) -> Rect {
     Rect::from_xywh(
@@ -326,11 +326,11 @@ pub fn snapshot_factor(w: f32, h: f32) -> Option<(f32, i32, i32)> {
 /// The ZOOM-STEPPED device factor + surface size for snapshotting a variant of
 /// LOCAL size `(w, h)` at the requested `step` (8d.3). The factor is `step`
 /// (bake sharper when zoomed in) unless `box × step` would exceed `MAX_SNAPSHOT_PX`
-/// in either axis, in which case the factor is reduced uniformly to fit the cap —
+/// in either axis, in which case the factor is reduced uniformly to fit the cap,
 /// so a large variant at a high zoom band falls back to the largest step that fits
 /// (never the over-cap texture, possibly down to the flat 1.0 floor for an
 /// already-huge box). Returns `(factor, surface_w, surface_h)`; `None` when the
-/// variant box is degenerate (≤ 0 in either axis) — nothing to snapshot.
+/// variant box is degenerate (≤ 0 in either axis). Nothing to snapshot.
 ///
 /// SHARPNESS: a 2× band bakes the variant at 2× the pixels, so an instance zoomed
 /// to that band is 1:1 sharp instead of the C.7 flat-1.0 upscale. The cap only ever
@@ -364,7 +364,7 @@ pub(crate) fn variant_snapshot_size(
 }
 
 /// The set of variant ids referenced by every `Kind::Instance` node in `pool`
-/// (C.7). This is the cache key set the snapshot pre-pass bakes — distinct
+/// (C.7). This is the cache key set the snapshot pre-pass bakes: distinct
 /// instances pointing at the SAME variant collapse to ONE id, so one snapshot is
 /// shared across them (TS parity: one texture per variant). Ctx-agnostic so the
 /// `wasm_api` snapshot pre-pass and unit tests share the same collection logic.
@@ -432,7 +432,7 @@ mod tests {
     #[test]
     fn instance_paints_the_variant_snapshot_at_the_origin() {
         // A 60×40 green snapshot drawn into a larger 100×100 surface lands at the
-        // ORIGIN at its NATURAL size — pixels inside [0,60)×[0,40) are green, and
+        // ORIGIN at its NATURAL size: pixels inside [0,60)×[0,40) are green, and
         // a pixel outside that box (but inside the surface) stays the white clear
         // (NOT stretched to fill the surface). TS parity: Sprite at (0,0) scale 1.
         let snap = solid_snapshot(60, 40, Color::from_rgb(0, 200, 0));
@@ -514,7 +514,7 @@ mod tests {
     fn the_blit_rect_lands_on_whole_units_for_a_fractional_reach() {
         // A shadow's tail is `1.5 x radius`, so an odd radius reaches a half unit.
         // Left unrounded, the blit rect would start at a fraction and the linear
-        // sampler would resample the ENTIRE body — every interior edge softens,
+        // sampler would resample the ENTIRE body: every interior edge softens,
         // not just the margin, and only on displays where the fraction does not
         // land on a whole device pixel.
         let mut variant = frame(1, 0, 20.0, 20.0, 240.0, 140.0);
@@ -700,7 +700,7 @@ mod tests {
     use crate::scene::paint_data::{BlendMode, Fill, Paint as PaintData};
 
     /// A `HashMap`-backed `InstanceProvider` for the integration test (the render
-    /// engine's snapshot-pool role, minus the GPU surfaces — here raster). Stores
+    /// engine's snapshot-pool role, minus the GPU surfaces; here raster). Stores
     /// the local rect alongside the image, as the production provider does (the
     /// bake is zoom-stepped, so the pixel size differs from that rect).
     struct MapInstances(std::collections::HashMap<(u32, u64), (Image, Rect)>);
@@ -732,9 +732,9 @@ mod tests {
         // pre-pass mirrors). An instance placed ELSEWHERE references it; painting
         // the tile through `paint_tile` + the `InstanceProvider` must show the
         // variant's GREEN pixels inside the instance box at the instance's world
-        // position — proving the wire variant id → snapshot → draw_instance path.
+        // position, proving the wire variant id → snapshot → draw_instance path.
         let mut pool = ShapesPool::new();
-        // Variant frame at (0,0) 60×60, solid green, with NO own fill needed —
+        // Variant frame at (0,0) 60×60, solid green, with NO own fill needed:
         // give it a green fill so the snapshot has recognizable content.
         let mut variant = frame(10, 0, 0.0, 0.0, 60.0, 60.0);
         variant.fills = solid_fill(0x33CC66FF);
@@ -770,11 +770,11 @@ mod tests {
         let snap_image = snap_surface.image_snapshot();
         let mut map = std::collections::HashMap::new();
         // Local box 60×60 (the variant's natural size) carried alongside the image.
-        // Keyed by (variant, props_hash) — this variant has no overrides → hash 0.
+        // Keyed by (variant, props_hash). This variant has no overrides → hash 0.
         map.insert((10u32, 0u64), (snap_image, Rect::from_wh(60.0, 60.0)));
         let instances = MapInstances(map);
 
-        // Paint tile (0,0) — the instance at (200,100) lands in it at scale 1.
+        // Paint tile (0,0): the instance at (200,100) lands in it at scale 1.
         let vp = Viewport {
             tx: 0.0,
             ty: 0.0,
@@ -799,7 +799,7 @@ mod tests {
             &crate::render::programs::NoPrograms,
             // Full detail at scale 1.0 (no hysteresis on the test seed).
             crate::render::lod::lod_flags_for(vp.scale),
-            false, // fast_mode off — full fidelity
+            false, // fast_mode off: full fidelity
             None,
         );
 
@@ -862,7 +862,7 @@ mod tests {
         );
     }
 
-    /// A visible `backgroundBlur` effect — the one kind that reads the content
+    /// A visible `backgroundBlur` effect: the one kind that reads the content
     /// already painted beneath the node rather than the node's own paint.
     fn background_blur(radius: f32) -> crate::scene::paint_data::Effect {
         crate::scene::paint_data::Effect {
@@ -976,7 +976,7 @@ mod tests {
     fn an_inheriting_instances_shadow_paints_in_a_tile_its_box_never_touches() {
         // The per-tile cull sizes a node by what it paints outside its box. An
         // inheriting instance carries no effects of its own, so a cull reading
-        // only its own bag prunes it from every tile the box does not cover — and
+        // only its own bag prunes it from every tile the box does not cover, and
         // the shadow stops dead at that edge. TILE_SIZE is 512 at scale 1, so a
         // reach wider than one tile is what makes the crossing certain rather
         // than a function of where the instance happens to sit.
@@ -1014,7 +1014,7 @@ mod tests {
     fn an_inheriting_instance_reports_its_variants_reach() {
         // The tile index and the per-tile cull both size a node by this. An
         // inheriting instance carries no effects of its own, so reading only its
-        // own bag would promise the tiles nothing outside its box — and the
+        // own bag would promise the tiles nothing outside its box, and the
         // shadow the snapshot does contain would stop at the first tile edge.
         let mut pool = ShapesPool::new();
         let mut variant = frame(10, 0, 0.0, 0.0, 60.0, 60.0);
@@ -1045,7 +1045,7 @@ mod tests {
     #[test]
     fn an_instance_reach_never_shrinks_below_its_own() {
         // An appearance override puts effects on the instance itself. Resolving
-        // through the variant must not lose them — the two are combined, not
+        // through the variant must not lose them: the two are combined, not
         // swapped.
         let mut pool = ShapesPool::new();
         pool.upsert(frame(10, 0, 0.0, 0.0, 60.0, 60.0)); // variant: no effects
@@ -1087,7 +1087,7 @@ mod tests {
     #[test]
     fn a_shadowed_variant_bakes_its_shadow_beside_its_box() {
         // The defect this pins: the bake surface used to be exactly the variant
-        // box, so a drop shadow — which falls entirely OUTSIDE that box — was
+        // box, so a drop shadow, which falls entirely OUTSIDE that box, was
         // clipped away and every instance of a shadowed component rendered as a
         // bare rectangle. The margin sampled below did not exist at all before
         // the surface started covering `snapshot_bake_bounds`.
@@ -1117,7 +1117,7 @@ mod tests {
             &crate::render::programs::NoPrograms,
         );
 
-        // Just past the box's right edge, vertically centred — inside the padded
+        // Just past the box's right edge, vertically centred: inside the padded
         // margin, outside the body. Derived from the outset rather than written
         // as a number so retuning what a shadow reaches cannot silently move the
         // sample off the shadow.
@@ -1130,7 +1130,7 @@ mod tests {
         );
 
         // The body still starts where the instance origin is, not shifted by the
-        // padding — the whole point of carrying an offset blit rect.
+        // padding: the whole point of carrying an offset blit rect.
         assert_close(
             read_px(&mut surface, (pad_l + variant.w * 0.5) as i32, y),
             [0x33, 0xCC, 0x66, 255],
@@ -1215,7 +1215,7 @@ mod tests {
             &crate::render::programs::NoPrograms,
             // Full detail at scale 1.0 (no hysteresis on the test seed).
             crate::render::lod::lod_flags_for(vp.scale),
-            false, // fast_mode off — full fidelity
+            false, // fast_mode off: full fidelity
             None,
         );
         assert_close(
@@ -1268,7 +1268,7 @@ mod tests {
     }
 
     /// Draw a baked variant snapshot into a 2×-device target (the local 40×40 box
-    /// drawn under a 2× canvas scale — the on-screen state of an instance zoomed to
+    /// drawn under a 2× canvas scale: the on-screen state of an instance zoomed to
     /// the 2× band), returning the 80×80 raster.
     fn blit_at_2x(snapshot: &Image) -> Surface {
         let mut out = surfaces::raster_n32_premul((80, 80)).expect("out surface");
@@ -1306,7 +1306,7 @@ mod tests {
         let (pool, variant) = detailed_variant();
 
         // REFERENCE: the variant rendered DIRECTLY at the 2× device factor (no
-        // snapshot round-trip) — what a perfectly-sharp instance would look like.
+        // snapshot round-trip); what a perfectly-sharp instance would look like.
         let mut reference = {
             let snap = bake_variant(&pool, &variant, 2.0);
             // Draw the step-2 snapshot 1:1 (its 80×80 pixels are exactly the 2×
@@ -1322,7 +1322,7 @@ mod tests {
         let flat_snap = bake_variant(&pool, &variant, 1.0);
         let mut flat = blit_at_2x(&flat_snap);
 
-        // ZOOM-STEPPED (8d.3): bake at 2.0, blit at the 2× band — 1:1, sharp.
+        // ZOOM-STEPPED (8d.3): bake at 2.0, blit at the 2× band; 1:1, sharp.
         let stepped_snap = bake_variant(&pool, &variant, 2.0);
         let mut stepped = blit_at_2x(&stepped_snap);
 
@@ -1330,7 +1330,7 @@ mod tests {
         let stepped_err = seam_error(&mut stepped, &mut reference);
 
         // The stepped bake must match the sharp reference far more tightly than the
-        // upscaled flat bake — i.e. it's measurably SHARPER at the high-frequency seam.
+        // upscaled flat bake, i.e. it's measurably SHARPER at the high-frequency seam.
         assert!(
             stepped_err < flat_err,
             "zoom-stepped seam error {stepped_err} must be < flat-upscale error {flat_err}"

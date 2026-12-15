@@ -15,11 +15,10 @@ import {
   AgentModelDiscoverySchema,
   BROWSER_PLACE_ON_CANVAS_TIMEOUT_MS,
   BrowserExecutionSchema,
-  BrowserWorkspaceInputSchema,
+  admitBrowserInput,
   type BrowserExecute,
   type BrowserExecution,
-  type BrowserWorkspaceInspect,
-  type BrowserWorkspaceInput,
+  type BrowserWireInput,
   type CodeProject,
   type CodeProjectResult,
   type LocalAiAssignmentFence,
@@ -126,36 +125,23 @@ async function pollConnection<
   return result;
 }
 
-/** IPC serialization may reorder fields; compare the validated command values. */
+/** IPC serialization may reorder fields; compare the received values, keys sorted. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, entry: unknown) =>
+    entry && typeof entry === 'object' && !Array.isArray(entry)
+      ? Object.fromEntries(
+          Object.entries(entry).sort(([left], [right]) =>
+            left < right ? -1 : left > right ? 1 : 0,
+          ),
+        )
+      : entry,
+  );
+}
 function sameBrowserInput(
-  left: BrowserWorkspaceInput,
-  right: BrowserWorkspaceInput,
+  left: BrowserWireInput,
+  right: BrowserWireInput,
 ): boolean {
-  if (left.action !== right.action) return false;
-  if (left.action === 'inspect' && right.action === 'inspect')
-    return left.url === right.url;
-  if (left.action === 'open' && right.action === 'open')
-    return (
-      left.url === right.url &&
-      left.viewId === right.viewId &&
-      left.placement === right.placement
-    );
-  if (left.action === 'list') return true;
-  if (left.action === 'screenshot' && right.action === 'screenshot') {
-    const sameViewport =
-      left.viewport === right.viewport ||
-      (typeof left.viewport === 'object' &&
-        typeof right.viewport === 'object' &&
-        left.viewport.width === right.viewport.width &&
-        left.viewport.height === right.viewport.height);
-    const sameTarget =
-      left.target === right.target ||
-      (typeof left.target === 'object' &&
-        typeof right.target === 'object' &&
-        left.target.selector === right.target.selector);
-    return left.viewId === right.viewId && sameViewport && sameTarget;
-  }
-  return 'viewId' in left && 'viewId' in right && left.viewId === right.viewId;
+  return canonicalJson(left) === canonicalJson(right);
 }
 
 function sameFence(
@@ -189,7 +175,6 @@ export function createNativeLocalAiHost(
     {
       principalId: string;
       execute: BrowserExecute;
-      inspect?: BrowserWorkspaceInspect;
       lifetime: AbortController;
     }
   >();
@@ -233,7 +218,7 @@ export function createNativeLocalAiHost(
   const executeBrowserWorkspace = async (
     workspaceId: string,
     ownerId: string,
-    input: BrowserWorkspaceInput,
+    input: BrowserWireInput,
     operationId: string,
     signal?: AbortSignal,
   ) => {
@@ -244,7 +229,12 @@ export function createNativeLocalAiHost(
         'workspace-unavailable: open this workspace in Crystal with this account',
       );
     LocalAiIdSchema.parse(operationId);
-    const checked = BrowserWorkspaceInputSchema.parse(input);
+    // A server may still send a request for a browser view; it is admitted here.
+    const admitted = admitBrowserInput(input);
+    if (!admitted) throw nativeError('INVALID_BROWSER_REQUEST');
+    if (admitted.kind === 'refused') throw new Error(admitted.message);
+    if (admitted.kind === 'answered') return admitted.execution;
+    const checked = admitted.input;
     const active = AbortSignal.any([
       identityLifetime.signal,
       entry.lifetime.signal,
@@ -256,15 +246,10 @@ export function createNativeLocalAiHost(
       ...(signal ? [signal] : []),
     ]);
     active.throwIfAborted();
-    const work =
-      checked.action === 'inspect'
-        ? entry.inspect?.(checked.url, operationId, active)
-        : entry.execute(checked, operationId, active);
-    if (!work)
-      throw new Error(
-        'capture-unavailable: the workspace cannot inspect previews',
-      );
-    const result = await untilAborted(work, active);
+    const result = await untilAborted(
+      entry.execute(checked, operationId, active),
+      active,
+    );
     active.throwIfAborted();
     available();
     return BrowserExecutionSchema.parse(result);
@@ -367,7 +352,7 @@ export function createNativeLocalAiHost(
           projectWorkspaces.delete(workspaceId);
       };
     },
-    registerBrowserWorkspace(workspaceId, principalId, execute, inspect) {
+    registerBrowserWorkspace(workspaceId, principalId, execute) {
       available();
       LocalAiIdSchema.parse(workspaceId);
       const ownerId = LocalAiIdSchema.parse(principalId);
@@ -378,7 +363,6 @@ export function createNativeLocalAiHost(
       const entry = {
         principalId: ownerId,
         execute,
-        inspect,
         lifetime: new AbortController(),
       };
       browsers.set(workspaceId, entry);

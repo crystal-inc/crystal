@@ -17,7 +17,7 @@ import { LayersProvider } from '@/features/editor/ui/layers/components/Provider'
 import { LayersRow } from '@/features/editor/ui/layers/components/Row';
 import '../../../_setup/clientHost';
 
-it('lets layer names use the eye’s space until hover or keyboard focus', async () => {
+it('lets layer names use the padlock and eye space until hover or keyboard focus', async () => {
   const sources: Record<string, string> = {
     tailwindcss: tailwindCss,
     './theme.css': themeCss,
@@ -45,7 +45,13 @@ it('lets layer names use the eye’s space until hover or keyboard focus', async
       ...createTestNode('rect', { appearance: { visible: false } }),
       name: 'Hidden layer',
     },
+    {
+      ...createTestNode('rect', { appearance: { locked: true } }),
+      name: 'Locked layer',
+    },
   ];
+  const action = (row: Element, label: string) =>
+    row.querySelector(`button[aria-label^="${label}"]`)!;
   const outside = document.createElement('button');
   outside.textContent = 'Outside layer list';
   const container = document.createElement('div');
@@ -87,18 +93,21 @@ it('lets layer names use the eye’s space until hover or keyboard focus', async
     await outsideButton.hover();
     for (const [index, row] of rows.slice(0, 2).entries()) {
       const name = row.querySelector('.overflow-fade-text')!;
-      const eyeSlot = row.querySelector('button')!.parentElement!;
+      const eyeSlot = action(row, 'Hide layer').parentElement!;
+      const lockSlot = action(row, 'Lock layer').parentElement!;
       const width = () => name.getBoundingClientRect().width;
       const idleWidth = width();
       expect(getComputedStyle(name).maskImage).toContain('linear-gradient');
       expect(getComputedStyle(name).textOverflow).toBe('clip');
       expect(eyeSlot.getBoundingClientRect().width).toBe(0);
+      expect(lockSlot.getBoundingClientRect().width).toBe(0);
 
       const disclosure =
         index === 1 ? row.lastElementChild!.lastElementChild : null;
       const disclosureLeft = disclosure?.getBoundingClientRect().left;
       await page.getByRole('treeitem', { name: nodes[index]!.name }).hover();
       expect(eyeSlot.getBoundingClientRect().width).toBeGreaterThan(0);
+      expect(lockSlot.getBoundingClientRect().width).toBeGreaterThan(0);
       expect(width()).toBeLessThan(idleWidth);
       expect(getComputedStyle(name).maskImage).toContain('linear-gradient');
       expect(disclosure?.getBoundingClientRect().left).toBe(disclosureLeft);
@@ -106,15 +115,24 @@ it('lets layer names use the eye’s space until hover or keyboard focus', async
       await outsideButton.hover();
       expect(width()).toBe(idleWidth);
     }
+    // A hidden layer keeps its crossed eye, a locked one its padlock.
     expect(
-      rows[2]!.querySelector('button')!.getBoundingClientRect().width,
+      action(rows[2]!, 'Show layer').getBoundingClientRect().width,
+    ).toBeGreaterThan(0);
+    expect(
+      action(rows[3]!, 'Unlock layer').getBoundingClientRect().width,
     ).toBeGreaterThan(0);
 
     await outsideButton.click();
     await userEvent.tab();
     expect(document.activeElement).toBe(rows[0]);
     await userEvent.tab();
-    expect(document.activeElement).toBe(rows[0]!.querySelector('button'));
+    expect(document.activeElement).toBe(action(rows[0]!, 'Lock layer'));
+    await expect
+      .element(page.getByText('Lock layer', { exact: true }))
+      .toBeVisible();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(action(rows[0]!, 'Hide layer'));
     await expect
       .element(page.getByText('Hide layer', { exact: true }))
       .toBeVisible();

@@ -86,7 +86,6 @@ it('authorizes local registration and renewal natively without hosted grants', a
     userId: 'test-user',
     sessionId: 'test-session',
     libraryId: 'library',
-    documentId: 'doc',
   };
   const authorize = vi.fn(
     async (
@@ -175,7 +174,6 @@ it('rejects expired local authentication before requesting a native proof', asyn
         userId: 'test-user',
         sessionId: 'test-session',
         libraryId: 'library',
-        documentId: 'doc',
       },
       authorize,
     },

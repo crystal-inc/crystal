@@ -19,7 +19,7 @@ export const BEHAVIOR_REWRITE_FAILURE_MS = 8_000;
  * `running`; a failed turn reports its notice briefly, then the row is idle.
  */
 export function useBehaviorRewrite(nodeId: string | undefined): {
-  /** False without an agent service or document — the description is then read-only. */
+  /** False without an agent service or document: the description is then read-only. */
   readonly available: boolean;
   status(entryId: string): BehaviorRewriteStatus | null;
   rewrite(entryId: string, description: string): void;

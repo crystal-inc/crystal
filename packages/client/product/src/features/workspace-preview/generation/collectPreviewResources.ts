@@ -1,12 +1,19 @@
 import { decodeDataUrl } from '@repo/shared';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
-import { findDocumentFonts } from '@repo/workspace/resources';
+import {
+  findDocumentFallbackFonts,
+  findDocumentFonts,
+} from '@repo/workspace/resources';
 import {
   fontTupleKey,
   nodeImageSources,
   scanDocFontUsages,
 } from '@repo/engine/nodes';
-import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
+import type {
+  WorkspaceDoc,
+  WorkspaceFontResource,
+  WorkspacePage,
+} from '@repo/workspace';
 import {
   createInstanceTreeWorkBudget,
   resolveEffectiveInstanceBody,
@@ -40,13 +47,13 @@ export interface CollectPreviewResourcesOptions {
  * Read one page's resources from a document.
  *
  * Images are REQUIRED by default: a file card that silently substitutes a
- * missing bitmap misrepresents the document. Fonts are optional — render-core
+ * missing bitmap misrepresents the document. Fonts are optional: render-core
  * falls back to a bundled face, which is a degraded but honest rendering.
  *
  * The document's own fonts win over anything resident: a document carries the
  * exact bytes its text was laid out with, and a same-tuple face registered by
  * the open editor is not guaranteed to be the same binary. The other faces come
- * from `fonts` — the editor's registry on the main thread, the faces the
+ * from `fonts`: the editor's registry on the main thread, the faces the
  * editor answered with in a worker.
  */
 export async function collectPreviewResources(
@@ -157,24 +164,30 @@ async function readImage(
   }
 }
 
+/**
+ * The faces a page's text draws with. A stored face is chosen by the same rule
+ * the canvas draws by (`findDocumentFonts`): a face stored under a weight its
+ * bytes are not is passed over, and of two binaries for one subset of a tuple
+ * one is picked by its documented precedence, so a thumbnail never differs
+ * from the canvas or fails over the document's resources.
+ */
 async function collectFonts(
   document: PreviewResourceDocument,
   page: PreviewResourcePage,
   fonts: PreviewFontSource,
 ): Promise<readonly PreviewFontResource[]> {
-  const embedded = embeddedFontsByTuple(document);
+  const stored = document.getFonts();
   const used = scanDocFontUsages(page.sceneGraph);
-  const sourceFaces = [...embedded.values()].flat();
+  const embedded = new Map<string, readonly WorkspaceFontResource[]>();
   for (const font of used) {
-    const key = fontTupleKey(font.family, font.weight, font.italic);
-    if (embedded.has(key)) continue;
-    const source = findDocumentFonts(
-      sourceFaces,
+    const faces = findDocumentFonts(
+      stored,
       font.family,
       font.weight,
       font.italic,
     );
-    if (source.length) embedded.set(key, [...source]);
+    if (faces.length)
+      embedded.set(fontTupleKey(font.family, font.weight, font.italic), faces);
   }
   const missing = used.filter(
     (font) =>
@@ -210,17 +223,17 @@ async function collectFonts(
       });
     }
   }
-  const embeddedFallbacks = sourceFaces.filter((font) => font.isFallback);
+  const embeddedFallbacks = findDocumentFallbackFonts(stored);
   const fallbacks = [
     ...embeddedFallbacks,
     ...(fonts.findFallbacks?.() ?? []).filter(
       (font) =>
         !embeddedFallbacks.some(
-          (stored) =>
-            stored.family === font.family &&
-            stored.weight === font.weight &&
-            stored.italic === font.italic &&
-            stored.subsetTag === font.subsetTag,
+          (saved) =>
+            saved.family === font.family &&
+            saved.weight === font.weight &&
+            saved.italic === font.italic &&
+            saved.subsetTag === font.subsetTag,
         ),
     ),
   ];
@@ -240,36 +253,6 @@ async function collectFonts(
     if (!mergedIntoSelectedTuple) resolved.push(fallback);
   }
   return resolved;
-}
-
-function embeddedFontsByTuple(
-  document: PreviewResourceDocument,
-): Map<string, ReturnType<PreviewResourceDocument['getFonts']>[number][]> {
-  const byTuple = new Map<
-    string,
-    ReturnType<PreviewResourceDocument['getFonts']>[number][]
-  >();
-  for (const font of document.getFonts()) {
-    const key = fontTupleKey(font.family, font.weight, font.italic);
-    const existing = byTuple.get(key);
-    const sameSubset = existing?.find(
-      (face) => face.subsetTag === font.subsetTag,
-    );
-    if (sameSubset && !equalBytes(sameSubset.bytes, font.bytes)) {
-      throw new Error(
-        `Workspace preview found conflicting font resources for "${font.family}" ${font.weight}${font.italic ? ' italic' : ''}.`,
-      );
-    }
-    if (!sameSubset) byTuple.set(key, [...(existing ?? []), font]);
-  }
-  return byTuple;
-}
-
-function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return (
-    a.byteLength === b.byteLength &&
-    a.every((value, index) => value === b[index])
-  );
 }
 
 function inlineImageBytes(src: string): Uint8Array | null {

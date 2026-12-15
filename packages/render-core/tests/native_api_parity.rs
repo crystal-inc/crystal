@@ -6,7 +6,7 @@
 //! this codebase's history. A new `#[no_mangle]` export added to `wasm_api`
 //! without a matching `Msg` variant means the native (Tauri/Metal) host silently
 //! can't drive that export. This native test (plain `cargo test`, no metal/emsdk
-//! needed — it READS the two source files as text, exactly like the sibling
+//! needed; it READS the two source files as text, exactly like the sibling
 //! `tests/wasm_exports_consistency.rs`) fails the moment the two drift.
 
 #[path = "support/wasm_api_source.rs"]
@@ -16,13 +16,13 @@ use std::collections::BTreeSet;
 use std::fs;
 
 /// Exports in `wasm_api` with NO `Msg` twin, by design. Mirrors the allow-list
-/// documented in the `native_api::messages` module doc — keep the two in sync:
-///   * `init_gl` / `reinit_gl` — construction (builder + spawn), not a message.
-///   * `render` — the render loop owns rendering; TS never calls it.
-///   * the `*_len` companions — the reply `Vec<u8>` carries its own length.
-///   * `export_step` / `export_status` / `export_take` — the render loop owns
+/// documented in the `native_api::messages` module doc; keep the two in sync:
+///   * `init_gl` / `reinit_gl`: construction (builder + spawn), not a message.
+///   * `render`: the render loop owns rendering; TS never calls it.
+///   * the `*_len` companions: the reply `Vec<u8>` carries its own length.
+///   * `export_step` / `export_status` / `export_take`: the render loop owns
 ///     stepping and addressed terminal publication.
-///   * `unregister_font` — a wasm no-op stub that mutates no `RenderState`.
+///   * `unregister_font`: a wasm no-op stub that mutates no `RenderState`.
 const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // Build identity is a plain `pub fn` on the lib crate, so the native host
     // calls `render_core::renderer_build_id()` directly. The wasm exports exist
@@ -69,7 +69,7 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // `ExportNodePdf` reply (`PdfExportOutcome::Completed(PdfExport { ... })`),
     // while terminal renderer errors use the other typed outcome variant. A
     // request-reply channel carries either in one round trip. The wasm side has
-    // no such envelope — a `*const u8` return can hand back one buffer — so it
+    // no such envelope (a `*const u8` return can hand back one buffer) so it
     // publishes status and report beside the bytes for the same call. Different
     // plumbing, same guarantee: every terminal result leaves the renderer.
     "export_node_pdf_report",
@@ -138,7 +138,7 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
 
 /// Every top-level variant identifier of `pub(crate) enum Msg { … }` in
 /// `src/native_api/messages.rs`. Tracks brace depth so field names inside a
-/// variant's `{ … }` (depth 2) are ignored — only depth-1 identifiers count.
+/// variant's `{ … }` (depth 2) are ignored: only depth-1 identifiers count.
 fn msg_variants() -> BTreeSet<String> {
     let src = fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -209,12 +209,12 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
     // the guard vacuously pass).
     assert!(
         exports.len() > 20,
-        "parsed only {} wasm exports — the parser likely broke (expected ~30+)",
+        "parsed only {} wasm exports: the parser likely broke (expected ~30+)",
         exports.len()
     );
     assert!(
         variants.len() > 20,
-        "parsed only {} Msg variants — the enum parser likely broke",
+        "parsed only {} Msg variants: the enum parser likely broke",
         variants.len()
     );
 
@@ -246,7 +246,7 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
     );
 
     // (3) Every `Msg` variant (minus the loop-only `Shutdown`) maps back to an
-    // export — catches a variant with no export twin.
+    // export: catches a variant with no export twin.
     let mut orphan_variants = Vec::new();
     for variant in &variants {
         if variant == "Shutdown" || variant == "AnimationDisplayAvailable" {
@@ -269,9 +269,6 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
         }
         if variant == "SetResourceActive" {
             continue; // native render-loop lifecycle; wasm is driven in-process by its caller
-        }
-        if variant == "SetMemoryExperimentBudget" || variant == "ReadMemoryExperimentEvidence" {
-            continue; // feature-gated native experiment controls; no production wasm API
         }
         if variant == "SetMemoryPressure" {
             // The macOS memory-pressure source reaches the native render

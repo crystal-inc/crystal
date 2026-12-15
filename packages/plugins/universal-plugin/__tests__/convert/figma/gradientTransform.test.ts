@@ -39,7 +39,7 @@ describe('angleToGradientTransform', () => {
 
   it('45° is monotonic up-right: u(1, 0) > u(0, 1)', () => {
     const m = angleToGradientTransform(45);
-    // Corner values may fall outside [0,1] — that's the box-edge simplification, not a bug.
+    // Corner values may fall outside [0,1]. That's the box-edge simplification, not a bug.
     expect(u(m, 1, 0)).toBeGreaterThan(u(m, 0, 1));
   });
 });
@@ -80,7 +80,7 @@ describe('flatToFigmaTransform / figmaTransformToFlat (pure reshape, lossless)',
 
   it('the angle helper output IS a reshape of a flat transform (same convention)', () => {
     // angleToGradientTransform(90) reshaped-back is a valid flat transform whose
-    // recovered angle is still 90 — the two representations agree.
+    // recovered angle is still 90: the two representations agree.
     const t = angleToGradientTransform(90);
     const backAndForth = flatToFigmaTransform(figmaTransformToFlat(t));
     expect(gradientTransformToAngle(backAndForth)).toBeCloseTo(90, 1);

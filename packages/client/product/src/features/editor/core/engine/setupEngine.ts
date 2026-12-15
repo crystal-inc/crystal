@@ -30,15 +30,15 @@ import { createWorkspaceClipboardTransfer } from '../clipboard/createWorkspaceCl
  * Assemble the `RenderCoreCanvasEngine` (the render-core renderer) with its
  * systems + interaction handlers. render-core paints from the delta, chrome,
  * and presence streams. Two plugins are wired specifically for render-core:
- *   - `ViewportManager(engine.viewportSink)` — pushes `set_viewport`,
- *   - `EyedropperHandler(core.samplePixel)` — reads the picked pixel off the
+ *   - `ViewportManager(engine.viewportSink)`: pushes `set_viewport`,
+ *   - `EyedropperHandler(core.samplePixel)`: reads the picked pixel off the
  *     Skia surface.
  *
  * The host (`useCanvasEngine`) loads render-core + creates the canvas, then
  * passes the handle here.
  */
 export function createRenderCoreEngine(
-  // Accept the FULL host boundary — `samplePixel` may return a Promise on an IPC
+  // Accept the FULL host boundary: `samplePixel` may return a Promise on an IPC
   // (Tauri native) host. `EyedropperHandler`'s `PixelSampler` already accepts a
   // `Promise<RGBA | null>`, so the sync WASM host and the async native host both
   // fit; no per-handle narrowing needed.
@@ -74,7 +74,7 @@ export function createRenderCoreEngine(
   // them back via `getGuides()` for the chrome channel.
   engine.systems.register(new SnapGuideStore());
 
-  // Interaction handlers — the eyedropper reads the Skia surface.
+  // Interaction handlers: the eyedropper reads the Skia surface.
   engine.interactions.register(new ProgramInteractionHandler());
   engine.interactions.register(new NavigationHandler());
   engine.interactions.register(new CreationHandler());

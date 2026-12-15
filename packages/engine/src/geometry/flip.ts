@@ -15,7 +15,7 @@ export type FlipAxis = 'horizontal' | 'vertical';
  * from horizontal flip + rotation), and the renderer composes the visual as
  * `scale → rotate`, matching the renderer transform convention. For "click flip H makes the shape look
  * like a mirror of itself" (standard design-tool behavior), the stored rotation has to be
- * NEGATED — not passed through — because `reflectX ∘ rotate(θ) = rotate(-θ) ∘
+ * NEGATED, not passed through, because `reflectX ∘ rotate(θ) = rotate(-θ) ∘
  * reflectX` is the canonical identity for composing a reflection with an
  * existing rotation while preserving the visual mirror semantics.
  *
@@ -33,9 +33,9 @@ export type FlipAxis = 'horizontal' | 'vertical';
  * SKEW IS NEGATED FOR THE SAME REASON THE ROTATION IS. The stored linear map is
  * really `rotateSkew(θ, k)` composed with the reflection, where `rotateSkew`
  * sends the X axis to `(cos θ, sin θ)` and the Y axis to
- * `(cos(θ + 90° − k), sin(θ + 90° − k))` — so `k` is the Y axis's lean, MEASURED
- * OFF THAT X AXIS. The step the derivation above performs — pushing the new
- * reflection through to the right of the stored one — conjugates the rotate-skew
+ * `(cos(θ + 90° − k), sin(θ + 90° − k))`, so `k` is the Y axis's lean, MEASURED
+ * OFF THAT X AXIS. The step the derivation above performs (pushing the new
+ * reflection through to the right of the stored one) conjugates the rotate-skew
  * factor by `reflectX`, and a reflection reverses the X axis, so the lean
  * measured against it reverses with it:
  *
@@ -56,8 +56,8 @@ export function flipTransform(
     flipHorizontal: !t.flipHorizontal,
     rotation: wrapSignedDegrees(target),
     // `0 - k` rather than `-k`: unary negation of a zero skew produces `-0`,
-    // which is indistinguishable from `0` under `===` but NOT under `Object.is`
-    // — enough to make an unsheared node's canonical form depend on how many
+    // which is indistinguishable from `0` under `===` but NOT under `Object.is`;
+    // enough to make an unsheared node's canonical form depend on how many
     // times it has been flipped. Subtracting from zero yields `+0`.
     skew: 0 - (t.skew ?? 0),
   };
@@ -79,7 +79,7 @@ const FLIP_H_CORNER: readonly [
 
 /**
  * Map a VISUAL box-corner index (which corner of the on-screen box the user is
- * pointing at — TL/TR/BR/BL = 0/1/2/3) to the STORED `cornerRadius` index whose
+ * pointing at: TL/TR/BR/BL = 0/1/2/3) to the STORED `cornerRadius` index whose
  * radius actually paints at that box corner.
  *
  * The renderer paints the rounded-rect silhouette in LOCAL space under the flip
@@ -91,7 +91,7 @@ const FLIP_H_CORNER: readonly [
  *
  * Vertical flip is carried by the data model as `flipHorizontal + rotation 180°`
  * (see `flipTransform`); the 180° rotation already places the visual corners, so
- * only the horizontal-flip bit permutes the radius order — this single boolean
+ * only the horizontal-flip bit permutes the radius order. This single boolean
  * covers both axes.
  */
 export function visualToStoredCorner(

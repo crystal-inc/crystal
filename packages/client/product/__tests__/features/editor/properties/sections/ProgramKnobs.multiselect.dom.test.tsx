@@ -130,7 +130,7 @@ const effectInputs = (doc: WorkspaceDoc, id: string) => {
   return effect.type === 'program' ? effect.inputs : null;
 };
 
-describe('program knobs across a selection — fills', () => {
+describe('program knobs across a selection: fills', () => {
   it('compares values after clamping to the spec', async () => {
     const { user } = await renderFills({
       a: programFill('noise', { amount: 100 }),
@@ -239,7 +239,7 @@ describe('program knobs across a selection — fills', () => {
   });
 });
 
-describe('program knobs across a selection — effects', () => {
+describe('program knobs across a selection: effects', () => {
   it('editing the Mixed knob writes the value to every layer', async () => {
     const { user, doc } = await renderEffects({
       a: programEffect('glow', { amount: 30, on: true }),

@@ -14,7 +14,7 @@ import type {
  * A server-backed document is cached in an IndexedDB database whose name hashes the session it
  * was opened under, so a new sign-in opens a new database and nothing ever opens the old one
  * again. Every local edit made after a document attaches is first frozen into the durable
- * outbox, so a copy holds nothing that is not either on the server or in the outbox — the copy
+ * outbox, so a copy holds nothing that is not either on the server or in the outbox: the copy
  * is a cache, and one of an ended session is one nothing can read. Before this, each kept a full
  * copy of its document forever (13 copies of one 95 MB file in one profile).
  *

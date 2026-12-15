@@ -1,7 +1,7 @@
 /**
  * Dev-only document-read hook for automated end-to-end gesture verification.
  *
- * NOT a product feature — wired to `window.__designerDebug` only under
+ * NOT a product feature: wired to `window.__designerDebug` only under
  * `import.meta.env.DEV` so a headless driver (the Playwright gesture gate)
  * can assert that a real gesture mutated the document. Every accessor resolves
  * the active page lazily from the store at call time, so it follows page
@@ -47,7 +47,7 @@ export function setDevSamplePixel(
   settleRenderImpl = settle;
 }
 
-/** A flat, JSON-safe projection of one node — what the driver asserts against. */
+/** A flat, JSON-safe projection of one node: what the driver asserts against. */
 interface DebugNode {
   id: string;
   type: string;
@@ -70,13 +70,13 @@ export interface DesignerDebug {
   nodes: () => DebugNode[];
   /** One node's projection, or `null` if it doesn't exist. */
   node: (id: string) => DebugNode | null;
-  /** Undo stack depth — proves a gesture produced exactly one entry. */
+  /** Undo stack depth: proves a gesture produced exactly one entry. */
   undoDepth: () => number;
-  /** Current camera (pan x/y + zoom scale) — lets the driver map world↔screen. */
+  /** Current camera (pan x/y + zoom scale): lets the driver map world↔screen. */
   viewport: () => { x: number; y: number; scale: number };
   /** Reset the camera to the default (x:0, y:0, scale:1) for deterministic coords. */
   resetViewport: () => void;
-  /** Active tool + sub-tool — confirms a keyboard tool switch landed. */
+  /** Active tool + sub-tool: confirms a keyboard tool switch landed. */
   activeTool: () => { tool: string; subTool: string | undefined };
   /**
    * Insert an image node at a fixed world box (the e2e image-paint gate). Returns
@@ -129,7 +129,7 @@ function project(node: BaseNode): DebugNode {
     try {
       debug.text = text.doc.toString();
     } catch {
-      // ignore — leave text undefined if the fragment can't stringify
+      // ignore: leave text undefined if the fragment can't stringify
     }
   }
   return debug;

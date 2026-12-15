@@ -17,7 +17,7 @@ export interface FakeBackgroundWorker extends BackgroundWorkerLike {
 /**
  * A worker that behaves like a real one across the thread boundary: every
  * message is structured-cloned (buffers in `transfer` are moved), every
- * delivery is a separate task, and — as WebKit does for a module worker —
+ * delivery is a separate task, and (as WebKit does for a module worker)
  * whatever is posted before its `ready` is dropped.
  */
 export function startFakeBackgroundWorker(

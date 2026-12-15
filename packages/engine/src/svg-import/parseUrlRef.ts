@@ -4,7 +4,7 @@
  *
  * Returns the bare id (without `#`) or `null` when the value isn't a url ref.
  *
- * SVG paint attributes can carry a fallback colour after the url ref —
+ * SVG paint attributes can carry a fallback colour after the url ref:
  * `fill="url(#g) red"` means "use the gradient if it resolves, otherwise
  * paint solid red". This parser extracts only the contents of the first
  * `url(...)` pair and discards anything after the closing `)`; the

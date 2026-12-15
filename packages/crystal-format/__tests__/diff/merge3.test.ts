@@ -270,7 +270,7 @@ describe('merge3', () => {
     expect(merged.nodes.get('c')?.attrs).toMatchObject({ x: 42 });
   });
 
-  it('P2: theirs adds a node into a subtree ours removes — the subtree and the addition survive', () => {
+  it('P2: theirs adds a node into a subtree ours removes, the subtree and the addition survive', () => {
     const b = base();
     const ours = withoutNode(b, 'f1');
     const theirs = withNode(b, node('new', 'f1'));
@@ -286,7 +286,7 @@ describe('merge3', () => {
     expect(merged.nodes.has('new')).toBe(true);
   });
 
-  it('P3: theirs moves an existing node into a subtree ours removes — the subtree and the moved-in node survive', () => {
+  it('P3: theirs moves an existing node into a subtree ours removes; the subtree and the moved-in node survive', () => {
     const b = base();
     const ours = withoutNode(b, 'f1');
     const theirs = withNode(withoutNode(b, 'c'), node('c', 'f1'));
@@ -302,7 +302,7 @@ describe('merge3', () => {
     expect(merged.nodes.get('c')?.parentId).toBe('f1');
   });
 
-  it('P5: theirs unwraps f1, ours deletes f1 — a and b survive, two removed/theirs conflicts, no remove f1 in the patch', () => {
+  it('P5: theirs unwraps f1, ours deletes f1; a and b survive, two removed/theirs conflicts, no remove f1 in the patch', () => {
     const b = base();
     const ours = withoutNode(b, 'f1');
     const theirs = unwrapF1(b);
@@ -321,7 +321,7 @@ describe('merge3', () => {
     expect(merged.nodes.has('b')).toBe(true);
   });
 
-  it('P8: ours removes page p2, theirs edits a node on it — page removed, one page/ours conflict', () => {
+  it('P8: ours removes page p2, theirs edits a node on it; page removed, one page/ours conflict', () => {
     const b = twoPageBase();
     const ours = removePage(b, 'p2');
     const theirs = setAttr(b, 'q', { x: 5 });
@@ -336,7 +336,7 @@ describe('merge3', () => {
     expect(merged.nodes.has('q')).toBe(false);
   });
 
-  it('A: theirs already deleted a re-added top — the replacement and every re-added descendant are cancelled', () => {
+  it('A: theirs already deleted a re-added top; the replacement and every re-added descendant are cancelled', () => {
     const b = base();
     const ours: CrystalDocument = {
       ...b,
@@ -359,7 +359,7 @@ describe('merge3', () => {
     expect(merged.nodes.has('b')).toBe(false);
   });
 
-  it('B: theirs unwraps a re-added top — no empty replacement comes back, escapees stay with no conflict on them', () => {
+  it('B: theirs unwraps a re-added top; no empty replacement comes back, escapees stay with no conflict on them', () => {
     const b = base();
     const ours: CrystalDocument = {
       ...b,
@@ -398,7 +398,93 @@ describe('merge3', () => {
     expect(merged.nodes.has('b')).toBe(true);
   });
 
-  it('D: a re-add group is all-or-nothing — one unplaceable member cancels the whole group, losing no node either side kept', () => {
+  it("reports a node ours removed with its parent that theirs moved out of it before ours' removal landed", () => {
+    // Ours removes f1 and everything in it; theirs lifted a out first. The removal of f1 still
+    // lands, a survives in theirs' place, and ours hears that its removal of a did not happen.
+    const b = base();
+    const ours = withoutNode(b, 'f1');
+    const theirs = withNode(withoutNode(b, 'a'), node('a', null));
+    const { patch, conflicts } = merge3(b, ours, theirs, {
+      sameAttr: 'theirs',
+    });
+    expect(conflicts).toEqual(
+      expect.arrayContaining([
+        { kind: 'removed', id: 'a', resolvedWith: 'theirs' },
+      ]),
+    );
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.has('f1')).toBe(false);
+    expect(merged.nodes.has('b')).toBe(false);
+    expect(merged.nodes.get('a')?.parentId).toBe(null);
+  });
+
+  it('reports a node ours reordered among its siblings that theirs had moved to another parent', () => {
+    const b = base();
+    // Ours puts c first on the page; theirs nested c under f1 meanwhile.
+    const ours = withNode(withoutNode(b, 'c'), node('c', null), 0);
+    const theirs = withNode(withoutNode(b, 'c'), node('c', 'f1'));
+    const { patch, conflicts } = merge3(b, ours, theirs, {
+      sameAttr: 'theirs',
+    });
+    expect(conflicts).toEqual([
+      { kind: 'move', id: 'c', resolvedWith: 'theirs' },
+    ]);
+    expect(applyPatchToModel(theirs, patch).nodes.get('c')?.parentId).toBe(
+      'f1',
+    );
+  });
+
+  it('keeps the binding ours added beside the one theirs removed on the same node', () => {
+    const gap = { source: '{space.md}' };
+    const fill = { source: '{color.accent}' };
+    const b = setAttr(base(), 'f1', { bind: { 'layout:gap': gap } });
+    // Ours binds the fill; theirs typed a gap, which unbinds it. Neither touched the other's binding.
+    const ours = setAttr(b, 'f1', {
+      fill: '#5b6cff',
+      bind: { 'layout:gap': gap, 'fill:fill:paint': fill },
+    });
+    const { bind: _unbound, ...unbound } = b.nodes.get('f1')!.attrs;
+    const theirs = withNode(withoutNode(b, 'f1'), {
+      ...b.nodes.get('f1')!,
+      attrs: { ...unbound, gap: 0 } as CrystalNode['attrs'],
+    });
+    const { patch, conflicts } = merge3(b, ours, theirs, {
+      sameAttr: 'theirs',
+    });
+    expect(conflicts).toEqual([]);
+    const merged = applyPatchToModel(theirs, patch).nodes.get('f1')!.attrs;
+    expect(merged.bind).toEqual({ 'fill:fill:paint': fill });
+    expect(merged.gap).toBe(0);
+  });
+
+  it('resolves one binding both sides changed by policy and keeps the rest of ours', () => {
+    const b = setAttr(base(), 'f1', {
+      bind: { 'layout:gap': { source: '{space.md}' } },
+    });
+    const ours = setAttr(b, 'f1', {
+      bind: {
+        'layout:gap': { source: '{space.lg}' },
+        'fill:fill:paint': { source: '{color.accent}' },
+      },
+    });
+    const theirs = setAttr(b, 'f1', {
+      bind: { 'layout:gap': { source: '{space.sm}' } },
+    });
+    const { patch, conflicts } = merge3(b, ours, theirs, {
+      sameAttr: 'theirs',
+    });
+    expect(conflicts).toEqual([
+      { kind: 'attr', id: 'f1', attr: 'bind', resolvedWith: 'theirs' },
+    ]);
+    expect(
+      applyPatchToModel(theirs, patch).nodes.get('f1')!.attrs.bind,
+    ).toEqual({
+      'layout:gap': { source: '{space.sm}' },
+      'fill:fill:paint': { source: '{color.accent}' },
+    });
+  });
+
+  it('D: a re-add group is all-or-nothing; one unplaceable member cancels the whole group, losing no node either side kept', () => {
     let d: CrystalDocument = {
       ...emptyDocument(),
       pages: [{ id: 'p1', name: 'Home' }],
@@ -435,10 +521,10 @@ describe('merge3', () => {
     expect(merged.nodes.get('h')?.parentId).toBe('g');
   });
 
-  it("D2: a re-added top moved under a parent theirs removed cancels the whole group — theirs' state is kept", () => {
+  it("D2: a re-added top moved under a parent theirs removed cancels the whole group; theirs' state is kept", () => {
     const b = base();
     // Retype f1 -> section AND move it under 'c', while leaving a/b as f1's own (untouched)
-    // children — a direct childOrder edit rather than withoutNode/withNode, since withoutNode
+    // children: a direct childOrder edit rather than withoutNode/withNode, since withoutNode
     // would cascade-remove a/b along with f1 instead of moving f1 alone.
     const nodes = new Map(b.nodes).set('f1', {
       ...b.nodes.get('f1')!,
@@ -467,7 +553,7 @@ describe('merge3', () => {
     expect(merged.nodes.get('b')?.parentId).toBe('f1');
   });
 
-  it("E: ours removes a token set theirs edited a token inside — ours' removal wins", () => {
+  it("E: ours removes a token set theirs edited a token inside; ours' removal wins", () => {
     const b = baseWithTokenSet();
     const ours: CrystalDocument = { ...b, tokenSets: [] };
     const theirs: CrystalDocument = {
@@ -495,7 +581,7 @@ describe('merge3', () => {
     expect(merged.tokenSets.some((s) => s.id === 's1')).toBe(false);
   });
 
-  it("G: theirs moved a node off a page before removing it — the escapee survives and ours' page remove is dropped", () => {
+  it("G: theirs moved a node off a page before removing it, the escapee survives and ours' page remove is dropped", () => {
     const b = twoPageBase();
     let theirs = withNode(
       withoutNode(b, 'q'),
@@ -668,7 +754,7 @@ describe('merge3', () => {
     expect(conflicts).toEqual([]);
     expect(patch).toEqual([]);
   });
-  it('E1: a re-add group member placed under a node ours adds in the same patch is placeable — ours is reproduced', () => {
+  it('E1: a re-add group member placed under a node ours adds in the same patch is placeable; ours is reproduced', () => {
     const b = base();
     let ours = retype(b, 'f1', 'section');
     ours = withNode(ours, node('fN', null));
@@ -684,7 +770,7 @@ describe('merge3', () => {
     expect(documentEquals(merged, ours)).toBe(true);
   });
 
-  it('E2: a re-add group member placed at the root of a page ours adds in the same patch is placeable — ours is reproduced', () => {
+  it('E2: a re-add group member placed at the root of a page ours adds in the same patch is placeable; ours is reproduced', () => {
     const b = base();
     let ours: CrystalDocument = {
       ...retype(b, 'f1', 'section'),
@@ -707,7 +793,7 @@ describe('merge3', () => {
     expect(documentEquals(merged, ours)).toBe(true);
   });
 
-  it("E3: a group whose member targets another group's cancelled top is cancelled too — theirs' state kept, no node lost", () => {
+  it("E3: a group whose member targets another group's cancelled top is cancelled too: theirs' state kept, no node lost", () => {
     const d = pageDoc([
       node('f1', null),
       node('g', 'f1'),
@@ -734,7 +820,7 @@ describe('merge3', () => {
     expect(documentEquals(merged, theirs)).toBe(true);
   });
 
-  it('E4: a group whose member targets a top cancelled because theirs moved a node into it is cancelled too — no node lost', () => {
+  it('E4: a group whose member targets a top cancelled because theirs moved a node into it is cancelled too; no node lost', () => {
     const d = pageDoc([
       node('f1', null),
       node('g', 'f1'),
@@ -757,7 +843,7 @@ describe('merge3', () => {
     expect(documentEquals(merged, theirs)).toBe(true);
   });
 
-  it("R15: ours' escape move lost to theirs keeps the container ours removes — the node both kept survives", () => {
+  it("R15: ours' escape move lost to theirs keeps the container ours removes: the node both kept survives", () => {
     const d = pageDoc([node('fX', null), node('fY', 'fX'), node('P', 'fX')]);
     const ours = withoutNode(
       withNode(withoutNode(d, 'P'), node('P', null)),
@@ -815,7 +901,7 @@ describe('merge3', () => {
     expect(documentEquals(merged, theirs)).toBe(true);
   });
 
-  it('R16: a group member theirs removed is excluded from the re-add — the rest of the group lands', () => {
+  it('R16: a group member theirs removed is excluded from the re-add, the rest of the group lands', () => {
     const b = base();
     const ours = retype(b, 'f1', 'section');
     const theirs = withoutNode(b, 'a');
@@ -835,7 +921,7 @@ describe('merge3', () => {
 describe('merge3 cyclic moves', () => {
   it('reports a cycle instead of treating the move as an escape, and keeps the container and the node both sides kept', () => {
     // ours moves X out of fT under fD and removes fT; theirs moves fD under X. Placing X under
-    // fD is then a cycle, so X never leaves fT — removing fT would destroy X and fD.
+    // fD is then a cycle, so X never leaves fT: removing fT would destroy X and fD.
     const d = pageDoc([node('fT', null), node('X', 'fT'), node('fD', null)]);
     const ours = pageDoc([node('fD', null), node('X', 'fD')]);
     const theirs = pageDoc([

@@ -29,7 +29,7 @@ export function resolvedFace(
 
 /**
  * Swatch + resolved text; unresolved reads in the danger family. `muted` reads
- * the text quietly — a value restated from elsewhere ("= Light").
+ * the text quietly: a value restated from elsewhere ("= Light").
  */
 export function ResolvedFaceView({
   face,

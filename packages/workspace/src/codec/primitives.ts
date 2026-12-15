@@ -4,7 +4,7 @@
  * A codec parses UNTRUSTED input: IndexedDB outlives the code that wrote it,
  * and a record can arrive from another tab or an older build. Each domain keeps
  * its own error type so a failure names the record it came from, but the rules
- * themselves — what a timestamp is, what an exact key set is — are one
+ * themselves (what a timestamp is, what an exact key set is) are one
  * implementation.
  */
 export type CodecErrorFactory = (message: string) => Error;
@@ -21,7 +21,7 @@ export function requireRecord(
 }
 
 /**
- * Exact key set — no missing and no extra fields.
+ * Exact key set: no missing and no extra fields.
  *
  * Rejecting unknown keys is what makes a schema version meaningful: a record
  * written by a newer build is refused instead of being silently half-read.
@@ -58,14 +58,6 @@ export function requireNonEmptyString(
   const text = requireString(value, field, fail);
   if (text.length === 0) throw fail(`${field} must not be empty`);
   return text;
-}
-
-export function requireNullableString(
-  value: unknown,
-  field: string,
-  fail: CodecErrorFactory,
-): string | null {
-  return value === null ? null : requireString(value, field, fail);
 }
 
 export function requireNullableNonEmptyString(

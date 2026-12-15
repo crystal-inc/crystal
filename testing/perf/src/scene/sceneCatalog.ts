@@ -9,7 +9,7 @@ import { buildBenchScene, buildMixed } from '@repo/product/bench';
 import { buildProgramBenchScene } from '@repo/product/bench/programs';
 
 export interface SceneCatalogEntry {
-  /** `SCENE_MANIFEST` key — named for the scene's ACTUAL total node count, not the grid-cell
+  /** `SCENE_MANIFEST` key: named for the scene's ACTUAL total node count, not the grid-cell
    *  count `buildMixed` takes as input (~5% of cells become a 10-child frame). */
   readonly id: string;
   /** `programs` is the generation document's program registry; a scene that uses program
@@ -21,7 +21,7 @@ export interface SceneCatalogEntry {
 }
 
 /**
- * The one place a scene id maps to how it is built — both `cli/generateScenes.ts` (bless
+ * The one place a scene id maps to how it is built: both `cli/generateScenes.ts` (bless
  * time) and `generateScene.ts` (load time) build through this catalog. Roughly an order apart
  * end to end (~10x smallest to largest) so a scaling gate has separated points, the original three
  * reusing the SAME `buildBenchScene`/`buildMixed` grid generator rather than a second copy.

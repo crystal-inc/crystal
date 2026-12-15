@@ -16,7 +16,7 @@ import type { TransformComponent } from '../../src/nodes/types';
  * migration, which is the whole proof that routing through the canonical
  * converter changes nothing at `skew = 0`.
  */
-describe('getRotatedCornersWorld — characterization + skew', () => {
+describe('getRotatedCornersWorld: characterization + skew', () => {
   it('returns the unrotated box corners when rotation is zero', () => {
     const corners = getRotatedCornersWorld(10, 20, 100, 50, 0, 0);
     expect(corners).toEqual([
@@ -66,7 +66,7 @@ describe('getRotatedCornersWorld — characterization + skew', () => {
  * carries an interesting transform. `getNodeBoundsRelativeToAncestor` composes
  * every INTERMEDIATE local transform and deliberately excludes the ancestor's
  * own, so the middle node's transform is exactly what must show up in the
- * result — and the root's must not.
+ * result, and the root's must not.
  *
  * Expectations below are written against these names rather than the numbers
  * they happen to produce, so retuning the fixture cannot silently weaken a
@@ -151,8 +151,8 @@ describe('getNodeBoundsRelativeToAncestor', () => {
   it("excludes the ancestor's own transform", () => {
     const { graph, middleId, leafId } = chain({ rotation: 90 });
     // Asking for the leaf relative to the very node that rotates it: here the
-    // rotation belongs to the ancestor, so none of it — and none of the
-    // ancestor's own offset — may appear.
+    // rotation belongs to the ancestor, so none of it, and none of the
+    // ancestor's own offset, may appear.
     expect(getNodeBoundsRelativeToAncestor(graph, leafId, middleId)).toEqual({
       x: LEAF_X,
       y: LEAF_Y,
@@ -170,7 +170,7 @@ describe('getNodeBoundsRelativeToAncestor', () => {
     const bounds = getNodeBoundsRelativeToAncestor(graph, leafId, rootId);
     // Shearing about the middle node's centre slides x by sin(skew) per unit of
     // y off that centre and compresses y by cos(skew). The leaf box therefore
-    // widens by its own height times the shear and shortens by the cosine —
+    // widens by its own height times the shear and shortens by the cosine:
     // neither of which happens if the walk keeps ignoring the parent's skew.
     expect(bounds.x).toBeCloseTo(MID_X + LEAF_X + shear * (LEAF_Y - MID_CY), 6);
     expect(bounds.y).toBeCloseTo(
@@ -182,7 +182,7 @@ describe('getNodeBoundsRelativeToAncestor', () => {
   });
 });
 
-describe('computeCombinedBounds — orientation comes from the WORLD transform', () => {
+describe('computeCombinedBounds: orientation comes from the WORLD transform', () => {
   /** The exact AABB of a node's box, mapped through the composed chain. */
   const trueAabb = (
     graph: ReturnType<typeof createStandaloneSceneGraph>,
@@ -235,7 +235,7 @@ describe('computeCombinedBounds — orientation comes from the WORLD transform',
 
   // The incoherence a reviewer flagged: the node's LOCAL skew was paired with
   // its WORLD rotation. Under a SKEWED ANCESTOR the local skew is 0 while the
-  // world skew is not, so the old pairing described an unsheared box — the two
+  // world skew is not, so the old pairing described an unsheared box: the two
   // angles were measured against different axes.
   it('encloses a node whose skew comes entirely from an ancestor', () => {
     const { graph, id } = nested({ skew: 40 }, { x: 20, y: 30, skew: 0 });

@@ -6,18 +6,18 @@
  * carries it. Imported by `fontLoader.test.ts`.
  *
  * Coverage:
- *   - Inter — variable, full 100–900 weight range, italic. Exercises the
+ *   - Inter: variable, full 100–900 weight range, italic. Exercises the
  *     variable-font registration path (single URL covers every weight).
- *   - Roboto — variable, 100–900, no italic. Variable without italic.
- *   - JetBrains Mono — variable, 100–800, no italic. Truncated weight
- *     range (no 900) — covers CSS Fonts L4 weight-walk fallback.
- *   - Georgia — STATIC, 400 + 700 + italic. Exercises the per-weight,
+ *   - Roboto: variable, 100–900, no italic. Variable without italic.
+ *   - JetBrains Mono: variable, 100–800, no italic. Truncated weight
+ *     range (no 900): covers CSS Fonts L4 weight-walk fallback.
+ *   - Georgia: STATIC, 400 + 700 + italic. Exercises the per-weight,
  *     per-style fetch path (4 binaries: 400, 400-italic, 700, 700-italic).
  *     The URL points at the RFC 6761 `.invalid` TLD because no public CDN
- *     serves Georgia (system font) — fetcher attempts against `.invalid`
+ *     serves Georgia (system font): fetcher attempts against `.invalid`
  *     fail loudly at the DNS layer rather than silently handing 404 HTML to
  *     the font parser.
- *   - Source Sans 3 — variable, 200–900. Truncated weight range from the
+ *   - Source Sans 3: variable, 200–900. Truncated weight range from the
  *     bottom (no 100).
  */
 import type { FontManifest } from '../../../../src/shapes/text/fonts/manifest';

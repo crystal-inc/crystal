@@ -1,97 +1,44 @@
 import type { JSX } from 'react';
-import { landingCopy } from '../content/landing-copy';
-import { ProductTour } from './product-tour';
-import { WaitlistTrigger } from './waitlist';
-import { ContactDisclosure } from './contact-disclosure';
+import { getCopy } from '../content/i18n';
+import type { Locale } from '../i18n/locales';
+import { BlogNews } from './blog-news';
+import { HeroPreview } from './hero-preview';
+import { AppleMark } from './brand-marks';
+import { DownloadLink } from './download-link';
+import { LocaleLink } from '../i18n/locale-link';
+import { TitleWords } from './title-words';
 
-export function Hero(): JSX.Element {
+export function Hero({ locale }: { locale: Locale }): JSX.Element {
+  const landingCopy = getCopy(locale);
   const copy = landingCopy.framer.hero;
 
   return (
     <section className='hero' data-section='hero'>
-      <div
-        className='hero-copy text-center text-ink'
-        data-hero-copy
-        data-tour-chrome
-      >
-        <h1 className='hero-title text-balance'>{copy.title}</h1>
-        <p className='hero-description text-pretty'>{copy.description}</p>
-        <div className='hero-actions flex items-center justify-center'>
-          <WaitlistTrigger
-            className='landing-button inline-flex cursor-pointer items-center justify-center gap-3 rounded-full bg-ink font-medium text-white transition-colors hover:bg-black'
-            data-hero-support
-            placement='hero'
-          >
-            {copy.utility}
-            <svg
-              aria-hidden='true'
-              className='size-4'
-              fill='none'
-              viewBox='0 0 16 16'
+      <div className='hero-copy text-ink' data-hero-copy>
+        <div className='hero-copy-grid'>
+          <h1 className='hero-title'>
+            <TitleWords className='hero-title-word'>{copy.title}</TitleWords>
+          </h1>
+          <p className='hero-description'>{copy.description}</p>
+          <div className='hero-actions' data-hero-actions>
+            <DownloadLink
+              className='hero-primary hero-action inline-flex items-center justify-center rounded-full font-medium text-white'
+              placement='hero'
             >
-              <path
-                d='m6 4 4 4-4 4'
-                stroke='currentColor'
-                strokeLinecap='round'
-                strokeLinejoin='round'
-                strokeWidth='1.5'
-              />
-            </svg>
-          </WaitlistTrigger>
-          <ContactDisclosure>
-            <summary>{copy.contactAction}</summary>
-            <div className='hero-contact-message'>
-              <a href={copy.contactHref} className='hero-contact-link'>
-                <svg
-                  className='hero-contact-mail'
-                  aria-hidden='true'
-                  viewBox='0 0 24 24'
-                  fill='none'
-                >
-                  <rect
-                    x='3'
-                    y='5'
-                    width='18'
-                    height='14'
-                    rx='3'
-                    stroke='currentColor'
-                    strokeWidth='1.5'
-                  />
-                  <path
-                    d='m4 7 6.8 5.1a2 2 0 0 0 2.4 0L20 7'
-                    stroke='currentColor'
-                    strokeWidth='1.5'
-                    strokeLinecap='round'
-                  />
-                </svg>
-                <span className='hero-contact-text'>
-                  <span className='hero-contact-email'>
-                    hello@crystal.design
-                  </span>
-                  <span className='hero-contact-caption'>
-                    We&apos;d be happy to chat.
-                  </span>
-                </span>
-                <svg
-                  className='hero-contact-arrow'
-                  aria-hidden='true'
-                  viewBox='0 0 16 16'
-                  fill='none'
-                >
-                  <path
-                    d='M4 12 12 4M4 4h8v8'
-                    stroke='currentColor'
-                    strokeWidth='1.3'
-                    strokeLinecap='round'
-                    strokeLinejoin='round'
-                  />
-                </svg>
-              </a>
-            </div>
-          </ContactDisclosure>
+              <AppleMark className='action-mark' />
+              {copy.primaryAction}
+            </DownloadLink>
+            <LocaleLink
+              className='hero-secondary hero-action inline-flex items-center justify-center rounded-full font-medium text-ink'
+              href={copy.contactHref}
+            >
+              {copy.secondaryAction}
+            </LocaleLink>
+          </div>
+          <BlogNews className='hero-news' locale={locale} />
         </div>
       </div>
-      <ProductTour />
+      <HeroPreview locale={locale} />
     </section>
   );
 }

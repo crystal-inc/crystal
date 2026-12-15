@@ -16,7 +16,7 @@ import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspace
  * restoring a plain fill paint.
  *
  * Modifiers apply to SOLID colours only. For a gradient or image paint the
- * section renders nothing — the picker already withholds the slot for non-solid
+ * section renders nothing: the picker already withholds the slot for non-solid
  * paints, but an existing modifier stays removable rather than being stranded.
  */
 
@@ -29,7 +29,7 @@ import { ColorModifierAdvanced } from './ColorModifierAdvanced';
 interface ColorAdvancedSectionProps {
   nodeId: string;
   target: BindingTarget;
-  /** The current paint — used to derive the base hex when creating a modifier on a plain color. */
+  /** The current paint: used to derive the base hex when creating a modifier on a plain color. */
   paint: Paint;
 }
 

@@ -1,0 +1,210 @@
+A frame is a box that holds other layers. It has its own size, fills, strokes, corner radius and effects, and it can clip whatever sits inside it. Screens, cards, buttons, list rows and toolbars are all frames.
+
+Auto layout turns a frame into a flow. Its children line up in a row or a column, with a gap between them and padding around them, and the frame can grow or shrink to fit what it holds. Change a label, add an item or remove one, and everything else moves to make room. Use auto layout for anything whose content changes: buttons, cards, menus, forms, whole pages. Use a plain frame when layers need to sit exactly where you put them, such as an illustration or a poster.
+
+## Frames, groups and sections
+
+Crystal has three kinds of container. They look alike in the layers list, but they behave differently.
+
+| Container   | Has its own box                     | Can use auto layout | Use it for                                            |
+| ----------- | ----------------------------------- | ------------------- | ----------------------------------------------------- |
+| **Frame**   | Yes. Size, fills, strokes, clipping | Yes                 | Screens, cards, buttons, anything with a background   |
+| **Group**   | No. It always fits its contents     | Turns into a frame  | Keeping a few layers together so they move as one     |
+| **Section** | Yes                                 | No                  | Organizing several frames on the canvas, like a board |
+
+## Make a frame
+
+<Steps>
+
+1. Press <Kbd keys='F' /> or choose **Frame** in the toolbar.
+2. Drag on the canvas to draw the frame. Hold <Kbd keys='⇧' /> to keep it square.
+3. Release. The new frame is selected and ready for content.
+
+</Steps>
+
+If you drag over an existing frame, the new frame goes inside it.
+
+While the Frame tool is active, the properties panel lists ready-made sizes in groups: **Phone**, **Tablet**, **Desktop**, **Presentation**, **Watch**, **Paper** and **Social**, plus any custom sizes you have saved. You can search the list. Pick a size and a frame of that size appears in the middle of your view.
+
+The Frame tool's menu in the toolbar also holds **Slice** (<Kbd keys='S' />) and **Section** (<Kbd keys='⇧ S' />).
+
+### Put existing layers in a frame
+
+Select the layers and press <Kbd keys='⌘ ⌥ G' />, or right-click and choose **Wrap in frame**. The frame fits around them and they become its children.
+
+<Kbd keys='⌘ G' /> wraps the selection in a group instead, and
+<Kbd keys='⌘ ⇧ G' /> ungroups. Ungrouping also works on a frame: its children
+move up to the frame's parent and the frame goes away.
+
+## Add auto layout
+
+Select a frame and press <Kbd keys='⇧ A' />, or right-click and choose **Add auto layout**. You can also click **Vertical layout** or **Horizontal layout** at the top of the **Layout** section in the properties panel.
+
+What happens depends on what you selected:
+
+- **A frame without auto layout** gets it in place.
+- **A group** becomes a frame, then gets auto layout.
+- **Loose layers, or one layer that isn't a frame**, are wrapped in a new auto layout frame.
+- **A frame that already has auto layout**, or a component instance, is wrapped in a new outer auto layout frame. This is how you nest layouts quickly.
+
+Crystal looks at how the children are already arranged and picks the direction and spacing that match, so a row of buttons becomes a horizontal layout and a stack of text becomes a vertical one.
+
+To take auto layout off, press <Kbd keys='⌥ ⇧ A' />, choose **Remove auto layout**, or click **No layout** in the Layout section. The children stay where they are and become freely positioned.
+
+<Figure
+  id='auto-layout-canvas'
+  alt='A frame named Pricing card selected on the canvas, 320 by 196, with a vertical auto layout: the text Team, a large $0, the line "For you and your whole team" and a black Get started button.'
+  caption='A pricing card built with a vertical auto layout. Each line is a child, stacked with a fixed gap.'
+/>
+
+## Set direction, alignment, gap and padding
+
+Select the auto layout frame. The **Layout** section shows its settings.
+
+<Figure
+  id='auto-layout-panel'
+  alt='The Layout section of the properties panel: W 320 and H Hug, three layout mode buttons with vertical active, a nine-dot alignment grid, gap 16, a Spacing menu set to Between, padding 24 and 24, and Clip content checked.'
+  caption='The Layout section for the pricing card: vertical flow, a 16 gap, 24 padding, and height set to Hug.'
+/>
+
+| Setting      | What it does                                                                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Layout mode  | **No layout**, **Vertical layout** or **Horizontal layout**.                                                                                           |
+| Alignment    | A three-by-three grid. Click a cell to place the children within the frame, for example top left or centre.                                            |
+| Gap          | The space between children. Its menu switches between a fixed number and **Auto**.                                                                     |
+| **Spacing**  | With the gap set to **Auto**, how the free space is shared: **Between**, **Around** or **Evenly**.                                                     |
+| Padding      | Space inside the frame's edges. By default you set horizontal and vertical padding. Click **Per-side padding** to set left, right, top and bottom.     |
+| **Wrap**     | Horizontal layouts only. Lets children flow onto the next line when the row runs out of room. A second gap, the row gap, sets the space between lines. |
+| Clip content | Hides anything that spills past the frame's edges.                                                                                                     |
+
+<Callout kind='tip' title='Switch the gap to Auto from the keyboard'>
+  Focus a cell of the alignment grid and press <Kbd keys='X' />. The gap flips
+  between a fixed value and **Auto**.
+</Callout>
+
+### Adjust spacing on the canvas
+
+You don't have to use the panel. Hover a selected auto layout frame and its gaps and padding appear as pink hatched areas with their values.
+
+<Figure
+  id='auto-layout-spacing'
+  alt='The pricing card hovered while selected: pink hatched bands between the children, each labelled 16, and handles on the padding at the frame edges.'
+  caption='Hover a selected frame to see its gaps and padding. Drag a band to change it, or click it to type a value.'
+/>
+
+- **Drag** a gap or padding band to change it.
+- **Click** a band without dragging to type an exact value.
+- Hold <Kbd keys='⇧' /> while dragging to snap to multiples of 10.
+- Hold <Kbd keys='⌥' /> while dragging padding to change two opposite sides together, or <Kbd keys='⌥ ⇧' /> to change all four.
+
+### Stacking and strokes
+
+Click **Auto layout settings** in the Layout section for two less common options:
+
+| Setting             | Options                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **Canvas stacking** | **Last on top**: later layers cover earlier ones. **First on top**: earlier layers cover later ones.               |
+| **Inside stroke**   | **Included**: an inside stroke pushes content in like padding. **Excluded**: content runs under the inside stroke. |
+
+## Control how a layer is sized
+
+Width and height each have a sizing mode, shown in the **W** and **H** fields. Click the chevron at the end of a field to change it.
+
+<Figure
+  id='auto-layout-sizing'
+  alt='The Layout section with the height sizing menu open, listing Fixed and Hug, with Hug checked.'
+  caption='The height sizing menu. The options you see depend on the layer and its parent.'
+/>
+
+| Mode      | Meaning                                                       | Available on                       |
+| --------- | ------------------------------------------------------------- | ---------------------------------- |
+| **Fixed** | Keeps the number you type.                                    | Every layer                        |
+| **Hug**   | Shrinks or grows to fit the contents.                         | Auto layout frames and text layers |
+| **Fill**  | Stretches to take the space left over in the parent's layout. | Children of an auto layout frame   |
+
+A common pattern: the card hugs its content in height and has a fixed width, while the text inside it uses **Fill** for width so it wraps at the card's edge.
+
+To keep a hugging or filling layer within bounds, click **Min / max size** beside the size fields and set **Min W**, **Max W**, **Min H** or **Max H**. **Lock aspect ratio** keeps width and height in proportion when you type one of them.
+
+## Take a child out of the flow
+
+Sometimes one child needs to sit on top of the others, such as a badge in a card's corner.
+
+<Steps>
+
+1. Select the child inside the auto layout frame.
+2. Click **Toggle absolute position** next to its position fields.
+3. Move it where you want. Its siblings close the gap it left.
+
+</Steps>
+
+To reorder children that stay in the flow, drag one along the row or column. The others move aside to show where it will land.
+
+## Lay out frames without auto layout
+
+In a frame without auto layout, children keep the positions you give them. Constraints decide what they do when you resize the frame.
+
+Click **Toggle constraints** in the Layout section to show them, then pin the child with the small diagram or choose from the menus:
+
+| Direction  | Options                                                      |
+| ---------- | ------------------------------------------------------------ |
+| Horizontal | **Left**, **Center**, **Right**, **Left & right**, **Scale** |
+| Vertical   | **Top**, **Center**, **Bottom**, **Top & bottom**, **Scale** |
+
+**Left & right** stretches the child with the frame. **Scale** keeps it at the same proportion of the frame's size.
+
+A frame can also show a layout grid to align things to. In the **Layout grid** section, click **Add grid** and choose **Columns**, **Rows** or **Grid**, then set the count, gutter and margin.
+
+## Keyboard shortcuts
+
+On Windows and Linux, use Ctrl for ⌘ and Alt for ⌥.
+
+| Action                                                     | Keys                 |
+| ---------------------------------------------------------- | -------------------- |
+| Frame tool                                                 | <Kbd keys='F' />     |
+| Section tool                                               | <Kbd keys='⇧ S' />   |
+| Slice tool                                                 | <Kbd keys='S' />     |
+| Wrap in frame                                              | <Kbd keys='⌘ ⌥ G' /> |
+| Group                                                      | <Kbd keys='⌘ G' />   |
+| Ungroup                                                    | <Kbd keys='⌘ ⇧ G' /> |
+| Add auto layout                                            | <Kbd keys='⇧ A' />   |
+| Remove auto layout                                         | <Kbd keys='⌥ ⇧ A' /> |
+| Toggle gap between fixed and Auto (alignment grid focused) | <Kbd keys='X' />     |
+
+## Troubleshooting
+
+### My frame doesn't grow with its content
+
+Its height or width is set to **Fixed**. Select the frame and set the sizing to **Hug**. Hug is only offered on frames with auto layout, so add auto layout first if the frame doesn't have it.
+
+### A child won't stretch to fill the frame
+
+**Fill** only works inside an auto layout frame. Check that the parent has auto layout, then set the child's width or height to **Fill**. If the parent is set to **Hug** in the same direction, there is no leftover space to fill.
+
+### Content is cut off at the frame's edge
+
+**Clip content** is on. Turn it off in the Layout section, or make the frame larger or set it to **Hug**. When you add auto layout to loose layers, the new frame starts with clipping off.
+
+### Shift+A put my frame inside another frame
+
+The frame already had auto layout, so <Kbd keys='⇧ A' /> wrapped it in a new one. Undo with <Kbd keys='⌘ Z' />, or keep it if you wanted the extra level.
+
+### Remove auto layout does nothing
+
+<Kbd keys='⌥ ⇧ A' /> only acts when every selected layer has auto layout. Select
+just the auto layout frames and try again.
+
+### A layer ignores the gap and sits on top of its siblings
+
+It has absolute position turned on. Select it and click **Toggle absolute position** to put it back in the flow.
+
+## Where next?
+
+<Related
+  pages={[
+    'editor/components',
+    'editor/design-tokens',
+    'editor/vectors',
+    'agents/built-in-agent',
+  ]}
+/>

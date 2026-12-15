@@ -1,5 +1,5 @@
 // Tile grid: bidirectional tile↔shape mapping + invalidation. The core of the
-// renderer-v2 perf hypothesis — a changed shape only invalidates the tiles it
+// renderer-v2 perf hypothesis: a changed shape only invalidates the tiles it
 // overlaps, never the whole screen. Pure spatial logic; no GPU, no Skia.
 
 pub mod grid;

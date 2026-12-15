@@ -3,7 +3,7 @@ import { SYS_INDEX, SYS_PARENT_ID, SYS_PLACEMENT } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '../../src/testing';
 
-describe('duplicatePage — hierarchy placement', () => {
+describe('duplicatePage: hierarchy placement', () => {
   it('remaps the composite placement together with the legacy pair', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w-placement' });
     const page = doc.getPages()[0]!;

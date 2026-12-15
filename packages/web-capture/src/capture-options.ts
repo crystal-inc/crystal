@@ -1,12 +1,8 @@
 import type { CaptureWarning, WebImportLayerTree } from '@repo/api-contracts';
 import type { CaptureLimits } from './capture-limits';
 
-/**
- * One element to capture: found by the picker's structural path, and — when `tag` is given —
- * refused unless it is still an element of the tag the picker reported; or the first element a
- * CSS `selector` matches in `<body>`.
- */
-export type CaptureRoot = { path: string; tag?: string } | { selector: string };
+/** One element to capture: the first element a CSS `selector` matches in `<body>`. */
+export type CaptureRoot = { selector: string };
 
 export interface PreparePageCaptureOptions {
   /**
@@ -43,7 +39,7 @@ export interface PreparedPageCapture {
   /** What preparation itself warned about; every capture's `warnings` starts with these. */
   readonly warnings: readonly CaptureWarning[];
   /**
-   * Capture one element of the prepared page — what `capturePage` with this `root` would answer
+   * Capture one element of the prepared page: what `capturePage` with this `root` would answer
    * on the same loaded page. Repeatable; calls run one at a time, in call order, each under its
    * own `maxCaptureMs` deadline that `options.signal` can also end. A root its deadline or signal
    * ends is answered at once, but the next root starts only after it has released the page; a

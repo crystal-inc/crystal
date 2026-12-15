@@ -1,6 +1,6 @@
 //! Span → Skia `TextStyle` / `Paragraph`: font family + fallback chain, weight
-//! axis, letter/line spacing, decorations, and the self-painted offset-underline
-//! overlays.
+//! and optical-size axes, letter/line spacing, decorations, and the self-painted
+//! offset-underline overlays.
 
 use skia_safe::{
     font_arguments::{variation_position::Coordinate, VariationPosition},
@@ -40,7 +40,7 @@ pub(super) fn has_offset_underline(span: &TextSpan) -> bool {
 /// Measure each D5 offset-underline run's painted x-extent + baseline against an
 /// ALREADY-laid-out paragraph and push a `DecorationOverlay`. The span text is
 /// added to the builder in order, so each run owns the UTF-16 code-unit range
-/// `[cursor, cursor + span.text.len_utf16())` — we accumulate `cursor` as we go.
+/// `[cursor, cursor + span.text.len_utf16())`. We accumulate `cursor` as we go.
 /// `get_rects_for_range` is called HERE (in the pre-pass), never in paint.
 pub(super) fn collect_decoration_overlays(
     paragraph: &Paragraph,
@@ -102,7 +102,7 @@ pub(super) type SpanStyleTransform<'a> = &'a dyn Fn(&TextStyle, &TextSpan) -> Te
 /// position the line within `box_w` and Justify stretches inter-word slack on
 /// every line but the last. When `max_lines` is `Some`, the paragraph is capped
 /// at that many lines with an ellipsis ("…") on the last visible line (B.8
-/// truncation) — Skia trims the overflow + appends the ellipsis at layout time.
+/// truncation): Skia trims the overflow + appends the ellipsis at layout time.
 pub(super) fn build_paragraph(
     fonts: &FontStore,
     para: &TextParagraph,
@@ -171,7 +171,7 @@ pub(super) fn build_paragraph(
     }
     // Empty-paragraph line box. SkParagraph sizes a paragraph with no
     // TEXT from the ParagraphStyle's DEFAULT text style, never from a pushed run
-    // style — a zero-length run is dropped before it can reach line
+    // style: a zero-length run is dropped before it can reach line
     // construction. Left unset, that default is Skia's own (≈14 px), so a blank
     // line inside a 100 px document measured 17 px whatever font, size or line
     // height its run declared: a blank line between two paragraphs collapsed to
@@ -179,8 +179,8 @@ pub(super) fn build_paragraph(
     // be sized from at all.
     //
     // Seeding the default from the paragraph's first span fixes both. It is
-    // INERT for any paragraph that has text — a run's own pushed style always
-    // wins — and that was verified rather than assumed: laid-out height, line
+    // INERT for any paragraph that has text, a run's own pushed style always
+    // wins, and that was verified rather than assumed: laid-out height, line
     // metrics and intrinsic width are bit-identical with and without it, at two
     // font sizes and under both Auto and explicit line heights.
     if let Some(first) = para.spans.first() {
@@ -207,7 +207,7 @@ pub(super) fn build_paragraph(
         // textCase: UPPER/LOWER/TITLE transform the string before shaping;
         // SMALL-CAPS leaves it untouched (handled via the `smcp` font feature in
         // `span_to_text_style`). The case map (glyph→source-code-unit) drives the
-        // caret read-back's source→painted offset mapping — C.1 builds it
+        // caret read-back's source→painted offset mapping: C.1 builds it
         // per-paragraph in `build_pm_range` (it re-derives the same transform), so
         // we discard it here.
         let (text, _map) = apply_text_case(&span.text, span.text_case);
@@ -257,22 +257,22 @@ pub(super) fn build_list_marker(
 /// `font_alias` (e.g. `inter-400-normal` for bundled Inter), the key the
 /// `FontStore` registers under.
 ///
-/// B.10 — PER-GRAPHEME FONT FALLBACK. The run's own family is the FIRST entry of
+/// B.10: PER-GRAPHEME FONT FALLBACK. The run's own family is the FIRST entry of
 /// the family list; the `FontStore`'s registered fallback chain (Noto CJK,
 /// emoji, …) is appended after it. SkParagraph resolves each grapheme's glyph
 /// down this list in order (run family → fallbacks → emoji), so a single run
-/// containing mixed scripts + emoji paints correctly — Inter renders the
+/// containing mixed scripts + emoji paints correctly: Inter renders the
 /// Latin/Cyrillic/Greek graphemes it covers, and graphemes Inter lacks (CJK,
 /// emoji) resolve to whichever registered fallback covers them.
 ///
 /// Only Inter is BUNDLED, so for a default `FontStore::with_bundled()` the chain
 /// is EMPTY and this appends nothing (the family list is just `[font_alias]`,
-/// byte-identical to pre-B.10 — existing goldens don't shift). CJK + emoji
+/// byte-identical to pre-B.10: existing goldens don't shift). CJK + emoji
 /// fonts are registered DYNAMICALLY at runtime (the A.4 `register_font` channel,
 /// with `is_fallback` / `is_emoji`); once registered they appear in the chain
 /// and missing glyphs resolve down it.
 ///
-/// TOTAL-MISS NOTE (D6 backlog — NOT implemented here): when even
+/// TOTAL-MISS NOTE (D6 backlog: NOT implemented here): when even
 /// the fallback chain has no glyph for a grapheme, Skia paints the matched face's
 /// `.notdef` (a tofu box). The desired behavior is to draw NOTHING for a genuine
 /// total miss. Full
@@ -323,32 +323,58 @@ pub(super) fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyl
 
     // Weight + slant. For the bundled VARIABLE Inter all four weight/style
     // aliases resolve the SAME variable typeface at its default instance (≈400),
-    // so `set_font_style` alone can't make 700 heavier — the real weight comes
+    // so `set_font_style` alone can't make 700 heavier: the real weight comes
     // from the `wght` axis below. Italic note: the bundled Inter variable TTF is
     // ROMAN (no slant/italic axis), so true italic isn't available from it;
     // `Slant::Italic` lets Skia SYNTHESIZE an oblique (skew), acceptable for v1.
-    // True italic needs the dedicated italic Inter face (deferred — A.3 bundled
+    // True italic needs the dedicated italic Inter face (deferred: A.3 bundled
     // the roman face only).
     style.set_font_style(font_style(span.font_weight, span.italic));
 
-    // Variable `wght` axis — instances the variable Inter to the run's actual
+    // Variable `wght` axis: instances the variable Inter to the run's actual
     // weight (e.g. 700), the only way bold renders heavier than regular off a
     // single variable file. `set_variation_design_position` consumes + borrows
     // the coordinate slice, and `set_font_arguments` COPIES the args' contents
     // into the style, so `coords`/`args` only need to outlive this call.
-    let coords = [Coordinate {
+    //
+    // Variable `opsz` axis: automatic optical sizing, as browsers apply it
+    // (`font-optical-sizing: auto`, opsz = the font size in CSS px; a document
+    // unit is a CSS px at 100%). It is the run's font size in document units,
+    // never the zoomed device size, so layout, paint and PDF agree at every
+    // zoom. `FontStore::optical_size_for` owns the value (quantized, bounded to
+    // the registered faces' ranges, absent when no face has the axis); Skia
+    // applies a coordinate only to a face that has the axis and pins it to
+    // THAT face's range (CoreText and FreeType both), so Inter's 14–32 turns
+    // 12px into 14 and 48px into 32. A span carries no authored variation
+    // settings, so nothing overrides this.
+    let wght = Coordinate {
         axis: FourByteTag::from_chars('w', 'g', 'h', 't'),
         value: span.font_weight as f32,
-    }];
+    };
+    let optical_size = fonts.optical_size_for(span.font_size);
+    let with_opsz;
+    let coords: &[Coordinate] = match optical_size {
+        Some(value) => {
+            with_opsz = [
+                wght,
+                Coordinate {
+                    axis: FourByteTag::from_chars('o', 'p', 's', 'z'),
+                    value,
+                },
+            ];
+            &with_opsz
+        }
+        None => std::slice::from_ref(&wght),
+    };
     let args = FontArguments::new().set_variation_design_position(VariationPosition {
-        coordinates: &coords,
+        coordinates: coords,
     });
     style.set_font_arguments(Some(&args));
 
     apply_decoration(&mut style, span);
 
-    // Small-caps is the one textCase variant that is NOT a string transform —
-    // it renders small-capital letterforms via the OpenType `smcp` feature where
+    // Small-caps is the one textCase variant that is NOT a string transform.
+    // It renders small-capital letterforms via the OpenType `smcp` feature where
     // the font supports it (Inter does). UPPER/LOWER/TITLE need no feature: they
     // already arrive as transformed strings (see `apply_text_case`).
     if span.text_case == TextCase::SmallCaps {
@@ -361,8 +387,8 @@ pub(super) fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyl
 /// Decoration (underline / strikethrough / combined) + sub-marks (style, color,
 /// thickness), the SkParagraph-native default path. D5 hybrid: when the run
 /// carries an explicit `decoration_offset` (and an underline), SUPPRESS Skia's
-/// underline bit here — `layout_text` records a self-painted segment instead so
-/// the offset is honored — but KEEP a combined strikethrough (Skia's center
+/// underline bit here (`layout_text` records a self-painted segment instead so
+/// the offset is honored) but KEEP a combined strikethrough (Skia's center
 /// line, which the schema doesn't offset). No offset → fully Skia-native.
 fn apply_decoration(style: &mut TextStyle, span: &TextSpan) {
     let suppress_underline = has_offset_underline(span);
@@ -391,7 +417,7 @@ fn apply_decoration(style: &mut TextStyle, span: &TextSpan) {
     }
     style.set_decoration_type(deco);
 
-    // `decoration_color == 0` means "use the text color" — leave Skia's default
+    // `decoration_color == 0` means "use the text color": leave Skia's default
     // (it tracks the run color). A non-zero value is a straight 0xRRGGBBAA.
     if span.decoration_color != 0 {
         style.set_decoration_color(rgba_color(span.decoration_color));

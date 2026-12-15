@@ -21,12 +21,12 @@ export function variantValuesFor(
 
 /**
  * TOTAL combo → variant id resolver. Given the desired axis values (a partial
- * `{ defId: value }` — missing axes fall back to the def's `defaultValue`),
+ * `{ defId: value }`, missing axes fall back to the def's `defaultValue`),
  * returns the id of the best-matching variant:
  *
- *  1. **Exact match** — a variant matching every axis wins.
- *  2. **Closest match** — else the variant with the most matched axes.
- *  3. **Deterministic tie-break** — among equal-score variants, prefer the one
+ *  1. **Exact match**: a variant matching every axis wins.
+ *  2. **Closest match**; else the variant with the most matched axes.
+ *  3. **Deterministic tie-break**: among equal-score variants, prefer the one
  *     agreeing with the default variant on the most axes, then the earliest in
  *     child order.
  *
@@ -88,7 +88,7 @@ export function resolveVariantId(
  * stored value for `defId` if present, else the def's `defaultValue`.
  *
  * This is the shared "instance value ⊕ def default" rule every typed property
- * (BOOLEAN / TEXT / INSTANCE_SWAP) reads through — the same source of truth
+ * (BOOLEAN / TEXT / INSTANCE_SWAP) reads through: the same source of truth
  * render-core mirrors when it materializes an instance subtree. Returns
  * `undefined` only when the def is unknown (a dangling ref), so callers can
  * fall back to the node's own state.
@@ -109,7 +109,7 @@ export function resolveComponentPropertyValue(
 
 /**
  * Whether a child of a component is visible when rendered inside a given
- * instance — the engine truth used to keep hit-testing / selection in step with
+ * instance: the engine truth used to keep hit-testing / selection in step with
  * render-core's per-instance paint resolution (a child hidden by a BOOLEAN
  * property must not be hittable).
  *
@@ -135,7 +135,7 @@ export function isChildVisibleInInstance(
 }
 
 /**
- * CP-D — resolve the CHARACTERS a text child renders when placed inside a given
+ * CP-D: resolve the CHARACTERS a text child renders when placed inside a given
  * instance. The engine truth that keeps hit-testing / selection / a future
  * doc-materialization in step with render-core's per-instance TEXT paint
  * resolution: a text child whose `componentPropertyRefs.characters` binds to a
@@ -143,10 +143,10 @@ export function isChildVisibleInInstance(
  *
  *  - No `characters` ref → `null` (the text node keeps its OWN content).
  *  - Otherwise the resolved value (instance value ⊕ def default) IS the override
- *    string — so a non-overriding instance shows the def default and an
+ *    string, so a non-overriding instance shows the def default and an
  *    overriding one shows its stored value.
  *  - A dangling def / non-string value → `null`, so callers fall back to the
- *    node's own content (never-silent — mirrors render-core's `resolve_text` →
+ *    node's own content (never-silent: mirrors render-core's `resolve_text` →
  *    keep own text).
  *
  * This is the text twin of `isChildVisibleInInstance` / `resolveInstanceSwapTarget`:
@@ -167,7 +167,7 @@ export function resolveTextOverride(
 }
 
 /**
- * CP-E — resolve the target variant a NESTED instance renders when placed inside
+ * CP-E: resolve the target variant a NESTED instance renders when placed inside
  * a given OUTER instance. The engine truth that keeps hit-testing / selection in
  * step with render-core's per-instance INSTANCE_SWAP paint resolution: a nested
  * instance whose `componentPropertyRefs.mainComponent` binds to an instanceSwap
@@ -179,7 +179,7 @@ export function resolveTextOverride(
  *    componentSet id; returns that set's `componentSet.defaultVariantId`.
  *  - A dangling def / non-string value / missing-or-non-set target / a set with no
  *    default variant → `null`, so callers fall back to the nested instance's own
- *    `variantId` (never-silent — mirrors render-core's `resolve_swap` → keep
+ *    `variantId` (never-silent: mirrors render-core's `resolve_swap` → keep
  *    own variant).
  *
  * This is the swap twin of `isChildVisibleInInstance`: the same "instance value ⊕

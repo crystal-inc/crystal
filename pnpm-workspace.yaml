@@ -7,26 +7,27 @@ packages:
   - "packages/plugins/*"
   - "packages/tooling/*"
 
-# Strict mode — `pnpm add` of a cataloged dependency writes `catalog:`, and
+# Strict mode: `pnpm add` of a cataloged dependency writes `catalog:`, and
 # fails for a version outside the catalog's range. Reference cataloged deps
 # via `catalog:` (or `catalog:<name>`); a literal of the same range still
 # installs (the private server package keeps its own literals).
 catalogMode: strict
 
-# Default catalog — shared deps that are NOT a strategic version island.
+# Default catalog: shared deps that are NOT a strategic version island.
 # Bumping these doesn't ripple through the rest of the toolchain.
 catalog:
   iconoir-react: ^7.12.2
   axios: ^1.22.0
-  nanoid: ^5.1.7
+  nanoid: ^6.0.2
   tsx: ^4.23.15
   zod: ^4.6.7
   yjs: ^13.6.30
   "@t3-oss/env-core": ^0.13.11
   "@types/node": ^26.6.11
   "@agentclientprotocol/sdk": 2.13.0
+  esbuild: 0.28.2
 
-# Named catalogs — strategic version islands. Each group bumps as a unit
+# Named catalogs: strategic version islands. Each group bumps as a unit
 # (e.g. moving to React 20 = renaming `react-19` and updating every
 # package.json reference). Tightly-coupled deps live together.
 catalogs:
@@ -54,7 +55,7 @@ catalogs:
   eslint-9:
     eslint: ^9.39.4
     "@eslint/js": ^9.39.5
-    "typescript-eslint": ^8.74.0
+    "typescript-eslint": ^8.75.0
     "eslint-plugin-react": ^7.37.5
     "eslint-plugin-react-hooks": ^7.1.1
     "eslint-plugin-react-refresh": ^0.5.8
@@ -79,20 +80,20 @@ catalogs:
     "@stryker-mutator/vitest-runner": ^10.1.1
 
   tailwind-4:
-    tailwindcss: ^4.3.3
+    tailwindcss: ^4.3.5
     "@tailwindcss/vite": ^4.3.5
+    "@tailwindcss/postcss": ^4.3.5
 
   prosemirror:
     prosemirror-model: ^1.25.13
     prosemirror-state: ^1.4.4
-    prosemirror-view: ^1.44.0
+    prosemirror-view: ^1.44.2
     prosemirror-commands: ^1.7.2
     prosemirror-keymap: ^1.2.3
     prosemirror-schema-list: ^1.6.1
-    prosemirror-inputrules: ^1.7.0
     y-prosemirror: ^1.3.7
 
-  # oRPC — server contract/runtime + (Plan 2) the web's typed client. Version island:
+  # oRPC: server contract/runtime + (Plan 2) the web's typed client. Version island:
   # all @orpc/* bump together so contract, server, openapi, zod-converter, and client stay in sync.
   orpc:
     "@orpc/contract": ^1.17.3
@@ -130,8 +131,6 @@ publicHoistPattern:
 overrides:
   "@types/react": "catalog:react-19"
   "@types/react-dom": "catalog:react-19"
-  "@wdio/tauri-service>@wdio/native-utils": "2.5.0"
-  "esbuild": "0.27.4"
 
 patchedDependencies:
   "yjs@13.6.30": "patches/yjs@13.6.30.patch"

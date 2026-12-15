@@ -37,8 +37,8 @@ async function expectPropertyEnabled(
   }).toEqual({ name, enabled });
 }
 
-describe('editor component instances — descendant editing', () => {
-  it('CMP-EDIT-001 — instance descendants keep allowed overrides across variants and reset by exact subtree', async () => {
+describe('editor component instances: descendant editing', () => {
+  it('CMP-EDIT-001: instance descendants keep allowed overrides across variants and reset by exact subtree', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectHistorySentinel(harness);
       await expectInstanceOptionsAbsent(harness);
@@ -82,7 +82,7 @@ describe('editor component instances — descendant editing', () => {
       ]) {
         await expectPropertyEnabled(harness, property, false);
       }
-      // The spacing scalars belong to the OCCURRENCE, at any depth inside it —
+      // The spacing scalars belong to the OCCURRENCE, at any depth inside it:
       // the same pair Figma leaves editable on an instance. They are values in
       // a layout the source already decided, so overriding one cannot change
       // the structure the source owns.

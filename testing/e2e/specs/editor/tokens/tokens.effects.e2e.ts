@@ -14,8 +14,8 @@ import {
   waitForTokenBinding,
 } from './_tokensTestKit.ts';
 
-describe('editor tokens — Effect', () => {
-  it('TOK-EFFECT-001 — authors a shadow, binds its fields and changes it to blur', async () => {
+describe('editor tokens: Effect', () => {
+  it('TOK-EFFECT-001: authors a shadow, binds its fields and changes it to blur', async () => {
     await runTokensCase(async (harness) => {
       await prepareTokensLibrary(harness);
       await authorToken(harness, {

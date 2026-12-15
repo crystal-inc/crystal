@@ -1,5 +1,5 @@
 /**
- * Browser-side file-type predicates — wraps the inconsistencies of
+ * Browser-side file-type predicates: wraps the inconsistencies of
  * `File.type` (sometimes empty, sometimes wrong) and `File.name` extension
  * sniffing behind named helpers so callers don't reinvent the same
  * MIME-string checks every time.
@@ -44,12 +44,12 @@ export function isSvgFile(file: File): boolean {
   return file.type === SVG_MIME || file.name.toLowerCase().endsWith('.svg');
 }
 
-/** `image/*` MIME — for cases where you only have the MIME string (e.g. `DataTransferItem.type`). */
+/** `image/*` MIME: for cases where you only have the MIME string (e.g. `DataTransferItem.type`). */
 export function isImageMime(mime: string | undefined | null): boolean {
   return typeof mime === 'string' && mime.startsWith('image/');
 }
 
-/** Any `image/*` MIME — includes SVG. */
+/** Any `image/*` MIME: includes SVG. */
 export function isImageFile(file: File): boolean {
   return isImageMime(file.type);
 }
@@ -62,15 +62,15 @@ export function isImportableImageFile(file: File): boolean {
   );
 }
 
-/** Image but not SVG — picks the raster-image pipeline branch. */
+/** Image but not SVG: picks the raster-image pipeline branch. */
 export function isRasterImageFile(file: File): boolean {
   return isImageFile(file) && !isSvgFile(file);
 }
 
 /**
  * Inline SVG markup pasted as text. Tolerates the prolog the real world
- * actually emits — BOM, leading whitespace, optional XML declaration
- * (`<?xml …?>`), optional DOCTYPE — and then expects `<svg` followed by
+ * actually emits (BOM, leading whitespace, optional XML declaration
+ * (`<?xml …?>`), optional DOCTYPE) and then expects `<svg` followed by
  * whitespace, `>`, or `/` (so `<svgfoo>` doesn't match).
  *
  * The shape of the regex matches what editors save: e.g. Inkscape /

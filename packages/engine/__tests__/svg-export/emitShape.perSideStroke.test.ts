@@ -4,7 +4,7 @@ import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
 
-describe('serializeNodeToSvg — per-side stroke', () => {
+describe('serializeNodeToSvg: per-side stroke', () => {
   it('emits a filled even-odd border <path> for a per-side stroke, not a scalar stroke-width', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {

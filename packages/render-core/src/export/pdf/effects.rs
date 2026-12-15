@@ -29,7 +29,7 @@ use crate::scene::shapes_pool::{
 };
 
 /// The device cap for an effect island (same 4096² limit the raster export honors).
-/// An island whose reach-inflated box exceeds it in either axis is not baked — the
+/// An island whose reach-inflated box exceeds it in either axis is not baked: the
 /// failed island is reported honestly and the emitter preserves vector content
 /// without the unsupported effect.
 pub const MAX_EFFECT_ISLAND_PX: i32 = 4096;
@@ -1189,7 +1189,7 @@ impl TextLayoutProvider for EffectSubtreeProjection<'_> {
 }
 
 /// A raster-isolated effect subtree (Task 5.5): the RGBA pixels of a node's subtree
-/// (with its non-vector effects — drop/inner shadow, layer blur — baked IN) plus the
+/// (with its non-vector effects (drop/inner shadow, layer blur) baked IN) plus the
 /// node-LOCAL rect the image covers. The emitter draws it under the node's own
 /// already-pushed `local` matrix, so a rotated node's island rotates with it.
 #[derive(Clone, Debug)]
@@ -1223,7 +1223,7 @@ pub struct EffectSubtreeLimitations {
 /// for embedding as a PDF image. The emitter calls this ONLY for a node the vector
 /// policy can't represent faithfully (see [`effect_disposition`]). Dependency-
 /// inverted exactly like [`PdfImageResolver`](super::image::PdfImageResolver): the
-/// emitter never sees a Skia surface or the asset store — production wires the
+/// emitter never sees a Skia surface or the asset store; production wires the
 /// `paint_export_subtree` bake behind it (`RenderState::export_node_pdf`), tests pass
 /// a pre-baked map.
 pub trait PdfEffectRasterizer {
@@ -1233,7 +1233,7 @@ pub trait PdfEffectRasterizer {
     fn rasterize(&self, id: u32) -> Option<RasterIsland>;
 }
 
-/// A rasterizer that never produces an island — the default for a subtree with no
+/// A rasterizer that never produces an island: the default for a subtree with no
 /// effect nodes (a fully-vector export).
 pub struct NoEffects;
 
@@ -1244,7 +1244,7 @@ impl PdfEffectRasterizer for NoEffects {
 }
 
 /// A pre-baked island map IS a rasterizer (the production + parity wiring bakes every
-/// island up front — mirroring how images/text are pre-materialized — then hands the
+/// island up front (mirroring how images/text are pre-materialized) then hands the
 /// emitter a plain lookup).
 impl PdfEffectRasterizer for HashMap<u32, RasterIsland> {
     fn rasterize(&self, id: u32) -> Option<RasterIsland> {
@@ -1255,14 +1255,14 @@ impl PdfEffectRasterizer for HashMap<u32, RasterIsland> {
 /// How the vector emitter must treat a node's effects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EffectDisposition {
-    /// No visible effect the vector policy can't represent — the normal vector path.
+    /// No visible effect the vector policy can't represent: the normal vector path.
     Plain,
-    /// A visible drop/inner shadow or layer blur — raster-isolate the smallest safe
+    /// A visible drop/inner shadow or layer blur: raster-isolate the smallest safe
     /// subtree (the node + descendants + effect reach) and embed it as one image.
     Rasterize,
     /// The node emits as ordinary vector content and the effect itself is lost.
-    /// Raster isolation could not reproduce it either — an island bakes the
-    /// node's OWN subtree, and a backdrop filter reads everything OUTSIDE it —
+    /// Raster isolation could not reproduce it either (an island bakes the
+    /// node's OWN subtree, and a backdrop filter reads everything OUTSIDE it)
     /// so rasterizing would trade the node's vector fidelity for a blur of an
     /// empty backdrop. The emitter reports the loss instead of hiding it.
     VectorWithoutEffect,
@@ -1274,7 +1274,7 @@ pub enum EffectDisposition {
 /// otherwise the node is a plain vector node. Deterministic in the shape's
 /// effect bag.
 ///
-/// Degrading concerns the EFFECT only — the node's body emits either way, the
+/// Degrading concerns the EFFECT only: the node's body emits either way, the
 /// same as the raster walk paints it. Both paths lose the frosted region and
 /// keep the node.
 pub fn effect_disposition(shape: &Shape) -> EffectDisposition {
@@ -1350,7 +1350,7 @@ pub(super) fn text_requires_raster(shape: &Shape) -> bool {
 /// `reach` is `painted_outset_per_side(shape)` (`[left, top, right, bottom]`, LOCAL
 /// units). `local` is the node's own local matrix; it is CANCELED in the bake base
 /// (`base · local == S(scale) · T(l, t)`), so `paint_export_subtree(id, base, scale)`
-/// paints the subtree AXIS-ALIGNED in the node's own frame — the emitter re-applies
+/// paints the subtree AXIS-ALIGNED in the node's own frame: the emitter re-applies
 /// `local` (rotation included) when drawing the image. `None` when the island would
 /// be degenerate (≤ 0) or exceed [`MAX_EFFECT_ISLAND_PX`] in either axis.
 pub fn effect_island_geometry(

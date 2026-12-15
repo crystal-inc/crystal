@@ -454,7 +454,7 @@ describe('finding 6: pinned regressions from the two-document property invariant
 });
 
 // Critical 1 (re-review): a node from OUTSIDE a re-added subtree that gets moved to become a
-// child of a re-added node in `b` must get a plain `move`, never an `add` — its old copy in
+// child of a re-added node in `b` must get a plain `move`, never an `add`; its old copy in
 // `a` was never touched by the re-added top's cascade, so an `add` would race a stale id that
 // `applyPatchToModel` silently no-ops against.
 describe('critical: an outside node moved under a re-added node', () => {
@@ -538,7 +538,7 @@ describe('critical: an outside node moved under a re-added node', () => {
 });
 
 // Minor 2 (re-review): a node under a root whose whole PAGE is gone must not get its own
-// redundant `remove` — the page-remove cascade already destroys it.
+// redundant `remove`, the page-remove cascade already destroys it.
 describe('minor: a node under a page-gone root is not redundantly removed', () => {
   it('emits exactly the page remove, no separate node removes', () => {
     const a: CrystalDocument = {

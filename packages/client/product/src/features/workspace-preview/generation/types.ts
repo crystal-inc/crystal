@@ -97,7 +97,7 @@ export interface PreviewResources {
   fonts: readonly PreviewFontResource[];
 }
 
-/** A rendered preview, and — when its images were reported — whether one was missing. */
+/** A rendered preview, and (when its images were reported) whether one was missing. */
 export interface PreviewRenderResult<
   MimeType extends 'image/jpeg' | 'image/png' = 'image/jpeg',
 > extends Omit<WorkspacePreviewAsset, 'mimeType'> {

@@ -57,7 +57,7 @@ function loadPanelPos(): PanelPos | null {
       }
     }
   } catch {
-    // ignore — fall through to the default corner.
+    // ignore: fall through to the default corner.
   }
   return null;
 }
@@ -143,7 +143,7 @@ export function usePanelPosition(): PanelPositionState {
       try {
         window.localStorage.setItem(POS_KEY, JSON.stringify(p));
       } catch {
-        // ignore — persistence is best-effort.
+        // ignore: persistence is best-effort.
       }
     }
   }, []);

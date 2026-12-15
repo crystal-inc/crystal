@@ -24,7 +24,7 @@ import {
 const rectsOf = (page: { children: FakeNode[] }) =>
   page.children.filter((c) => c.type === 'RECTANGLE');
 
-describe('createFigmaBackend — op stream → figma.*', () => {
+describe('createFigmaBackend: op stream → figma.*', () => {
   it('writes private and shared plugin data through distinct native methods', async () => {
     const fake = createFakeFigma();
     const node = fake.makeNode('RECTANGLE');
@@ -570,7 +570,7 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     expect(page.children).toHaveLength(0);
   });
 
-  it('rejects (typed Unavailable) a radial-gradient fill — no faithful figma transform yet', async () => {
+  it('rejects (typed Unavailable) a radial-gradient fill: no faithful figma transform yet', async () => {
     const { figma } = createFakeFigma();
     const universal = createUniversal(createFigmaBackend(figma));
 
@@ -623,7 +623,7 @@ describe('createFigmaBackend — op stream → figma.*', () => {
 
   it('leaves NO orphan node when a create degrades on a non-zero-dashPhase stroke (atomic pre-flight)', async () => {
     // figma's dashPattern carries no phase/offset, so a non-zero dashPhase still
-    // throws a typed Unavailable at pre-flight — keeps the atomic-rollback coverage
+    // throws a typed Unavailable at pre-flight: keeps the atomic-rollback coverage
     // now that a plain solid stroke is wired and lands.
     const { figma, page } = createFakeFigma();
     const universal = createUniversal(createFigmaBackend(figma));
@@ -654,7 +654,7 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     });
 
     // commit pre-hydrated the external id, put it in ctx, and applyOp resolved
-    // the set-scalar against it — no new node created.
+    // the set-scalar against it: no new node created.
     expect(seed.x).toBe(42);
     expect(page.children.length).toBe(0);
   });
@@ -737,7 +737,7 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     expect(node.strokeCap).toBe('NONE');
   });
 
-  it('writes a UNIFORM multi-stroke set (same weight/align) — all paints, one node-level scalar', async () => {
+  it('writes a UNIFORM multi-stroke set (same weight/align): all paints, one node-level scalar', async () => {
     const { figma, page } = createFakeFigma();
     const universal = createUniversal(createFigmaBackend(figma));
 
@@ -780,7 +780,7 @@ describe('createFigmaBackend — op stream → figma.*', () => {
   });
 
   it('applies a per-side stroke onto figma individual weights (strokeTop/Right/Bottom/LeftWeight)', async () => {
-    // figma genuinely supports per-side widths via IndividualStrokesMixin — the
+    // figma genuinely supports per-side widths via IndividualStrokesMixin; the
     // descriptor claims node.perSideStroke figma: 'map', so the apply must land
     // them faithfully rather than dropping the per-side widths silently.
     const { figma, page } = createFakeFigma();
@@ -964,7 +964,7 @@ describe('createFigmaBackend — op stream → figma.*', () => {
 
   it('rejects set-component-property on a NON-instance with a typed Unavailable (never a silent no-op)', async () => {
     // A rect has no `setProperties`; the `in`-guard in the adapter refuses it with a
-    // typed Unavailable rather than figma's opaque runtime error — and never a
+    // typed Unavailable rather than figma's opaque runtime error, and never a
     // silent no-op (correcting the old "no-ops at the host" claim).
     const { figma, page } = createFakeFigma();
     const backend = createFigmaBackend(figma);
@@ -979,7 +979,7 @@ describe('createFigmaBackend — op stream → figma.*', () => {
       },
     ];
     // set-component-property is handle-FREE in pre-flight, so it only throws at
-    // apply — AFTER the rect materialized. The engine's rollback removes the orphan.
+    // apply: AFTER the rect materialized. The engine's rollback removes the orphan.
     await expect(backend.commit('Set prop on a rect', ops)).rejects.toThrow(
       Unavailable,
     );

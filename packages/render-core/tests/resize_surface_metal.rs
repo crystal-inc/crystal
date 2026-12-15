@@ -4,12 +4,12 @@
 //!
 //!   The scene has a RED rect in the top region (40,40)-(160,160) and a BLUE rect
 //!   far below at (40,700)-(160,820). On a SHORT 512-tall surface the blue rect is
-//!   off-screen. After `resize_screen` grows the surface to 900 tall — reusing the
-//!   SAME context + the already-cached tiles — the next render recomposites onto
+//!   off-screen. After `resize_screen` grows the surface to 900 tall, reusing the
+//!   SAME context + the already-cached tiles, the next render recomposites onto
 //!   the new surface AND the now-visible blue region paints. So a read at y≈760:
 //!     • BEFORE resize → not blue (out of the 512 surface)
 //!     • AFTER resize  → blue (the surface tracks the new size, content follows)
-//!   while the red rect stays put — proving caches survived the swap.
+//!   while the red rect stays put, proving caches survived the swap.
 //!
 //! Skipped (logged, not failed) on a headless box with no system-default Metal
 //! device, exactly like the other native GPU tests.
@@ -59,7 +59,7 @@ fn make_metal(w: i32, h: i32) -> Option<(gpu::DirectContext, Surface)> {
     Some((ctx, surface))
 }
 
-/// A fresh offscreen RGBA8 surface of `(w, h)` over `ctx` — the native stand-in
+/// A fresh offscreen RGBA8 surface of `(w, h)` over `ctx`: the native stand-in
 /// for the web's GL-framebuffer re-wrap that `resize_screen` performs.
 fn offscreen(ctx: &mut gpu::DirectContext, w: i32, h: i32) -> Option<Surface> {
     let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Premul, None);
@@ -168,7 +168,7 @@ fn is_blue(px: [u8; 4]) -> bool {
 #[test]
 fn resize_screen_grows_surface_keeps_caches_and_reveals_offscreen_content() {
     let Some((ctx, screen)) = make_metal(512, 512) else {
-        eprintln!("resize_surface: no system-default Metal device — skipping");
+        eprintln!("resize_surface: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -198,13 +198,13 @@ fn resize_screen_grows_surface_keeps_caches_and_reveals_offscreen_content() {
 
     // The canvas grew taller (the web shell resized `canvas.height`; here we hand a
     // fresh, taller offscreen surface through the SAME factory shape). Caches (the
-    // red tile) are untouched — only the screen target is swapped.
+    // red tile) are untouched: only the screen target is swapped.
     let resized = state.resize_screen(512.0, 900.0, |ctx| offscreen(ctx, 512, 900));
     assert!(resized, "resize_screen wrapped the new surface");
 
     // ── AFTER: the next render recomposites onto the new surface. The red rect is
-    // STILL there (cache survived the swap) AND the blue rect — now within the
-    // taller viewport — paints. This is exactly what was broken: content tracks the
+    // STILL there (cache survived the swap) AND the blue rect, now within the
+    // taller viewport, paints. This is exactly what was broken: content tracks the
     // canvas size again.
     render_at(&mut state, 512, 900);
     let red_after = state.screen_pixel(80, 80);
@@ -234,7 +234,7 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
     use std::rc::Rc;
 
     let Some(mut metal) = make_context() else {
-        eprintln!("no system-default Metal device — skipping resize recovery");
+        eprintln!("no system-default Metal device, skipping resize recovery");
         return;
     };
     // The swapchain-format screen the host renders into: presenting copies it.

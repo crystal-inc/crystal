@@ -1,22 +1,22 @@
 /**
- * A node's hierarchy placement — which parent it sits under and where among
- * its siblings — is ONE value. This module is the only place that writes or
+ * A node's hierarchy placement, which parent it sits under and where among
+ * its siblings, is ONE value. This module is the only place that writes or
  * decodes it from a node's Y.Map; every other reader goes through it.
  *
  * Storage during the transition
  * -----------------------------
  * A placement write stores three keys in one transaction:
  *
- *   - `sys:placement` = `{ parentId, index }` — the composite. Under the
+ *   - `sys:placement` = `{ parentId, index }`: the composite. Under the
  *     compact property store this is the node's single hierarchy property,
  *     last-writer-wins as a whole.
- *   - `sys:parentId` and `sys:index` — the LEGACY pair, kept so clients and
+ *   - `sys:parentId` and `sys:index`: the LEGACY pair, kept so clients and
  *     server builds that predate the composite still read the right placement
  *     (the server runs these same packages and may be deployed ahead of or
  *     behind a client). Drop these writes only once no such reader remains.
  *
  * Why this already closes the split-placement race on Yjs: every placement
- * write — add, move AND reorder — writes all three keys together, so for any
+ * write (add, move AND reorder) writes all three keys together, so for any
  * two concurrent writers the three keys carry structurally identical item
  * histories and Yjs resolves each of them to the SAME writer. One writer's
  * parent can no longer meet another writer's index. (Before, a reorder wrote
@@ -34,7 +34,7 @@
  *      reading it keeps this client agreeing with the writer that made it.
  *
  * Because current writers always write the pair alongside the composite, (2)
- * and (3) answer exactly what the legacy pair alone answered before — readers
+ * and (3) answer exactly what the legacy pair alone answered before: readers
  * see the same placement as before this module existed. The single-field
  * readers below are that same rule specialised to one field.
  */
@@ -66,8 +66,8 @@ function decodeComposite(raw: unknown): StoredHierarchyPlacement | null {
 
 /**
  * Write a node's placement as one value plus the legacy pair (see the module
- * comment). Callers must be inside a transaction — or building a detached
- * Y.Map — so the three keys land in the same update.
+ * comment). Callers must be inside a transaction, or building a detached
+ * Y.Map, so the three keys land in the same update.
  */
 export function writeHierarchyPlacement(
   yNode: Y.Map<unknown>,
@@ -117,9 +117,4 @@ export function readHierarchyIndex(
   if (yNode.has(SYS_INDEX)) return yNode.get(SYS_INDEX) as string | undefined;
   if (yNode.has(SYS_PARENT_ID)) return undefined;
   return decodeComposite(yNode.get(SYS_PLACEMENT))?.index;
-}
-
-/** Wire keys that carry a node's hierarchy placement. */
-export function isHierarchyPlacementKey(key: string): boolean {
-  return key === SYS_PLACEMENT || key === SYS_PARENT_ID || key === SYS_INDEX;
 }

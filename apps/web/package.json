@@ -36,7 +36,7 @@
     "react-dom": "catalog:react-19"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.0",
+    "@babel/core": "^7.29.17",
     "@eslint/js": "catalog:eslint-9",
     "@playwright/test": "1.65.2",
     "@repo/platform-resolution": "workspace:*",
@@ -56,9 +56,8 @@
     "eslint-plugin-react-hooks": "catalog:eslint-9",
     "eslint-plugin-react-refresh": "catalog:eslint-9",
     "fast-check": "catalog:testing",
-    "globals": "^17.4.0",
+    "globals": "^17.15.0",
     "jsdom": "catalog:testing",
-    "tailwindcss": "catalog:tailwind-4",
     "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
     "typescript-eslint": "catalog:eslint-9",

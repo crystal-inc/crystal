@@ -1,4 +1,4 @@
-//! Fill / stroke construction — the raster-parity twins of `render::paints`. Solid,
+//! Fill / stroke construction: the raster-parity twins of `render::paints`. Solid,
 //! linear, and radial paints map to krilla shadings; angular / diamond flatten to a
 //! representative solid (recorded); stroke alignment / gradient paints degrade
 //! (recorded). The endpoint / radius / stop math is kept in LOCKSTEP with the raster
@@ -167,7 +167,7 @@ pub(super) fn build_stroke(
 }
 
 /// Left→right red-blue style endpoints across the LOCAL box for an angle in
-/// degrees — the SAME formula as the raster `render::paints::linear_shader`
+/// degrees: the SAME formula as the raster `render::paints::linear_shader`
 /// (`start = ((0.5 − cos·0.5)·w, (0.5 − sin·0.5)·h)`, end mirrored), kept in
 /// lockstep so a linear gradient's axis matches the on-canvas paint.
 fn linear_endpoints(angle: f32, w: f32, h: f32) -> ((f32, f32), (f32, f32)) {
@@ -194,7 +194,7 @@ fn radial_gradient(
     let rx = guard_radius(radius.0) * w;
     let r_px = if rx > 0.0 { rx } else { 0.001 };
     let sy = (guard_radius(radius.1) * h) / r_px;
-    // Scale y about the center — the closed form of T(cx,cy)·S(1,sy)·T(-cx,-cy):
+    // Scale y about the center; the closed form of T(cx,cy)·S(1,sy)·T(-cx,-cy):
     // x unchanged, y ↦ sy·y + cy·(1−sy). (krilla's Transform concat is private,
     // so the composed affine is written directly.)
     let transform = KTransform::from_row(1.0, 0.0, 0.0, sy, 0.0, cy * (1.0 - sy));
@@ -223,7 +223,7 @@ fn guard_radius(v: f32) -> f32 {
 }
 
 /// Clamp + sort gradient stops into krilla `Stop`s (NaN→0, clamp [0,1], ascending
-/// by offset) — the same normalization as the raster `render::paints::ramp_stops`.
+/// by offset): the same normalization as the raster `render::paints::ramp_stops`.
 fn build_stops(stops: &[GradientStop]) -> Vec<Stop> {
     let mut prepared: Vec<(f32, u32)> = stops
         .iter()

@@ -1,6 +1,6 @@
 /**
  * The page that takes over when `pageId` goes away: the next one in `order`
- * that survives, else the nearest surviving one before it — the tab beside
+ * that survives, else the nearest surviving one before it; the tab beside
  * the one that closed, as a browser does, rather than the first page of the
  * document. `null` when nothing survives.
  */

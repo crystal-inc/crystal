@@ -60,8 +60,8 @@ describe('decodePdfExportReport', () => {
   });
 
   it('preserves emit order', () => {
-    // The report is read as a sequence — "what did this export cost, in the
-    // order it happened" — so reordering it would misdescribe the export.
+    // The report is read as a sequence ("what did this export cost, in the
+    // order it happened") so reordering it would misdescribe the export.
     const report = decodePdfExportReport(
       JSON.stringify([
         { code: 'backdrop-unsupported', status: 'omitted', node: 3 },

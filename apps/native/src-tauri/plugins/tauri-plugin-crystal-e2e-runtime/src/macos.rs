@@ -182,7 +182,7 @@ pub(crate) async fn wait_until_appkit_ready<R: Runtime>(
                 )
             })?
             .map_err(|error| *error)?;
-        if state.application_active && state.window_key && state.window_visible {
+        if state.ready(crate::background_input()) {
             return Ok(());
         }
         if started_at.elapsed() >= APPKIT_ACTIVATION_TIMEOUT {
@@ -262,6 +262,43 @@ impl<R: Runtime> MacosEventSink<R> {
 }
 
 impl<R: Runtime> EventSink for MacosEventSink<R> {
+    async fn modifiers_changed(
+        &self,
+        changed: Modifier,
+        pressed: Vec<Modifier>,
+    ) -> Result<(), InputError> {
+        let flags = modifier_flags(&pressed);
+        let key_code = match changed {
+            Modifier::Shift => 56,
+            Modifier::Control => 59,
+            Modifier::Alt => 58,
+            Modifier::Meta => 55,
+        };
+        let (sender, mut receiver) = channel(1);
+        self.webview.with_webview(move |platform| {
+            // SAFETY: with_webview runs on the main thread with an attached
+            // WKWebView. Route flags only to this responder, even if inactive.
+            let view = unsafe { &*platform.inner().cast::<NSView>() };
+            let window = unsafe { &*platform.ns_window().cast::<NSWindow>() };
+            let empty = NSString::from_str("");
+            let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                NSEventType::FlagsChanged, NSPoint {x: 0.0, y: 0.0}, flags, event_timestamp(),
+                window.windowNumber(), None, &empty, &empty, false, key_code,
+            );
+            if let Some(event) = event {
+                view.flagsChanged(&event);
+                let _ = sender.try_send(());
+            }
+        }).map_err(|error| dispatch_error(InputErrorCode::MissingWebview,"modifier target is unavailable",error.to_string()))?;
+        receiver.recv().await.ok_or_else(|| {
+            dispatch_error(
+                InputErrorCode::NativeDispatchFailed,
+                "AppKit failed to deliver modifier flags",
+                format!("modifier={changed:?}"),
+            )
+        })
+    }
+
     async fn emit(&self, event: NativePointerEvent) -> Result<(), InputError> {
         wait_until_appkit_ready(&self.webview).await?;
         let responder_position = self
@@ -540,8 +577,36 @@ fn event_points(
     }
 }
 
-fn event_type(event: &NativePointerEvent) -> Result<NSEventType, Box<InputError>> {
+/// Orders the window in behind every other window. Tauri has no API for
+/// this: `show()` always raises the window and makes it key.
+pub(crate) fn order_back<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
+    let ns_window = window.ns_window()?;
+    let Some(_main_thread) = MainThreadMarker::new() else {
+        return Err(tauri::Error::Io(std::io::Error::other(
+            "a window can only be ordered on the main thread",
+        )));
+    };
+    // SAFETY: `ns_window` is the live NSWindow that Tauri owns for `window`,
+    // which the borrow keeps alive for this call, and the marker above proves
+    // this runs on the main thread, the only thread AppKit allows to order a
+    // window.
+    let ns_window = unsafe { &*ns_window.cast::<NSWindow>() };
+    ns_window.orderBack(None);
+    Ok(())
+}
+
+fn event_type(
+    event: &NativePointerEvent,
+    background: bool,
+) -> Result<NSEventType, Box<InputError>> {
     match event.phase {
+        // WebKit drops MouseMoved for an inactive window, including through
+        // _simulateMouseMove:. Its drag route still forwards movement. The
+        // empty pressed-button override yields a trusted DOM pointermove
+        // (button -1, buttons 0), without a preceding press or a real cursor warp.
+        NativePointerPhase::Move if background && event.pressed_buttons.is_empty() => {
+            Ok(NSEventType::LeftMouseDragged)
+        }
         NativePointerPhase::Move => Ok(NSEventType::MouseMoved),
         NativePointerPhase::Scroll { .. } => Ok(NSEventType::ScrollWheel),
         NativePointerPhase::Drag => match event.pressed_buttons.last() {
@@ -631,6 +696,13 @@ fn needs_appkit_activation(
     reason = "the E2E-only plugin must take focus from the WDIO runner; cooperative activate() was live-verified to remain inactive"
 )]
 fn ensure_appkit_activation(application: &NSApplication, window: &NSWindow) -> bool {
+    if crate::background_input() {
+        // AppKit may order the window out when switching activation policy.
+        if !window.isVisible() {
+            window.orderBack(None);
+        }
+        return false;
+    }
     let requested = needs_appkit_activation(
         application.isActive(),
         window.isKeyWindow(),
@@ -650,6 +722,21 @@ struct AppkitFocusState {
     application_active: bool,
     window_key: bool,
     window_visible: bool,
+    ordered_in: bool,
+}
+
+impl AppkitFocusState {
+    fn ready(self, background: bool) -> bool {
+        if background {
+            // A covered window still accepts the test's own AppKit events.
+            return self.ordered_in;
+        }
+        !needs_appkit_activation(
+            self.application_active,
+            self.window_key,
+            self.window_visible,
+        )
+    }
 }
 
 fn request_appkit_activation(
@@ -666,6 +753,7 @@ fn request_appkit_activation(
     let application = NSApplication::sharedApplication(main_thread);
     ensure_appkit_activation(&application, window);
     Ok(AppkitFocusState {
+        ordered_in: window.isVisible(),
         application_active: application.isActive(),
         window_key: window.isKeyWindow(),
         window_visible: window
@@ -813,7 +901,7 @@ fn dispatch_event(
         window,
         main_screen_top,
     )?;
-    let native_type = event_type(event)?;
+    let native_type = event_type(event, crate::background_input())?;
     let click_count = isize::from(matches!(
         event.phase,
         NativePointerPhase::Down | NativePointerPhase::Up
@@ -1085,6 +1173,20 @@ fn dispatch_event(
     Ok(())
 }
 
+// The foreground Edit menu consumes these key equivalents and sends the
+// corresponding action to WebKit. An inactive app has no menu key handling.
+fn clipboard_action(key: PhysicalKey, modifiers: &[Modifier]) -> Option<Sel> {
+    if modifiers != [Modifier::Meta] {
+        return None;
+    }
+    match key {
+        PhysicalKey::C => Some(sel!(copy:)),
+        PhysicalKey::V => Some(sel!(paste:)),
+        PhysicalKey::X => Some(sel!(cut:)),
+        _ => None,
+    }
+}
+
 fn dispatch_key_event(
     platform_webview: &tauri::webview::PlatformWebview,
     event: &NativeKeyEvent,
@@ -1137,20 +1239,40 @@ fn dispatch_key_event(
     let first_responder_set = window.makeFirstResponder(Some(webview));
     let pressed_buttons_mask = pressed_mouse_buttons_mask(&event.pressed_buttons);
     set_pressed_mouse_buttons_override(pressed_buttons_mask)?;
-    // Keyboard events belong to the application event route: AppKit resolves
-    // the key window's active responder and WebKit turns that delivery into
-    // the trusted DOM KeyboardEvent stream. Calling `keyDown:` directly on the
-    // outer WKWebView only invokes an NSResponder method; it does not traverse
-    // WebKit's normal keyboard dispatch path.
-    unsafe {
-        application.performSelector_withObject_afterDelay(
-            sel!(sendEvent:),
-            Some(&native_event),
-            0.0,
-        );
-    }
+    // NSApplication routes keys to its key window, which a background run
+    // deliberately lacks. NSWindow still dispatches to WebKit's responder
+    // through AppKit, without ever sending keys to the user's active app.
+    let background = crate::background_input();
+    let action = clipboard_action(event.key, &event.pressed_modifiers)
+        .filter(|_| background && event.phase == NativeKeyPhase::Down);
+    let delivery = if let Some(action) = action {
+        // SAFETY: the three AppKit edit actions take a single nullable sender.
+        // Target only our webview, never the system's current key window.
+        if !unsafe { webview.tryToPerform_with(action, None) } {
+            return Err(Box::new(dispatch_error(
+                InputErrorCode::NativeDispatchFailed,
+                "WKWebView rejected the clipboard action",
+                format!("key={:?}", event.key),
+            )));
+        }
+        "webview-edit-action"
+    } else {
+        let (receiver, delivery): (&objc2_foundation::NSObject, _) = if background {
+            (window, "window-key-event-run-loop")
+        } else {
+            (&application, "application-key-event-run-loop")
+        };
+        unsafe {
+            receiver.performSelector_withObject_afterDelay(
+                sel!(sendEvent:),
+                Some(&native_event),
+                0.0,
+            );
+        }
+        delivery
+    };
     Ok(format!(
-        "delivery=application-key-event-run-loop phase={:?} eventType={:?} key={:?} keyCode={key_code} timestamp={timestamp:.6} activationRequested={activation_requested} appActive={} windowNumber={} windowKey={} firstResponderSet={first_responder_set} pressedButtonsMask={pressed_buttons_mask} modifierFlags={}",
+        "delivery={delivery} phase={:?} eventType={:?} key={:?} keyCode={key_code} timestamp={timestamp:.6} activationRequested={activation_requested} appActive={} windowNumber={} windowKey={} firstResponderSet={first_responder_set} pressedButtonsMask={pressed_buttons_mask} modifierFlags={}",
         event.phase,
         native_type,
         event.key,
@@ -1366,6 +1488,21 @@ mod tests {
     }
 
     #[test]
+    fn background_hover_uses_the_movement_route_without_a_pressed_button() {
+        let event = pointer_event(
+            NativePointerPhase::Move,
+            PointerPosition { x: 8, y: 9 },
+            vec![],
+        );
+        assert_eq!(event_type(&event, false).unwrap(), NSEventType::MouseMoved);
+        assert_eq!(
+            event_type(&event, true).unwrap(),
+            NSEventType::LeftMouseDragged
+        );
+        assert_eq!(pressed_mouse_buttons_mask(&event.pressed_buttons), 0);
+    }
+
+    #[test]
     fn delivers_button_less_moves_through_the_webview_simulation_hook() {
         assert_eq!(
             delivery_selector(NSEventType::MouseMoved, true),
@@ -1566,6 +1703,40 @@ mod tests {
             timestamp > 1.0,
             "AppKit event timestamps are seconds since system startup, got {timestamp}"
         );
+    }
+
+    #[test]
+    fn only_plain_command_clipboard_shortcuts_use_the_edit_menu_action() {
+        for (key, action) in [
+            (PhysicalKey::C, sel!(copy:)),
+            (PhysicalKey::V, sel!(paste:)),
+            (PhysicalKey::X, sel!(cut:)),
+        ] {
+            assert_eq!(clipboard_action(key, &[Modifier::Meta]), Some(action));
+            assert_eq!(clipboard_action(key, &[]), None);
+            assert_eq!(
+                clipboard_action(key, &[Modifier::Meta, Modifier::Shift]),
+                None
+            );
+        }
+        assert_eq!(clipboard_action(PhysicalKey::Z, &[Modifier::Meta]), None);
+    }
+
+    #[test]
+    fn covered_window_can_receive_background_input_without_activation() {
+        let state = AppkitFocusState {
+            application_active: false,
+            window_key: false,
+            window_visible: false,
+            ordered_in: true,
+        };
+        assert!(state.ready(true));
+        assert!(!state.ready(false));
+        assert!(!AppkitFocusState {
+            ordered_in: false,
+            ..state
+        }
+        .ready(true));
     }
 
     #[test]

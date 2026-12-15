@@ -1,39 +1,61 @@
 import type { JSX } from 'react';
-import { landingCopy } from '../content/landing-copy';
+import { getCopy } from '../content/i18n';
+import { LocaleLink } from '../i18n/locale-link';
+import type { Locale } from '../i18n/locales';
 import { CrystalMark } from './crystal-mark';
-import { WaitlistTrigger } from './waitlist';
+import { AppleMark, GitHubMark } from './brand-marks';
+import { DownloadLink } from './download-link';
+import { NavLinks } from './nav-links';
+import { NavMenu } from './nav-menu';
+import { SiteHeader } from './site-header';
 
-export function Navigation(): JSX.Element {
+/** The page's header, which stays at the top while the page scrolls under it. */
+export function Navigation({ locale }: { locale: Locale }): JSX.Element {
+  const landingCopy = getCopy(locale);
   return (
     <>
       <a
-        className='fixed top-2.5 left-3 z-[100] -translate-y-[160%] rounded-lg border border-black/10 bg-white px-3.5 py-2.5 text-sm font-medium no-underline transition-transform focus-visible:translate-y-0 motion-reduce:transition-none'
+        className='fixed top-2.5 left-3 z-[100] opacity-0 pointer-events-none rounded-lg border border-black/10 bg-white px-3.5 py-2.5 text-sm font-medium no-underline focus-visible:pointer-events-auto focus-visible:opacity-100'
         href='#main-content'
-        data-tour-chrome
       >
         {landingCopy.skipLink}
       </a>
-      <nav
-        aria-label={landingCopy.navigationLabel}
-        className='landing-container landing-navigation relative z-40'
-        data-tour-chrome
-      >
-        <div className='flex items-center justify-between'>
-          <a
-            aria-label={landingCopy.brandName}
-            className='inline-flex min-h-11 items-center text-ink no-underline'
-            href='#main-content'
-          >
-            <CrystalMark className='size-6 flex-none' solid />
-          </a>
-          <WaitlistTrigger
-            className='landing-button cursor-pointer rounded-full bg-ink font-medium text-white transition-colors hover:bg-black'
-            placement='navigation'
-          >
-            {landingCopy.framer.navigation.action}
-          </WaitlistTrigger>
-        </div>
-      </nav>
+      <SiteHeader>
+        <nav
+          aria-label={landingCopy.navigationLabel}
+          className='landing-container landing-navigation'
+        >
+          <div className='nav-bar'>
+            <LocaleLink
+              aria-label={landingCopy.brandName}
+              className='nav-brand'
+              href='/'
+            >
+              <CrystalMark className='size-6 flex-none' shaded solid />
+            </LocaleLink>
+            <NavLinks />
+            <div className='nav-actions'>
+              <a
+                className='hero-secondary nav-action inline-flex items-center justify-center rounded-full font-medium text-ink'
+                href={landingCopy.sourceHref}
+                rel='noreferrer'
+                target='_blank'
+              >
+                <GitHubMark className='action-mark' />
+                {landingCopy.sourceAction}
+              </a>
+              <DownloadLink
+                className='hero-primary nav-action inline-flex cursor-pointer items-center justify-center rounded-full font-medium text-white'
+                placement='navigation'
+              >
+                <AppleMark className='action-mark' />
+                {landingCopy.navigationAction}
+              </DownloadLink>
+              <NavMenu />
+            </div>
+          </div>
+        </nav>
+      </SiteHeader>
     </>
   );
 }

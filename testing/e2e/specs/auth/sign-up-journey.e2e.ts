@@ -75,7 +75,7 @@ async function type(label: string, value: string): Promise<void> {
 describe('auth sign-up journey', () => {
   after(async () => {
     // Specs in this worker share the browser, and every other one relies on the run's
-    // account being signed in — which this spec replaced with its own account on purpose.
+    // account being signed in, which this spec replaced with its own account on purpose.
     // In `after`, so a red journey does not also sign every later spec out.
     await browser.deleteCookies();
     await signInPage(readE2EAccount());

@@ -1,17 +1,17 @@
 //! Font embedding for the vector-PDF emitter (Phase-5 Task 5.4). Turns a
 //! laid-out run's Skia `Typeface` into a krilla `Font` whose glyph program is
-//! SUBSET-EMBEDDED into the PDF — the upgrade from Task 5.3's filled glyph
+//! SUBSET-EMBEDDED into the PDF: the upgrade from Task 5.3's filled glyph
 //! OUTLINES (smaller output + selectable/searchable text).
 //!
 //! Where the bytes come from: the run's OWN typeface. Skia exposes every sfnt
 //! table of the exact face that shaped the run (`read_table_tags` +
 //! `copy_table_data`), so we reassemble a valid sfnt from them. This is robust
-//! across the whole fallback chain — Inter, Noto CJK, the emoji face — because
+//! across the whole fallback chain (Inter, Noto CJK, the emoji face) because
 //! the glyph ids the layout produced index into precisely those tables. For the
 //! bundled VARIABLE Inter (one file instanced per weight via the `wght` axis at
 //! layout time), the reassembled sfnt is the variable font AND we read back the
 //! run's applied variation position (`variation_design_position`) so krilla
-//! instances the correct weight — a bold run embeds bold outlines, not the
+//! instances the correct weight: a bold run embeds bold outlines, not the
 //! default-master regular.
 //!
 //! HONEST failure (never a silent outline substitution while claiming an
@@ -28,11 +28,11 @@ use skia_safe::typeface::{FontTableTag, TypefaceId};
 use skia_safe::Typeface;
 
 /// Why a face could not be embedded. Each maps to a stable, honest hard-error
-/// reason — the export fails loudly rather than substituting outlines.
+/// reason: the export fails loudly rather than substituting outlines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FontEmbedError {
     /// The typeface's raw sfnt bytes could not be reconstructed (no readable
-    /// tables — e.g. a synthetic / system face with no outline program).
+    /// tables, e.g. a synthetic / system face with no outline program).
     BytesUnavailable,
     /// krilla could not parse the reconstructed sfnt into an embeddable font.
     FontParseFailed,
@@ -120,7 +120,7 @@ pub fn reconstruct_sfnt(tf: &Typeface) -> Option<Vec<u8>> {
         let data = tf.copy_table_data(tag)?;
         tables.push((tag, data.as_bytes().to_vec()));
     }
-    // Directory MUST be ascending by tag — skrifa binary-searches it.
+    // Directory MUST be ascending by tag: skrifa binary-searches it.
     tables.sort_by_key(|(tag, _)| *tag);
 
     let num = tables.len() as u16;
@@ -192,7 +192,7 @@ mod tests {
     use super::*;
     use crate::text::fonts::FontStore;
 
-    /// Bundled Inter reassembles into a parseable sfnt, and krilla accepts it — the
+    /// Bundled Inter reassembles into a parseable sfnt, and krilla accepts it: the
     /// end-to-end proof that the run's own typeface yields embeddable bytes.
     #[test]
     fn bundled_inter_reconstructs_into_an_embeddable_font() {
@@ -210,7 +210,7 @@ mod tests {
         let num_tables = u16::from_be_bytes([sfnt[4], sfnt[5]]);
         assert!(num_tables > 4, "Inter has many tables, got {num_tables}");
 
-        // krilla parses it back (the whole point — bytes → embeddable Font).
+        // krilla parses it back (the whole point: bytes → embeddable Font).
         assert!(
             KFont::new(Data::from(sfnt), 0).is_some(),
             "krilla must parse the reconstructed Inter sfnt"

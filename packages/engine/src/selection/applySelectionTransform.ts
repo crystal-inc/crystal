@@ -7,7 +7,7 @@ import type { ScopePlacement } from './types';
  *
  * THE JOIN BETWEEN "A GESTURE HAS DECIDED" AND "THE NODES HAVE MOVED". Every
  * selection gesture reduces to one matrix per scope; from there on it is the
- * same act for all of them — compose it onto each member, read the box back,
+ * same act for all of them: compose it onto each member, read the box back,
  * merge the results into the map the caller commits. A new gesture supplies its
  * matrices and nothing else, so group flip, a pinch and a handle drag cannot
  * assemble their patches three subtly different ways.
@@ -28,7 +28,7 @@ import type { ScopePlacement } from './types';
  * vocabulary the whole way down and the next correction (a snapped MOVE, a
  * constraint, a collaborative merge) is another function of the same shape.
  *
- * ONE PATCH PER NODE, because one node belongs to exactly one scope —
+ * ONE PATCH PER NODE, because one node belongs to exactly one scope:
  * `resolveScopes` groups by shared parent and `carrySubtrees` skips anything
  * already selected. Ids therefore never collide across placements, and merging
  * is a union rather than a precedence rule.

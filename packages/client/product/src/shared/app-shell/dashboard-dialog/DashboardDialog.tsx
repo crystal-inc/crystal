@@ -5,7 +5,7 @@ import { cn } from '@repo/ui-kit/utils/cn';
 
 /**
  * The dashboard's small dialogs (New file, Import from website): the dialog renders in a portal,
- * outside the dashboard's token scope, so it carries that scope itself — the raised surface and
+ * outside the dashboard's token scope, so it carries that scope itself; the raised surface and
  * shadow, and the text-field fill (#f4f4f4 in light, #1f1f1f in dark) the shared Select reads.
  */
 const DASHBOARD_DIALOG_STYLE: CSSProperties &
@@ -16,7 +16,7 @@ const DASHBOARD_DIALOG_STYLE: CSSProperties &
   '--panel-input-bg': 'var(--dashboard-field)',
 };
 
-/** A field with the buttons' contour, lifted on hover and focus — no border and no ring. */
+/** A field with the buttons' contour, lifted on hover and focus: no border and no ring. */
 export const DASHBOARD_FIELD_SURFACE_CLASS =
   'h-9 w-full rounded-[8px] text-[13px] leading-5 text-[var(--dashboard-text)] shadow-[var(--dashboard-shadow)] outline-none transition-shadow hover:shadow-[var(--dashboard-shadow-raised)] focus:shadow-[var(--dashboard-shadow-raised)] focus-visible:shadow-[var(--dashboard-shadow-raised)] disabled:opacity-50';
 

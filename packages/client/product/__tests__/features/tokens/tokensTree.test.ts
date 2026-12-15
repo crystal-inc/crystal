@@ -49,8 +49,8 @@ describe('buildTokensTree', () => {
   it('keeps arrival order within the Tokens of one folder', () => {
     const tree = buildTokensTree([entry('color.500'), entry('color.400')]);
 
-    // The rule reorders across the folder/Token boundary and nowhere else —
-    // it is not a sort, so the caller's order still decides among siblings.
+    // The rule reorders across the folder/Token boundary and nowhere else.
+    // It is not a sort, so the caller's order still decides among siblings.
     expect(tree.map((node) => node.path)).toEqual([
       'color',
       'color.500',
@@ -63,7 +63,7 @@ describe('buildTokensTree', () => {
  * One `buildTokensTree` entry for a Token at `path`.
  *
  * It returns the TUPLE rather than the Token because `Token.id` and
- * `Token.path` are both optional — reading them back off the record to build
+ * `Token.path` are both optional, reading them back off the record to build
  * the tuple would hand the builder `TokenId | undefined`.
  */
 function entry(path: string): [TokenId, string, Token] {

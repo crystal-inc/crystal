@@ -1,7 +1,7 @@
 /**
  * Whether a key belongs to a ui-kit `Select` rather than to the table row or
- * cell that contains it: everything inside its open (portalled) list — Escape
- * closes only the list, Enter picks — anything on its trigger while the list
+ * cell that contains it: everything inside its open (portalled) list (Escape
+ * closes only the list, Enter picks) anything on its trigger while the list
  * is open, and Enter / Space on the closed trigger, which open it. Escape and
  * Tab on the CLOSED trigger stay the container's.
  *

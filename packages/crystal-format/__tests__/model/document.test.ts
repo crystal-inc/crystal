@@ -47,7 +47,7 @@ describe('document helpers', () => {
     const base = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
     const withF = withNode(base, node('F', null));
     const withC = withNode(withF, node('C', 'F'));
-    // Removing C leaves F with zero children — the 'node:F' entry must not linger as [].
+    // Removing C leaves F with zero children: the 'node:F' entry must not linger as [].
     expect(documentEquals(withoutNode(withC, 'C'), withF)).toBe(true);
   });
 

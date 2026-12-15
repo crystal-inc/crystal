@@ -8,7 +8,7 @@
 //! Layout: `<data>/<version>/<architecture>/` holds the unpacked runtime (see `install`), and
 //! `<cache>/` the resumable partial download. Installation is atomic (staged beside the
 //! destination, then renamed) and serialized across apps by a file lock. An installed tree is
-//! verified in full — its pinned tree digest and Crystal's signature on `bin/node` — before its
+//! verified in full, its pinned tree digest and Crystal's signature on `bin/node`, before its
 //! first launch and again whenever any of its files changes.
 //!
 //! Trees of other versions are removed whenever this app hands out its verified runtime, by the

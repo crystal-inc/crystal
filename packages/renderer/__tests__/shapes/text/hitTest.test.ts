@@ -172,7 +172,7 @@ describe('screenPosToPMPos', () => {
   it('center-aligned text in a wider box: click in empty space left of the text maps to line start, not inside the run', () => {
     // Centered short text in a wide box. With the bug (containerInlineSize
     // sourced from layout.inlineSize i.e. content width), lineStartX inside
-    // hitTest computes the centering offset as 0 — so the helper treats the
+    // hitTest computes the centering offset as 0, so the helper treats the
     // run as occupying x∈[0, lineInlineSize] instead of [centeredStart,
     // centeredStart+lineInlineSize]. A click in the visually-empty left
     // padding of the box lands INSIDE the run.
@@ -210,7 +210,7 @@ describe('screenPosToPMPos', () => {
   });
 });
 
-describe('screenPosToPMPos — rotation support', () => {
+describe('screenPosToPMPos: rotation support', () => {
   it('90° CW rotated host: click on visible glyph maps to correct PM position', () => {
     // The 'screenToLocal' callback is the inverse of the host's CSS
     // transform `scale rotate(rot) translate(...)`. Here we model a host
@@ -255,7 +255,7 @@ describe('screenPosToPMPos — rotation support', () => {
 
   it('rotation: identical local points reached via different host rotations both resolve to the same PM position', () => {
     // The screenToLocal callback decouples PM-position resolution from the
-    // host's actual rotation — same local point ⇒ same PM position.
+    // host's actual rotation: same local point ⇒ same PM position.
     const layout = layoutOf('hello world');
     // Target local point (50, 5).
     const targetLocalX = 50;
@@ -310,7 +310,7 @@ describe('screenPosToPMPos — rotation support', () => {
   });
 });
 
-describe('screenPosToPMPos / mapPMPosToLayout — round-trip', () => {
+describe('screenPosToPMPos / mapPMPosToLayout: round-trip', () => {
   it('every mid-line PM position survives a forward-then-inverse mapping', () => {
     const layout = layoutOf('hello world');
     const hostRect = {

@@ -92,7 +92,7 @@ function AgentChatComponentFrame(props: ComponentProps) {
       <ComponentView {...props} pending={pending} run={run} />
       {typeof state === 'object' ? (
         <p role='alert' className='text-app-label-muted'>
-          <TextWithLinks text={state.error} external />
+          <TextWithLinks text={state.error} />
         </p>
       ) : null}
       {!props.onAction ? (

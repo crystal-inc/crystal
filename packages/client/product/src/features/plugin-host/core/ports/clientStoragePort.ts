@@ -10,7 +10,7 @@ import type { KVPort } from '@crystal/universal-plugin/session';
  * The product client-storage port: a per-plugin IndexedDB key/value
  * store keyed by `pluginId`, driving the SDK's neutral `createClientStorage`
  * capability (`figma.clientStorage.getAsync` / `setAsync` / `keysAsync` /
- * `deleteAsync`). Penpot has no clientStorage — its façade never constructs the
+ * `deleteAsync`). Penpot has no clientStorage: its façade never constructs the
  * capability (a loud `Unimplemented('penpot.clientStorage')`).
  *
  * Identity, namespaces and quotas belong to `PluginStorage`; this file is only
@@ -174,9 +174,4 @@ export function createClientStoragePort(pluginId: string): KVPort {
       requireSuccess(await session.delete(key));
     },
   };
-}
-
-/** Host lifecycle hook used when an installed plugin is removed/reset. */
-export async function clearClientStorage(pluginId: string): Promise<void> {
-  requireSuccess(await storage.forPlugin(pluginId).clear());
 }

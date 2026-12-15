@@ -19,7 +19,7 @@ import {
 /**
  * The on-canvas Auto Layout controls of a selected frame, driven the way a user
  * drives them: the spacing knobs the accessibility mirror names
- * (`<frame> — left padding handle`, `<frame> — gap 1 handle`, …), their inline
+ * (`<frame>: left padding handle`, `<frame>: gap 1 handle`, …), their inline
  * value input, and the canvas pixels that show a live preview no model
  * observation can see yet.
  */
@@ -51,7 +51,7 @@ function inlineInputName(knob: SpacingKnob): string {
 const CHANGED_PIXEL_DISTANCE = 6;
 
 function knobName(frame: string, knob: SpacingKnob): string {
-  return `${frame} — ${knob} handle`;
+  return `${frame}: ${knob} handle`;
 }
 
 /** The named spacing knob of the selected Auto Layout frame. */
@@ -284,6 +284,6 @@ export async function beginResize(
   delta: Point,
 ): Promise<HeldPointerGesture> {
   return (
-    await harness.editor.handle(`${node} — ${edge} resize handle`)
+    await harness.editor.handle(`${node}: ${edge} resize handle`)
   ).beginDragBy(delta);
 }

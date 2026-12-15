@@ -13,7 +13,7 @@ import type {
 /**
  * Read any accepted context input as a `TokenResolutionContext`.
  *
- * `baseFontSize` is optional and OVERRIDES whatever the input carried — it is
+ * `baseFontSize` is optional and OVERRIDES whatever the input carried. It is
  * how a caller holding a flat token map plus a document (the Tokens panel, a
  * preview) says which document that map is being read for. Omit it and a
  * context passes through unchanged, which is what every internal `.lookup`
@@ -43,8 +43,8 @@ export function asTokenResolutionContext(
  * The base font size a resolution should measure `rem` against: an explicit
  * override first, then the context's own, then the no-document default.
  *
- * Written without building a context so it stays free to call on the hot path
- * — `resolveTokenValue` asks once per token, per pass.
+ * Written without building a context so it stays free to call on the hot path:
+ * `resolveTokenValue` asks once per token, per pass.
  */
 export function resolutionBaseFontSize(
   input: TokenResolutionContextInput,
@@ -97,7 +97,7 @@ export function makeEvalContext(
  * Replay a memoized resolution as the literal a reference hop would have
  * produced.
  *
- * The literal is handed back exactly as the earlier walk produced it — the memo
+ * The literal is handed back exactly as the earlier walk produced it: the memo
  * entry stores it verbatim (see `TokenResolutionMemoEntry`), so no
  * reconstruction happens here and there is nothing for a round-trip to lose. A
  * replayed hop is structurally identical to a walked one by construction, unit

@@ -5,7 +5,7 @@ import {
   type ExportPort,
 } from '../../../src/frontends/runtime/export';
 
-/** A port that resolves whatever the test hands it — for the never-silent empty guard. */
+/** A port that resolves whatever the test hands it, for the never-silent empty guard. */
 function fixedPort(result: Uint8Array | string): ExportPort {
   return { exportNode: async () => result };
 }

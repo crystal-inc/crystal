@@ -25,7 +25,7 @@ import {
   onTestFinished,
   vi,
 } from 'vitest';
-import { installEmbeddedBrowserFixture } from '@test/_embeddedBrowserFixture';
+import { installSystemBrowserFixture } from '@test/_systemBrowserFixture';
 import {
   AgentChat,
   type AgentChatContextValue,
@@ -391,11 +391,6 @@ describe('AgentChat compounds', () => {
         .getByRole('link', { name: 'https://example.com/account/limits' })
         .getAttribute('href'),
     ).toBe('https://example.com/account/limits');
-    expect(
-      screen
-        .getByRole('link', { name: 'https://example.com/account/limits' })
-        .getAttribute('data-link-target'),
-    ).toBe('external');
   });
 
   it('shows queued steering below live work and moves it above the next reply on delivery', () => {
@@ -1675,7 +1670,6 @@ describe('AgentChat compounds', () => {
     expect(external.getAttribute('href')).toBe(providerUrl);
     expect(external.getAttribute('target')).toBe('_blank');
     expect(external.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(external.getAttribute('data-link-target')).toBe('external');
     expect(description().textContent).toBe(message);
 
     rerender(
@@ -1694,7 +1688,6 @@ describe('AgentChat compounds', () => {
       name: 'https://example.com/help',
     });
     expect(info.getAttribute('href')).toBe('https://example.com/help');
-    expect(info.hasAttribute('data-link-target')).toBe(false);
   });
 
   it('shows a live run timer and freezes its duration when the turn completes', () => {
@@ -2640,7 +2633,7 @@ describe('AgentChat compounds', () => {
     expect(actions.removeAttachment).toHaveBeenCalledWith('link-1');
   });
   it('opens Pexels externally without toggling search and shows credits only for supported searches', async () => {
-    const browser = installEmbeddedBrowserFixture();
+    const browser = installSystemBrowserFixture();
     onTestFinished(browser.restore);
     const user = userEvent.setup();
     const chat = value();
@@ -2760,7 +2753,6 @@ describe('AgentChat compounds', () => {
       'https://www.pexels.com/',
     );
     expect(activity.open).toBe(false);
-    expect(browser.create).not.toHaveBeenCalled();
     provider.focus();
     await user.keyboard('{Enter}');
     expect(browser.openExternal).toHaveBeenCalledTimes(2);
@@ -2772,7 +2764,6 @@ describe('AgentChat compounds', () => {
     expect(credit.getAttribute('href')).toBe(photo.pageUrl);
     await user.click(credit);
     expect(browser.openExternal).toHaveBeenLastCalledWith(photo.pageUrl);
-    expect(browser.create).not.toHaveBeenCalled();
     expect(screen.getAllByRole('link', { name: 'Pexels' })).toHaveLength(1);
     const otherRegion = screen.getByRole('region', {
       name: 'Additional image activity',

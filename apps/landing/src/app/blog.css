@@ -1,0 +1,450 @@
+/* ——— Blog: the index set as a landing section, its cards as the effects
+   section's (each led by its cover, the mark on the brand's cobalt fog);
+   the post as one reading column with the same cover under its lead. */
+
+.blog-shell {
+  --blog-ink: #0a0a0d;
+  --blog-muted: #6b6b74;
+  --blog-faint: #9a9aa3;
+  --blog-line: rgb(10 10 13 / 10%);
+
+  min-height: 70vh;
+  color: var(--blog-ink);
+}
+
+/* ——— The index, a landing section (landing-section.css): the intro, the
+   newest post wide, the rest in threes. */
+
+.blog-page {
+  display: grid;
+  gap: 56px;
+  width: var(--hero-content-width);
+  margin-inline: auto;
+  padding-block: 120px;
+}
+
+.blog-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 48px;
+}
+
+/* Quiet, as the footer's links are: not an action of the page. */
+.blog-rss {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  color: var(--blog-muted);
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  transition: color 150ms;
+}
+
+.blog-rss svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .blog-rss:hover {
+    color: var(--blog-ink);
+  }
+}
+
+.blog-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+
+/* A card is one of the landing's objects (landing-section.css): a white face
+   in a hairline, the cover across its top, the copy under it. The whole card
+   is the title's link. */
+.blog-card {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--object-face);
+  box-shadow: var(--object-rest);
+  transition: box-shadow 200ms var(--motion-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .blog-card:hover {
+    box-shadow: var(--object-raised);
+  }
+}
+
+.blog-card:has(a:focus-visible) {
+  outline: 2px solid var(--blog-ink);
+  outline-offset: 4px;
+}
+
+.blog-card .blog-card-cover {
+  aspect-ratio: 16 / 9;
+  border-radius: 0;
+}
+
+.blog-card-copy {
+  display: flex;
+  flex-direction: column;
+  padding: 20px 22px 20px;
+}
+
+.blog-card h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.blog-card h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.blog-card h2 a::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.blog-card h2 a:focus-visible {
+  outline: none;
+}
+
+.blog-card-description {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 8px 0 0;
+  color: var(--blog-muted);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.blog-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: auto 0 0;
+  padding-top: 24px;
+  color: var(--blog-faint);
+  font-size: 13px;
+  letter-spacing: -0.005em;
+}
+
+.blog-empty {
+  margin: 0;
+  color: var(--blog-muted);
+  font-size: 17px;
+}
+
+/* ——— A post's cover: the editor's corner on the cobalt fog, the mark
+   above it. Everything is sized to the cover's width, so one cover reads the
+   same in a card and on the post. */
+
+.post-cover {
+  position: relative;
+  overflow: hidden;
+  container-type: inline-size;
+  border-radius: 16px;
+  background: #0a1f7a;
+}
+
+.post-cover-fog {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: scale 600ms var(--motion-out);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .blog-card:hover .post-cover-fog {
+    scale: 1.04;
+  }
+}
+
+.post-cover-mark {
+  position: absolute;
+  top: 7cqi;
+  left: 7cqi;
+  width: 6cqi;
+  color: #ffffff;
+}
+
+/* The editor's top left corner: the window set well right of the mark and
+   running off the cover's right and bottom, so only its title bar, tabs and
+   layers show. The screenshot is the editor at 2560px; 320cqi shows about
+   its first 750px. */
+.post-cover-editor {
+  position: absolute;
+  top: 20cqi;
+  left: 24cqi;
+  width: 320cqi;
+  aspect-ratio: 2560 / 1533;
+  border-radius: 1.6cqi 0 0 0;
+  background: #ffffff url('/editor-canvas.webp') top left / 100% auto no-repeat;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 18%),
+    0 2cqi 6cqi rgb(5 14 60 / 35%);
+}
+
+.blog-draft {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  margin-left: 4px;
+  padding: 0 8px;
+  border-radius: 999px;
+  box-shadow: var(--object-rest);
+  color: var(--blog-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* ——— A post: one reading column, its cover wider than the column. */
+
+.post {
+  width: min(100% - 40px, 680px);
+  margin-inline: auto;
+  padding-block: 96px 120px;
+  color: #3d3d45;
+  font-size: 17px;
+  line-height: 1.7;
+}
+
+.post-header {
+  margin-bottom: 64px;
+}
+
+.post-back {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  color: var(--blog-muted);
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  transition: color 150ms;
+}
+
+.post-header .post-back {
+  margin-bottom: 48px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .post-back:hover {
+    color: var(--blog-ink);
+  }
+}
+
+.post-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+  color: var(--blog-faint);
+  font-size: 14px;
+}
+
+/* The title and its lead as the landing sets an intro: the title in ink,
+   the lead in muted grey under it. */
+.post-header h1 {
+  margin: 0 0 16px;
+  color: var(--blog-ink);
+  font-size: 44px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.post-lead {
+  margin: 0;
+  color: var(--blog-muted);
+  font-size: 20px;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+
+.post-header-cover {
+  aspect-ratio: 16 / 9;
+  margin-top: 48px;
+}
+
+.post-end {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 72px;
+  padding-top: 24px;
+  border-top: 1px solid var(--blog-line);
+}
+
+/* The reading column's prose, shared with the docs' pages (docs.css). */
+:is(.post, .doc) h2 {
+  margin: 56px 0 14px;
+  color: var(--blog-ink);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+:is(.post, .doc) h3 {
+  margin: 40px 0 12px;
+  color: var(--blog-ink);
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+:is(.post, .doc) p,
+:is(.post, .doc) ul,
+:is(.post, .doc) ol,
+:is(.post, .doc) pre,
+:is(.post, .doc) blockquote {
+  margin: 0 0 20px;
+}
+
+:is(.post, .doc) ul,
+:is(.post, .doc) ol {
+  padding-left: 24px;
+}
+
+:is(.post, .doc) ul {
+  list-style: disc;
+}
+
+:is(.post, .doc) ol {
+  list-style: decimal;
+}
+
+:is(.post, .doc) li + li {
+  margin-top: 8px;
+}
+
+:is(.post, .doc) strong {
+  color: var(--blog-ink);
+  font-weight: 550;
+}
+
+:is(.post, .doc) a {
+  color: var(--blog-ink);
+  text-decoration-color: rgb(10 10 13 / 30%);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.post, .doc) a:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+:is(.post, .doc) blockquote {
+  padding-left: 20px;
+  border-left: 2px solid var(--blog-line);
+  color: var(--blog-muted);
+}
+
+:is(.post, .doc) code {
+  font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 0.88em;
+}
+
+:is(.post, .doc) :not(pre) > code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #f2f2f4;
+}
+
+:is(.post, .doc) pre {
+  overflow-x: auto;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: #0b0b0b;
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+:is(.post, .doc) img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+:is(.post, .doc) hr {
+  margin: 48px 0;
+  border: 0;
+  border-top: 1px solid var(--blog-line);
+}
+
+@media (max-width: 899px) {
+  .blog-page {
+    width: calc(100% - 64px);
+    gap: 40px;
+    padding-block: 80px;
+  }
+
+  .blog-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .blog-page {
+    width: calc(100% - 40px);
+  }
+
+  .blog-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .blog-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .post {
+    padding-block: 48px 96px;
+    font-size: 16px;
+  }
+
+  .post-header {
+    margin-bottom: 40px;
+  }
+
+  .post-back {
+    min-height: 44px;
+  }
+
+  .post-header .post-back {
+    margin-bottom: 24px;
+  }
+
+  .post-header h1 {
+    font-size: 32px;
+  }
+
+  .post-lead {
+    font-size: 18px;
+  }
+}

@@ -6,13 +6,13 @@ import type { PluginClientStorage } from '../session/types';
  * `pluginId`) into the plugin-facing {@link PluginClientStorage} the FIGMA session
  * façade reads off `runtime.storage` (`figma.clientStorage.*`).
  *
- * PENPOT HAS NO clientStorage — the penpot façade NEVER constructs this capability;
+ * PENPOT HAS NO clientStorage: the penpot façade NEVER constructs this capability;
  * reaching for `penpot.clientStorage` throws `Unimplemented('penpot.clientStorage')`
  * at the access site (never-silent, per Rule 2).
  *
  * The capability enforces figma's per-plugin per-value size cap: an over-cap
- * `setAsync` REJECTS with a typed {@link ClientStorageQuotaError} — never a silent
- * truncation or drop. NEUTRAL by construction — no `@repo/*` import.
+ * `setAsync` REJECTS with a typed {@link ClientStorageQuotaError}, never a silent
+ * truncation or drop. NEUTRAL by construction: no `@repo/*` import.
  */
 
 /** Figma's per-plugin clientStorage per-value cap (~1 MB). */
@@ -49,7 +49,7 @@ export interface CreateClientStorageOptions {
 
 const encoder = new TextEncoder();
 
-/** The serialized byte size of a value (JSON, UTF-8) — the surface the cap measures. */
+/** The serialized byte size of a value (JSON, UTF-8): the surface the cap measures. */
 function measureBytes(value: unknown): number {
   const json = JSON.stringify(value);
   return json === undefined ? 0 : encoder.encode(json).length;

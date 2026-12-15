@@ -14,7 +14,7 @@ let fontFaceCtor: ReturnType<typeof vi.fn>;
 let documentFontsAdd: ReturnType<typeof vi.fn>;
 let documentFontsDelete: ReturnType<typeof vi.fn>;
 
-// Inter Variable TTF — canonical copy lives with the shared product assets.
+// Inter Variable TTF: canonical copy lives with the shared product assets.
 // Loaded once for tests that need a valid OpenType buffer (e.g. asserting
 // hb.Face reports a sensible upem). For pure registry-bookkeeping tests we
 // use short synthetic buffers since HarfBuzz constructors don't validate.
@@ -281,6 +281,35 @@ describe('harfbuzzjs Font registry', () => {
     ).rejects.toThrow('in use');
     expect(getRegisteredAllSubsets(family)[0] === before).toBe(true);
     dispose();
+  });
+
+  it('publishes a weight axis only for a binary that has one', async () => {
+    // Callers stamp `wght` on every slot; on a static face it would read as
+    // variable and the face would be reused (and stored) at other weights.
+    const { registerFont, getRegistered } = await importRegistry();
+    const { syntheticFontFace } = await import('@repo/workspace/testing');
+    const staticBold = syntheticFontFace({ weightClass: 700 });
+    await registerFont('Static axes', staticBold.slice().buffer, {
+      weight: 700,
+      axes: { wght: 700 },
+    });
+    await registerFont('Static axes', staticBold.slice().buffer, {
+      weight: 300,
+      axes: { wght: 300, opsz: 14 },
+    });
+    await registerFont('Variable axes', loadInterTtf(), {
+      weight: 300,
+      axes: { wght: 300 },
+    });
+    expect(getRegistered('Static axes', 700, false)!.defaultAxes).toBe(
+      undefined,
+    );
+    expect(getRegistered('Static axes', 300, false)!.defaultAxes).toEqual({
+      opsz: 14,
+    });
+    expect(getRegistered('Variable axes', 300, false)!.defaultAxes).toEqual({
+      wght: 300,
+    });
   });
 
   it('does not publish a conditional browser candidate from a retired registry generation', async () => {
@@ -620,9 +649,9 @@ describe('harfbuzzjs Font registry', () => {
     expect(entry!.family).toBe('Inter');
     expect(entry!.weight).toBe(400);
     expect(entry!.italic).toBe(false);
-    // Real Inter Variable TTF — hb.Face must report a non-zero upem (Inter is 2048).
+    // Real Inter Variable TTF: hb.Face must report a non-zero upem (Inter is 2048).
     expect(entry!.face.upem).toBeGreaterThan(0);
-    // hb.Font built from that face — cmap lookup for 'A' returns a glyph id.
+    // hb.Font built from that face: cmap lookup for 'A' returns a glyph id.
     const glyphA = entry!.font.glyph(0x41);
     expect(typeof glyphA).toBe('number');
     expect(glyphA!).toBeGreaterThan(0);
@@ -761,7 +790,7 @@ describe('harfbuzzjs Font registry', () => {
     expect(h1).toBe(h2);
     expect(h2).toBe(h3);
     // FontFace constructor + document.fonts.add invoked exactly once despite
-    // three concurrent callers — proves the in-flight coalescer.
+    // three concurrent callers: proves the in-flight coalescer.
     expect(fontFaceCtor).toHaveBeenCalledTimes(1);
     expect(documentFontsAdd).toHaveBeenCalledTimes(1);
   });
@@ -803,7 +832,7 @@ describe('harfbuzzjs Font registry', () => {
     // The first family is evicted; the rest remain.
     expect(getRegistered('Family0', 400, false)).toBeNull();
     expect(getRegistered(`Family${overflow - 1}`, 400, false)).not.toBeNull();
-    // document.fonts.delete fired exactly once — for the evicted FontFace.
+    // document.fonts.delete fired exactly once, for the evicted FontFace.
     expect(documentFontsDelete).toHaveBeenCalledTimes(1);
     const deletedFace = documentFontsDelete.mock.calls[0]![0] as FakeFontFace;
     expect(deletedFace.family).toBe('Family0');
@@ -849,7 +878,7 @@ describe('harfbuzzjs Font registry', () => {
       });
     }
 
-    // No eviction — the doc's full working set survives even though it
+    // No eviction: the doc's full working set survives even though it
     // exceeds the BASE cap.
     expect(documentFontsDelete).not.toHaveBeenCalled();
     for (let i = 0; i < docCount + 10; i++) {
@@ -871,7 +900,7 @@ describe('harfbuzzjs Font registry', () => {
     expect(getRegistered('Family0', 400, false)).toBeNull();
   });
 
-  it('dynamic cap respects HARD_CAP — pathological docs hit the ceiling', async () => {
+  it('dynamic cap respects HARD_CAP: pathological docs hit the ceiling', async () => {
     const {
       registerFont,
       getRegistered,
@@ -891,7 +920,7 @@ describe('harfbuzzjs Font registry', () => {
       });
     }
 
-    // Exactly HARD_CAP entries remain — the rest were evicted oldest-first.
+    // Exactly HARD_CAP entries remain: the rest were evicted oldest-first.
     let remaining = 0;
     for (let i = 0; i < 250; i++) {
       if (getRegistered(`Family${i}`, 400, false) !== null) remaining += 1;

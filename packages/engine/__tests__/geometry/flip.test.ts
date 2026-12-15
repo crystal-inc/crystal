@@ -11,7 +11,7 @@ import {
   type Affine2D,
 } from '../../src/geometry/affine';
 
-describe('flipTransform — canonical stored representation', () => {
+describe('flipTransform: canonical stored representation', () => {
   it('updates orientation and the mirror bit along either axis', () => {
     for (const [axis, flipped, input, rotation] of [
       ['horizontal', false, 0, 0],
@@ -35,7 +35,7 @@ describe('flipTransform — canonical stored representation', () => {
   });
 });
 
-describe('flipTransform — identities', () => {
+describe('flipTransform: identities', () => {
   it('flipping twice along the same axis returns to identity', () => {
     const start = { flipHorizontal: false, rotation: 30, skew: 0 };
     const twiceH = flipTransform(
@@ -61,7 +61,7 @@ describe('flipTransform — identities', () => {
   });
 });
 
-describe('flipTransform — skew', () => {
+describe('flipTransform: skew', () => {
   it('negates positive and negative skew on both axes', () => {
     for (const axis of ['horizontal', 'vertical'] as const) {
       expect
@@ -83,7 +83,7 @@ describe('flipTransform — skew', () => {
     }
   });
 
-  it('is an involution on skew — flipping twice restores it, having actually moved it once', () => {
+  it('is an involution on skew, flipping twice restores it, having actually moved it once', () => {
     const start = { flipHorizontal: false, rotation: 17, skew: 22 };
     const once = flipTransform(start, 'horizontal');
     // Pin the INTERMEDIATE too: an involution assertion alone is satisfied by a
@@ -102,7 +102,7 @@ describe('flipTransform — skew', () => {
       { flipHorizontal: false, rotation: 0 },
       'horizontal',
     );
-    // `toBe` is `Object.is`, so this also rejects `-0` — the value unary
+    // `toBe` is `Object.is`, so this also rejects `-0`: the value unary
     // negation would have produced.
     expect(out.skew).toBe(0);
     expect(
@@ -128,7 +128,7 @@ describe('flipTransform — skew', () => {
 });
 
 /**
- * Reflect an affine about the point `(cx, cy)` — `T(c) ∘ diag(±1, ∓1) ∘ T(-c)`
+ * Reflect an affine about the point `(cx, cy)`: `T(c) ∘ diag(±1, ∓1) ∘ T(-c)`
  * composed onto `m`. This is what "the user flipped the shape in place" means
  * geometrically, expressed WITHOUT reference to the stored representation, so
  * comparing against it tests the stored form rather than restating it.
@@ -151,10 +151,10 @@ function reflectAboutPoint(
   };
 }
 
-describe('flipTransform — the stored result IS the mirrored matrix', () => {
+describe('flipTransform: the stored result IS the mirrored matrix', () => {
   // `flipTransform` returns a representation; only the matrix it decodes to is
   // observable. Every case below builds the mirrored matrix independently and
-  // requires the stored form to reproduce it exactly — which is what makes a
+  // requires the stored form to reproduce it exactly, which is what makes a
   // wrong skew sign (or a skew passed through unchanged) fail here, where the
   // representation-level assertions above could only restate the formula.
   const cases = [
@@ -233,7 +233,7 @@ describe('flipTransform — the stored result IS the mirrored matrix', () => {
   });
 });
 
-describe('visualToStoredCorner — maps a box-corner index to the stored radius index', () => {
+describe('visualToStoredCorner: maps a box-corner index to the stored radius index', () => {
   // Stored corner order is [TL, TR, BR, BL] = indices [0, 1, 2, 3].
   // A horizontal flip mirrors WHICH stored radius paints at each box corner
   // (the box corners themselves don't move), so visual TL ↔ stored TR, etc.

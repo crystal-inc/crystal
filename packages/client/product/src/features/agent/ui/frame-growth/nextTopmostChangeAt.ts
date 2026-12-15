@@ -121,7 +121,7 @@ const isZero = (rates: Poly, length: number) =>
 
 /**
  * Earliest time after `now` at which `leaderId` stops being the topmost of
- * `boards` (clipped top, then left, then list order — a stable sort); Infinity
+ * `boards` (clipped top, then left, then list order: a stable sort); Infinity
  * when it cannot. Only a growing board can overtake: clipped keys only decrease.
  */
 export function nextTopmostChangeAt(

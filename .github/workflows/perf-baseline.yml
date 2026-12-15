@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 # A cancelled recording leaves a gap in the orphan branch's history that
-# every later comparison has to fall back past — never cancel mid-run.
+# every later comparison has to fall back past, never cancel mid-run.
 concurrency:
   group: perf-baseline
   cancel-in-progress: false
@@ -35,7 +35,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version-file: .node-version
           cache: pnpm
 
       - name: Install
@@ -82,7 +82,7 @@ jobs:
           git -C "$DIR" add "baselines/${SHA}.json"
 
           if git -C "$DIR" diff --cached --quiet; then
-            echo "baseline ${SHA} already recorded — nothing to commit"
+            echo "baseline ${SHA} already recorded. Nothing to commit"
           else
             git -C "$DIR" -c user.name="github-actions[bot]" \
                 -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

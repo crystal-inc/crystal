@@ -1,0 +1,89 @@
+O Crystal é um app para Mac. Ele roda em Macs com Apple Silicon ou Intel, guarda arquivos locais em uma biblioteca no seu disco, trabalha com esses arquivos sem conexão e se atualiza sozinho.
+
+## Requisitos
+
+| Requisito  | Detalhes                          |
+| ---------- | --------------------------------- |
+| Computador | Um Mac com Apple Silicon ou Intel |
+| Sistema    | macOS 13 Ventura ou mais recente  |
+| Conta      | Uma conta do Crystal para entrar  |
+
+Ainda não há versão para Windows.
+
+## Instale o Crystal
+
+<Steps>
+
+1. Acesse a [página de download](/download). Ela oferece a versão para o seu Mac, por exemplo **Download for Apple Silicon**. Para escolher a outra versão, clique em **Other version**; se a página não conseguir identificar qual Mac você tem, clique em **Choose your Mac version**.
+2. Abra a imagem de disco baixada.
+3. Arraste o Crystal para a pasta Aplicativos.
+4. Abra o Crystal a partir de Aplicativos e entre na sua conta.
+
+</Steps>
+
+Se você entrar com a conta de um provedor, o Crystal abre seu navegador para concluir o login e depois traz você de volta ao app.
+
+## Onde seus arquivos ficam
+
+O Crystal é um app local. Seus arquivos ficam em uma biblioteca no seu Mac, abrem sem conexão e não são guardados nos servidores do Crystal nem compartilhados com ninguém. Eles são salvos enquanto você trabalha; não existe comando Save. Veja [Arquivos e páginas](/docs/files/files-and-pages).
+
+A biblioteca fica no seu Mac, na pasta de dados do aplicativo do Crystal, não em um cache de navegador. Cada edição é gravada no disco assim que você a faz, e o Crystal mantém cópias de recuperação verificadas da biblioteca ao lado dela.
+
+Sair da conta, limpar os caches do Crystal ou desinstalar o app não apaga a biblioteca. Nada protege contra a perda do próprio disco ou contra a exclusão manual dessa pasta, então, para trabalhos importantes, mantenha também uma cópia separada: exporte o arquivo como arquivo `.crystal`; veja [Exportação](/docs/files/export).
+
+Para abrir um arquivo `.crystal` no Crystal, importe-o pelo dashboard com **Import .crystal**; veja [Importação](/docs/files/import).
+
+## Trabalhando offline
+
+Se o Crystal não consegue acessar os servidores ao iniciar, ele abre a última biblioteca local que você usou, com a mensagem "Opening local files…". Você pode abrir, editar e criar arquivos normalmente.
+
+**Import from web** captura a página com o Crystal no seu Mac.
+
+## Atualizações
+
+O Crystal verifica novas versões sozinho e as baixa em segundo plano. Quando uma está pronta, você vê "Update ready. Restart the app to use the new version." Clique em **Restart now** para passar a usá-la, ou continue trabalhando e ela será aplicada da próxima vez que você abrir o Crystal.
+
+## O agente integrado
+
+O agente do app para Mac trabalha nos seus arquivos pelo Claude Code ou pelo Codex rodando no seu Mac, conectados com o seu próprio plano do Claude ou do ChatGPT. O Crystal instala e prepara o que o agente precisa em segundo plano. O conteúdo dos seus arquivos fica no seu Mac. Veja [O agente integrado](/docs/agents/built-in-agent), ou [Conecte seu próprio agente](/docs/agents/connect-your-agent) para usar o Claude Code, o Cursor ou outro cliente MCP.
+
+## Solução de problemas
+
+### O Crystal diz que não conseguiu gravar um arquivo local
+
+Se o Crystal não consegue gravar no disco, ele para e diz o motivo: "Your disk is full.", "Crystal cannot write to this local library." ou "Crystal could not finish writing this local file." O trabalho feito até ali fica na memória.
+
+<Steps>
+
+1. Libere espaço em disco ou resolva o que está impedindo a gravação.
+2. Clique em **Retry storage**.
+3. Se o armazenamento continuar indisponível, clique em **Export recovery copy** e salve a cópia em outro lugar, como outro disco.
+
+</Steps>
+
+Mantenha o Crystal aberto até a nova tentativa ou a cópia de recuperação dar certo.
+
+### "This local library couldn't be opened"
+
+O Crystal deixa seus arquivos originais como estavam. Tente de novo e reinicie o Crystal se continuar acontecendo. Quando existem cópias de recuperação verificadas, a tela as lista, e você pode abrir uma delas como biblioteca separada. **Show library in Finder** abre a pasta onde a biblioteca está guardada.
+
+### "Couldn't restart. Close and reopen the app to update."
+
+**Restart now** não conseguiu reabrir o Crystal. Feche o Crystal e abra de novo; a atualização é aplicada quando ele iniciar.
+
+<Callout kind='tip' title='Faça backup do que importa'>
+  A biblioteca local sobrevive a saídas da conta e reinstalações, mas não à
+  perda do disco. De tempos em tempos, exporte uma cópia `.crystal` dos arquivos
+  importantes e guarde-a em outro lugar.
+</Callout>
+
+## E agora?
+
+<Related
+  pages={[
+    'files/files-and-pages',
+    'files/import',
+    'files/export',
+    'agents/built-in-agent',
+  ]}
+/>

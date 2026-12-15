@@ -1,15 +1,16 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { localPositionUnderParent } from '../geometry';
+import { localPoseUnderParent } from '../geometry';
 /**
- * Reparent a node while preserving its absolute world position and physical
- * layout-child sizing. Resolves the local transform under `newParentId`, then
- * preserves the current physical-axis sizing when parent directions differ.
+ * Reparent a node while preserving its world placement: position AND
+ * orientation. Under a new parent oriented differently from the old one
+ * (rotated, skewed or mirrored), the node's own rotation/skew/flip are
+ * re-derived so it does not turn on screen (`localPoseUnderParent`).
  *
  * Used by wrap/unwrap/absorb operations and layer-drag reparenting where
  * the user's mental model is "this stays where I see it, just gets a new
  * parent."
  *
- * The target position is resolved BEFORE the move: `localPositionUnderParent`
+ * The target pose is resolved BEFORE the move: `localPoseUnderParent`
  * reads the node's current placement, which the move itself would change.
  */
 export function moveNodePreservingWorldPosition(
@@ -21,7 +22,7 @@ export function moveNodePreservingWorldPosition(
   const node = graph.getNode(nodeId);
   if (!node) return;
 
-  const local = localPositionUnderParent(graph, nodeId, newParentId);
+  const pose = localPoseUnderParent(graph, nodeId, newParentId);
   graph.moveNode(nodeId, newParentId, index);
-  graph.updateComponent(nodeId, 'transform', { x: local.x, y: local.y });
+  graph.updateComponent(nodeId, 'transform', pose);
 }

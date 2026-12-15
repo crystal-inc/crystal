@@ -1,6 +1,6 @@
 /**
  * A confirmation opened over an overlay holds that overlay open until it is
- * answered — and lets go when it is answered or when its asker goes away, so
+ * answered, and lets go when it is answered or when its asker goes away, so
  * the overlay can never be left unclosable.
  */
 import { afterEach, describe, expect, it } from 'vitest';

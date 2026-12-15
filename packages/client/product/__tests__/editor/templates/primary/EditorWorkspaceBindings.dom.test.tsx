@@ -3,10 +3,6 @@ import { createWorkspaceDocumentService } from '@/features/workspace-runtime/wor
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
 import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
 import { env } from '@/env';
-vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
-  useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
-}));
-
 // Account chrome is outside these workspace acquisition assertions.
 vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
   AccountMenu: () => null,
@@ -76,10 +72,6 @@ vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
     emptyReason: 'no-sets' as const,
   }),
 }));
-vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
-  // Autocomplete is separate from the shell acquisition lifecycle.
-  CanvasAutocomplete: () => null,
-}));
 vi.mock('@/features/editor/core/hooks', () => ({
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,
@@ -114,9 +106,6 @@ vi.mock('@/features/editor/ui/editor', () => ({
     Content: ({ children }: { children: ReactNode }) => children,
     Canvas: () => null,
   },
-}));
-vi.mock('@/features/editor/templates/primary/Sidebar', () => ({
-  Sidebar: () => null,
 }));
 vi.mock('@/features/editor/templates/primary/Toolbar', () => ({
   PrimaryToolbar: () => null,
@@ -180,11 +169,7 @@ async function renderEditorAheadOfItsCatalog() {
         })}
       >
         <WorkspacePreviewRuntimeProvider service={previewService()}>
-          <EditorTabsProvider
-            ownerId='workspace-bindings-test'
-            createCanvas={() => null}
-            createBrowser={() => null}
-          >
+          <EditorTabsProvider ownerId='workspace-bindings-test'>
             <PrimaryLayout workspaceId={workspaceId} />
           </EditorTabsProvider>
         </WorkspacePreviewRuntimeProvider>
@@ -226,7 +211,7 @@ describe('editor workspace bindings', () => {
     const view = await renderEditorAheadOfItsCatalog();
     const subscribeRevision = vi.mocked(view.doc.subscribeRevision);
 
-    // The editor is on screen with neither acquisition — it must never wait
+    // The editor is on screen with neither acquisition. It must never wait
     // for storage that its own document does not live in.
     expect(
       await screen.findByRole('region', { name: 'Editor shell' }),

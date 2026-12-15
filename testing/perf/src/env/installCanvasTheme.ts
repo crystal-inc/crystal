@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 /**
- * jsdom never loads the product stylesheet, and `getTheme()` throws without `--selection` —
+ * jsdom never loads the product stylesheet, and `getTheme()` throws without `--selection`:
  * the accent that rides the chrome wire. Read it from the product's published `styles.css`
  * so this host cannot drift from the running app, as the product's own DOM-test setup does.
  */

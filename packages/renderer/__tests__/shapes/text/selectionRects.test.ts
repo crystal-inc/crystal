@@ -135,7 +135,7 @@ describe('buildSelectionRects', () => {
     );
     const empty = layout.lines[0]!;
     // For an empty paragraph pmStart === pmEnd; a "collapsed" selection
-    // is `[]`. We make from/to span pmStart..pmStart+0 — i.e. expanded
+    // is `[]`. We make from/to span pmStart..pmStart+0, i.e. expanded
     // by a single position offset into the empty line which our spec
     // treats as "the empty line is selected".
     // Use the empty line's pmStart with to slightly larger; the helper

@@ -1,19 +1,20 @@
 import { z } from 'zod';
+import type { BrowserExecution } from '../browser';
 import {
-  BrowserWorkspaceInputSchema,
-  BrowserExecutionSchema,
-  type BrowserWorkspaceInput,
-  type BrowserExecution,
-} from '../browser';
+  admitBrowserExecution,
+  admitBrowserInput,
+  type BrowserWireInput,
+} from '../compatibility/browser/index';
 export const BrowserCallSchema = z
   .object({
     workspaceId: z.string().min(1).max(512),
     operationId: z.string().min(1).max(512),
-    input: z.custom<BrowserWorkspaceInput>(
-      (value) => BrowserWorkspaceInputSchema.safeParse(value).success,
+    // Passed on as received: the executor admits older shapes.
+    input: z.custom<BrowserWireInput>(
+      (value) => admitBrowserInput(value) !== null,
     ),
   })
   .strict();
-export const BrowserExecutionWireSchema = z.custom<BrowserExecution>(
-  (value) => BrowserExecutionSchema.safeParse(value).success,
-);
+export const BrowserExecutionWireSchema = z
+  .custom<BrowserExecution>((value) => admitBrowserExecution(value) !== null)
+  .transform((value) => admitBrowserExecution(value)!);

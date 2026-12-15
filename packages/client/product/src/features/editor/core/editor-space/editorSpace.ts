@@ -1,4 +1,3 @@
-import type { StoredWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
 import type { CanvasSession } from '../workspace/canvasSession';
 
 /** Content identities belong to the editor container, independently of document/rendering types. */
@@ -6,18 +5,6 @@ export interface EditorResourceDescriptor {
   readonly kind: string;
   readonly key: string;
 }
-export interface CanvasResourceDescriptor extends EditorResourceDescriptor {
-  readonly kind: 'canvas';
-  readonly workspaceId: string;
-  readonly reference?: StoredWorkspaceRef;
-  readonly pageId?: string;
-}
-export function canvasPageResource(resource: EditorResourceDescriptor) {
-  if (resource.kind !== 'canvas') return;
-  const canvas = resource as CanvasResourceDescriptor;
-  if (canvas.pageId !== undefined) return { ...canvas, pageId: canvas.pageId };
-}
-
 export interface EditorViewDescriptor<
   Resource extends EditorResourceDescriptor = EditorResourceDescriptor,
 > {
@@ -28,41 +15,11 @@ export interface EditorViewDescriptor<
 
 export type EditorCommand = 'undo' | 'redo';
 
-/** A Browser tab's capture source, with the pane size its element captures lay out at. */
-export type BrowserTabCapturer = Pick<
-  import('@/platform/BrowserHost').BrowserHost,
-  'capturePage'
-> & {
-  pane(): { width: number; height: number; pixelRatio: number };
-};
-
 export interface EditorContentAdapter {
   readonly descriptor: EditorViewDescriptor;
   readonly signal: AbortSignal;
   /** Optional canvas inspection capability; other content leaves this absent. */
   readonly canvasSession?: () => CanvasSession | undefined;
-  readonly browser?: {
-    readonly workspaceId?: string;
-    readonly codeProject?: { readonly id: string; readonly name: string };
-    getSnapshot(): import('@/platform/BrowserHost').BrowserState;
-    getSession(): import('@/platform/BrowserHost').BrowserSession | null;
-    /** Captures this tab's page from its prewarmed work while its view is mounted. */
-    getCapturer?(): BrowserTabCapturer | null;
-    ensureSession?(): void;
-    refreshPreview?(
-      document: import('@/platform/BrowserHost').BrowserHtmlDocument,
-    ): void;
-    subscribe(listener: () => void): () => void;
-  };
-  /** Type-specific restorable UI payload; the container never interprets its contents. */
-  readonly captureViewState?: () => unknown;
-  readonly subscribeViewState?: (changed: () => void) => () => void;
-  /** Observable content chrome. Snapshot identity stays stable until its fields change. */
-  readonly getMetadata?: () => {
-    readonly title: string;
-    readonly loading?: boolean;
-  };
-  readonly subscribeMetadata?: (changed: () => void) => () => void;
   readonly commands: Partial<Record<EditorCommand, () => Promise<void>>>;
   /** Release only this content's mounted resources, never another view or its canonical data. */
   release(): void;
@@ -71,7 +28,7 @@ export interface EditorContentAdapter {
   handleKeydown?(event: KeyboardEvent): void;
 }
 
-/** One container can own arbitrary view/pane identities; only the current main pane is mounted today. */
+/** One container owns the editor's view identities and which one receives commands. */
 export function createEditorSpace() {
   const views = new Map<string, EditorContentAdapter>();
   let focusedViewId: string | null = null;

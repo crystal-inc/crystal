@@ -1,0 +1,192 @@
+令牌（token）是有名称的数值，比如颜色、间距和字号，你可以在整个设计中复用它们，并在一处统一修改。把图层的填充绑定到 `color.surface`，它就会跟随这个令牌：编辑令牌，所有绑定它的图层都会更新。
+
+令牌存放在集合（set）中，主题（theme）决定使用哪些集合。这样一份设计无需重画，就能在浅色和深色之间、或在不同品牌之间切换。一个数值只要出现在不止一处，就该用令牌；设计系统中有名字的数值更是如此：品牌色、间距阶梯、字号阶梯、圆角。
+
+## 令牌、集合与主题
+
+| 术语                      | 含义                                                         | 示例                              |
+| ------------------------- | ------------------------------------------------------------ | --------------------------------- |
+| **Token**（令牌）         | 一个名称和一个特定类型的值。                                 | `spacing.md` = `16`               |
+| **Set**（集合）           | 一组一起启用或停用的令牌。                                   | Core、Light、Dark                 |
+| **Theme**（主题）         | 对使用哪些集合的一种选择。                                   | Light 使用 Core 和 Light          |
+| **Theme group**（主题组） | 互为替代的多个主题。每个组同一时间只有一个主题处于激活状态。 | 一个包含 Light、Dark 的 “Mode” 组 |
+
+名称用点号来分组，比如 `spacing.md` 或 `color.text.muted`。面板会把这些分组显示为标题。
+
+<Figure
+  id='tokens-panel'
+  alt='Tokens 面板：主题标签 Light、Dark 和 Add theme；一个 Search tokens 搜索框；令牌分组 Color（accent、muted、surface、text）、Spacing（lg 24、md 16、sm 8、xl 40）、Font size（body 16、display 32、title 24）、Font family（body Inter）和 Font weight（body 400、strong 600）；以及一个 Add token type 按钮。'
+  caption='Tokens 面板按类型列出令牌。顶部的标签用于选择当前主题。'
+/>
+
+## 快速开始
+
+打开编辑器左侧的 **Tokens** 面板。在没有令牌的文件中，你有两个选择：
+
+- **Create first token**：从零开始。
+- **Add tokens from a preset**：从现成的体系开始：**Crystal Basics**、**Tailwind**、**Radix Colors** 或 **shadcn/ui**。
+
+## 创建令牌
+
+<Steps>
+
+1. 在 **Tokens** 面板中点击 **Add token**，或点击某个类型标题旁的 **+**，添加该类型的令牌。
+2. 如果还没选类型，先选一个。最常用的类型直接显示；**More** 列出其余类型。
+3. 输入名称，比如 `color.brand` 或 `spacing.lg`。
+4. 输入数值，也可以加上描述。
+5. 选择它所属的 **Set**，然后确认。
+
+</Steps>
+
+要添加面板中尚未显示的类型，点击列表底部的 **Add token type**。
+
+你也可以用已有的数值创建令牌。在属性面板中右键点击某个字段，选择 **Create token from value**。
+
+### 令牌类型
+
+| 类别 | 类型                                                                                         |
+| ---- | -------------------------------------------------------------------------------------------- |
+| 颜色 | Color                                                                                        |
+| 尺寸 | Sizing、Spacing、Border radius、Stroke width、Dimension、Number、Opacity                     |
+| 文字 | Font family、Font size、Font weight、Line height、Letter spacing、Text case、Text decoration |
+| 复合 | Typography、Effect、Stroke                                                                   |
+| 其他 | Boolean，绑定到图层的可见性                                                                  |
+
+复合令牌是由多个部分组成的完整样式。Typography 令牌包含字体族、字号、字重、行高等，每个部分都可以指向各自的令牌。
+
+## 引用其他令牌并进行计算
+
+一个值可以用花括号加名称的方式指向另一个令牌。被引用的令牌变化时，所有由它派生的令牌都会跟着变。
+
+| 值                          | 结果                         |
+| --------------------------- | ---------------------------- |
+| `{spacing.base}`            | 与 `spacing.base` 相同的值   |
+| `{spacing.base} * 2`        | `spacing.base` 的两倍        |
+| `{radius.md} + 4`           | 比 `radius.md` 大 4          |
+| `round({font.base} * 1.25)` | 缩放后的尺寸，四舍五入为整数 |
+| `max({spacing.sm}, 8)`      | 两者中较大的那个             |
+
+数字可以带单位 `px`、`rem`、`em` 和 `%`。你可以使用 `+`、`-`、`*` 和 `/`，以及函数 `round`、`roundTo`、`floor`、`ceil`、`abs`、`min`、`max`、`pow`、`clamped`、`lerp` 和 `norm`。
+
+颜色令牌还可以通过修饰符从另一种颜色派生：**Lighten**、**Darken**、**Alpha** 或 **Mix**。
+
+## 把令牌应用到图层
+
+根据你从哪里开始，有三种方式。
+
+**从 Tokens 面板。** 选中一个或多个图层，然后点击某个令牌。如果令牌可以用于不止一个属性，比如一种颜色既可以作填充也可以作描边，就右键点击它，从菜单顶部的应用选项中选择。
+
+**从属性字段。** 把指针悬停在属性面板的某个字段上，点击其标签旁的小令牌按钮；或右键点击该字段，选择 **Bind token…**。在字段中输入 `{` 作为第一个字符，也会打开令牌选择器。
+
+**从颜色选择器。** 打开填充的颜色选择器，切换到它的 **Tokens** 标签页。
+
+<Figure
+  id='token-bound-fill'
+  alt='颜色绑定到令牌的 Fill 区域：原本显示十六进制值的位置变成一个写着 surface 的标签，不透明度 100%。'
+  caption='绑定到 surface 令牌的填充。标签取代了十六进制值。'
+/>
+
+已绑定的字段显示令牌名称，而不是数值。要解除绑定，选中图层，然后在 Tokens 面板中点击该令牌上的 **×**。应用于当前选择的令牌会在那里被标出。
+
+### 令牌的其他操作
+
+在面板中右键点击令牌：
+
+| 菜单项          | 作用                   |
+| --------------- | ---------------------- |
+| **Edit**        | 打开令牌编辑器         |
+| **Duplicate**   | 创建一个可重命名的副本 |
+| **Copy name**   | 复制令牌的完整名称     |
+| **Move to set** | 把令牌移到另一个集合   |
+| **Delete**      | 删除令牌               |
+
+双击令牌，或按住 <Kbd keys='⌘' /> 点击它，可以只编辑而不应用。没有选中任何内容时，直接点击也会进入编辑。
+
+## 用集合整理令牌
+
+集合是一组令牌，比如 Core、Light 或 Dark。面板可以显示所有集合，也可以只筛选显示其中一个；你还可以在 **List** 视图和 **Table** 视图之间切换。
+
+在每个主题中，每个集合都处于以下三种状态之一：
+
+| 状态          | 含义                                         |
+| ------------- | -------------------------------------------- |
+| **Included**  | 集合中的令牌处于使用状态，可以应用。         |
+| **Reference** | 其他令牌可以引用它们，但你不能直接应用它们。 |
+| **Off**       | 集合未被使用。                               |
+
+Reference 状态适合存放原始颜色色板：`blue.500` 放在一个引用集合中，而像 `color.accent` 这样的语义令牌放在一个已包含的集合中并指向它。设计师应用的是 `color.accent`，而不是原始值。
+
+当两个已包含的集合定义了同名令牌时，只有其中一个提供数值。该令牌的提示会显示 **Overridden by set**，并写明胜出的集合。
+
+## 设置主题
+
+<Steps>
+
+1. 在 **Tokens** 面板中点击 **Add theme**。
+2. 填写 **Name**，例如 “High contrast”。
+3. 可以选择把它放进某个 **Group**。同一组中的主题互为替代，比如 “Mode” 组中的 Light 和 Dark。
+4. 在 **Sets used by this theme** 下，把每个集合设为 **Included**、**Reference only** 或 **Off**。
+5. 点击 **Create theme**。
+
+</Steps>
+
+在 Tokens 面板顶部选择当前主题，整个文档就会随之切换。
+
+**Table** 视图是管理集合和主题、对比主题的地方。在 **Compare themes** 中选择一个主题组，就能看到每个主题一列，每个令牌在各主题下的值一目了然。
+
+### 让设计的一部分使用另一个主题
+
+选中一个图层（比如画框），在它的 **Appearance** 区域中为它选择一个主题。该图层及其内部的所有内容都会按这个主题解析令牌，文档的其余部分则保持当前主题。再次选择同一个主题，即可恢复为继承。
+
+<Figure
+  id='theme-picker'
+  alt='选中画框的 Appearance 区域：不透明度 100%，圆角 16，以及设为 Light 的主题菜单。'
+  caption='Appearance 中的主题菜单。可以用它在浅色页面上并排展示一张深色卡片。'
+/>
+
+## 导入和导出令牌
+
+**Import tokens** 读取 W3C Design Tokens 格式的 JSON 文件、Tokens Studio 导出文件或 Crystal 令牌文件。在做任何改动之前，它会先显示文件中包含多少个令牌、集合和主题组，并询问你如何导入：
+
+- **Merge**：把它们添加到你已有的令牌中。
+- **Replace**：删除当前的令牌、集合和主题，改用文件中的。
+
+**Export tokens** 会把文件中的所有令牌保存为 `tokens.crystal.json`。
+
+要以 W3C Design Tokens JSON 查看某个集合，打开 **More token options**（**⋯**），选择 **JSON view**。你可以在那里复制它。
+
+## 疑难解答
+
+令牌的提示会告诉你它出了什么问题。在 Tokens 面板中把指针悬停在令牌上即可查看。
+
+### 令牌显示“missing”
+
+它的值引用了一个找不到的令牌名称。检查花括号中名称的拼写，并确认它指向的令牌仍然存在。
+
+### 令牌显示“reference cycle”
+
+两个或多个令牌形成了循环引用，比如 `a` 指向 `b`，而 `b` 又指向 `a`。把其中一个改成普通数值。
+
+### 令牌显示“invalid value”
+
+数值与令牌的类型不符，或者计算中使用了不受支持的内容。对照上面的列表检查单位和函数名称。
+
+### 无法应用令牌
+
+在当前主题中，它所在的集合处于关闭或引用状态。提示会说明是哪一种。在主题中包含该集合，或者应用一个引用了它的令牌。
+
+<Callout kind='tip' title='令牌与智能体'>
+  [内置智能体](/docs/agents/built-in-agent)同样支持令牌。它
+  可以在你的集合中创建令牌，并把它绘制的图层绑定到这些令牌上。
+</Callout>
+
+## 接下来看什么？
+
+<Related
+  pages={[
+    'editor/components',
+    'editor/frames-and-auto-layout',
+    'agents/built-in-agent',
+    'files/export',
+  ]}
+/>

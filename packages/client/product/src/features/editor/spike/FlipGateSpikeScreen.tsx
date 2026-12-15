@@ -6,15 +6,15 @@
  * three, in a REAL browser, on `RenderCoreCanvasEngine` driving a real
  * `WorkspaceDoc` with a text node:
  *
- *   - Axis 2 — caret latency: input→caret-paint p50/p95/p99 (gate p95 < 20ms) +
+ *   - Axis 2 (caret latency): input→caret-paint p50/p95/p99 (gate p95 < 20ms) +
  *     FIRST-FRAME correctness (the painted text actually changed on the first
  *     edit frame, not just "low latency on a frame that painted nothing").
- *   - Axis 3 — IME functional: drive a contenteditable's composition events
+ *   - Axis 3 (IME functional): drive a contenteditable's composition events
  *     (CJK / dead-key / emoji) and confirm the committed text lands in the doc
  *     AND render-core repaints it. Composition events are SIMULATED (a real OS
- *     IME isn't drivable headlessly) — a PASS proves the composition→doc→repaint
+ *     IME isn't drivable headlessly): a PASS proves the composition→doc→repaint
  *     PIPELINE; the OS-IME leg is noted as hand-verify.
- *   - Axis 4 — frame-pacing: rAF inter-frame delta distribution (% < 16.7ms),
+ *   - Axis 4 (frame-pacing): rAF inter-frame delta distribution (% < 16.7ms),
  *     LoAF count + durations, the render-core Partial-RATIO carve-out (a Partial
  *     frame is timesliced work continuing, NOT a dropped frame), and the IDLE
  *     test (no input → 0 frames, the render-on-demand discipline).
@@ -22,21 +22,21 @@
  * Instrumentation point: the harness WRAPS the loaded render-core `render`
  * function BEFORE handing the handle to `createRenderCoreEngine`, so every
  * `core.render(now, budget)` call the engine makes is timestamped with its
- * outcome code + the per-frame `instanceRebakes` (9b.11) — no engine edits.
+ * outcome code + the per-frame `instanceRebakes` (9b.11): no engine edits.
  * A keypress marks `performance.now()`; the next wrapped render after that mark
  * (with the edit in the delta) closes the latency window. rAF deltas + a LoAF
  * `PerformanceObserver` feed the pacing reducer.
  *
  * The pure reducers (`@repo/renderer/render-core/instrumentation/flipGateMetrics`) turn the raw
  * samples into the scorecard on `window.__FLIP_GATE__`, mirroring 9c's
- * `window.__SHADOW_SSIM__`. ZERO user risk — dev-only verification route.
+ * `window.__SHADOW_SSIM__`. ZERO user risk: dev-only verification route.
  *
- * MEASURED VERDICT (9d.3 — faithful re-run, ALL FOUR AXES PASS):
+ * MEASURED VERDICT (9d.3: faithful re-run, ALL FOUR AXES PASS):
  *   - caret: p50≈8.3 / p95≈9.1 / p99≈9.2ms (gate 20ms), first-frame OK.
  *   - IME: cjk / dead-key / emoji all PASS (committed === expected + repaint).
  *   - pacing: 100% < 16.7ms, 0 Partial, 0 idle frames.
  * The 9d.1 first run reported caret (p95≈69ms, first-frame WRONG) + IME FAIL.
- * TWO root causes — BOTH real, neither "the engine can't do text":
+ * TWO root causes, BOTH real, neither "the engine can't do text":
  *   1. HARNESS GAP: the minimal `CanvasStateProvider` here never bridged the
  *      SceneGraph to the engine's wake. Production's `stateProvider.subscribe`
  *      covers the scene because `attachSceneGraph` bumps `useSceneStore` on every
@@ -46,12 +46,12 @@
  *      wait). FIX: bridge `graph.subscribeAll → fire()` (see the init block).
  *   2. FORK BUG (DeltaSerializerV2 double-drain): `getRecentNodeChanges()` is a
  *      DRAIN-ONCE accumulator. `DirtyTracker.poll()` drains it, THEN
- *      `serializeIncremental()` drained it AGAIN — getting an EMPTY set, silently
+ *      `serializeIncremental()` drained it AGAIN, getting an EMPTY set, silently
  *      dropping every committed edit (text never re-rasterized → first-frame +
  *      IME repaint false). FIX: the engine hands the tracker's flushed node-id
  *      set to `serializeIncremental(changedIds)` (single shared drain). This bug
  *      was latent because drags go through PRESENCE (the bridge), not the
- *      committed-delta path — the serializer's incremental had never been
+ *      committed-delta path: the serializer's incremental had never been
  *      exercised through the engine's DirtyTracker for a real graph edit.
  * The harness + reducers are unchanged from 9d.1; only the wake wiring (1) lives
  * here. (2) is a renderer fix. The gate is wired to RE-MEASURE, not hand-tuned.
@@ -99,7 +99,7 @@ const CANVAS_H = 400;
 const CARET_EDITS = 40;
 /** How many rAF frames to sample for the pacing readout (under active edits). */
 const PACING_FRAMES = 120;
-/** Idle-test window (ms) with NO input — must produce 0 frames. */
+/** Idle-test window (ms) with NO input: must produce 0 frames. */
 const IDLE_WINDOW_MS = 600;
 
 /** The single typography mark every harness run carries (Inter 28px). */
@@ -126,11 +126,11 @@ interface FlipGateGlobal {
   ready: boolean;
   /** Run all three measured axes, assemble + stash the scorecard, resolve it. */
   runGate?: () => Promise<FlipGateScorecard>;
-  /** Diagnostics probe — set a text, settle, return the painted-region luma sig. */
+  /** Diagnostics probe: set a text, settle, return the painted-region luma sig. */
   probeText?: (
     text: string,
   ) => Promise<{ text: string; lumaSig: number; nonZeroSamples: number }>;
-  /** Diagnostics — raw text setter (no settle, no pixel sampling); lets an external
+  /** Diagnostics: raw text setter (no settle, no pixel sampling); lets an external
    *  profiler replicate the pacing axis's exact edit cadence in isolation. */
   setText?: (text: string) => void;
   scorecard: FlipGateScorecard | null;
@@ -173,7 +173,7 @@ export function FlipGateSpikeScreen() {
     let activeGraph: SceneGraph | null = null;
     let activePageId = '';
     // Wakes the engine on every SceneGraph batch (the production scene-wake
-    // path the minimal provider otherwise omits — see the wiring below).
+    // path the minimal provider otherwise omits; see the wiring below).
     let graphUnsub: (() => void) | null = null;
     let viewport: ViewportState = { x: 0, y: 0, scale: 1 };
     let sceneSelection = createSceneSelection();
@@ -185,11 +185,11 @@ export function FlipGateSpikeScreen() {
     // FIRST record stamped after an edit; the pacing probe reads per-frame codes
     // (for the Partial carve-out) + instanceRebakes. `tilesRerastered` is the
     // authoritative "render-core repainted changed content this frame" signal
-    // (a tile whose content changed re-rasterized) — used for first-frame +
+    // (a tile whose content changed re-rasterized): used for first-frame +
     // IME-repaint correctness, which a glyph-pixel diff cannot carry reliably in
     // this minimal harness.
     // The last TS-side frame cost (TsEngineTiming.totalMs) from the metrics
-    // sink — emitted AFTER core.render of the same frame, so reading it on the
+    // sink: emitted AFTER core.render of the same frame, so reading it on the
     // next rAF (the pacing step) refers to that just-finished frame.
     let lastTsEngineTotalMs = 0;
     interface RenderRecord {
@@ -197,7 +197,7 @@ export function FlipGateSpikeScreen() {
       code: number;
       instanceRebakes: number;
       tilesRerastered: number;
-      /** Duration of the wasm `core.render` call (ms) — part of the frame WORK measurement. */
+      /** Duration of the wasm `core.render` call (ms): part of the frame WORK measurement. */
       wasmRenderMs: number;
     }
     let renderLog: RenderRecord[] = [];
@@ -317,12 +317,12 @@ export function FlipGateSpikeScreen() {
      * (a SYNCHRONOUS `transact` that bypasses the action queue), because that is
      * how a real keystroke writes the fragment: the production text editor's
      * `ySyncPlugin` writes the `Y.XmlFragment` via a plain synchronous
-     * `Y.transact` on each PM transaction — NOT through the async `doc.atomic`
+     * `Y.transact` on each PM transaction; NOT through the async `doc.atomic`
      * queue. Routing this probe through `doc.atomic` instead folded the
      * action-queue + persistence-flush latency (~50ms) into the caret number,
      * which is NOT on a keystroke's input→paint critical path. The SceneGraph
      * observer fires synchronously inside the transact, waking the engine the same
-     * frame — so the measured latency is genuine input→paint.
+     * frame, so the measured latency is genuine input→paint.
      */
     const setText = (text: string): void => {
       if (!doc || !activeGraph) return;
@@ -357,7 +357,7 @@ export function FlipGateSpikeScreen() {
      * Sample a BLOCK of device pixels across the text's paint region (several rows
      * through the text node's box) and return a cheap luma signature + a count of
      * non-background samples. A change in the signature after an edit proves
-     * render-core repainted the text — the FIRST-FRAME correctness probe, not just
+     * render-core repainted the text: the FIRST-FRAME correctness probe, not just
      * a latency number. The page background is 0x1e1e1e (≈30); a glyph pixel is
      * far brighter, so any glyph lands as a non-background sample.
      */
@@ -390,7 +390,7 @@ export function FlipGateSpikeScreen() {
     /**
      * Drive one edit and measure input→caret-paint latency. Marks `t0` at the
      * synthetic keypress, writes the edit SYNCHRONOUSLY (`setText` →
-     * `ephemeralLive`, the keystroke write path — the SceneGraph observer
+     * `ephemeralLive`, the keystroke write path: the SceneGraph observer
      * fires + wakes the engine in the same task), then watches rAFs and closes the
      * window on the first wrapped render stamped after `t0` (the wake → next rAF →
      * renderFrame → `core.render` painted). The gesture axis (also a synchronous
@@ -409,12 +409,12 @@ export function FlipGateSpikeScreen() {
         }),
       );
       const baseline = renderLog.length;
-      // Synchronous fragment write — the SceneGraph observer fires + wakes the
+      // Synchronous fragment write: the SceneGraph observer fires + wakes the
       // engine in this same task; the next rAF paints. This is the keystroke path.
       setText(text);
       // Wait for a render stamped after t0 (the wake → next rAF → renderFrame).
       // `repainted` = render-core re-rasterized at least one tile this frame (the
-      // edited text node's tile became dirty + re-painted) — the authoritative
+      // edited text node's tile became dirty + re-painted): the authoritative
       // "the committed text was repainted" signal.
       for (let i = 0; i < 8; i++) {
         await nextFrame();
@@ -427,12 +427,12 @@ export function FlipGateSpikeScreen() {
           return { ms: rec.at - t0, repainted };
         }
       }
-      // No render observed within the window — report the full wait as latency
+      // No render observed within the window: report the full wait as latency
       // (a pathological miss; surfaces as a huge p99 rather than silently 0).
       return { ms: performance.now() - t0, repainted: false };
     };
 
-    /** AXIS 2 — caret latency + first-frame correctness. */
+    /** AXIS 2: caret latency + first-frame correctness. */
     const measureCaret = async (): Promise<{
       latencies: number[];
       firstFrameCorrect: boolean;
@@ -451,7 +451,7 @@ export function FlipGateSpikeScreen() {
         const { ms, repainted } = await measureOneEdit(base);
         latencies.push(ms);
         // First edit frame: render-core must have re-rasterized the changed tile
-        // (a content change → a fresh raster) — first-frame correctness.
+        // (a content change → a fresh raster); first-frame correctness.
         if (i === 0) firstFrameCorrect = repainted;
       }
       logging = false;
@@ -481,7 +481,7 @@ export function FlipGateSpikeScreen() {
     };
 
     /**
-     * AXIS 4 — frame-pacing under active edits. Captures rAF inter-frame deltas
+     * AXIS 4: frame-pacing under active edits. Captures rAF inter-frame deltas
      * paired with each frame's render-core outcome (for the Partial carve-out) +
      * instanceRebakes, while a stream of edits keeps the loop awake.
      */
@@ -502,7 +502,7 @@ export function FlipGateSpikeScreen() {
             deltaMs: delta,
             frameType: lastRender ? lastRender.code : m ? m.frameType : null,
             instanceRebakes: m?.instanceRebakes ?? 0,
-            // Frame WORK (not the callback timestamp): TS stages + wasm render —
+            // Frame WORK (not the callback timestamp): TS stages + wasm render;
             // a direct measure of "does the work fit the budget" (p95 gate).
             workMs: lastRender
               ? lastRender.wasmRenderMs + lastTsEngineTotalMs
@@ -525,7 +525,7 @@ export function FlipGateSpikeScreen() {
     };
 
     /**
-     * AXIS 4 — idle test. With NO input for `IDLE_WINDOW_MS`, the render-on-demand
+     * AXIS 4: idle test. With NO input for `IDLE_WINDOW_MS`, the render-on-demand
      * loop must produce 0 frames. We count wrapped renders over the window (the
      * engine sleeps when the DirtyTracker has nothing pending). A non-zero count
      * is a busy-loop regression.
@@ -543,14 +543,14 @@ export function FlipGateSpikeScreen() {
     };
 
     /**
-     * AXIS 3 — IME matrix. Drives a composition sequence (start/update/end) on
+     * AXIS 3: IME matrix. Drives a composition sequence (start/update/end) on
      * the contenteditable for each path, applies the committed string to the doc,
      * and confirms render-core re-rasterized the changed tile (the
-     * composition→doc→repaint PIPELINE end-to-end). The composition is SIMULATED —
-     * a real OS IME isn't drivable headlessly — so a PASS verifies the PIPELINE,
+     * composition→doc→repaint PIPELINE end-to-end). The composition is SIMULATED
+     * (a real OS IME isn't drivable headlessly) so a PASS verifies the PIPELINE,
      * with the OS-IME leg flagged as hand-verify (`simulated: true`). `repainted`
      * is read from render-core's `tilesRerastered` (the same authoritative signal
-     * the caret first-frame check uses), NOT a glyph-pixel diff — the latter is
+     * the caret first-frame check uses), NOT a glyph-pixel diff: the latter is
      * hostage to this minimal harness's font-atlas wiring; the metric is not.
      */
     const measureIme = async (): Promise<ImePathResult[]> => {
@@ -607,7 +607,7 @@ export function FlipGateSpikeScreen() {
           committed,
           expected: c.commit,
           simulated: true,
-          // B#6 — glyph-correctness is NOT asserted headlessly: `repainted` is
+          // B#6, glyph-correctness is NOT asserted headlessly: `repainted` is
           // `tilesRerastered > 0`, which is true even when render-core draws TOFU
           // for an unbundled script (the 9R-2 CJK finding). A tile re-rastering
           // proves "something repainted", not "the right glyphs drew". Verifying
@@ -621,7 +621,7 @@ export function FlipGateSpikeScreen() {
     };
 
     const runGate = async (): Promise<FlipGateScorecard> => {
-      // LoAF observer — captures long-animation-frame entries across the run.
+      // LoAF observer: captures long-animation-frame entries across the run.
       const loaf: LoafEntry[] = [];
       let loafObserver: PerformanceObserver | null = null;
       const loafSupported =
@@ -669,7 +669,7 @@ export function FlipGateSpikeScreen() {
       setCard(scorecard);
       console.log(`[flip-gate] ${JSON.stringify(scorecard)}`);
       console.log(
-        `[flip-gate] loaf-supported=${loafSupported} — caret p95=${scorecard.caret.stats.p95.toFixed(2)}ms ` +
+        `[flip-gate] loaf-supported=${loafSupported}: caret p95=${scorecard.caret.stats.p95.toFixed(2)}ms ` +
           `pacing=${(scorecard.pacing.stats.onTimeRatio * 100).toFixed(1)}% partial=${(scorecard.pacing.stats.partialRatio * 100).toFixed(1)}% ` +
           `idle=${idleFrames} ime=${ime.map((p) => `${p.path}:${p.pass ? 'OK' : 'FAIL'}`).join(',')}`,
       );
@@ -699,7 +699,7 @@ export function FlipGateSpikeScreen() {
         doc = opened;
 
         // Wrap `render` to timestamp every engine render with its outcome code +
-        // the per-frame instanceRebakes — the instrumentation seam (no engine
+        // the per-frame instanceRebakes: the instrumentation seam (no engine
         // edits). `readFrameMetrics` is read INSIDE the wrap so the rebake count
         // is the one for THIS frame.
         const innerRender = loaded.render.bind(loaded);
@@ -751,11 +751,11 @@ export function FlipGateSpikeScreen() {
         activeGraph = graph;
         activePageId = page1.id;
 
-        // FAITHFUL WAKE WIRING — the missing link the 9d.1 harness lacked.
+        // FAITHFUL WAKE WIRING: the missing link the 9d.1 harness lacked.
         // Production's `stateProvider.subscribe` covers the scene because
         // `attachSceneGraph` bumps `useSceneStore` on every `subscribeAll`
         // batch (see the product stateProvider). The minimal provider above
-        // only `fire()`s on select / viewport pokes — so a `setText`
+        // only `fire()`s on select / viewport pokes, so a `setText`
         // (`ephemeralLive` → `editTextBody`) writes the
         // `Y.XmlFragment` and accumulates the dirty node in the SceneGraph,
         // but NOTHING wakes the engine's render-on-demand loop. The engine
@@ -765,7 +765,7 @@ export function FlipGateSpikeScreen() {
         // `graph.subscribeAll` → `fire()` is the production wake path: every
         // text-doc fragment write now wakes the loop the same frame, the
         // DirtyTracker polls the changed node, and render-core re-rasterizes
-        // the text tile — exactly what the caret/IME axes measure.
+        // the text tile, exactly what the caret/IME axes measure.
         graphUnsub = graph.subscribeAll(() => fire());
 
         engine = createRenderCoreEngine(wrapped, canvas);
@@ -787,7 +787,7 @@ export function FlipGateSpikeScreen() {
           };
         };
         global.ready = true;
-        setStatus('ready — click RUN GATE');
+        setStatus('ready: click RUN GATE');
       } catch (err) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : String(err);
@@ -844,14 +844,14 @@ export function FlipGateSpikeScreen() {
       }}
     >
       <h1 style={{ fontSize: 16 }}>
-        Flip gate harness (9d.1) — latency / pacing / IME on render-core
+        Flip gate harness (9d.1): latency / pacing / IME on render-core
       </h1>
       <p style={{ fontSize: 12, color: '#555', maxWidth: 900 }}>
         <b>RenderCoreCanvasEngine</b> driving a real doc with a text node.
         Measures the 3 non-SSIM flip axes: caret input→paint latency (p95 &lt;
         20ms + first-frame correctness), frame-pacing (% &lt; 16.7ms, LoAF,
         Partial-ratio carve-out, idle=0), and the IME matrix (CJK / dead-key /
-        emoji — composition events simulated; the IME axis verifies the
+        emoji, composition events simulated; the IME axis verifies the
         composition→doc→repaint PIPELINE only, NOT glyph-correctness: a tile
         re-rasters even when render-core draws tofu for an unbundled script, so
         glyphs need a font + OS-IME hand-verify).
@@ -870,7 +870,7 @@ export function FlipGateSpikeScreen() {
         ref={containerRef}
         style={{ width: CANVAS_W, height: CANVAS_H, outline: '1px solid #ccc' }}
       />
-      {/* Hidden contenteditable — the IME / keypress input surface the harness
+      {/* Hidden contenteditable: the IME / keypress input surface the harness
           dispatches composition + keydown events to (mirrors the production
           transparent PM contenteditable over a render-core-painted text node). */}
       <div
@@ -889,7 +889,7 @@ export function FlipGateSpikeScreen() {
         style={{ marginTop: 12, fontSize: 13, color: error ? '#c00' : '#080' }}
       >
         status: {status}
-        {error ? ` — ${error}` : ''}
+        {error ? `: ${error}` : ''}
       </div>
       {card && (
         <table
@@ -914,21 +914,21 @@ export function FlipGateSpikeScreen() {
           </thead>
           <tbody>
             {axisRow(
-              '2 — caret latency',
+              '2: caret latency',
               card.caret.pass,
               `p50=${card.caret.stats.p50.toFixed(2)} p95=${card.caret.stats.p95.toFixed(2)} p99=${card.caret.stats.p99.toFixed(2)}ms (gate ${card.caret.gateMs}ms); first-frame ${card.caret.firstFrameCorrect ? 'OK' : 'WRONG'}`,
             )}
             {axisRow(
-              '4 — frame-pacing',
+              '4: frame-pacing',
               card.pacing.pass,
               `${(card.pacing.stats.onTimeRatio * 100).toFixed(1)}% <16.7ms (gate ${(card.pacing.passRatioGate * 100).toFixed(0)}%); partial=${(card.pacing.stats.partialRatio * 100).toFixed(1)}% (ceiling ${(card.pacing.partialRatioCeiling * 100).toFixed(0)}%); maxPartialΔ=${card.pacing.stats.maxPartialDeltaMs.toFixed(1)}ms (gate <${card.pacing.partialMaxDeltaGateMs}ms); LoAF ${card.pacing.loaf.count}; idle ${card.pacing.idleFrames}; maxRebakes ${card.pacing.stats.maxInstanceRebakes}`,
             )}
             {axisRow(
               card.ime.glyphCorrectnessAsserted
-                ? '3 — IME (glyph-verified)'
-                : '3 — IME (pipeline only)',
+                ? '3: IME (glyph-verified)'
+                : '3: IME (pipeline only)',
               card.ime.pass,
-              // B#6 — be explicit that a headless PASS verifies the composition→doc→
+              // B#6: be explicit that a headless PASS verifies the composition→doc→
               // repaint PIPELINE, NOT glyph-correctness (render-core draws tofu for an
               // unbundled script and still re-rasters a tile). The qualifier rides
               // alongside the per-path verdicts so the green checkmark can't be read

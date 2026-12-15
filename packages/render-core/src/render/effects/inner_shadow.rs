@@ -107,7 +107,7 @@ fn inner_shadow_filter(
     world_opacity: f32,
 ) -> Option<ImageFilter> {
     let sigma = shadow_sigma(effect.radius);
-    // 1. Blurred + offset copy of the SOURCE alpha. White is neutral — the
+    // 1. Blurred + offset copy of the SOURCE alpha. White is neutral: the
     //    SrcOut stage reads only this copy's alpha.
     let blurred = image_filters::drop_shadow_only(
         effect.offset,
@@ -119,7 +119,7 @@ fn inner_shadow_filter(
     )?;
     // 2. Inverse-alpha tint: shadow_color × (1 − copy_alpha). The authored
     //    alpha is HONORED here (re-baseline vs TS's hardcoded 0.5), and
-    //    world_opacity folds in with float precision (Color4f overload) —
+    //    world_opacity folds in with float precision (Color4f overload):
     //    NOT into the source paint alpha (see the module note: SrcOut is
     //    non-linear in source alpha).
     let mut tint = unpack_color4f(effect.rgba);
@@ -143,20 +143,20 @@ fn inner_shadow_filter(
 
 /// Draw every VISIBLE innerShadow of `shape` into `canvas` (whose matrix
 /// already carries the tile transform AND the shape's world matrix), in LOCAL
-/// space, ON TOP of the body — the caller invokes this AFTER fills/strokes
+/// space, ON TOP of the body; the caller invokes this AFTER fills/strokes
 /// AND after the children walk (TS parity: applyEffects.ts appends each
 /// innerShadow container via `addChild`, landing after the graphics and after
-/// ClipRegion's childContainer — see the module EFFECT ORDER note). Effects
+/// ClipRegion's childContainer; see the module EFFECT ORDER note). Effects
 /// paint in ARRAY order, last one top-most.
 ///
 /// The chain consumes the SOURCE's alpha, so the silhouette is drawn fully
-/// OPAQUE (white — the filter replaces its color); `world_opacity` rides on
+/// OPAQUE (white: the filter replaces its color); `world_opacity` rides on
 /// the tint color inside `inner_shadow_filter` instead of the paint alpha.
 ///
 /// GEOMETRY: the B.1 fill silhouette, painted regardless of the fill list
-/// (TS parity — applyEffects.ts draws the primitive even on an unfilled
+/// (TS parity: applyEffects.ts draws the primitive even on an unfilled
 /// shape). Line/arrow skip: their silhouette is an OPEN polyline with no
-/// interior (B.5 — fills are suppressed on stroke-only kinds), and the
+/// interior (B.5: fills are suppressed on stroke-only kinds), and the
 /// stroke-ring inner shadow is out of v1 scope like the drop-shadow pass's
 /// multi-stroke union.
 pub fn draw_inner_shadows(

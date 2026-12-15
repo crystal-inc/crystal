@@ -169,7 +169,7 @@ export function createNativeLocalLibrary(
     const handleKey = JSON.stringify([
       accountId,
       libraryId ?? null,
-      provided ? 'migration' : 'library',
+      provided ? 'provided' : 'library',
     ]);
     let opening = handles.get(handleKey);
     if (opening && provided && isLibraryRecord(provided)) {
@@ -580,12 +580,6 @@ export function createNativeLocalLibrary(
             await io(shared, 'document_admission', { streamId: workspaceId });
           }),
         ),
-      completeMigration: (sourceId, revision) =>
-        borrowed(() =>
-          run(async () => {
-            await io(shared, 'migration_complete', { sourceId, revision });
-          }),
-        ),
       async close() {
         if (!closed) {
           closed = true;
@@ -725,27 +719,6 @@ export function createNativeLocalLibrary(
         verifyingAccount = null;
         handles.clear();
       },
-    },
-    async createMigration(accountId, sourceId, revision) {
-      if (activeAccount !== accountId)
-        throw new Error('LOCAL_LIBRARY_ACCOUNT_UNVERIFIED');
-      const ticket = verificationGeneration;
-      const created = await transport.invoke('local_library_create_migration', {
-        accountId,
-        sourceId,
-        revision,
-      });
-      if (!isLibraryRecord(created)) throw new Error('INVALID_LIBRARY_HANDLE');
-      const handleId = libraryString(created.handleId),
-        libraryId = libraryString(created.libraryId);
-      if (
-        ticket !== verificationGeneration ||
-        created.accountId !== accountId
-      ) {
-        await transport.invoke('local_library_close', { handleId });
-        throw new Error('LOCAL_LIBRARY_VERIFICATION_RETIRED');
-      }
-      return openLibrary(accountId, libraryId, created);
     },
     async verifyAccount(input) {
       const current = ++verificationGeneration;

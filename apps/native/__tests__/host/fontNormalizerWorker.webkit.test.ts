@@ -18,8 +18,8 @@ import {
 import { createNodeFontWasmLoaders } from '@repo/web-capture/fonts/node';
 
 /**
- * The app's REAL font normalizer — the client, the worker and the wasm hand-off exactly as
- * `vite.config.ts` builds or serves them — driven in WebKit from a page on ANOTHER origin than
+ * The app's REAL font normalizer (the client, the worker and the wasm hand-off exactly as
+ * `vite.config.ts` builds or serves them) driven in WebKit from a page on ANOTHER origin than
  * the one serving the modules. That is how `native:dev` runs (a `tauri://localhost` document,
  * modules from Vite over `http://localhost`), and where a module worker loaded by URL cannot
  * start. It must give the Node normalizer's bytes, byte for byte.

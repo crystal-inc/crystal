@@ -36,7 +36,7 @@ interface TokenSetListProps {
   onRowClick: (id: string) => void;
   /**
    * Called only when the ACTIVE Set was deleted, with the cascade order minus
-   * that Set — deleting any other Set must not move the selection.
+   * that Set: deleting any other Set must not move the selection.
    */
   onActiveSetDeleted?: (remainingSetIds: readonly string[]) => void;
   /** Restrict the listing for a filtered consumer. Omit to list all. */
@@ -44,7 +44,7 @@ interface TokenSetListProps {
   /** Optional trailing badge per row, such as a search-match count. */
   badge?: (setId: string) => string | undefined;
   /**
-   * A row's Duplicate landed — surfaces select the copy so the user sees it.
+   * A row's Duplicate landed: surfaces select the copy so the user sees it.
    * Optional: a surface with no Set selection has nothing to move.
    */
   onDuplicated?: (setId: string) => void;
@@ -57,7 +57,7 @@ interface TokenSetListProps {
   /**
    * The create flow, when the surface offers one. The trigger is the surface's
    * own chrome (a section `+`), but the ROW the new Set is named in belongs to
-   * the list — it appears where the Set will live, at the end of the list it is
+   * the list. It appears where the Set will live, at the end of the list it is
    * joining, and the empty line has to know it is there.
    */
   create?: UseCreateTokenSet | undefined;
@@ -68,8 +68,8 @@ interface TokenSetListProps {
  * drag-to-reorder, per-row rename, the row menu, the inline create row and the
  * empty line.
  *
- * Shared by every surface that shows Sets — the List view's Sets section and
- * the Table's Sets column — because the same rows, the same tree and the same
+ * Shared by every surface that shows Sets, the List view's Sets section and
+ * the Table's Sets column, because the same rows, the same tree and the same
  * actions have to be available on all of them; two renderings of one list can
  * only ever be LIKELY to agree.
  *
@@ -196,7 +196,7 @@ export function TokenSetList({
                   )
                 }
                 onRenameDone={() => setRenamingSetId(null)}
-                // Clicking the name never touches the trailing control — the two
+                // Clicking the name never touches the trailing control: the two
                 // are separate targets on the same row.
                 onClick={() => onRowClick(set.id)}
                 badge={badge?.(set.id)}

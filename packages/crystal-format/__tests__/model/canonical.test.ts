@@ -13,7 +13,7 @@ import { fromWorkspace } from '../../src/scene/fromWorkspace';
 import { parse } from '../../src/text/parse';
 import { print } from '../../src/text/print';
 
-/** ~30 KB — well past the 16 384-code-unit DEFAULT per-string cap of `canonicalJsonStringify`. */
+/** ~30 KB: well past the 16 384-code-unit DEFAULT per-string cap of `canonicalJsonStringify`. */
 const DATA_URL = `data:image/png;base64,${'iVBORw0KGgo'.repeat(2800)}`;
 const LONG_RUN = 'lorem ipsum '.repeat(1700).slice(0, 20_000);
 

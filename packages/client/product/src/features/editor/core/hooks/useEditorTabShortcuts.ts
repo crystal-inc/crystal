@@ -1,22 +1,12 @@
 import { useSyncExternalStore } from 'react';
-import { hasMod } from '@repo/shared';
 import { useWindowEvent } from '@repo/shared/react';
-import {
-  CLOSE_TAB_EVENT,
-  OPEN_SPACE_EVENT,
-  TAB_SHORTCUT_EVENT,
-} from '../editor-tabs/tabShortcuts';
 import { useEditorTabsOwner } from './useEditorTabs';
 
 /**
- * ⌘T opens a Space, ⌘1–9 select a tab, and ⌘W closes the active one.
- * ⌘W never closes the window, even where it closes nothing.
+ * ⌘1–9 select a tab. ⌘W never closes the window: a page's tab closes only
+ * with its page, so it closes nothing here.
  */
-export function useEditorTabShortcuts(
-  select: (number: number) => boolean,
-  closeActive: () => void,
-  openSpace: () => void,
-) {
+export function useEditorTabShortcuts(select: (number: number) => boolean) {
   const { commandHints } = useEditorTabsOwner();
   const visible = useSyncExternalStore(
     commandHints.subscribe,
@@ -28,18 +18,10 @@ export function useEditorTabShortcuts(
     'keydown',
     (event) => {
       if (event.altKey || event.shiftKey || event.isComposing) return;
-      const key = event.key.toLowerCase();
-      if (key === 't' && hasMod(event)) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat) openSpace();
-        return;
-      }
       if (!event.metaKey || event.ctrlKey || event.repeat) return;
-      if (key === 'w') {
+      if (event.key.toLowerCase() === 'w') {
         event.preventDefault();
         event.stopPropagation();
-        closeActive();
         return;
       }
       if (!/^[1-9]$/.test(event.key)) return;
@@ -51,10 +33,5 @@ export function useEditorTabShortcuts(
     true,
     true,
   );
-  useWindowEvent(TAB_SHORTCUT_EVENT, (event) => {
-    select(event.detail);
-  });
-  useWindowEvent(CLOSE_TAB_EVENT, () => closeActive());
-  useWindowEvent(OPEN_SPACE_EVENT, () => openSpace());
   return visible;
 }

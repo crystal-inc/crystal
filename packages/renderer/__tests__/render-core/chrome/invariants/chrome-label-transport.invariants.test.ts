@@ -3,7 +3,7 @@
  *
  * A label record used to be a world box plus a rotation, and the Rust renderer
  * re-derived which corner to draw at. It is now a RESOLVED PLACEMENT: TypeScript
- * runs the edge contest once and the wire carries the answer — a world anchor on
+ * runs the edge contest once and the wire carries the answer; a world anchor on
  * the label's own edge, the readable unit tangent, the outward unit normal, and
  * the clearance in CSS px. Render-core projects the anchor with the live
  * viewport, keeps the directions, applies the gap in screen pixels, and paints.
@@ -14,7 +14,7 @@
  *   1. the wire loses nothing but f32 precision, whatever the label says and
  *      wherever its record sits among the other groups;
  *   2. the placement that comes back off the wire builds the SAME screen quad as
- *      the one that went on — so the rectangle render-core paints is the
+ *      the one that went on, so the rectangle render-core paints is the
  *      rectangle TypeScript hit-tests and collides against, which is the whole
  *      reason the record was redesigned;
  *   3. the size badge reports the box's own size, not the box the turn happens
@@ -74,7 +74,7 @@ import {
 
 /**
  * The wire is f32, so a transported value arrives as EXACTLY `Math.fround` of
- * what went in. That is the tolerance — a stated rounding, not an epsilon
+ * what went in. That is the tolerance: a stated rounding, not an epsilon
  * somebody picked because the numbers looked close enough.
  */
 const f32 = Math.fround;
@@ -85,11 +85,11 @@ const f32Error = (value: number): number => Math.abs(f32(value) - value);
 /**
  * How far the wire's f32 rounding can move a painted corner, in screen pixels.
  *
- * A corner is a linear combination of the transported fields —
+ * A corner is a linear combination of the transported fields:
  *
  *     corner = anchor · scale + pan + tangent · x + down · y
  *
- * with `|x| ≤ content.width` and `|y| ≤ gapPx + content.height` — so the error
+ * with `|x| ≤ content.width` and `|y| ≤ gapPx + content.height`, so the error
  * is each field's own rounding times the coefficient it carries. The NORMAL
  * contributes nothing: it enters only through `down · normal`, which is exactly
  * ±1 for a perpendicular unit pair and cannot change sign under a rounding of
@@ -98,13 +98,13 @@ const f32Error = (value: number): number => Math.abs(f32(value) - value);
  *
  * That last term carries a deliberate MARGIN, and the `+ 1` gives it a floor.
  * A bound derived to be exactly tight is itself computed in float64, so it
- * fails whenever it and the difference it bounds round apart in their last bit
- * — which is how this property behaved when first written: red on roughly one
+ * fails whenever it and the difference it bounds round apart in their last bit,
+ * which is how this property behaved when first written: red on roughly one
  * run in three, always by a single ulp, and always on a degenerate content size
  * where every other term had collapsed to zero. The margin is generous in ulps
  * and still absurd in pixels: under a ten-trillionth of one at any coordinate
- * this suite generates. A real divergence — a dropped field, a flipped sign, a
- * gap applied twice — is orders of magnitude larger than anything it hides.
+ * this suite generates. A real divergence (a dropped field, a flipped sign, a
+ * gap applied twice) is orders of magnitude larger than anything it hides.
  */
 function f32QuadSlack(
   placement: BoxLabelPlacement,
@@ -145,7 +145,7 @@ function labelFromPlacement(
   };
 }
 
-/** A frame carrying one label and nothing else — the isolated transport case. */
+/** A frame carrying one label and nothing else: the isolated transport case. */
 function oneLabelState(label: FlatChromeLabel): FlatChromeState {
   return {
     selection: [],
@@ -205,7 +205,7 @@ function badgeFor(box: SceneBox): FlatChromeLabel {
   return sizeBadges[0]!;
 }
 
-/** The axis-aligned box a turn projects the shape onto — what the badge is NOT. */
+/** The axis-aligned box a turn projects the shape onto: what the badge is NOT. */
 function rotatedWorldAabb(box: SceneBox): { width: number; height: number } {
   const corners = getRotatedCornersWorld(
     box.x,
@@ -239,7 +239,7 @@ describe('chrome label transport invariants', () => {
       const { labels, endOffset } = readChromeLabels(bytes);
 
       // A reader that agrees with the writer about the layout agrees about the
-      // buffer's end — every record group and every blob slice accounted for.
+      // buffer's end: every record group and every blob slice accounted for.
       expect(bytes.length).toBe(measureChrome(state));
       expect(endOffset).toBe(bytes.length);
       expect(labels).toHaveLength(state.labels.length);
@@ -261,7 +261,7 @@ describe('chrome label transport invariants', () => {
         expect(got.color).toBe(sent.color >>> 0);
         expect(got.align).toBe(sent.align);
 
-        // Text is not a float and is never approximated — multi-byte and empty
+        // Text is not a float and is never approximated: multi-byte and empty
         // alike, sliced out of the one trailing blob by its own byte length.
         expect(got.text).toBe(sent.text);
       }
@@ -374,14 +374,14 @@ describe('chrome label transport invariants', () => {
     // rotated box provably rounds to a DIFFERENT pair of numbers than the box
     // itself, at every zoom the viewport can reach. (`aabbW = w` needs
     // `tan(r/2) = h/w = ½`, i.e. r ≈ 53.13°, and `aabbH = h` needs
-    // `tan(r/2) = 2`, i.e. r ≈ 126.87° — never both, and the two scales that
+    // `tan(r/2) = 2`, i.e. r ≈ 126.87°, never both, and the two scales that
     // would rescue each dimension separately are more than 0.3 apart while the
     // rounding only forgives ~0.006.)
     fc.integer({ min: 50, max: 200 }),
     fc.double({ min: 25, max: 65, noNaN: true, noDefaultInfinity: true }),
     viewportState,
   ])(
-    'never reports the rotated bounding box — neither in world units nor at any zoom',
+    'never reports the rotated bounding box: neither in world units nor at any zoom',
     (half, rotation, viewport) => {
       const box: SceneBox = {
         x: 0,
@@ -395,7 +395,7 @@ describe('chrome label transport invariants', () => {
       const aabb = rotatedWorldAabb(box);
 
       expect(badge.text).toBe(`${half * 2} × ${half}`);
-      // `collectSelectionChrome` takes no viewport at all — these are the two
+      // `collectSelectionChrome` takes no viewport at all. These are the two
       // numbers a screen-space reading would have produced, named here so the
       // regression they describe has something to fail against.
       expect(badge.text).not.toBe(

@@ -343,6 +343,7 @@ export function createWorkspaceDocumentService(
   const service: WorkspaceDocumentService = {
     hostedLifecycle,
     lifetime: options.lifetime,
+    ...(options.localAgent ? { localAgent: options.localAgent } : {}),
     captureHosted,
     reference(workspaceId, origin) {
       if (origin) return parseWorkspaceRef({ workspaceId, origin });
@@ -525,16 +526,6 @@ export function createWorkspaceDocumentService(
           throw error;
         }
       }
-    },
-    async localRecoveryDocuments() {
-      const opened = await Promise.allSettled(
-        [...localOwners.values()].map((owner) => owner.opening),
-      );
-      return opened.flatMap((result) =>
-        result.status === 'fulfilled'
-          ? [{ doc: result.value.doc, ref: result.value.ref }]
-          : [],
-      );
     },
     async flush() {
       for (const opened of hostedBorrowers) await opened.doc.flushPersistence();

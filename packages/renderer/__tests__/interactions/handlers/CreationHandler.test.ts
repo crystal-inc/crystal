@@ -350,7 +350,7 @@ function escapeContext(
   return { canvas, pointerEvent: up(x, y) };
 }
 
-describe('CreationHandler — authored viewport-box creation', () => {
+describe('CreationHandler: authored viewport-box creation', () => {
   let h: ReturnType<typeof makeHarness>;
   let canvas: HTMLCanvasElement;
 
@@ -691,7 +691,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.setActiveTool).toHaveBeenCalledWith('move');
   });
 
-  it('is pause-proof — a long real-time pause mid-draw still yields ONE commit', async () => {
+  it('is pause-proof: a long real-time pause mid-draw still yields ONE commit', async () => {
     vi.useFakeTimers();
     try {
       h.handler.onPointerDown(down(10, 10), canvas);
@@ -1807,7 +1807,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
     await h.handler.onPointerUp(cancel(110, 60), canvas);
 
     // The node crossed the threshold, so it is already in the document and
-    // stays — and the editor opens on it, exactly as Escape would leave it.
+    // stays, and the editor opens on it, exactly as Escape would leave it.
     expect(h.graph.getNode(authored.id)).toBeDefined();
     expect(h.localScene.isEmpty()).toBe(true);
     expect(h.enterEditing).toHaveBeenCalledWith(
@@ -1859,7 +1859,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
   });
 });
 
-describe('CreationHandler — point-to-point (line)', () => {
+describe('CreationHandler: point-to-point (line)', () => {
   it('clicks center a canonical 100-unit line and arrow under different viewport transforms', async () => {
     const h = makeHarness();
     const canvas = canvasWithRect();
@@ -1984,7 +1984,7 @@ describe('CreationHandler — point-to-point (line)', () => {
   });
 });
 
-describe('CreationHandler — text tool', () => {
+describe('CreationHandler: text tool', () => {
   it('creates clicked text through the interaction-scoped node factory', async () => {
     const nodeFactory = vi.fn<typeof createNode>((type, init, options = {}) =>
       createNode(type, init, options),
@@ -2024,7 +2024,7 @@ describe('CreationHandler — text tool', () => {
   });
 
   /**
-   * Entering existing text is gated ON the block — the grab resolver's small
+   * Entering existing text is gated ON the block: the grab resolver's small
    * accessibility halo must not turn an empty-canvas creation click into
    * editing. The gate and the grab therefore have to describe the SAME block,
    * and once the grab learned to turn, a gate that stayed upright would enter
@@ -2310,7 +2310,7 @@ describe('CreationHandler — text tool', () => {
   });
 });
 
-describe('CreationHandler — shape click creation', () => {
+describe('CreationHandler: shape click creation', () => {
   it('settles a current-only Hug parent inside the discrete create receipt', async () => {
     const h = makeHarness();
     const parent = {
@@ -2645,7 +2645,7 @@ it('draws a triangle and a five-point star with their exact default radial prope
   }
 });
 
-describe('CreationHandler — alignment while drawing', () => {
+describe('CreationHandler: alignment while drawing', () => {
   it('snaps the growing edges and publishes guides, then settles the same geometry', async () => {
     const h = makeHarness();
     const target = createNode('rect', {
@@ -2683,9 +2683,39 @@ describe('CreationHandler — alignment while drawing', () => {
     });
     expect(h.snapGuideStore.getGuides()).toMatchObject([]);
   });
+
+  it('keeps the guide when the snapped edge sits on a half pixel the write rounds', async () => {
+    // The growing edge snaps onto an odd-width target's centre (150.5); the
+    // size is written in whole pixels, so the edge ends half a pixel off it.
+    const h = makeHarness();
+    const target = createNode('rect', {
+      transform: { x: 100, y: 300, width: 101, height: 100, rotation: 0 },
+    });
+    h.graph.addNode(target);
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    await h.handler.onPointerMove(move(150.2, 98), canvas);
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.id !== target.id,
+    )!;
+    const width = h.presence.getLocalPresence()?.overrides.get(created.id)
+      ?.transform?.width;
+    expect(Number.isInteger(width)).toBe(true);
+    expect(h.snapGuideStore.getGuides()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          axis: 'x',
+          value: 150.5,
+          sourceId: target.id,
+        }),
+      ]),
+    );
+    await h.handler.onPointerUp(up(150.2, 98), canvas);
+  });
 });
 
-describe('CreationHandler — drawing alignment boundaries', () => {
+describe('CreationHandler: drawing alignment boundaries', () => {
   function setup() {
     const h = makeHarness();
     const target = createNode('rect', {
@@ -3066,7 +3096,7 @@ describe('resolveCreationStart eligibility', () => {
   });
 });
 
-describe('CreationHandler — Shift proportions', () => {
+describe('CreationHandler: Shift proportions', () => {
   it('keeps rectangles and slices square when Shift is held from pointer down', async () => {
     const h = makeHarness();
     const canvas = canvasWithRect();
@@ -3115,7 +3145,7 @@ describe('CreationHandler — Shift proportions', () => {
   });
 });
 
-describe('CreationHandler — live Shift changes', () => {
+describe('CreationHandler: live Shift changes', () => {
   it('updates and releases square proportions without pointer travel', async () => {
     const h = makeHarness();
     const canvas = canvasWithRect();
@@ -3157,7 +3187,7 @@ describe('CreationHandler — live Shift changes', () => {
   });
 });
 
-describe('CreationHandler — Shift line angles', () => {
+describe('CreationHandler: Shift line angles', () => {
   it('chooses the exact Shift line and arrow angles from the same world anchor', async () => {
     const h = makeHarness();
     const canvas = canvasWithRect();

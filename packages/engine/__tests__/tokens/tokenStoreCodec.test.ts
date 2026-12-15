@@ -210,7 +210,7 @@ describe('canonical TokenStore persistence', () => {
     // Several Crystal types share `$type: 'number'` (Number and Opacity), and
     // our own export pins the exact one in the extension. Stripping that
     // metadata is what a FOREIGN file looks like, and the reading that makes
-    // such a file importable is the type the spelling itself names — `number`.
+    // such a file importable is the type the spelling itself names: `number`.
     // Failing here instead would reject every plain DTCG document.
     const withoutExactness = structuredClone(standard);
     const strippedMetadata = standardEntryAt(

@@ -1,5 +1,5 @@
 /**
- * Token-record WRITE path — the write-mirror of `tokens/shadow.ts`'s read
+ * Token-record WRITE path: the write-mirror of `tokens/shadow.ts`'s read
  * path. Pure functions that serialize a prepared record / entity into its
  * backing Y.Map (the mirror of `rebuildToken` / `rebuildTokenThemeShadow` /
  * `rebuildTokenThemeGroupShadow`), plus the two per-map reconcilers that diff
@@ -56,7 +56,7 @@ export function buildFlatTokenYMap(
 
 /**
  * Move a flat record: membership and path are two property writes on the
- * same record, each written only when it changes — never a delete + insert.
+ * same record, each written only when it changes, never a delete + insert.
  */
 export function patchFlatTokenLocation(
   yToken: Y.Map<unknown>,
@@ -68,7 +68,7 @@ export function patchFlatTokenLocation(
 }
 
 /**
- * Patch an existing token Y.Map in place — only writes fields whose
+ * Patch an existing token Y.Map in place: only writes fields whose
  * incoming value differs from the current one. Preserves CRDT history on
  * unchanged fields and avoids bumping the Y.Map version for no-op edits.
  */
@@ -120,7 +120,7 @@ export function buildTokenThemeGroupYMap(
 /**
  * Reconcile `ySetStatuses` to exactly `next`: prune entries that no longer
  * appear, then upsert the rest. Idempotent writes to unchanged keys are
- * cheap — Y.Map compares values.
+ * cheap: Y.Map compares values.
  */
 export function writeSetStatuses(
   ySetStatuses: Y.Map<string>,

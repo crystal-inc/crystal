@@ -67,11 +67,6 @@ export function copyWasmExportBuffer(
   return mod.HEAPU8.slice(ptr, end);
 }
 
-/** Preserve the detail carried by a thrown render-core call. */
-export function threwDetail(error: unknown): string {
-  return `render-core export call threw: ${error instanceof Error ? error.message : String(error)}`;
-}
-
 /** What one driven wasm export job produced. */
 /** Apply the page-switch guard and byte ceiling to completed node bytes. */
 export function finishNodeExport(

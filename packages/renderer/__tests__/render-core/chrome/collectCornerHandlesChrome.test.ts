@@ -68,7 +68,7 @@ const noPresence: PresenceProvider = {
   subscribe: () => () => {},
 } as unknown as PresenceProvider;
 
-// A fresh cache per call — the cache keys on graph version + id, so a shared
+// A fresh cache per call: the cache keys on graph version + id, so a shared
 // instance would return a prior test's transform for the reused id 'a'.
 const baseInputs = () => ({
   transformActive: false,

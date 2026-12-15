@@ -2,9 +2,9 @@ import { OverflowFadeText } from '@repo/ui-kit/layout/OverflowFadeText';
 import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
-import { createSetPropertyIntent } from '@repo/engine/operations';
-import { nodeSceneTargets } from '@repo/engine/scene';
-import { memo, useRef } from 'react';
+import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
+import { memo, use, useRef } from 'react';
+import { hasMod } from '@repo/shared';
 import {
   ChevronDown,
   Component,
@@ -12,7 +12,9 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Lock,
   Square,
+  Unlock,
   type IconComponent,
   type IconProps,
 } from '@repo/ui-kit/icons';
@@ -23,14 +25,15 @@ import {
   useCanvasSelectionStore,
 } from '@/features/editor/core/hooks/useCanvasState';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
+import { useLayerAppearanceToggle } from '@/features/editor/core/hooks/useLayerAppearanceToggle';
 import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection';
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
 import {
   useLayersContext,
   type LayersContextValue,
 } from '../context/LayersContext';
+import { LayersRowOrderContext } from '../context/LayersRowOrderContext';
+import { layerRowRange } from '../layerRowRange';
 import { useImportPlaceholder } from '@/features/editor/core/hooks/useImportPlaceholder';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
@@ -41,8 +44,6 @@ import {
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 import { layerRowIndent } from '../layerRowMetrics';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
-import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
-import { PROPERTY_TARGET } from '../../properties/propertyTargets';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 
 interface NodeIcon {
@@ -58,6 +59,10 @@ function getNodeIcon(node: BaseNode | undefined): NodeIcon {
     return { icon: Diamond, props: { fill: 'currentColor' } };
   return { icon: NODE_TYPE_ICONS[node.type] ?? Square };
 }
+
+/** A row action shown on hover or keyboard focus, while its state is the default one. */
+const HOVER_REVEALED_ACTION_CLASS =
+  'w-0 overflow-hidden opacity-0 pointer-events-none transition-opacity group-hover/layer-row:w-auto group-hover/layer-row:opacity-100 group-hover/layer-row:pointer-events-auto group-focus-visible/layer-row:w-auto group-focus-visible/layer-row:opacity-100 has-[:focus-visible]:w-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto';
 
 /** A frame holding an import's place, until the import arrives. */
 const IMPORTING_ICON: NodeIcon = {
@@ -75,6 +80,8 @@ export interface LayersRowProps {
   depth: number;
   hasChildren: boolean;
   isDropTarget?: boolean;
+  /** A layer above this one is locked, so the canvas leaves this one alone too. */
+  lockedByAncestor?: boolean;
 }
 
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
@@ -91,6 +98,7 @@ export function LayersRow(props: LayersRowProps) {
       rowKey={key}
       isCollapsed={state.collapsedKeys.has(key)}
       renamingNodeId={renamingNodeId}
+      lastInteractedRowId={state.lastInteractedRowId}
       actions={actions}
     />
   );
@@ -100,6 +108,7 @@ interface LayersRowContentProps extends LayersRowProps {
   rowKey: SceneTargetKey;
   isCollapsed: boolean;
   renamingNodeId: string | null;
+  lastInteractedRowId: string | null;
   actions: LayersContextValue['actions'];
 }
 
@@ -110,26 +119,34 @@ const LayersRowContent = memo(function LayersRowContent({
   depth,
   hasChildren,
   isDropTarget,
+  lockedByAncestor = false,
   rowKey: key,
   isCollapsed,
   renamingNodeId,
-  actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
+  lastInteractedRowId,
+  actions: {
+    toggleCollapse,
+    setRenamingNodeId,
+    setLastInteractedRowId,
+    getRangeBase,
+    setRangeBase,
+  },
 }: LayersRowContentProps) {
+  const getRowOrder = use(LayersRowOrderContext);
   const ports = useCanvasPorts();
   const session = useOptionalCanvasSession();
   const context = useWorkspaceSceneContext();
-  const doc = useWorkspaceDoc();
-  const graph = useSceneGraph();
+  const appearance = useLayerAppearanceToggle(target, node);
   // Subscribe to this row's own selected state, not to the selection itself.
   // The selection object is rebuilt on every write, so reading it whole would
-  // re-render every mounted row on every marquee pointermove — the enclosing
+  // re-render every mounted row on every marquee pointermove: the enclosing
   // `memo` cannot help, because the subscription lives inside it. A boolean
   // compares equal, so a row only re-renders when ITS state actually flips.
   const isSelected = useCanvasSelectionStore((s) =>
     s.selection.targets.has(key),
   );
   // The actions are fixed for the store's lifetime, so subscribing to them
-  // would buy nothing and cost a subscriber per row per write — read them at
+  // would buy nothing and cost a subscriber per row per write: read them at
   // the moment they are used instead.
   const { select, toggleSelect, setHovered } = ports.selection.getState();
   const importing = useImportPlaceholder(
@@ -137,16 +154,22 @@ const LayersRowContent = memo(function LayersRowContent({
   );
   const nodeName = node.name;
   const isVisible = node.components.appearance.visible;
-  const visibilityAction = isVisible ? 'Hide layer' : 'Show layer';
-  const visibilityActionClass = isVisible
-    ? 'w-0 overflow-hidden opacity-0 pointer-events-none transition-opacity group-hover/layer-row:w-auto group-hover/layer-row:opacity-100 group-hover/layer-row:pointer-events-auto group-focus-visible/layer-row:w-auto group-focus-visible/layer-row:opacity-100 has-[:focus-visible]:w-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto'
-    : '';
+  const visibilityAction = appearance.label('visible');
+  const visibilityActionClass = isVisible ? HOVER_REVEALED_ACTION_CLASS : '';
+  const isLocked = node.components.appearance.locked;
+  const lockAction = appearance.label('locked');
+  // A locked layer, or one inside a locked layer, keeps its padlock: that is
+  // the row's state. An inherited lock is dimmed; the padlock still toggles
+  // the row's own lock.
+  const lockActionClass =
+    isLocked || lockedByAncestor ? '' : HOVER_REVEALED_ACTION_CLASS;
+  const canToggleLock = appearance.canToggle('locked');
   const nodeId = target.kind === 'node' ? target.nodeId : null;
 
   /**
    * Snapshot of the multi-selection at the start of a possible dblclick
    * sequence. Captured on `pointerdown` ONLY when the row is currently part
-   * of a multi-selection — that's the case we need to preserve through the
+   * of a multi-selection. That's the case we need to preserve through the
    * collapsing single-click so the dblclick that follows can restore it for
    * the multi-rename commit.
    */
@@ -162,23 +185,52 @@ const LayersRowContent = memo(function LayersRowContent({
     }
   };
 
-  const selectRow = (extendSelection: boolean) => {
-    if (extendSelection) {
+  /**
+   * Click semantics of the Layers panel: a plain click selects
+   * the row alone, Cmd/Ctrl toggles it in or out of the selection, and Shift
+   * selects every visible row from the anchor (the last row clicked without
+   * Shift) to this one, on top of what was selected when the anchor was
+   * clicked. A later Shift-click replaces that range, so it can grow or shrink.
+   */
+  const selectRow = (e: {
+    shiftKey: boolean;
+    metaKey: boolean;
+    ctrlKey: boolean;
+  }) => {
+    const store = ports.selection.getState();
+    if (e.shiftKey) {
+      const range =
+        lastInteractedRowId !== null && getRowOrder
+          ? layerRowRange(getRowOrder(), lastInteractedRowId, target)
+          : null;
+      if (range) {
+        // A selection changed elsewhere since the anchor click (the canvas,
+        // undo) no longer holds the anchor: extend what is selected now.
+        const anchorKey = sceneTargetKey(nodeSceneTarget(lastInteractedRowId!));
+        const base = store.selection.targets.has(anchorKey)
+          ? (getRangeBase() ?? [...store.selection.targets.values()])
+          : [...store.selection.targets.values()];
+        store.setSelection([...base, ...range]);
+        return;
+      }
+    }
+    if (hasMod(e) || e.shiftKey) {
       toggleSelect(target);
     } else {
       select(target);
     }
     if (nodeId !== null) setLastInteractedRowId(nodeId);
+    setRangeBase([...ports.selection.getState().selection.targets.values()]);
   };
 
   const handleClick = (e: React.MouseEvent) => {
     // `detail === 2` means this click is the second of a dblclick. The
-    // dblclick handler will take over and restore the multi-selection — so
+    // dblclick handler will take over and restore the multi-selection, so
     // we skip the collapsing select() here.
     if (e.detail >= 2) {
       return;
     }
-    selectRow(e.shiftKey);
+    selectRow(e);
   };
 
   const handleDoubleClick = (e: React.MouseEvent) => {
@@ -189,8 +241,13 @@ const LayersRowContent = memo(function LayersRowContent({
       ports.selection.getState().setSelection(nodeSceneTargets(restore));
     }
     preClickSelectionRef.current = null;
+    // A rename in the Layers panel is deliberate: a lock does not stop it.
     if (
-      !isSceneSelectionEditable(ports.selection.getState().selection, context)
+      !isSceneSelectionEditable(
+        ports.selection.getState().selection,
+        context,
+        'admit',
+      )
     )
       return;
     setLastInteractedRowId(nodeId);
@@ -226,7 +283,7 @@ const LayersRowContent = memo(function LayersRowContent({
           toggleCollapse(key);
         } else if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          selectRow(e.shiftKey);
+          selectRow(e);
         }
       }}
       className={`group/layer-row flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
@@ -273,8 +330,38 @@ const LayersRowContent = memo(function LayersRowContent({
       </span>
 
       <span className='flex shrink-0 items-center'>
-        {/* The eye is an action, shown on hover or keyboard focus.
-            A hidden layer keeps its crossed eye: that is the row's state. */}
+        {/* The padlock and the eye are actions, shown on hover or keyboard
+            focus. A locked layer keeps its padlock and a hidden layer its
+            crossed eye: that is the row's state. */}
+        {canToggleLock ? (
+          <span
+            className={`flex shrink-0 ${lockActionClass} ${
+              lockedByAncestor && !isLocked ? 'opacity-50' : ''
+            }`}
+            onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+            onClick={(e: React.MouseEvent) => e.stopPropagation()}
+          >
+            <IconButton
+              icon={isLocked || lockedByAncestor ? Lock : Unlock}
+              variant='compact'
+              className='ml-1'
+              size={12}
+              ariaLabel={`${lockAction} ${nodeName}`}
+              tooltip={lockAction}
+              onClick={() => appearance.toggle('locked')}
+            />
+          </span>
+        ) : isLocked || lockedByAncestor ? (
+          // A lock this row cannot change (an instance layer's, which its
+          // main component owns) shows as state only, never as a dead button.
+          <span
+            className='ml-1 flex shrink-0 opacity-50'
+            role='img'
+            aria-label={`${nodeName} is locked`}
+          >
+            <Lock size={12} />
+          </span>
+        ) : null}
         <span
           className={`flex shrink-0 ${visibilityActionClass}`}
           onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
@@ -287,22 +374,7 @@ const LayersRowContent = memo(function LayersRowContent({
             size={12}
             ariaLabel={`${visibilityAction} ${nodeName}`}
             tooltip={visibilityAction}
-            onClick={() => {
-              void commitEditIntents(
-                visibilityAction,
-                [
-                  createSetPropertyIntent(
-                    target,
-                    PROPERTY_TARGET.appearance.visible,
-                    !isVisible,
-                  ),
-                ],
-                graph ?? undefined,
-                doc,
-                context?.captureSelection,
-                true,
-              );
-            }}
+            onClick={() => appearance.toggle('visible')}
           />
         </span>
         {/* Disclosure sits on the far edge only when there are children. */}
@@ -364,7 +436,7 @@ function RenameInput({
           renameFromSelection(trimmed, context, selection),
         ).catch((err) => console.error('Failed to rename layers', err));
       } else {
-        // Single-selection (or somehow zero) — rename only this node. We
+        // Single-selection (or somehow zero): rename only this node. We
         // skip the canonical renameSelection op here because it would
         // expand the pattern (`%n` / auto-suffix); single-row rename takes
         // the typed value verbatim. Routes through renameComponentNode so a
@@ -383,7 +455,7 @@ function RenameInput({
       autoFocus
       aria-label='Layer name'
       onFocus={(e) => e.currentTarget.select()}
-      // Don't propagate the click — otherwise it would re-fire `handleClick` and
+      // Don't propagate the click; otherwise it would re-fire `handleClick` and
       // re-set selection from inside the row.
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}

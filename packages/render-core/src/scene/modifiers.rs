@@ -2,18 +2,18 @@
 // during a gesture. Three orthogonal
 // overlays, all keyed by shape id:
 //
-//   * translation (`set_modifier`)  — drag: adds (tx, ty) to the effective x/y.
-//   * box (`set_box`)               — resize/rotate/scale: REPLACES the base
+//   * translation (`set_modifier`) (drag): adds (tx, ty) to the effective x/y.
+//   * box (`set_box`) (resize/rotate/scale): REPLACES the base
 //                                     x/y/w/h/rotation/skew/flip wholesale.
-//   * corner (`set_corner`)         — corner-radius gesture: REPLACES the
+//   * corner (`set_corner`) (corner-radius gesture): REPLACES the
 //                                     per-corner radii.
 //
 // COMPOSITION ORDER (pinned by tests): box wins over the base shape, then the
 // translation adds ON TOP of the box's x/y. Consumers read the merged result
-// through `effective_local(shape)` — the paint walk and the tile indexer both
+// through `effective_local(shape)`: the paint walk and the tile indexer both
 // fold it into the same local-matrix formula, so the two stay twins.
 //
-// Kept as a standalone struct (NOT bolted onto `ShapesPool`) — consumers fold
+// Kept as a standalone struct (NOT bolted onto `ShapesPool`): consumers fold
 // the overlay into the pool's matrix composition themselves.
 
 use std::collections::{HashMap, HashSet};
@@ -60,8 +60,8 @@ impl EffectiveLocal {
     }
 }
 
-/// Full-box override: replaces the whole local box — x/y/w/h/rotation/skew and
-/// the mirror bit — while a resize / rotate / scale gesture is in flight.
+/// Full-box override: replaces the whole local box, x/y/w/h/rotation/skew and
+/// the mirror bit, while a resize / rotate / scale gesture is in flight.
 #[derive(Clone, Copy, PartialEq)]
 struct BoxOverride {
     x: f32,
@@ -75,36 +75,36 @@ struct BoxOverride {
 
 /// Maximum world-unit MAGNITUDE a box-override's `w`/`h` may carry (P0 #14).
 /// `set_box` is the layer directly behind the raw FFI entry point
-/// (`set_modifier_box`) with no upstream validation — a corrupted/fuzzed
+/// (`set_modifier_box`) with no upstream validation; a corrupted/fuzzed
 /// gesture value (the audit's worked example: ~1e9 world units) becomes a
 /// `TileRange` the tile indexer must fully iterate: `update_subtree_tiles`
 /// derives a shape's tiles via `world_to_tiles` at `CANONICAL_INDEX_FACTOR`
 /// (1.0), where world span == device span, so a 1e9 box covers
-/// ~(1e9 / TILE_SIZE)² ≈ 4e12 tiles — each a `HashMap`/`HashSet` insert, not a
-/// scalar op — wedging the render thread indefinitely (confirmed in a
+/// ~(1e9 / TILE_SIZE)² ≈ 4e12 tiles (each a `HashMap`/`HashSet` insert, not a
+/// scalar op) wedging the render thread indefinitely (confirmed in a
 /// render-core audit).
 ///
 /// CLAMPED, not rejected: a real resize/rotate/scale gesture never approaches
 /// this span, and a box legitimately this large would land almost entirely
-/// outside `visible ∪ interest` at any sane zoom anyway — nothing bakes or
+/// outside `visible ∪ interest` at any sane zoom anyway. Nothing bakes or
 /// shows that far out, so clamping its magnitude changes nothing a user could
 /// see; it just bounds the tile-grid work to a knowable ceiling. Worst case
-/// (`w == h == cap`) is `(MAX_MODIFIER_BOX_SPAN / TILE_SIZE)²` ≈ 16,384 tiles —
+/// (`w == h == cap`) is `(MAX_MODIFIER_BOX_SPAN / TILE_SIZE)²` ≈ 16,384 tiles:
 /// fast, allocation-cheap, and still generous (128 tiles ≈ 65k world units per
-/// edge — far past anything a real node reaches).
+/// edge: far past anything a real node reaches).
 pub const MAX_MODIFIER_BOX_SPAN: f32 = 65_536.0;
 
-/// Clamp `v`'s MAGNITUDE to `MAX_MODIFIER_BOX_SPAN`, preserving sign — a
+/// Clamp `v`'s MAGNITUDE to `MAX_MODIFIER_BOX_SPAN`, preserving sign: a
 /// negative `w`/`h` is a legitimate flip (mirrors the base shape's own
 /// negative-dimension flip support), not garbage, so this bounds size without
 /// forcing non-negativity. NaN is sanitized to `0.0` FIRST, explicitly:
 /// `f32::clamp(self, min, max)` only panics on a bad MIN/MAX (ours are fixed,
-/// valid constants, so that's moot here) — a NaN `self` passes straight
+/// valid constants, so that's moot here); a NaN `self` passes straight
 /// through unclamped (documented: "clamp returns NaN if the input is NaN"),
 /// which would leave a NaN box override live downstream. The explicit
 /// pre-check makes that sanitizing step visible instead of relying on
 /// `max`/`min`'s NaN-argument-picks-the-other-side behavior to do it
-/// implicitly (which is what clippy's `manual_clamp` lint flags — this IS the
+/// implicitly (which is what clippy's `manual_clamp` lint flags; this IS the
 /// two-arg-clamp shape it wants, plus the one extra case `clamp` alone can't
 /// cover).
 fn clamp_span(v: f32) -> f32 {
@@ -120,8 +120,8 @@ fn clamp_span(v: f32) -> f32 {
 /// collapses to a zero-area segment at 90° and the matrix stops being
 /// invertible. The engine refuses to STORE anything at or past that bound
 /// (`isPersistableSkew`), but `set_box` sits directly behind the raw FFI entry
-/// point with no upstream validation — the same position `MAX_MODIFIER_BOX_SPAN`
-/// guards — so the bound is re-imposed here on the value that actually reaches
+/// point with no upstream validation, the same position `MAX_MODIFIER_BOX_SPAN`
+/// guards, so the bound is re-imposed here on the value that actually reaches
 /// the paint and tile-index matrices.
 ///
 /// 89° leaves `|det| ≈ 0.0175`, far above f32 noise, while every value a real
@@ -311,7 +311,7 @@ impl Modifiers {
     /// Replaces the shape's x/y/w/h/rotation/skew/flip in `effective_local`; an
     /// active translation overlay still adds on top. Last-write-wins. `w`/`h`
     /// are magnitude-clamped to `MAX_MODIFIER_BOX_SPAN` (P0 #14) and `skew` to
-    /// `MAX_MODIFIER_SKEW_DEG` — see their docs for why these are clamps, not
+    /// `MAX_MODIFIER_SKEW_DEG`; see their docs for why these are clamps, not
     /// rejections.
     #[allow(clippy::too_many_arguments)]
     pub fn set_box(
@@ -395,7 +395,7 @@ impl Modifiers {
     /// The shape's gesture-effective local values: base shape, with the box
     /// override replacing x/y/w/h/rotation/skew/flip and the corner override
     /// replacing the radii when set, then the translation added onto x/y (box
-    /// first, translation on top — the pinned composition order).
+    /// first, translation on top: the pinned composition order).
     pub fn effective_local(&self, shape: &Shape) -> EffectiveLocal {
         self.apply_local(shape.id, EffectiveLocal::from_shape(shape))
     }
@@ -424,7 +424,7 @@ impl Modifiers {
     }
 
     /// Whether any overlay is active. NOTE: the paint walk does NOT branch on
-    /// this — empty-map HashMap lookups are branch-cheap and dirty-tile paints
+    /// this; empty-map HashMap lookups are branch-cheap and dirty-tile paints
     /// are Skia-dominated, so a fast path would be premature (review verdict).
     pub fn is_empty(&self) -> bool {
         self.translations.is_empty()
@@ -437,7 +437,7 @@ impl Modifiers {
     /// scale / rotate box is in flight on it. The text-layout pre-pass reads this
     /// to re-wrap a text node to its LIVE resize width each frame (the box isn't
     /// folded into the committed `Shape`, so the layout would otherwise wrap to the
-    /// stale committed width until commit). Width-only here — geometry consumers
+    /// stale committed width until commit). Width-only here: geometry consumers
     /// that need x/y/rotation use `effective_local`.
     pub fn box_dims(&self, id: u32) -> Option<(f32, f32)> {
         self.boxes.get(&id).map(|b| (b.w, b.h))
@@ -552,7 +552,7 @@ mod tests {
     /// the selection box, and dragging a handle past its anchor MIRRORS it.
     /// Both are fields of the local box, so an override that replaced only
     /// x/y/w/h/rotation would preview a rectangle for a parallelogram and no
-    /// reflection at all — the shape would square up and flip on release.
+    /// reflection at all: the shape would square up and flip on release.
     ///
     /// The base shape carries the OPPOSITE of each, so a `set_box` that dropped
     /// either field would leave the committed value visible and this test would
@@ -609,7 +609,7 @@ mod tests {
             eff.skew
         );
 
-        // Every value a real gesture produces is far inside the bound — the
+        // Every value a real gesture produces is far inside the bound: the
         // clamp must not perturb one.
         mods.set_box(7, 0.0, 0.0, 10.0, 10.0, 0.0, -17.25, false);
         assert_eq!(mods.effective_local(&base_shape(7)).skew, -17.25);
@@ -632,7 +632,7 @@ mod tests {
     #[test]
     fn translation_composes_on_top_of_box_override() {
         // Composition order is pinned: box REPLACES the base x/y, then the
-        // translation ADDS on top — not the other way around.
+        // translation ADDS on top, not the other way around.
         let mut mods = Modifiers::new();
         mods.set_box(7, 100.0, 110.0, 200.0, 220.0, 0.0, 0.0, false);
         mods.set_modifier(7, 5.0, -5.0);
@@ -720,7 +720,7 @@ mod tests {
     #[test]
     fn set_box_clamps_giant_dimensions_to_the_span_cap() {
         // The audit's worked example (~1e9 world units) must land at the cap,
-        // not pass through raw — this is what keeps `update_subtree_tiles`'s
+        // not pass through raw. This is what keeps `update_subtree_tiles`'s
         // derived `TileRange` bounded.
         let mut mods = Modifiers::new();
         mods.set_box(
@@ -738,7 +738,7 @@ mod tests {
         assert_eq!(eff.h, MAX_MODIFIER_BOX_SPAN);
 
         // A negative w/h is a legitimate flip (mirrors the base shape's own
-        // flip support) — the clamp must bound MAGNITUDE, not force a sign.
+        // flip support): the clamp must bound MAGNITUDE, not force a sign.
         mods.set_box(
             7,
             0.0,
@@ -754,7 +754,7 @@ mod tests {
         assert_eq!(eff.h, -MAX_MODIFIER_BOX_SPAN);
 
         // A NaN w/h must never reach `f32::clamp` downstream (chrome's P0 #16
-        // panics exactly this way) — `clamp_span`'s max/min composition must
+        // panics exactly this way): `clamp_span`'s max/min composition must
         // saturate NaN to a finite value instead of propagating it.
         mods.set_box(7, 0.0, 0.0, f32::NAN, f32::NAN, 0.0, 0.0, false);
         let eff = mods.effective_local(&base_shape(7));
@@ -768,7 +768,7 @@ mod tests {
         mods.set_modifier(1, 1.0, 1.0);
         mods.set_box(2, 0.0, 0.0, 10.0, 10.0, 0.0, 0.0, false);
         mods.set_corner(3, [4.0; 4]);
-        // Id 2 also gets a translation — must appear ONCE in the cleaned set.
+        // Id 2 also gets a translation: must appear ONCE in the cleaned set.
         mods.set_modifier(2, 5.0, 5.0);
         let mut cleaned = mods.clean();
         cleaned.sort_unstable();

@@ -9,40 +9,40 @@ use skia_safe::Rect;
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 
-// ── Sub-pixel node skip (8c.2 — geometry LOD) ────────────────────────────────
+// ── Sub-pixel node skip (8c.2: geometry LOD) ────────────────────────────────
 // A node whose painted DEVICE footprint is below one device pixel contributes
 // nothing visible, so the paint walk skips it. This is the dominant cut on the
 // flat-100k zoomed-out frame (tens of thousands of tiny leaf rects that each map
-// to < 1 px on screen — every one was visited + drawn for zero visible result).
+// to < 1 px on screen: every one was visited + drawn for zero visible result).
 //
 // DEVICE FOOTPRINT = (max(w, h) + 2·reach) × factor, where `factor = scale·dpr`
 // (the SAME world→device factor `world_to_tiles`/`world_to_device` use) and
 // `reach = painted_outset(s)` (stroke outset + effect padding + arrowhead reach).
 // Including the reach on BOTH sides means a 1-world-px node with a 10-px shadow
-// or thick stroke is NOT skipped — its painted extent is what counts, not the
+// or thick stroke is NOT skipped: its painted extent is what counts, not the
 // bare transform box.
 //
-// THRESHOLD: 1.0 device pixel — the standard "smaller than a pixel" cut — and a
+// THRESHOLD: 1.0 device pixel, the standard "smaller than a pixel" cut, and a
 // quarter pixel for line art, whose sub-pixel parts (an icon's strokes, dots and
 // details) together still form a visible picture.
 //
-// LEAF-ONLY (containment safety — the load-bearing correctness argument): the
+// LEAF-ONLY (containment safety: the load-bearing correctness argument): the
 // skip fires ONLY for a node with NO children. Under the D10 transform model a
 // child's ABSOLUTE size is independent of its parent's box (a child can be much
-// larger than its parent and stick out — see `layer_blur_on_a_container_blurs_
+// larger than its parent and stick out; see `layer_blur_on_a_container_blurs_
 // its_children`), so a sub-pixel CONTAINER may hold visible descendants. Skipping
 // the container's subtree would wrongly drop those, so containers are NEVER
-// skipped here — only true leaves, whose whole contribution IS their own body.
+// skipped here: only true leaves, whose whole contribution IS their own body.
 // A leaf has no subtree, so skipping it is provably loss-free.
 //
 // REVERSIBILITY: the test reads `viewport.factor` (live scale·dpr) each frame at
 // the recursion site, so a node sub-pixel when zoomed out paints again the
-// instant the zoom-in pushes its footprint past 1 px — no state, nothing to
+// instant the zoom-in pushes its footprint past 1 px; no state, nothing to
 // re-add. The skip is applied BEFORE the recursion (mirroring the `relevant`
 // prune), so a skipped leaf is never visited → `paint_walk_nodes` drops too.
 //
 // NORMAL ZOOM: at scale ≥ 0.5× (and dpr ≥ 1) a node must be < ~2 world px to be
-// sub-pixel (line art < ~0.5 world px) — far below any real content size, so the
+// sub-pixel (line art < ~0.5 world px); far below any real content size, so the
 // skip rarely fires at normal working zoom.
 const SUB_PX_THRESHOLD: f32 = 1.0;
 
@@ -70,7 +70,7 @@ fn sub_px_threshold(kind: &Kind) -> f32 {
 }
 
 /// Whether `s` is a LEAF (no children) whose painted device footprint is below
-/// one device pixel at the given world→device `factor` — the 8c.2 sub-pixel skip
+/// one device pixel at the given world→device `factor`: the 8c.2 sub-pixel skip
 /// predicate. Containers (any node with children) always return `false`: a
 /// sub-pixel container may hold larger descendants, so its subtree must still be
 /// walked (see the module SUB-PIXEL NODE SKIP note). The footprint folds in the
@@ -85,7 +85,7 @@ pub(super) fn is_subpixel_leaf(
     layouts: &dyn crate::render::text::TextLayoutProvider,
 ) -> bool {
     if !pool.children_of(s.id).is_empty() {
-        return false; // container — descendants may exceed the parent's footprint
+        return false; // container: descendants may exceed the parent's footprint
     }
     // Both the live body and the variant root are contained by the full
     // painted footprint. A visible-sized box already rules out subpixel culling.
@@ -114,7 +114,7 @@ pub(super) fn is_subpixel_leaf(
 
 // ── Gradient perceptibility (per-EFFECT device-size LOD) ─────────────────────
 // A gradient fill flattens to a representative solid ONLY when the area it PAINTS
-// is a near-dot on screen — below `GRADIENT_FLATTEN_MAX_DEVICE_PX` device px in its
+// is a near-dot on screen: below `GRADIENT_FLATTEN_MAX_DEVICE_PX` device px in its
 // largest dimension. Below that the ramp spans too few pixels to read as a gradient
 // (and the shape is a couple pixels from the sub-pixel cull), while the batchable
 // solid is far cheaper exactly where the most tiny gradients cluster (extreme
@@ -122,20 +122,20 @@ pub(super) fn is_subpixel_leaf(
 //
 // PER-EFFECT, NOT PER-SHAPE (the load-bearing distinction): the measure is the
 // GRADIENT's OWN painted footprint. A gradient fills its shape and cannot exceed
-// it, so the shape's fill box IS the gradient's footprint — hence the shape size is
+// it, so the shape's fill box IS the gradient's footprint, hence the shape size is
 // correct HERE. This does NOT generalize to a per-shape rule: a drop shadow / layer
 // blur on the SAME 2×2 shape can paint 100×100 px (`painted_outset` = radius +
 // spread + offset), so it is judged on ITS extent, never the shape's, and is NOT
 // gated by this constant (that per-effect shadow/blur LOD is separate).
 //
 // DETERMINISTIC: the decision is a pure function of (shape size, world→device
-// factor) — stable per bake, no motion-state (`fast_mode`) input, so a cached tile
-// is always correct at rest (no intermittent flat-vs-gradient — the failure mode a
+// factor); stable per bake, no motion-state (`fast_mode`) input, so a cached tile
+// is always correct at rest (no intermittent flat-vs-gradient: the failure mode a
 // fast-mode-gated flatten had).
 const GRADIENT_FLATTEN_MAX_DEVICE_PX: f32 = 4.0;
 
 /// Whether a gradient painted over a shape of local size `(w, h)` is too small on
-/// screen to read as a gradient — its largest dimension is below
+/// screen to read as a gradient: its largest dimension is below
 /// `GRADIENT_FLATTEN_MAX_DEVICE_PX` device px at the world→device `factor`
 /// (`scale·dpr`). When true the caller flattens the gradient to a representative
 /// solid. See the module note: this is the GRADIENT's own footprint (a gradient
@@ -147,18 +147,18 @@ pub(super) fn gradient_below_perceptible(w: f32, h: f32, factor: f32) -> bool {
 
 // ── Shadow perceptibility (per-EFFECT device-size LOD) ───────────────────────
 // A drop / inner shadow is painted while its OWN cast is at least
-// `SHADOW_MIN_DEVICE_PX` device px on screen — the per-effect analogue of
+// `SHADOW_MIN_DEVICE_PX` device px on screen: the per-effect analogue of
 // `gradient_below_perceptible`, and the fix for a global "drop ALL shadows below
 // scale X" flag that killed clearly-visible shadows on zoom-out. The measure is the
 // SHADOW's footprint (`radius + spread + offset`), NOT the shape's box: a 2×2 shape
 // with a 486-spread shadow casts a huge dark region that stays visible far zoomed
 // out, so it must keep painting even though the shape itself is a dot. A small
-// shadow still drops early (imperceptible + the perf win). Blur is NOT gated here —
-// it changes the shape's own appearance, not a cast shadow.
+// shadow still drops early (imperceptible + the perf win). Blur is NOT gated here.
+// It changes the shape's own appearance, not a cast shadow.
 const SHADOW_MIN_DEVICE_PX: f32 = 4.0;
 
 /// Whether ANY of `shape`'s drop / inner shadows still reaches at least
-/// `SHADOW_MIN_DEVICE_PX` device px at the world→device `factor` — i.e. its cast is
+/// `SHADOW_MIN_DEVICE_PX` device px at the world→device `factor`, i.e. its cast is
 /// still perceptible and must paint regardless of global zoom LOD. Footprint =
 /// `radius + spread + max(|offset.x|, |offset.y|)` (the same reach `painted_outset`
 /// sums), so a large shadow on a tiny shape is judged on the SHADOW, not the shape.
@@ -180,10 +180,10 @@ pub(super) fn shadow_perceptible(shape: &Shape, factor: f32) -> bool {
 /// Closed-interval AABB overlap, safe for ZERO-EXTENT rects (a horizontal
 /// line's body box has h = 0). `skia_safe::Rect::intersects` treats empty
 /// rects as intersecting nothing, which would cull a degenerate-but-real
-/// shape the tile grid scheduled — see the cull note in `paint_subtree`.
+/// shape the tile grid scheduled; see the cull note in `paint_subtree`.
 /// Deliberate one-sided slack: closed on the far edge while the grid is
 /// half-open (a far edge EXACTLY on a tile boundary belongs to the lower tile
-/// only) — at that measure-zero boundary the cull is a strict superset of the
+/// only), at that measure-zero boundary the cull is a strict superset of the
 /// indexer, which paints ~0 px into a tile the grid never dirties. Harmless.
 #[inline]
 pub(super) fn rects_touch(a: Rect, b: Rect) -> bool {
@@ -191,13 +191,13 @@ pub(super) fn rects_touch(a: Rect, b: Rect) -> bool {
 }
 
 /// Build the `relevant` id set for a tile's paint walk (C.8): the `candidates`
-/// (`grid.ids_in(tile)` — every id whose reach-inflated AABB the indexer placed
+/// (`grid.ids_in(tile)`: every id whose reach-inflated AABB the indexer placed
 /// in this tile) UNION every ancestor of each candidate, walked up the parent
 /// chain to root via `pool.get(id).parent`.
 ///
 /// WHY ANCESTORS: the paint DFS recurses into a child C only when
 /// `relevant.contains(C)`. A candidate's body is in the tile, but its parent
-/// chain may live in OTHER tiles — that chain must still be walked so the
+/// chain may live in OTHER tiles. That chain must still be walked so the
 /// candidate's world matrix accumulates (D10) AND any clipping ancestor frame
 /// pushes its clip. Including every ancestor guarantees the DFS path from a root
 /// down to each candidate is fully in `relevant`, so no candidate is unreachable.
@@ -239,7 +239,7 @@ fn extend_relevant(
                 break; // already covered (chain shared with an earlier candidate)
             }
             let Some(shape) = pool.get(id) else {
-                break; // unknown id — forward reference, treat as a root
+                break; // unknown id: forward reference, treat as a root
             };
             if shape.parent == ROOT_PARENT {
                 break;
@@ -257,7 +257,7 @@ mod tests {
     fn gradient_below_perceptible_keys_off_device_footprint() {
         // A gradient flattens only when its largest painted dimension is below the
         // ~4 device-px near-dot threshold (max(w,h) × factor). Deterministic in
-        // (size, factor) — no motion-state input.
+        // (size, factor): no motion-state input.
         // Perceptible: a 200-unit shape at any working zoom is far above 4 px.
         assert!(!gradient_below_perceptible(200.0, 200.0, 0.3)); // 60 px → live
         assert!(!gradient_below_perceptible(200.0, 200.0, 1.0)); // 200 px → live
@@ -266,7 +266,7 @@ mod tests {
                                                                // Near-dot: below ~4 device px in the largest dimension → flatten.
         assert!(gradient_below_perceptible(200.0, 200.0, 0.015)); // 3 px → flatten
         assert!(gradient_below_perceptible(2.0, 2.0, 1.0)); // 2 px dot → flatten
-                                                            // A THIN-but-LONG shape keeps its gradient — the ramp runs along the long
+                                                            // A THIN-but-LONG shape keeps its gradient: the ramp runs along the long
                                                             // axis, so max(w,h) (not min) is the perceptibility measure.
         assert!(!gradient_below_perceptible(200.0, 1.0, 1.0)); // 200 px long → live
     }

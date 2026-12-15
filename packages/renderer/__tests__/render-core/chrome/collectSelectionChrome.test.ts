@@ -383,7 +383,7 @@ describe('collectSelectionChrome', () => {
     expect(sel.showHandles).toBe(true);
     expect(sel.isPrimary).toBe(true);
     expect(sel.handleMask).toBe(ALL_HANDLES_MASK);
-    // One box, one size badge, text "100 × 50" — centred under the box.
+    // One box, one size badge, text "100 × 50": centred under the box.
     expect(result.sizeBadges).toHaveLength(1);
     const badge = result.sizeBadges[0]!;
     expect(badge.text).toBe('100 × 50');
@@ -430,7 +430,7 @@ describe('collectSelectionChrome', () => {
     // two corners `getRotatedCornersWorld` puts lowest on screen, and a centred
     // badge anchors on that edge's midpoint. Asking `resolveBoxLabelPlacement`
     // where the bottom is would be using the thing under test as its own
-    // oracle — it would agree with itself however wrong it became.
+    // oracle. It would agree with itself however wrong it became.
     const corners = getRotatedCornersWorld(
       BOX.x,
       BOX.y,
@@ -443,7 +443,7 @@ describe('collectSelectionChrome', () => {
       .map((point, index) => ({ point, index }))
       .sort((a, b) => b.point.y - a.point.y);
     // The two lowest corners have to be the two ends of ONE edge for their
-    // midpoint to be that edge's midpoint — adjacent in the corner ring, i.e.
+    // midpoint to be that edge's midpoint: adjacent in the corner ring, i.e.
     // an odd index apart. A quarter-turned box has no tie here.
     expect(Math.abs(low!.index - nextLow!.index) % 2).toBe(1);
     const midpoint = {
@@ -628,7 +628,7 @@ describe('collectSelectionChrome', () => {
    * as its rotation, in radians like every other angle on this wire.
    *
    * The fixture shears AND rotates by different, non-multiple-of-45 angles, so
-   * a producer that sent the rotation twice — or swapped the two — reads back
+   * a producer that sent the rotation twice, or swapped the two, reads back
    * wrong.
    */
   it('sends the shear of a sheared node on its selection record', () => {
@@ -658,7 +658,7 @@ describe('collectSelectionChrome', () => {
 
   /**
    * The per-node outlines a MULTI-selection draws are each that node's own box,
-   * so a sheared member's outline is sheared too — even though the box drawn
+   * so a sheared member's outline is sheared too, even though the box drawn
    * over the whole selection is not.
    */
   it('sends each members own shear on the per-node outlines', () => {
@@ -766,13 +766,13 @@ describe('collectSelectionChrome', () => {
   });
 
   /**
-   * SPEC INVARIANT 11 — selection chrome is the LOGICAL box, and legal ink
+   * SPEC INVARIANT 11: selection chrome is the LOGICAL box, and legal ink
    * overhang stays visible outside it.
    *
    * A text node paints outside its own box: the measured Lobster reference at
    * 100 px has a logical box of 583 × 125 with ink running from x = -1 out to
    * x = 585.9 and down to y = 126. Render-core's tile index, tile cull and
-   * export framing all cover that ink so it is never clipped — and the
+   * export framing all cover that ink so it is never clipped, and the
    * selection frame must NOT follow it. A user dragging the handles is resizing
    * the node, not the swash.
    *

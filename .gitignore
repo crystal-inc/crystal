@@ -55,7 +55,7 @@ Trace-*.json.gz
 .DS_Store
 *.pem
 
-# Local planning material — never published. This repository is public, and a
+# Local planning material: never published. This repository is public, and a
 # design doc, implementation plan or handoff describes intent, tradeoffs and
 # unshipped direction that nobody has decided to publish. The code is the
 # deliverable; the reasoning that produced it is not.
@@ -64,8 +64,8 @@ Trace-*.json.gz
 # repo-root ones are planning material. `docs/specs/` remains ordinary
 # committed documentation.
 # Neither rule can hold back a path already in the index: a plan that shows up in
-# `git ls-files` was force-added past them and needs untracking (`git rm --cached`)
-# — and, if it was ever pushed, removing from history rather than from the tip.
+# `git ls-files` was force-added past them and needs untracking (`git rm --cached`),
+# and, if it was ever pushed, removing from history rather than from the tip.
 /docs/superpowers/
 /docs/research/
 .superpowers
@@ -91,7 +91,7 @@ test-results/
 # (No private-submodule rule entry needed: scripts/sync-readme-rules.ts refuses
 # to generate a rule for any package that resolves into a private submodule, and
 # deletes one a previous run left behind. The exclusion is derived from
-# scripts/links.manifest.sh, so it covers every submodule — not just one.)
+# scripts/links.manifest.sh, so it covers every submodule, not just one.)
 
 # Session-only debug artifacts at repo root (screenshots, raw LLM responses, error dumps)
 /*.png

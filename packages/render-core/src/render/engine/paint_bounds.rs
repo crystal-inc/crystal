@@ -56,10 +56,10 @@ pub(super) fn resource_paint_bounds(
 #[derive(Clone, Copy)]
 struct Context {
     world: Affine,
-    /// What ancestor filters SAMPLE around this node's pixels — the tile
+    /// What ancestor filters SAMPLE around this node's pixels: the tile
     /// scratch margin a bake must hold.
     filter_support: [f32; 2],
-    /// How far ancestor effects may carry this node's pixels — its indexed
+    /// How far ancestor effects may carry this node's pixels: its indexed
     /// bounds. Includes a program effect's bleed, which samples its own
     /// node image and so claims no margin.
     bounds_support: [f32; 2],
@@ -197,7 +197,7 @@ impl Iterator for PaintBoundsWalk<'_> {
 }
 
 impl PaintBoundsWalk<'_> {
-    /// The next projected node and whether it is hidden — its own `visible`
+    /// The next projected node and whether it is hidden: its own `visible`
     /// flag or an ancestor's is off, so the tile paint walk never draws it.
     pub fn next_with_visibility(&mut self) -> Option<(ProjectedNode, bool)> {
         while let Some(frame) = self.stack.pop() {
@@ -305,7 +305,7 @@ impl<'a> ContextMemo<'a> {
         })
     }
 
-    /// The context below `id` — what its children inherit.
+    /// The context below `id`: what its children inherit.
     fn after(&mut self, id: u32) -> Option<Context> {
         if let Some(&memo) = self.after.get(&id) {
             return memo;

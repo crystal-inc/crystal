@@ -111,7 +111,7 @@ function readStrokeBorder(view: DataView): {
   return { perSideFlag, fillRule, border };
 }
 
-describe('DeltaSerializerV2 — per-side stroke border contour', () => {
+describe('DeltaSerializerV2: per-side stroke border contour', () => {
   it('transports the borderRegion contour + a per-side flag for a per-side rect stroke', () => {
     const graph = createStandaloneSceneGraph();
     const weight = perSideValue({ top: 10, right: 2, bottom: 4, left: 6 });

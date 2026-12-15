@@ -7,12 +7,11 @@
   "exports": {
     ".": "./src/index.ts",
     "./onboarding": "./src/onboarding/contract.ts",
-    "./specialized-work": "./src/specialized-work/contract.ts",
-    "./specialized-work/transport": "./src/specialized-work/transport.js",
     "./local-ai/helper": "./src/local-ai/helper.ts",
     "./mcp-host/authority": "./src/mcp-host/authority.ts",
     "./mcp-host/client-setup": "./src/mcp-host/clientSetup.ts",
     "./mcp-host/design-tools": "./src/mcp-host/design-tools.ts",
+    "./mcp-host/local-assets": "./src/mcp-host/local-assets.ts",
     "./mcp-host/editor-tools": "./src/mcp-host/editor-tools/index.ts",
     "./mcp-host/relay": "./src/mcp-host/relay.ts",
     "./mcp-host/tool-descriptor": "./src/mcp-host/toolDescriptor.ts",
@@ -27,7 +26,6 @@
   "dependencies": {
     "@orpc/contract": "catalog:orpc",
     "@repo/document-ops": "workspace:*",
-    "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "zod": "catalog:"
   },

@@ -173,14 +173,14 @@ describe('setPropertySource', () => {
    *
    * The half that used to happen is the bug this pins: the value write was
    * refused and the source was recorded anyway, so the Property ended up naming
-   * a Token that — by its Set's own status — could drive nothing, and said so
+   * a Token that, by its Set's own status, could drive nothing, and said so
    * in the panel while the paint stayed where it was. A refusal that leaves a
    * trace is worse than either clean answer, because the trace is a claim the
    * document cannot honour.
    *
    * Both statuses are covered here, because from the planner they do not look
    * alike: `reference-only` is refused by name, while a disabled Set is simply
-   * absent from the resolution context and comes back as `missing-reference` —
+   * absent from the resolution context and comes back as `missing-reference`;
    * the very code a DELETED Token produces, which must still be retained. Only
    * the document can tell those two absences apart.
    */
@@ -281,8 +281,8 @@ describe('setPropertySource', () => {
       // step back over.
       expect(doc.undo.undoStackLength).toBe(undoDepth);
 
-      // Enabling the Set does not resurrect a binding that was never made —
-      // there is nothing indexed to propagate to. The Token is simply
+      // Enabling the Set does not resurrect a binding that was never made.
+      // There is nothing indexed to propagate to. The Token is simply
       // applicable now.
       const enabled = await runner.run('Enable primitives', (mutation) => {
         mutation.tokens().setTokenSetStatus('primitives', 'enabled');
@@ -313,7 +313,7 @@ describe('setPropertySource', () => {
   /**
    * The other side of the same rule: a binding that WAS legal when it was made
    * keeps both halves when its Set is turned off underneath it. Nothing is
-   * rewritten — the source is already what a rewrite would have written — and
+   * rewritten (the source is already what a rewrite would have written) and
    * the diagnostic makes the Set's decision queryable rather than silent.
    *
    * Then, pointing that Property at a withheld Token must not disturb it: a

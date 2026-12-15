@@ -5,11 +5,11 @@ import { createFakeFigma } from './_fakeFigma';
 
 /**
  * Hydrating an existing Figma parametric radial shape (POLYGON / STAR) maps its
- * KIND into the neutral read model instead of throwing — never-silent. The
+ * KIND into the neutral read model instead of throwing: never-silent. The
  * neutral `NodeSnapshot` does not carry the parametric params yet (the create
  * surface's `NodeKind` is narrow), so this is a kind-only read mapping.
  */
-describe('createFigmaBackend — radial shape hydration', () => {
+describe('createFigmaBackend: radial shape hydration', () => {
   it('hydrates a POLYGON to the neutral "polygon" kind (was an Unavailable throw)', async () => {
     const { figma, page, makeNode } = createFakeFigma();
     const poly = makeNode('POLYGON');

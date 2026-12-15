@@ -4,12 +4,12 @@
 //
 // It is declared structurally rather than as `WebGL2RenderingContext` for one
 // reason: the disjoint case has to be TESTABLE. `GPU_DISJOINT_EXT` fires when the
-// GPU is interrupted — a mode switch, a context steal, a driver reset — and it is
+// GPU is interrupted (a mode switch, a context steal, a driver reset) and it is
 // not something a test can provoke on a real device, so the only way to pin the
 // behaviour is to hand the channel a context that says it happened. A real
 // `WebGL2RenderingContext` satisfies this interface as-is.
 
-/** The queries the channel creates. Opaque — only identity matters. */
+/** The queries the channel creates. Opaque: only identity matters. */
 export type TimerQueryHandle = object;
 
 /**
@@ -44,9 +44,9 @@ export interface TimerQueryContext {
  */
 export const TIMER_QUERY_EXTENSION = 'EXT_disjoint_timer_query_webgl2';
 
-/** `TIME_ELAPSED_EXT` — the query target. Spec value, used if the ext omits it. */
+/** `TIME_ELAPSED_EXT`: the query target. Spec value, used if the ext omits it. */
 const TIME_ELAPSED_EXT = 0x88bf;
-/** `GPU_DISJOINT_EXT` — reading it both tests AND clears the flag. */
+/** `GPU_DISJOINT_EXT`: reading it both tests AND clears the flag. */
 const GPU_DISJOINT_EXT = 0x8fbb;
 
 /** The extension's two constants, resolved against the live extension object. */
@@ -65,7 +65,7 @@ function readEnum(source: Record<string, unknown>, key: string): number | null {
  * expose it.
  *
  * The constants are read off the extension object when it carries them and fall
- * back to the spec values otherwise — an implementation that hands back an
+ * back to the spec values otherwise: an implementation that hands back an
  * extension object without its own enums still works, and one that renumbers
  * them is followed rather than second-guessed.
  */
@@ -90,7 +90,7 @@ export function resolveTimerQueryExtension(
  * Has a GPU disjoint happened since the last call?
  *
  * Reading `GPU_DISJOINT_EXT` CLEARS it, so this must be called from exactly one
- * place per frame — every caller that reads it consumes the event for everyone
+ * place per frame: every caller that reads it consumes the event for everyone
  * else. The channel owns that single read.
  */
 export function consumeDisjoint(

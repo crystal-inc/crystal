@@ -13,7 +13,7 @@ import { TokenSetJsonModal } from '@/features/tokens/json/components/TokenSetJso
  * List/Table; Sets and Themes live in the Table.
  * JSON view shows the Set the panel is showing: the Table's Set in Table view;
  * in List view the Set the list is narrowed to, else the Set last authored
- * into — the same answer the list itself gives.
+ * into: the same answer the list itself gives.
  */
 export function TokensMoreMenu() {
   const { activeSetId } = useActiveTokenSet();

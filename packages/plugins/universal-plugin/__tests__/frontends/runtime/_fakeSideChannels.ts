@@ -71,7 +71,7 @@ export function makeFakeViewportPort(
   };
 }
 
-/** A deterministic content hash for the fake registry — not cryptographic, just stable + collision-light for tests. */
+/** A deterministic content hash for the fake registry, not cryptographic, just stable + collision-light for tests. */
 function contentHash(bytes: Uint8Array): string {
   let h = 7;
   for (const b of bytes) h = (h * 31 + b) >>> 0;
@@ -134,7 +134,7 @@ export function makeFakeFontPort(
 /**
  * Fake EXPORT port (layer D). Records every `(id, opts)` and returns a deterministic
  * payload per neutral format: `svg` → a `<svg …>` STRING carrying the id; encoded formats
- * → a tiny BYTE buffer tagged with the format's ASCII code — so a test asserts both
+ * → a tiny BYTE buffer tagged with the format's ASCII code, so a test asserts both
  * the string/bytes split AND that the façade's per-host settings mapping crossed.
  */
 export interface FakeExportPort extends ExportPort {

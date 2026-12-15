@@ -16,7 +16,7 @@ const channel = (hex: string, start: number): number =>
 
 /**
  * Convert a CSS hex color to crystal's `CrystalRGBA` (every channel 0..1). Alpha
- * rides in `a` — crystal paints carry the color's own alpha on the channel, not
+ * rides in `a`: crystal paints carry the color's own alpha on the channel, not
  * on a separate paint-level opacity.
  *
  * Accepts `#rgb`, `#rrggbb`, and `#rrggbbaa` (case-insensitive). Throws the

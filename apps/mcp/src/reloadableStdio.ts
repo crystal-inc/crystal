@@ -96,7 +96,8 @@ export async function startReloadableStdio(
             connectionPath,
             ...(standby ? ['--standby'] : []),
           ],
-          stderr: 'ignore',
+          // The worker's diagnostics reach the client's log for this server, beside the bridge's own.
+          stderr: 'inherit',
         }),
         {
           signal: lifetime.signal,
@@ -264,10 +265,14 @@ export async function startReloadableStdio(
         client.readResource({ uri }, { signal }),
       ),
   };
-  const server = await createMcpServer(runtime, randomUUID(), lifetime.signal, {
-    instructions: current.client.getInstructions() ?? '',
-    tools: [],
-  });
+  const server = await createMcpServer(
+    runtime,
+    randomUUID(),
+    lifetime.signal,
+    { instructions: current.client.getInstructions() ?? '', tools: [] },
+    // The agent's own client is connected here, so its roots are read here.
+    { localAssets: 'client-roots' },
+  );
   server.registerCapabilities({ tools: { listChanged: true } });
   const checking = setInterval(() => {
     if (!queued && !current.active)

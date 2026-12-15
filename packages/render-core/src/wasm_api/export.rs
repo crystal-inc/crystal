@@ -257,7 +257,7 @@ pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
     });
     // The report is published beside the bytes, for the same call. A degradation
     // the emitter recorded and the host dropped is a silent export with extra
-    // steps — the never-silent contract is only true if the record leaves here.
+    // steps: the never-silent contract is only true if the record leaves here.
     unsafe { EXPORT_NODE_PDF_BUF = bytes };
     unsafe { EXPORT_REPORT_BUF = report.into_bytes() };
     unsafe { EXPORT_NODE_PDF_STATUS = status };

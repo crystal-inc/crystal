@@ -16,13 +16,13 @@ interface TitlebarControlsProps extends Omit<
 > {
   /**
    * Whether the row carries the left-panel toggle. A shell with no left panel
-   * still wants history, so the two are separable — the toggle is dropped
+   * still wants history, so the two are separable: the toggle is dropped
    * rather than rendered against a panel that is not there.
    */
   sidebarToggle?: boolean;
   /**
    * `floating` parks the row over the traffic-light reserve, which is what a
-   * shell with a left panel needs — the panel owns that column and the controls
+   * shell with a left panel needs: the panel owns that column and the controls
    * sit on top of it. `inline` makes it an ordinary flex child, for a bar that
    * lays its own leading row out.
    */

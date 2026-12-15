@@ -4,8 +4,8 @@
  * Underscore-prefixed so Vitest's test-discovery glob ignores it (support code,
  * not a runnable spec).
  *
- * Builds an arbitrary tree of nodes of every serializable kind — random
- * transforms, opacity/visibility, paint sections, optional corner radius — on
+ * Builds an arbitrary tree of nodes of every serializable kind (random
+ * transforms, opacity/visibility, paint sections, optional corner radius) on
  * a real standalone `SceneGraph`. The tree shape is generated parents-first so
  * each node's parent already exists when it's added.
  */
@@ -73,7 +73,7 @@ const colorByte = fc.integer({ min: 0, max: 255 });
 const channel = colorByte.map((b) => b / 255);
 
 // ---------------------------------------------------------------------------
-// v2 arbitraries — every serializable kind + full paint sections
+// v2 arbitraries: every serializable kind + full paint sections
 // ---------------------------------------------------------------------------
 //
 // The v2 boundary serializes EVERY node type (text included since phase 5),
@@ -103,8 +103,8 @@ const stopsArb = fc.array(
   { maxLength: 3 },
 );
 
-/** Optional 2×3 gradient transform — `undefined` (axis-aligned) or 6 finite
- *  floats — so the round-trip exercises BOTH the flag=0 and flag=1 wire paths. */
+/** Optional 2×3 gradient transform: `undefined` (axis-aligned) or 6 finite
+ *  floats, so the round-trip exercises BOTH the flag=0 and flag=1 wire paths. */
 const gradientTransformArb = fc.option(
   fc.tuple(
     finiteCoord,
@@ -183,7 +183,7 @@ const strokeArb: fc.Arbitrary<Stroke> = fc.record(
     ),
     visible: fc.boolean(),
     blendMode: blendModeArb,
-    // Dash: an arbitrary interval array (incl. empty + odd counts — the wire
+    // Dash: an arbitrary interval array (incl. empty + odd counts: the wire
     // roundtrip must preserve whatever is written), cap, and phase.
     dashPattern: fc.array(dimension, { maxLength: 4 }),
     dashCap: fc.constantFrom(
@@ -305,7 +305,7 @@ export type NodeKindV2 =
   | 'image'
   | 'text';
 
-/** Spec for one generated v2 node — the recursive tree is built from these. */
+/** Spec for one generated v2 node: the recursive tree is built from these. */
 export interface NodeSpecV2 {
   kind: NodeKindV2;
   x: number;
@@ -391,7 +391,7 @@ export const nodeForestV2Arb: fc.Arbitrary<NodeSpecV2[]> = fc.array(
   },
 );
 
-/** Materialize a `NodeSpecV2` into a `BaseNode` (no children — added separately). */
+/** Materialize a `NodeSpecV2` into a `BaseNode` (no children: added separately). */
 function specToNodeV2(spec: NodeSpecV2): BaseNode {
   const init: Parameters<typeof createNode>[1] = {
     transform: {
@@ -410,7 +410,7 @@ function specToNodeV2(spec: NodeSpecV2): BaseNode {
     },
   };
   if (spec.kind === 'text') {
-    // Text rides on factory defaults (one empty paragraph) — exercises the
+    // Text rides on factory defaults (one empty paragraph): exercises the
     // container header + an empty-span paragraph through the text section.
     return createNode('text', init);
   }

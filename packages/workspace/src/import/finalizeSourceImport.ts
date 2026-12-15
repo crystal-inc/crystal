@@ -13,18 +13,18 @@
  *
  *   1. **Validate FIRST, off-document.** `validateSourceIR` runs before any
  *      write. A structural defect throws {@link SourceImportValidationError}
- *      (typed, carries the full problem list) and NOTHING is mutated — never a
+ *      (typed, carries the full problem list) and NOTHING is mutated, never a
  *      partially-applied import.
  *   2. **Stage assets content-addressed + deduped.** Every `[hash, bytes]` in
  *      `ir.assets` lands in the doc's image registry via `WorkspaceDoc.addImage`,
- *      skipping a hash already present (identical bytes across imports — or across
- *      nodes within one import — collapse to a single registry entry).
+ *      skipping a hash already present (identical bytes across imports, or across
+ *      nodes within one import, collapse to a single registry entry).
  *   3. **Insert each page's nodes.** Parents-first ordering is a validated IR
  *      invariant, so `insertNodeForest` runs the nodes as-is (no re-sort).
  *
  * Steps 2 + 3 (and the per-page rename) run inside ONE labeled action opened
- * through `WorkspaceActionRunner` — the single sanctioned document-write
- * boundary — so the whole import is a single undo step and a single
+ * through `WorkspaceActionRunner`, the single sanctioned document-write
+ * boundary, so the whole import is a single undo step and a single
  * collaboration/persist flush.
  *
  * ## Pages
@@ -33,7 +33,7 @@
  * `intoPages` given) are reused; an IR page with the `library` role goes to the
  * document's one library page instead and keeps its name. Existing pages are reused (the fresh-import workspace already carries a
  * seeded default page), and any surplus IR pages are allocated with `doc.addPage`. Page allocation happens BEFORE the
- * atomic on purpose — Yjs delivers the page-registry observer (which registers a
+ * atomic on purpose: Yjs delivers the page-registry observer (which registers a
  * new page so `doc.getPage(id)` can see it) only AFTER the outermost transaction
  * commits, so a page created inside the atomic would be invisible to the very
  * insert that needs it. A single-page import (svg / web) therefore reuses the
@@ -71,7 +71,7 @@ import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
  * Thrown by {@link finalizeSourceImport} when the IR fails off-document
  * validation. Carries the FULL problem list (validation collects every defect,
  * never stops at the first) so a caller can surface all of them. When thrown,
- * the document is untouched — validation runs before any write.
+ * the document is untouched: validation runs before any write.
  */
 const DESCRIBED_PROBLEMS = 3;
 
@@ -128,7 +128,7 @@ export async function finalizeSourceImport(
   options: FinalizeSourceImportOptions,
 ): Promise<FinalizeSourceImportResult> {
   // 1. Validate the WHOLE IR off-document FIRST. A defect aborts before any
-  //    write with a typed error — the document is never partially mutated.
+  //    write with a typed error: the document is never partially mutated.
   //    Sliced, a large IR is validated in turns too: it takes longer than a
   //    frame, and nothing is written before it passes.
   const validation = options.slices
@@ -140,7 +140,7 @@ export async function finalizeSourceImport(
   await options.slices?.yield();
 
   // Map IR pages to doc pages positionally. Allocation is OUTSIDE the atomic (see
-  // the "Pages" note above — the page-registry observer only registers a new page
+  // the "Pages" note above: the page-registry observer only registers a new page
   // after the outermost transaction commits).
   // A library page's content goes to the document's library page; the rest
   // map onto the user pages in order.
@@ -170,7 +170,7 @@ export async function finalizeSourceImport(
   // when the node writes are sliced across turns of the thread.
   const runner = new WorkspaceActionRunner(doc, { ownerId: 'source-import' });
   const outcome = await runner.run(options.label, async (mutation) => {
-    // 2. Stage assets content-addressed; dedup — skip a hash already registered.
+    // 2. Stage assets content-addressed; dedup: skip a hash already registered.
     doc.stageBinaryResourcesForAtomic({
       fonts: ir.fonts ?? [],
       images: [...ir.assets]

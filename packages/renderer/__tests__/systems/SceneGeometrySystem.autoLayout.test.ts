@@ -38,7 +38,7 @@ function makeContext(
   g: ReturnType<typeof createStandaloneSceneGraph>,
   options: { readonly resolveComponents?: boolean } = {},
 ) {
-  // Minimal SharedEngineContext stub — only what SceneGeometrySystem touches.
+  // Minimal SharedEngineContext stub: only what SceneGeometrySystem touches.
   // Use the graph itself as the source of truth, and route updates back through it.
   return {
     localScene: geometryTestScene(g),
@@ -311,7 +311,7 @@ describe('SceneGeometrySystem dependency graph lifecycle', () => {
   });
 });
 
-describe('SceneGeometrySystem — slice children', () => {
+describe('SceneGeometrySystem: slice children', () => {
   it('does not relocate slice nodes inside an auto-layout frame', () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame', {
@@ -339,7 +339,7 @@ describe('SceneGeometrySystem — slice children', () => {
   });
 });
 
-describe('SceneGeometrySystem — same-frame convergence (§14.9)', () => {
+describe('SceneGeometrySystem: same-frame convergence (§14.9)', () => {
   it('uses an instance effective root size when allocating its outer Flex siblings', () => {
     const g = createStandaloneSceneGraph();
     const set = createNode('frame', {
@@ -484,7 +484,7 @@ describe('SceneGeometrySystem — same-frame convergence (§14.9)', () => {
     g.addNode(frame);
     g.updateComponent(frame.id, 'children', { flexLayout: SYSTEM_LAYOUT });
 
-    // Two children placed at the wrong positions — auto-layout will move them.
+    // Two children placed at the wrong positions: auto-layout will move them.
     const a = createNode('rect', {
       transform: { x: 999, y: 999, width: 50, height: 50, rotation: 0 },
     });
@@ -572,7 +572,7 @@ describe('SceneGeometrySystem — same-frame convergence (§14.9)', () => {
   });
 });
 
-describe('SceneGeometryProjection — wrapped alignment integration', () => {
+describe('SceneGeometryProjection: wrapped alignment integration', () => {
   it('resolves wrapped lines and physical end alignment through the real pipeline', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
@@ -653,7 +653,7 @@ describe('SceneGeometryProjection — wrapped alignment integration', () => {
 });
 
 // ---------------------------------------------------------------------------
-// L3-baseline — cross-axis baseline alignment, text-baseline plumbing
+// L3-baseline: cross-axis baseline alignment, text-baseline plumbing
 // ---------------------------------------------------------------------------
 
 // Both text-layout seams are module-level singletons; clear them after every
@@ -698,7 +698,7 @@ const BASELINE_LAYOUT: FlexLayout = {
   padding: { top: 0, right: 0, bottom: 0, left: 0 },
 };
 
-describe('SceneGeometrySystem — baseline cross-align', () => {
+describe('SceneGeometrySystem: baseline cross-align', () => {
   it("reads a text child's baseline from canonical metrics, not layout-snapshot read-back", () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame', {
@@ -856,7 +856,7 @@ describe('SceneGeometrySystem — baseline cross-align', () => {
   });
 });
 
-describe('SceneGeometryProjection — parent-allocated container sizes', () => {
+describe('SceneGeometryProjection: parent-allocated container sizes', () => {
   it.each(['fixed', 'hug'] as const)(
     'lays out Fill text against its allocated column width under a %s row',
     (rowSizing) => {
@@ -944,7 +944,7 @@ describe('SceneGeometryProjection — parent-allocated container sizes', () => {
   );
 });
 
-describe('SceneGeometryProjection — current Flex distribution', () => {
+describe('SceneGeometryProjection: current Flex distribution', () => {
   it('projects automatic spacing from current authored state instead of the legacy mirror', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {

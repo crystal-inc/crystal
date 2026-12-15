@@ -14,7 +14,7 @@ interface TokenThemeOverrideFieldProps {
  * It lives in APPEARANCE rather than in a section of its own. A section is a
  * heading plus a disclosure over a single control, which spends a whole
  * category on one row and says the control's name twice; and what this row
- * does — change how the node looks without changing anything about the node —
+ * does (change how the node looks without changing anything about the node)
  * is what the rest of Appearance does too.
  *
  * ONE control, with the Token Theme Groups as headers inside its menu, the
@@ -24,7 +24,7 @@ interface TokenThemeOverrideFieldProps {
  * beside a name the menu already prints.
  *
  * Multi-select for the reason that control is: a node overrides Groups
- * INDEPENDENTLY — light in one, compact in another — so the answer is a set,
+ * INDEPENDENTLY (light in one, compact in another) so the answer is a set,
  * not a choice. Within a Group it is still one Theme, which is what the toggle
  * enforces: picking one replaces that Group's override rather than adding to
  * it, and picking the one already set clears it back to inherited.
@@ -50,7 +50,7 @@ export function TokenThemeOverrideField({
     }),
   }));
 
-  /** Which Group a Theme belongs to — whose override a toggle acts on. */
+  /** Which Group a Theme belongs to, whose override a toggle acts on. */
   const groupIdByTheme = new Map<string, string>();
   for (const group of groupList) {
     for (const themeId of group.themeIds) groupIdByTheme.set(themeId, group.id);
@@ -65,7 +65,7 @@ export function TokenThemeOverrideField({
   });
 
   /**
-   * What the node resolves in when it overrides nothing — the document's own
+   * What the node resolves in when it overrides nothing: the document's own
    * active Themes, named.
    *
    * Naming them is the point: this control is read to find out what a node is
@@ -82,7 +82,7 @@ export function TokenThemeOverrideField({
   const [firstInherited] = inherited;
   const summary =
     firstOverride !== undefined
-      ? // A lone override reads as itself — a count would say less than its name.
+      ? // A lone override reads as itself: a count would say less than its name.
         overridden.length === 1
         ? firstOverride.name
         : `${overridden.length} overrides`

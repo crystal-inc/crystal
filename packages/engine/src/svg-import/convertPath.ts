@@ -7,13 +7,24 @@ import type {
 } from '../nodes/types';
 
 /**
+ * The syntax error `svgpath` finds in an SVG `d` string, or `undefined` when it reads whole.
+ * `convertPathD` keeps the segments before such an error and drops the rest silently, so a
+ * reader that must refuse a malformed `d` asks this first.
+ */
+export function pathDataError(d: string): string | undefined {
+  // `err` is set by the parser at runtime; the package's own typings leave it out.
+  const { err } = svgpath(d) as unknown as { readonly err: string };
+  return err || undefined;
+}
+
+/**
  * Parse an SVG `d` string with an accumulated SVG transform string, and emit
  * a `PathComponent` with cubic-only segments.
  *
  * Pipeline: `.transform(t)` applies the SVG transform string,
  * `.abs()` makes commands absolute, `.unarc()` converts arcs to cubics,
  * `.unshort()` expands shorthand `S`/`T` to `C`/`Q`. After this, we only
- * see `M`, `L`, `Q`, `C`, `Z`, `H`, `V` — note that `.abs()` makes commands
+ * see `M`, `L`, `Q`, `C`, `Z`, `H`, `V`: note that `.abs()` makes commands
  * absolute but does NOT collapse `H`/`V` to `L`. We handle them explicitly.
  *
  * `Q` segments are converted to cubic for `PathComponent`'s cubic-only model.

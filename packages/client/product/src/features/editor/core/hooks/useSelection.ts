@@ -23,7 +23,7 @@ export function useSelectedIds() {
  * Whether any concrete node is selected, as a boolean.
  *
  * For consumers that only need "is there a selection". A boolean compares
- * equal, so re-asserting a selection does not re-render them — which matters
+ * equal, so re-asserting a selection does not re-render them, which matters
  * anywhere above a list, where projecting the selected ids instead would
  * rebuild a set of every selected id on every write.
  */
@@ -56,7 +56,7 @@ export function useDropTargetFrameId() {
   return useCanvasSelectionStore((s) => s.dropTargetFrameId);
 }
 
-/** Only selection action functions — NEVER re-renders (stable refs, stable object). */
+/** Only selection action functions: NEVER re-renders (stable refs, stable object). */
 export function useSelectionActions() {
   return useCanvasSelectionStore(
     useShallow((s) => ({

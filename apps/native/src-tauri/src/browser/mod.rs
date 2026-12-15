@@ -1,11 +1,8 @@
-//! Trusted editor control plane. Guests are plain WebKit views with no Tauri runtime.
+//! Trusted editor control plane for hidden page captures, host lookups and the
+//! system browsers. Capture sessions are plain WebKit views with no Tauri runtime.
 pub mod external_apps;
 mod types;
-use tauri::ipc::Channel;
-pub use types::{
-    BrowserEvent, BrowserHtmlDocument, BrowserOcclusion, BrowserOcclusionKind, BrowserRect,
-    BrowserScreenshotOptions, BrowserState, DocumentRect, PickedElement, PickerAction,
-};
+pub use types::DocumentRect;
 
 #[cfg(target_os = "macos")]
 mod asset_fetch;
@@ -16,9 +13,7 @@ mod capture_session;
 #[cfg(target_os = "macos")]
 mod host_lookup;
 #[cfg(target_os = "macos")]
-mod macos;
-#[cfg(target_os = "macos")]
-mod snapshot;
+mod profile;
 
 /// Command caller identity AND document origin are required. A label alone is
 /// not authorization if the main document were ever navigated away from Crystal.
@@ -46,251 +41,9 @@ async fn on_main<T: Send + 'static>(
         .map_err(|_| "Browser main-thread operation was cancelled".to_string())?
 }
 
-#[tauri::command]
-pub async fn browser_create(
-    webview: tauri::Webview,
-    id: String,
-    initial_url: Option<String>,
-    initial_html: Option<BrowserHtmlDocument>,
-    on_event: Channel<BrowserEvent>,
-) -> Result<(), String> {
-    trusted_caller(&webview)?;
-    if initial_url.is_some() && initial_html.is_some() {
-        return Err("Choose either a web address or a frame preview".into());
-    }
-    if let Some(document) = &initial_html {
-        document.validate()?;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        let app = webview.app_handle().clone();
-        let owner = app.clone();
-        return on_main(&app, move || {
-            macos::create(&owner, id, initial_url, initial_html, on_event)
-        })
-        .await;
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (id, initial_url, initial_html, on_event);
-        Err("Embedded browsing is available on macOS".into())
-    }
-}
-#[tauri::command]
-pub async fn browser_update_view(
-    webview: tauri::Webview,
-    id: String,
-    rect: BrowserRect,
-    visible: bool,
-    occlusions: Option<Vec<BrowserOcclusion>>,
-) -> Result<(), String> {
-    trusted_caller(&webview)?;
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        return on_main(webview.app_handle(), move || match occlusions {
-            Some(overlays) if !overlays.is_empty() => {
-                macos::update_view_with_occlusions(&id, rect, visible, &overlays)
-            }
-            _ => macos::update_view(&id, rect, visible),
-        })
-        .await;
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (id, rect, visible, occlusions);
-        Err("Embedded browsing is available on macOS".into())
-    }
-}
-#[tauri::command]
-pub async fn browser_navigate(
-    webview: tauri::Webview,
-    id: String,
-    url: String,
-) -> Result<(), String> {
-    trusted_caller(&webview)?;
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        return on_main(webview.app_handle(), move || macos::navigate(&id, &url)).await;
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (id, url);
-        Err("Embedded browsing is available on macOS".into())
-    }
-}
-macro_rules! browser_action {
-    ($name:ident, $action:literal) => {
-        #[tauri::command]
-        pub async fn $name(webview: tauri::Webview, id: String) -> Result<(), String> {
-            trusted_caller(&webview)?;
-            #[cfg(target_os = "macos")]
-            {
-                use tauri::Manager;
-                return on_main(webview.app_handle(), move || macos::action(&id, $action)).await;
-            }
-            #[cfg(not(target_os = "macos"))]
-            {
-                let _ = id;
-                Err("Embedded browsing is available on macOS".into())
-            }
-        }
-    };
-}
-/// Captures the same live document; native owns restoration and operation deadlines.
-#[tauri::command]
-pub async fn browser_screenshot(
-    webview: tauri::Webview,
-    id: String,
-    capture_id: String,
-    options: BrowserScreenshotOptions,
-) -> Result<String, String> {
-    trusted_caller(&webview)?;
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        let (send, receive) = tokio::sync::oneshot::channel();
-        on_main(webview.app_handle(), move || {
-            macos::screenshot(
-                &id,
-                capture_id,
-                options,
-                Box::new(move |result| {
-                    let _ = send.send(result);
-                }),
-            )
-        })
-        .await?;
-        receive.await.map_err(|_| "screenshot-failed".to_string())?
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (id, capture_id, options);
-        Err("Embedded browsing is available on macOS".into())
-    }
-}
-#[tauri::command]
-pub async fn browser_cancel_screenshot(
-    webview: tauri::Webview,
-    id: String,
-    capture_id: String,
-) -> Result<(), String> {
-    trusted_caller(&webview)?;
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        return on_main(webview.app_handle(), move || {
-            macos::cancel_screenshot(&id, &capture_id);
-            Ok(())
-        })
-        .await;
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (id, capture_id);
-        Ok(())
-    }
-}
-
-browser_action!(browser_back, "back");
-browser_action!(browser_forward, "forward");
-browser_action!(browser_reload, "reload");
-browser_action!(browser_stop, "stop");
-browser_action!(browser_focus, "focus");
-browser_action!(browser_close, "close");
-
-/// Starts or stops the element picker inside the guest's capture world. The
-/// guest reports the resulting `picking` state itself, so a document that has
-/// not loaded the bridge yet simply stays not-picking.
-#[tauri::command]
-pub async fn browser_set_picking(
-    webview: tauri::Webview,
-    id: String,
-    on: bool,
-) -> Result<(), String> {
-    trusted_caller(&webview)?;
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        return on_main(webview.app_handle(), move || macos::set_picking(&id, on)).await;
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (id, on);
-        Err("Embedded browsing is available on macOS".into())
-    }
-}
-#[tauri::command]
-pub async fn browser_set_picker_busy(
-    webview: tauri::Webview,
-    id: String,
-    busy: bool,
-) -> Result<(), String> {
-    trusted_caller(&webview)?;
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        return on_main(webview.app_handle(), move || {
-            macos::set_picker_busy(&id, busy)
-        })
-        .await;
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (id, busy);
-        Err("Embedded browsing is available on macOS".into())
-    }
-}
-/// What the element picker would pick at a viewport point of the guest's current document, as
-/// JSON; `"null"` when nothing pickable is there. Bounded to 2 s.
-#[tauri::command]
-pub async fn browser_element_at(
-    webview: tauri::Webview,
-    id: String,
-    x: f64,
-    y: f64,
-) -> Result<String, String> {
-    trusted_caller(&webview)?;
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        let (send, receive) = tokio::sync::oneshot::channel();
-        on_main(webview.app_handle(), move || {
-            macos::element_at(&id, x, y, send)
-        })
-        .await?;
-        match tokio::time::timeout(std::time::Duration::from_secs(2), receive).await {
-            Ok(Ok(answer)) => answer,
-            Ok(Err(_)) => Err("Browser session is closed".into()),
-            Err(_) => Err("Element lookup timed out".into()),
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (id, x, y);
-        Err("Embedded browsing is available on macOS".into())
-    }
-}
-#[tauri::command]
-pub async fn browser_clear_selection(webview: tauri::Webview, id: String) -> Result<(), String> {
-    trusted_caller(&webview)?;
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        return on_main(webview.app_handle(), move || macos::clear_selection(&id)).await;
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = id;
-        Err("Embedded browsing is available on macOS".into())
-    }
-}
-
 /// Whether `url`'s host name resolves on this device (`host_lookup.rs`):
 /// `"resolves"`, `"unresolvable"` (the resolver says the name does not exist)
-/// or `"unknown"` — which includes no answer within its bound. Contacts nothing
+/// or `"unknown"`, which includes no answer within its bound. Contacts nothing
 /// but the system resolver, off the main thread.
 #[tauri::command]
 pub async fn browser_resolve_host(
@@ -325,7 +78,7 @@ pub async fn capture_session_open(
         use tauri::Manager;
         let app = webview.app_handle().clone();
         let identifier = app.config().identifier.clone();
-        let denied = macos::denied_origins(&app);
+        let denied = profile::denied_origins(&app);
         return session_call(&app, move |done| {
             let request = capture_session::OpenRequest {
                 url,
@@ -340,7 +93,7 @@ pub async fn capture_session_open(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (url, width, height, pixel_ratio);
-        Err("Embedded browsing is available on macOS".into())
+        Err("Page capture is available on macOS".into())
     }
 }
 /// Runs one self-contained closure (`source`, a function expression) on
@@ -365,7 +118,7 @@ pub async fn capture_session_evaluate(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (session_id, source, arg_json, timeout_ms);
-        Err("Embedded browsing is available on macOS".into())
+        Err("Page capture is available on macOS".into())
     }
 }
 /// A PNG `data:` URL of a document rect, or `""` when it is unavailable.
@@ -387,7 +140,7 @@ pub async fn capture_session_snapshot(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (session_id, rect);
-        Err("Embedded browsing is available on macOS".into())
+        Err("Page capture is available on macOS".into())
     }
 }
 /// One asset of `kind` (`"image" | "font" | "stylesheet"`) as a `data:` URL,
@@ -412,7 +165,7 @@ pub async fn capture_session_fetch(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (session_id, url, kind);
-        Err("Embedded browsing is available on macOS".into())
+        Err("Page capture is available on macOS".into())
     }
 }
 /// Closes a capture session. Closing one that is not open does nothing.
@@ -434,7 +187,7 @@ pub async fn capture_session_close(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = session_id;
-        Err("Embedded browsing is available on macOS".into())
+        Err("Page capture is available on macOS".into())
     }
 }
 
@@ -462,7 +215,7 @@ pub fn shutdown(app: &tauri::AppHandle) {
     {
         let _ = app.run_on_main_thread(|| {
             capture_session::shutdown();
-            macos::shutdown();
+            profile::shutdown();
         });
     }
     #[cfg(not(target_os = "macos"))]

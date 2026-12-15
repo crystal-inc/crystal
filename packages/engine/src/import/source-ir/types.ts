@@ -1,7 +1,7 @@
 import type { BaseNode } from '../../nodes/types';
 
 /**
- * Source-IR — the off-document representation an importer produces BEFORE any
+ * Source-IR: the off-document representation an importer produces BEFORE any
  * Y.Doc mutation.
  *
  * All three importers (svg / figma / web) normalize their native output into
@@ -13,7 +13,7 @@ import type { BaseNode } from '../../nodes/types';
  *
  * ## Reuse over reinvention
  *
- * A source node IS a `BaseNode` — the IR lowers directly to real scene nodes,
+ * A source node IS a `BaseNode`: the IR lowers directly to real scene nodes,
  * so it deliberately does NOT invent a parallel node vocabulary. The IR's only
  * job is the DELTA from "an importer's `BaseNode[]` with inline image data-URLs"
  * to "an off-document, validated graph whose assets are content-addressed".
@@ -30,7 +30,7 @@ import type { BaseNode } from '../../nodes/types';
  * points at a hash that MUST resolve there. Two reference sites exist:
  *
  *   - **Image FILLS** already reference by hash natively: `ImagePaint.imageHash`
- *     (`@repo/paint`). No new vocabulary — the validator checks each
+ *     (`@repo/paint`). No new vocabulary: the validator checks each
  *     `type: 'image'` paint's hash against `assets`.
  *   - **Image NODES** (`type: 'image'`, carrying an `ImageComponent`) reference
  *     their asset through {@link SourceImportPage.imageNodeAssets} (`nodeId →
@@ -47,7 +47,7 @@ import type { BaseNode } from '../../nodes/types';
  * `ImagePaint.imageHash`, at which point {@link SourceImportPage.imageNodeAssets}
  * collapses into the node itself and the per-page side map disappears. Until
  * that engine change lands, the side map is the single, explicit channel for an
- * image node's asset — importers set it instead of writing a data-URL onto
+ * image node's asset: importers set it instead of writing a data-URL onto
  * `ImageComponent.src`, and finalize reads it to `addImage` + resolve.
  */
 export interface SourceImportIR {
@@ -57,7 +57,7 @@ export interface SourceImportIR {
    * Content-addressed asset store: `contentHash → raw bytes`. Every image
    * reference in the graph (a `type: 'image'` fill/stroke paint's `imageHash`,
    * or a {@link SourceImportPage.imageNodeAssets} entry) MUST resolve to a key
-   * here — enforced by `validateSourceIR`.
+   * here: enforced by `validateSourceIR`.
    */
   readonly assets: ReadonlyMap<string, Uint8Array>;
   /** Exact document-owned font bytes; tuple family names are isolated from global catalogue faces. */
@@ -72,7 +72,7 @@ export interface SourceImportPage {
   /**
    * The page's nodes as `BaseNode`s.
    *
-   * **Parents-first invariant** — a node whose `parentId` refers to another
+   * **Parents-first invariant**: a node whose `parentId` refers to another
    * in-page node ALWAYS appears AFTER that parent in this array. Importers emit
    * nodes in this order and `validateSourceIR` enforces it, so neither the
    * importers nor finalize re-sort. (A `parentId` of `null` is a page root; a
@@ -83,7 +83,7 @@ export interface SourceImportPage {
   /** Ids of the page's root nodes (each is a node with `parentId === null`). */
   readonly rootIds: readonly string[];
   /**
-   * `nodeId → content hash` for `type: 'image'` NODES — the normalized stand-in
+   * `nodeId → content hash` for `type: 'image'` NODES: the normalized stand-in
    * for `ImageComponent.src` (see {@link SourceImportIR} § migration). Each hash
    * MUST resolve in {@link SourceImportIR.assets}.
    */
@@ -101,7 +101,7 @@ export interface SourceImportPageMeta {
 /**
  * A single fidelity loss during import, unified across all three importers.
  *
- * This is the richest of the three importers' shapes (the `.fig` importer's) —
+ * This is the richest of the three importers' shapes (the `.fig` importer's);
  * `svg-import`'s `SkipReport` and `web-import`'s `string[]` both normalize UP to
  * it: a `SkippedEntry { kind, count, details }` maps to `{ feature: kind, reason
  * }` (one warning per detail, or a count summary); a web-import string becomes

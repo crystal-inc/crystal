@@ -27,7 +27,7 @@ interface MemberSpec extends TransformComponent {
   readonly id: string;
 }
 
-/** Nothing here is square and nothing is centred on anything else — a symmetric
+/** Nothing here is square and nothing is centred on anything else: a symmetric
  *  fixture collapses the edge, centre and opposite-edge candidates onto the same
  *  coordinate and lets the wrong one pass. */
 function scopeOf(
@@ -221,7 +221,7 @@ describe('snapResizeCorrection', () => {
   it('measures ONE correction over the whole selection and gives it to every scope', () => {
     // Two scopes under different parents, each growing from its own anchor. The
     // union's right edge is the FAR one, so the near scope must take a
-    // correction it would never have computed for itself — which is the case a
+    // correction it would never have computed for itself, which is the case a
     // per-scope answer gets wrong.
     const near = scopeOf(
       [{ id: 'a', x: 0, y: 0, width: 100, height: 40, rotation: 0 }],
@@ -282,7 +282,7 @@ describe('snapResizeCorrection', () => {
     expect(nearBox.x).toBeCloseTo(uncorrectedNear.x, 9);
   });
 
-  it('snaps the CENTRE when Alt frees both edges — a correction a delta could not express', () => {
+  it('snaps the CENTRE when Alt frees both edges: a correction a delta could not express', () => {
     // With the centre anchored the box grows both ways and its middle never
     // moves, so landing it on a target is a TRANSLATION. Correcting the drag
     // could never produce one; correcting the matrix does.
@@ -312,7 +312,7 @@ describe('snapResizeCorrection', () => {
   });
 
   it('refuses to correct a TURNED member, target in range or not', () => {
-    // An axis-aligned correction composed onto a turned box shears it — a resize
+    // An axis-aligned correction composed onto a turned box shears it: a resize
     // the user did not ask for, produced by a guide they were only aiming at.
     const scope = scopeOf([
       { id: 'a', x: 100, y: 50, width: 137, height: 61, rotation: 27 },
@@ -421,7 +421,7 @@ describe('snapResizeCorrection', () => {
     ).toEqual(IDENTITY_AFFINE);
   });
 
-  it('still corrects a MIRRORED member — a reflection does not turn its box', () => {
+  it('still corrects a MIRRORED member: a reflection does not turn its box', () => {
     const scope = scopeOf([
       {
         id: 'a',
@@ -464,7 +464,7 @@ describe('snapResizeCorrection', () => {
   });
 });
 
-describe('snapResizeCorrection — uniform coupling (Shift)', () => {
+describe('snapResizeCorrection: uniform coupling (Shift)', () => {
   const member = {
     id: 'a',
     x: 100,

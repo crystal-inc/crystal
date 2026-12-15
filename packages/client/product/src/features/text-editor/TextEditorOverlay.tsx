@@ -43,9 +43,9 @@ function worldToScreen(
 interface ScreenRect {
   left: number;
   top: number;
-  /** Native (pre-scale) width — CSS transform applies viewport.scale visually. */
+  /** Native (pre-scale) width: CSS transform applies viewport.scale visually. */
   width: number;
-  /** Native (pre-scale) height — CSS transform applies viewport.scale visually. */
+  /** Native (pre-scale) height: CSS transform applies viewport.scale visually. */
   height: number;
   rotation: number;
   scale: number;
@@ -65,7 +65,7 @@ function computeNodeScreenRect(
     const { screenX, screenY } = worldToScreen(wt.x, wt.y, viewport);
     // Keep width / height in NATIVE coords. The host applies viewport.scale
     // via CSS transform so the entire DOM subtree (font, glyphs, layout)
-    // scales together with the render-core canvas — that's what makes PM's
+    // scales together with the render-core canvas. That's what makes PM's
     // `coordsAtPos` align with the canvas-painted glyphs at any zoom.
     return {
       left: screenX + origin.x,
@@ -86,18 +86,18 @@ function computeNodeScreenRect(
 
 function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  // Subscribe to this node — drives re-renders (and rect recomputation below)
+  // Subscribe to this node: drives re-renders (and rect recomputation below)
   // on any transform change. Also used by the mount effect below in place of
   // an imperative `requireGraph()` lookup: `requireGraph` THROWS when no
   // SceneGraph is mounted, but `enterEditing` can race the bootstrap and
-  // populate `nodeId` while the graph is still attaching — `useSceneNode`
+  // populate `nodeId` while the graph is still attaching; `useSceneNode`
   // returns `undefined` in that window and we bail cleanly.
   const node = useCanvasTextNode(nodeId);
   const { hasSession, viewport, origin, actions } = useCanvasTextEditorState();
   const { mount } = actions;
   // Mount the PM EditorView once per mount, after the host div is in the DOM.
   // This component is KEYED by `nodeId` at the call site and its parent only
-  // renders it once the text component exists — so a new nodeId (or the
+  // renders it once the text component exists, so a new nodeId (or the
   // pre-bootstrap → bootstrapped transition) remounts it and re-runs this mount,
   // WITHOUT an effect that depends on `node` (which would re-fire on every
   // transform mutation).
@@ -106,11 +106,11 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     if (!host) return;
 
     // Read from the reactive useSceneNode subscription above rather than
-    // imperatively calling requireGraph() — the latter throws when called
+    // imperatively calling requireGraph(): the latter throws when called
     // before scene-graph bootstrap completes, which crashes the overlay.
     const textComponent = node?.components.text;
     if (!textComponent) return;
-    // Bind to the live body through the graph's text-body capability — the
+    // Bind to the live body through the graph's text-body capability: the
     // one accessor that knows where a body is stored.
     const graph = actions.getGraph();
     // A legacy body nested in the node moves into its own body document
@@ -141,7 +141,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     const history = actions.history();
     const canvasContext = actions.canvasContext();
     // Yjs-driven re-mount (undo/redo restoring editing, or a future remote
-    // multiplayer peer's edit) must NOT dispatch AllSelection — yUndoBridge
+    // multiplayer peer's edit) must NOT dispatch AllSelection: yUndoBridge
     // restores the typing-time caret from its stamped RelativePosition meta,
     // and stomping AllSelection here would override that restore. User-driven
     // entries (text tool, double-click) get the default 'all' behaviour so
@@ -166,12 +166,12 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     });
   });
 
-  // Direct computation — no useState/useEffect needed. The component already
+  // Direct computation: no useState/useEffect needed. The component already
   // re-renders when nodeId, the subscribed node (via useSceneNode above), or
   // viewport (x/y/scale) changes; computing rect inline produces the same
   // result without the extra render cycle the useState path forces.
-  // Placed where the canvas DRAWS the node — the effective scene, auto
-  // layout included — not where the document last stored it.
+  // Placed where the canvas DRAWS the node (the effective scene, auto
+  // layout included) not where the document last stored it.
   const effectiveGraph = useCanvasEffectiveGraph();
   const rect = computeNodeScreenRect(nodeId, viewport, effectiveGraph, origin);
 
@@ -226,7 +226,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 // ---------------------------------------------------------------------------
 
 /**
- * Inner gate — only rendered when nodeId is a non-null string, so
+ * Inner gate: only rendered when nodeId is a non-null string, so
  * useSceneNode is never subscribed to the empty-string sentinel.
  */
 function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
@@ -243,14 +243,14 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
   const node = useCanvasTextNode(nodeId);
 
   // Track when the catcher was first rendered so we can ignore pointer events
-  // that arrive in the first ~100ms — those are almost always a residue from
+  // that arrive in the first ~100ms. Those are almost always a residue from
   // the canvas click that triggered text-edit mode (event replay through
   // React's delegation onto the newly-mounted catcher).
   // Lazy state initializer (runs once at mount) keeps the impure `Date.now()`
-  // out of the render body — the value is the mount timestamp, stable after.
+  // out of the render body: the value is the mount timestamp, stable after.
   const [mountTime] = useState(() => Date.now());
 
-  // Only mount for text nodes — other edit states (path editing, etc.) must
+  // Only mount for text nodes: other edit states (path editing, etc.) must
   // not trigger the PM overlay.
   if (!node?.components.text || !editable) return null;
 
@@ -260,7 +260,7 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
           full-width because side panels are `position: fixed`, out of flow),
           but z-index intentionally LOWER than side panels (z-40) and the
           toolbar (z-50) so clicks on those widgets do NOT pass through the
-          catcher. Only canvas-area clicks should exit text-editing — every
+          catcher. Only canvas-area clicks should exit text-editing: every
           other surface (panels, toolbar, ThemeSwitcher) is allowed to focus
           its own inputs while the edit session stays alive. The ActiveTextEditor
           host (z-50) still sits above this so clicks on the edited text

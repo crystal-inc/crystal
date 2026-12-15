@@ -8,8 +8,8 @@ import {
 } from './noticePresentation';
 
 /**
- * A notice's weight. It picks the icon, the accent and — for assistive
- * technology — the live-region politeness: an `error` interrupts
+ * A notice's weight. It picks the icon, the accent and, for assistive
+ * technology, the live-region politeness: an `error` interrupts
  * (`role="alert"`), `info` and `warning` wait their turn (`role="status"`).
  */
 export type InlineNoticeSeverity = NoticeSeverity;
@@ -32,7 +32,7 @@ export interface InlineNoticeProps {
   /** Field descriptions are non-live; severity still owns their visual weight. */
   live?: 'polite' | 'assertive' | 'off';
   children: ReactNode;
-  /** One follow-up the reader can take right here — retry, reload, … */
+  /** One follow-up the reader can take right here: retry, reload, … */
   action?: InlineNoticeAction;
   /** The whole notice is the action (a `surface` notice only): it renders as one button. */
   onClick?: () => void;
@@ -45,7 +45,7 @@ export interface InlineNoticeProps {
  * An inline, in-flow notice: icon + message + optional action, in the flow
  * of the surface it describes rather than floating over it. A quiet, themed
  * surface keeps copy readable; the icon's accent carries severity. The in-place
- * counterpart of a toast — use it when the message belongs to one surface and
+ * counterpart of a toast: use it when the message belongs to one surface and
  * must stay visible until its cause goes away.
  */
 export function InlineNotice({

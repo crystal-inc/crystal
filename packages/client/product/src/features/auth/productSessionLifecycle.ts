@@ -2,7 +2,6 @@
 export function createProductSessionLifecycle(forget: () => Promise<void>) {
   type Retirement = {
     retry: () => Promise<void>;
-    recover?: () => Promise<void>;
     running?: Promise<void>;
   };
   const pending = new Set<Retirement>();
@@ -51,13 +50,10 @@ export function createProductSessionLifecycle(forget: () => Promise<void>) {
         listeners.delete(listener);
       };
     },
-    retain(retry: () => Promise<void>, recover?: () => Promise<void>) {
-      const entry = { retry, recover };
+    retain(retry: () => Promise<void>) {
+      const entry: Retirement = { retry };
       pending.add(entry);
       void start(entry).catch(() => {});
-    },
-    async exportRecovery() {
-      for (const entry of pending) await entry.recover?.();
     },
     beginLocalChange() {
       publish({ changing: true });

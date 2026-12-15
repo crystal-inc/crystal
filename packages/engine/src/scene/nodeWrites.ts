@@ -1,10 +1,10 @@
 /**
- * Node WRITE path — the write-mirror of `shadow.ts`'s read path. Pure functions
+ * Node WRITE path: the write-mirror of `shadow.ts`'s read path. Pure functions
  * that serialize a `BaseNode` / component partial into its Y.Map keys.
  *
  * `buildNodeYMap` (detached shell, primitive fields only) and
  * `populateNestedYTypes` (nested Y types with diff-style read-before-write) are
- * a PAIR — Yjs construction correctness depends on their ordering: the shell is
+ * a PAIR; Yjs construction correctness depends on their ordering: the shell is
  * built and attached to the doc via `yNodes.set(...)` FIRST, then the nested
  * types are populated so their `Y.XmlFragment` / `Y.Map` reads happen on an
  * integrated node (a read on a detached Y type warns "Invalid access").
@@ -154,9 +154,9 @@ import {
 /**
  * Phase 1: build the Y.Map shell with all primitive fields. `sysIndex` is the
  * fractional index the caller already allocated (via the batch-sibling
- * allocator) — it's passed in rather than computed here so this stays a pure
+ * allocator). It's passed in rather than computed here so this stays a pure
  * function of its inputs. Does NOT call any diff-style read-before-write
- * helpers — those require the yNode to be attached to a Y.Doc first to avoid
+ * helpers. Those require the yNode to be attached to a Y.Doc first to avoid
  * Yjs "Invalid access" warnings. Returns the detached Y.Map ready to be
  * inserted into yNodes.
  */
@@ -279,7 +279,7 @@ export function buildNodeYMap(
   if (node.components.componentPropertyRefs) {
     writeComponentPropertyRefs(yNode, node.components.componentPropertyRefs);
   }
-  // writeArrayCollection pushes into a fresh Y.Array without reading — safe
+  // writeArrayCollection pushes into a fresh Y.Array without reading: safe
   // to call on a detached yNode, but kept here with the other collection
   // writers for consistency.
   if (node.components.fills)
@@ -441,7 +441,7 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       const p = partial as Partial<ImageComponent>;
       if (p.src !== undefined) yNode.set(IMAGE_SRC, p.src);
       if (p.fit !== undefined) yNode.set(IMAGE_FIT, p.fit);
-      // Optional tone / crop / tile fields: keyed on PRESENCE, not value —
+      // Optional tone / crop / tile fields: keyed on PRESENCE, not value;
       // a present-but-`undefined` field CLEARS (mirrors `writeImage`'s
       // delete-when-absent), while a field ABSENT from the partial is left
       // untouched. A single-field update like `{ fit }` therefore must never
@@ -559,7 +559,7 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       return;
     }
     case 'componentPropertyRefs': {
-      // Per-scalar set (like `endpoints`) — each field is an individual key.
+      // Per-scalar set (like `endpoints`): each field is an individual key.
       writeComponentPropertyRefs(
         yNode,
         partial as Partial<ComponentPropertyRefsComponent>,
@@ -576,7 +576,7 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
     case 'strokes':
     case 'effects':
       // Array collections cannot be patch-updated via generic
-      // `updateComponent` — Y.Array needs individual element edits to
+      // `updateComponent`: Y.Array needs individual element edits to
       // preserve CRDT semantics (concurrent peer edits must not be
       // clobbered by wipe-and-refill). Callers MUST use the dedicated
       // methods `updateCollectionItem` / `insertCollectionItem` /
@@ -671,8 +671,8 @@ function transformForWrite<T extends Partial<NodeComponents['transform']>>(
     normalized.x = transform.x;
     normalized.y = transform.y;
   }
-  // Both write paths funnel through here — the full-node write and the partial
-  // update — so this is the one place that keeps a singular skew out of the
+  // Both write paths funnel through here, the full-node write and the partial
+  // update, so this is the one place that keeps a singular skew out of the
   // document. Validate the NORMALIZED value, since that is what gets stored.
   decodeCanonicalSkew(normalized.skew);
   return normalized;
@@ -847,7 +847,7 @@ function writeTextPartial(
   yNode: Y.Map<unknown>,
   p: Partial<TextComponent>,
 ): void {
-  // Container-level fields support partial update — the editor-side mutates
+  // Container-level fields support partial update: the editor-side mutates
   // the doc via PM transactions, not via writeTextPartial, so `doc` is not
   // partial-updated here.
   if (p.autoResize !== undefined) yNode.set(TEXT_AUTO_RESIZE, p.autoResize);
@@ -860,13 +860,13 @@ function writeTextPartial(
   if (p.hangingPunctuation !== undefined)
     yNode.set(TEXT_HANGING_PUNCTUATION, p.hangingPunctuation);
   if (p.hangingList !== undefined) yNode.set(TEXT_HANGING_LIST, p.hangingList);
-  // If `p.doc` is ever set (rare — would mean wholesale doc replacement, e.g.
+  // If `p.doc` is ever set (rare: would mean wholesale doc replacement, e.g.
   // paste-as-text), perform the same detached-fragment replacement:
   if (p.doc !== undefined) {
     const json = textFragmentToPmJson(p.doc);
     const carrier = nodeTextBodyCarrier(yNode);
     if (carrier && yNode.doc) {
-      // Replace content in place — observers on the body keep firing.
+      // Replace content in place: observers on the body keep firing.
       const store = textBodyStoreFor(yNode.doc);
       if (store.fragment(carrier) !== p.doc)
         store.edit(
@@ -885,7 +885,7 @@ function writeTextPartial(
 function writeImage(yNode: Y.Map<unknown>, i: ImageComponent): void {
   yNode.set(IMAGE_SRC, i.src);
   yNode.set(IMAGE_FIT, i.fit);
-  // Optional tone / crop / tile fields — stored only when present so a plain
+  // Optional tone / crop / tile fields: stored only when present so a plain
   // image keeps a minimal Y.Map (and the shadow rebuild leaves them undefined).
   if (i.adjustments !== undefined)
     yNode.set(IMAGE_ADJUSTMENTS, deepClone(i.adjustments));
@@ -918,7 +918,7 @@ function writeValueSources(
   const next = new Map<string, ValueSource>();
   for (const [k, v] of Object.entries(b.sources))
     next.set(persistedValueSourceKey(k, anchors), v);
-  // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
+  // Diff-based update: wipe-and-refill loses concurrent edits in yjs.
   for (const k of [...yMap.keys()]) {
     if (!next.has(k)) yMap.delete(k);
   }
@@ -939,7 +939,7 @@ function writeModeOverrides(
     yMap = new Y.Map<string>();
     yNode.set(TOKEN_THEME_OVERRIDES, yMap);
   }
-  // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
+  // Diff-based update: wipe-and-refill loses concurrent edits in yjs.
   const nextKeys = new Set(Object.keys(m.overrides));
   for (const k of [...yMap.keys()]) {
     if (!nextKeys.has(k)) yMap.delete(k);
@@ -949,7 +949,7 @@ function writeModeOverrides(
   }
 }
 
-/** 3 prefixed scalars (like `writeEndpoints`) — set only the fields present. */
+/** 3 prefixed scalars (like `writeEndpoints`): set only the fields present. */
 function writeComponentPropertyRefs(
   yNode: Y.Map<unknown>,
   r: Partial<ComponentPropertyRefsComponent>,
@@ -988,7 +988,7 @@ function writeRadialShape(
       : yNode.has(RADIAL_SHAPE_INNER_RATIO)
         ? yNode.get(RADIAL_SHAPE_INNER_RATIO)
         : undefined;
-  // Validate the MERGED result against the persisted model — fail closed,
+  // Validate the MERGED result against the persisted model: fail closed,
   // never store corrupt geometry.
   decodeCanonicalRadialShape(pointCount, innerRatio);
   if (c.pointCount !== undefined)
@@ -1001,12 +1001,12 @@ function writeRadialShape(
 }
 
 /**
- * Nested `Y.Map<defId, value>` — mirrors `writeModeOverrides`'s CRDT-friendly
+ * Nested `Y.Map<defId, value>`, mirrors `writeModeOverrides`'s CRDT-friendly
  * per-key write, but is ADDITIVE: unlike themeOverrides (which treats the
  * partial as the full desired set and deletes absent keys), this NEVER deletes
  * keys absent from the incoming partial. Each `setInstanceProperty` writes ONE
- * defId, so a second write on a different defId must not clobber the first —
- * that per-property merge is the whole reason this carrier is a Y.Map, not a
+ * defId, so a second write on a different defId must not clobber the first.
+ * That per-property merge is the whole reason this carrier is a Y.Map, not a
  * blob. Only writes changed keys to keep CRDT churn minimal. Individual
  * removal uses `removeComponentPropertyValue`, which
  * deletes from this same nested map in place.

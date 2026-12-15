@@ -79,7 +79,7 @@ describe('readTag', () => {
   it('records an attribute error and keeps reading in lenient mode', () => {
     const tag = readTag('<Rect id="r" x={oops} y={2} />', 0, true);
     expect(tag?.attrs).toEqual({ id: 'r', y: 2 });
-    expect(tag?.errors[0]).toContain('x');
+    expect(tag?.errors[0]?.message).toContain('x');
   });
 
   it('skips JSX comments', () => {

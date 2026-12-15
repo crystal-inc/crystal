@@ -30,7 +30,7 @@ export interface CaptureHost {
    * Pixels for one layer region, as a data URL. Hosts isolate the region with
    * `isolateVisualRegion` / `restoreVisualRegion` around their pixel grab and frame it with
    * `visualRegionClip`. A grab leaves the page as it found it, on every path: its styles
-   * restored, and its scroll where it was — a host may scroll while grabbing, but must put the
+   * restored, and its scroll where it was; a host may scroll while grabbing, but must put the
    * scroll back before it answers, since the rest of the capture reads the page from there.
    */
   captureVisualRegion(request: VisualRegionRequest): Promise<string | null>;
@@ -46,7 +46,7 @@ export interface CaptureHost {
   createVisualRegionSession?(): VisualRegionSession;
   /**
    * Response bytes the page already loaded (or the host can fetch for it), as a data URL.
-   * Resolves `null` when unavailable — never rejects — and bounds its own work. Callers still
+   * Resolves `null` when unavailable, never rejects, and bounds its own work. Callers still
    * guard it with `maxEvaluateMs`, so a host that breaks the contract costs one missing asset.
    */
   readLoadedAsset(url: string, kind: LoadedAssetKind): Promise<string | null>;
@@ -55,7 +55,7 @@ export interface CaptureHost {
   /**
    * Font bytes → renderer-ready TrueType/OpenType (see `createFontNormalizer`). `signal` aborts
    * when the capture no longer wants the answer (its font step timed out, or the capture ended);
-   * a host may stop the work then, or ignore it — the capture discards the answer either way.
+   * a host may stop the work then, or ignore it: the capture discards the answer either way.
    */
   normalizeFont(
     bytes: Uint8Array,
@@ -70,8 +70,8 @@ export interface CaptureHost {
   /**
    * How the host's engine weighs a `@font-face` that declares no `font-weight` when it decides
    * whether to synthesize bold. `'font-range'` takes the font's own `wght` range, as CSS Fonts 4
-   * `auto` says — Chromium draws a variable face's real 600 instead of faking one. `'normal'`
-   * treats the face as 400 — WebKit synthesizes a bold over that real instance. MEASURED with
+   * `auto` says: Chromium draws a variable face's real 600 instead of faking one. `'normal'`
+   * treats the face as 400: WebKit synthesizes a bold over that real instance. MEASURED with
    * variable Inter at 600 and 48px: Chromium 407.3px wide (the real 600's width), WebKit 428.6.
    * Omitted means `'normal'`: an engine nobody has measured is warned about rather than trusted.
    */
@@ -143,7 +143,7 @@ export class CaptureControlChangedPageError extends CaptureFailedError {
   }
 }
 
-/** An element capture's `root.path` names no element on the loaded page. */
+/** An element capture's `root.selector` matches no element on the loaded page. */
 export class CaptureRootNotFoundError extends Error {
   readonly code = 'CaptureRootNotFound' as const;
   constructor(message: string) {

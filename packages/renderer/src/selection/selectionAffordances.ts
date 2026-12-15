@@ -4,7 +4,12 @@ import {
   type PropertyTarget,
   type SelectionCapabilityVisibility,
 } from '@repo/engine/nodes';
-import { nodeSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  isLockedOnCanvas,
+  isTargetLockedOnCanvas,
+  nodeSceneTarget,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import type { GestureKind } from '../core/PresenceProvider';
 import {
   ALL_HANDLES_MASK,
@@ -45,7 +50,7 @@ export const CREATION_SELECTION_VISIBILITY = {
 
 /**
  * A move shows none of it. Every control here describes the element being
- * carried — where its edges are, how big it is, what could be grabbed on it —
+ * carried (where its edges are, how big it is, what could be grabbed on it)
  * and all of that is under the pointer where the user can already see it. What
  * says where the element is GOING is not a selection control and is not
  * governed by this record: the snap guides, the measurements between elements
@@ -70,7 +75,7 @@ export const MOVE_SELECTION_VISIBILITY = {
  * CONTROL cannot be added without deciding what each gesture does with it. This
  * is the dual: exhaustive over `GestureKind`, so a new GESTURE cannot be added
  * without deciding which controls it shows. `undefined` is the answer for the
- * gestures that change nothing — and it is now a stated answer rather than a
+ * gestures that change nothing, and it is now a stated answer rather than a
  * fall-through nobody chose.
  */
 export const SELECTION_VISIBILITY_BY_GESTURE = {
@@ -95,7 +100,7 @@ export const SELECTION_VISIBILITY_BY_GESTURE = {
  *
  * `resolveSelectionAffordances` answers its `outline` field from here, and the
  * selection collector reads it directly for the multi-member light outlines
- * that never reach an affordance record — one statement of the rule, so the
+ * that never reach an affordance record: one statement of the rule, so the
  * frame drawn round the whole selection and the frames drawn round its members
  * cannot disagree about whether they are drawn.
  */
@@ -108,6 +113,13 @@ export function selectionOutlineVisible(
 export interface ResolveSelectionAffordancesInput {
   readonly targets: readonly EditTargetContext[];
   readonly visibility?: SelectionVisibility;
+  /**
+   * A target is locked, or inside a locked layer (the engine's
+   * `isLockedOnCanvas`). The canvas then offers no control that changes it:
+   * a lock protects the canvas, while the property decision behind each
+   * control answers for the panel and never consults a lock.
+   */
+  readonly lockedOnCanvas?: boolean;
 }
 
 /** Map Engine capability names onto Renderer-owned control names once. */
@@ -149,8 +161,10 @@ function propertyControl(
   property: PropertyTarget,
   targets: readonly EditTargetContext[],
   requestedVisible: boolean | undefined,
+  lockedOnCanvas: boolean,
 ): SelectionControlState {
-  const enabled = resolveEditDecision({ property, targets }).enabled;
+  const enabled =
+    !lockedOnCanvas && resolveEditDecision({ property, targets }).enabled;
   return {
     enabled,
     visible: enabled && requestedVisible !== false,
@@ -161,11 +175,13 @@ function propertyControl(
 export function resolveSelectionAffordances({
   targets,
   visibility = {},
+  lockedOnCanvas = false,
 }: ResolveSelectionAffordancesInput): SelectionAffordances {
   const resize = propertyControl(
     SELECTION_CONTROL_PROPERTIES.resize,
     targets,
     visibility.resize,
+    lockedOnCanvas,
   );
   const showsSizeBadgeByDefault = targets.every(
     ({ target }) => target.kind === 'node',
@@ -181,11 +197,13 @@ export function resolveSelectionAffordances({
       SELECTION_CONTROL_PROPERTIES.rotation,
       targets,
       visibility.rotation,
+      lockedOnCanvas,
     ),
     cornerRadius: propertyControl(
       SELECTION_CONTROL_PROPERTIES.cornerRadius,
       targets,
       visibility.cornerRadius,
+      lockedOnCanvas,
     ),
     sizeBadge: {
       enabled: true,
@@ -205,12 +223,18 @@ export function resolveNodeSelectionAffordances(
     return resolveSelectionAffordances({
       targets: targetContexts,
       visibility,
+      lockedOnCanvas: targetContexts.some(({ target }) =>
+        isTargetLockedOnCanvas(graph, target),
+      ),
     });
   }
   const targets: EditTargetContext[] = [];
+  let lockedOnCanvas = false;
   for (const nodeId of nodeIds) {
     const node = graph.getNode(nodeId);
-    if (node) targets.push({ target: nodeSceneTarget(nodeId), node });
+    if (!node) continue;
+    targets.push({ target: nodeSceneTarget(nodeId), node });
+    lockedOnCanvas ||= isLockedOnCanvas(graph, nodeId);
   }
-  return resolveSelectionAffordances({ targets, visibility });
+  return resolveSelectionAffordances({ targets, visibility, lockedOnCanvas });
 }

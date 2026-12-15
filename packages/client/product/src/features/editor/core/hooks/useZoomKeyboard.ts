@@ -1,15 +1,18 @@
-import type { CanvasStateBinding } from '../engine/canvasStateBinding';
+import type { CanvasSession } from '../workspace/canvasSession';
 import { dispatchFocusedEditorKeydown } from '../workspace/currentMainCanvasSession';
 import { hasMod, isInputOwnedEvent } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
+import { matchesShortcut } from '@/shared/utils/keyboard';
 import {
+  fitCanvas,
+  fitSelection,
   zoomIn,
   zoomOut,
   zoomTo100,
 } from '@/features/editor/core/operations/viewport/zoomActions';
 
 /**
- * Keyboard zoom — the discrete ladder half of the canvas zoom (the continuous
+ * Keyboard zoom: the discrete ladder half of the canvas zoom (the continuous
  * pinch/wheel half lives in the renderer's `NavigationHandler`). Applied
  * INSTANTLY (no animation) so the store's scale updates immediately and rapid
  * presses each land their own step. Mount once in the editor layout (alongside
@@ -18,20 +21,26 @@ import {
  * Two extension points keep adding a shortcut a one-liner:
  *   1. a new ACTION (what the viewport becomes) → add an entry to `ZOOM_ACTIONS`;
  *   2. a new KEY BINDING (which keys trigger it) → add a `ZOOM_SHORTCUTS` row.
- * A "zoom to fit" (Shift+1) is exactly that — both sketched in the
- * comments below.
  */
 
 const ZOOM_ACTIONS = {
-  in: zoomIn,
-  out: zoomOut,
-  reset: zoomTo100,
+  in: (canvas?: CanvasSession) => zoomIn(canvas?.binding),
+  out: (canvas?: CanvasSession) => zoomOut(canvas?.binding),
+  reset: (canvas?: CanvasSession) => zoomTo100(canvas?.binding),
+  fit: (canvas?: CanvasSession) => fitCanvas(canvas),
+  'fit-selection': (canvas?: CanvasSession) => fitSelection(canvas),
 } as const;
 
 type ZoomAction = keyof typeof ZOOM_ACTIONS;
 
 const isPlus = (e: KeyboardEvent) => e.key === '+' || e.key === '=';
 const isMinus = (e: KeyboardEvent) => e.key === '-' || e.key === '_';
+
+/** Shift + digit alone: neither Cmd nor Ctrl, on any platform. */
+const isShiftDigit = (e: KeyboardEvent, digit: string) =>
+  !e.metaKey &&
+  !e.ctrlKey &&
+  matchesShortcut(e, { key: digit, modifiers: ['shift'] });
 
 interface ZoomShortcut {
   /** True when this event triggers the shortcut. */
@@ -50,28 +59,30 @@ const ZOOM_SHORTCUTS: readonly ZoomShortcut[] = [
     matches: (e) => hasMod(e) && e.key === '0',
     action: 'reset',
   },
-  // Bare +/- — only when not typing (bare 0 is just a digit, so it has no row).
+  // Bare +/-: only when not typing (bare 0 is just a digit, so it has no row).
   { matches: (e) => !hasMod(e) && isPlus(e), action: 'in' },
   {
     matches: (e) => !hasMod(e) && isMinus(e),
     action: 'out',
   },
-  // Zoom-to-fit — add a matching 'fit' action to ZOOM_ACTIONS:
-  // { matches: (e) => e.shiftKey && e.key === '1', action: 'fit' },
+  // Shift+1 / Shift+2: fit everything, fit the selection. Matched by
+  // the physical digit, since Shift turns it into a layout-specific symbol.
+  { matches: (e) => isShiftDigit(e, '1'), action: 'fit' },
+  { matches: (e) => isShiftDigit(e, '2'), action: 'fit-selection' },
 ];
 
-// Module-level so `useKeyDown` binds a STABLE handler — an inline closure gets a
+// Module-level so `useKeyDown` binds a STABLE handler: an inline closure gets a
 // fresh identity each render and `useWindowEvent` (which deps on `handler`) would
 // re-subscribe the window listener on every host render.
 export function handleZoomShortcut(
   e: KeyboardEvent,
-  binding?: CanvasStateBinding,
+  canvas?: CanvasSession,
 ): void {
   if (isInputOwnedEvent(e)) return;
   const shortcut = ZOOM_SHORTCUTS.find((s) => s.matches(e));
   if (!shortcut) return;
   e.preventDefault(); // handled once, and block the browser's native zoom
-  ZOOM_ACTIONS[shortcut.action](binding);
+  ZOOM_ACTIONS[shortcut.action](canvas);
 }
 
 function onZoomKeyDown(e: KeyboardEvent): void {

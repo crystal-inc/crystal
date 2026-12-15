@@ -33,7 +33,7 @@ const EMPTY_FILLS: readonly Fill[] = [];
  * Reactive fill bindings for a selection.
  *
  * `fills` is the selection's COMMON fill list, or `[]` when the selection is
- * `mixed` (nodes carry different fill lists — the whole-section "Mixed" state).
+ * `mixed` (nodes carry different fill lists: the whole-section "Mixed" state).
  * A single selection is never mixed, so this collapses to "the node's fills".
  * Program fills at one position count as common whatever their program and
  * knobs: `programPaintsAt` gives every layer's paint for that row, which

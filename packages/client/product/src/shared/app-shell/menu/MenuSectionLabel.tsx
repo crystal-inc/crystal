@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 
 interface MenuSectionLabelProps extends ComponentProps<'div'> {
-  /** Trailing affordance for the section — typically a `SectionAddButton`.
+  /** Trailing affordance for the section: typically a `SectionAddButton`.
    *  Rendered as the label's SIBLING, not inside it, so a heading role on the
    *  label never ends up announcing the button's text as part of its own. */
   action?: ReactNode;

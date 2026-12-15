@@ -46,7 +46,7 @@ fn instance_retains_appearance_section_presence_even_when_empty() {
 fn group_decodes_as_body_less_container_with_effect_and_children() {
     // A `group` is a BODY-LESS pass-through container: no fills/strokes/clip
     // on the wire, but it MAY carry an `effects` section (1:1 the mainstream
-    // tool — the engine seeds an effects bag). It decodes to `Kind::Group`,
+    // tool: the engine seeds an effects bag). It decodes to `Kind::Group`,
     // its effect round-trips, and its children attach under it (the container
     // is structure-driven via parent links, not per-kind).
     let mut buf = Vec::new();
@@ -95,7 +95,7 @@ fn ellipse_with_two_fills_round_trips_straight_alpha() {
     let shape = pool.get(1).unwrap();
     assert_eq!(shape.kind, Kind::Ellipse);
     assert_eq!(shape.fills.len(), 2);
-    // Straight stop/color alpha preserved — the 0x80 alpha byte is NOT
+    // Straight stop/color alpha preserved: the 0x80 alpha byte is NOT
     // premultiplied by the 0.5 fill opacity in the decoded Fill.
     assert_eq!(shape.fills[0].paint, Paint::Solid { rgba: 0xFF000080 });
     assert_eq!(shape.fills[0].opacity, 0.5);
@@ -172,7 +172,7 @@ fn image_fill_reuses_the_image_reference_payload() {
 #[test]
 fn kind_text_constructs_a_text_shape() {
     // A text node with no TEXT section (empty mask) is a valid bare text
-    // shape — kind=10 is now mapped, and `text` stays `None`.
+    // shape: kind=10 is now mapped, and `text` stays `None`.
     let mut buf = Vec::new();
     write_header(&mut buf, 1, true);
     write_upsert(&mut buf, &CoreSpec::new(1, 0, KIND_TEXT), &[]);
@@ -312,7 +312,7 @@ fn path_vertex_handle_flags_gate_optionals() {
     assert_eq!(v[1].handle_out, None);
 
     // 8c.3 GATE: a small path (2 vertices, well below SIMPLIFY_MIN_VERTICES)
-    // gets NO effective-area weights — the "use the full path" sentinel.
+    // gets NO effective-area weights, the "use the full path" sentinel.
     assert!(path.sub_paths[0].effective_areas.is_empty());
 }
 

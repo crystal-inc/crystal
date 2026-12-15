@@ -3,12 +3,12 @@
 //! Two different questions live here, and keeping them apart is the point of
 //! the module:
 //!
-//!   * [`InkBounds`] — the box the node's own painted marks occupy. Glyph ink
+//!   * [`InkBounds`]: the box the node's own painted marks occupy. Glyph ink
 //!     plus the decoration bands the node draws for authored underline/strike
 //!     fields. Node-local, measured from the LAYOUT ORIGIN (before the
 //!     vertical-align shift), and free to be negative or to exceed the logical
 //!     box: legal overhang sits outside the node and stays there.
-//!   * [`text_paint_extent`] — the rect every consumer that can CLIP, CULL,
+//!   * [`text_paint_extent`], the rect every consumer that can CLIP, CULL,
 //!     INVALIDATE or EXPORT the node must cover: the logical box, the laid-out
 //!     block, and the ink, unioned, in four directions.
 //!
@@ -32,7 +32,7 @@
 //! ## Decorations
 //!
 //! Glyph bounds are glyphs. An underline is not a glyph, so `paragraph_ink`
-//! cannot see one — and `decoration_offset` / `decoration_thickness` are
+//! cannot see one, and `decoration_offset` / `decoration_thickness` are
 //! authored per run with no ceiling, so no constant can stand in for them.
 //! [`decoration_ink`] measures the band the node paints from those very fields,
 //! against the same laid-out paragraph the overlay geometry is taken from.
@@ -56,7 +56,7 @@ use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use super::CachedText;
 
 /// Where the marks land, in the node's own space. May be negative and may
-/// exceed the logical size — see the module doc.
+/// exceed the logical size; see the module doc.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InkBounds {
     pub x: f32,
@@ -116,7 +116,7 @@ pub(super) fn union_ink(a: Option<InkBounds>, b: Option<InkBounds>) -> Option<In
 /// paragraph's own space. `None` when it draws no glyph with area.
 ///
 /// `extended_visit` yields, per run, an `origin` plus per-glyph `positions` and
-/// tight `bounds` — exact, cheap, and independent of any surface. A dark-pixel
+/// tight `bounds`: exact, cheap, and independent of any surface. A dark-pixel
 /// scan of a rendered surface would answer the same question, but only at some
 /// resolution and only after allocating one.
 pub(super) fn paragraph_ink(
@@ -152,7 +152,7 @@ pub(super) fn paragraph_ink(
     InkBounds::from_corners(min_x, min_y, max_x, max_y)
 }
 
-/// The thickness the node actually paints this run's decoration at — the
+/// The thickness the node actually paints this run's decoration at: the
 /// authored px value when there is one, else the same font-size-relative
 /// fallback `paint_text` draws the D5 overlay with.
 pub(super) fn decoration_thickness_px(span: &TextSpan) -> f32 {
@@ -178,7 +178,7 @@ fn decoration_is_authored(span: &TextSpan) -> bool {
 /// `get_rects_for_range` the D5 overlay geometry comes from, so the rect
 /// reported here and the rect painted there cannot drift. `RectHeightStyle::Max`
 /// makes each box a LINE box, whose bottom is the reference the underline is
-/// offset from — the convention `collect_decorations` already paints by.
+/// offset from: the convention `collect_decorations` already paints by.
 pub(super) fn decoration_ink(paragraph: &Paragraph, para: &TextParagraph) -> Option<InkBounds> {
     let mut ink: Option<InkBounds> = None;
     let mut cursor = 0usize; // running UTF-16 code-unit offset within the paragraph
@@ -199,8 +199,8 @@ pub(super) fn decoration_ink(paragraph: &Paragraph, para: &TextParagraph) -> Opt
         let underlines = matches!(span.decoration, Deco::Underline | Deco::UnderlineStrike);
         let strikes = matches!(span.decoration, Deco::Strike | Deco::UnderlineStrike);
 
-        // One band per LINE box the run occupies. For the single-line run — the
-        // only shape the D5 offset overlay itself is defined for — this is
+        // One band per LINE box the run occupies. For the single-line run (the
+        // only shape the D5 offset overlay itself is defined for) this is
         // exactly the rect `paint_text` draws; for a wrapped run it is the
         // superset covering every line, which is the safe direction for a
         // region that must not clip.
@@ -259,8 +259,8 @@ pub fn text_vertical_offset(text: Option<&TextData>, box_h: f32, total_height: f
 /// The node-local rect a text node paints into, as `[left, top, right, bottom]`.
 ///
 /// Every consumer that can clip, cull, invalidate or export the node reads THIS
-/// — the tile index, the per-tile cull, the PDF effect-island plan and the
-/// export framing — so all four describe one region. The result is a LOCAL rect
+/// (the tile index, the per-tile cull, the PDF effect-island plan and the
+/// export framing) so all four describe one region. The result is a LOCAL rect
 /// on purpose: each caller maps it through that node's own world affine, which
 /// is what makes rotation, skew and mirroring exact instead of a special case.
 ///

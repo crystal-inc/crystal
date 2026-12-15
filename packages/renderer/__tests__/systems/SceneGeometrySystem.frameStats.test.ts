@@ -1,6 +1,6 @@
 import { geometryTestScene } from './_geometryTestScene';
 /**
- * SceneGeometrySystem — the per-frame counters the profiler drains.
+ * SceneGeometrySystem: the per-frame counters the profiler drains.
  *
  * These are the numbers that tell a settled scene from one rewriting itself:
  * a fixpoint that keeps writing patches bumps the graph version, which the next
@@ -17,7 +17,7 @@ import {
 import { GeometryResourcePendingError } from '../../src/geometry-projection';
 import type { DirtyFlags } from '../../src/types';
 
-/** A dirty set naming one node — enough to make the systems pass run. */
+/** A dirty set naming one node: enough to make the systems pass run. */
 function dirtyFor(nodeId: string): DirtyFlags {
   return {
     isEmpty: false,
@@ -47,7 +47,7 @@ function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
   } as never;
 }
 
-/** A group that does not yet hug its child — one refit's worth of work. */
+/** A group that does not yet hug its child: one refit's worth of work. */
 function graphNeedingOneRefit() {
   const g = createStandaloneSceneGraph();
   const group = createNode('group', {

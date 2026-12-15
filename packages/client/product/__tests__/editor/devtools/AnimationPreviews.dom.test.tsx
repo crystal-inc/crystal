@@ -27,7 +27,6 @@ import type { CanvasSession } from '@/features/editor/core/workspace/canvasSessi
 import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { AgentCanvasOverlay } from '@/features/agent/ui/AgentCanvasOverlay';
 import { TaskAgentWorkIndicator } from '@/features/agent/ui/TaskAgentWorkIndicator';
-import { PageAgentWorkIndicator } from '@/features/agent/ui/PageAgentWorkIndicator';
 import {
   createFakeAgentSessionService,
   SCRIPTED_MODEL,
@@ -386,15 +385,13 @@ it('anchors loading above the outermost frame while the scan targets a nested fr
   expect(storedNested.parentId).toBe(f.frame.id);
 });
 
-it('publishes devtools work to the document activity used by page chrome and clears it on Stop', async () => {
+it('publishes devtools work to the document activity and clears it on Stop', async () => {
   const f = await fixture();
   vi.useRealTimers();
   const fake = f.fake;
   const user = userEvent.setup();
   render(
     <AgentSessionProvider service={fake.service}>
-      <PageAgentWorkIndicator document={f.doc} pageId={f.page.id} />
-      <PageAgentWorkIndicator document={f.doc} pageId='other-page' />
       <TaskAgentWorkIndicator
         document={f.doc}
         sessionId='first-task'
@@ -409,11 +406,6 @@ it('publishes devtools work to the document activity used by page chrome and cle
     </AgentSessionProvider>,
   );
   await user.click(screen.getByRole('button', { name: 'Loading' }));
-  expect(
-    screen
-      .getByRole('status', { name: 'Agent working' })
-      .getAttribute('data-agent-page'),
-  ).toBe(f.page.id);
   expect(fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(1);
   expect(document.querySelectorAll('[data-ai-flow-task-loading]')).toHaveLength(
     1,
@@ -425,7 +417,6 @@ it('publishes devtools work to the document activity used by page chrome and cle
     instances(f.host).filter((item) => item.clipId === 'loader'),
   ).toHaveLength(1);
   await user.click(screen.getByRole('button', { name: 'Stop' }));
-  expect(screen.queryByRole('status', { name: 'Agent working' })).toBeNull();
   expect(fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
   expect(document.querySelector('[data-ai-flow-task-loading]')).toBeNull();
 });
@@ -457,16 +448,11 @@ it('runs each animation preview through the shared canvas and retires it on tab 
     expect(readAnimationPreviewTarget()?.frameId, name).toBe(f.frame.id);
     const ui = render(
       <AgentSessionProvider service={f.fake.service}>
-        <PageAgentWorkIndicator document={f.doc} pageId={f.page.id} />
         <AnimationsTab />
       </AgentSessionProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name }));
     expect(selection.getState().selection, name).toBe(originalSelection);
-    expect(
-      screen.getByRole('status', { name: 'Agent working' }),
-      name,
-    ).toBeTruthy();
     expect(!loader(f.host), name).toBe(name === 'Read');
     expect(outline(f.host), name).not.toBeNull();
     expect(f.host.querySelectorAll('.agent-canvas-overlay'), name).toHaveLength(

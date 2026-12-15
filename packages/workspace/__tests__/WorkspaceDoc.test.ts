@@ -443,7 +443,7 @@ describe('WorkspaceDoc', () => {
   it('open() with persistence hydrates previously-saved pages without duplicating', async () => {
     // Regression: previously the constructor auto-seeded a page, which
     // collided with `attachPersistence`'s merged state on subsequent
-    // visits — each re-entry added one more page. With `open()`, seeding
+    // visits, each re-entry added one more page. With `open()`, seeding
     // waits for sync to complete so the persisted state is the only source
     // of truth when the IDB is non-empty. Use a UUID workspaceId so this
     // test has its own IDB scope isolated from other runs.
@@ -454,13 +454,13 @@ describe('WorkspaceDoc', () => {
     const firstPageId = doc1.getPages()[0]!.id;
     await doc1.destroy();
 
-    // Second visit — same workspace id, same IDB. Must not double-seed.
+    // Second visit: same workspace id, same IDB. Must not double-seed.
     const doc2 = await WorkspaceDoc.open({ workspaceId });
     expect(doc2.getPages()).toHaveLength(1);
     expect(doc2.getPages()[0]!.id).toBe(firstPageId);
     await doc2.destroy();
 
-    // Third visit — still one page.
+    // Third visit: still one page.
     const doc3 = await WorkspaceDoc.open({ workspaceId });
     expect(doc3.getPages()).toHaveLength(1);
     expect(doc3.getPages()[0]!.id).toBe(firstPageId);
@@ -469,7 +469,7 @@ describe('WorkspaceDoc', () => {
 
   it('open() twice concurrently on the same workspaceId does not double-seed pages', async () => {
     // Regression for a StrictMode-driven bug: React 19 StrictMode mounts an
-    // effect, unmounts, and remounts in dev — so `useBootstrapWorkspace`
+    // effect, unmounts, and remounts in dev, so `useBootstrapWorkspace`
     // fires `WorkspaceDoc.open({ workspaceId })` twice, in parallel, both
     // against the same IDB database. Before this was fixed, each parallel
     // open ran `bootstrapIfEmpty` independently: both saw an empty IDB,
@@ -505,12 +505,12 @@ describe('WorkspaceDoc', () => {
     // Regression: in React 19 StrictMode the effect cleanup of mount #1
     // runs before mount #2's setup. If destroy() tore down synchronously,
     // mount #2's open() would create a brand-new WorkspaceDoc (and
-    // SceneGraph) — leaving UI hooks attached to one graph while writes
+    // SceneGraph), leaving UI hooks attached to one graph while writes
     // landed on another. The doc-pool defers teardown so mount #2 reuses
     // the existing instance.
     const workspaceId = `defer-${crypto.randomUUID()}`;
     const doc1 = await WorkspaceDoc.open({ workspaceId });
-    // Fire-and-forget like useBootstrapWorkspace's cleanup does — the
+    // Fire-and-forget like useBootstrapWorkspace's cleanup does: the
     // teardown is scheduled but won't run for ~100ms.
     void doc1.destroy();
     const doc2 = await WorkspaceDoc.open({ workspaceId });
@@ -580,7 +580,7 @@ describe('WorkspaceDoc', () => {
 
     // Same number of nodes.
     expect(newIds.length).toBe(originalIds.length);
-    // All fresh ids — zero overlap with source.
+    // All fresh ids: zero overlap with source.
     for (const id of newIds) {
       expect(originalIds).not.toContain(id);
     }

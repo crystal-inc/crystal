@@ -56,7 +56,7 @@ describe('universal.edit end-to-end', () => {
     expect(node.fills).toEqual([solid('#f00')]);
     expect(node.cornerRadius).toBe(8);
 
-    // one commit and one self-contained create op — no redundant set twins
+    // one commit and one self-contained create op: no redundant set twins
     expect(committed).toHaveLength(1);
     expect(committed[0]!.ops.map((o) => o.kind)).toEqual(['create']);
   });

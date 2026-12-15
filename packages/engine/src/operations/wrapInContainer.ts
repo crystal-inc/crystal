@@ -9,7 +9,7 @@ import {
   boundsFromPoints,
   computeCombinedBounds,
   getNodeBoundsRelativeToAncestor,
-  localPositionUnderParent,
+  localPoseUnderParent,
 } from '../geometry';
 import type { Bounds, Point } from '../geometry';
 import type { NodeType } from '../nodes/types';
@@ -50,13 +50,13 @@ function deepestCommonAncestorId(
  * Wraps the given nodes in a new container node (frame, section, or group).
  *
  * The wrapper is placed at the selection's DEEPEST COMMON ANCESTOR (the
- * document root when the selection spans disjoint subtrees), and every node —
- * regardless of its original parent — is reparented into it keeping its
+ * document root when the selection spans disjoint subtrees), and every node,
+ * regardless of its original parent, is reparented into it keeping its
  * on-screen (world) position. A same-parent selection resolves its common
  * ancestor to that shared parent, so it behaves exactly as before.
  *
  * If the common ancestor cannot legally hold the wrapper type (e.g. a
- * `section` wrapper whose common ancestor is a plain frame — a section may only
+ * `section` wrapper whose common ancestor is a plain frame: a section may only
  * live under a section or the root), the placement walks UP to the nearest
  * accepting ancestor; the root always accepts a non-`rootOnly` wrapper.
  *
@@ -129,21 +129,22 @@ export function wrapInContainer(
   // part-way through rewriting. Ordering is not the reason: `SceneGraph.getNode`
   // reads the shadow, which is rebuilt only in the post-transaction
   // `observeDeep` phase, so every read inside the `batchUpdate` below would see
-  // pre-batch state anyway — a selection holding both a container and its own
+  // pre-batch state anyway; a selection holding both a container and its own
   // descendant cannot make the loop order-dependent either way. Hoisting the
   // reads simply stops the result from RESTING on that staleness.
   //
-  // NOTE: cannot use `moveNodePreservingWorldPosition` here — the wrapper is
+  // NOTE: cannot use `moveNodePreservingWorldPosition` here; the wrapper is
   // added in the same transaction, so Yjs defers the shadow rebuild and the
   // wrapper's own world transform reads as the pre-batch state. Instead each
   // node is placed relative to the wrapper's KNOWN local box: the wrapper is
   // unrotated inside the parent, so subtracting its parent-local origin from
   // the node's parent-local position is exact, whatever parent the node came
-  // from (cross-parent safe).
-  const localPositions = new Map(
+  // from (cross-parent safe). The pose carries orientation too: a node pulled
+  // out of a rotated frame keeps the angle it is drawn at.
+  const localPoses = new Map(
     nodes.map((node) => [
       node!.id,
-      localPositionUnderParent(graph, node!.id, parentId),
+      localPoseUnderParent(graph, node!.id, parentId),
     ]),
   );
 
@@ -155,14 +156,15 @@ export function wrapInContainer(
       preserveFractionalTransform: true,
     });
     for (const node of nodes) {
-      const local = localPositions.get(node!.id)!;
+      const pose = localPoses.get(node!.id)!;
       graph.moveNode(node!.id, wrapper.id);
       graph.updateComponent(
         node!.id,
         'transform',
         {
-          x: local.x - localBounds.x,
-          y: local.y - localBounds.y,
+          ...pose,
+          x: pose.x - localBounds.x,
+          y: pose.y - localBounds.y,
         },
         { preserveFractionalTransform: true },
       );
@@ -199,8 +201,8 @@ function topmostSlot(
 
 /**
  * AABB enclosing `ids`, measured along `parentId`'s axes (world axes when it is
- * `null`). Mirrors `computeCombinedBounds`' union rule — two opposite corners
- * per node — so a root-level wrap produces byte-identical numbers to it.
+ * `null`). Mirrors `computeCombinedBounds`' union rule, two opposite corners
+ * per node, so a root-level wrap produces byte-identical numbers to it.
  */
 function boundsInParentSpace(
   graph: SceneGraphLike,

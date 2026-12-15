@@ -148,7 +148,7 @@ describe('SpatialMirrorDom', () => {
 
   // The mirror is the geometry an E2E run measures, so "looks plausible" is not
   // a passing grade: its CSS must resolve to the SAME matrix the canvas draws.
-  // Ground truth is `transformAffine` itself — never a matrix re-derived here —
+  // Ground truth is `transformAffine` itself (never a matrix re-derived here)
   // and the mirror's side is read by evaluating its CSS list under the CSS
   // grammar, so a changed order, a flipped sign or a dropped function all land as
   // a different matrix rather than as prose that still reads correctly.
@@ -174,7 +174,7 @@ describe('SpatialMirrorDom', () => {
 
   /**
    * The literal text, on the one transform whose matrix is exactly
-   * representable — so the assertion is six readable numbers rather than
+   * representable, so the assertion is six readable numbers rather than
    * seventeen digits of float.
    *
    * A 100x40 box at the origin, turned a quarter clockwise and mirrored. The

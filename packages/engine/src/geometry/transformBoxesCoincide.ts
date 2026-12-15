@@ -11,8 +11,8 @@ import { isFinitePoint, type Point } from './types';
  * A placed rectangle: a local `width` × `height` box and the complete affine
  * that carries it into world space.
  *
- * Deliberately NOT a node id. The two things this compares — a concrete node
- * and a logical layer rendered by an instance — reach their geometry by
+ * Deliberately NOT a node id. The two things this compares (a concrete node
+ * and a logical layer rendered by an instance) reach their geometry by
  * different routes (`nodeWorldAffine` vs. a resolved layer's `worldAffine`) and
  * only one of them has an id in the graph at all. Taking the placed box makes
  * the primitive answer the same question for both.
@@ -29,16 +29,16 @@ export interface TransformBox {
  *
  * It absorbs two different things. The arithmetic is the small one: this answer
  * is reached through a matrix inversion and a composition, so a box authored to
- * sit exactly on another lands a few ulps away. The real one is AUTHORING NOISE
- * — an imported design rounded to hundredths, an auto-layout size that resolved
+ * sit exactly on another lands a few ulps away. The real one is AUTHORING NOISE:
+ * an imported design rounded to hundredths, an auto-layout size that resolved
  * to a fraction, a rectangle drawn by hand onto 199.98. Those are the same
  * rectangle to everyone looking at them, and a rule that said otherwise would
  * read as arbitrary: the same-looking pair would need a double click in one
  * document and not in another.
  *
  * Half a unit is chosen to stay INVISIBLE rather than to stay ungrabbable. The
- * tempting alternative — deriving it from the grab affordance, so the slack is
- * exactly the rim nobody could click — was rejected because the rim is measured
+ * tempting alternative (deriving it from the grab affordance, so the slack is
+ * exactly the rim nobody could click) was rejected because the rim is measured
  * in world units and the affordance in screen pixels, which would make the rule
  * depend on zoom and the same document behave differently as you scrolled into
  * it. At half a unit the exposed rim is under the grab padding at any zoom a
@@ -69,22 +69,22 @@ function isSamePoint(actual: Point, expected: Point): boolean {
  *
  * Not "mostly", and not "covers": the same size, the same turn, the same place.
  * A box one pixel short does not coincide, and neither does one that is larger,
- * offset, turned, sheared or mirrored — a larger box that merely contains the
+ * offset, turned, sheared or mirrored: a larger box that merely contains the
  * other is refused too, because containing is not being.
  *
  * The question is asked in the PARENT's local space, where the parent is the
  * plain rectangle `[0, width] × [0, height]`: the child's four corners are
  * mapped there and compared, in order, against the parent's own. Working in the
  * parent's frame is what makes a shared ancestor transform drop out of the
- * answer — two boxes carried together stay coincident wherever they are carried
- * — and comparing corners IN ORDER is what refuses a mirror, which lands on the
+ * answer (two boxes carried together stay coincident wherever they are carried)
+ * and comparing corners IN ORDER is what refuses a mirror, which lands on the
  * same four points with two of them exchanged.
  *
  * Structural only: translation, ancestor transforms, rotation, skew and flip all
  * move the boxes and so all count; fill opacity, shape contour, clipping paint,
  * stroke, shadow and blur describe what is PAINTED and are ignored.
  *
- * Fails closed for anything it cannot measure — a box with no finite,
+ * Fails closed for anything it cannot measure: a box with no finite,
  * non-degenerate area, a placement that is not finite, or a parent whose affine
  * has collapsed and cannot be inverted. Two degenerate boxes are refused rather
  * than reported equal.

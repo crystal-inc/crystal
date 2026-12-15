@@ -144,7 +144,7 @@ describe('wrapInContainer (canonical)', () => {
 
     await wrapInContainerFromSelection('group');
 
-    // A new group was selected — read it back from the selection store.
+    // A new group was selected: read it back from the selection store.
     const groupId = [
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ][0]!;
@@ -175,9 +175,9 @@ describe('wrapInContainer (canonical)', () => {
  * The Cmd/Ctrl+Alt+G binding, driven the way a user drives it: a real keydown
  * on the window, through the same `useToolShortcuts` listener production
  * mounts. Nothing here calls the operation directly, so the test fails if the
- * SHORTCUTS entry is removed — which is the point of it.
+ * SHORTCUTS entry is removed, which is the point of it.
  */
-describe('Cmd/Ctrl+Alt+G — wrap selection in a frame', () => {
+describe('Cmd/Ctrl+Alt+G: wrap selection in a frame', () => {
   /** Mounts the real global shortcut listener; renders nothing. */
   function ShortcutHost() {
     useToolShortcuts();
@@ -185,7 +185,7 @@ describe('Cmd/Ctrl+Alt+G — wrap selection in a frame', () => {
   }
 
   /**
-   * `ctrlKey` covers Windows/Linux, `metaKey` covers Apple — `matchesShortcut`
+   * `ctrlKey` covers Windows/Linux, `metaKey` covers Apple: `matchesShortcut`
    * reads whichever its platform check selects, so setting both makes the test
    * platform-independent.
    */
@@ -283,7 +283,7 @@ describe('Cmd/Ctrl+Alt+G — wrap selection in a frame', () => {
 
     pressWrapInFrame();
 
-    // Nothing to await — assert the absence held after a turn of the loop.
+    // Nothing to await: assert the absence held after a turn of the loop.
     await Promise.resolve();
     expect(page.sceneGraph.getRootIds()).toEqual(rootsBefore);
     expect(doc.undo.undoStackLength).toBe(undoBefore);

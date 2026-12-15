@@ -6,21 +6,12 @@ import { useRestoreResource } from './mutations/useRestoreResource';
 
 import { Button } from '@repo/ui-kit/buttons/Button';
 
-function HostedResourceTrashPage({
-  scope,
-}: {
-  scope: 'personal' | { teamId: string };
-}) {
+function HostedResourceTrashPage({ scope }: { scope: { teamId: string } }) {
   const { query, active } = useResourceTrash(scope);
   const restore = useRestoreResource();
   return (
-    <section
-      aria-label={scope === 'personal' ? 'Personal trash' : 'Team trash'}
-      className='space-y-4 p-5'
-    >
-      <h1 className='text-title font-semibold'>
-        {scope === 'personal' ? 'Personal trash' : 'Team trash'}
-      </h1>
+    <section aria-label='Team trash' className='space-y-4 p-5'>
+      <h1 className='text-title font-semibold'>Team trash</h1>
       <p className='text-label text-foreground-muted'>
         Deleted resources can be recovered for 30 days from their original
         deletion. Restoring does not renew revoked access or invitations.
@@ -92,11 +83,7 @@ function HostedResourceTrashPage({
   );
 }
 
-export function ResourceTrashPage({
-  scope,
-}: {
-  scope: 'personal' | { teamId: string };
-}) {
+export function ResourceTrashPage({ scope }: { scope: { teamId: string } }) {
   const { catalog } = useWorkspaceCatalog();
   return getLocalWorkspaceCatalogBinding(catalog) ? (
     <LocalTrashPage />

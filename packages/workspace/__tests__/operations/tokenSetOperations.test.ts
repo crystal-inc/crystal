@@ -3,7 +3,7 @@
  *
  * Token Set CRUD runs on ONE set of Store commands shared by both surfaces. Duplicating a Set had no command at all: each surface cloned the
  * record inline, which kept every Token's LIVE identity and made `addSet`
- * reject the whole thing — so duplicating any non-empty Set silently failed.
+ * reject the whole thing, so duplicating any non-empty Set silently failed.
  */
 import * as Y from 'yjs';
 import { describe, expect, it } from 'vitest';
@@ -73,7 +73,7 @@ describe('duplicateTokenSet', () => {
         'color.brand',
         'space.gap',
       ]);
-      // Fresh identity, in the new Set — the defect this command replaces kept
+      // Fresh identity, in the new Set: the defect this command replaces kept
       // the live id and `setId`, which `addSet` rejects outright.
       for (const token of copied) {
         expect(token.setId).toBe(result.setId);
@@ -124,7 +124,7 @@ describe('duplicateTokenSet', () => {
   });
 
   /**
-   * A Set whose Tokens merged onto one path cannot be copied — the copy would
+   * A Set whose Tokens merged onto one path cannot be copied: the copy would
    * be a second, equally conflicted Set. The refusal has to say so and carry
    * the Store's own answer, not claim the source is missing.
    */
@@ -176,7 +176,7 @@ describe('duplicateTokenSet', () => {
   /**
    * Duplicating a Set must not disturb the Token Theme selection.
    *
-   * Clearing active Token Themes is correct for a MANUAL status change — the
+   * Clearing active Token Themes is correct for a MANUAL status change: the
    * point of one is that the document stops deriving statuses from a Token
    * Theme. A duplicate is not that: it creates a Set nobody has selected into
    * any Token Theme, so the user's Token Theme context has to survive it
@@ -209,7 +209,7 @@ describe('duplicateTokenSet', () => {
         new Map([['scheme', 'dark']]),
       );
       // The Token Theme still decides which Sets the document reads, and it
-      // never mentioned the copy — so the copy is inert until someone adds it.
+      // never mentioned the copy, so the copy is inert until someone adds it.
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('enabled');
       expect(doc.tokenStore.getTokenSetStatus(outcome.value.setId)).toBe(
         'disabled',

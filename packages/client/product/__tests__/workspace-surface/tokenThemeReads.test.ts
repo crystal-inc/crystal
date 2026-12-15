@@ -2,8 +2,8 @@
  * What the workspace surface says a Token Theme's Group is.
  *
  * The surface is what a plugin or an agent sees, and it must agree with the
- * domain read the product's own UI uses (`doc.tokenThemeStore`). An ORPHAN — a
- * Token Theme naming a Group that no longer exists — is the case where those
+ * domain read the product's own UI uses (`doc.tokenThemeStore`). An ORPHAN, a
+ * Token Theme naming a Group that no longer exists, is the case where those
  * two can diverge, so it is the case pinned here: a consumer must never be
  * handed a Token Theme whose Group it cannot then look up.
  *
@@ -23,7 +23,7 @@ async function openDoc(workspaceId: string) {
   return { doc, reads: createTokenReads(doc) };
 }
 
-describe('workspace surface — Token Theme reads', () => {
+describe('workspace surface: Token Theme reads', () => {
   it('reports each Token Theme with the Group that owns it', async () => {
     const { doc, reads } = await openDoc('surface-themes-happy');
 
@@ -53,7 +53,7 @@ describe('workspace surface — Token Theme reads', () => {
       sets: [],
     });
     // Reach past the TokenThemeStore to strand the Token Theme, which is the
-    // only way to reach this state — the Group API keeps the two sides
+    // only way to reach this state: the Group API keeps the two sides
     // consistent.
     doc.tokenStore.removeTokenThemeGroup('g1');
 

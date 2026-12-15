@@ -591,7 +591,7 @@ describe('applyEditIntents', () => {
       'edit-intents-legacy-collection-item',
     );
     // A legacy row: stored before item ids were mandatory, so no engine write
-    // path can produce it — drop the id straight from the CRDT.
+    // path can produce it; drop the id straight from the CRDT.
     await fixture.doc.atomic('Drop legacy item identity', () => {
       const { yNodes } = fixture.graph as unknown as {
         yNodes: Y.Map<Y.Map<unknown>>;

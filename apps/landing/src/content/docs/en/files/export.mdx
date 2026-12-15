@@ -1,0 +1,157 @@
+You can export any layer as a PNG, JPG, SVG or PDF, export one layer as an MP4 video with its programs in motion, and export a whole file as a `.crystal` file. Crystal asks where to save each file; in the Mac app that is the standard macOS save dialog.
+
+## What you can export
+
+| You want                                    | Use                                                      | Output                                          |
+| ------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- |
+| An image or vector file of a layer          | The **Export** section in the properties panel           | PNG, JPG, SVG or PDF                            |
+| Several layers at once, with their settings | Right-click on the canvas and choose **Export…**         | One file per setting                            |
+| A video of a layer                          | The video controls in the **Export** section             | MP4                                             |
+| A complete copy of a file                   | **Export .crystal** in the file menu or on the dashboard | `.crystal`                                      |
+| Design tokens                               | **Export tokens** in the Tokens panel                    | See [Design tokens](/docs/editor/design-tokens) |
+
+Crystal does not export code.
+
+## Export a layer
+
+<Steps>
+
+1. Select the layer on the canvas or in the layers list.
+2. In the properties panel, click **Export** to open the section. It starts closed.
+3. Set a scale and a format on the row.
+4. Click the button under the rows. It reads **Export** followed by the layer's name, for example **Export Pricing card**.
+
+</Steps>
+
+With nothing set up, the section shows one row with PNG at 1×. The settings you change are saved with the layer, so the next time you select it the rows are already there, for you and for anyone else working on the file.
+
+<Figure
+  id='export-section'
+  alt='The Export section for a frame named Pricing card: two rows set to 1× PNG with remove buttons, an Export Pricing card button, and video controls set to 5.0 seconds, 1.00× and 30 fps above an Export video button.'
+  caption='The Export section of a selected frame. Image rows sit above the video controls.'
+/>
+
+### Export several sizes or formats at once
+
+Click **+** (**Add export**) in the section header to add another row. Each row is one file. A common setup is the same layer at 1×, 2× and 3× PNG, or a PNG for a slide plus an SVG for the web. The export button saves every row in one go.
+
+Click **−** (**Remove export**) beside a row to remove it.
+
+## Formats and options
+
+| Format  | Kind         | Scale field | Notes                                                   |
+| ------- | ------------ | ----------- | ------------------------------------------------------- |
+| **PNG** | Raster image | Yes         | Keeps transparency.                                     |
+| **JPG** | Raster image | Yes         | Smaller files, no transparency.                         |
+| **SVG** | Vector file  | No          | A vector has no fixed size, so the row hides the scale. |
+| **PDF** | Vector PDF   | Yes         |                                                         |
+
+The scale multiplies the layer's size. A 320 × 200 frame at 2× gives a 640 × 400 image. You can type any scale from 0.1 upward.
+
+### File names
+
+Files are named after the layer. A PNG or JPG at a scale above 1× adds the scale before the extension:
+
+| Layer name     | Row    | File name             |
+| -------------- | ------ | --------------------- |
+| `Pricing card` | 1× PNG | `Pricing card.png`    |
+| `Pricing card` | 2× PNG | `Pricing card@2x.png` |
+| `Pricing card` | SVG    | `Pricing card.svg`    |
+| `Pricing card` | 1× PDF | `Pricing card.pdf`    |
+
+### When a format can't show everything
+
+Not every effect has an exact equivalent in every format. A background blur, for example, has no SVG counterpart. Crystal still saves the file, then tells you how many approximations it made, as in "Exported Pricing card.svg with 2 approximations". If you see this message, open the file and check it, or export that layer as PNG instead.
+
+## Export several layers
+
+<Steps>
+
+1. Select the layers.
+2. Right-click one of them on the canvas and choose **Export…**.
+
+</Steps>
+
+Each selected layer is exported with every row in its own **Export** section. A layer that has no export settings saved is exported as an SVG.
+
+With several layers selected, the **Export** section in the properties panel shows and edits the settings of the first selected layer only, and its button reads **Export selection**. Use **Export…** from the right-click menu when you want a file for every selected layer.
+
+## Export a video
+
+Video export records one layer as an MP4, with any [program](/docs/editor/programs) fills and effects moving as they do on the canvas. Select exactly one layer and open the **Export** section; the video controls sit under the image export button.
+
+| Setting    | Range             | Default   |
+| ---------- | ----------------- | --------- |
+| Duration   | 0.5 to 60 seconds | 5 seconds |
+| Scale      | 0.25× to 4×       | 1×        |
+| Frame rate | 24, 30 or 60 fps  | 30 fps    |
+
+<Steps>
+
+1. Select one layer, usually a frame.
+2. Set the duration, the scale and the frame rate.
+3. Click **Export video**.
+4. Choose where to save the `.mp4` file.
+
+</Steps>
+
+While the video renders, the section shows its progress, for example "Exporting 45 / 150" frames, and the button reads **Cancel**. Click **Cancel** to stop; no partial video is saved. Closing the panel or selecting something else also stops the export.
+
+An MP4 has no transparency. Transparent parts of the layer show the page's background colour in the video.
+
+<Callout kind='warning' title='Videos are limited to 4K'>
+  The video can be at most 3840 × 2160 pixels. If the layer at your scale is
+  larger, the section says "Video is limited to 4K (3840×2160) — lower the
+  scale." and **Export video** stays unavailable until you do.
+</Callout>
+
+## Export a whole file
+
+A `.crystal` file holds the whole design: every page, the components, the tokens and the images it uses. Use it to keep a copy outside Crystal, to move a design to another Mac, or to hand it to an agent. See [The .crystal format](/docs/agents/crystal-format).
+
+In the editor:
+
+<Steps>
+
+1. Click the file name at the top left.
+2. Choose **Export .crystal**.
+3. Choose where to save it.
+
+</Steps>
+
+From the dashboard, right-click the file's card and choose **Export .crystal**.
+
+The file is named after the Crystal file, for example `Landing redesign.crystal`. To bring it back, use **Import .crystal**; see [Import](/docs/files/import).
+
+## Troubleshooting
+
+### The Export section isn't in the properties panel
+
+Nothing is selected. Select a layer; the section appears with the other layer properties.
+
+### The video controls are missing
+
+Video export works on one layer at a time. Select a single layer.
+
+### "Video export isn't supported here."
+
+Your computer can't encode a video at that size and frame rate. Try a lower scale or frame rate.
+
+### "PNG export failed" or "PDF export failed"
+
+The renderer could not produce the file. Try again; if the layer is very large, try a lower scale.
+
+### "Couldn't export workspace. Try again."
+
+The `.crystal` export could not finish. Try again. If you cancelled the save dialog, nothing is saved and no message appears.
+
+## Where next?
+
+<Related
+  pages={[
+    'files/import',
+    'editor/programs',
+    'agents/crystal-format',
+    'files/files-and-pages',
+  ]}
+/>

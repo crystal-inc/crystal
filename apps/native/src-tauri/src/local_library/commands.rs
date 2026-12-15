@@ -424,34 +424,6 @@ impl LibraryCommandState {
             .rebind_recovery(account, library, &target, binding.authority)?;
         self.open(view, account, Some(&target))
     }
-    pub fn create_migration(
-        &self,
-        view: &str,
-        account: &str,
-        source: &str,
-        revision: &str,
-    ) -> Result<OpenedLibrary, LocalLibraryError> {
-        let opened = self
-            .registry
-            .create_migration(view, account, source, revision)?;
-        #[cfg(feature = "e2e-runtime")]
-        if self.registry.profile.test_run.is_some() {
-            self.run_handles
-                .lock()
-                .map_err(|_| LocalLibraryError::Io)?
-                .insert(
-                    opened.handle_id.clone(),
-                    RunHandle {
-                        handle_id: opened.handle_id.clone(),
-                        library_id: opened.library_id.clone(),
-                        account_id: opened.account_id.clone(),
-                        view: view.into(),
-                        cleaned: false,
-                    },
-                );
-        }
-        Ok(opened)
-    }
     pub fn open(
         &self,
         view: &str,
@@ -941,15 +913,6 @@ impl LibraryCommandState {
                 )?;
                 encode_frame(&json!({"kind":"ok"}), &[])
             }
-            "migration_complete" => {
-                self.registry.complete_migration(
-                    view,
-                    &lease.handle,
-                    wire::text(&header, "sourceId", 64)?,
-                    wire::text(&header, "revision", 64)?,
-                )?;
-                wire::encode_frame(&json!({"kind":"ok"}), &[])
-            }
             "flush" => {
                 lease.writer.flush(&lease.identity)?;
                 encode_frame(&json!({"kind":"ok"}), &[])
@@ -1087,22 +1050,6 @@ pub async fn local_library_recovery_reveal(
             return Err(LocalLibraryError::Io);
         }
         Ok(())
-    })
-    .await
-    .map_err(|_| LocalLibraryError::Io)?
-}
-#[tauri::command]
-pub async fn local_library_create_migration(
-    window: tauri::WebviewWindow,
-    state: tauri::State<'_, Arc<LibraryCommandState>>,
-    account_id: String,
-    source_id: String,
-    revision: String,
-) -> Result<OpenedLibrary, LocalLibraryError> {
-    let state = state.inner().clone();
-    let view = window.label().to_owned();
-    tauri::async_runtime::spawn_blocking(move || {
-        state.create_migration(&view, &account_id, &source_id, &revision)
     })
     .await
     .map_err(|_| LocalLibraryError::Io)?

@@ -20,7 +20,7 @@ const SEED_INSTANCE = {
   locked: false,
 } as const;
 
-describe('set-component-property op — construction, validation, dump', () => {
+describe('set-component-property op: construction, validation, dump', () => {
   it('componentPropertyOp builds the discriminated op (route factory)', () => {
     const op = componentPropertyOp(nodeId('inst'), 'cpd:show', false);
     expect(op).toEqual({
@@ -100,7 +100,7 @@ describe('set-component-property → crystal adapter (→ setInstanceProperty)',
   });
 });
 
-describe('crystal read wiring — CrystalRichNode → RichNodeSnapshot carries the neutral fields', () => {
+describe('crystal read wiring: CrystalRichNode → RichNodeSnapshot carries the neutral fields', () => {
   it('variantProperties + componentProperties pass through toRich', async () => {
     const fake = createFakeCrystal();
     fake.seedRich({

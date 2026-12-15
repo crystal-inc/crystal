@@ -13,7 +13,7 @@ import {
 import { Properties } from '../index';
 
 /**
- * The paint the Mixed picker opens on — a neutral mid-gray. A mixed selection
+ * The paint the Mixed picker opens on: a neutral mid-gray. A mixed selection
  * has no single representative color, so the picker seeds from neutral and the
  * FIRST pick collapses the whole selection to that chosen paint.
  */
@@ -24,14 +24,14 @@ const SEED_PAINT: Paint = {
 
 /**
  * The single row the Fill / Stroke section shows when a multi-selection's paint
- * LISTS diverge (different color, count, or paint) — the whole-section "Mixed"
+ * LISTS diverge (different color, count, or paint): the whole-section "Mixed"
  * state. It signals the divergence (the ui-kit `ColorSwatch`'s `mixed` mode: a
  * brand-gradient "M") beside a "Mixed" label, and offers the two collapse
  * affordances:
  *
  * - Pick a color on the swatch → `onCollapse(paint, opacity)` replaces every
  *   node's whole paint list with that ONE paint (live on every pointermove, one
- *   undo entry — same write model as a uniform-selection edit).
+ *   undo entry: same write model as a uniform-selection edit).
  * - The `−` button → `onClearAll()` removes every paint from every node.
  *
  * Opacity / eye are deliberately absent: a per-paint scalar can't be honestly
@@ -47,7 +47,7 @@ export function MixedPaintRow({
   onClearAll: () => void;
   /**
    * Fires when the collapse picker opens / closes. The parent keeps this row
-   * mounted while the picker is open — the FIRST pick collapses the selection
+   * mounted while the picker is open: the FIRST pick collapses the selection
    * to uniform (`mixed` flips false), and without this the row would unmount
    * and tear the picker down mid-drag.
    */

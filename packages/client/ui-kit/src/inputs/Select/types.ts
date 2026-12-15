@@ -1,6 +1,6 @@
 /**
  * Option model for {@link Select}. A node is either a selectable leaf
- * (`{ value, label }`) or a group (`{ label, options }`) that nests further —
+ * (`{ value, label }`) or a group (`{ label, options }`) that nests further:
  * arbitrarily deep, unlike a native `<select>`'s single `<optgroup>` level.
  * Flat `SelectOption[]` is still valid (a tree of depth 0), so existing callers
  * pass their options unchanged.
@@ -107,7 +107,7 @@ export function flattenSelect(nodes: SelectNode[]): {
 
 /**
  * The `/`-joined breadcrumb (ancestor group labels + leaf label) of the leaf
- * whose value matches `value`, depth-first — so a nested selection reads
+ * whose value matches `value`, depth-first, so a nested selection reads
  * unambiguously on the closed trigger. Flat options → just the leaf label.
  * `undefined` when no leaf matches.
  */

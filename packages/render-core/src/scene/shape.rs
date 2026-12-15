@@ -35,12 +35,12 @@ pub enum Kind {
     Instance,
     /// A text node (phase 5). Its decoded paragraphs/spans land on `Shape::text`.
     Text,
-    /// A group — a BODY-LESS pass-through container (≈ a frame with no fills/
+    /// A group: a BODY-LESS pass-through container (≈ a frame with no fills/
     /// strokes and `clip_content == false`). On the wire it carries no fill/
-    /// stroke/clip sections; it MAY carry opacity/blend/effects (1:1 Figma —
+    /// stroke/clip sections; it MAY carry opacity/blend/effects (1:1 Figma:
     /// the engine seeds an `effects` bag). In the paint walk it establishes the
     /// child container + applies its own opacity/blend/effect layers, and its
-    /// children paint THROUGH — the container decisions are structure-driven
+    /// children paint THROUGH: the container decisions are structure-driven
     /// (`children_of`), so no per-kind body work runs for it.
     Group,
     /// A parametric regular polygon. Its validated parameters live in
@@ -86,18 +86,18 @@ pub struct RadialShapeData {
     pub inner_ratio: Option<f32>,
 }
 
-/// One instance component-property VALUE (B.1a — CP component-properties). The
+/// One instance component-property VALUE (B.1a: CP component-properties). The
 /// wire carries the value's kind byte so the reader round-trips all three
 /// property flavors even though only `Bool` is READ by the paint walk today:
 ///
-/// * `Bool` — a `boolean` def's value → drives a variant-child's `visible` ref
+/// * `Bool`: a `boolean` def's value → drives a variant-child's `visible` ref
 ///   (the ONLY kind resolved in paint for B.1a).
-/// * `Text` — a `text` def's value → a variant-child's `characters` ref (decoded
+/// * `Text`: a `text` def's value → a variant-child's `characters` ref (decoded
 ///   now; PAINTED by CP-D).
-/// * `Ref` — an `instanceSwap` def's value = an interned target id → a nested
+/// * `Ref`: an `instanceSwap` def's value = an interned target id → a nested
 ///   instance's `mainComponent` ref (decoded now; PAINTED by CP-E).
 ///
-/// Decoding all three keeps the wire stable across CP-D / CP-E — those tasks
+/// Decoding all three keeps the wire stable across CP-D / CP-E. Those tasks
 /// extend the paint resolution without a delta re-bump.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PropValue {
@@ -220,7 +220,7 @@ pub struct Shape {
     pub rotation: f32,
     /// Deviation of the Y axis from perpendicular, in DEGREES (0 = a rectangle).
     /// The X axis is `(cos θ, sin θ)` and the Y axis is
-    /// `(cos(θ + 90° − skew), sin(θ + 90° − skew))` — both UNIT vectors, so
+    /// `(cos(θ + 90° − skew), sin(θ + 90° − skew))`: both UNIT vectors, so
     /// `w`/`h` are the parallelogram's SIDE LENGTHS. The engine rejects
     /// `|skew| >= 90°` at every persistence boundary, so this side may assume
     /// the local matrix is invertible. Consumed ONLY through
@@ -243,31 +243,31 @@ pub struct Shape {
     /// item count: an emitted zero-count section is an explicit empty override.
     /// Only the fills/strokes/effects section bits may be set here.
     pub instance_appearance_overrides: u16,
-    /// Polyline data — line/arrow kinds only.
+    /// Polyline data: line/arrow kinds only.
     pub points: Option<PointsData>,
     pub path: Option<PathData>,
     /// Validated polygon/star parameters. Present only for those two kinds;
     /// authored paths remain exclusively in `path`.
     pub radial: Option<RadialShapeData>,
     pub image: Option<ImageRef>,
-    /// Decoded text container — `text` kind only; `None` for every other kind.
+    /// Decoded text container: `text` kind only; `None` for every other kind.
     pub text: Option<TextData>,
     /// The interned id of the variant subtree an `instance` node snapshots (C.7).
     /// `Some(id)` ONLY when `kind == Instance` and the wire `_reserved` was
     /// non-zero (a live, serializable variant); `Some(0)` is normalised to `None`
-    /// by the reader — a missing/unresolvable variant snapshots nothing.
+    /// by the reader: a missing/unresolvable variant snapshots nothing.
     pub instance_variant: Option<u32>,
-    /// B.1a + CP-E — the interned def-ids this node's `[visible, characters,
+    /// B.1a + CP-E: the interned def-ids this node's `[visible, characters,
     /// mainComponent]` are bound to (the mainstream tool's `componentPropertyReferences`), in
     /// that FIXED order. Each slot is `Some(defId)` when bound, `None` otherwise.
-    /// Landed on a VARIANT-CHILD (non-instance) AND on a NESTED INSTANCE — an
+    /// Landed on a VARIANT-CHILD (non-instance) AND on a NESTED INSTANCE: an
     /// instance's section carries this as a prefix BEFORE its own values, so a
     /// nested instance is both swap-controlled (slot 2 = `mainComponent`) and an
     /// instance with values. Slot 0 (`visible`) drives the B.1a visibility lens;
     /// slot 2 (`mainComponent`) drives the CP-E instance-swap lens; slot 1
     /// (`characters`) is decoded for CP-D.
     pub component_prop_refs: Option<[Option<u32>; 3]>,
-    /// B.1a — on an INSTANCE node: this instance's resolved component-property
+    /// B.1a, on an INSTANCE node: this instance's resolved component-property
     /// VALUES (`componentProperties.values`), as `(interned defId, value)` pairs
     /// in wire order. `Some(..)` only when the wire carried a componentProps
     /// section for an instance. The paint walk resolves a variant-child's
@@ -578,7 +578,7 @@ mod tests {
 
     #[test]
     fn polygon_and_star_kind_bytes_map_to_their_variants() {
-        // Task 4.3 — the wire carries polygon=13 / star=14; the reader must map
+        // Task 4.3: the wire carries polygon=13 / star=14; the reader must map
         // them (never fail-fast as UnknownKind) so their radial parameters can
         // be decoded and rendered by the radial builder.
         assert_eq!(Kind::from_byte(KIND_POLYGON), Some(Kind::Polygon));

@@ -27,7 +27,7 @@ interface FakeControlSpec {
 }
 
 interface FakeDialogSpec {
-  /** The `aria-labelledby` attribute value — one id, or a space-separated list. */
+  /** The `aria-labelledby` attribute value: one id, or a space-separated list. */
   readonly labelledBy?: string;
   readonly ariaLabel?: string;
   readonly controls: readonly FakeControlSpec[];
@@ -44,13 +44,13 @@ interface FakeScreen {
   /** Elements a dialog's `aria-labelledby` can point at. */
   readonly labels: ReadonlyMap<string, string>;
   dialogs: readonly FakeDialogSpec[];
-  /** Controls outside every dialog — the inspector's own. */
+  /** Controls outside every dialog: the inspector's own. */
   readonly outside: readonly FakeControlSpec[];
   /** How many times the document was asked for its open dialogs. */
   dialogQueries: number;
 }
 
-// Two controls are two DOM nodes, so they get two element ids — a real driver
+// Two controls are two DOM nodes, so they get two element ids: a real driver
 // never hands the same reference back for different elements, and the merge
 // that de-duplicates a doubly-matched control relies on exactly that.
 function controlElement(where: string, control: FakeControlSpec, slot: number) {

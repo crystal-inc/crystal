@@ -21,7 +21,7 @@ export function persistSceneMirror(input: {
   readonly reference?: WorkspaceRef;
   readonly pageId: () => string | null;
   /**
-   * The page a file opens on (`mainOpeningPageId`), and whether it is the
+   * The page a file opens on (`resolveMainOpening`), and whether it is the
    * file's first page: the only page whose picture is kept, since it is the
    * only one opening can show.
    */

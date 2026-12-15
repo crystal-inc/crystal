@@ -5,18 +5,12 @@ import {
   type ResourceGeometry,
 } from '@repo/renderer';
 let nextGeneration = 0;
-interface Visibility {
-  isVisible(): boolean;
-  subscribe(listener: () => void): () => void;
-}
 /** Renderer-only ownership: never closes a tab, canonical document or camera/history. */
 export function wireCanvasResourceBudget(
   host: RenderCoreHost,
   owner: SharedResourceBudget,
   container: HTMLElement,
   viewId: string,
-  visibility?: Visibility,
-  onReturn?: () => void,
 ): () => void {
   const port = host.resourceBudget;
   if (!port) return () => {}; // Unsupported host retains its existing independent limits.
@@ -28,11 +22,10 @@ export function wireCanvasResourceBudget(
     return {
       deviceWidth: Math.max(1, Math.round(rect.width * dpr)),
       deviceHeight: Math.max(1, Math.round(rect.height * dpr)),
-      visible: visibility?.isVisible() ?? true,
+      visible: true,
     };
   };
-  let wasVisible = visibility?.isVisible() ?? true;
-  port.setVisible?.(wasVisible);
+  port.setVisible?.(true);
   const generation = ++nextGeneration;
   // Native read is an ordered current-context observation, not previous-frame metrics.
   void port
@@ -61,18 +54,12 @@ export function wireCanvasResourceBudget(
         );
     });
   const update = () => {
-    const next = geometry();
-    port.setVisible?.(next.visible);
-    if (next.visible && !wasVisible) onReturn?.();
-    wasVisible = next.visible;
-    registration?.update(next);
+    registration?.update(geometry());
   };
   const watcher = installCanvasDensityWatcher(container, update);
-  const releaseVisibility = visibility?.subscribe(update);
   return () => {
     disposed = true;
     watcher.destroy();
-    releaseVisibility?.();
     registration?.release();
     registration = null;
   };

@@ -5,7 +5,14 @@ import {
   DEFAULT_FLEX_LAYOUT,
   type FlexDirection,
 } from '@repo/engine/layout';
-import { nodeSceneTargets, type SceneGraph } from '@repo/engine/scene';
+import {
+  nodeSceneTarget,
+  nodeSceneTargets,
+  type SceneGraph,
+} from '@repo/engine/scene';
+import { componentFieldTarget } from '@repo/engine/nodes';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { nudgeFromSelection } from '@/features/editor/core/operations/interactive/nudgeFromSelection';
@@ -114,6 +121,26 @@ describe('arrow keys on free layers (pixel nudge)', () => {
     await nudgeFromSelection('right', 'nudge');
     expect(position('free').x).toBe(11);
     expect(position('locked').x).toBe(10);
+  });
+
+  it('leaves a layer inside a locked frame where it is, though the Layers panel can select it, and its properties still edit', async () => {
+    graph.addNode({ ...createTestNode('frame'), id: 'locked-frame' });
+    addRect('inside', 'locked-frame');
+    graph.updateComponent('locked-frame', 'appearance', { locked: true });
+    select('inside');
+
+    await nudgeFromSelection('right', 'nudge');
+    expect(position('inside').x).toBe(10);
+
+    // A deliberate edit from the properties panel goes through the lock.
+    await commitEditIntents('Set width', [
+      createSetPropertyIntent(
+        nodeSceneTarget('inside'),
+        componentFieldTarget('transform', ['width']),
+        64,
+      ),
+    ]);
+    expect(graph.getNode('inside')!.components.transform.width).toBe(64);
   });
 
   it('nudges an absolute child of an auto layout frame by pixels', async () => {

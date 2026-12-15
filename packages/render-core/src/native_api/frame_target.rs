@@ -1,10 +1,10 @@
 //! Where a rendered frame lands. The render loop calls `begin_frame` before
-//! `RenderState::render`, then `acquire_presentation` and `end_frame` after —
+//! `RenderState::render`, then `acquire_presentation` and `end_frame` after:
 //! the ONLY per-frame platform seam. Both implementors render into the
 //! persistent screen surface `RenderState` holds:
-//!   * `OffscreenTarget` (here) — `end_frame` flushes the context. Used by the
+//!   * `OffscreenTarget` (here): `end_frame` flushes the context. Used by the
 //!     tests and any bench-style headless driver.
-//!   * `LayerTarget` (`platform::metal`) — hands the scene off to the desktop
+//!   * `LayerTarget` (`platform::metal`): hands the scene off to the desktop
 //!     presentation worker, or acquires and presents a drawable directly.
 //!
 //! The trait is deliberately NOT `Send`: the target is constructed ON the render
@@ -137,7 +137,7 @@ pub trait FrameTarget {
     ///
     /// Called once per presented frame. A measurement only exists once its command
     /// buffers have COMPLETED, so this normally answers about a frame one or two
-    /// back — see [`GpuTimingDrain`].
+    /// back; see [`GpuTimingDrain`].
     fn drain_gpu_timing(&mut self) -> GpuTimingDrain {
         GpuTimingDrain::default()
     }
@@ -155,7 +155,7 @@ impl OffscreenTarget {
     /// The target it hands back is `platform::metal::TimedOffscreenTarget`, not
     /// this type: it renders into the same persistent surface but keeps the
     /// command queue, so the offscreen path measures GPU time like the on-screen
-    /// one. Nothing about the pixels differs — the bracket is two empty command
+    /// one. Nothing about the pixels differs: the bracket is two empty command
     /// buffers, and only while the channel is armed.
     pub fn build_metal(width: i32, height: i32) -> Option<super::BuiltTarget> {
         if width <= 0 || height <= 0 {

@@ -26,33 +26,33 @@ import {
 } from './types';
 
 /**
- * Result of resolving a token — either a concrete ParsedLiteral (for
+ * Result of resolving a token: either a concrete ParsedLiteral (for
  * primitive tokens) or a composite resolved value.
  */
 type TokenValueResolveResult = ResolutionResult<ParsedLiteral>;
 
 /**
- * One memo entry: the resolution result, plus — when the resolved value came
- * from a primitive source — the exact `ParsedLiteral` that walk produced, kept
+ * One memo entry: the resolution result, plus, when the resolved value came
+ * from a primitive source, the exact `ParsedLiteral` that walk produced, kept
  * VERBATIM so a memo replay can hand it back untouched.
  *
  * Storing the literal is what makes a replay structurally identical to a real
  * reference hop. Reconstructing it from `result` is not good enough:
  * `resolvedValueToParsedLiteral(literalToResolvedValue(l))` is only
- * *observationally* equal to `l` — a `2rem` dimension comes back as `32px`,
+ * *observationally* equal to `l`; a `2rem` dimension comes back as `32px`,
  * losing its unit tag. Every consumer today either re-narrows (idempotent on
  * `px`) or reads only `literal.type`, so the difference is currently
  * invisible; the first one to read `literal.unit` would see `'rem'` on a cold
  * pass and `'px'` on a warm one, non-deterministically with resolution order.
  *
- * `replay.type` is the type the literal was parsed under — the referenced
+ * `replay.type` is the type the literal was parsed under: the referenced
  * token's DECLARED type. A reference hop re-parses the source under the
  * REQUESTING type, so a replay is only sound when the two agree.
  *
  * Entry invariant: `replay` is present exactly when `result` IS that literal
  * put through `literalToResolvedValue`. Composite values have no single
  * literal, and a colour whose own modifier was applied has a `result` that no
- * longer corresponds to its literal — an entry whose two halves described
+ * longer corresponds to its literal: an entry whose two halves described
  * different values would be a trap for any later reader. Both are therefore
  * stored without a `replay` and fall back to the real walk.
  */
@@ -68,7 +68,7 @@ export type TokenResolutionMemoEntry = {
  * Per-pass cache of successful resolutions, keyed by token path.
  *
  * MUST be created by the caller and used for exactly one pass over exactly one
- * `TokenResolutionContextInput` — a memo shared across contexts would hand
+ * `TokenResolutionContextInput`: a memo shared across contexts would hand
  * back another context's answers. Never module-scoped, never a default
  * parameter that survives between calls.
  */
@@ -123,7 +123,7 @@ export function resolvePrimitiveSourceLiteralResult(
   context: TokenResolutionContextInput,
   baseFontSize?: number,
 ): ResolutionResult<ParsedLiteral> {
-  // Bound once so BOTH branches resolve under the same base font size — the
+  // Bound once so BOTH branches resolve under the same base font size: the
   // override reaches the Token-walking branch too, not only the source parser.
   const resolutionContext = asTokenResolutionContext(context, baseFontSize);
   const pureReference = asPureReference(source);
@@ -166,7 +166,7 @@ function isModifierAwareAtomicType(type: TokenType): boolean {
  *
  * @param visited BORROWED, not copied. `path` is added before descending and
  *   removed again on every exit path (return, early return, throw), so the set
- *   is observably unchanged when this function returns — but it IS mutated in
+ *   is observably unchanged when this function returns, but it IS mutated in
  *   between. Do not pass a frozen set, and do not pass a set another observer
  *   reads concurrently. Omit it to get a fresh one.
  */
@@ -179,7 +179,7 @@ export function resolveFromContext(
   const cached = memo?.get(path);
   if (cached) return cached.result;
 
-  // Mutable backtracking set — add before descending, delete on the way out.
+  // Mutable backtracking set: add before descending, delete on the way out.
   // Copying it per level (`new Set(visited)`) made one resolution O(depth²).
   const branch = visited ?? new Set<string>();
   if (branch.has(path)) {
@@ -235,7 +235,7 @@ export function resolveFromContext(
  * For composite tokens: dispatch to resolveCompositeTokenValue.
  * For primitive tokens: use parseSource + evalSource, then apply modifier if present.
  *
- * @param visited BORROWED, not copied — see `resolveFromContext`. Mutated
+ * @param visited BORROWED, not copied; see `resolveFromContext`. Mutated
  *   while descending and restored on every exit path.
  */
 export function resolveTokenValue(
@@ -253,7 +253,7 @@ export function resolveTokenValue(
  * `resolveFromContext` stores in the memo so a replay can return it verbatim.
  *
  * `literal` is present only when the resolved value IS that literal converted
- * by `literalToResolvedValue` — the primitive path with no colour modifier
+ * by `literalToResolvedValue`: the primitive path with no colour modifier
  * applied. Composites and modifier-applied colours report `undefined`, keeping
  * the memo entry self-consistent (see `TokenResolutionMemoEntry`).
  */
@@ -374,7 +374,7 @@ export function literalToResolvedValue(
 
 /**
  * Convert a primitive ResolvedValue back to a ParsedLiteral for writing to
- * the scene graph. Composite / array values return `null` — only primitive
+ * the scene graph. Composite / array values return `null`: only primitive
  * scalars (number, boolean, RGBA, string) are supported.
  *
  * Numbers are wrapped as dimension literals with `unit: 'px'` since by the
@@ -388,5 +388,5 @@ export function resolvedValueToParsedLiteral(
     return { type: 'dimension', value, unit: 'px' };
   if (typeof value === 'boolean') return { type: 'boolean', value };
   if (typeof value === 'string') return { type: 'string', value };
-  return null; // composite / string[] — not writable as a single literal
+  return null; // composite / string[]: not writable as a single literal
 }

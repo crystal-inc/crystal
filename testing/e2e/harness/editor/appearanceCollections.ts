@@ -203,7 +203,7 @@ export function createAppearanceCollectionControl(
       );
       if (option !== undefined) {
         // Portalled to the document body, so the Inspector is not its scroll
-        // container — see the same call in `properties.chooseOption`.
+        // container; see the same call in `properties.chooseOption`.
         await input.clickControl(
           await waitForUniqueByAccessibleName(
             target,

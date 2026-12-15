@@ -122,7 +122,7 @@ describe('LocalScene invariants (property-based)', () => {
               break;
           }
         } catch {
-          // Some ops intentionally throw — that's a spec'd behavior
+          // Some ops intentionally throw. That's a spec'd behavior
         }
         // The map is the stream, keyed: same nodes (by identity), same order.
         const streamed = [...local.getEffectiveNodes()];

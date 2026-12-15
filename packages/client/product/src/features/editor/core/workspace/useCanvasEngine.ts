@@ -14,13 +14,13 @@ import { wireCanvasResourceBudget } from '../engine/hosts/wireCanvasResourceBudg
  * There is no fallback ladder. If render-core fails
  * to load/init, loses a WebGL context it can't restore, or (native) latches its
  * IPC host dead mid-session, the hook writes a VISIBLE typed fatal status
- * (`rendererStatus`) — `RendererFatalOverlay` renders it. The document is never
+ * (`rendererStatus`): `RendererFatalOverlay` renders it. The document is never
  * touched (render-core is read-only over the scene), so a failure is a rendering
  * outage the user can recover from by reloading, not data loss. Legitimate
- * render-core SELF-recovery (WebGL context-restore reapply) still runs — that is
+ * render-core SELF-recovery (WebGL context-restore reapply) still runs. That is
  * render-core resilience, not a fallback.
  *
- * Returns nothing — the engine takes over the DOM container on mount and
+ * Returns nothing: the engine takes over the DOM container on mount and
  * cleans up (engine, GL canvas, WASM, observer, subscriptions) on unmount.
  *
  * Mount ONCE at the editor's canvas root.
@@ -50,10 +50,7 @@ import {
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import { publishEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
-import {
-  CANVAS_PLACEMENT_CHANGE,
-  observeOpeningPlacement,
-} from '@/features/editor/core/workspace/observeOpeningPlacement';
+import { observeOpeningPlacement } from '@/features/editor/core/workspace/observeOpeningPlacement';
 import { wireCanvasActive } from '@/features/editor/core/engine/hosts/wireCanvasActive';
 import {
   loadRenderCore,
@@ -89,8 +86,6 @@ import {
 import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sceneMirrorLimits';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { workspaceViewIdentity } from './workspaceViewIdentity';
-import { mainOpeningPageId } from './mainOpening';
-import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { showsLocalPreview } from './showsLocalPreview';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 
@@ -134,8 +129,6 @@ export function useCanvasEngine(
   session?: CanvasSession,
 ): void {
   const editorSpace = useEditorSpace();
-  const layoutOwner = editorSpace?.layoutOwner;
-  const tabOwner = useOptionalEditorTabsOwner();
   useMountEffect(() => {
     const signal = session?.signal ?? workspaceSignal;
     const state = session?.binding.state ?? mainCanvasViewState;
@@ -143,38 +136,14 @@ export function useCanvasEngine(
     const container = containerRef.current;
     if (!container || signal.aborted) return;
     // An opening clips input/overlays independently of the renderer's surface.
-    // Main stays full-window beneath Tokens and the resource-independent split.
+    // Main stays full-window beneath Tokens.
     const opening = container.closest<HTMLElement>('[data-canvas-opening]');
-    const panel = () =>
-      opening?.closest<HTMLElement>('[data-panel-space-pane]') ?? null;
     const canvasCover = (
       container.closest<HTMLElement>('[data-native-canvas-cover]') ?? container
     ).style;
     const renderer = getClientHost().renderer;
     const resourceBudgets =
       editorSpace?.resourceBudgets ?? createSharedResourceBudget();
-    const budgetVisibility = layoutOwner
-      ? {
-          isVisible: () => {
-            const maximized = layoutOwner.getSnapshot().maximizedPaneId;
-            return (
-              maximized === null ||
-              maximized ===
-                (panel()?.dataset.panelSpacePane ??
-                  session?.descriptor.paneId ??
-                  'main')
-            );
-          },
-          subscribe: (publish: () => void) => {
-            const unsubscribe = layoutOwner.subscribe(publish);
-            opening?.addEventListener(CANVAS_PLACEMENT_CHANGE, publish);
-            return () => {
-              unsubscribe();
-              opening?.removeEventListener(CANVAS_PLACEMENT_CHANGE, publish);
-            };
-          },
-        }
-      : undefined;
     let releaseResourceBudget: (() => void) | null = null;
     const attachResourceBudget = (
       host: LoadedRenderCore | NativeRenderCoreHost,
@@ -189,8 +158,6 @@ export function useCanvasEngine(
               session?.descriptor.viewId ??
               'main-canvas')
           : (session?.descriptor.viewId ?? 'main-canvas'),
-        budgetVisibility,
-        () => engine?.markDirty(),
       );
     };
 
@@ -201,7 +168,7 @@ export function useCanvasEngine(
     // attempt to bring the backend up.
     state.rendererStatus.getState().setRendererStatus({ kind: 'pending' });
 
-    /** Surface a VISIBLE typed fatal state — there is no fallback backend. */
+    /** Surface a VISIBLE typed fatal state. There is no fallback backend. */
     function fatal(reason: string, err?: unknown): void {
       if (cancelled) return;
       if (!canPublish()) {
@@ -223,7 +190,7 @@ export function useCanvasEngine(
         .setRendererStatus({ kind: 'fatal', reason: `${reason}${detail}` });
     }
 
-    // Production state/presence — the SAME instances the backend receives, so
+    // Production state/presence: the SAME instances the backend receives, so
     // committing gestures (drag/resize/create/…) route through `doc.atomic`.
     const provider = session?.state ?? createStateProvider();
     const presence = session?.presence ?? getCurrentPresence();
@@ -241,33 +208,9 @@ export function useCanvasEngine(
     let detachAccessibility = (): void => {};
 
     const publishGeometry = createCanvasGeometryPublisher(state, !main);
-    let previousPanel = panel();
-    let previousCenter: { x: number; y: number } | undefined;
     const publishOrigin = (): void => {
       if (!container.isConnected) return;
-      const rect = container.getBoundingClientRect();
-      const nextPanel = panel();
-      if (main) {
-        const visible = (opening ?? container).getBoundingClientRect();
-        const center = {
-          x: visible.x - rect.x + visible.width / 2,
-          y: visible.y - rect.y + visible.height / 2,
-        };
-        if (previousCenter && previousPanel !== nextPanel)
-          state.viewport
-            .getState()
-            .rebaseOrigin(
-              center.x - previousCenter.x,
-              center.y - previousCenter.y,
-            );
-        previousCenter = center;
-        if (nextPanel) {
-          const bounds = { x: 0, y: 0, width: rect.width, height: rect.height };
-          state.viewportSize.getState().setVisible(bounds, bounds);
-        }
-      }
-      publishGeometry(rect, !main && previousPanel === nextPanel);
-      previousPanel = nextPanel;
+      publishGeometry(container.getBoundingClientRect(), !main);
     };
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry || !canPublish()) return;
@@ -281,10 +224,10 @@ export function useCanvasEngine(
     let sessionRendererRelease: (() => void) | null = null;
     let exportCapabilityRelease: (() => void) | null = null;
     let ancillaryTeardown: (() => void) | null = null;
-    // Render-core's loaded handle (GL context + WASM) — torn down on unmount /
+    // Render-core's loaded handle (GL context + WASM): torn down on unmount /
     // fatal. Null on the native path.
     let renderCore: LoadedRenderCore | null = null;
-    // The native (Tauri IPC) render-core host — torn down on unmount / fatal.
+    // The native (Tauri IPC) render-core host: torn down on unmount / fatal.
     // Null on the WASM path.
     let nativeHost: NativeRenderCoreHost | null = null;
     // Hides the native canvas layer again (set_canvas_active wiring).
@@ -292,7 +235,7 @@ export function useCanvasEngine(
     let nativeCanvasActiveDispose: (() => void) | null = null;
     let nativeCursorDispose: (() => void) | null = null;
     // The canvas render-core uses (the WASM path owns a WebGL surface on it; the
-    // native path uses it only for input sizing / geometry — no GL). Removed on
+    // native path uses it only for input sizing / geometry: no GL). Removed on
     // unmount / fatal.
     let glCanvas: HTMLCanvasElement | null = null;
     let profilerViewportRelease: (() => void) | null = null;
@@ -339,13 +282,13 @@ export function useCanvasEngine(
       );
 
       return () => {
-        // The published LocalScene is this engine's — drop it so a scrub after
+        // The published LocalScene is this engine's: drop it so a scrub after
         // teardown can't mirror onto a dead overlay.
         releaseLocalScene();
         offLocalScene?.();
         offProgramAnimation();
         // Dev-only: the render-core profiler handlers close over the engine, so
-        // clear them on teardown — otherwise toggling a profiler checkbox after
+        // clear them on teardown; otherwise toggling a profiler checkbox after
         // the engine is gone would call into a destroyed engine. (Whole block is
         // tree-shaken from production.)
         if (
@@ -360,7 +303,7 @@ export function useCanvasEngine(
     }
 
     /**
-     * Tear down whatever engine + backend resources are currently mounted — the
+     * Tear down whatever engine + backend resources are currently mounted: the
      * WASM GL handle, the native IPC host, the render-core canvas, the engine,
      * and the shared ancillary. Shared by the unmount cleanup and the fatal path.
      * Each `?.` is a no-op for the backend that doesn't own that resource.
@@ -401,19 +344,9 @@ export function useCanvasEngine(
         reference: getWorkspaceDocumentRef(document),
         pageId: () => provider.getActivePageId() ?? null,
         openingPage: () => {
-          const pages = document.getUserPages();
-          const id = mainOpeningPageId({
-            key: workspaceViewIdentity(
-              document.id,
-              getWorkspaceDocumentRef(document),
-            ).key,
-            tabs: tabOwner?.controller.getSnapshot(),
-            firstPageId: pages[0]?.id,
-            hasPage: (pageId) => pages.some((page) => page.id === pageId),
-          });
-          return id === undefined
-            ? undefined
-            : { id, first: id === pages[0]?.id };
+          // Main opens a file on its first page (`resolveMainOpening`).
+          const id = document.getUserPages()[0]?.id;
+          return id === undefined ? undefined : { id, first: true };
         },
         frame: () => {
           const box = canvas.getBoundingClientRect();
@@ -595,7 +528,7 @@ export function useCanvasEngine(
         onContextRestored: (reinitOk) => {
           if (!canPublish()) return;
           if (reinitOk) {
-            // Legitimate render-core self-recovery — reapply the scene onto the
+            // Legitimate render-core self-recovery: reapply the scene onto the
             // re-acquired context, then publish the new export-host generation.
             // This is resilience, not a fallback.
             const restoredEngine = engine as RenderCoreCanvasEngine | null;
@@ -603,7 +536,7 @@ export function useCanvasEngine(
             if (restoredEngine) publishExportChannel(restoredEngine);
             if (renderCore) attachResourceBudget(renderCore);
           } else {
-            // The re-acquired context couldn't be wrapped — render-core can't
+            // The re-acquired context couldn't be wrapped: render-core can't
             // paint and there is no fallback backend.
             fatal('WebGL context restore failed');
           }
@@ -687,22 +620,22 @@ export function useCanvasEngine(
 
     /**
      * Build the native render-core engine over the Tauri IPC host. There is NO GL
-     * canvas here — the native Metal layer paints BENEATH the webview — but
+     * canvas here, the native Metal layer paints BENEATH the webview, but
      * `createRenderCoreEngine` still needs a DOM canvas for input sizing +
      * ResizeObserver geometry. So we create the SAME element the WASM path does,
      * MINUS `loadRenderCore`'s GL acquisition; it stays visually transparent, and
      * each native layer receives this view's CSS rect and device density.
      * If the Tauri host can't be constructed (IPC absent), its init throws, or the
-     * host dies mid-session (`onHostDead`), we surface the typed fatal state —
-     * there is no fallback rung to descend to.
+     * host dies mid-session (`onHostDead`), we surface the typed fatal state.
+     * There is no fallback rung to descend to.
      *
      * The engine is started only after `host.whenReady`, which is the same shape
      * the WASM path has always had (nothing is projected until `loadRenderCore`
      * resolves) and for the same reason: the native host also holds an
      * in-webview render-core, for text MEASUREMENT, and Scene Geometry writes no
      * text box at all while there is no measurement authority. A node created in
-     * that window would keep the size it was seeded with — `0 × 0` for a
-     * click-created text node — because nothing would mark it dirty again.
+     * that window would keep the size it was seeded with, `0 × 0` for a
+     * click-created text node, because nothing would mark it dirty again.
      */
     function mountNative(): void {
       if (cancelled) return;
@@ -738,7 +671,7 @@ export function useCanvasEngine(
           // Native IPC is asynchronous. Do not publish a ready renderer until
           // Rust has acknowledged the first complete scene delta.
           onReady: markReady,
-          // Mid-session native death (IPC hard-failure) is fatal — there is no
+          // Mid-session native death (IPC hard-failure) is fatal. There is no
           // lower rung. Surfaces the typed fatal state.
           onHostDead: (reason) => fatal(`native render host died (${reason})`),
         });
@@ -840,7 +773,7 @@ export function useCanvasEngine(
                 : undefined,
           });
         };
-        // Observe the opening too: divider movement changes the native mask,
+        // Observe the opening too: chrome movement changes the native mask,
         // while the engine's density watcher sees an unchanged Main surface.
         const geometryWatcher = installCanvasDensityWatcher(
           opening ?? container!,
@@ -853,7 +786,6 @@ export function useCanvasEngine(
         const releaseActive = wireCanvasActive(
           host,
           host.outputId ?? session?.descriptor.viewId,
-          budgetVisibility,
         );
         nativeCanvasActiveDispose = () => {
           geometryWatcher.destroy();

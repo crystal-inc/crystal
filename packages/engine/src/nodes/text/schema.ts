@@ -19,8 +19,13 @@ import { DEFAULT_TEXT_CREATION_PROPERTIES } from './textCreationProperties';
  * When the PM editable sits on top of the canvas-painted
  * glyphs (transparent contenteditable shim for IME), these styles ensure
  * the editable's line wrapping, x-extent, and per-line top offsets agree
- * with what the canvas paints — so `coordsAtPos` for caret/selection rendering
+ * with what the canvas paints, so `coordsAtPos` for caret/selection rendering
  * stays glued to the visible glyphs.
+ *
+ * Paragraph spacing is the gap ABOVE the paragraph (see `paragraphSpacing.ts`),
+ * so it is a `margin-top`. A node's DOM cannot know it is the document's first
+ * paragraph, whose spacing is never painted: the editor zeroes that one margin
+ * (`firstParagraphPos`).
  */
 function paragraphStyle(node: PMNode): string | null {
   const align = node.attrs.textAlign as string;
@@ -32,7 +37,7 @@ function paragraphStyle(node: PMNode): string | null {
   ];
   if (align && align !== 'left') parts.push(`text-align:${align}`);
   if (indent !== 0) parts.push(`text-indent:${indent}px`);
-  if (spacing !== 0) parts.push(`margin-bottom:${spacing}px`);
+  if (spacing !== 0) parts.push(`margin-top:${spacing}px`);
   const layout = paragraphLayoutCss(align, node.attrs.textWrapStrategy);
   if (layout) parts.push(layout.replace(/;$/, ''));
   return parts.join(';');
@@ -44,13 +49,15 @@ const baseNodes: Record<string, NodeSpec> = {
     group: 'block',
     content: 'inline*',
     attrs: {
-      // 'left' | 'center' | 'right' | 'justify' — input validation lives in user-input layers.
+      // 'left' | 'center' | 'right' | 'justify': input validation lives in user-input layers.
       textAlign: { default: 'left' },
       textWrapStrategy: { default: 'wrap' },
-      // px gap below this paragraph.
+      // px gap ABOVE this paragraph: between it and the paragraph before it.
+      // The document's first paragraph has nothing above it, so its value is
+      // never painted (see `paragraphSpacing.ts`).
       paragraphSpacing: { default: 0 },
       // px first-line indent. Only meaningful when textAlign is 'left' (or in
-      // LTR contexts more generally) — runtime layers may ignore it elsewhere.
+      // LTR contexts more generally): runtime layers may ignore it elsewhere.
       paragraphIndent: { default: 0 },
     },
     toDOM: (node) => {
@@ -61,7 +68,7 @@ const baseNodes: Record<string, NodeSpec> = {
   },
   text: { group: 'inline' },
 
-  // List nodes — start from prosemirror-schema-list's exported specs, override
+  // List nodes: start from prosemirror-schema-list's exported specs, override
   // attrs (custom bulletStyle / order) and force the group + list_item content.
   bullet_list: {
     ...bulletList,
@@ -102,9 +109,9 @@ const baseNodes: Record<string, NodeSpec> = {
 
 /**
  * Discriminated value carried by the `lineHeight` mark.
- *  - `{ unit: 'auto' }` — font's intrinsic line height (no override).
- *  - `{ unit: 'px',      value }` — absolute pixel line height.
- *  - `{ unit: 'percent', value }` — percentage of the run's fontSize.
+ *  - `{ unit: 'auto' }`: font's intrinsic line height (no override).
+ *  - `{ unit: 'px',      value }`: absolute pixel line height.
+ *  - `{ unit: 'percent', value }`: percentage of the run's fontSize.
  */
 export type LineHeightValue =
   | { unit: 'auto' }
@@ -113,8 +120,8 @@ export type LineHeightValue =
 
 /**
  * Discriminated value carried by the `letterSpacing` mark.
- *  - `{ unit: 'px',      value }` — absolute pixel tracking.
- *  - `{ unit: 'percent', value }` — percentage of the run's fontSize.
+ *  - `{ unit: 'px',      value }`: absolute pixel tracking.
+ *  - `{ unit: 'percent', value }`: percentage of the run's fontSize.
  */
 export type LetterSpacingValue =
   { unit: 'px'; value: number } | { unit: 'percent'; value: number };
@@ -127,7 +134,7 @@ const markAttrs = (defaultValue: unknown) => ({
 /**
  * Map a mark name + its `attrs.value` to inline CSS that produces the same
  * glyph metrics as the renderer layout. Returns `null` for marks that
- * are purely visual (color, decorations) — those would override the editable's
+ * are purely visual (color, decorations). Those would override the editable's
  * `color: transparent` and reveal the system-font glyphs underneath the
  * canvas. The editable is the IME shim; only metric-affecting properties
  * (font shorthand inputs, letter-spacing, line-height, text-transform) need
@@ -153,7 +160,7 @@ const markAttrs = (defaultValue: unknown) => ({
  *   - `textCase` maps the engine's `upper/lower/title` to CSS
  *      `uppercase/lowercase/capitalize`. `small-caps` has no metric-faithful
  *      CSS equivalent (font-variant-caps drops to OpenType, browser-dependent),
- *      so we let the editable use the unmodified glyphs — canvas paint still
+ *      so we let the editable use the unmodified glyphs: canvas paint still
  *      uses the small-caps font and a caret over the rendered small caps may
  *      drift a few px until we have a per-font variant table. ASCII-only
  *      docs are unaffected.
@@ -219,7 +226,7 @@ const styledSpan =
 
 // Marks that don't affect glyph metrics (color, decoration, hyperlink) keep
 // the structural-only span. Setting their CSS would paint visible glyphs on
-// top of the render-core canvas — the canvas already renders them in the chosen
+// top of the render-core canvas: the canvas already renders them in the chosen
 // color/decoration. The editable stays metric-faithful but invisible.
 const SPAN_TODOM = (): readonly ['span', 0] => ['span', 0] as const;
 
@@ -229,7 +236,7 @@ const DEFAULT_LETTER_SPACING: LetterSpacingValue =
   DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing;
 
 const marks = {
-  // Run-level typography — emit CSS so PM measurement matches canvas paint.
+  // Run-level typography: emit CSS so PM measurement matches canvas paint.
   fontSize: {
     attrs: markAttrs(DEFAULT_TEXT_CREATION_PROPERTIES.fontSize),
     toDOM: styledSpan('fontSize'),
@@ -256,7 +263,7 @@ const marks = {
     attrs: markAttrs(DEFAULT_LETTER_SPACING),
     toDOM: styledSpan('letterSpacing'),
   },
-  // 'none' | 'underline' | 'strike' | 'underline-strike' — visual only.
+  // 'none' | 'underline' | 'strike' | 'underline-strike': visual only.
   textDecoration: { attrs: markAttrs('none'), toDOM: SPAN_TODOM },
   // 'none' | 'upper' | 'lower' | 'title' | 'small-caps' (renamed from textTransform)
   textCase: { attrs: markAttrs('none'), toDOM: styledSpan('textCase') },

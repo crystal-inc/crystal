@@ -52,6 +52,7 @@ import { startLocalServer } from './localServer.js';
 import {
   acquireLocalRelay,
   publishLocalRelay,
+  reclaimLocalRelay,
 } from './localRelayConnection.js';
 import {
   writeCatalog,
@@ -66,6 +67,9 @@ import {
 } from '@repo/api-contracts/mcp-host/authority';
 import { authenticateRelay } from './relayAuthentication.js';
 import { signLocalHostAuthorization } from './localHostAuthorization.js';
+
+/** How often a desktop away from its own address tries to take it back. */
+const RECLAIM_MS = 2000;
 
 async function start() {
   if (process.argv.includes('--stdio')) {
@@ -198,7 +202,9 @@ async function start() {
     process.stdin.once('end', close);
     process.stdin.resume();
     // An isolated run has no entry: it never touches client configurations. The entry follows
-    // the relay this process uses, which a resolve can move.
+    // the relay this process uses, which a resolve can move. While this installation's own relay
+    // holds the address, agent apps stay there: the desktop takes it back, and a running agent
+    // keeps the address it started with.
     const entryFor = (): McpServerEntry | undefined =>
       isolated
         ? undefined
@@ -206,7 +212,9 @@ async function start() {
             resolve(process.argv[1]!),
             connectionPath!,
             clientName!,
-            localRelay!.origin,
+            localRelay!.awayFrom === 'installation'
+              ? configuration!.origin
+              : localRelay!.origin,
           );
     const entry = entryFor();
     // Agent apps connected by address follow the relay this process uses: when it moved, or when
@@ -230,6 +238,34 @@ async function start() {
     process.stdout.write(
       JSON.stringify({ origin: server.origin, clients }) + '\n',
     );
+    // Away from its own address, the desktop takes it back as soon as it frees up (nothing
+    // announces a port's release, so it tries again) and moves its editor and stdio clients
+    // there: the editor resolves again once the relay it used closes.
+    const retired = new Set<string>();
+    const reclaim = async () => {
+      const away = localRelay!;
+      if (closing || !away.owned || !away.awayFrom) return;
+      const claim = await reclaimLocalRelay(
+        connectionPath!,
+        saveCatalog,
+        configuration!,
+        retired,
+      ).catch(() => undefined);
+      if (claim === undefined) return;
+      if (typeof claim === 'string') {
+        if (claim === away.awayFrom) return;
+        localRelay = { ...away, awayFrom: claim };
+        await followRelay();
+        return;
+      }
+      if (closing) {
+        await claim.close();
+        return;
+      }
+      localRelay = claim;
+      await away.close().catch(() => undefined);
+      await followRelay();
+    };
     // The desktop asks again after losing its host connection. Its helper may
     // still be alive while a borrowed stdio-owned relay has exited or moved.
     let refreshing: Promise<unknown> =
@@ -241,6 +277,19 @@ async function start() {
             'existing',
             places,
           ).catch(() => undefined);
+    // One attempt can outlast the period (the installation lock, probes, a worker closing), so
+    // ticks never pile up in front of the editor's control requests.
+    let reclaimQueued = false;
+    setInterval(() => {
+      if (reclaimQueued) return;
+      reclaimQueued = true;
+      refreshing = refreshing
+        .then(reclaim)
+        .catch(() => undefined)
+        .finally(() => {
+          reclaimQueued = false;
+        });
+    }, RECLAIM_MS).unref();
     nativeLines!.on('line', (line) => {
       refreshing = refreshing
         .then(async () => {
@@ -361,6 +410,7 @@ async function start() {
                   .success))
           )
             throw new Error('MCP_PROCESS_INPUT_INVALID');
+          if (localRelay!.awayFrom) await reclaim();
           if (!localRelay!.owned) {
             const previous = localRelay!.origin;
             localRelay = await acquireLocalRelay(connectionPath!, saveCatalog, {

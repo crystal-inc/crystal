@@ -4,7 +4,7 @@
  * The obvious way to keep a resize cursor while the pointer wanders off the
  * handle is `document.body.style.cursor = …`. It is also expensive: `cursor` is
  * an INHERITED property, so writing it on `<body>` invalidates the computed
- * style of every element in the document. Blink absorbs that; WebKit does not —
+ * style of every element in the document. Blink absorbs that; WebKit does not:
  * measured on this app's editor at 1200x800 @2x, the write cost a single
  * ~280ms frame at the moment the handle was grabbed, against ~0ms in Chromium.
  * That is one line accounting for the whole of a visible grab stall in the
@@ -18,7 +18,7 @@
  *
  * - It must NOT be `pointer-events: none`. A layer that is not hit-tested does
  *   not supply a cursor either, which is the entire job.
- * - Because it IS hit-tested, it covers whatever is beneath — so the drag it
+ * - Because it IS hit-tested, it covers whatever is beneath, so the drag it
  *   serves must already own the pointer via `setPointerCapture`. Without
  *   capture, moves would land on this layer instead of the handle and the drag
  *   would die on the first pixel. Callers install it only once capture is held.

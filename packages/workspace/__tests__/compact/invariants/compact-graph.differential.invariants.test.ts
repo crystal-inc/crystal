@@ -93,7 +93,7 @@ function compare(yjs: World, compact: World, context: string): void {
  * `factKey`): a receiving Yjs peer loses track of what a body edit did once a
  * restore re-created the body's carrier.
  *
- * - `edited-then-removed-body` — one entry edited a text body and then removed
+ * - `edited-then-removed-body`: one entry edited a text body and then removed
  *   the text component. Yjs restores the removed carrier with the edit in it
  *   (its incarnation is the carrier as it was removed); the compact history
  *   also reverts the edit, so undo returns the body the action started from.

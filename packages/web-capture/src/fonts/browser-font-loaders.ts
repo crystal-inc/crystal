@@ -15,7 +15,7 @@ export interface BrowserFontWasmUrls {
   wawoff2?: never;
   /**
    * harfbuzzjs's `harfbuzz-subset.wasm`: the URL the host serves it from (with or without a
-   * wasm MIME type), or its bytes — what a worker that must not fetch is handed.
+   * wasm MIME type), or its bytes; what a worker that must not fetch is handed.
    */
   harfbuzzSubsetWasm: string | BufferSource;
 }
@@ -49,8 +49,8 @@ async function instantiateWasm(
 
 /**
  * The same wasm the Node loaders run, loaded with web APIs only: wawoff2 (which embeds its
- * wasm) is a static import, so a bundle carrying these loaders carries it too — a Blob worker
- * has no base URL to load a split chunk from — and harfbuzz-subset is streamed from a URL or
+ * wasm) is a static import, so a bundle carrying these loaders carries it too (a Blob worker
+ * has no base URL to load a split chunk from) and harfbuzz-subset is streamed from a URL or
  * compiled from bytes.
  *
  * Instancing itself runs synchronously on the calling thread, so the deadline cannot preempt

@@ -7,7 +7,7 @@ import { rebuildShadow } from '../../src/scene/shadow';
 /**
  * Deploy-order guard: a server (or newer peer) may write keys for a
  * component this client does not know yet. An older client must read that
- * component as ABSENT — never decode it, never throw — and still rebuild the
+ * component as ABSENT (never decode it, never throw) and still rebuild the
  * node. The prefix is synthetic on purpose: a real future component stops
  * being "unknown" the moment it ships, so it could not pin this durably.
  */

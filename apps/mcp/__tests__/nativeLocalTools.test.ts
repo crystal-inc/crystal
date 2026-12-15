@@ -304,7 +304,7 @@ test('native hosted stdio transport still verifies grants and denies revoked aut
         undefined,
         { timeout: 5000 },
       ),
-      /No authenticated Crystal host/,
+      /No signed-in Crystal is connected/,
     );
     assert.equal(
       host.commands.filter(

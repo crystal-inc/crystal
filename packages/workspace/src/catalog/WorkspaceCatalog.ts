@@ -41,6 +41,12 @@ export interface WorkspaceCatalog {
   moveWorkspace(input: MoveWorkspaceInput): Promise<void>;
   trashWorkspace(id: WorkspaceId, actorId: UserId, at: number): Promise<void>;
   /**
+   * Record that a file's content changed at `at` (its `updatedAt` moves forward, never back).
+   * Present where the catalog's records do not learn of content edits by themselves (the local
+   * library); a hosted catalog's server keeps that time itself.
+   */
+  markEdited?(id: WorkspaceId, actorId: UserId, at: number): Promise<void>;
+  /**
    * Record the current user's last-opened timestamp.
    *
    * Implementations must observe `signal` at their persistence commit boundary,

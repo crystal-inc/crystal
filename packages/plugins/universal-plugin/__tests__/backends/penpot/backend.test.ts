@@ -24,7 +24,7 @@ import {
 const rectsOf = (page: FakePage) =>
   page.children.filter((c) => c.type === 'rectangle');
 
-describe('createPenpotBackend — op stream → penpot.*', () => {
+describe('createPenpotBackend: op stream → penpot.*', () => {
   it('writes private and shared plugin data through distinct native methods', async () => {
     const fake = createFakePenpot();
     const shape = fake.makeShape('rectangle');
@@ -385,8 +385,8 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     expect(node.fills[0]).toEqual({ fillColor: '#00ff00', fillOpacity: 1 });
   });
 
-  it('renders a radial-gradient fill NATIVELY — the capability figma degrades to Unavailable', async () => {
-    // penpot renders radial natively — the capability figma degrades to Unavailable;
+  it('renders a radial-gradient fill NATIVELY: the capability figma degrades to Unavailable', async () => {
+    // penpot renders radial natively: the capability figma degrades to Unavailable;
     // the SAME universal plugin does more on penpot.
     const { penpot, page } = createFakePenpot();
     const universal = createUniversal(createPenpotBackend(penpot));
@@ -404,7 +404,7 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
 
     const node = rectsOf(page)[0]!;
     const grad = node.fills[0]!.fillColorGradient!;
-    expect(grad.type).toBe('radial'); // NOT a throw — the win over figma
+    expect(grad.type).toBe('radial'); // NOT a throw: the win over figma
   });
 
   it('writes a NON-EMPTY solid stroke onto Shape.strokes; treats an EMPTY strokes array as a no-op', async () => {
@@ -426,7 +426,7 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     expect(rectsOf(page).length).toBe(2);
   });
 
-  it('rejects createLine (Unavailable) — penpot has no line primitive (honest per-host gap)', async () => {
+  it('rejects createLine (Unavailable): penpot has no line primitive (honest per-host gap)', async () => {
     const { penpot } = createFakePenpot();
     const universal = createUniversal(createPenpotBackend(penpot));
 
@@ -436,7 +436,7 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
   it('a dashed stroke with an arbitrary interval fires onDegrade (strokeDash) but still writes', async () => {
     // penpot has no dash-interval model (only a strokeStyle preset), so an arbitrary
     // dashPattern snaps to the nearest preset and REPORTS the loss through the runtime
-    // onDegrade channel — the loss flows for free now that setStrokes surfaces the
+    // onDegrade channel: the loss flows for free now that setStrokes surfaces the
     // converter's degrades. The stroke still lands (non-fatal).
     const { penpot, page } = createFakePenpot();
     const warnings: DegradeWarning[] = [];
@@ -461,7 +461,7 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     expect(rectsOf(page)[0]!.strokes[0]!.strokeStyle).toBe('dashed');
   });
 
-  it('a solid stroke fires NO onDegrade — no false positive', async () => {
+  it('a solid stroke fires NO onDegrade: no false positive', async () => {
     const { penpot } = createFakePenpot();
     const warnings: DegradeWarning[] = [];
     const universal = createUniversal(createPenpotBackend(penpot), {
@@ -525,7 +525,7 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     expect(node.blur).toBeUndefined();
   });
 
-  it('partitions a mixed effect set — shadows go to shadows[], the blur to blur', async () => {
+  it('partitions a mixed effect set: shadows go to shadows[], the blur to blur', async () => {
     const { penpot, page } = createFakePenpot();
     const universal = createUniversal(createPenpotBackend(penpot));
 
@@ -555,7 +555,7 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     expect(node.blur?.value).toBe(10);
   });
 
-  it('rejects a backgroundBlur effect (typed Unavailable) — penpot has no background blur', async () => {
+  it('rejects a backgroundBlur effect (typed Unavailable): penpot has no background blur', async () => {
     const { penpot, page } = createFakePenpot();
     const universal = createUniversal(createPenpotBackend(penpot));
 

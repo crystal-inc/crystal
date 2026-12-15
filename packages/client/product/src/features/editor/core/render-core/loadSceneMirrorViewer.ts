@@ -58,8 +58,8 @@ const VIEWER_WEBGL_ATTRIBUTES: WebGLContextAttributes = {
 /** Frames a replay may take to rasterize what is on screen before it stops trying. */
 const MAX_SETTLE_FRAMES = 240;
 /**
- * How long the first picture may hold the thread. Whatever runs next — the
- * document loading — holds it for seconds, so a picture left partial here
+ * How long the first picture may hold the thread. Whatever runs next, the
+ * document loading, holds it for seconds, so a picture left partial here
  * stays partial until then; finishing it now is the whole point.
  */
 const FIRST_PICTURE_BUDGET_MS = 600;
@@ -68,7 +68,7 @@ const FRAME_BUDGET_MS = 12;
 
 /**
  * Load a standalone WebGL/WASM render-core onto `canvas`. It is separate from
- * the editor's renderer — which may be native Metal — and lives only until the
+ * the editor's renderer, which may be native Metal, and lives only until the
  * editor's own canvas has painted, so it owns its module and context outright.
  */
 export async function loadSceneMirrorViewer(

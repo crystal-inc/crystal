@@ -2,7 +2,7 @@ import type { NodeId } from '@repo/engine/nodes';
 import { useCanvasEditingStore } from '../hooks/useCanvasState';
 
 /**
- * The Text property panel's edit scope — a first-class concept that drives
+ * The Text property panel's edit scope: a first-class concept that drives
  * both reads (what the panel displays) and writes (what a button click
  * affects). Three cases, all unified through this single primitive:
  *
@@ -15,12 +15,12 @@ import { useCanvasEditingStore } from '../hooks/useCanvasState';
  *    `$pos.marks()` so a caret between two bold characters reports bold;
  *    paragraph attrs / list style come from the paragraph containing the
  *    cursor. Mark writes set PM `storedMarks` (next-typed character inherits
- *    them — standard PM idiom); paragraph-attr / list-kind writes apply to
+ *    them: standard PM idiom); paragraph-attr / list-kind writes apply to
  *    the containing paragraph.
  *
  * Centralising the scope here means the panel section, the read hook, and
  * the write dispatcher never have to re-derive "is the user editing this
- * node and is the selection collapsed?" independently — one derivation,
+ * node and is the selection collapsed?" independently: one derivation,
  * three consumers, no drift.
  */
 export type TextEditScope =
@@ -36,7 +36,7 @@ export type TextEditScope =
  *
  * Kept separate from `TextEditScope` because the read function operates per
  * node and shouldn't carry the scope's `nodeId` (which is only meaningful at
- * the scope level — "which node owns the active editor").
+ * the scope level: "which node owns the active editor").
  */
 export type NodeReadMode =
   | { kind: 'whole' }
@@ -47,7 +47,7 @@ export type NodeReadMode =
  * Derive the panel's scope from the editing store + the panel's current
  * `ids`. Returns `whole` when no editor is active, or when the active
  * editor's node isn't part of the panel's selection (a stale editing
- * session — the panel shouldn't behave as if cursor mode applied).
+ * session: the panel shouldn't behave as if cursor mode applied).
  */
 export function useTextEditScope(ids: readonly NodeId[]): TextEditScope {
   const editingNodeId = useCanvasEditingStore((s) => s.nodeId);

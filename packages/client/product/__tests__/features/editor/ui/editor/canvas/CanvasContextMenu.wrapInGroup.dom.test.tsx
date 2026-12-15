@@ -30,7 +30,7 @@ afterEach(() => {
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
-describe('CanvasContextMenu — "Wrap in group" eligibility (meta.canGroup)', () => {
+describe('CanvasContextMenu: "Wrap in group" eligibility (meta.canGroup)', () => {
   it('distinguishes same-container, cross-container and root-only selections in the real panel', async () => {
     await renderWithDoc(
       <CanvasContextMenuProvider>

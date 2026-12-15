@@ -36,7 +36,7 @@ it('resolves every margin mode on both axes in one frame resize', () => {
   );
 });
 
-describe('resolveConstraints — combined + edge cases', () => {
+describe('resolveConstraints: combined + edge cases', () => {
   it('all 25 horizontal/vertical mode pairs compose as independent axes', () => {
     const transform = { x: 10, y: 15, width: 20, height: 25 };
     const both = { width: 160, height: 180 };

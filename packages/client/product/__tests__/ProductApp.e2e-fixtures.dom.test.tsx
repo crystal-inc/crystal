@@ -37,7 +37,7 @@ async function freshProductApp() {
  * Returns once the E2E auth bridge's chunk has loaded AND anything waiting on it has rendered: the
  * test imports the same module the lazy loader would, from the same module graph, then yields a
  * whole task so the loader's own continuation and React's retry of the suspended boundary have
- * both run. After this, an E2E build shows the bridge's controls — so a build that does not show
+ * both run. After this, an E2E build shows the bridge's controls, so a build that does not show
  * them has not merely been asked too early.
  */
 async function settleE2EAuthBridge(): Promise<void> {

@@ -30,14 +30,14 @@ const DRAG_MS = 5_000;
 /**
  * Deterministic viewport baseline every scenario starts from. Scenarios mutate
  * the shared viewport (the zoom sweep ends at scale≈0.1, pan leaves an offset);
- * without a reset the next scenario — or the next RUN — measures a dirty state.
+ * without a reset the next scenario, or the next RUN, measures a dirty state.
  */
 const BASELINE_VIEWPORT = { x: 0, y: 0, scale: 1 } as const;
 
 /**
  * The renderer's SelectionHandler counts a pointerdown within
  * `DOUBLE_CLICK_THRESHOLD` (300ms, packages/renderer/src/config.ts) of the
- * previous one as a double-click — which on a text node enters text editing
+ * previous one as a double-click, which on a text node enters text editing
  * instead of starting a drag. The drag scenario waits this long between the
  * select click and the drag's pointerdown.
  */
@@ -49,7 +49,7 @@ const DOUBLE_CLICK_GUARD_MS = 350;
  * (0,0)-(100,100), so its center is world (50,50). The renderer maps
  * world → canvas-relative screen as `world * scale + viewport.{x,y}`
  * (see `screenToWorld` in @repo/engine/geometry), which at the baseline
- * (x: 0, y: 0, scale: 1) is the identity — so the node center sits 50px
+ * (x: 0, y: 0, scale: 1) is the identity, so the node center sits 50px
  * from the canvas's top-left corner.
  */
 const NODE_CENTER_WORLD = { x: 50, y: 50 } as const;
@@ -91,7 +91,7 @@ async function runScenario(
  * `BenchScreen` itself MUST stay free of per-frame store subscriptions: it
  * parents `<PrimaryLayout>` (the whole editor tree, unmemoized), so if it
  * subscribed to viewport x/y/scale, every per-frame `setViewport` during the
- * pan/zoom scenarios would re-render the entire editor through React — the
+ * pan/zoom scenarios would re-render the entire editor through React; the
  * measured numbers would then include React reconciliation overhead that
  * production input paths don't have. The HUD + run loop live in `BenchHud`,
  * a sibling leaf whose re-renders never touch the editor subtree (and which
@@ -124,7 +124,7 @@ function RendererBenchScreen({ sceneId }: { sceneId: string }) {
         workspaceName: sceneId,
       });
       if (cancelled) {
-        // Lost a StrictMode double-mount race — release our own handle.
+        // Lost a StrictMode double-mount race: release our own handle.
         void opened.destroy();
         return;
       }
@@ -147,7 +147,7 @@ function RendererBenchScreen({ sceneId }: { sceneId: string }) {
 
     return () => {
       cancelled = true;
-      // Fire-and-forget release — the editor's bootstrap holds its own pooled
+      // Fire-and-forget release: the editor's bootstrap holds its own pooled
       // ref, so dropping ours never tears the warm doc down underneath it.
       if (doc) void doc.destroy();
     };
@@ -167,7 +167,7 @@ function RendererBenchScreen({ sceneId }: { sceneId: string }) {
 }
 
 /**
- * HUD + scripted run loop. A leaf component — the editor layout is NOT its
+ * HUD + scripted run loop. A leaf component: the editor layout is NOT its
  * child, so its state updates (result / running) and any store subscriptions
  * can never re-render the editor tree mid-measurement.
  */
@@ -185,7 +185,7 @@ function BenchHud({
   const [result, setResult] = useState<BenchResult | null>(null);
   const [running, setRunning] = useState(false);
 
-  // Actions only — stable refs, never re-renders this component.
+  // Actions only: stable refs, never re-renders this component.
   const { setViewport } = useViewportActions();
 
   /** Reset the shared viewport to the deterministic baseline and let it land. */
@@ -243,7 +243,7 @@ function BenchHud({
 
     // Grab point: the center of the FIRST bench node, in client space. With
     // the viewport at the baseline, world (50,50) maps 1:1 to 50px from the
-    // canvas's top-left — a guaranteed node hit (the screen center could land
+    // canvas's top-left: a guaranteed node hit (the screen center could land
     // in a grid gap and start a marquee instead of a node drag).
     const rect = canvas.getBoundingClientRect();
     const origin = {
@@ -268,10 +268,10 @@ function BenchHud({
 
     // Wait out the renderer's double-click window: a drag pointerdown landing
     // within DOUBLE_CLICK_THRESHOLD of the select click registers as a
-    // double-click (on a text node that enters text editing — no drag starts).
+    // double-click (on a text node that enters text editing: no drag starts).
     await sleep(DOUBLE_CLICK_GUARD_MS);
 
-    // Explicit pointerdown to BEGIN the drag — the rAF loop never sees t===0
+    // Explicit pointerdown to BEGIN the drag: the rAF loop never sees t===0
     // (the first elapsed is ~16ms), so the tMs===0 branch must be fired here.
     dispatchDragFrame(canvas, 0, DRAG_MS, origin);
     const summary = await runScenario(sampler, DRAG_MS, (t) => {
@@ -279,7 +279,7 @@ function BenchHud({
       // pointerup) so the explicit release below is the ONLY pointerup.
       if (t > 0 && t < DRAG_MS) dispatchDragFrame(canvas, t, DRAG_MS, origin);
     });
-    // Release — exactly one pointerup ends the drag.
+    // Release: exactly one pointerup ends the drag.
     dispatchDragFrame(canvas, DRAG_MS, DRAG_MS, origin);
     return summary;
   }

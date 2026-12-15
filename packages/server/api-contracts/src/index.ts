@@ -11,7 +11,6 @@ import {
   hostedExternalDocumentContract,
 } from './agent/hosted-document';
 import { localAiContract } from './local-ai/contract';
-import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';
 import { onboardingContract } from './onboarding/contract';
 import { tourContract } from './tour/contract';
@@ -38,13 +37,12 @@ export * from './local-ai/user-mcp';
 export * from './local-ai/agents/identity';
 export * from './local-ai/agents/install';
 export * from './local-ai/agent-requests';
-export * from './local-ai/canvas';
 export * from './local-ai/offering';
 export * from './local-ai/execution';
 export * from './local-ai/code-project';
 export * from './browser';
+export * from './compatibility/browser/index';
 export * from './local-ai/contract';
-export * from './canvas-autocomplete/contract';
 export * from './profile/contract';
 export * from './onboarding/contract';
 export * from './onboarding/flow';
@@ -58,7 +56,7 @@ export * from './product-access/types';
 export * from './document-ops/contract';
 
 /**
- * The namespaced registry of every backend feature's contract — the ONE shape the server mounts
+ * The namespaced registry of every backend feature's contract: the ONE shape the server mounts
  * (namespaced, `main/router.ts`) and the web client is typed off (a single client off the whole
  * contract). Grows by feature, one entry each:
  *
@@ -75,7 +73,6 @@ type ApiContract = {
   externalDocument: typeof hostedExternalDocumentContract;
   localAi: typeof localAiContract;
   capture: typeof captureContract;
-  canvasAutocomplete: typeof canvasAutocompleteContract;
   profile: typeof profileContract;
   onboarding: typeof onboardingContract;
   tour: typeof tourContract;
@@ -94,7 +91,6 @@ export const apiContract: ApiContract = {
   externalDocument: hostedExternalDocumentContract,
   localAi: localAiContract,
   capture: captureContract,
-  canvasAutocomplete: canvasAutocompleteContract,
   profile: profileContract,
   onboarding: onboardingContract,
   tour: tourContract,
@@ -102,11 +98,6 @@ export const apiContract: ApiContract = {
   productAnalytics: productAnalyticsContract,
   imageSearch: imageSearchContract,
 };
-export {
-  boundCanvasWorkReport,
-  canvasWorkVerificationReport,
-  type CanvasWorkReport,
-} from './specialized-work/contract';
 
 export type {
   ProviderConnectionRequest,

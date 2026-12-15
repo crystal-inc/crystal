@@ -67,18 +67,18 @@ adds run time and maintenance but no protection.
 
 ## File-name suffixes
 
-| Suffix                     | Use                                                  | Tooling                                                                                                                 |
-| -------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `*.test.ts` / `*.test.tsx` | Plain unit tests (default)                           | vitest                                                                                                                  |
-| `*.invariants.test.ts`     | Property-based invariant tests                       | vitest + `@fast-check/vitest` (`it.prop`) — fall back to `fc.assert(fc.property(...))` only when you need finer control |
-| `*.dom.test.tsx`           | Component DOM tests                                  | vitest + React Testing Library                                                                                          |
-| `*.types.test.ts`          | Compile-time type tests (typecheck only, no runtime) | vitest `expectTypeOf` via `typecheck.include`                                                                           |
+| Suffix                     | Use                                                  | Tooling                                                                                                                |
+| -------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `*.test.ts` / `*.test.tsx` | Plain unit tests (default)                           | vitest                                                                                                                 |
+| `*.invariants.test.ts`     | Property-based invariant tests                       | vitest + `@fast-check/vitest` (`it.prop`); fall back to `fc.assert(fc.property(...))` only when you need finer control |
+| `*.dom.test.tsx`           | Component DOM tests                                  | vitest + React Testing Library                                                                                         |
+| `*.types.test.ts`          | Compile-time type tests (typecheck only, no runtime) | vitest `expectTypeOf` via `typecheck.include`                                                                          |
 
 **One test category per file.** Never mix `fc.property`/`it.prop` into a plain `*.test.ts`, and never import `@testing-library/react` in a file that isn't `*.dom.test.tsx`.
 
 ## Folder layout
 
-**Invariant code lives in a dedicated `invariants/` folder per feature** — never loose alongside plain unit tests. The folder bundles the invariant test file with its arbitraries and assertion helpers so the whole property-based suite for one feature sits together.
+**Invariant code lives in a dedicated `invariants/` folder per feature**, never loose alongside plain unit tests. The folder bundles the invariant test file with its arbitraries and assertion helpers so the whole property-based suite for one feature sits together.
 
 ```
 packages/engine/__tests__/
@@ -104,7 +104,7 @@ packages/renderer/__tests__/render-core/delta/
     └── _arbitraries.ts
 ```
 
-**Shared invariant helpers** — when two or more features use the same arbitraries — live at the test root in a top-level `invariants/` folder:
+**Shared invariant helpers**, when two or more features use the same arbitraries, live at the test root in a top-level `invariants/` folder:
 
 ```
 packages/client/product/__tests__/
@@ -122,11 +122,11 @@ Single-consumer helpers stay inside their feature's `invariants/` folder. Promot
 
 ## Helper naming
 
-**Files prefixed with `_`** (`_arbitraries.ts`, `_invariantChecks.ts`, `_rendererArbitraries.ts`, `_appArbitraries.ts`) are non-runnable support modules — fast-check arbitraries, custom assertion helpers, fixture builders.
+**Files prefixed with `_`** (`_arbitraries.ts`, `_invariantChecks.ts`, `_rendererArbitraries.ts`, `_appArbitraries.ts`) are non-runnable support modules: fast-check arbitraries, custom assertion helpers, fixture builders.
 
 The underscore is a contract:
 
-- **Vitest's test-discovery glob ignores them** — they are never run as test suites.
+- **Vitest's test-discovery glob ignores them**. They are never run as test suites.
 - **It signals "support code, not a test"** to readers scanning a folder.
 - **Anything in `__tests__/` without the underscore is expected to be a runnable spec.**
 
@@ -155,7 +155,7 @@ The file-name stem must match the source file under test, e.g. `types.ts` → `t
 
 ## Property-based testing
 
-Prefer `@fast-check/vitest` `it.prop` (and `test.prop`) when writing new invariants — the sugar collapses the boilerplate of `fc.assert(fc.property(...))` and integrates with vitest's test reporter. The `testing` catalog pins it alongside `vitest`, so the two move together.
+Prefer `@fast-check/vitest` `it.prop` (and `test.prop`) when writing new invariants: the sugar collapses the boilerplate of `fc.assert(fc.property(...))` and integrates with vitest's test reporter. The `testing` catalog pins it alongside `vitest`, so the two move together.
 
 ```ts
 import { it, fc } from '@fast-check/vitest';
@@ -173,22 +173,22 @@ For deeper guidance on arbitraries, shrinking, seed-based reproduction, and stat
 
 ### Use `userEvent`, not `fireEvent`
 
-Always reach for `@testing-library/user-event` (`v14+`). `fireEvent` dispatches a single low-level DOM event — `userEvent.type` simulates the full keyboard sequence (`keyDown` → `keyPress` → `input` → `keyUp`) per character, mirroring what a real user does. Tests built on `fireEvent` regularly pass while the same flow is broken in the browser, because the component never sees `keyDown`/`keyUp` and skips logic that depends on them.
+Always reach for `@testing-library/user-event` (`v14+`). `fireEvent` dispatches a single low-level DOM event: `userEvent.type` simulates the full keyboard sequence (`keyDown` → `keyPress` → `input` → `keyUp`) per character, mirroring what a real user does. Tests built on `fireEvent` regularly pass while the same flow is broken in the browser, because the component never sees `keyDown`/`keyUp` and skips logic that depends on them.
 
 ```ts
-// Bad — single event, easy to write tests that pass on broken UI
+// Bad: single event, easy to write tests that pass on broken UI
 fireEvent.change(input, { target: { value: '10' } });
 
-// Good — full keystroke sequence, matches real user behaviour
+// Good: full keystroke sequence, matches real user behaviour
 const user = userEvent.setup();
 await user.click(input);
 await user.clear(input);
 await user.type(input, '10');
 ```
 
-`fireEvent` stays valid for the rare cases where you need to dispatch a specific synthetic event that `userEvent` doesn't model (custom events, scroll, programmatic submit). Reserve it for those — start every test with `userEvent`.
+`fireEvent` stays valid for the rare cases where you need to dispatch a specific synthetic event that `userEvent` doesn't model (custom events, scroll, programmatic submit). Reserve it for those: start every test with `userEvent`.
 
-### Query priority — no `data-testid` in production
+### Query priority: no `data-testid` in production
 
 ```
 1. getByRole({ name })           ← preferred
@@ -200,7 +200,7 @@ await user.type(input, '10');
 7. getByTestId                   ← LAST RESORT
 ```
 
-Do **not** add `data-testid` attributes (or `id`/`aria-label` props existing only for tests) to production components. If a component cannot be queried by role or label, fix the component — almost always the missing piece is a real accessibility gap.
+Do **not** add `data-testid` attributes (or `id`/`aria-label` props existing only for tests) to production components. If a component cannot be queried by role or label, fix the component: almost always the missing piece is a real accessibility gap.
 
 The idiomatic way to give an input an accessible name without a prop API is to wrap the input in a `<label>` at the call site:
 
@@ -215,7 +215,7 @@ The idiomatic way to give an input an accessible name without a prop API is to w
 const input = screen.getByLabelText('Value');
 ```
 
-HTML implicitly associates the wrapped input with the label — RTL's `getByLabelText` finds it. No prop pollution, full a11y win.
+HTML implicitly associates the wrapped input with the label: RTL's `getByLabelText` finds it. No prop pollution, full a11y win.
 
 ### Custom render with providers
 
@@ -229,7 +229,7 @@ const { user, doc } = await renderWithDoc(<EditTokenModal ... />, {
 
 ### `findBy` for appearance, `waitFor + getBy` for state changes
 
-`findBy*` is `getBy* + waitFor` for "wait until it appears". Use it when an element doesn't exist yet. For an element that's already in the DOM and you're waiting for it to change (gain a `disabled` attribute, change text), use `waitFor(() => expect(...))` with `getBy*` — `findBy*` resolves on appearance, not on state changes.
+`findBy*` is `getBy* + waitFor` for "wait until it appears". Use it when an element doesn't exist yet. For an element that's already in the DOM and you're waiting for it to change (gain a `disabled` attribute, change text), use `waitFor(() => expect(...))` with `getBy*`; `findBy*` resolves on appearance, not on state changes.
 
 ### Vitest setup
 
@@ -252,4 +252,4 @@ Mock cleanup: `vi.restoreAllMocks()` restores only `vi.spyOn` spies; it no longe
 
 ### What to test (Trophy, not Pyramid)
 
-Lean on **integration-style** DOM tests over isolated component tests: render a full feature (modal, panel, picker) with a real `WorkspaceDoc`, drive it the way a user does (click/type/Enter), assert against the resulting store state. These catch the broadest range of bugs — focus traps, controlled-input ordering, debounce races, provider wiring — that pure unit tests miss. Keep mocks minimal; mock only at I/O boundaries (network, external plugin bridges), never internal modules of the feature you're testing.
+Lean on **integration-style** DOM tests over isolated component tests: render a full feature (modal, panel, picker) with a real `WorkspaceDoc`, drive it the way a user does (click/type/Enter), assert against the resulting store state. These catch the broadest range of bugs (focus traps, controlled-input ordering, debounce races, provider wiring) that pure unit tests miss. Keep mocks minimal; mock only at I/O boundaries (network, external plugin bridges), never internal modules of the feature you're testing.

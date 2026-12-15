@@ -7,13 +7,13 @@ use crate::tiles::grid::Tile;
 use skia_safe::gpu;
 
 /// CROSS-POOL PRIORITY EVICTION ENTRY (phase 8b.2). Read total VRAM; if it is at
-/// or below the soft target nothing happens (the cheap common path — one
+/// or below the soft target nothing happens (the cheap common path: one
 /// resource-cache read). Otherwise build the warm set and run the priority-order
 /// eviction until total estimated VRAM is back under the target. Returns the
 /// per-pool `EvictionReport` (used by the forced-eviction test to assert the
 /// pool ORDER; pure observability otherwise).
 /// What the over-target handler should do, decided purely from the budget target
-/// and Skia's `(resource_bytes, purgeable)` reading — split out so the THRESHOLD
+/// and Skia's `(resource_bytes, purgeable)` reading: split out so the THRESHOLD
 /// policy (the bug was judging on TOTAL, not PINNED) is unit-tested without Skia.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OverTargetAction {
@@ -92,11 +92,11 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
 
     // GPU-QUEUE DRAIN UNDER PRESSURE (the forced-eviction "line held" fix).
     // In-flight (submitted-but-unfinished) command buffers PIN every texture they
-    // reference — including tiles/images this frame already DROPPED — so when the
+    // reference, including tiles/images this frame already DROPPED, so when the
     // CPU runs ahead of the GPU (an unpaced burst of frames) the raw
     // `resource_bytes` read is INFLATED by the whole in-flight set (measured:
     // ~+0.3 MB/frame accumulating, purgeable = 0, resource COUNT climbing), and an
-    // eviction decided on it frees NOTHING until the GPU catches up — the line
+    // eviction decided on it frees NOTHING until the GPU catches up: the line
     // breaks in the exact frame it should hold. Draining the queue (flush +
     // submit(SyncCpu)) releases the completed work's refs, so the re-read below is
     // ground truth and the eviction that follows actually frees memory. The sync
@@ -110,7 +110,7 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
         OverTargetAction::Nothing => EvictionReport::default(),
         OverTargetAction::PurgeThenNothing => {
             // Reclaim the purgeable scratch so the cache total reflects reality and
-            // leaves headroom — `AllResources` purges only UNLOCKED resources
+            // leaves headroom: `AllResources` purges only UNLOCKED resources
             // (scratch + our already-dropped tiles); a locked/in-use texture (a
             // cached tile, the live atlas) is never freed.
             state
@@ -136,17 +136,17 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
     }
 }
 
-/// Build the frame's WARM set from the current viewport's visible tile range —
+/// Build the frame's WARM set from the current viewport's visible tile range:
 /// the SAME range the paint schedule used, so the cold/warm signal can never
 /// disagree with what's on screen.
 fn build_warm_set(state: &RenderState) -> WarmSet {
-    // BAKE space — the SAME tile space the paint schedule + grid use, so the
+    // BAKE space: the SAME tile space the paint schedule + grid use, so the
     // warm/cold signal can never disagree with which baked tiles are on screen
     // (a live-scale range here would protect the wrong tiles at any unsettled zoom).
     let bake_vp = state.bake_viewport();
     // Protect the INTEREST range (visible + one ring), not just visible: the
     // schedule now pre-bakes that margin (overscan), so a just-off-screen tile must
-    // survive eviction until it scrolls in — else it bakes then immediately evicts
+    // survive eviction until it scrolls in; else it bakes then immediately evicts
     // (thrash) and the leading edge blanks anyway. Interest is a superset of
     // visible, so on-screen tiles stay protected.
     let (_visible, interest) = visible_interest_rects(&bake_vp);
@@ -167,7 +167,7 @@ fn build_warm_set(state: &RenderState) -> WarmSet {
 /// entries until the estimated freed bytes reach `need` (back under the soft
 /// target) or every evictable pool is exhausted. Each pool's eviction is
 /// COLD-first + LRU-within-cold; the order guarantees a cold off-screen tile /
-/// instance / image goes BEFORE any near-viewport static — and a VISIBLE tile or
+/// instance / image goes BEFORE any near-viewport static, and a VISIBLE tile or
 /// an on-screen texture is NEVER touched (they're excluded from the cold set).
 ///
 /// Estimating freed bytes (rather than re-reading `resource_bytes` per eviction)
@@ -199,15 +199,15 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
                 freed += shrink_oversized_images(state, need - freed, &mut report);
             }
             EvictPool::Level2Layers => {
-                // P3: shed cold PROGRAM-EFFECT bakes (any not drawn this frame
-                // — `evict_lru` never takes one stamped this frame), oldest
+                // P3: shed cold PROGRAM-EFFECT bakes (any not drawn this frame:
+                // `evict_lru` never takes one stamped this frame), oldest
                 // first; the pre-pass bakes them again when they come back.
                 // 8d.1: shed cold EFFECT-LEAF snapshots from the unified
                 // SnapshotPool (the variant snapshots shed at the ColdInstances /
-                // NearStatics slots above/below — keep them protected here so the
+                // NearStatics slots above/below; keep them protected here so the
                 // priority order holds: instances before this slot's leaves). A
                 // snapshot used THIS frame (baked/blitted, stamped `last_used ==
-                // frame_counter`) is warm and never a candidate — `evict_lru`
+                // frame_counter`) is warm and never a candidate: `evict_lru`
                 // excludes this-frame entries by construction, so a visible leaf's
                 // snapshot is protected without a per-id warm set. Cold leaves shed
                 // LRU-oldest first; they re-bake on next reference (safe). When
@@ -267,19 +267,19 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
     report
 }
 
-/// (0) Evict RETAINED PREVIOUS-GENERATION tile snapshots (FIX #18) — the
+/// (0) Evict RETAINED PREVIOUS-GENERATION tile snapshots (FIX #18): the
 /// zoom-settle anti-blank under-layer. Runs FIRST (see `EvictPool::RetainedPrev`
 /// for the priority rationale): the layer is transient by construction (the
 /// per-frame coverage-drain empties it within frames), one generation stale, and
 /// its loss under pressure costs at most a momentary periphery blank during the
-/// settle — the cheapest bytes on the board. Off-screen entries shed before
+/// settle, the cheapest bytes on the board. Off-screen entries shed before
 /// on-screen ones (an off-screen retained tile has NO visible cost at all; the
 /// coverage-drain would drop it this frame anyway).
 ///
 /// Freed-bytes estimate: each snapshot's `w × h × 4`. Skia's copy-on-write means
 /// a snapshot whose live surface was NOT yet rewritten still SHARES the texture
 /// (dropping it frees ~nothing until the re-bake lands), so this can
-/// over-estimate — same estimate-then-correct contract as the rest of the pass
+/// over-estimate: same estimate-then-correct contract as the rest of the pass
 /// (the next frame's ground-truth read corrects any drift).
 fn evict_retained_prev(state: &mut RenderState, need: usize, report: &mut EvictionReport) -> usize {
     if state.retained_prev.is_empty() {
@@ -296,7 +296,7 @@ fn evict_retained_prev(state: &mut RenderState, need: usize, report: &mut Evicti
         })
         .collect();
     // Off-screen first (zero visible cost), on-screen after (momentary blank at
-    // the settle periphery — acceptable under genuine pressure). `false < true`.
+    // the settle periphery: acceptable under genuine pressure). `false < true`.
     // Within each, the OLDEST generation goes first (`entries` is oldest first and
     // the sort is stable): it is the one newer generations are most likely to
     // cover already.
@@ -315,8 +315,8 @@ fn evict_retained_prev(state: &mut RenderState, need: usize, report: &mut Evicti
     freed
 }
 
-/// (1) Evict COLD off-screen cached TILES — those whose baked world footprint
-/// maps to a tile fully outside the visible range — farthest-from-view first
+/// (1) Evict COLD off-screen cached TILES (those whose baked world footprint
+/// maps to a tile fully outside the visible range) farthest-from-view first
 /// (Chebyshev, the SAME metric the tile pool's own eviction uses), until `need`
 /// bytes are freed or no cold tile remains. VISIBLE tiles are never candidates.
 fn evict_cold_tiles(
@@ -326,7 +326,7 @@ fn evict_cold_tiles(
     report: &mut EvictionReport,
 ) -> usize {
     use crate::tiles::pool::TILE_BYTES;
-    // BAKE space — `bake_factors` keys + the warm set's visible range are all in
+    // BAKE space: `bake_factors` keys + the warm set's visible range are all in
     // bake tile space, so the center this Chebyshev-sorts against must match.
     let center = viewport_center_tile(&state.bake_viewport());
     // Cold = a cached tile NOT in the visible range. Sort farthest-first so the
@@ -353,8 +353,8 @@ fn evict_cold_tiles(
     freed
 }
 
-/// (2) Evict COLD off-screen INSTANCE snapshots (8d.3) — `SnapshotKey::Variant`
-/// entries whose variant is NOT referenced by any visible instance — LRU (oldest
+/// (2) Evict COLD off-screen INSTANCE snapshots (8d.3) (`SnapshotKey::Variant`
+/// entries whose variant is NOT referenced by any visible instance) LRU (oldest
 /// `last_used`) first, until `need` bytes freed. The variant snapshots live in the
 /// unified `SnapshotPool`, so this calls `evict_lru` with a `keep` filter that
 /// PROTECTS every effect-leaf entry (a different pool slot) AND every warm variant.
@@ -369,7 +369,7 @@ fn evict_cold_instances(
     let (freed, dropped) = state.snapshot_pool.evict_lru(
         need,
         |key| match key {
-            // Protect warm variants (referenced by a visible instance this frame) —
+            // Protect warm variants (referenced by a visible instance this frame):
             // every B.1a override group of a warm variant is protected together.
             SnapshotKey::ResolvedInstance { variant_id, .. } => {
                 warm.warm_variants.contains(variant_id)
@@ -388,7 +388,7 @@ fn evict_cold_instances(
 
 /// (5) LAST-RESORT instance eviction (8d.3): ANY variant snapshot (cold OR
 /// near-viewport static), LRU-oldest first. Reached only when cold tiles/instances/
-/// images didn't free enough — the near-viewport statics this sheds are the
+/// images didn't free enough: the near-viewport statics this sheds are the
 /// highest-value app-evictable pool before the Skia backstop takes over. Still
 /// protects effect-leaf entries (their slot ran already); the near-static variant
 /// drops are re-attributed to the `statics` tally.
@@ -400,7 +400,7 @@ fn evict_any_instances_lru(
     let frame = state.frame_counter;
     let (freed, dropped) = state.snapshot_pool.evict_lru(
         need,
-        // ANY variant is fair game now — including near-viewport statics.
+        // ANY variant is fair game now, including near-viewport statics.
         |_key| false,
         frame,
     );
@@ -411,18 +411,18 @@ fn evict_any_instances_lru(
     freed
 }
 
-/// (3) Evict COLD IMAGE textures — assets NOT referenced by any visible image
-/// node — LRU (oldest `last_used`) first. KEEPS THE CPU SOURCE: only the
+/// (3) Evict COLD IMAGE textures, assets NOT referenced by any visible image
+/// node, LRU (oldest `last_used`) first. KEEPS THE CPU SOURCE: only the
 /// `gpu_texture` is dropped (freeing VRAM); `cpu_source` + `bytes` stay, so the
 /// next reference re-uploads via `new_texture_image` with NO re-decode (the
 /// keep-source contract). Frees the texture's estimated VRAM (`px × 4 × 1.33`).
 ///
-/// LEVER 2 (8e.2): a VISIBLE image's texture is NEVER a candidate — dropping a
+/// LEVER 2 (8e.2): a VISIBLE image's texture is NEVER a candidate, dropping a
 /// texture a node draws THIS frame just forces an immediate re-upload next frame
 /// (the thrash the profiler caught: evict→re-upload→over-budget→evict, up to a
 /// 2.5s freeze). An asset is protected when it's in the warm set (its node's AABB
 /// overlaps the visible screen) OR it was referenced/uploaded THIS frame
-/// (`last_used == frame_counter` — the interest ring `decode_referenced_assets`
+/// (`last_used == frame_counter`: the interest ring `decode_referenced_assets`
 /// uploads one ring wider than `warm` protects, mirroring the snapshot pools'
 /// this-frame protection). Only truly OFF-SCREEN, not-this-frame assets shed.
 fn evict_cold_images(
@@ -439,7 +439,7 @@ fn evict_cold_images(
             (e.gpu_texture.is_some() || e.detail.is_some())
                 && !warm.warm_assets.contains(*id)
                 // This-frame protection: an asset referenced/uploaded this frame
-                // is immediately re-needed — never evict it (the thrash guard).
+                // is immediately re-needed, never evict it (the thrash guard).
                 && e.last_used != frame
         })
         .map(|(id, e)| (*id, e.last_used))

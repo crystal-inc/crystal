@@ -2,7 +2,7 @@
  * Permanent architecture invariant: the mutation boundary.
  *
  * This is NOT a "deleted code is absent" scan. It is a forward-looking rule with
- * an explicit allowlist of authorized owners — any NEW writer that opens a
+ * an explicit allowlist of authorized owners: any NEW writer that opens a
  * labeled document action, mutates the document's Yjs maps raw, re-exposes the
  * ambient `LocalScene` mutation surface, or resurrects a retired geometry system
  * must fail here and be routed through the existing owner
@@ -19,8 +19,8 @@
  * `@repo/crystal-format`'s `applyPatch` (`packages/crystal-format/src/scene/
  * applyPatch.ts`): one `workspace.atomic(label, …)` around its entire op loop,
  * with its own per-op ownership and `canAcceptChildInGraph` checks. It bypasses
- * `WorkspaceActionRunner` deliberately for stage 1 — so it carries no action
- * origin and fires no runner commit listeners — because the runner's origin and
+ * `WorkspaceActionRunner` deliberately for stage 1 (so it carries no action
+ * origin and fires no runner commit listeners) because the runner's origin and
  * commit-listener semantics are exactly what agent authorship (stage 4)
  * redesigns; stage 2 import and stage 4 agent writes must decide on a runner
  * seam before either ships. Its allowlist entry is in the `.atomic(` case below.
@@ -157,9 +157,9 @@ describe('mutation boundary architecture invariant', () => {
     //
     // `@repo/crystal-format`'s `applyPatch.ts` is a second, narrowly-scoped
     // exception: it is the ONE writer for the `.crystal` text format's
-    // `CrystalPatch` (agent/import/autocomplete edits), wraps its entire op
+    // `CrystalPatch` (agent/import edits), wraps its entire op
     // loop in exactly one `workspace.atomic(options.label, …)`, and enforces
-    // its own ownership/`canAcceptChildInGraph` checks per op — see that
+    // its own ownership/`canAcceptChildInGraph` checks per op; see that
     // package's README ("applyPatch is the ONLY writer into Yjs"). It is not
     // a UI/renderer/operation/import/plugin/token writer in the sense the
     // runner covers, so it is authorized here rather than routed through
@@ -196,8 +196,8 @@ describe('mutation boundary architecture invariant', () => {
   });
 
   it('reaches the raw CRDT write primitive (`transact`) only from storage owners', () => {
-    // The raw `transact(ydoc, origin, fn)` — the only thing that writes Yjs
-    // document maps directly — stays inside the scene / token / program / doc storage
+    // The raw `transact(ydoc, origin, fn)`, the only thing that writes Yjs
+    // document maps directly, stays inside the scene / token / program / doc storage
     // implementation (+ each package's own public barrel). No UI, renderer,
     // plugin, or import call site touches it.
     const importsRawTransact = (code: string): boolean =>
@@ -240,7 +240,7 @@ describe('mutation boundary architecture invariant', () => {
     // `WorkspaceActionRunner`: the selection sidecar's editing-exit needs a
     // pre-write stack-item-meta stamp the runner does not expose. They open a
     // real `doc.atomic` with NO `.atomic(` at the call site, so the `.atomic(`
-    // rule above cannot see them — guard their callers explicitly, or "the
+    // rule above cannot see them: guard their callers explicitly, or "the
     // runner is the only public labeled-action boundary" is convention, not
     // enforced.
     const found = violators(
@@ -274,10 +274,9 @@ describe('mutation boundary architecture invariant', () => {
         'packages/client/product/src/features/editor/core/clipboard/createWorkspaceClipboardTransfer.ts',
         // Prepares exact font bytes inside the already-active native write.
         'packages/client/product/src/features/local-library/localResourceOwner.ts',
-        // Source import stages inside its WorkspaceActionRunner action; browser
-        // capture stages inside state.commit. Both share that atomic's rollback.
+        // Source import stages inside its WorkspaceActionRunner action and
+        // shares that atomic's rollback.
         'packages/workspace/src/import/finalizeSourceImport.ts',
-        'packages/client/product/src/features/editor/core/operations/insertCapturedLayers.ts',
       ],
     );
     expect(stagingCallers).toEqual([]);

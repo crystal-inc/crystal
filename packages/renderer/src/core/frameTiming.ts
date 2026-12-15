@@ -14,7 +14,7 @@
  * systems are registered by the composition root, and a stage list that had to
  * be declared in advance would quietly stop covering the frame the first time
  * someone registered a system nobody updated the type for. A list cannot drift
- * out of date — an unnamed stage is one that did not run.
+ * out of date: an unnamed stage is one that did not run.
  */
 export interface StageTiming {
   /** The system's or stage's registered name. */
@@ -23,7 +23,7 @@ export interface StageTiming {
   readonly ms: number;
 }
 
-/** The empty stage list — shared so an unmeasured frame allocates nothing. */
+/** The empty stage list: shared so an unmeasured frame allocates nothing. */
 export const NO_STAGE_TIMINGS: readonly StageTiming[] = Object.freeze([]);
 
 /** Σ of a stage list's milliseconds. */

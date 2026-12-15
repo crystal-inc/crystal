@@ -74,7 +74,7 @@ export function serializeTokenValue(
   if (type === 'color') {
     const rgba = hexToRgba(source);
     if (rgba) return rgba.a < 1 ? rgbaToHex8(rgba) : rgbaToHex(rgba);
-    return source; // reference or expression — pass through
+    return source; // reference or expression: pass through
   }
 
   if (type === 'boolean') {
@@ -87,7 +87,7 @@ export function serializeTokenValue(
   if (isNumericType(type)) {
     const n = Number(source);
     if (Number.isFinite(n)) return n;
-    return source; // expression or reference — pass through
+    return source; // expression or reference: pass through
   }
 
   return source;
@@ -320,7 +320,7 @@ function parseStrokeParts(obj: Record<string, unknown>): StrokeParts {
 
 // --- Color modify extension ---
 //
-// DTCG `$value` for a color token holds only the base color — there is no
+// DTCG `$value` for a color token holds only the base color. There is no
 // standard slot for post-processing operations like lighten / darken / alpha /
 // mix. We carry those under `$extensions[KEY].modify`: the `$value` holds the
 // base (raw / reference / expression), the extension carries the operation,
@@ -343,7 +343,7 @@ export const COLOR_MODIFY_EXTENSION_KEY = 'designer';
 /** Wire-format shape of the color modify extension (DTCG ecosystem). */
 interface ColorModifyExtension {
   type: 'lighten' | 'darken' | 'alpha' | 'mix';
-  value: unknown; // amount — number, "0.2", "{ref}", or "{ref} + 1"
+  value: unknown; // amount: number, "0.2", "{ref}", or "{ref} + 1"
   space?: ColorSpace;
   color?: unknown; // mixWith (only for type: "mix")
 }

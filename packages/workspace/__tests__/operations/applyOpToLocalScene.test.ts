@@ -44,7 +44,7 @@ function named(node: BaseNode, name: string): BaseNode {
 
 /**
  * An outer ComponentSet whose variant holds BOTH an inner ComponentSet and an
- * instance of that inner set — the reference a copy of the outer set has to
+ * instance of that inner set: the reference a copy of the outer set has to
  * follow into its own copies rather than leaving pointed at the original.
  */
 function componentSetWithNestedInstance() {
@@ -326,7 +326,7 @@ describe('applyOpToLocalScene', () => {
     }
     expect(graph.getRootIds()).toEqual([]);
   });
-  describe('Group A — new ghost node insertions', () => {
+  describe('Group A: new ghost node insertions', () => {
     it('inserts a named root ghost and places a ghost among real siblings', () => {
       const graph = createStandaloneSceneGraph();
       const parent = createNode('frame');
@@ -506,7 +506,7 @@ describe('applyOpToLocalScene', () => {
         (id) => localScene.getNode(id)?.components.componentSet,
       );
       expect(setGhostId).toBeTruthy();
-      // The ghost set's defaultVariantId points at the source — never at
+      // The ghost set's defaultVariantId points at the source, never at
       // the set's own id (the bug the createInstance fix called out).
       const setGhost = localScene.getNode(setGhostId!)!;
       expect(setGhost.components.componentSet?.defaultVariantId).toBe(a.id);
@@ -538,7 +538,7 @@ describe('applyOpToLocalScene', () => {
         transform: { x: 50, y: 50, width: 200, height: 200 },
       });
       graph.addNode(frame);
-      // ComponentSet + variant elsewhere — outside the drop target.
+      // ComponentSet + variant elsewhere: outside the drop target.
       const variantBase = createNode('frame');
       const variant = {
         ...variantBase,
@@ -562,7 +562,7 @@ describe('applyOpToLocalScene', () => {
       graph.moveNode(variant.id, set.id);
 
       const localScene = new LocalScene(graph);
-      // Drop at world point (150, 100) — inside `frame` (which is the only
+      // Drop at world point (150, 100): inside `frame` (which is the only
       // non-componentSet/non-component candidate). Local coords should be
       // (100, 50) after subtracting frame's world offset.
       applyOpToLocalScene(
@@ -700,7 +700,7 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
-  describe('Group B — structural reparent', () => {
+  describe('Group B: structural reparent', () => {
     it('wraps the same roots in either a default Frame or an explicit Group preview', () => {
       const graph = createStandaloneSceneGraph();
       const a = createNode('rect');
@@ -751,7 +751,7 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
-  describe('9a — updateComponent ghost (override)', () => {
+  describe('9a: updateComponent ghost (override)', () => {
     it('updateComponent overrides the named component so the effective node reads the patch', () => {
       const graph = createStandaloneSceneGraph();
       const rect = createNode('rect', {
@@ -779,7 +779,7 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
-  describe('9b — collection-item ghosts (override)', () => {
+  describe('9b: collection-item ghosts (override)', () => {
     const solidFill = (r: number) => ({
       paint: { type: 'solid' as const, color: { r, g: 0, b: 0, a: 1 } },
       opacity: 1,
@@ -867,7 +867,7 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
-  describe('9d — removeNode ghost (hide)', () => {
+  describe('9d: removeNode ghost (hide)', () => {
     it('removeNode hides each real id from the effective view', () => {
       const graph = createStandaloneSceneGraph();
       const parent = createNode('frame');
@@ -897,7 +897,7 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
-  describe('9e — reorderChildren ghost (reorder)', () => {
+  describe('9e: reorderChildren ghost (reorder)', () => {
     it('reorderChildren sorts the merged children to the requested order', () => {
       const graph = createStandaloneSceneGraph();
       const parent = createNode('frame');
@@ -1057,7 +1057,7 @@ describe('applyOpToLocalScene', () => {
     ).toBe(true);
   });
 
-  describe('9h — remaining ops', () => {
+  describe('9h: remaining ops', () => {
     it('insertNodeAtPoint preview matches commit parent-local math for a valid point', () => {
       const graph = createStandaloneSceneGraph();
       const frame = createNode('frame', {
@@ -1266,7 +1266,7 @@ describe('applyOpToLocalScene', () => {
       expect(ghostIds).toHaveLength(1);
       const ghost = localScene.getNode(ghostIds[0]!)!;
       // The committed op makes an INSTANCE placed as a sibling of the set,
-      // carrying the variant's own world placement — so does the preview.
+      // carrying the variant's own world placement, so does the preview.
       expect(ghost.components.instance).toMatchObject({
         componentSetId: set.id,
         variantId: variant.id,
@@ -1344,6 +1344,38 @@ describe('applyOpToLocalScene', () => {
       );
 
       expect(localScene.isEmpty()).toBe(true);
+    });
+
+    it('previews alignment to a parent as one translation without moving the original siblings', () => {
+      const graph = createStandaloneSceneGraph();
+      const parent = createNode('frame', {
+        transform: { width: 200, height: 100 },
+      });
+      graph.addNode(parent);
+      const siblings = [20, 70].map((x) => {
+        const child = createNode('rect', {
+          transform: { x, width: 30, height: 20 },
+        });
+        graph.addNode(child, parent.id);
+        return child.id;
+      });
+      const preview = readPreview(graph, {
+        kind: 'alignSelection',
+        input: {
+          nodeIds: siblings,
+          axis: 'horizontal',
+          anchor: 'end',
+          target: 'parent',
+        },
+      });
+      expect(
+        siblings.map(
+          (id) => preview.getEffectiveNode(id)!.components.transform.x,
+        ),
+      ).toEqual([120, 170]);
+      expect(
+        siblings.map((id) => graph.getNode(id)!.components.transform.x),
+      ).toEqual([20, 70]);
     });
 
     it('aligns, distributes, and reparents authored selections only within independent previews', () => {

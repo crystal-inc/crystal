@@ -11,7 +11,7 @@ import type { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import type { AssetRegistry } from './assetRegistry';
 
-/** The engine state the asset push channel reads — all LIVE getters, no snapshots. */
+/** The engine state the asset push channel reads: all LIVE getters, no snapshots. */
 export interface AssetPushChannelDeps {
   /** Engine-owned encoded bytes; shared across page bindings, disposed with the engine. */
   assets: AssetRegistry;

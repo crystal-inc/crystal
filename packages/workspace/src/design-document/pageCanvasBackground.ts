@@ -1,5 +1,5 @@
 /**
- * A page's own canvas background — the colour and pattern its work surface is
+ * A page's own canvas background: the colour and pattern its work surface is
  * drawn on. Part of the DOCUMENT, so every collaborator sees the same page the
  * same way; a page without one is drawn with the reader's default.
  */
@@ -31,7 +31,7 @@ export const DEFAULT_PAGE_CANVAS_COLOR = '#fafafa';
 
 /**
  * The colour a page's preview is drawn on: the page's stored canvas colour, or
- * the light-theme default. Never the viewer's theme or preference — a preview
+ * the light-theme default. Never the viewer's theme or preference: a preview
  * is one picture of the document, the same for every reader.
  */
 export function pagePreviewBackground(

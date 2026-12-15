@@ -18,7 +18,6 @@ const scope = {
   userId: 'user',
   sessionId: 'session',
   libraryId: 'library',
-  documentId: 'document',
 };
 it('authenticates only exact bounded native claims with this installation key', () => {
   const now = Date.now();
@@ -51,12 +50,7 @@ it('authenticates only exact bounded native claims with this installation key', 
       verifyLocalHostAuthorization('installation', changed, binding, now),
     ).toThrow();
   }
-  for (const field of [
-    'userId',
-    'sessionId',
-    'libraryId',
-    'documentId',
-  ] as const) {
+  for (const field of ['userId', 'sessionId', 'libraryId'] as const) {
     const changed = {
       ...proof,
       claims: { ...proof.claims, scope: { ...scope, [field]: 'other' } },
@@ -107,4 +101,25 @@ it('contracts reject unknown fields, public bypasses and oversized scope', () =>
     expect(
       localMcpHostScopeSchema.safeParse({ ...scope, userId: value }).success,
     ).toBe(false);
+});
+
+it('admits a host for its library alone: a scope naming a file is refused', () => {
+  const now = Date.now();
+  const proof = signLocalHostAuthorization(
+    'installation',
+    binding,
+    scope,
+    now + 60_000,
+  );
+  expect(
+    verifyLocalHostAuthorization('installation', proof, binding, now),
+  ).toEqual(proof.claims);
+  const named = {
+    ...proof,
+    claims: { ...proof.claims, scope: { ...scope, documentId: 'document' } },
+  };
+  expect(localMcpHostAuthorizationSchema.safeParse(named).success).toBe(false);
+  expect(() =>
+    verifyLocalHostAuthorization('installation', named as never, binding, now),
+  ).toThrow();
 });

@@ -18,46 +18,13 @@ import {
 
 const asset = `sha256:${'a'.repeat(64)}`;
 
-it('accepts the visible views of a Space without requiring a focused pane', () => {
-  const input = {
-    pageId: null,
-    selectedIds: [],
-    space: {
-      id: 'space',
-      panes: [
-        {
-          id: 'first',
-          position: 'left',
-          view: {
-            kind: 'canvas',
-            documentId: 'file',
-            pageId: 'page',
-            title: 'Design',
-            selectedIds: ['hero'],
-            viewport: { x: -20, y: 80, width: 800, height: 400 },
-          },
-        },
-        {
-          id: 'second',
-          position: 'right',
-          view: {
-            kind: 'browser',
-            viewId: 'preview',
-            title: 'Preview',
-            url: null,
-          },
-        },
-      ],
-    },
-  };
+it('describes the editor context as the page and its selection only', () => {
+  const input = { pageId: 'page', selectedIds: ['hero'] };
   expect(AgentEditorContextSchema.parse(input)).toEqual(input);
   expect(
     AgentEditorContextSchema.safeParse({
       ...input,
-      space: {
-        ...input.space,
-        panes: [...input.space.panes, input.space.panes[0]],
-      },
+      space: { id: 'space', panes: [] },
     }).success,
   ).toBe(false);
 });

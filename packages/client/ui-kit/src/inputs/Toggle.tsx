@@ -16,7 +16,7 @@ interface ToggleProps extends Omit<
 }
 
 /**
- * Panel boolean toggle — a themed checkbox that reads exactly like the rest of
+ * Panel boolean toggle, a themed checkbox that reads exactly like the rest of
  * the property panel: a subtle {@link `--panel-input-bg`} square when off, the
  * primary accent (or an opted-in black fill) + a check when on in light mode.
  * In dark mode, the input surface stays constant and the check shows state.
@@ -24,7 +24,7 @@ interface ToggleProps extends Omit<
  * native checkbox semantics: `role="checkbox"`,
  * a readable `.checked`, keyboard/label toggling, and any forwarded `aria-*`
  * (spread via `...rest`, so callers pass `aria-label` for an accessible name).
- * The single boolean control across every panel surface — no raw checkboxes.
+ * The single boolean control across every panel surface: no raw checkboxes.
  */
 export function Toggle({
   checked,

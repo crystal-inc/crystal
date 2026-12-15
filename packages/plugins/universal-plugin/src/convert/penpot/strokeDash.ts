@@ -2,7 +2,7 @@
  * Penpot expresses a dashed stroke as a `strokeStyle` ENUM, not an interval
  * array. There is no faithful map from an arbitrary neutral `dashPattern` to
  * that enum, so this is a DEGRADE: we snap to the NEAREST preset and REPORT
- * whether the snap was exact — the caller emits a degrade warning when it isn't,
+ * whether the snap was exact; the caller emits a degrade warning when it isn't,
  * so the loss is never silent.
  */
 
@@ -40,7 +40,7 @@ export function neutralDashToPenpotStyle(
   const tol = Math.max(0.5, width * 0.25);
   const on = dashPattern[0]!;
 
-  // Dotted: a (near) zero-length "on" dash with a gap — Penpot renders round dots.
+  // Dotted: a (near) zero-length "on" dash with a gap; Penpot renders round dots.
   if (approxEqual(on, 0, tol)) {
     const exact =
       dashPattern.length === 2 && approxEqual(dashPattern[1]!, width * 2, tol);

@@ -20,14 +20,14 @@ interface FontPickerProps {
   onChange: (family: string) => void;
   /** Multi-selection: render the button with a `Mixed` placeholder when the
    *  selected nodes don't share a font family. The dropdown still opens
-   *  normally — picking a font commits to every selected node. */
+   *  normally, picking a font commits to every selected node. */
   mixed?: boolean;
 }
 
 /**
  * The font family chooser: a trigger shaped like every other panel select,
  * opening a panel-surface menu with a search field, category filters and the
- * families grouped by category — each previewed in its own face. Enter picks
+ * families grouped by category, each previewed in its own face. Enter picks
  * the first match, so "search, Enter" is the keyboard route.
  */
 export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
@@ -65,7 +65,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
     fonts: filtered.filter((f) => f.category === cat.value),
   })).filter((g) => g.fonts.length > 0);
 
-  // Canvas-side registration is the consumer's job — TextInputs has the
+  // Canvas-side registration is the consumer's job: TextInputs has the
   // current (weight, italic) tuple in scope and fires `ensureFontLoaded` from
   // its onChange, so the picker only commits the family.
   const pick = (family: string) => {

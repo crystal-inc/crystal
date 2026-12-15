@@ -5,7 +5,7 @@ import type { ComponentConfig, ComponentConfigMap } from './types';
 
 const DEFAULT = DEFAULT_COMPONENT_CONFIG;
 
-/** Every type that participates in the layout/selection model — i.e. all but
+/** Every type that participates in the layout/selection model, i.e. all but
  *  `slice`, which is a root-only export marker with no paint, no flow
  *  participation and no children. */
 const LAID_OUT_TYPES: NodeType[] = [
@@ -135,7 +135,7 @@ export const COMPONENT_CONFIG: ComponentConfigMap = {
     constrainsChildren: false,
     allowedNodeTypes: COMPONENT_HOST_TYPES,
     inertContainer: true,
-    // A componentSet auto-resizes to fit its variant children — the
+    // A componentSet auto-resizes to fit its variant children: the
     // component-anchored twin of `ParentingConfig.autoFitsToChildren`. The
     // marker rides on a frame-typed node, so the flag can't live on the node
     // type; `isAutoFittingContainer(node)` unifies both surfaces.
@@ -154,7 +154,7 @@ export const COMPONENT_CONFIG: ComponentConfigMap = {
   // Cycle prevention: a subtree containing instance(s) cannot enter
   // its source componentSet's tree.
   // Hover: instances render as a texture snapshot of the active variant,
-  // so they're leaf-like for selection purposes — force `'body'`.
+  // so they're leaf-like for selection purposes; force `'body'`.
   instance: {
     ...DEFAULT,
     allowedNodeTypes: COMPONENT_HOST_TYPES,
@@ -224,7 +224,7 @@ export const COMPONENTS_WITH_HOVER_OVERRIDE: ReadonlyArray<
 );
 
 /** Keys whose presence suppresses any sibling component's
- *  `hoverBehaviorOverride` on the same node — the node-type config wins
+ *  `hoverBehaviorOverride` on the same node: the node-type config wins
  *  instead. Used so a componentSet root (which has `component` + `componentSet`
  *  flags) doesn't inherit the variant force-body override. */
 export const COMPONENTS_SUPPRESSING_HOVER_OVERRIDE: ReadonlyArray<

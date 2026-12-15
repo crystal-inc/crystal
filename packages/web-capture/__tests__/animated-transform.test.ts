@@ -18,7 +18,7 @@ import { closeWebKit, newWebKitPage } from './_webkit';
 /**
  * A perpetual CSS animation on `transform` (crystal.design's teamwork cursors). The capture
  * freezes it, then measures with the transform set to identity and grabs the raster with it
- * set again — so the box it measures and the pixels it grabs must come from the same pose.
+ * set again, so the box it measures and the pixels it grabs must come from the same pose.
  */
 const DRIFT_PAGE = `<!doctype html><html><head><style>
   body { margin: 0; }
@@ -237,7 +237,7 @@ describe.each([
 /**
  * A transform animation that also drives a vendor-prefixed property (keyframe key
  * `webkitTextFillColor`), on an element whose inline `transform` is `!important` and outranks
- * a stylesheet `!important` — so retiring the animation must write `-webkit-text-fill-color`
+ * a stylesheet `!important`, so retiring the animation must write `-webkit-text-fill-color`
  * under its real name, and keep the inline declaration's rank.
  */
 const PREFIXED_PAGE = `<!doctype html><html><head><style>

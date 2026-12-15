@@ -16,35 +16,35 @@ import {
 const CREATION_SPECS = [
   [
     'create-rectangle.e2e.ts',
-    'CMN-CREATE-001 — Rectangle',
+    'CMN-CREATE-001: Rectangle',
     'rectangle',
     ['upperThreshold', 'pannedViewport'],
   ],
   [
     'create-ellipse.e2e.ts',
-    'CMN-CREATE-002 — Ellipse',
+    'CMN-CREATE-002: Ellipse',
     'ellipse',
     ['middleRangeS80', 'applicationEdge'],
   ],
   [
     'create-polygon.e2e.ts',
-    'CMN-CREATE-003 — Polygon',
+    'CMN-CREATE-003: Polygon',
     'polygon',
     ['middleRangeS16'],
   ],
   [
     'create-star.e2e.ts',
-    'CMN-CREATE-004 — Star',
+    'CMN-CREATE-004: Star',
     'star',
     ['lowerThreshold', 'wideShortWindow'],
   ],
   [
     'create-section.e2e.ts',
-    'CMN-CREATE-006 — Section',
+    'CMN-CREATE-006: Section',
     'section',
     ['upperClamp', 'immediatelyAboveUpperThreshold'],
   ],
-  ['create-slice.e2e.ts', 'CMN-CREATE-007 — Slice', 'slice', ['panelsOpen']],
+  ['create-slice.e2e.ts', 'CMN-CREATE-007: Slice', 'slice', ['panelsOpen']],
 ] as const;
 
 test('every shape owns one stable spec that delegates to the shared runner', () => {
@@ -59,7 +59,7 @@ test('every shape owns one stable spec that delegates to the shared runner', () 
       'utf8',
     );
     const stableCaseNames = [
-      ...source.matchAll(/\bit\(\s*['"]((?:CMN-CREATE-\d{3}) — [^'"]+)['"]/g),
+      ...source.matchAll(/\bit\(\s*['"]((?:CMN-CREATE-\d{3}): [^'"]+)['"]/g),
     ].map((match) => match[1]);
     const testCalls = [...source.matchAll(/\bit\(/g)];
     const runnerCalls = [...source.matchAll(/\brunShapeCreationScenario\(/g)];

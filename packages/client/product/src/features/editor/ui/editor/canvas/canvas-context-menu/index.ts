@@ -11,7 +11,6 @@ import { SelectAllWithSameFillItem } from './components/SelectAllWithSameFillIte
 import { SelectAllWithSameStrokeItem } from './components/SelectAllWithSameStrokeItem';
 import { SelectAllWithSameTypeItem } from './components/SelectAllWithSameTypeItem';
 import { SelectSameSeparator } from './components/SelectSameSeparator';
-import { OpenInBrowserItem } from './components/OpenInBrowserItem';
 import { ExportItem } from './components/ExportItem';
 import { AutoLayoutItem } from './components/AutoLayoutItem';
 
@@ -30,7 +29,6 @@ export const CanvasContextMenu = {
   AutoLayoutItem,
   LayerOrderItems,
   ExportItem,
-  OpenInBrowserItem,
   SelectSameSeparator,
   SelectAllWithSameFillItem,
   SelectAllWithSameStrokeItem,

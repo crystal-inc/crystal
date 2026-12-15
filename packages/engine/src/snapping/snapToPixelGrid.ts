@@ -5,7 +5,7 @@ import type { BaseNode } from '../nodes/types';
 export interface PixelGridSnapOptions {
   /** The user's pixel-grid preference (default ON at the call site). */
   enabled: boolean;
-  /** Force snapping regardless of `enabled` — containers stay pixel-aligned
+  /** Force snapping regardless of `enabled`: containers stay pixel-aligned
    *  even when the preference is off. */
   alwaysSnap: boolean;
 }
@@ -15,7 +15,7 @@ export interface PixelGridSnapOptions {
  * x/y/width/height are each rounded to the nearest whole pixel; otherwise the
  * input is returned unchanged (same reference).
  *
- * Pure — this is a commit-time round (the FINAL transform is integer), not a
+ * Pure: this is a commit-time round (the FINAL transform is integer), not a
  * per-frame live adjustment.
  */
 export function snapBoundsToPixelGrid(

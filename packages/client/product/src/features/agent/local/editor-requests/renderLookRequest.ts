@@ -53,7 +53,10 @@ import {
   namesLimit,
 } from '@/features/detached-render/rasterFailure';
 import type { LocalEditorFontFace } from '@/features/detached-render/scene/sceneFonts';
-import { sceneResourceBundle } from '@/features/detached-render/scene/sceneResources';
+import {
+  resolvedInSceneSnapshot,
+  sceneResourceBundle,
+} from '@/features/detached-render/scene/sceneResources';
 import {
   abortableWriteSlices,
   MAIN_THREAD_WRITE_SLICES,
@@ -490,10 +493,20 @@ async function captureLookScene(
           programsNotDrawn.set(refused.programId, { ...refused });
       } else if (warning) {
         diagnostics.add(`program ${warning.programId}: ${warning.reason}`);
-      } else
+      } else if (
+        typeof feature === 'string' &&
+        resolvedInSceneSnapshot(feature)
+      ) {
+        continue;
+      } else {
+        // What was drawn lossily, and where: `missing-resource:image:<id> on <nodeId>`.
+        const nodeId = (entry as { nodeId?: unknown }).nodeId;
         diagnostics.add(
-          `render:${(entry as { code?: string }).code ?? 'diagnostic'}`,
+          `render:${typeof feature === 'string' ? feature : 'diagnostic'}${
+            typeof nodeId === 'string' ? ` on ${nodeId}` : ''
+          }`,
         );
+      }
     }
 
     work.end('completed', { itemCount: nodeIds.length });

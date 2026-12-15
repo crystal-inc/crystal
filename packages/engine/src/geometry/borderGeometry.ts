@@ -9,7 +9,7 @@ import type { PathVertex, SubPath } from '../nodes/types';
 import { contourCornerRadii, shareOfEdge } from './cornerKernel';
 
 /**
- * Border geometry — the ONE generic rounded-rectangle contour builder that
+ * Border geometry: the ONE generic rounded-rectangle contour builder that
  * corner radii AND per-side strokes both compose from.
  *
  * A rounded rectangle lives in box space `[0,width]×[0,height]` (top-left
@@ -17,7 +17,7 @@ import { contourCornerRadii, shareOfEdge } from './cornerKernel';
  * an elliptical arc of `(rx, ry)`; each side is pushed inward by a SIGNED inset
  * (positive = inward, negative = outward). The rect's own silhouette is
  * `insets = 0` + circular `cornerRadii`; a per-side stroke's outer/inner
- * contours are two calls with different insets and radii — no separate code
+ * contours are two calls with different insets and radii: no separate code
  * path. Corner radius (circular) is just the `rx === ry` special case.
  *
  * The KAPPA quarter-arc convention is shared with `paths/conversion.ts`: a
@@ -61,18 +61,18 @@ function askedReach(value: number): number {
  *
  * Each corner spends its horizontal reach on the horizontal edge it sits on and
  * its vertical reach on the vertical one, and each edge is divided between its
- * two corners by the ONE rule that says how — `shareOfEdge`, the same statement
+ * two corners by the ONE rule that says how: `shareOfEdge`, the same statement
  * the fill's corner kernel applies around a whole ring. So two corners sharing
  * an edge meet at most exactly (the contour never self-crosses), while a corner
  * whose neighbour asks nothing may take the WHOLE edge rather than stopping at
- * half of it — which is what keeps a border tracing the corner its own fill is
+ * half of it, which is what keeps a border tracing the corner its own fill is
  * drawn with. The division is decided on the WORKING rectangle, after the
  * insets, because that is the rectangle these corners actually sit on.
  *
  * Each axis is budgeted on its own edge, with none of the kernel's
  * min-of-two-shares coupling, because the `(rx, ry)` this receives are already
- * two independent reaches. A caller holding a ROUND corner — one radius, which
- * has to fit both edges — must reduce it with {@link drawnCornerRadii} FIRST,
+ * two independent reaches. A caller holding a ROUND corner (one radius, which
+ * has to fit both edges) must reduce it with {@link drawnCornerRadii} FIRST,
  * or a box far wider than it is tall will hand back an ellipse stretched along
  * the long edge where the fill draws a circle cut by the short one. That is
  * what `borderRegion` does before it grows or shrinks anything.
@@ -225,7 +225,7 @@ export function roundedRectContour(input: {
 }
 
 /**
- * The rect's OWN corner radii — one scalar (circular) radius per corner. Kept
+ * The rect's OWN corner radii: one scalar (circular) radius per corner. Kept
  * distinct from per-side widths and from the elliptical
  * `CornerRadii` the builder consumes: this is the plain author-facing corner
  * radius that `borderRegion` grows/shrinks per side into the CSS ellipses below.
@@ -243,7 +243,7 @@ function splitByPosition(
 }
 
 /**
- * The per-side OUTWARD reach of a stroke — how far each edge's painted border
+ * The per-side OUTWARD reach of a stroke; how far each edge's painted border
  * extends OUTSIDE the box: `inside → 0`, `center → w/2`, `outside → w`, per side.
  * This is exactly the outward inset `borderRegion`'s outer contour uses (both go
  * through the same `splitByPosition`), so hit-test / selection bounds and SVG
@@ -261,7 +261,7 @@ export function strokeOutwardExtents(
 }
 
 /**
- * The corner each of a box's four corners is actually DRAWN with — the author's
+ * The corner each of a box's four corners is actually DRAWN with: the author's
  * radii reduced to what the box affords, asked of the corner kernel rather than
  * worked out here.
  *
@@ -269,7 +269,7 @@ export function strokeOutwardExtents(
  * what the shape ACTUALLY has, starts here: the border ring below, and the SVG
  * exporter's two rounded-rect writers. A round corner's single radius is
  * bounded by BOTH edges it sits on and only the kernel, holding the whole ring,
- * can see that — on a box far wider than it is tall, a corner asking more than
+ * can see that, on a box far wider than it is tall, a corner asking more than
  * the short edge allows is a circle cut by that edge, not an ellipse stretched
  * along the long one. Reducing here once is what keeps every one of those
  * readers drawing the same corner.
@@ -302,7 +302,7 @@ export function drawnCornerRadii(
  * Each side's width is split by `position` into an outward portion `o` (grows
  * the outer contour) and an inward portion `i` (shrinks the inner one). The
  * outer contour pushes out by `o` with radii grown to `r + o`; the inner pushes
- * in by `i` with the CSS elliptical rule — at each corner the horizontal radius
+ * in by `i` with the CSS elliptical rule, at each corner the horizontal radius
  * loses the horizontally-adjacent side's inward inset and the vertical radius
  * the vertically-adjacent side's, each clamped at 0. Growing a corner that fits
  * the box keeps it fitting the grown ring, so `roundedRectContour`'s per-axis
@@ -345,7 +345,7 @@ export function borderRegion(
   };
 
   // A SHARP base corner (`r === 0`) stays sharp (mitered) even when an outward
-  // stroke expands it — only an already-rounded corner grows to `r + outward`.
+  // stroke expands it: only an already-rounded corner grows to `r + outward`.
   // Rounding a 0-radius corner by the stroke width would be wrong: Figma/CSS
   // miter a sharp corner regardless of the stroke.
   const grow = (r: number, outward: number): number =>

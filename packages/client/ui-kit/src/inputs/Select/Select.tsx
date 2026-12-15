@@ -1,6 +1,6 @@
 // Floating UI's `setReference` / `setFloating` are stable CALLBACK refs (not a
 // `.current` read during render), but the React Compiler's `react-hooks/refs`
-// heuristic mis-flags them — the same documented exception `Dialog` /
+// heuristic mis-flags them: the same documented exception `Dialog` /
 // `ContextMenu` carry. Disable it for this file.
 /* eslint-disable react-hooks/refs */
 import {
@@ -68,7 +68,7 @@ interface SelectBaseProps extends Pick<
   /**
    * How the closed trigger names a nested selection: its whole `/`-joined
    * group path (the default, unambiguous), or just the chosen option when
-   * something else — a `leadingIcon` — already says which group it is in.
+   * something else, a `leadingIcon`, already says which group it is in.
    */
   selectionLabel?: 'path' | 'option';
   /** Inline z-index for the portaled menu when nested inside another overlay. */
@@ -89,7 +89,7 @@ interface SelectBaseProps extends Pick<
   'aria-label'?: string;
 }
 
-/** One value at a time — the native `<select>` shape, and the default. */
+/** One value at a time: the native `<select>` shape, and the default. */
 interface SelectSingleProps extends SelectBaseProps {
   multiple?: false;
   value: string;
@@ -99,13 +99,13 @@ interface SelectSingleProps extends SelectBaseProps {
   summary?: never;
 }
 
-/** Several values at once — the native `<select multiple>` shape. */
+/** Several values at once: the native `<select multiple>` shape. */
 interface SelectMultipleProps extends SelectBaseProps {
   multiple: true;
   /** The selected leaf values. Order is the caller's. */
   values: readonly string[];
   /**
-   * The leaf the user acted on — fired for an already-selected value too, so
+   * The leaf the user acted on: fired for an already-selected value too, so
    * the caller can deselect it. What "toggled" MEANS is the caller's: nothing
    * here assumes plain set membership, which is what lets a domain with its own
    * exclusivity rules (one active Token Theme per Group) drive this control.
@@ -132,7 +132,7 @@ const INDENT_BASE = 8;
 const INDENT_STEP = 12;
 
 /**
- * Custom dropdown select — a drop-in replacement for a native `<select>` that
+ * Custom dropdown select: a drop-in replacement for a native `<select>` that
  * additionally supports arbitrarily nested groups. Positioned by the shared
  * overlay subsystem (offset/flip/shift/size), so it always stays on screen and
  * scrolls inside if taller than the viewport. Keyboard: open on click/Enter,
@@ -142,7 +142,7 @@ const INDENT_STEP = 12;
  *
  * `multiple` mirrors the native attribute: several leaves can be selected, the
  * menu stays open across picks, and the listbox reports `aria-multiselectable`.
- * Only the SELECTION semantics change — grouping, navigation and typeahead are
+ * Only the SELECTION semantics change: grouping, navigation and typeahead are
  * the same derivation in both modes.
  */
 export function Select(props: SelectProps): JSX.Element {
@@ -242,7 +242,7 @@ export function Select(props: SelectProps): JSX.Element {
         // Always highlight the current value on open, however the list was
         // opened. The default ('auto') only does this for keyboard opens, so a
         // mouse open left the highlight unset and the first arrow key was spent
-        // moving onto the FIRST option instead of past the selected one — a
+        // moving onto the FIRST option instead of past the selected one: a
         // native <select> never behaves that way.
         focusItemOnOpen: true,
       }),
@@ -252,7 +252,7 @@ export function Select(props: SelectProps): JSX.Element {
         // Open list → move the highlight; closed → pick the match directly, the
         // way a native <select> selects on type. A CLOSED multiple select has no
         // single value to replace, and toggling one on a keystroke would be an
-        // edit the user never saw — so it does nothing until the list is open.
+        // edit the user never saw, so it does nothing until the list is open.
         onMatch: open
           ? setActiveIndex
           : props.multiple
@@ -268,7 +268,7 @@ export function Select(props: SelectProps): JSX.Element {
     ],
   );
 
-  // Picking in `multiple` mode keeps the menu open — several picks are one
+  // Picking in `multiple` mode keeps the menu open: several picks are one
   // visit, and closing after each would defeat the mode.
   const choose = (next: string) => {
     if (props.multiple) {

@@ -5,6 +5,7 @@ import { _setGlobal } from '@wdio/globals';
 
 import { noopInput } from '../core/input/_fakeInput.ts';
 import {
+  MACOS_EMBEDDED_PROFILE,
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
 } from '../../../harness/core/runtime/automationProfile.ts';
@@ -20,8 +21,39 @@ import {
 import type { CanvasHarness } from '../../../harness/editor/canvas.ts';
 import { webNameSelector } from '../core/accessibility/_fakeAccessibility.ts';
 
+test('embedded editor waits for contextual panels without clicking a manual toggle', async () => {
+  const states = [true, false];
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector === webNameSelector('Editor tools'))
+          return [{ elementId: 'tools' }];
+        assert.equal(selector, webNameSelector('Inspector'));
+        return [
+          { elementId: 'inspector', isDisplayed: async () => states.shift() },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        return (await condition()) || condition();
+      },
+    },
+    false,
+  );
+  const editor = createCreationActions(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    noopInput(),
+    {} as CanvasHarness,
+  );
+  await editor.setPanels('open');
+  assert.deepEqual(states, [true, false]);
+  await editor.setPanels('closed');
+  assert.deepEqual(states, []);
+});
+
 /**
- * The accessibility bridge does not activate a menu item by name — the menu
+ * The accessibility bridge does not activate a menu item by name: the menu
  * opens and nothing fires. Picking a sub-tool therefore has to say so, and that
  * is what this pins: the mechanism is covered elsewhere, this is the call site
  * asking for it. It cost a full macOS run to find the first time.

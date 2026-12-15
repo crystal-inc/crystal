@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-// The public entry — a consumer only ever imports from here.
+// The public entry: a consumer only ever imports from here.
 import { InvalidConfigFieldError } from '../../src/index';
 import * as publicSurface from '../../src/index';
-// The INTERNAL routing point — build the throwing case directly (routeSetOp is
+// The INTERNAL routing point: build the throwing case directly (routeSetOp is
 // deliberately NOT part of the public surface; see the assertion at the bottom).
 import { routeSetOp } from '../../src/ir/route';
 import { nodeId } from '../../src/ir/operation';
@@ -27,7 +27,7 @@ describe('InvalidConfigFieldError is a catchable public error', () => {
   });
 
   it('does NOT leak routeSetOp onto the public barrel (kept internal by Task 4)', () => {
-    // Only the typed error is public — the routing function stays internal.
+    // Only the typed error is public: the routing function stays internal.
     expect('routeSetOp' in publicSurface).toBe(false);
   });
 });

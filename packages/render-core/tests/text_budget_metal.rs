@@ -1,6 +1,6 @@
 //! BLOK 3.1: per-frame TEXT LAYOUT budget. A scene whose visible text set far
 //! exceeds `MAX_TEXT_LAYOUTS_PER_FRAME` (the zoom-to-fit / doc-open case) must
-//! NOT lay everything out in one frame — the pre-pass lays out at most the cap,
+//! NOT lay everything out in one frame: the pre-pass lays out at most the cap,
 //! DEFERS the rest (frames report Partial so the loop stays awake), and drains
 //! over the following frames until every node is laid out.
 #![cfg(feature = "metal")]
@@ -38,7 +38,7 @@ impl Clock for InstantClock {
     }
 }
 
-/// Scripted clock: every `now_ms` call advances by `step_ms` — models work whose
+/// Scripted clock: every `now_ms` call advances by `step_ms`; models work whose
 /// per-item cost dwarfs the frame budget (the cost-aware min-progress test).
 struct StepClock {
     t: std::cell::Cell<f64>,
@@ -198,7 +198,7 @@ fn partial_drag_lays_out_offscreen_selected_text_that_enters_the_viewport() {
 #[test]
 fn text_layout_budget_caps_per_frame_and_drains() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("text_budget: no system-default Metal device — skipping");
+        eprintln!("text_budget: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -249,7 +249,7 @@ fn text_layout_budget_caps_per_frame_and_drains() {
     // only the const would trivially pass under any const value).
     assert_eq!(
         MAX_TEXT_LAYOUTS_PER_FRAME, 64,
-        "budget constant drifted — update the literals"
+        "budget constant drifted: update the literals"
     );
     assert!(
         max_per_frame <= 64,
@@ -268,10 +268,10 @@ fn text_layout_budget_caps_per_frame_and_drains() {
 #[test]
 fn text_layout_budget_guarantees_progress_past_the_deadline() {
     // B#22: a frame whose budget is ALREADY spent when the text pass runs
-    // (deadline in the past — the earlier passes ate it) must still make
+    // (deadline in the past: the earlier passes ate it) must still make
     // minimum progress, or a heavy scene would defer everything forever.
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("text_budget_progress: no system-default Metal device — skipping");
+        eprintln!("text_budget_progress: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -306,8 +306,8 @@ fn text_layout_budget_guarantees_progress_past_the_deadline() {
     );
 }
 
-/// BLOK 3b(i) — COST-AWARE min-progress: the B#22 guarantee keeps laying out
-/// past the deadline, but it must be bounded by TIME, not only by node count —
+/// BLOK 3b(i) (COST-AWARE min-progress: the B#22 guarantee keeps laying out
+/// past the deadline, but it must be bounded by TIME, not only by node count)
 /// eight pathological nodes (huge glyph counts) would otherwise eat several
 /// frames' worth of wall clock inside one frame. With per-layout cost far above
 /// the budget, the pass lays out AT LEAST one node (convergence) but yields
@@ -315,7 +315,7 @@ fn text_layout_budget_guarantees_progress_past_the_deadline() {
 #[test]
 fn min_progress_is_cost_aware_not_count_blind() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("text_budget_cost: no system-default Metal device — skipping");
+        eprintln!("text_budget_cost: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -330,7 +330,7 @@ fn min_progress_is_cost_aware_not_count_blind() {
     const NODES: u32 = 40;
     assert_eq!(state.apply_deltas(&many_text_nodes(NODES)), 0);
 
-    // Every now_ms() call advances 10 ms — each laid-out node "costs" tens of
+    // Every now_ms() call advances 10 ms: each laid-out node "costs" tens of
     // ms of wall clock, so the min-progress hard ceiling engages after the
     // first node(s), long before the 8-node floor.
     let slow = StepClock::new(10.0);
@@ -344,7 +344,7 @@ fn min_progress_is_cost_aware_not_count_blind() {
     assert!(
         laid < 8,
         "with per-node cost far above the budget the pass must yield before the \
-         8-node floor (laid {laid}) — min-progress is a convergence guarantee, \
+         8-node floor (laid {laid}): min-progress is a convergence guarantee, \
          not a license to spend unbounded time"
     );
 }

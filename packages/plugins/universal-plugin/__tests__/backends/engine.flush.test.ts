@@ -13,11 +13,11 @@ import type { Capabilities } from '../../src/capabilities';
 import { Unavailable } from '../../src/errors';
 
 /**
- * A DEFERRED / async-command fake {@link HostAdapter} — the shape a host like the
+ * A DEFERRED / async-command fake {@link HostAdapter}: the shape a host like the
  * crystal backend takes, whose real surface is async. Its mutators do NOT touch any
  * external store; they BUFFER into a plain mutable object during the engine's
- * (sync) apply pass. Only `flush(ctx)` — invoked by the engine AFTER the whole op
- * stream is applied — commits the buffers into the `committed` array. This is the
+ * (sync) apply pass. Only `flush(ctx)` (invoked by the engine AFTER the whole op
+ * stream is applied) commits the buffers into the `committed` array. This is the
  * one-time generalization Task 1 adds: the engine calls the optional `flush`, so a
  * deferred host can translate its buffers into awaited host calls in one place.
  */
@@ -60,7 +60,7 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
       assertSet: () => {},
       assertVariable: () => {},
     },
-    createNode: (kind) => ({ kind, scalars: {}, fills: [] }), // buffer only — NOT stored anywhere yet
+    createNode: (kind) => ({ kind, scalars: {}, fills: [] }), // buffer only, NOT stored anywhere yet
     placeNode: (h, parent, index) => {
       h.scalars.parent = parent === null ? 'page' : parent.kind;
       if (index !== undefined) h.scalars.index = index;
@@ -147,7 +147,7 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     newId: () => nodeId(`d-${++n}`),
     capabilities,
     // Deferred hosts translate the buffered mutations into (here, immediate) host
-    // commits AFTER the whole stream is applied — the engine's new post-apply hook.
+    // commits AFTER the whole stream is applied: the engine's new post-apply hook.
     flush: async (ctx) => {
       for (const buffer of ctx.nodes.values()) committed.push(buffer);
     },
@@ -155,7 +155,7 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
   return { adapter, committed };
 }
 
-describe('createBackend — optional async flush for deferred hosts', () => {
+describe('createBackend: optional async flush for deferred hosts', () => {
   it('invokes flush after the apply pass, committing the buffered node', async () => {
     const { adapter, committed } = deferredAdapter();
     const universal = createUniversal(createBackend(adapter));
@@ -170,7 +170,7 @@ describe('createBackend — optional async flush for deferred hosts', () => {
     expect(buffer.fills).toEqual([solid('#ff0000')]);
   });
 
-  it('never runs flush after a pre-flight degrade — atomic, ZERO commits', async () => {
+  it('never runs flush after a pre-flight degrade: atomic, ZERO commits', async () => {
     const { adapter, committed } = deferredAdapter({ failFills: true });
     const universal = createUniversal(createBackend(adapter));
 

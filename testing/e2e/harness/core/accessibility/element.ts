@@ -47,7 +47,7 @@ function isWdioQuery<Element>(
 
 /**
  * Escape a string for an XCTest `-ios predicate string:` selector (NSPredicate
- * dialect). Shared by the macOS (Mac2) AND iOS (XCUITest) locator strategies —
+ * dialect). Shared by the macOS (Mac2) AND iOS (XCUITest) locator strategies:
  * both drivers consume the identical predicate syntax, so the escaping is one
  * function. The NUL guard message keeps its "Mac2" wording because macOS is the
  * live, proven consumer.
@@ -69,7 +69,7 @@ function escapeMac2PredicateString(value: string): string {
 
 /**
  * Escape a string for a UiAutomator2 `new UiSelector().description("…")` Java
- * string literal — backslash + double-quote are the reserved characters.
+ * string literal: backslash + double-quote are the reserved characters.
  * UNVERIFIED without an Android device.
  */
 function escapeUiAutomatorString(value: string): string {
@@ -138,7 +138,7 @@ function xpathStringLiteral(value: string): string {
  * WDIO's `aria/<name>` union, written out here so two of its clauses can stop
  * being quadratic.
  *
- * `aria/` is not a driver capability and not the accessible-name algorithm — it
+ * `aria/` is not a driver capability and not the accessible-name algorithm. It
  * is a fixed XPath union that WDIO expands CLIENT-SIDE and sends as one
  * `browsingContext.locateNodes`. Two of its fourteen clauses ask their question
  * the expensive way round:
@@ -149,8 +149,8 @@ function xpathStringLiteral(value: string): string {
  * re-runs the whole-document `//*[normalize-space(text()) = "X"]` scan: XPath
  * 1.0 equality compares two node-SETS, so both sides are materialised before
  * the comparison and no engine hoists the constant right-hand side out of the
- * loop. On this editor's DOM — ~2300 elements, of which ONE carries an
- * `aria-labelledby` and none an `aria-describedby` — that is roughly five
+ * loop. On this editor's DOM (~2300 elements, of which ONE carries an
+ * `aria-labelledby` and none an `aria-describedby`) that is roughly five
  * million string normalisations to reach at most one node. Measured over a
  * `tokens.apply-targets` run: 148 of these cost a median 444ms each and 53s in
  * total, against 4ms for the equally-shaped label supplement below.
@@ -165,8 +165,8 @@ function xpathStringLiteral(value: string): string {
  * the exposure.
  *
  * The repair is one extra predicate per offending clause. An element carrying no
- * `aria-labelledby` attribute cannot satisfy an equality against it — an empty
- * node-set compares false to anything in XPath 1.0 — so testing for the
+ * `aria-labelledby` attribute cannot satisfy an equality against it, an empty
+ * node-set compares false to anything in XPath 1.0, so testing for the
  * attribute FIRST discards exactly the candidates the equality was going to
  * discard, and the union's node-set is unchanged. What it finds, and the "found
  * 2" it refuses to guess past, are the same as before; only the arithmetic is
@@ -174,7 +174,7 @@ function xpathStringLiteral(value: string): string {
  *
  * Every other clause is WDIO's, verbatim, including the accessible-name step it
  * implements. The name is routed through {@link xpathStringLiteral}, which
- * `aria/` does not do — a name carrying a double quote now fails loudly here too
+ * `aria/` does not do: a name carrying a double quote now fails loudly here too
  * instead of silently becoming a different selector.
  */
 function webAccessibleNameSelector(name: string): string {
@@ -191,12 +191,12 @@ function webAccessibleNameSelector(name: string): string {
     // https://www.w3.org/TR/accname-1.1/#step2C
     `.//*[@aria-label = ${literal}]`,
     // input and textarea named by an associated label. `select` is absent here
-    // exactly as it is in WDIO — that gap is what `labelledControlSelector`
+    // exactly as it is in WDIO. That gap is what `labelledControlSelector`
     // makes up.
     // https://www.w3.org/TR/accname-1.1/#step2D
     `.//input[@id = (//label[normalize-space() = ${literal}]/@for)]`,
     `.//textarea[@id = (//label[normalize-space() = ${literal}]/@for)]`,
-    // input and textarea named by the label that wraps them — the label's
+    // input and textarea named by the label that wraps them: the label's
     // DIRECT text only, which is the other half of what the supplement covers.
     // https://www.w3.org/TR/accname-1.1/#step2D
     `.//input[ancestor::label[normalize-space(text()) = ${literal}]]`,
@@ -222,7 +222,7 @@ function webAccessibleNameSelector(name: string): string {
 /**
  * The clauses WDIO's `aria/` is MISSING, for a control named by a `<label>`.
  *
- * `aria/` is not the accessible-name algorithm — it is a fixed XPath union, and
+ * `aria/` is not the accessible-name algorithm. It is a fixed XPath union, and
  * it falls short of HTML's two ways of naming a control by a label.
  *
  * WRAPPING. Its only wrapping-label clause reads the label's DIRECT text nodes:
@@ -233,14 +233,14 @@ function webAccessibleNameSelector(name: string): string {
  * repo's own testing conventions name as THE way to give an input an accessible
  * name without inventing a prop for it. That label has no direct text, so the
  * clause misses, the union falls through to its text-content clause, and the
- * lookup answers with the SPAN. A caller then clicks the span — which does move
- * focus into the input — and waits for the SPAN to hold focus, which it never
+ * lookup answers with the SPAN. A caller then clicks the span (which does move
+ * focus into the input) and waits for the SPAN to hold focus, which it never
  * will. It hangs rather than fails.
  *
  * ASSOCIATED. Its `<label for>` clauses name `input` and `textarea` and stop
  * there, so a `<select>` associated the same way is reachable by no clause at
- * all. The Token modal's composite fields are written exactly that way — a
- * shadow's `Type` and `Blend mode` are `<select>`s under `<label for>` — and
+ * all. The Token modal's composite fields are written exactly that way (a
+ * shadow's `Type` and `Blend mode` are `<select>`s under `<label for>`) and
  * before this clause existed the kit could author every scalar type and then
  * find nothing named `Type` when it reached the first composite one.
  *
@@ -250,12 +250,12 @@ function webAccessibleNameSelector(name: string): string {
  *
  * Three clauses, because one string cannot say three things:
  *
- * - the wrapping label's WHOLE text equals the name — which covers a name
+ * - the wrapping label's WHOLE text equals the name, which covers a name
  *   sitting in a nested `<span>`, and one split across several elements;
- * - some element inside the wrapping label has exactly that text — which covers
+ * - some element inside the wrapping label has exactly that text, which covers
  *   a label wrapping a native `<select>`, whose `<option>` text would otherwise
  *   be concatenated into the label's string value and equal nothing;
- * - the control's `id` is the `for` of a label with that text — the associated
+ * - the control's `id` is the `for` of a label with that text: the associated
  *   form, which is how a field states its name when the label cannot enclose it.
  *
  * They overlap, and that costs nothing: an XPath union evaluates to a node-SET,
@@ -280,8 +280,8 @@ function labelledControlSelector(name: string): string {
 export interface LocatorStrategy {
   accessibleNameSelector(name: string): string;
   /**
-   * The EXTRA query a form control named by a `<label>` — wrapping it, or
-   * associated by `for` — needs on this platform, or `null` where the
+   * The EXTRA query a form control named by a `<label>` (wrapping it, or
+   * associated by `for`) needs on this platform, or `null` where the
    * platform's own name query already finds it. See
    * {@link labelledControlSelector} for what web is missing.
    */
@@ -297,7 +297,7 @@ export interface LocatorStrategy {
 const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   // Web (live, proven): WAI-ARIA accessible-name query + the DOM `checked`
   // property. The query is WDIO's own `aria/` union, expanded here so its two
-  // quadratic clauses can be made linear without changing what they match —
+  // quadratic clauses can be made linear without changing what they match;
   // see {@link webAccessibleNameSelector}.
   'web-aria': {
     accessibleNameSelector: webAccessibleNameSelector,
@@ -329,7 +329,7 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   },
   // iOS: XCUITest exposes the accessible name as `name`/`label` (NOT the Mac2
   // `title`) and a switch's state as a "0"/"1" `value` like Mac2. UNVERIFIED
-  // without a device — no iOS run has exercised it yet.
+  // without a device: no iOS run has exercised it yet.
   'ios-xctest': {
     accessibleNameSelector: (name) =>
       `-ios predicate string:name == '${escapeMac2PredicateString(name)}'`,
@@ -381,8 +381,8 @@ export function selectorForAccessibleName(
 }
 
 /**
- * The extra query a form control named by a `<label>` needs — wrapping it or
- * associated by `for` — or `null` where {@link selectorForAccessibleName}
+ * The extra query a form control named by a `<label>` needs, wrapping it or
+ * associated by `for`, or `null` where {@link selectorForAccessibleName}
  * already reaches it.
  */
 export function selectorForLabelledControlName(
@@ -446,7 +446,7 @@ export function readElementSelected(
  *
  * WebDriver says a driver hands back the same element id for the same node
  * throughout a session, and where that holds this is the whole answer.
- * Anything without an id — a test double — is passed through untouched rather
+ * Anything without an id, a test double, is passed through untouched rather
  * than being collapsed with its neighbours.
  *
  * It is not the whole answer everywhere: see
@@ -493,13 +493,13 @@ export async function findAllByAccessibleName<Element>(
 }
 
 /**
- * Everything named `name` — INCLUDING a form control named only by a `<label>`
+ * Everything named `name`: INCLUDING a form control named only by a `<label>`
  * (wrapping it, or associated by `for`), which the platform's own name query
  * cannot see on web (see {@link labelledControlSelector}).
  *
  * Both questions are asked together, the platform's own first, and the answers
  * are merged: the supplement can only ever ADD to what the platform found. An
- * element both reach appears once — {@link dedupeElements} recognises it by the
+ * element both reach appears once: {@link dedupeElements} recognises it by the
  * element id WebDriver keeps stable for a node throughout a session.
  *
  * The result is deliberately UNFILTERED, because "which of these is the control"
@@ -535,12 +535,12 @@ export async function findAllByAccessibleNameOrWrappingLabel(
  * reference for every query, so the single `<input>` that both "named X" and
  * "labelled X" reach comes back as two ids and reads as an ambiguity. Measured:
  * 37 of the 38 remaining failures in one macOS run were a control reported
- * twice — `<input> at 960,157 16x17 showing "48" AND <input> at 960,157 16x17
+ * twice; `<input> at 960,157 16x17 showing "48" AND <input> at 960,157 16x17
  * showing "48"`, the same element to the pixel and to the digit.
  *
  * So the document is asked instead: `===` between two references is the only
  * test of node identity that no driver can get wrong. It costs one round trip
- * and is paid ONLY when the id pass leaves more than one candidate — which on a
+ * and is paid ONLY when the id pass leaves more than one candidate, which on a
  * conformant driver is exactly when there is a real ambiguity to describe, and
  * never on the common path.
  *
@@ -580,14 +580,14 @@ async function dedupeElementsByNodeIdentity(
 }
 
 /**
- * The FORM CONTROLS named `name` — an `input`, `select` or `textarea` and
+ * The FORM CONTROLS named `name`: an `input`, `select` or `textarea` and
  * nothing else.
  *
  * For a caller that needs the ELEMENT rather than a `PropertyControl`, because
  * it is going to choose an option through it or read its tag. The label text
  * element that `aria/` answers with for a wrapping label is not a form control
  * and drops out here, which is the whole point: without this the caller sees a
- * `<span>`, or — once the supplement exists but is not asked for — nothing at
+ * `<span>`, or (once the supplement exists but is not asked for) nothing at
  * all.
  *
  * Returns every match rather than asserting one, so the caller keeps its own
@@ -722,8 +722,8 @@ export async function matchesAccessibleRole(
  * materialized, then return it. The single source of truth for the harness's
  * "resolve the one control named X, tolerating a slow mount" pattern:
  *
- * - zero matches → RETRYABLE (the control is still mounting) — keep polling;
- * - a stale/no-such-element lookup error → RETRYABLE — keep polling;
+ * - zero matches → RETRYABLE (the control is still mounting): keep polling;
+ * - a stale/no-such-element lookup error → RETRYABLE: keep polling;
  * - more than one match → FATAL (an ambiguous accessible name is a product bug),
  *   rejecting immediately rather than picking one;
  * - any other lookup error → FATAL.
@@ -784,7 +784,7 @@ export async function waitForUniqueByAccessibleName(
 }
 
 /**
- * Wait until NO element with accessible `name` remains (document-scoped) — the
+ * Wait until NO element with accessible `name` remains (document-scoped): the
  * disappearance counterpart to {@link waitForUniqueByAccessibleName}. A
  * stale/no-such-element lookup error is RETRYABLE (still settling); any other
  * lookup error is FATAL.

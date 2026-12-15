@@ -20,7 +20,7 @@ import { useValueSource } from './useValueSource';
 
 /**
  * State machine shared by every input that surfaces a `{token}` pill +
- * picker popover — ColorInput, PropertyInput, TokenDraftField, etc. The
+ * picker popover; ColorInput, PropertyInput, TokenDraftField, etc. The
  * hook wraps:
  *
  *  - looking up the current binding for `(nodeId, target)`

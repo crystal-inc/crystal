@@ -62,7 +62,7 @@ import type {
  * Synthetic owner-id PREFIX for the shared handle box of a MULTI-node
  * selection. A box drawn over several nodes has no single scene node to own it,
  * so its handles are attributed to this stable, reserved id plus the box's index
- * (keys become `selection:0:resize:…`, names `Selection — …`). Distinct from any
+ * (keys become `selection:0:resize:…`, names `Selection: …`). Distinct from any
  * node id.
  */
 export const COMBINED_SELECTION_OWNER_ID = 'selection';
@@ -71,7 +71,7 @@ const COMBINED_SELECTION_OWNER_NAME = 'Selection';
 
 /**
  * An inert presence: no gesture in flight. The accessibility mirror describes
- * the selection AT REST — a drag is driven by the pointer, and naming a handle
+ * the selection AT REST: a drag is driven by the pointer, and naming a handle
  * mid-drag would report a box the user is already moving.
  */
 const NO_GESTURE: PresenceProvider = {
@@ -87,7 +87,7 @@ interface CornerSpec {
   /** Corner offsets from the box center, as multipliers of half-width / half-height. */
   readonly sx: -1 | 1;
   readonly sy: -1 | 1;
-  /** Handle-mask bit (from `HANDLE_BIT`) — the resize handle is emitted only when set. */
+  /** Handle-mask bit (from `HANDLE_BIT`): the resize handle is emitted only when set. */
   readonly bit: number;
 }
 
@@ -117,7 +117,7 @@ interface EdgeSpec {
   /** Indices into the corner array whose midpoint is the edge handle position. */
   readonly a: number;
   readonly b: number;
-  /** Handle-mask bit (from `HANDLE_BIT`) — the resize handle is emitted only when set. */
+  /** Handle-mask bit (from `HANDLE_BIT`): the resize handle is emitted only when set. */
   readonly bit: number;
 }
 
@@ -186,7 +186,7 @@ function centeredControl(
  * so the two can never drift.
  *
  * `handleMask` gates the RESIZE handles per bit (from `HANDLE_BIT`), so the mirror
- * reports exactly the handles render-core's `draw_handles` paints — a text node's
+ * reports exactly the handles render-core's `draw_handles` paints: a text node's
  * masked corners/edges are omitted here just as they are on the canvas. The
  * per-node caller passes `handleMaskForNode(node)`; the multi-selection caller
  * passes `ALL_HANDLES_MASK`, matching `collectSelectionChrome`.
@@ -210,7 +210,7 @@ function emitBoxHandleControls(
     handleSize,
   );
 
-  // Resize — 4 corners, each emitted only when its handle-mask bit is set.
+  // Resize: 4 corners, each emitted only when its handle-mask bit is set.
   for (let i = 0; i < CORNERS.length; i++) {
     if (!visibility.resize) break;
     const spec = CORNERS[i]!;
@@ -220,7 +220,7 @@ function emitBoxHandleControls(
         ownerId,
         `${ownerId}:resize:${spec.slug}`,
         'resize-handle',
-        `${ownerName} — ${spec.label} resize handle`,
+        `${ownerName}: ${spec.label} resize handle`,
         corners[i]!,
         viewport,
         handleSize,
@@ -228,7 +228,7 @@ function emitBoxHandleControls(
     );
   }
 
-  // Resize — 4 edge midpoints, same per-bit gating.
+  // Resize: 4 edge midpoints, same per-bit gating.
   for (const edge of EDGES) {
     if (!visibility.resize) break;
     if ((visibleHandleMask & edge.bit) === 0) continue;
@@ -237,7 +237,7 @@ function emitBoxHandleControls(
         ownerId,
         `${ownerId}:resize:${edge.slug}`,
         'resize-handle',
-        `${ownerName} — ${edge.label} resize handle`,
+        `${ownerName}: ${edge.label} resize handle`,
         midpoint(corners[edge.a]!, corners[edge.b]!),
         viewport,
         handleSize,
@@ -245,10 +245,10 @@ function emitBoxHandleControls(
     );
   }
 
-  // Rotation — one per corner. These are affordance LOCATORS for the real rotation
+  // Rotation: one per corner. These are affordance LOCATORS for the real rotation
   // gesture zone at each corner: render-core draws NO rotation glyph (like connector
   // endpoints), so they are emitted UNCONDITIONALLY, independent of `handleMask`.
-  // Do NOT gate them — masking would hide a reachable rotation affordance that the
+  // Do NOT gate them: masking would hide a reachable rotation affordance that the
   // canvas still accepts. Their AX centers sit at the radial midpoint of the real
   // off-corner rotate band, distinct from the resize handles at the corners.
   const center = midpoint(screenCorners[0]!, screenCorners[2]!);
@@ -264,7 +264,7 @@ function emitBoxHandleControls(
         ownerId,
         `${ownerId}:rotation:${spec.slug}`,
         'rotation-handle',
-        `${ownerName} — ${spec.label} rotation`,
+        `${ownerName}: ${spec.label} rotation`,
         rotationControlScreenPoint(
           { pos: corner, outX: dx / length, outY: dy / length },
           handleSize,
@@ -308,7 +308,7 @@ function emitSegmentHandleControls(
           ownerId,
           `${ownerId}:endpoint:${label}`,
           'segment-endpoint',
-          `${ownerName} — ${label} point`,
+          `${ownerName}: ${label} point`,
           point,
           handleSize,
         ),
@@ -320,7 +320,7 @@ function emitSegmentHandleControls(
         ownerId,
         `${ownerId}:rotation:${corner.position}`,
         'rotation-handle',
-        `${ownerName} — rotate`,
+        `${ownerName}: rotate`,
         rotationControlScreenPoint(corner, handleSize),
         handleSize,
       ),
@@ -386,7 +386,7 @@ export function projectSelectionHandleControls(
   if (width === 0 || height === 0) return [];
   // Faithful to render-core in BOTH the handle set and the handle positions.
   // `handleMaskForNode` is the same helper the chrome path calls, and the
-  // corners above are projected through `world.skew` — which the chrome wire now
+  // corners above are projected through `world.skew`, which the chrome wire now
   // carries too (`FlatChromeBox.skew` → `ChromeBox::skew` → `device_corners`),
   // so a sheared node's outline and handles ride its parallelogram on the canvas
   // as well as in this mirror. That agreement is what makes the mirror usable as
@@ -464,25 +464,25 @@ export function projectScopeSelectionHandleControls(
 }
 
 /**
- * The FOUR corner-radius handles of a selected node — the inset circles dragged
+ * The FOUR corner-radius handles of a selected node: the inset circles dragged
  * to round each corner. Faithful to render-core's `collectCornerHandlesChrome`
  * gating: emitted only when the node carries a `cornerRadius` component (the
- * "type supports it" check — the factory attaches the component per-type, so
+ * "type supports it" check: the factory attaches the component per-type, so
  * `hasComponent` IS the type gate; no `node.type` branch) AND the node's
  * ON-SCREEN size is at least `CORNER_RADIUS_MIN_SIZE` on BOTH axes
  * (`width * scale`, `height * scale`). Degenerate (zero-area) or absent nodes,
- * and nodes below that on-screen size, yield nothing — matching the canvas,
+ * and nodes below that on-screen size, yield nothing, matching the canvas,
  * which draws no corner handles for them.
  *
  * All four visual corners are exposed, matching render-core: `draw_corner_handles`
  * paints one handle per corner (`for i in 0..4`), and `CornerRadiusInteraction`
  * independently hit-tests + drags each corner (`hit.cornerIndex`), so every corner
  * is a reachable affordance the mirror must expose. Each handle's POSITION comes
- * from the SHARED `cornerHandleScreenPositions` — the single owner of the inset
- * formula that render-core's chrome pass and the gesture hit-test also consume — so
+ * from the SHARED `cornerHandleScreenPositions` (the single owner of the inset
+ * formula that render-core's chrome pass and the gesture hit-test also consume) so
  * the accessible boxes sit exactly on the drawn handles and can never drift. The
  * controls are emitted in visual-corner order (top-left, top-right, bottom-right,
- * bottom-left — the same order `cornerHandleScreenPositions` returns and `CORNERS`
+ * bottom-left: the same order `cornerHandleScreenPositions` returns and `CORNERS`
  * enumerates). Radii are remapped to VISUAL-corner order (`toVisualCornerOrder`) so
  * a horizontally-flipped node reads the radius that actually paints at each corner.
  *
@@ -550,7 +550,7 @@ function projectCornerGeometryControls(
       ownerId,
       `${ownerId}:corner-radius:${spec.slug}`,
       'corner-radius-handle',
-      `${ownerName} — ${spec.label} corner radius handle`,
+      `${ownerName}: ${spec.label} corner radius handle`,
       { x: position.screenX, y: position.screenY },
       handleSize,
     );
@@ -571,11 +571,11 @@ const AUTO_LAYOUT_HANDLE_BOX_PX = AUTO_LAYOUT_HANDLE_HIT_RADIUS_PX * Math.SQRT2;
  * The selected Auto Layout frame's editable spacing knobs, as screen-space
  * controls. Resolved by the same state the canvas chrome paints and hit-tests
  * from, so the set, order and positions cannot drift; Auto gaps paint no knob.
- * Chrome paints them only while the pointer is over the frame — the mirror
+ * Chrome paints them only while the pointer is over the frame: the mirror
  * reports them at rest, and pointing at one reveals it.
  *
- * Names follow the other handles: `<frame> — left padding handle`, `<frame> —
- * gap handle` (`gap N` in flow order when there are several) and `<frame> — row
+ * Names follow the other handles: `<frame>: left padding handle`, `<frame>:
+ * gap handle` (`gap N` in flow order when there are several) and `<frame>: row
  * gap handle` for a Wrap counter-axis gap.
  */
 export function projectAutoLayoutSpacingControls(
@@ -602,7 +602,7 @@ export function projectAutoLayoutSpacingControls(
         ownerId,
         `${ownerId}:auto-layout:${handle.id}`,
         'auto-layout-spacing-handle',
-        `${ownerName} — ${autoLayoutHandleName(handle, canvas.geometry.gapHandles)} handle`,
+        `${ownerName}: ${autoLayoutHandleName(handle, canvas.geometry.gapHandles)} handle`,
         handle.position,
         viewport,
         AUTO_LAYOUT_HANDLE_BOX_PX,
@@ -625,16 +625,16 @@ function autoLayoutHandleName(
 
 /** Name for the vertex at `index` of an `count`-point polyline. */
 function endpointName(ownerName: string, index: number, count: number): string {
-  if (index === 0) return `${ownerName} — start point`;
-  if (index === count - 1) return `${ownerName} — end point`;
-  return `${ownerName} — point ${index + 1}`;
+  if (index === 0) return `${ownerName}: start point`;
+  if (index === count - 1) return `${ownerName}: end point`;
+  return `${ownerName}: point ${index + 1}`;
 }
 
 /**
- * The endpoints (and any intermediate vertices) of a selected connector — a line
- * or arrow, i.e. any node carrying a `points` component — as screen-space
+ * The endpoints (and any intermediate vertices) of a selected connector (a line
+ * or arrow, i.e. any node carrying a `points` component) as screen-space
  * controls. Points are node-local, so they map to world space through the node's
- * full COMPOSED world affine (`nodeWorldAffine`) — the same composed transform
+ * full COMPOSED world affine (`nodeWorldAffine`): the same composed transform
  * render-core draws the line / arrow BODY geometry with, exactly as it draws the
  * node box. `getWorldTransform` composes that same chain, so the chrome this
  * positions and the body render-core paints now agree under a rotated ancestor;
@@ -678,12 +678,12 @@ export function projectConnectorEndpointControls(
 }
 
 /**
- * The anchor vertices — and their present bezier handle-in / handle-out control
- * points — of a path node in path-edit mode, as screen-space controls (one
+ * The anchor vertices, and their present bezier handle-in / handle-out control
+ * points, of a path node in path-edit mode, as screen-space controls (one
  * `button` each). Positions come from the SHARED `pathEditVerticesWorld` mapper
  * (the same helper the renderer's path-edit overlay uses), driven here by the
  * node's COMMITTED world transform (`getWorldTransform` origin + rotation) and
- * its transform-box size for the rotation pivot — `pathEditVerticesWorld`
+ * its transform-box size for the rotation pivot: `pathEditVerticesWorld`
  * resolves each handle offset to an ABSOLUTE world endpoint.
  *
  * Per vertex the anchor is always emitted; a `path-handle` control is emitted for
@@ -719,7 +719,7 @@ export function projectPathVertexControls(
         nodeId,
         `${nodeId}:vertex:${i}`,
         'path-vertex',
-        `${ownerName} — vertex ${i + 1}`,
+        `${ownerName}: vertex ${i + 1}`,
         vertex.anchor,
         viewport,
         handleSize,
@@ -731,7 +731,7 @@ export function projectPathVertexControls(
           nodeId,
           `${nodeId}:vertex:${i}:handle-in`,
           'path-handle',
-          `${ownerName} — vertex ${i + 1} handle in`,
+          `${ownerName}: vertex ${i + 1} handle in`,
           vertex.handleIn,
           viewport,
           handleSize,
@@ -744,7 +744,7 @@ export function projectPathVertexControls(
           nodeId,
           `${nodeId}:vertex:${i}:handle-out`,
           'path-handle',
-          `${ownerName} — vertex ${i + 1} handle out`,
+          `${ownerName}: vertex ${i + 1} handle out`,
           vertex.handleOut,
           viewport,
           handleSize,

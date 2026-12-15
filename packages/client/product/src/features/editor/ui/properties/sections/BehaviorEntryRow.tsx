@@ -278,7 +278,7 @@ export function BehaviorEntryRow({
   );
 }
 
-/** Title, kind and the raw CSS / JS / HTML — what the agent writes, editable by hand. */
+/** Title, kind and the raw CSS / JS / HTML: what the agent writes, editable by hand. */
 function BehaviorCodeEditor({
   position,
   entry,
@@ -395,7 +395,7 @@ function BehaviorCodeField({
         >
           {withinCap
             ? `${BYTE_FORMAT.format(bytes)} / ${BYTE_FORMAT.format(MAX_BEHAVIOR_CODE_BYTES)} bytes`
-            : `${BYTE_FORMAT.format(bytes)} / ${BYTE_FORMAT.format(MAX_BEHAVIOR_CODE_BYTES)} bytes — over the limit, not saved`}
+            : `${BYTE_FORMAT.format(bytes)} / ${BYTE_FORMAT.format(MAX_BEHAVIOR_CODE_BYTES)} bytes: over the limit, not saved`}
         </span>
       </div>
     </Properties.Field>

@@ -16,7 +16,7 @@ import { DOCUMENT_IMAGE_FORMATS } from '@/shared/images/imageConversionRules';
  * answers those bytes. Bytes no browser decoder reads reject `add` with
  * `ImageConversionError`. The hash comes from {@link computeImageHash}, the
  * one digest every producer uses, so identical bytes always map to the same
- * registry key — dedup for free.
+ * registry key: dedup for free.
  */
 export function createImagePort(doc: WorkspaceDoc): ImageRegistryPort {
   return {

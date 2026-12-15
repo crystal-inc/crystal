@@ -14,9 +14,9 @@ import {
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 
 /**
- * Canonical removeNode — multi-target. Removes each given node (and its
- * descendants — `SceneGraph.removeNode` is recursive). Returns failure if ANY
- * id is missing (atomicity — partial removal would leave the document in a
+ * Canonical removeNode: multi-target. Removes each given node (and its
+ * descendants: `SceneGraph.removeNode` is recursive). Returns failure if ANY
+ * id is missing (atomicity: partial removal would leave the document in a
  * mixed state); nothing is removed in that case.
  */
 export async function removeNode(

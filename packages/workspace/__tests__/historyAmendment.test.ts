@@ -189,7 +189,7 @@ describe('history amendment receipts', () => {
     ).toBe(42);
 
     // The amendment folded into the action it identified, through the OWNER's
-    // untracked channel — so one undo takes the whole creation away. Were it
+    // untracked channel, so one undo takes the whole creation away. Were it
     // routed as an ordinary tracked write instead, this undo would peel the
     // transform back to its original x and leave the node standing.
     await owner.undo.undoAsync();

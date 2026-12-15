@@ -1,7 +1,7 @@
 /**
  * `nodeToSubPaths` is the one place a shape's outline is described, so a
- * rectangle's contour has to know what the rectangle actually looks like — its
- * corner radius and its corner smoothing — and not just where its box is.
+ * rectangle's contour has to know what the rectangle actually looks like, its
+ * corner radius and its corner smoothing, and not just where its box is.
  */
 import { describe, expect, it } from 'vitest';
 import { uniformValue, perCornerValue } from '@repo/shared';
@@ -21,7 +21,7 @@ function rectNode(
 
 const BOX = { x: 0, y: 0, width: 200, height: 120 };
 
-describe('nodeToSubPaths — rectangle contour', () => {
+describe('nodeToSubPaths: rectangle contour', () => {
   it('is the plain box when no corner radius is set', () => {
     const subPaths = nodeToSubPaths(rectNode(200, 120));
 
@@ -124,7 +124,7 @@ describe('nodeToSubPaths — rectangle contour', () => {
       }),
     );
 
-    // The short edge is 120, split evenly, so no corner may exceed 60 — and at
+    // The short edge is 120, split evenly, so no corner may exceed 60, and at
     // that radius there is no budget left over for smoothing either.
     expect(subPaths[0]!.vertices.map((v) => [v.x, v.y])).toEqual([
       [0, 60],

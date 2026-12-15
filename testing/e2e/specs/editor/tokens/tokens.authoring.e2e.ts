@@ -20,8 +20,8 @@ import {
   waitForTokenFormAcceptsDraft,
 } from './_tokensTestKit.ts';
 
-describe('editor tokens — authoring', () => {
-  it('TOK-AUTH-001 — validates, creates, applies and renames a used token', async () => {
+describe('editor tokens: authoring', () => {
+  it('TOK-AUTH-001: validates, creates, applies and renames a used token', async () => {
     await runTokensCase(async (harness) => {
       await prepareTokensScenario(harness);
       await createTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);

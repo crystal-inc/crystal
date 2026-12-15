@@ -17,8 +17,8 @@ import {
 
 const SIZING = libraryTokenOfType('sizing').path;
 
-describe('editor tokens — persistence', () => {
-  it('TOK-PERSIST-001 — a binding survives reload and still propagates', async () => {
+describe('editor tokens: persistence', () => {
+  it('TOK-PERSIST-001: a binding survives reload and still propagates', async () => {
     await runTokensCase(async (harness) => {
       await prepareTokensLibrary(harness);
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);

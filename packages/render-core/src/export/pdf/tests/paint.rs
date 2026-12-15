@@ -242,7 +242,7 @@ fn diamond_gradient_flattens_to_solid_and_records_a_degradation() {
 #[test]
 fn clipped_subtree_emits_a_clip_absent_from_the_unclipped_twin() {
     // A clipping frame with a child that overflows it. The clip operator (`W`)
-    // appears ONLY in the clipped variant's (uncompressed) content stream —
+    // appears ONLY in the clipped variant's (uncompressed) content stream:
     // a text-free vector PDF has no other `W`, so its presence/absence is a
     // clean discriminator.
     fn scene(clip: bool) -> ShapesPool {

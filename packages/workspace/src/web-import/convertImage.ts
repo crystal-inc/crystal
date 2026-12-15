@@ -34,7 +34,7 @@ export function wrapPaintedImage(
 
 /**
  * Upper bound on a single imported image asset, measured against its data-URL
- * STRING length (a conservative proxy for decoded bytes — a base64 payload is
+ * STRING length (a conservative proxy for decoded bytes: a base64 payload is
  * ~1.33× its decoded size). An asset over this cap is dropped with a warning
  * rather than staged into the node: a giant data URL would otherwise be
  * persisted into the CRDT document AND handed to the renderer unbounded, and a

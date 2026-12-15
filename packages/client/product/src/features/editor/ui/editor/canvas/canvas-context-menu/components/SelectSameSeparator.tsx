@@ -3,7 +3,7 @@ import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
 
 /** Separator between the structural-mutation items (Wrap/Convert/Ungroup) and
  *  the selection-pivot items (Select all with same …). Self-gating: only
- *  renders when at least one item is visible on both sides — avoids a
+ *  renders when at least one item is visible on both sides; avoids a
  *  dangling line when only one group has eligible items. */
 export function SelectSameSeparator() {
   const { meta } = useCanvasContextMenu();

@@ -6,7 +6,7 @@ import { EngineLayer } from '../core/EngineLayer';
 
 export interface EngineSystem extends EnginePlugin {
   /**
-   * Per-frame update. `dirty` is the flushed `DirtyFlags` for this frame —
+   * Per-frame update. `dirty` is the flushed `DirtyFlags` for this frame:
    * systems that only care about specific changes (e.g. the spatial index
    * needs the dirty node set) read it; systems that recompute unconditionally
    * (auto-layout, viewport) ignore the argument.

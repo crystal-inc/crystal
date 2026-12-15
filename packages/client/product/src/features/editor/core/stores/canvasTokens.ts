@@ -2,11 +2,11 @@
  * Whether the reader has ASKED for the canvas-side Tokens module.
  *
  * Visibility is NOT stored. The module stands in for the Tokens panel while
- * that panel is closed, so where it is shown follows from where the panel is —
+ * that panel is closed, so where it is shown follows from where the panel is:
  * storing both would let them disagree, and one of them would be wrong.
  *
- * What IS the reader's own is the ASK. This used to store the opposite — an
- * opt-out — which meant the module arrived on the canvas of every reader who
+ * What IS the reader's own is the ASK. This used to store the opposite, an
+ * opt-out, which meant the module arrived on the canvas of every reader who
  * had never gone near Tokens, purely because the Tokens panel was closed, which
  * it is for almost everyone almost always. A stand-in for something nobody
  * asked for is just something nobody asked for.
@@ -26,7 +26,7 @@ interface CanvasTokensState {
   readonly requested: boolean;
   /** The module's own close control. */
   dismiss(): void;
-  /** Sending the Tokens to the canvas — an explicit request to see them. */
+  /** Sending the Tokens to the canvas: an explicit request to see them. */
   reveal(): void;
 }
 

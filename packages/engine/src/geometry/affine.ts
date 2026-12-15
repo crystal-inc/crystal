@@ -35,7 +35,7 @@ export function isFiniteAffine(affine: Affine2D): boolean {
 const normalize = (value: number): number =>
   Math.abs(value) < 1e-12 ? 0 : value;
 
-/** A pure translation — the linear part is the identity. */
+/** A pure translation: the linear part is the identity. */
 export function translateAffine(tx: number, ty: number): Affine2D {
   return { ...IDENTITY_AFFINE, tx, ty };
 }
@@ -46,7 +46,7 @@ export function translateAffine(tx: number, ty: number): Affine2D {
  * Same convention as {@link transformAffine}: the X axis lands on
  * `(cos θ, sin θ)`, so a positive angle turns CLOCKWISE on a y-down canvas.
  * Written once here so that a caller needing a bare rotation never has to spell
- * the four cells out — two hand-written copies of `{ cos, sin, -sin, cos }` are
+ * the four cells out: two hand-written copies of `{ cos, sin, -sin, cos }` are
  * two places for a sign to go wrong, and only one of them would show up in a
  * test.
  *
@@ -79,14 +79,14 @@ export function rotationAffine(degrees: number): Affine2D {
  * A factor of zero is representable and produces a SINGULAR matrix.
  * `invertAffine` refuses it; consumers that require an invertible transform
  * enforce that boundary themselves. Callers that build a scale from a user
- * gesture keep their factors away from zero — see `resizeScope`.
+ * gesture keep their factors away from zero; see `resizeScope`.
  */
 export function scaleAffine(scaleX: number, scaleY: number): Affine2D {
   return { ...IDENTITY_AFFINE, a: scaleX, d: scaleY };
 }
 
 /**
- * `left · right` — apply `right` first, then `left`. This is how a parent's
+ * `left · right`: apply `right` first, then `left`. This is how a parent's
  * matrix carries a child: `concatAffine(parentWorld, childLocal)` places the
  * child's local space inside the parent's, which is the composition rule the
  * renderer and the SVG serializer both walk a subtree with.
@@ -106,7 +106,7 @@ export function concatAffine(left: Affine2D, right: Affine2D): Affine2D {
  * Determinant magnitude at or below which a 2×2 is treated as singular. Shared
  * by `invertAffine`, which refuses to invert such a matrix, and by
  * `isPersistableSkew`, which refuses to let one into the model in the first
- * place — so the two cannot drift apart and leave a gap between what validates
+ * place, so the two cannot drift apart and leave a gap between what validates
  * and what inverts.
  *
  * Deliberately NOT the same 1e-12 as `normalize` above: that one snaps
@@ -137,8 +137,8 @@ export const MAX_ABS_SKEW_DEG = 90;
  * makes the encoding canonical (it rejects the duplicates and the exactly-zero
  * determinant), but `cos` approaches zero smoothly: a skew within ~5.7e-11° of
  * the bound is strictly inside it and still produces `|det| < 1e-12`, which
- * `invertAffine` refuses. So invertibility is checked where it actually lives —
- * on the determinant — instead of being inferred from the angle.
+ * `invertAffine` refuses. So invertibility is checked where it actually lives,
+ * on the determinant, instead of being inferred from the angle.
  *
  * The guarantee is therefore exact: anything this accepts can be inverted.
  */
@@ -151,13 +151,13 @@ export function isPersistableSkew(skewDeg: number): boolean {
 }
 
 /**
- * The local matrix of a transform on its own — the primitive the rest of the
+ * The local matrix of a transform on its own: the primitive the rest of the
  * geometry layer is built on. It needs neither a node nor the graph, so a caller
  * that already holds raw values (box corners, bounds) does not have to fabricate
  * a stand-in node to get a matrix.
  *
  * Convention: the X axis is `(cos θ, sin θ)` and the Y axis is
- * `(cos(θ + 90° − skew), sin(θ + 90° − skew))` — both UNIT vectors, with
+ * `(cos(θ + 90° − skew), sin(θ + 90° − skew))`; both UNIT vectors, with
  * `90° − skew` between them.
  *
  * The Y column is expanded through the angle-difference identities rather than
@@ -165,7 +165,7 @@ export function isPersistableSkew(skewDeg: number): boolean {
  * only the expanded form collapses to exactly `(-sin, cos)` when `skew` is
  * absent, because `cos 0` and `sin 0` are exactly 1 and 0. Evaluating the summed
  * angle instead re-rounds the result and shifts it by up to ~2e-15 on most
- * rotations — small, yet enough to make "adding the field changed nothing" a
+ * rotations: small, yet enough to make "adding the field changed nothing" a
  * claim that only holds to a tolerance. This way it holds bit-for-bit.
  *
  * `isPersistableSkew` is a precondition, enforced where transforms enter the
@@ -245,7 +245,7 @@ export interface AffineDecomposition {
 const RAD_TO_DEG = 180 / Math.PI;
 
 /**
- * Wrap an angle in degrees into `[-180, 180)` — the canonical representative of
+ * Wrap an angle in degrees into `[-180, 180)`: the canonical representative of
  * a turn.
  *
  * Exported because a caller working in angles rather than matrices needs the
@@ -258,7 +258,7 @@ export function wrapSignedDegrees(degrees: number): number {
 }
 
 /**
- * Read the rotation, skew and axis scales back out of a matrix — the inverse of
+ * Read the rotation, skew and axis scales back out of a matrix: the inverse of
  * the LINEAR half of {@link transformAffine}, and the only place that inversion
  * is written.
  *
@@ -275,8 +275,8 @@ export function wrapSignedDegrees(degrees: number): number {
  * MIRRORING LIVES IN `scaleX`. `transformAffine` applies `flipHorizontal` as
  * `diag(±1, 1)` to the RIGHT of the rotate-skew matrix, which negates the X
  * column alone and flips the sign of the determinant. Reading the angle straight
- * off a mirrored X column reports a rotation 180° from the truth — a node that
- * is merely flipped would claim to be upside down — so a negative determinant
+ * off a mirrored X column reports a rotation 180° from the truth (a node that
+ * is merely flipped would claim to be upside down) so a negative determinant
  * takes the branch that puts the sign in `scaleX` instead. That is also the only
  * decomposition whose skew stays inside {@link MAX_ABS_SKEW_DEG}.
  *
@@ -287,10 +287,10 @@ export function wrapSignedDegrees(degrees: number): number {
  *
  * Both angles are wrapped into `[-180, 180)` rather than passed through raw.
  * `atan2` distinguishes `-0` from `0`, so a half-turn would otherwise come back
- * as `-180` or `+180` depending on the sign of a zero — the same orientation
+ * as `-180` or `+180` depending on the sign of a zero: the same orientation
  * under two values. Wrapping picks one.
  *
- * Total by construction — a singular matrix yields a degenerate but finite
+ * Total by construction: a singular matrix yields a degenerate but finite
  * answer rather than throwing, because callers reach this through bounds and
  * hit-test queries that must not fail. {@link invertAffine} is where singularity
  * is an error.

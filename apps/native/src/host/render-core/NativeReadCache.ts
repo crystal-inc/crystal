@@ -21,7 +21,7 @@ type ReadInvoke = (command: string, args?: unknown) => Promise<unknown>;
  * The shared frame-metrics snapshot plus THIS host's own frame timing.
  *
  * The shared block describes the last frame render-core completed; `nativePresent`
- * describes the render thread's cycle that put it on the screen — the number the
+ * describes the render thread's cycle that put it on the screen: the number the
  * shell cannot measure here, because its `render()` posts a commit and returns.
  * `null` means the reply did not carry the block (no cycle yet, or a render-core
  * build that predates it), which is a different statement from a zero frame time

@@ -27,7 +27,7 @@ function requiredNode(
   return node;
 }
 
-describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
+describe('convertFigmaTree: orphaned children on non-frame shapes', () => {
   it('preserves mixed Figma run colors at the renderer boundary', () => {
     const tree = treeNode('TEXT', 'Mixed colors', {
       fillPaints: [
@@ -301,7 +301,7 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
   });
 });
 
-describe('convertFigmaTree — image-filled ellipse rounding', () => {
+describe('convertFigmaTree: image-filled ellipse rounding', () => {
   it('clips image-filled ellipses by their shorter side and preserves an authored image radius', () => {
     const fillPaints = [
       { type: 'IMAGE', image: { hash: new Uint8Array([1, 2, 3]) } },
@@ -338,7 +338,7 @@ describe('convertFigmaTree — image-filled ellipse rounding', () => {
   });
 });
 
-describe('convertFigmaTree — GROUP → group', () => {
+describe('convertFigmaTree: GROUP → group', () => {
   it('maps a Figma GROUP to a box-less engine "group" with valid child links', () => {
     const group = treeNode('GROUP', 'Icon group', { size: { x: 40, y: 40 } }, [
       treeNode('RECTANGLE', 'bg', { size: { x: 40, y: 40 } }),
@@ -418,7 +418,7 @@ describe('convertFigmaTree — GROUP → group', () => {
     // The stray box paint is dropped, not attached...
     expect(groupNode.components.fills).toBeUndefined();
     expect(groupNode.components.strokes).toBeUndefined();
-    // ...and never silently — each drop is reported.
+    // ...and never silently: each drop is reported.
     expect(warnings.some((w) => w.feature === 'Group fill')).toBe(true);
     expect(warnings.some((w) => w.feature === 'Group stroke')).toBe(true);
   });

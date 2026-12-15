@@ -11,7 +11,7 @@ import {
   pngHeader,
 } from '@test/shared/images/_imageBytes';
 
-describe('imagePort — over the WorkspaceDoc image registry', () => {
+describe('imagePort: over the WorkspaceDoc image registry', () => {
   let doc: WorkspaceDoc;
   let port: ImageRegistryPort;
 

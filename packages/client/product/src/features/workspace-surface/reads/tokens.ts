@@ -63,8 +63,8 @@ export function createTokenReads(doc: WorkspaceDoc) {
     async getTokenThemes(): Promise<TokenThemeView[]> {
       // Through the TokenThemeStore, not the raw TokenStore shadow, so a
       // consumer of the surface is told exactly what the product's own UI is
-      // told. The difference is an ORPHAN — a Token Theme naming a deleted
-      // Group — which the TokenThemeStore withholds; handing one out here would
+      // told. The difference is an ORPHAN, a Token Theme naming a deleted
+      // Group, which the TokenThemeStore withholds; handing one out here would
       // give a plugin a Group id that every follow-up call then fails to
       // resolve. Divergence is reported by
       // `TokenThemeStore.integrityFailure()`, which is built for it.

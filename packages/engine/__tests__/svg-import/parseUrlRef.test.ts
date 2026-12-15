@@ -31,7 +31,7 @@ describe('parseUrlRef', () => {
   });
 
   it('ignores SVG fallback colour after the url ref', () => {
-    // `fill="url(#g) red"` is SVG-spec fallback syntax — extract only the
+    // `fill="url(#g) red"` is SVG-spec fallback syntax: extract only the
     // url contents, drop the trailing `red`. Without this guard the id
     // would become "g) red" and the defs lookup would silently miss.
     expect(parseUrlRef('url(#g) red')).toBe('g');

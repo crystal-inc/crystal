@@ -131,6 +131,7 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
           approximations: file.report.outcomes.filter(
             (outcome) => outcome.kind !== 'vector',
           ).length,
+          ...omittedElements(file),
         };
         if (destination === 'save') {
           files.push({ ...base, delivered: 'saved' });
@@ -215,4 +216,19 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
 function hint(code: string | undefined): string {
   const text = code ? HINTS[code] : undefined;
   return text ? ` ${text}` : '';
+}
+
+/** The elements a file leaves out, named so the agent can find and repair them. */
+function omittedElements(file: ProducedExport): Pick<ExportedFile, 'omitted'> {
+  const omitted = file.report.outcomes.flatMap((outcome) =>
+    outcome.kind === 'omitted'
+      ? [
+          {
+            nodeId: outcome.nodeId,
+            reason: outcome.reason.detail ?? outcome.reason.code,
+          },
+        ]
+      : [],
+  );
+  return omitted.length > 0 ? { omitted } : {};
 }

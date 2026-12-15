@@ -45,8 +45,3 @@ export function WorkspaceDocumentsProvider({
 export function useOptionalWorkspaceDocumentService() {
   return use(WorkspaceDocumentsContext);
 }
-export function useWorkspaceDocumentService() {
-  const service = use(WorkspaceDocumentsContext);
-  if (!service) throw new Error('Workspace document service is missing');
-  return service;
-}

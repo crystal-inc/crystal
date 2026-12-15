@@ -1,5 +1,16 @@
 import type { CrystalAttrValue } from '../model/types';
-import { readAttrValue } from './values';
+import { readAttrValue, type TextDialect } from './values';
+
+/**
+ * One problem reading a tag. `message` is the full text a diagnostic shows; a value error
+ * also names its `attr` and what the reader `expected` and `got`.
+ */
+export interface TagError {
+  readonly message: string;
+  readonly attr?: string;
+  readonly expected?: string;
+  readonly got?: string;
+}
 
 export interface TagToken {
   readonly kind: 'open' | 'close' | 'selfClose';
@@ -8,7 +19,7 @@ export interface TagToken {
   readonly start: number;
   /** Index just past the tag. */
   readonly end: number;
-  readonly errors: string[];
+  readonly errors: TagError[];
   /** Input ended inside the tag (lenient only; strict reports an error instead). */
   readonly truncated: boolean;
 }
@@ -16,11 +27,15 @@ export interface TagToken {
 const NAME = /^[A-Za-z][A-Za-z0-9_.-]*/;
 const WS = /^\s+/;
 
-/** Reads the tag starting exactly at `pos` (which must be `<`). Returns `null` if it is not a tag. */
+/**
+ * Reads the tag starting exactly at `pos` (which must be `<`). Returns `null` if it is not a tag.
+ * `dialect` decides which value spellings are read (see `readAttrValue`).
+ */
 export function readTag(
   src: string,
   pos: number,
   lenient: boolean,
+  dialect: TextDialect = 'v1',
 ): TagToken | null {
   if (src[pos] !== '<') return null;
   let i = pos + 1;
@@ -31,12 +46,12 @@ export function readTag(
   const name = nameMatch[0];
   i += name.length;
   const attrs: Record<string, CrystalAttrValue> = {};
-  const errors: string[] = [];
+  const errors: TagError[] = [];
   for (;;) {
     const ws = WS.exec(src.slice(i));
     if (ws) i += ws[0].length;
     if (i >= src.length) {
-      if (!lenient) errors.push(`unterminated tag <${name}>`);
+      if (!lenient) errors.push({ message: `unterminated tag <${name}>` });
       return {
         kind: isClose ? 'close' : 'open',
         name,
@@ -69,7 +84,7 @@ export function readTag(
       };
     const attrMatch = NAME.exec(src.slice(i));
     if (!attrMatch) {
-      errors.push(`unexpected "${src[i]}" in <${name}>`);
+      errors.push({ message: `unexpected "${src[i]}" in <${name}>` });
       i += 1;
       continue;
     }
@@ -80,9 +95,14 @@ export function readTag(
       continue;
     }
     i += 1;
-    const result = readAttrValue(src, i, lenient);
+    const result = readAttrValue(src, i, lenient, dialect);
     if ('error' in result) {
-      errors.push(`${attr}: ${result.error}`);
+      errors.push({
+        message: `${attr}: ${result.error}`,
+        attr,
+        ...(result.expected === undefined ? {} : { expected: result.expected }),
+        ...(result.got === undefined ? {} : { got: result.got }),
+      });
       if (result.end >= src.length) {
         return {
           kind: isClose ? 'close' : 'open',

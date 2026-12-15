@@ -7,7 +7,7 @@ import {
  *
  * The modal takes the URL and creates the file, which opens at once; the page
  * is captured in the background and shown in the editor's top bar until it
- * lands. URLs without a scheme are accepted (`stripe.com`) — `importWebPage`
+ * lands. URLs without a scheme are accepted (`stripe.com`): `importWebPage`
  * prepends `https://`.
  */
 import { useState, type ComponentType, type ReactNode, type Ref } from 'react';

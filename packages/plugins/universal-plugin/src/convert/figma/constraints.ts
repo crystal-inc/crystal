@@ -5,7 +5,7 @@ import { Unavailable } from '../../errors';
 /**
  * Figma ⇄ neutral constraint value maps. Figma's `ConstraintType`
  * (`MIN|CENTER|MAX|STRETCH|SCALE`) is the SAME 5-value model as the neutral one,
- * so both directions are a total 1:1 rename — no degrade. An unrecognised enum
+ * so both directions are a total 1:1 rename: no degrade. An unrecognised enum
  * (a Figma addition we haven't modelled) throws `Unavailable`, never silent.
  */
 const FIGMA_TO_NEUTRAL: Record<ConstraintType, ConstraintValue> = {

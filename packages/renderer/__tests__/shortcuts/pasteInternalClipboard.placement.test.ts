@@ -16,9 +16,9 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { PasteContext } from '../../src/interactions/helpers/pastePlacement';
 
 /**
- * Where Cmd+V puts a canvas copy, relative to the selection at paste time —
- * INTO a selected container, directly AFTER a selected layer, or back where
- * the source sat — and that one paste is one undoable transaction.
+ * Where Cmd+V puts a canvas copy, relative to the selection at paste time
+ * (INTO a selected container, directly AFTER a selected layer, or back where
+ * the source sat) and that one paste is one undoable transaction.
  */
 
 const ORIGIN = { kind: 'test-paste' };
@@ -238,6 +238,104 @@ describe('pasteInternalClipboard placement', () => {
       y: 40,
     });
     expect(undo.undoStack).toHaveLength(1);
+  });
+
+  it('preserves offsets when the copied selection would overhang a small frame', () => {
+    const { graph, paste } = setup();
+    graph.addNode(rect('a', 10, 10, 40, 20));
+    graph.addNode(rect('b', 70, 10, 40, 20));
+    graph.addNode(frame('target', 80, 60));
+    captureInternalClipboard(graph, ['a', 'b']);
+    const ids = paste({ selectedIds: ['target'] });
+    expect(graph.getChildIds('target')).toEqual(ids);
+    expect(
+      ids.map((id) => graph.getNode(id)?.components.transform),
+    ).toMatchObject([
+      { x: -10, y: 20 },
+      { x: 50, y: 20 },
+    ]);
+  });
+
+  it.each([0, 5000])(
+    'preserves relative positions if a selection at x=%i extends beyond the viewport',
+    (x) => {
+      const { graph, paste } = setup();
+      graph.addNode(rect('a', x + 10, 10, 40, 20));
+      graph.addNode(rect('b', x + 870, 10, 40, 20));
+      captureInternalClipboard(graph, ['a', 'b']);
+      const ids = paste({
+        selectedIds: [],
+        viewport: {
+          bounds: { x: 0, y: 0, width: 800, height: 600 },
+          center: { x: 400, y: 300 },
+        },
+      });
+      const [a, b] = ids.map((id) => graph.getNode(id)!.components.transform);
+      expect(b!.x - a!.x).toBe(860);
+      expect(a!.x).toBe(x === 0 ? 10 : -50);
+      expect(a!.y).toBe(x === 0 ? 10 : 290);
+    },
+  );
+
+  it('pastes into the selected frame however far it is from the view, in one undo step', () => {
+    const { graph, paste, undo } = setup();
+    graph.addNode(rect('a', 10, 10, 40, 20));
+    graph.addNode(rect('b', 70, 10, 40, 20));
+    graph.addNode(frame('target', 300, 200));
+    undo.clear();
+    captureInternalClipboard(graph, ['a', 'b']);
+    const ids = paste({
+      selectedIds: ['target'],
+      viewport: {
+        bounds: { x: 12000, y: 0, width: 800, height: 600 },
+        center: { x: 12400, y: 300 },
+      },
+    });
+    expect(graph.getChildIds('target')).toEqual(ids);
+    expect(
+      ids.map((id) => graph.getNode(id)?.components.transform),
+    ).toMatchObject([
+      { x: 10, y: 10 },
+      { x: 70, y: 10 },
+    ]);
+    expect(undo.undoStack).toHaveLength(1);
+  });
+
+  it('centres the copied group in the visible area of an oversized selected frame', () => {
+    const { graph, paste } = setup();
+    graph.addNode(rect('a', 10, 10, 40, 20));
+    graph.addNode(rect('b', 70, 10, 40, 20));
+    graph.addNode(frame('target', 4000, 3000));
+    captureInternalClipboard(graph, ['a', 'b']);
+    const ids = paste({
+      selectedIds: ['target'],
+      viewport: {
+        bounds: { x: 2400, y: 1400, width: 800, height: 600 },
+        center: { x: 2800, y: 1700 },
+      },
+    });
+    expect(graph.getChildIds('target')).toEqual(ids);
+    expect(
+      ids.map((id) => graph.getNode(id)?.components.transform),
+    ).toMatchObject([
+      { x: 2250, y: 1190 },
+      { x: 2310, y: 1190 },
+    ]);
+  });
+
+  it('keeps a nearby offscreen frame as the destination', () => {
+    const { graph, paste } = setup();
+    graph.addNode(rect('a', 10, 10, 40, 20));
+    graph.addNode(frame('target', 300, 200));
+    captureInternalClipboard(graph, ['a']);
+    const ids = paste({
+      selectedIds: ['target'],
+      viewport: {
+        bounds: { x: 850, y: 0, width: 800, height: 600 },
+        center: { x: 1250, y: 300 },
+      },
+    });
+    expect(graph.getChildIds('target')).toEqual(ids);
   });
 
   it('with nothing selected, re-centres a paste whose position is off-screen', () => {

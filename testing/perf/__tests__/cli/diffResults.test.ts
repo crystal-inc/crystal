@@ -80,7 +80,7 @@ describe('diffResults', () => {
   it('never renders a null as a zero delta when only ONE side is unavailable', () => {
     // `before` measured a real value; `after` could not measure it at all
     // (e.g. the metric became structurally unavailable in a later commit).
-    // `null` must win over "0" for both `after` and `delta` — a naive
+    // `null` must win over "0" for both `after` and `delta`: a naive
     // `after ?? 0` would silently report a false "-7" improvement here.
     const rows = diffResults(
       [measured({ metric: 'dirtyNodes', value: 7 })],

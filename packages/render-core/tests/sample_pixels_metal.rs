@@ -1,14 +1,14 @@
 //! Eyedropper pixel read-back integration test (phase 9b.7). Drives a real
 //! `RenderState` over an offscreen Metal surface and proves `sample_pixels`:
 //!
-//!   (a) COLOR — a 1×1 read over a painted solid rect returns that rect's color
+//!   (a) COLOR: a 1×1 read over a painted solid rect returns that rect's color
 //!       (within GPU-rasterization rounding).
-//!   (b) COORD — a multi-color scene returns the RIGHT color at the RIGHT screen
+//!   (b) COORD: a multi-color scene returns the RIGHT color at the RIGHT screen
 //!       coordinate (a read over a different rect returns the OTHER color).
-//!   (c) Y-FLIP — the read is in TOP-LEFT screen space, not GL bottom-left. A rect
+//!   (c) Y-FLIP: the read is in TOP-LEFT screen space, not GL bottom-left. A rect
 //!       painted in the TOP half of the canvas is found by a small-y read, NOT a
 //!       large-y read. (Skia's `SkSurface::readPixels` always returns top-left
-//!       pixels regardless of the surface origin — this asserts the contract holds
+//!       pixels regardless of the surface origin; this asserts the contract holds
 //!       end-to-end so the web Ganesh-GL path, whose framebuffer is bottom-left,
 //!       reads the same screen space the native Metal top-left surface does.)
 //!
@@ -166,7 +166,7 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
 #[test]
 fn sample_pixels_returns_color_at_coord_with_top_left_origin() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("sample_pixels: no system-default Metal device — skipping");
+        eprintln!("sample_pixels: no system-default Metal device, skipping");
         return;
     };
     let viewport = Viewport {
@@ -189,7 +189,7 @@ fn sample_pixels_returns_color_at_coord_with_top_left_origin() {
         "1×1 read over the RED rect should be opaque red, got rgba={red:?}"
     );
 
-    // (b) COORD: a 1×1 read over the BLUE rect's interior returns BLUE — the SAME
+    // (b) COORD: a 1×1 read over the BLUE rect's interior returns BLUE; the SAME
     // call at a different screen coord returns the OTHER color, proving the coord
     // selects the pixel.
     let blue = state.sample_pixels(100, 760, 1, 1);

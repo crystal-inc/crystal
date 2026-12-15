@@ -101,25 +101,22 @@ pub(super) fn verify_library(
     }
     Ok((version, sequence))
 }
+/// A restore copies into a library marked incomplete until every page is in place.
+/// Tables left by the removed pre-release legacy-library import are ignored.
 pub(super) fn publication_ready(connection: &Connection) -> Result<bool, LocalLibraryError> {
-    for table in ["migration_meta", "restore_meta"] {
-        let exists: bool = connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-            [table],
-            |row| row.get(0),
-        )?;
-        if exists {
-            let complete: bool = connection.query_row(
-                &format!("SELECT complete FROM {table} WHERE singleton=1"),
-                [],
-                |row| row.get(0),
-            )?;
-            if !complete {
-                return Ok(false);
-            }
-        }
+    let exists: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='restore_meta')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !exists {
+        return Ok(true);
     }
-    Ok(true)
+    Ok(connection.query_row(
+        "SELECT complete FROM restore_meta WHERE singleton=1",
+        [],
+        |row| row.get(0),
+    )?)
 }
 pub(super) fn list_at(
     database: &Path,
@@ -234,7 +231,7 @@ pub(super) fn backup_at(
     }
     let source = open_readonly(database)?;
     if !publication_ready(&source)? {
-        return Err(LocalLibraryError::MigrationIncomplete);
+        return Err(LocalLibraryError::RestoreIncomplete);
     }
     let directory = recovery_directory(database)?;
     ensure_directory(&directory)?;
@@ -369,7 +366,7 @@ impl LibraryStore {
         source.execute_batch("BEGIN DEFERRED")?;
         verify_library(&source, identity)?;
         if !publication_ready(&source)? {
-            return Err(LocalLibraryError::MigrationIncomplete);
+            return Err(LocalLibraryError::RestoreIncomplete);
         }
         let library_id = Uuid::new_v4().to_string();
         let next_identity = LibraryIdentity::new(&library_id, &identity.account_id)?;

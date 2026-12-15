@@ -562,7 +562,7 @@ export function createMac2InputTransport(
  *
  * Recorded in the action trace like every other input, because a failure has to
  * be readable from the evidence: a control activated by name has no coordinates,
- * and stating that is the point — it says where the click went (to an element,
+ * and stating that is the point. It says where the click went (to an element,
  * not a point) instead of leaving the step missing entirely.
  */
 export async function clickMac2ControlById(

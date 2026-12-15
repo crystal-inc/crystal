@@ -186,7 +186,7 @@ test('overlapping full selection is assigned exactly once', () => {
   assert.deepEqual(assigned.toSorted(), candidates);
   assert.equal(new Set(assigned).size, candidates.length);
   // The component domain is owned by Mac2, and individual specs opt out of it
-  // one at a time — so the exception is a SET, and adding another member must
+  // one at a time, so the exception is a SET, and adding another member must
   // not need this assertion rewritten a third time.
   const embeddedComponentSpecs = new Set([
     'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',

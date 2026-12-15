@@ -5,11 +5,11 @@ import { SceneSchemaError } from './errors';
 /**
  * Decode + validate a persisted stroke `weight` against the canonical
  * `StrokeWeight` model (every edge finite + non-negative). Throws a typed
- * `SceneSchemaError` on any corrupt value — the engine NEVER produces `NaN` and
+ * `SceneSchemaError` on any corrupt value: the engine NEVER produces `NaN` and
  * NEVER silently clamps a corrupt weight. There is no legacy scalar-`width`
  * compatibility path: a bare number is corrupt.
  *
- * Mirrors `decodeCanonicalRadialShape` — the fail-closed decode gate the shadow
+ * Mirrors `decodeCanonicalRadialShape`: the fail-closed decode gate the shadow
  * rebuild runs on every stroke.
  */
 export function decodeStrokeWeight(raw: unknown): StrokeWeight {

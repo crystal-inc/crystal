@@ -3,13 +3,13 @@ import type { TokenType } from './types';
 /**
  * What one foreign `$type` spelling means to us.
  *
- * - `type` — the spelling is another name for a Crystal type we already carry.
+ * - `type`: the spelling is another name for a Crystal type we already carry.
  *   `converted: true` marks the ones where the SOURCE concept is not the target
  *   concept (a paragraph spacing becoming a Dimension), so the importer can say
  *   so; a plain rename (`border-radius` → `borderRadius`) says nothing.
- * - `by-value` — the target depends on the value: a unitless line height is a
+ * - `by-value`, the target depends on the value: a unitless line height is a
  *   ratio (`number`), a unit-bearing one is a length (`dimension`).
- * - `retired` — a concept we deliberately no longer model. The Token is skipped
+ * - `retired`: a concept we deliberately no longer model. The Token is skipped
  *   and reported, never dropped in silence.
  */
 export type StandardTypeResolution =
@@ -26,7 +26,7 @@ export type StandardTypeResolution =
   | { readonly kind: 'retired'; readonly reason: string };
 
 /**
- * THE alias table — every foreign `$type` spelling the importer accepts, in one
+ * THE alias table: every foreign `$type` spelling the importer accepts, in one
  * place.
  *
  * Three ecosystems write the same concept three ways: Tokens Studio uses
@@ -34,7 +34,7 @@ export type StandardTypeResolution =
  * uses kebab-case (`border-radius`, `stroke-width`), DTCG uses singular
  * camelCase and collapses most lengths into `dimension`. Our canonical
  * vocabulary is camelCase, and each type's own EMIT spelling lives on its
- * registry definition (`standard.dtcgType`) — this table is the IMPORT
+ * registry definition (`standard.dtcgType`). This table is the IMPORT
  * direction and only ever names spellings that are not already canonical.
  *
  * The registry compiler validates it: every named type must exist, no spelling

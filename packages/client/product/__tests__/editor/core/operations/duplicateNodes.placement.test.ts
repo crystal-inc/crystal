@@ -11,8 +11,8 @@ import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
- * ⌘D places each copy DIRECTLY AFTER its original — next in an auto layout
- * flow (right of it horizontally), one step above it in z-order elsewhere —
+ * ⌘D places each copy DIRECTLY AFTER its original (next in an auto layout
+ * flow (right of it horizontally), one step above it in z-order elsewhere)
  * never at the end of the parent. One undo entry; the copies are selected.
  */
 

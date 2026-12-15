@@ -10,9 +10,9 @@ import { PROPERTY_TARGET } from '../propertyTargets';
  * Reactive appearance bindings for a selection.
  *
  * Read fields return `WithMixed<T> | undefined`:
- * - `undefined` — empty selection (no node to read from).
- * - `MIXED` — values differ across the selection.
- * - `T` — the common value (also the only result for a single-id selection).
+ * - `undefined`: empty selection (no node to read from).
+ * - `MIXED`: values differ across the selection.
+ * - `T`: the common value (also the only result for a single-id selection).
  *
  * Writes fan out as exact semantic property intents. The opacity scrub previews
  * live on the LocalScene overlay and collapses to one undo entry on release;

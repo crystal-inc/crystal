@@ -52,7 +52,7 @@ interface Fixture {
   readonly ctx: SharedEngineContext;
   readonly presence: () => GesturePresence | null;
   readonly modifiers: ModifierCall[];
-  /** `internedId` for a string id, minted on first sight — as the serializer does. */
+  /** `internedId` for a string id, minted on first sight, as the serializer does. */
   readonly internedId: (id: string) => number;
   /** Push the current presence frame through the real bridge. */
   readonly applyPresence: () => void;
@@ -184,7 +184,7 @@ function soleGhostId(f: Fixture): string {
   return ghosts[0]!;
 }
 
-describe('presence modifier resolvers — an Option-drag copy is carried, not left on its source', () => {
+describe('presence modifier resolvers: an Option-drag copy is carried, not left on its source', () => {
   it('emits a translation modifier for a ROOT-level ghost copy', () => {
     const f = fixture(['r1']);
     const session = startCanvasNodeDrag(f.ctx, {

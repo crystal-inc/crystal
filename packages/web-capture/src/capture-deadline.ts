@@ -1,7 +1,7 @@
 import { CaptureTimeoutError } from './capture-host';
 
 /**
- * Settle with `work`, or reject with `signal.reason` the moment `signal` aborts — whichever comes
+ * Settle with `work`, or reject with `signal.reason` the moment `signal` aborts: whichever comes
  * first. The abandoned `work` keeps running; the caller owns tearing down whatever it runs on (the
  * capture closes its browser on the same signal, which rejects every pending Playwright call).
  */

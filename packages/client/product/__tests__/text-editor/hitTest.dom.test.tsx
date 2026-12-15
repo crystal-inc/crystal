@@ -129,7 +129,7 @@ function firePointer(
   y: number,
   opts: PointerEventInit = {},
 ): Event {
-  // jsdom has no native PointerEvent constructor in some configurations —
+  // jsdom has no native PointerEvent constructor in some configurations:
   // fall back to a plain Event with the relevant fields tacked on.
   const PE = (globalThis as { PointerEvent?: typeof PointerEvent })
     .PointerEvent;

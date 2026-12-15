@@ -75,7 +75,6 @@ test('MCP image output keeps image bytes and exposes a file and resource on its 
     });
     assert.ok(['number', 'string'].includes(typeof calls[0]?.request?.id));
     assert.deepEqual(result.content[0], image);
-    assert.deepEqual(result.structuredContent, { width: 1 });
     const pathText = result.content.find((item) => item.type === 'text');
     assert.ok(pathText?.type === 'text');
     assert.ok(pathText.text.startsWith('Image file: '));
@@ -85,6 +84,11 @@ test('MCP image output keeps image bytes and exposes a file and resource on its 
     const link = result.content.find((item) => item.type === 'resource_link');
     assert.ok(link?.type === 'resource_link');
     assert.equal(link.mimeType, image.mimeType);
+    // A client that shows structured output in place of the text still gets each file's path.
+    assert.deepEqual(result.structuredContent, {
+      width: 1,
+      artifacts: [{ path, uri: link.uri, mimeType: image.mimeType }],
+    });
     const resource = await first.readResource({ uri: link.uri });
     assert.deepEqual(resource.contents, [
       { uri: link.uri, mimeType: image.mimeType, blob: image.data },
@@ -116,6 +120,7 @@ test('MCP exported PDF output becomes a file and a resource, never inline bytes'
       ...base,
       async call() {
         return {
+          structuredContent: { files: [] },
           content: [
             { type: 'text', text: '{"files":[]}' },
             {
@@ -157,6 +162,10 @@ test('MCP exported PDF output becomes a file and a resource, never inline bytes'
     const link = result.content.find((item) => item.type === 'resource_link');
     assert.ok(link?.type === 'resource_link');
     assert.equal(link.mimeType, 'application/pdf');
+    assert.deepEqual(result.structuredContent, {
+      files: [],
+      artifacts: [{ path, uri: link.uri, mimeType: 'application/pdf' }],
+    });
     assert.deepEqual((await client.readResource({ uri: link.uri })).contents, [
       { uri: link.uri, mimeType: 'application/pdf', blob: pdf },
     ]);

@@ -8,11 +8,11 @@ import { CodeProjectWorkspaceAttachment } from '@/features/editor/core/code-proj
 const mock = vi.hoisted(() => ({
   doc: null as WorkspaceDoc | null,
   principal: 'alice',
-  open: vi.fn(() => true),
-  /** `null`: Spaces on, the preview opens in a tab. */
-  external: vi.fn((..._args: unknown[]): Promise<unknown> | null => null),
+  /** `null`: this host has no browser to open the preview with. */
+  open: vi.fn((..._args: unknown[]): Promise<unknown> | null =>
+    Promise.resolve({ ok: true, url: 'http://localhost:5173/' }),
+  ),
   unregister: vi.fn(),
-  opened: vi.fn(),
   register: vi.fn(),
   contextKey: 'canvas',
   /** Overrides the current document; `undefined` means the attached one. */
@@ -24,7 +24,6 @@ vi.mock('@/features/editor/core/hooks/useEditorTabs', () => ({
     controller: {
       getSnapshot: () => ({ contextWorkspaceKey: mock.contextKey }),
     },
-    previews: { entry: () => ({ opened: mock.opened }) },
   }),
 }));
 vi.mock('@/features/editor/core/workspace/workspaceViewIdentity', () => ({
@@ -33,7 +32,6 @@ vi.mock('@/features/editor/core/workspace/workspaceViewIdentity', () => ({
 vi.mock('@/features/editor/core/hooks/useEditorTabActions', () => ({
   useEditorTabActions: () => ({
     openCodeProject: mock.open,
-    openCodeProjectExternally: mock.external,
   }),
 }));
 vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
@@ -64,7 +62,6 @@ afterEach(async () => {
   cleanup();
   await mock.doc?.destroy();
   vi.clearAllMocks();
-  mock.external.mockImplementation(() => null);
   mock.principal = 'alice';
   mock.contextKey = 'canvas';
   mock.current = undefined;
@@ -91,20 +88,21 @@ const project: CodeProject = {
   directory: '/local/project',
   status: 'ready',
 };
-it('opens the preview through the tab actions and records it', async () => {
+it('answers only once the system browser opened the preview', async () => {
   const f = await attach();
   expect(mock.register).toHaveBeenCalledWith(
     'canvas',
     'alice',
     expect.any(Function),
   );
-  f.open(project, new AbortController().signal);
-  expect(mock.open).toHaveBeenLastCalledWith({
-    id: 'project',
-    name: 'Storefront',
-    workspaceId: 'canvas',
-  });
-  expect(mock.opened).toHaveBeenLastCalledWith(project);
+  await expect(
+    f.open(project, new AbortController().signal),
+  ).resolves.toBeUndefined();
+  expect(mock.open).toHaveBeenLastCalledWith(
+    { id: 'project', name: 'Storefront', workspaceId: 'canvas' },
+    project,
+    expect.any(AbortSignal),
+  );
   f.unmount();
   expect(mock.unregister).toHaveBeenCalledOnce();
 });
@@ -131,55 +129,37 @@ it('rejects cross-workspace results, cancelled callbacks, another tab context, a
   expect(mock.open).not.toHaveBeenCalled();
 });
 
-it('reports a preview the tab actions could not open and records nothing', async () => {
+it('reports a preview this host cannot open', async () => {
   const f = await attach();
-  mock.open.mockReturnValueOnce(false);
+  mock.open.mockReturnValueOnce(null);
   expect(() => f.open(project, new AbortController().signal)).toThrow(
     'The project preview could not be opened.',
   );
-  expect(mock.opened).not.toHaveBeenCalled();
 });
 
-it('without Spaces, answers only once the system browser opened the preview', async () => {
-  const f = await attach();
-  mock.external.mockReturnValueOnce(
-    Promise.resolve({ ok: true, url: 'http://localhost:5173/' }),
-  );
-  await expect(
-    f.open(project, new AbortController().signal),
-  ).resolves.toBeUndefined();
-  expect(mock.external).toHaveBeenCalledWith(
-    { id: 'project', name: 'Storefront', workspaceId: 'canvas' },
-    project,
-    expect.any(AbortSignal),
-  );
-  expect(mock.open).not.toHaveBeenCalled();
-  expect(mock.opened).not.toHaveBeenCalled();
-});
-
-it('without Spaces, reports a start that failed, timed out or was refused', async () => {
+it('reports a start that failed, timed out or was refused', async () => {
   const f = await attach();
   for (const reason of ['start-failed', 'start-timeout', 'not-loopback'])
-    mock.external.mockReturnValueOnce(Promise.resolve({ ok: false, reason }));
+    mock.open.mockReturnValueOnce(Promise.resolve({ ok: false, reason }));
   for (let i = 0; i < 3; i++)
     await expect(f.open(project, new AbortController().signal)).rejects.toThrow(
       'The project preview could not be opened.',
     );
 });
 
-it('without Spaces, stops waiting when the request is cancelled', async () => {
+it('stops waiting when the request is cancelled', async () => {
   const f = await attach();
-  mock.external.mockReturnValueOnce(new Promise(() => undefined));
+  mock.open.mockReturnValueOnce(new Promise(() => undefined));
   const controller = new AbortController();
   const opening = f.open(project, controller.signal);
   controller.abort(new Error('cancelled'));
   await expect(opening).rejects.toThrow('cancelled');
 });
 
-it('without Spaces, rejects a request cancelled while its opening was handed out', async () => {
+it('rejects a request cancelled while its opening was handed out', async () => {
   const f = await attach();
   const controller = new AbortController();
-  mock.external.mockImplementationOnce(() => {
+  mock.open.mockImplementationOnce(() => {
     controller.abort(new Error('cancelled'));
     return new Promise(() => undefined);
   });

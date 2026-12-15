@@ -9,15 +9,15 @@ interface TokenSetJsonModalProps {
   onClose: () => void;
 }
 
-/** Height of the surface — a JSON document is long, so the pane scrolls. */
+/** Height of the surface: a JSON document is long, so the pane scrolls. */
 const JSON_MODAL_STYLE = { height: 520 } as const;
 
 /**
  * The JSON view's host: a centered modal reached from the panel's tools menu.
  *
  * The tools menu is where the whole-document Token verbs live, and reading a
- * Set as DTCG is one of them. Centered rather than anchored — this is a
- * document to read, not a control anchored to the row that opened it — so the
+ * Set as DTCG is one of them. Centered rather than anchored (this is a
+ * document to read, not a control anchored to the row that opened it) so the
  * dialog takes no `anchor` and is therefore not draggable.
  */
 export function TokenSetJsonModal({

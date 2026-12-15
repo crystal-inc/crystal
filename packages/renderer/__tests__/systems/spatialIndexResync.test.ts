@@ -1,9 +1,9 @@
 /**
- * SpatialIndexSystem — the whole-scene resync that follows `init`.
+ * SpatialIndexSystem: the whole-scene resync that follows `init`.
  *
  * `init` bulk-loads every box so the index answers queries before the first
  * frame, and the engine's first frame is a whole-scene resync. That frame
- * used to bulk-load every box again — every instance root resolved again —
+ * used to bulk-load every box again, every instance root resolved again,
  * though nothing but derived geometry can differ from the build `init` just
  * made. These tests hold the resync to the subtrees an overlay settles, and
  * hold its result to what a full rebuild produces.
@@ -202,7 +202,7 @@ function setup() {
   };
 }
 
-/** Every stored box, exactly — the comparison a full rebuild must pass. */
+/** Every stored box, exactly: the comparison a full rebuild must pass. */
 function contents(index: SpatialIndex) {
   const items = (
     index as unknown as {

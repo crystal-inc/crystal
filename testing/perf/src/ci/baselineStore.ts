@@ -5,7 +5,7 @@
  * Stored as `baselines/<sha>.json` on a dedicated orphan branch rather than `actions/cache`:
  * cache entries evict after 7 days/LRU, but a baseline must stay addressable by SHA
  * indefinitely for a later re-diff against whichever ancestor actually has one. This module
- * owns the FORMAT and the LOOKUP only — committing/pushing to the orphan branch is a
+ * owns the FORMAT and the LOOKUP only: committing/pushing to the orphan branch is a
  * separate workflow (see `cli/recordBaseline.ts`).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ import { canonicalJsonStringify } from '@repo/shared';
 import type { PerfResult } from '../metrics/result';
 import { PERF_HARNESS_VERSION } from '../version';
 
-/** One commit's complete recorded run — every `PerfResult` `runAll` produced,
+/** One commit's complete recorded run: every `PerfResult` `runAll` produced,
  *  addressed by the commit it was measured at. */
 export interface BaselineRecord {
   sha: string;
@@ -28,7 +28,7 @@ export interface BaselineRecord {
 const BASELINES_DIR = 'baselines';
 
 /** Where a commit's baseline lives, relative to the orphan branch's checkout root. Pure
- *  string function — callers join this against their own checkout path to read/write. */
+ *  string function: callers join this against their own checkout path to read/write. */
 export function baselinePath(sha: string): string {
   return `${BASELINES_DIR}/${sha}.json`;
 }
@@ -41,7 +41,7 @@ export function serializeBaseline(record: BaselineRecord): string {
 
 /**
  * The inverse of `serializeBaseline`. Validates the record's own three fields, failing
- * loudly at load time; individual `PerfResult` entries are NOT re-validated — they were
+ * loudly at load time; individual `PerfResult` entries are NOT re-validated. They were
  * written by this package's own `serializeBaseline`. The orphan branch keeps every
  * `baselines/<sha>.json` forever, so an ancestor walk can legitimately land on a file
  * written months and several schema versions ago: a foreign `harnessVersion` is refused
@@ -77,7 +77,7 @@ export function parseBaseline(text: string): BaselineRecord {
 }
 
 /** Writes `record` to its `baselinePath`, creating the containing directory if needed, and
- *  returns the path written — the one piece of filesystem I/O this module owns. */
+ *  returns the path written: the one piece of filesystem I/O this module owns. */
 export function writeBaselineFile(record: BaselineRecord): string {
   const path = baselinePath(record.sha);
   mkdirSync(dirname(path), { recursive: true });
@@ -87,7 +87,7 @@ export function writeBaselineFile(record: BaselineRecord): string {
 
 /**
  * The nearest SHA in `candidates` (nearest-first ancestor chain) that `exists` reports a
- * baseline for, paired with how many steps away it was — `null` if none do. `distance`
+ * baseline for, paired with how many steps away it was: `null` if none do. `distance`
  * matters: a fallback past the merge-base means intervening commits could have moved
  * counters the comparison would otherwise blame on this pull request.
  */

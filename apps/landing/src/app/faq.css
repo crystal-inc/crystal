@@ -1,0 +1,139 @@
+/* ——— FAQ (faq-section.tsx): the intro (.section-intro) over the questions,
+   which stand in two columns of keys in the landing's material
+   (landing-section.css). Each question closes on a small round key with a
+   plus, which turns into a cross as the key rises and its answer opens. */
+
+.faq-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px;
+  interpolate-size: allow-keywords;
+}
+
+.faq-column {
+  display: grid;
+  gap: 8px;
+}
+
+.faq-item {
+  border-radius: 16px;
+  background: var(--object-face);
+  box-shadow: var(--object-rest);
+  transition: box-shadow 200ms var(--motion-out);
+}
+
+.faq-item[open] {
+  box-shadow: var(--object-raised);
+}
+
+.faq-item summary {
+  display: flex;
+  min-height: 60px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 14px 0 22px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-item h3 {
+  margin: 0;
+  color: #0a0a0d;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.012em;
+}
+
+/* The plus, on a small key of the page's grey; open, a cross in ink. */
+.faq-toggle {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 999px;
+  background: #f2f2f2;
+  transition:
+    background-color 200ms ease,
+    transform 260ms var(--motion-out);
+}
+
+.faq-toggle::before,
+.faq-toggle::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: #0a0a0d;
+  content: '';
+  translate: -50% -50%;
+}
+
+.faq-toggle::after {
+  rotate: 90deg;
+}
+
+.faq-item[open] .faq-toggle {
+  background: linear-gradient(180deg, #424245 0%, #0a0a0d 100%);
+  transform: rotate(45deg);
+}
+
+.faq-item[open] .faq-toggle::before,
+.faq-item[open] .faq-toggle::after {
+  background: #ffffff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .faq-item:not([open]) summary:hover .faq-toggle {
+    background: #e9e9eb;
+  }
+}
+
+.faq-item summary:focus-visible {
+  border-radius: 16px;
+}
+
+.faq-item p {
+  max-width: 60ch;
+  margin: 0;
+  padding: 0 22px 20px;
+  color: #6b6b74;
+  font-size: 15px;
+  line-height: 1.55;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+
+/* The answer slides open where the browser can animate to auto. */
+.faq-item::details-content {
+  overflow: hidden;
+  block-size: 0;
+  transition:
+    block-size 260ms var(--motion-out),
+    content-visibility 260ms allow-discrete;
+}
+
+.faq-item[open]::details-content {
+  block-size: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .faq-item::details-content,
+  .faq-toggle {
+    transition: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .faq-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

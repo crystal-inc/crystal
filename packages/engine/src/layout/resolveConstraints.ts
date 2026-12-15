@@ -12,7 +12,7 @@ export interface ConstraintChildInput {
   constraints: ConstraintsComponent;
 }
 
-/** A LOCAL transform patch — only the axes/keys that actually change are present. */
+/** A LOCAL transform patch: only the axes/keys that actually change are present. */
 export interface ConstraintPatch {
   x?: number;
   y?: number;
@@ -23,11 +23,11 @@ export interface ConstraintPatch {
 /**
  * Resolve ONE axis. `old0`/`new0` are the frame's old/new inner extent on that
  * axis; `pos`/`size` are the child's LOCAL position/size on that axis. Returns
- * only the keys (`pos` and/or `size`) that CHANGE — an unchanged axis yields `{}`
+ * only the keys (`pos` and/or `size`) that CHANGE: an unchanged axis yields `{}`
  * so the caller emits an idempotent (empty-when-nothing-moved) patch.
  *
  * `old0 === 0` guard: scale (÷old0) and stretch (distributes over the old extent)
- * would divide by / lean on zero — fall back to `min` (leave the child untouched).
+ * would divide by / lean on zero; fall back to `min` (leave the child untouched).
  */
 function resolveAxis(
   value: ConstraintValue,
@@ -40,7 +40,7 @@ function resolveAxis(
 
   switch (value) {
     case 'min':
-      // Left/top margin fixed, right/bottom floats — no change.
+      // Left/top margin fixed, right/bottom floats: no change.
       return {};
     case 'max': {
       // Right/bottom margin fixed.

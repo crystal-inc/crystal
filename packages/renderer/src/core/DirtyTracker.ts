@@ -22,7 +22,7 @@ import {
 export const ALL_SENTINEL = '__all__';
 
 /**
- * Told, per call, who asked for a whole-scene resync — the string a
+ * Told, per call, who asked for a whole-scene resync: the string a
  * {@link DirtyTracker.markAll} caller passed.
  *
  * Typed as a plain string rather than the renderer's `WakeSource` union so this
@@ -308,14 +308,14 @@ export class DirtyTracker {
         this._background = true;
         this.lastBgOverride = bgOverride;
       }
-      // Local presence — gestures write a fresh GesturePresence object on each
+      // Local presence: gestures write a fresh GesturePresence object on each
       // change, so reference equality is a reliable dirty signal.
       const local = this.presenceProvider.getLocalPresence();
       if (local !== this.lastLocalPresence) {
         this._presence = true;
         this.lastLocalPresence = local;
       }
-      // Remote presences — compare map reference + size. A new map indicates
+      // Remote presences: compare map reference + size. A new map indicates
       // structural change; same reference with a new size indicates in-place
       // mutation (future-proofing for awareness adapters).
       const remote = this.presenceProvider.getRemotePresences();
@@ -419,7 +419,7 @@ export class DirtyTracker {
   }
 
   /**
-   * True if any internal flag/node set is non-empty — i.e. a `markAll()`,
+   * True if any internal flag/node set is non-empty, i.e. a `markAll()`,
    * `markNode()`, or a `poll()` has queued work that has not yet been
    * `flush()`ed. The render-on-demand loop reads this to decide whether to
    * stay awake one more frame: a `markAll()` fired DURING a frame (for example,
@@ -486,7 +486,7 @@ export class DirtyTracker {
   /**
    * Queue a WHOLE-SCENE resync.
    *
-   * @param source who asked, for the profiler's wake attribution — the callers
+   * @param source who asked, for the profiler's wake attribution: the callers
    *   are not equivalent (a context restore has nothing narrower to ask for; an
    *   overlay change that already holds its affected ids does). Callers that
    *   name nothing land in `unattributed`, which is a missing literal rather

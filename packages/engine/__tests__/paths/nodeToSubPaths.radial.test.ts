@@ -4,7 +4,7 @@ import { createNode } from '../../src/nodes/factory';
 import { nodeToSubPaths } from '../../src/paths/geometry';
 import { buildRadialContour } from '../../src/geometry/radialShape';
 
-describe('nodeToSubPaths — radial primitive (derived via the 4.1 kernel)', () => {
+describe('nodeToSubPaths: radial primitive (derived via the 4.1 kernel)', () => {
   it('retains non-radial primitive conversion for export and boolean consumers', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 80, height: 40, rotation: 0 },

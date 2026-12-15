@@ -10,12 +10,12 @@ import { targetKindsFor } from '../../capabilities/descriptor';
 
 /**
  * The EXPORT capability (layer D, neutral). Wraps a host-injected {@link ExportPort}
- * (the host implements it over X1 — the `@repo/engine/svg-export` serializer — for
+ * (the host implements it over X1, the `@repo/engine/svg-export` serializer, for
  * `svg`, and render-core for `png`/`jpg`/`pdf`) into the
  * plugin-facing {@link PluginExport} the figma / penpot NODE façades reach through
  * `node.exportAsync` / `shape.export`.
  *
- * NEUTRAL by construction — no `@repo/*` import. The only work here is a
+ * NEUTRAL by construction: no `@repo/*` import. The only work here is a
  * NEVER-SILENT empty guard: a port that resolves an empty string / zero-byte buffer
  * (an unknown/retired node id, an empty bake) REJECTS with a typed
  * {@link ExportEmptyError} rather than handing the caller a silent empty result.
@@ -36,7 +36,7 @@ export class ExportEmptyError extends Error {
 }
 /**
  * The host port the export capability drives. `svg` → a STRING (X1's serializer);
- * `png`/`jpg`/`pdf` → BYTES (render-core). The SDK never calls wasm directly —
+ * `png`/`jpg`/`pdf` → BYTES (render-core). The SDK never calls wasm directly:
  * the host injects this port exactly as the runtime-host spec routes `exportNode`.
  */
 export interface ExportPort {

@@ -75,19 +75,6 @@ export interface SelectionColor {
   readonly occurrences: readonly SelectionColorOccurrence[];
 }
 
-/** Slot identity for keeping an edited row mounted while its paint changes. */
-export function selectionColorOccurrenceKey(
-  occurrence: SelectionColorOccurrence,
-): string {
-  return canonicalJsonStringify([
-    sceneTargetKey(occurrence.target),
-    occurrence.kind,
-    occurrence.kind === 'collection'
-      ? [occurrence.collection, occurrence.itemId]
-      : [occurrence.itemId, occurrence.range],
-  ]);
-}
-
 export function selectionColorOccurrenceMatches(
   a: SelectionColorOccurrence,
   b: SelectionColorOccurrence,
@@ -237,7 +224,7 @@ function sourceIdentity(
 /**
  * A cheap partition of color identity: equal identities always share it, so
  * only rows inside one bucket are compared field by field. The full canonical
- * key is built once per distinct color, never per occurrence — a large
+ * key is built once per distinct color, never per occurrence: a large
  * selection repeats a handful of colors across every layer it holds.
  */
 function colorBucket(

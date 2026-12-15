@@ -15,7 +15,7 @@ export interface TokenSetFilter {
   /** The narrowed participating Set, or `null` for the effective list. */
   readonly filterSetId: string | null;
   readonly setFilter: (setId: string | null) => void;
-  /** The explicit last pick, or `null` — never the first-Set fallback. */
+  /** The explicit last pick, or `null`, never the first-Set fallback. */
   readonly lastUsedSetId: string | null;
 }
 

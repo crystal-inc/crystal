@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import { repoRoot } from '../../config/createWdioConfig.ts';
 import { config } from '../../config/targets/macosEmbedded.ts';
+import { nativeBackgroundMode } from '../../config/nativeBackground.ts';
 import { NATIVE_E2E_APP_BUNDLE_PATH } from '../../config/nativeE2EArtifact.ts';
 import { createTargetExecutionPlan } from '../../config/executionPlan.ts';
 import {
@@ -17,6 +18,8 @@ import {
 import { MACOS_EMBEDDED_PROFILE } from '../../harness/core/runtime/automationProfile.ts';
 import { EmbeddedLocatorService } from '../../services/embeddedWebdriver/EmbeddedLocatorService.ts';
 import { MACOS_TARGET } from '../../harness/core/runtime/target.ts';
+
+const mode = nativeBackgroundMode();
 
 const EMBEDDED_EDITOR_SPECS = [
   'specs/editor/auto-layout/auto-layout.conformance.e2e.ts',
@@ -189,15 +192,46 @@ test('macOS embedded services use the WDIO runtime-compatible tuple form', () =>
 test('macOS embedded exposes startup failures and ignores persisted AppKit window state', () => {
   assert.deepEqual(findTauriServiceOptions(config.services ?? []), {
     appArgs: ['-ApplePersistenceIgnoreState', 'YES'],
+    env: {
+      CRYSTAL_E2E_BACKGROUND: mode.background ? '1' : '0',
+      CRYSTAL_E2E_VOLATILE_SESSION: mode.volatileSession ? '1' : '0',
+    },
     captureBackendLogs: true,
     driverProvider: 'embedded',
   });
 });
 
-test('macOS embedded activates the same packaged app used by Tauri', () => {
-  assert.deepEqual(findNativeRuntimeServiceOptions(config.services ?? []), {
-    applicationPath: NATIVE_E2E_APP_BUNDLE_PATH,
+test('macOS embedded only activates the packaged app in foreground mode', () => {
+  assert.deepEqual(
+    findNativeRuntimeServiceOptions(config.services ?? []),
+    mode.background ? {} : { applicationPath: NATIVE_E2E_APP_BUNDLE_PATH },
+  );
+});
+
+test('background mode is opt-in, and a volatile session only applies to it', () => {
+  assert.deepEqual(nativeBackgroundMode({}), {
+    background: false,
+    volatileSession: false,
   });
+  assert.deepEqual(
+    nativeBackgroundMode({ CRYSTAL_E2E_VOLATILE_SESSION: '1' }),
+    { background: false, volatileSession: false },
+  );
+  assert.deepEqual(nativeBackgroundMode({ CRYSTAL_E2E_BACKGROUND: '0' }), {
+    background: false,
+    volatileSession: false,
+  });
+  assert.deepEqual(nativeBackgroundMode({ CRYSTAL_E2E_BACKGROUND: '1' }), {
+    background: true,
+    volatileSession: false,
+  });
+  assert.deepEqual(
+    nativeBackgroundMode({
+      CRYSTAL_E2E_BACKGROUND: '1',
+      CRYSTAL_E2E_VOLATILE_SESSION: '1',
+    }),
+    { background: true, volatileSession: true },
+  );
 });
 
 test('macOS embedded execution points Tauri at the release-derived worktree app', () => {

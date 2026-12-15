@@ -66,8 +66,8 @@ function flattenInto(
  * The single SVG path for web-import: shared by an inline `<svg>` element
  * (`kind: 'svg'`, markup on the layer) and an SVG used as an image
  * (`<img src="*.svg">` / CSS `background:url(*.svg)`, markup decoded from the
- * asset data URL). Both reuse the engine's existing `parseSvg` — the same
- * importer behind drag-drop + clipboard — so there is exactly ONE SVG decoder in
+ * asset data URL). Both reuse the engine's existing `parseSvg`, the same
+ * importer behind drag-drop + clipboard, so there is exactly ONE SVG decoder in
  * the codebase. The captured rect is handed to `parseSvg` as a size override so
  * viewBox geometry scales to the on-page render size, not the SVG's intrinsic
  * size.

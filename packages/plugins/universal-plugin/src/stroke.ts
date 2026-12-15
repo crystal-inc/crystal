@@ -5,7 +5,7 @@ export type StrokeCap = 'butt' | 'round' | 'square';
 
 /**
  * Independent stroke widths per rectangular edge (a per-side border), in the
- * canonical `top / right / bottom / left` order. Self-contained by design — the
+ * canonical `top / right / bottom / left` order. Self-contained by design: the
  * SDK is dependency-free, so this mirrors `@repo/shared`'s `SideValues<number>`
  * by STRUCTURE only, never by import.
  */
@@ -23,7 +23,7 @@ export interface Stroke {
   /**
    * The uniform / effective stroke width. Always present; when {@link perSideWidth}
    * overrides it, this stays the effective scalar (a host that can't hold per-side
-   * widths collapses to `width` — or the max side — with a loud degrade).
+   * widths collapses to `width`, or the max side, with a loud degrade).
    */
   width: number;
   align?: 'inside' | 'outside' | 'center';

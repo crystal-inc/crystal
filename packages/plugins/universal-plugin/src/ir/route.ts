@@ -114,7 +114,7 @@ const CONFIG_OPERATION_FACTORIES = {
   (ref: NodeId, value: unknown, field: string) => Operation
 >;
 
-/** Thrown when a create-config / staged field can't be mapped to an operation — never silent. */
+/** Thrown when a create-config / staged field can't be mapped to an operation, never silent. */
 export class InvalidConfigFieldError extends Error {
   // Explicit field (not a parameter property) so the file stays erasable-syntax
   // clean for apps that consume the SDK as SOURCE (`erasableSyntaxOnly`).
@@ -129,7 +129,7 @@ export class InvalidConfigFieldError extends Error {
 /**
  * The SINGLE field → `Operation` routing point, shared by `configToOps` (create
  * path), the recorder's staged setter (post-create tweaks), AND the backend
- * engine's create-config recursion. Lives in `ir/` — the neutral core — so the
+ * engine's create-config recursion. Lives in `ir/`, the neutral core, so the
  * host-agnostic backend engine can reach it without importing the (frontend)
  * create-config machinery.
  *
@@ -166,7 +166,7 @@ export function routeSetOp(
  * row, so they can't be routed by field name. The façade's `setProperties` /
  * `setVariantProperty` (via the recorder's `setComponentProperty` handle method)
  * constructs the op through this ONE factory, keeping op literals out of the
- * recorder — the same single-op-construction discipline `routeSetOp` gives the
+ * recorder: the same single-op-construction discipline `routeSetOp` gives the
  * field path.
  */
 export function componentPropertyOp(

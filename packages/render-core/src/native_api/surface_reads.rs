@@ -1,7 +1,7 @@
 //! Pixel read-backs that must sample SETTLED pixels, answered without blocking
 //! the render thread. A read arriving while work is owed (tiles, a settle
-//! window) is parked here and answered once the loop's own frames reach rest —
-//! or at its deadline with whatever the screen holds — while input keeps flowing.
+//! window) is parked here and answered once the loop's own frames reach rest,
+//! or at its deadline with whatever the screen holds, while input keeps flowing.
 use std::collections::VecDeque;
 
 use super::messages::Msg;

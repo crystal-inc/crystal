@@ -16,8 +16,8 @@ import {
   waitForTokenBinding,
 } from './_tokensTestKit.ts';
 
-describe('editor tokens — binding lifecycle', () => {
-  it('TOK-INSP-001 — binds, undoes, detaches and creates from a property; applies color to a selection', async () => {
+describe('editor tokens: binding lifecycle', () => {
+  it('TOK-INSP-001: binds, undoes, detaches and creates from a property; applies color to a selection', async () => {
     await runTokensCase(async (harness) => {
       await prepareTokensLibrary(harness);
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);

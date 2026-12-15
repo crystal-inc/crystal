@@ -16,6 +16,7 @@ import {
   projectSelectedTargets,
   projectSelectionEligibility,
   resolveSelectedInstanceTargets,
+  resolveSelectionEditDecision,
   selectedNodeIds,
 } from '../../src/selection/projectSceneSelection';
 import {
@@ -166,5 +167,33 @@ describe('renderer scene selection projection', () => {
     expect(resolveSelectedInstanceTargets(selection, read)).toEqual([
       expectedRoot,
     ]);
+  });
+});
+
+describe('resolveSelectionEditDecision', () => {
+  it('refuses a command on a layer inside a locked frame unless it edits only the lock', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createTestNode('frame'), id: 'frame' });
+    graph.addNode({ ...createTestNode('rect'), id: 'child' }, 'frame');
+    const read = {
+      pageId: 'page',
+      graph,
+      components: createTestComponentIndex(graph),
+    };
+    const target = nodeTarget('child');
+    const selection = { targets: new Map([[sceneTargetKey(target), target]]) };
+
+    expect(resolveSelectionEditDecision(selection, read)).toEqual({
+      enabled: true,
+    });
+    graph.updateComponent('frame', 'appearance', { locked: true });
+    // A nudge, a delete: any command from the canvas leaves it alone.
+    expect(resolveSelectionEditDecision(selection, read)).toEqual({
+      enabled: false,
+      reason: 'locked',
+    });
+    expect(resolveSelectionEditDecision(selection, read, false, true)).toEqual(
+      { enabled: true },
+    );
   });
 });

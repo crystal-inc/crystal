@@ -1,19 +1,19 @@
-//! Production text painting (phase 5, B.1) — the SPEED MECHANISM.
+//! Production text painting (phase 5, B.1): the SPEED MECHANISM.
 //!
 //! The hard invariant of this module is the LAYOUT-vs-PAINT split:
 //!
-//!   * `layout_text(...)` is EXPENSIVE — it builds + lays out one `SkParagraph`
+//!   * `layout_text(...)` is EXPENSIVE: it builds + lays out one `SkParagraph`
 //!     per logical paragraph (HarfBuzz shaping + ICU line breaking). It runs in
 //!     the `render()` PRE-PASS, ONCE per node, only when that node's cache is
 //!     missing or stale (its content version or its layout box width changed).
 //!     The result is a `CachedText` keyed by node id in the render-side cache.
 //!
-//!   * `paint_text(...)` is CHEAP and runs PER DIRTY TILE — it ONLY calls
+//!   * `paint_text(...)` is CHEAP and runs PER DIRTY TILE. It ONLY calls
 //!     `paragraph.paint()` on the already-laid-out paragraphs (reusing cached
 //!     glyph blobs). It NEVER lays out. The tile clip discards off-tile parts.
 //!
 //! This split is what keeps text fast: shaping is paid once, painting is paid
-//! per tile but is just a blob blit. Getting this split right is foundational —
+//! per tile but is just a blob blit. Getting this split right is foundational:
 //! every later Part-B task builds on it.
 //!
 //! TWIN INVARIANT: the cached `Paragraph` is a Skia handle, so `CachedText`
@@ -67,11 +67,11 @@ pub use runs::{paragraph_text, positioned_runs, PositionedRun};
 pub use snapshot::{serialize_layout_snapshot, LAYOUT_SNAPSHOT_VERSION};
 pub use textcase::apply_text_case;
 
-/// CP-D — a STABLE digest of a characters-override string, the second half of the
+/// CP-D: a STABLE digest of a characters-override string, the second half of the
 /// per-node override-layout cache key `(node_id, text_hash)`. Computed identically
 /// in the render PRE-PASS (which bakes the override layout) and the paint walk
 /// (which looks it up from `OverrideContext::resolve_text`), so the two can never
-/// drift — a mismatch would be a silent cache miss (base text painted instead of
+/// drift: a mismatch would be a silent cache miss (base text painted instead of
 /// the override). Two instances overriding the SAME text node with the SAME string
 /// therefore SHARE one override layout.
 pub fn override_text_hash(s: &str) -> u64 {
@@ -261,14 +261,14 @@ pub fn text_stroke(strokes: &[crate::scene::paint_data::Stroke]) -> Option<TextS
     }
 }
 
-/// CP-D — build the override `TextData` a characters-overridden text node lays out
+/// CP-D: build the override `TextData` a characters-overridden text node lays out
 /// as: the `override_str` as ONE run in the node's BASE STYLE (the node's own first
-/// paragraph's first span — font / size / weight / color / spacing / decoration),
+/// paragraph's first span: font / size / weight / color / spacing / decoration),
 /// keeping the node's container attrs (auto-resize / vertical-align / truncation /
 /// max-lines) and its first paragraph's block attrs (align / list / indent). This is
 /// the mainstream tool's TEXT-property semantic: the override replaces the WHOLE content, collapsing
 /// to one styled run. Returns `None` for a node with no paragraph/span (nothing to
-/// take a base style from) — the walk then skips the override gracefully (renders the
+/// take a base style from): the walk then skips the override gracefully (renders the
 /// base / nothing), never panics.
 pub fn override_text_data(base: &TextData, override_str: &str) -> Option<TextData> {
     let first_para = base.paragraphs.first()?;
@@ -320,11 +320,11 @@ pub struct ListPrefix {
     pub y: f32,
 }
 
-/// One self-painted underline segment for decision D5 — a run that carries an
+/// One self-painted underline segment for decision D5: a run that carries an
 /// explicit `decoration_offset`. SkParagraph has no underline-offset control, so
 /// for these runs we SUPPRESS Skia's underline and draw it ourselves at the
 /// requested offset. The geometry is computed ONCE in `layout_text` (from the
-/// run's painted rects) and only blitted as a thin rect in `paint_text` — the
+/// run's painted rects) and only blitted as a thin rect in `paint_text`: the
 /// layout-vs-paint split holds (no `get_rects_for_range` in the paint path).
 /// Coordinates are PARAGRAPH-LOCAL: x0/x1 along the inline axis, `baseline_y`
 /// the run's baseline within the paragraph; `paint_text` adds the node origin +
@@ -362,7 +362,7 @@ pub struct DecorationOverlay {
 /// the cross-paragraph PM math (`pm_start + code_unit_len` as the next
 /// paragraph's boundary) is unchanged. But for a paragraph `apply_truncation`
 /// re-fit with `set_max_lines`+ellipsis, the PAINTED text ends at the last
-/// visible line, BEFORE the source end — so a read-back query
+/// visible line, BEFORE the source end, so a read-back query
 /// (`caret_rect_for`/`selection_rects_for`) for a PM position inside the
 /// ellipsized-away tail must not index past the painted glyphs. When the
 /// paragraph was ellipsized, `painted_code_unit_len` is `Some(n)` with `n` the
@@ -377,7 +377,7 @@ pub struct DecorationOverlay {
 /// source PM text. When ANY span in the paragraph carries a length-changing
 /// transform, this is `Some(map)` where `map[source_offset] = painted_offset`
 /// (length `code_unit_len + 1`, so the trailing caret offset maps too); otherwise
-/// `None` (identity — the common case, no per-paragraph allocation).
+/// `None` (identity: the common case, no per-paragraph allocation).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParagraphPmRange {
     /// PM position of this paragraph's first source code unit.
@@ -408,7 +408,7 @@ pub struct CachedText {
     pub box_w: f32,
     /// The box HEIGHT the paragraphs were laid out at (B.8). Only consulted for
     /// `Ending` truncation (the height-fit line budget depends on it), but stored
-    /// unconditionally so the pre-pass can key staleness on it — a box-height
+    /// unconditionally so the pre-pass can key staleness on it: a box-height
     /// change re-lays-out a truncated node. Holds the effective box height
     /// (committed `s.h`, or the live modifier height during a resize gesture),
     /// not a sentinel.
@@ -428,7 +428,7 @@ pub struct CachedText {
     /// run's `TextStyle` foreground is a stroked `SkPaint`.
     /// Laid out at the SAME box width so glyph positions match `paragraphs`
     /// exactly. The stroke width baked in is `width` for center and `2×width` for
-    /// inside/outside (the doubled band is masked by the fill — see `paint_text`).
+    /// inside/outside (the doubled band is masked by the fill; see `paint_text`).
     /// `None` when no visible stroke.
     pub stroke_paragraphs: Option<Vec<Paragraph>>,
     /// Alignment of `stroke_paragraphs` relative to the glyph outline. Selects the
@@ -445,19 +445,19 @@ pub struct CachedText {
     /// Total block height of all paragraphs stacked. B.7 (vertical-align) and
     /// intrinsic geometry consume this.
     pub total_height: f32,
-    /// Max intrinsic (unwrapped) content width across all paragraphs — the width
+    /// Max intrinsic (unwrapped) content width across all paragraphs: the width
     /// the laid-out content actually occupies. Drives auto-width box sizing.
     pub content_width: f32,
     /// Self-painted underline segments for D5 offset runs (empty in the common
-    /// no-offset case — those runs use Skia's native decoration instead).
+    /// no-offset case; those runs use Skia's native decoration instead).
     pub decoration_overlays: Vec<DecorationOverlay>,
-    /// WHERE THIS NODE'S MARKS LAND — glyph ink unioned with the bands authored
+    /// WHERE THIS NODE'S MARKS LAND: glyph ink unioned with the bands authored
     /// decorations paint, node-local, measured from the LAYOUT ORIGIN (before
     /// the vertical-align shift). `None` when nothing with area is painted
     /// (empty or whitespace-only text).
     ///
     /// Computed ONCE here, at layout time, because `extended_visit` and
-    /// `get_rects_for_range` are pre-pass primitives — the paint walk, the tile
+    /// `get_rects_for_range` are pre-pass primitives: the paint walk, the tile
     /// indexer and the export framing all read it and none of them may lay out.
     /// Free to be negative and to exceed the box: legal overhang belongs outside
     /// the logical node (spec invariant 3) and this is what stops it being
@@ -490,12 +490,12 @@ pub trait TextLayoutProvider {
 
     fn layout(&self, node_id: u32) -> Option<&CachedText>;
 
-    /// CP-D — the per-(node, override-string) TEXT-OVERRIDE layout, or `None` when
+    /// CP-D: the per-(node, override-string) TEXT-OVERRIDE layout, or `None` when
     /// no override was baked for `(node_id, text_hash)` this frame. Consulted by the
     /// paint walk ONLY inside an instance's variant subtree, when a text node's
     /// `characters` ref resolves an override string (`OverrideContext::resolve_text`)
     /// whose `override_text_hash` keys this lookup. A miss falls back to `layout`
-    /// (the node's own base text) — so an un-overridden instance is unaffected,
+    /// (the node's own base text), so an un-overridden instance is unaffected,
     /// on the tile walk and in the bake alike. Default `None` keeps
     /// `EmptyTextLayoutProvider` + every non-frame provider correct without change.
     fn layout_override(&self, _node_id: u32, _key: OccurrenceTextLayoutKey) -> Option<&CachedText> {
@@ -503,7 +503,7 @@ pub trait TextLayoutProvider {
     }
 }
 
-/// A `TextLayoutProvider` that always misses — for callers with no layout cache
+/// A `TextLayoutProvider` that always misses, for callers with no layout cache
 /// to offer, which in production is a test surface rather than a paint path.
 pub struct EmptyTextLayoutProvider;
 

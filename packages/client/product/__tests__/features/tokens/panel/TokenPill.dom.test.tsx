@@ -130,6 +130,7 @@ describe('TokenPill', () => {
     expect(description(button)).toBeNull();
     await user.hover(button);
     const tooltip = await screen.findByRole('tooltip', { hidden: true });
+    expect(button.getAttribute('aria-description')).toBe(tooltip.textContent);
     expect(tooltip.textContent?.split('\n')[0]).toBe('space.md');
     expect(tooltip.textContent).toContain('Set: Core');
   });

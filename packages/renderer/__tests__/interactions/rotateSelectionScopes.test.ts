@@ -1,11 +1,11 @@
 /**
- * `rotateSelectionScopes` — WHICH FIELDS a rigid turn writes.
+ * `rotateSelectionScopes`: WHICH FIELDS a rigid turn writes.
  *
  * The rule used to be half-stated by a type: the function returned
  * `Partial<TransformSnapshot>`, a five-field relic that could not name `skew` or
  * `flipHorizontal` in the first place. That type is gone and both selection
  * gestures now speak the one patch vocabulary, so the restriction lives entirely
- * in the value — which means it has to be asserted, or a rotation that started
+ * in the value, which means it has to be asserted, or a rotation that started
  * emitting a size would go unnoticed until a polyline visibly rescaled itself
  * mid-turn.
  *
@@ -20,7 +20,7 @@ import type { Scope } from '@repo/engine/selection';
 import type { TransformComponent } from '@repo/engine/nodes';
 import { rotateSelectionScopes } from '../../src/interactions/gestures/rotateSelectionScopes';
 
-/** Two 100x100 squares under one parent, 300 apart — the pivot is the centre of
+/** Two 100x100 squares under one parent, 300 apart: the pivot is the centre of
  *  their union and therefore NEITHER member's own centre, so a turn has to move
  *  both of them. */
 const MEMBERS = [
@@ -96,7 +96,7 @@ describe('rotateSelectionScopes', () => {
       // A rigid turn leaves a member's side lengths, the angle between its axes
       // and the sign of its determinant alone, so re-emitting `width`,
       // `height`, `skew` or `flipHorizontal` writes floating-point noise into
-      // fields nobody moved — and a width off by 1e-14 rescales a polyline's
+      // fields nobody moved, and a width off by 1e-14 rescales a polyline's
       // points, which is visible on screen.
       expect([...Object.keys(patch)].sort(), `patch for '${id}'`).toEqual([
         'rotation',

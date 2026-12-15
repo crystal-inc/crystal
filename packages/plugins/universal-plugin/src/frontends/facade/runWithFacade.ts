@@ -22,7 +22,7 @@ interface MinimalBackend {
 }
 
 /**
- * The RICH read port a reading backend adds on top of {@link MinimalBackend} — the
+ * The RICH read port a reading backend adds on top of {@link MinimalBackend}: the
  * `HostBackend` a reading adapter (crystal) produces satisfies this structurally
  * (R1). The rich harness pre-loads a synchronous {@link RichReadView} off it so a
  * façade's sync getters (`node.strokes`, `node.children`, `getNodeById`) read REAL
@@ -63,7 +63,7 @@ export type SnapshotRichReadBackend = RichReadBackend & {
 };
 
 /**
- * A synchronous view over the pre-loaded rich reads — the façade's read source.
+ * A synchronous view over the pre-loaded rich reads: the façade's read source.
  * `getNode` is an id lookup over the loaded tree + selection; `findAll` filters the
  * loaded tree; `selection` is the rich selection in order.
  */
@@ -74,7 +74,7 @@ export interface RichReadView {
   readonly selection: readonly RichNodeSnapshot[];
 }
 
-/** What `buildFacade` receives — the recorder tx, the scalar read-model, and (rich runs only) the rich view. */
+/** What `buildFacade` receives: the recorder tx, the scalar read-model, and (rich runs only) the rich view. */
 export interface FacadeContext {
   tx: Tx;
   hydrated: ReadonlyMap<NodeId, NodeSnapshot>;
@@ -82,14 +82,14 @@ export interface FacadeContext {
   /** Present only on a rich run ({@link runWithFacadeRich}); absent on the one-shot sync path. */
   rich?: RichReadView;
   /**
-   * Present only on a long-lived run (the R3 session, and R2 façade tests) — the
+   * Present only on a long-lived run (the R3 session, and R2 façade tests): the
    * neutral events hub the façade's `on` / `off` / `once` bind to. Absent on the
    * one-shot sync path, so `figma.on(...)` / `penpot.on(...)` fall through to the
    * strict proxy and throw `Unimplemented` (a one-shot run has no event source).
    */
   events?: EventsHub;
   /**
-   * Present only on a long-lived SESSION run — the host-injected EXPORT capability
+   * Present only on a long-lived SESSION run: the host-injected EXPORT capability
    * the façade threads onto every node proxy (`node.exportAsync` / `shape.export`).
    * Absent on the one-shot sync path, so a node's `exportAsync` falls through to the
    * strict proxy and throws `Unimplemented` (a one-shot run has no export bridge).
@@ -104,9 +104,9 @@ const isThenable = (v: unknown): v is Promise<unknown> =>
 
 /**
  * The shared inbound harness every host facade (figma, penpot, …) runs on.
- * Mirrors `runEdit` exactly — `selection()` → `hydrate()` → `createRecorder()` →
+ * Mirrors `runEdit` exactly (`selection()` → `hydrate()` → `createRecorder()` →
  * run the plugin SYNC (a thenable return is rejected) → `revoke()` in `finally`
- * → `commit(label, drain())` — but exposes a host-shaped `facade` (built from the
+ * → `commit(label, drain())`) but exposes a host-shaped `facade` (built from the
  * recorder tx + read-model) instead of the raw `tx`.
  */
 export async function runWithFacade<F, R>(
@@ -125,7 +125,7 @@ export async function runWithFacade<F, R>(
     result = pluginFn(facade);
     if (isThenable(result)) {
       throw new Error(
-        'plugin must be synchronous — no `await` inside; do async work outside the plugin run',
+        'plugin must be synchronous: no `await` inside; do async work outside the plugin run',
       );
     }
   } finally {
@@ -136,7 +136,7 @@ export async function runWithFacade<F, R>(
 }
 
 /**
- * A rich snapshot's scalar projection — the recorder hydrates writes off these.
+ * A rich snapshot's scalar projection: the recorder hydrates writes off these.
  * Exported so the R3 session's per-action harness (`session/action.ts`) reuses
  * the SAME projection the one-shot rich path uses (no parallel copy).
  */
@@ -157,7 +157,7 @@ export const toScalarSnapshot = (r: RichNodeSnapshot): NodeSnapshot => ({
 /**
  * Pre-load the whole page tree + selection + root into a synchronous
  * {@link RichReadView}. An unmappable host paint / stroke / effect surfaces HERE as
- * a typed `Unavailable` rejection (the never-silent read degrade) — before any
+ * a typed `Unavailable` rejection (the never-silent read degrade), before any
  * façade getter is reached.
  */
 export function richViewFromSnapshot(
@@ -166,7 +166,7 @@ export function richViewFromSnapshot(
   const { all, selection, root } = snapshot;
   const byId = new Map<NodeId, RichNodeSnapshot>();
   for (const n of all) byId.set(n.id, n);
-  for (const n of selection) byId.set(n.id, n); // selection is the fresher read — it wins
+  for (const n of selection) byId.set(n.id, n); // selection is the fresher read. It wins
   if (root) byId.set(root.id, root);
   return {
     getNode: (id) => byId.get(id),
@@ -195,7 +195,7 @@ export async function loadRichView(
  * `.children`, `getNodeById`, `findAll`) reflect REAL existing-node values, and it
  * ALLOWS an async plugin (a reading plugin may `await`). The recorder is hydrated
  * off the rich tree so a plugin can still stage writes on any known node. The
- * one-shot sync `runWithFacade` is untouched — this is a separate entry point.
+ * one-shot sync `runWithFacade` is untouched. This is a separate entry point.
  */
 export async function runWithFacadeRich<F, R>(
   backend: SnapshotRichReadBackend,

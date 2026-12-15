@@ -1,5 +1,5 @@
 /**
- * The long-lived plugin SESSION (R3) — public surface.
+ * The long-lived plugin SESSION (R3): public surface.
  *
  * A one-shot `runWithFacade` run is a single sync commit. This module adds the
  * ASYNC, per-action, long-lived counterpart: `runAction` (one labeled commit per

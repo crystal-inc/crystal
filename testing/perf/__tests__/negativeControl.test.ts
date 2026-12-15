@@ -28,7 +28,7 @@ function sum(results: PerfResult[], metric: string): number {
 }
 
 /**
- * A metric that never moves is worse than none — it grants false coverage. This is the
+ * A metric that never moves is worse than none. It grants false coverage. This is the
  * committed, fast subset of a full mutation sweep: two real determinism/wiring bugs on this
  * plan would have passed every other test in this package except a check shaped like these.
  */
@@ -37,7 +37,7 @@ describe('negative control', () => {
    * CONNECTIVITY check, not a negative control: `runScenario` settles and resets counters
    * right after the scene's bulk load, before phase counting starts, so a run through it
    * reports the SAME deltaBytes for mixed-4506 as mixed-1506. This test reads
-   * `booted.counts.deltaBytes` directly, straight after `loadScene`, before any settle/reset —
+   * `booted.counts.deltaBytes` directly, straight after `loadScene`, before any settle/reset:
    * the one place scene-size cost is visible. It proves the pipeline is wired, not that this
    * metric would catch a regression (more nodes -> more bytes is almost true by construction).
    */
@@ -67,7 +67,7 @@ describe('negative control', () => {
 
   /**
    * Runs against `resize.json`, not `marquee.json`: a marquee only changes selection via
-   * presence, so deltaBytes/deltaRecords/hostApplyCalls are LEGITIMATELY zero there — checking
+   * presence, so deltaBytes/deltaRecords/hostApplyCalls are LEGITIMATELY zero there: checking
    * against it would misreport three healthy metrics as dead. `UNAVAILABLE_METRICS` are
    * excluded (they carry `value: null`, never a measured `0`); `hostBulkCount` is excluded too
    * and proven alive by a separate test below instead, as is `hostProgramRegistrations`
@@ -98,12 +98,12 @@ describe('negative control', () => {
   });
 
   /**
-   * `hostBulkCount` reads 0 across every phase of every committed script — `runScenario`
+   * `hostBulkCount` reads 0 across every phase of every committed script: `runScenario`
    * settles and resets counters right after the scene's own bulk load, and no committed
    * script triggers a second bulk push mid-run. A scenario gap (no page-switch/recovery script
    * exists yet), not a dead counter: the scene's own load sets it to exactly 1, proven below.
    */
-  it('hostBulkCount: zero across every resize.json phase, but exactly 1 for the scene load itself — a scenario gap, not a dead counter', async () => {
+  it('hostBulkCount: zero across every resize.json phase, but exactly 1 for the scene load itself; a scenario gap, not a dead counter', async () => {
     const results = await runScenario({
       scene: 'mixed-1506',
       script: resizeScript as never,
@@ -136,7 +136,7 @@ describe('negative control', () => {
    * `settleMicrotasks` bug made the `warm` phase of four scripts silently no-op while still
    * appearing present in the result, reading exactly like `idle`.
    */
-  it('resize.json: the idle phase is silent and the cold phase is not — the exact shape a silently no-op warm phase would have had', async () => {
+  it('resize.json: the idle phase is silent and the cold phase is not; the exact shape a silently no-op warm phase would have had', async () => {
     const results = await runScenario({
       scene: 'mixed-1506',
       script: resizeScript as never,
@@ -169,7 +169,7 @@ describe('negative control', () => {
 
   /**
    * Reuses `gates.json`'s own declarations so a future gate is covered automatically. Proves
-   * the number a scaling band is computed from isn't silently zero — an `O(1)` gate on a
+   * the number a scaling band is computed from isn't silently zero: an `O(1)` gate on a
    * metric stuck at 0 would pass trivially and prove nothing.
    */
   it('every gate declared in gates.json measures a nonzero total on its own script+scene', async () => {
@@ -191,6 +191,6 @@ describe('negative control', () => {
    * from this package, which the README's boundary rule forbids even temporarily.
    */
   it.todo(
-    'resolveSceneTarget cannot detect a call site that bypasses countedResolveSceneTarget — accepted, documented limitation (see report)',
+    'resolveSceneTarget cannot detect a call site that bypasses countedResolveSceneTarget: accepted, documented limitation (see report)',
   );
 });

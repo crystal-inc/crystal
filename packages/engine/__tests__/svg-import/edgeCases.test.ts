@@ -6,7 +6,7 @@ import type { BaseNode } from '../../src/nodes/types';
 /**
  * Pathological / malformed SVG inputs. Tests here assert SPECIFIC
  * recovery behaviour (exact node counts, exact fallback values, exact
- * skip-report kinds) — not just "doesn't crash". A test that only
+ * skip-report kinds), not just "doesn't crash". A test that only
  * confirms "no throw" is toothless: the parser silently swallows
  * almost everything by design, so trivial "no throw" passes don't lock
  * in a contract.
@@ -26,7 +26,7 @@ function gradientStops(node: BaseNode) {
   return paint.stops;
 }
 
-describe('parseSvg — edge cases', () => {
+describe('parseSvg: edge cases', () => {
   it('keeps individual gradient offset and alpha fallbacks and the default stroke weight', async () => {
     const { tree } =
       await parseSvg(`<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
@@ -132,7 +132,7 @@ describe('parseSvg — edge cases', () => {
   });
 
   describe('viewBox edge cases', () => {
-    it('viewBox 0×0 is rejected at parse time — content stays in raw coords, no Infinity/NaN leaks', async () => {
+    it('viewBox 0×0 is rejected at parse time: content stays in raw coords, no Infinity/NaN leaks', async () => {
       // Without the parseViewBox guard, `frameSize.width / viewBox.width`
       // would be Infinity → svgpath gets `scale(Infinity Infinity)` →
       // NaN coords downstream. The guard makes parseViewBox return null
@@ -149,7 +149,7 @@ describe('parseSvg — edge cases', () => {
       expect(t.y).toBe(0);
     });
 
-    it('viewBox with negative dimensions is rejected (per spec — width/height must be > 0)', async () => {
+    it('viewBox with negative dimensions is rejected (per spec: width/height must be > 0)', async () => {
       const svg = `<svg width="100" height="100" viewBox="0 0 -10 -10" xmlns="http://www.w3.org/2000/svg">
         <rect width="10" height="10"/>
       </svg>`;
@@ -251,7 +251,7 @@ describe('parseSvg — edge cases', () => {
 
     it('nested <svg> falls through walker default → children walked, inner attrs ignored', async () => {
       // SVG spec allows nested <svg>. We don't honour the inner viewBox /
-      // width / height — children just inline into the outer frame.
+      // width / height: children just inline into the outer frame.
       const svg = `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
         <svg width="50" height="50">
           <rect width="10" height="10" fill="red"/>

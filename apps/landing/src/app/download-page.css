@@ -1,0 +1,72 @@
+/* ——— /download (download-page.tsx): a sky page (sky-page.css) as pricing
+   is, its column a Mac's Dock (download-dock.module.css) over the title,
+   the line, the installers and one quiet line of notes. */
+
+/* A flex column, not a grid: .hero-description takes a grid area on wide
+   screens (globals.css), which would lay a grid out in columns. */
+.download-page-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.download-page-body .hero-description {
+  text-wrap: balance;
+}
+
+.download-page-body .section-intro {
+  margin-bottom: 16px;
+}
+
+/* The title's block over the Dock. */
+.download-page > .download-page-body {
+  margin-bottom: 48px;
+}
+
+/* The notes as one line, a dot between them; they wrap whole. */
+.download-page-notes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 0;
+  margin: 36px 0 0;
+  color: #6b6b74;
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+}
+
+.download-page-notes > span {
+  white-space: nowrap;
+}
+
+.download-page-notes > span + span::before {
+  content: '·';
+  margin-inline: 10px;
+  color: #b4b4bb;
+}
+
+.download-page-notes a {
+  color: #0a0a0d;
+  text-decoration: underline;
+  text-decoration-color: rgb(10 10 13 / 30%);
+  text-underline-offset: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .download-page-notes a:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+@media (max-width: 640px) {
+  .download-page-notes {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .download-page-notes > span + span::before {
+    content: none;
+  }
+}

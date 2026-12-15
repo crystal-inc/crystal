@@ -20,14 +20,14 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
     expect(penpotConverter.host).toBe('penpot');
   });
 
-  describe('solids — exact for clean hexes', () => {
+  describe('solids: exact for clean hexes', () => {
     it.each(['#ff0000', '#00000080'])('%s round-trips unchanged', (hex) => {
       const p = solid(hex);
       expect(rt(p)).toEqual<Solid>(p);
     });
   });
 
-  describe('linear gradients — colours exact, angle tolerant', () => {
+  describe('linear gradients: colours exact, angle tolerant', () => {
     const cases: LinearGradient[] = [
       linearGradient({
         angle: 0,
@@ -65,7 +65,7 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
     });
   });
 
-  describe('radial gradients — the native Penpot capability Figma lacks', () => {
+  describe('radial gradients: the native Penpot capability Figma lacks', () => {
     const cases: RadialGradient[] = [
       radialGradient({
         stops: [
@@ -84,7 +84,7 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
 
     it.each(cases)('radial SURVIVES the round-trip (does not throw)', (p) => {
       const back = rt(p);
-      // The headline assertion: radial stays radial — no Unavailable throw.
+      // The headline assertion: radial stays radial; no Unavailable throw.
       expect(back.type).toBe('radial-gradient');
       if (back.type !== 'radial-gradient')
         throw new Error('expected radial-gradient');
@@ -102,7 +102,7 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
     ).toThrow(Unavailable);
   });
 
-  describe('strokes — now mapped (solid + alignment), totality preserved', () => {
+  describe('strokes: now mapped (solid + alignment), totality preserved', () => {
     it('a solid stroke round-trips through the converter members', () => {
       const s = { color: '#000000', width: 1, align: 'inside' } as const;
       expect(
@@ -131,7 +131,7 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
     });
   });
 
-  describe('effects — now mapped (shadows + layer blur), totality preserved', () => {
+  describe('effects: now mapped (shadows + layer blur), totality preserved', () => {
     it('a dropShadow round-trips through the converter members', () => {
       const e = {
         type: 'dropShadow',

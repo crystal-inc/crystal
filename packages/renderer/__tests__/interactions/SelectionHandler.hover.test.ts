@@ -3,7 +3,7 @@ import * as flexLayout from '@repo/engine/layout';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
 /**
- * Unit tests for `SelectionHandler.updateHover` — the hover routing logic
+ * Unit tests for `SelectionHandler.updateHover`: the hover routing logic
  * driven by `onPointerMove`. Three paths feed into hover state:
  *
  *   1. Wrong active tool → clear hover, return.
@@ -292,6 +292,67 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(child.id);
   });
 
+  it('changes measurement mode for a stationary pointer on Option down and up', () => {
+    const graph = createStandaloneSceneGraph();
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    handler.onPointerMove(move(100, 90), makeCanvas());
+    expect(handler.measureOnHover).toBe(false);
+    h.keydown(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }));
+    expect(handler.measureOnHover).toBe(true);
+    h.keyup(new KeyboardEvent('keyup', { key: 'Alt' }));
+    expect(handler.measureOnHover).toBe(false);
+  });
+
+  it('stops measuring when the window loses focus with Option held', () => {
+    const graph = createStandaloneSceneGraph();
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    handler.onPointerMove(move(100, 90), makeCanvas());
+    h.keydown(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }));
+    expect(handler.measureOnHover).toBe(true);
+    // The keyup goes to whichever window took focus.
+    window.dispatchEvent(new Event('blur'));
+    expect(handler.measureOnHover).toBe(false);
+    handler.destroy();
+    h.keydown(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }));
+    window.dispatchEvent(new Event('blur'));
+  });
+
+  it('retargets an Option measurement to a nested child without moving or changing the selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const host = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 500, height: 300 },
+    });
+    const inner = createTestNode('frame', {
+      transform: { x: 99, y: 126, width: 100, height: 40 },
+    });
+    const leaf = createTestNode('rect', {
+      transform: { x: 10, y: 10, width: 20, height: 10 },
+    });
+    graph.addNode(host);
+    graph.addNode(inner, host.id);
+    graph.addNode(leaf, inner.id);
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    h.selection.selectedIds.add(host.id);
+    handler.onPointerMove(move(119, 141), makeCanvas());
+    h.keydown(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }));
+    expect(h.selection.hoveredId).toBe(inner.id);
+    const key = primaryFlags().metaKey ? 'Meta' : 'Control';
+    h.keydown(
+      new KeyboardEvent('keydown', { key, altKey: true, ...primaryFlags() }),
+    );
+    expect(handler.measureOnHover).toBe(true);
+    expect(h.selection.hoveredId).toBe(leaf.id);
+    h.keyup(new KeyboardEvent('keyup', { key, altKey: true }));
+    expect(handler.measureOnHover).toBe(true);
+    expect(h.selection.hoveredId).toBe(inner.id);
+    h.keyup(new KeyboardEvent('keyup', { key: 'Alt' }));
+    expect(handler.measureOnHover).toBe(false);
+    expect(h.selection.selectedIds).toEqual(new Set([host.id]));
+  });
+
   it('follows the primary modifier being pressed and released without moving', () => {
     const graph = createStandaloneSceneGraph();
     const group = createNode('group', {
@@ -403,7 +464,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
 
   it('previews the parent, not the child, when the child IS the parent box', async () => {
     // Hover promises what a click delivers. For a coinciding pair the click
-    // takes the parent, so the hover has to say the parent — otherwise the
+    // takes the parent, so the hover has to say the parent; otherwise the
     // outline is drawn in the component accent of the wrong node, and the
     // container's name never lights up for the element about to be selected.
     const graph = createStandaloneSceneGraph();
@@ -486,7 +547,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
 /**
  * What the pointer is OVER and what gets OUTLINED are one picture.
  *
- * The outline has always been drawn from the live gesture — the element where it
+ * The outline has always been drawn from the live gesture: the element where it
  * is being dragged to, resized to, turned to. The hit test used to be asked of
  * the committed document instead, so the two agreed only while the pointer
  * stayed inside the element's PRE-GESTURE footprint; past that the outline
@@ -495,7 +556,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
  *
  * The pointer is now asked about the same picture: the element as drawn.
  */
-describe('SelectionHandler.updateHover — a gesture in flight', () => {
+describe('SelectionHandler.updateHover: a gesture in flight', () => {
   let handler: SelectionHandler;
 
   beforeEach(() => {
@@ -565,7 +626,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
   });
 
   it('keeps the outline on the dragged element when it is dragged OVER another', () => {
-    // 'a' is added last, so it is topmost — exactly what the user sees when a
+    // 'a' is added last, so it is topmost, exactly what the user sees when a
     // dragged element passes over a stationary one.
     const graph = twoRects('b-first');
     const h = makeHarness(graph);
@@ -604,7 +665,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     // A turn is about the box's CENTRE, here (100, 20), so the bar stands up
     // over x 80..120, y -80..120. (100, 100) is on the turned bar and well
     // clear of the committed one; (180, 20) is squarely inside the committed
-    // bar and 60 units — many allowances — from the turned one.
+    // bar and 60 units, many allowances, from the turned one.
     handler.onPointerMove(move(100, 100), canvas);
     expect(h.selection.hoveredId).toBe('a');
 
@@ -643,7 +704,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
   });
 
   /**
-   * A press is the same question as a hover and gets the same answer — hover
+   * A press is the same question as a hover and gets the same answer: hover
    * exists to promise what a click will deliver, so a press asked of the
    * committed document while the outline advertised the drawn one would break
    * that promise in the one moment the user is watching most closely.
@@ -654,8 +715,8 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
    * NOTHING IN THE PRODUCT REACHES THIS TODAY, and the two press cases here say
    * so deliberately. Every producer of a gesture presence is a canvas pointer
    * gesture holding capture (`NodeDragInteraction`, `TransformInteraction`,
-   * `CornerRadiusInteraction`, `CreationHandler`) — the property panel's live
-   * edit runs on `LocalScene`, not presence — so a press ARRIVING while one is
+   * `CornerRadiusInteraction`, `CreationHandler`) (the property panel's live
+   * edit runs on `LocalScene`, not presence) so a press ARRIVING while one is
    * in flight needs a second pointer. They are pinned anyway because the
    * alternative is worse than an unexercised path: leaving the press on the
    * committed picture while hover reads the drawn one is a handler that answers
@@ -725,7 +786,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
   });
 });
 
-describe('SelectionHandler.onPointerDown — label-click short-circuit', () => {
+describe('SelectionHandler.onPointerDown: label-click short-circuit', () => {
   let handler: SelectionHandler;
 
   beforeEach(() => {
@@ -767,7 +828,7 @@ describe('SelectionHandler.onPointerDown — label-click short-circuit', () => {
     const canvas = makeCanvas();
 
     // Cursor over the label band above the frame body. The exact coordinates
-    // don't matter — the label fake returns `frame.id` for any input.
+    // don't matter: the label fake returns `frame.id` for any input.
     h.setLabelHit(frame.id);
     handler.onPointerDown(down(20, -10), canvas);
 

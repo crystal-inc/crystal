@@ -4,7 +4,7 @@
  * iterable completes when the AbortSignal fires.
  *
  * Cross-cutting helper used by every workspace-surface event factory (scene,
- * selection, viewport, tool, page, tokens, awareness) — kept here so the
+ * selection, viewport, tool, page, tokens, awareness): kept here so the
  * import path doesn't mislead readers into thinking it's scene-specific.
  */
 export function makeStream<T>(

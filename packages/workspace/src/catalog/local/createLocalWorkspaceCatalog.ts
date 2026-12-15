@@ -1,9 +1,4 @@
-import { validateCatalogRecovery } from './catalogRecovery';
-import * as Y from 'yjs';
-import {
-  registerLocalWorkspaceCatalogBinding,
-  getLocalWorkspaceCatalogBinding,
-} from './catalogBinding';
+import { registerLocalWorkspaceCatalogBinding } from './catalogBinding';
 import {
   decodeProject,
   decodeTeam,
@@ -72,24 +67,6 @@ export async function createLocalWorkspaceCatalog(
       flush: () => resource.persistence.flush(),
       getSnapshot: () => resource.persistence.getSnapshot(),
       subscribe: (listener) => resource.persistence.subscribe(listener),
-      validateRecovery: async (update, bootstrap) => {
-        await catalog.getLocalIdentity();
-        if (JSON.stringify(resource.bootstrap) !== JSON.stringify(bootstrap))
-          throw Error('Recovery belongs to a different library bootstrap');
-        return validateCatalogRecovery(resource.ydoc, update);
-      },
-      restoreRecovery: async (update, bootstrap) => {
-        await getLocalWorkspaceCatalogBinding(catalog)!.validateRecovery(
-          update,
-          bootstrap,
-        );
-        Y.applyUpdate(resource.ydoc, update);
-        await resource.persistence.flush();
-      },
-      captureRecovery: async () => ({
-        update: Y.encodeStateAsUpdate(resource.ydoc),
-        bootstrap: structuredClone(resource.bootstrap),
-      }),
       trash: {
         async list() {
           await catalog.getLocalIdentity();
@@ -318,6 +295,18 @@ function buildCatalogFacade(
         location: input.location,
         updatedBy: input.actorId,
         updatedAt: input.at,
+      });
+      await resource.flushRemote();
+    },
+
+    async markEdited(id, actorId, at) {
+      assertWritable();
+      const workspace = readMutableWorkspace(roots.workspaces, id);
+      if (at <= workspace.updatedAt) return;
+      writeWorkspace(ydoc, catalog, roots.workspaces, {
+        ...workspace,
+        updatedBy: actorId,
+        updatedAt: at,
       });
       await resource.flushRemote();
     },

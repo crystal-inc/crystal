@@ -14,7 +14,7 @@ import { DragSnapHelper } from '../../src/interactions/gestures/NodeDragInteract
 
 function setup() {
   const graph = createStandaloneSceneGraph();
-  // A sibling whose left edge sits at x=150 — the moving node's left edge
+  // A sibling whose left edge sits at x=150: the moving node's left edge
   // dragged to 153 (within the 6px threshold at scale 1) snaps to it.
   graph.addNode({
     ...createNode('rect', {

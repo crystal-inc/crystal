@@ -112,7 +112,7 @@ pub(super) fn admit_resource_id(
 
 /// Encode a rendered surface `image` to `format` bytes (PNG or JPEG @ `quality`,
 /// clamped to a sane 1..=100). `ctx` is the GPU context (`Some` for a GPU image
-/// read-back, `None` for a CPU raster image — the test path). `None` on an
+/// read-back, `None` for a CPU raster image: the test path). `None` on an
 /// unknown format code or an encode failure (never-silent).
 pub(super) fn encode_export(
     image: &Image,
@@ -126,7 +126,7 @@ pub(super) fn encode_export(
     Some(data.as_bytes().to_vec())
 }
 
-/// The straight (unpremultiplied) RGBA8 pixels of `surface`, row-major — the
+/// The straight (unpremultiplied) RGBA8 pixels of `surface`, row-major: the
 /// `EXPORT_FORMAT_RGBA` artifact. `None` when the read-back fails.
 fn read_raw_rgba(surface: &mut skia_safe::Surface) -> Option<Vec<u8>> {
     let (width, height) = (surface.width(), surface.height());
@@ -150,7 +150,7 @@ fn read_raw_rgba(surface: &mut skia_safe::Surface) -> Option<Vec<u8>> {
 /// framing plan whose geometry is resolved from export-owned text layouts.
 struct ExportStart {
     roots: ExportRootSelection,
-    /// The gesture-overlay SNAPSHOT the job paints against — the live map for a
+    /// The gesture-overlay SNAPSHOT the job paints against: the live map for a
     /// node export, an empty one for a region (preview) export.
     modifiers: Modifiers,
     framing: ExportFramingPlan,
@@ -209,7 +209,7 @@ impl RenderState {
 
     /// [`RenderState::begin_node_export`] with its own text-layout working
     /// budget (`export_text_working_bytes`; `0` = the default). A caller drawing
-    /// a whole page off any frame — the server's page previews — sizes it to the
+    /// a whole page off any frame, the server's page previews, sizes it to the
     /// page instead of to an interactive export.
     pub fn begin_node_export_with_text_budget(
         &mut self,
@@ -244,7 +244,7 @@ impl RenderState {
     /// resource preparation, offscreen paint and encoder as node export.
     /// `viewport_*` is a world-to-screen camera, so this never observes the live
     /// editor viewport or modifiers. Like node export it produces no bytes and
-    /// waits its turn — drive the job with [`RenderState::export_step`].
+    /// waits its turn: drive the job with [`RenderState::export_step`].
     ///
     /// Default opaque JPEG bake for dashboard previews.
     pub fn begin_region_export(&mut self, request: RegionExportRequest) -> ExportRequestId {
@@ -279,7 +279,7 @@ impl RenderState {
         )
     }
 
-    /// Put `request` at the back of the export queue — and, when nothing is ahead
+    /// Put `request` at the back of the export queue, and, when nothing is ahead
     /// of it, give it its turn in this very call.
     ///
     /// Starts the first accepted request eagerly and leaves later requests queued.
@@ -534,7 +534,7 @@ impl RenderState {
     ///
     /// A queue holds at most one offscreen target: fixed crops allocate when their
     /// turn starts, ordinary nodes at the end of their active job's `Prepare`.
-    /// Waiting callers allocate nothing — at the 4096² cap, 67 MB in total rather
+    /// Waiting callers allocate nothing, at the 4096² cap, 67 MB in total rather
     /// than 67 MB times the queue's length, all charged to the tile pool (see
     /// `ExportJob::surface`). Shapes and modifiers were planned through the pin;
     /// assets and fonts below are materialized from that same accepted revision.
@@ -725,12 +725,12 @@ impl RenderState {
     /// Advance the in-flight export within `budget_ms`. `Full` means the bytes are
     /// ready (or there is no job); `Partial` means call again. Mirrors `render`:
     /// same injected `Clock`, same `remaining_budget_ms` deadline rule, same
-    /// Full/Partial contract — so a host that already drives frames drives exports
+    /// Full/Partial contract, so a host that already drives frames drives exports
     /// with the machinery it has.
     ///
     /// Every call ADVANCES BEFORE IT CHECKS the budget, and every phase body makes
     /// progress before honouring its deadline. That pair is what guarantees the
-    /// drain converges under ANY budget — including `0.0` and `NaN`, both of which
+    /// drain converges under ANY budget, including `0.0` and `NaN`, both of which
     /// leave nothing to spend, and either of which would otherwise return `Partial`
     /// having done no work at all, forever.
     pub fn export_step(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
@@ -848,7 +848,7 @@ impl RenderState {
         self.export_queue.restore_active(id, job);
     }
 
-    /// PREPARE — walk the roots for referenced assets and text candidates,
+    /// PREPARE: walk the roots for referenced assets and text candidates,
     /// materialize the assets, then lay the text out.
     ///
     /// All three yield: the walk per [`EXPORT_WALK_POPS_PER_CHUNK`], the selected
@@ -858,7 +858,7 @@ impl RenderState {
     fn advance_prepare(&mut self, job: &mut ExportJob, deadline_ms: f64, clock: &impl Clock) {
         let shapes = self.pool.pinned(&job.pin);
         let pool = &shapes;
-        // The job's OWN overlay snapshot, never the live map — see `ExportJob`.
+        // The job's OWN overlay snapshot, never the live map; see `ExportJob`.
         let modifiers = &job.modifiers;
 
         // ── The walk ─────────────────────────────────────────────────────────
@@ -1207,25 +1207,25 @@ impl RenderState {
         // variant that several instances push onto the walk stack is laid out once
         // (the accumulated map is the hot cache for every later batch).
         //
-        // The cost is the on-screen text the export used to get free — a good trade
+        // The cost is the on-screen text the export used to get free: a good trade
         // now that the cost is budgeted and spread, which is this model's premise.
         //
         // ONE BATCH SEES AT MOST `MAX_TEXT_LAYOUTS_PER_FRAME` CANDIDATES. A batch
         // has no early break: once over budget it keeps walking to the end of its
         // slice to build `deferred`, computing `text_layout_job` for every
         // remaining candidate. Handing it the whole remainder would therefore cost
-        // O(n² / max_layouts) across the drain — ~195k probes on `text-5k` against
+        // O(n² / max_layouts) across the drain: ~195k probes on `text-5k` against
         // ~5k when the export was one synchronous call. Bounding the slice to what
         // one batch can actually lay out makes the total linear again.
         //
-        // [`EXPORT_TEXT_LAYOUTS_PER_STEP`] + `hard_extra_ms: INFINITY` — the export
+        // [`EXPORT_TEXT_LAYOUTS_PER_STEP`] + `hard_extra_ms: INFINITY`: the export
         // keeps its own queue and resumes, so it needs a PROGRESS guarantee rather
         // than the render pre-pass's eight-node floor. Past a spent deadline that
-        // floor is also the CEILING, which is what makes one layout — not the
-        // 64-candidate slice — the export's indivisible unit of text.
+        // floor is also the CEILING, which is what makes one layout, not the
+        // 64-candidate slice, the export's indivisible unit of text.
         // `deferred` is ignored: it is only the
         // cache-miss subset of the tail, and the resume point is `consumed`.
-        // `overflowed` is ignored too — an export paints the whole subtree, so
+        // `overflowed` is ignored too: an export paints the whole subtree, so
         // there is no tile grid to re-index.
         //
         // Convergence: a batch that deferred anything laid out at least one node
@@ -1290,9 +1290,9 @@ impl RenderState {
         }
     }
 
-    /// PAINT — one clear, then the roots a slice at a time.
+    /// PAINT: one clear, then the roots a slice at a time.
     fn advance_paint(&mut self, job: &mut ExportJob, deadline_ms: f64, clock: &impl Clock) {
-        // TAKEN for the paint and put back after — the canvas and the rest of the
+        // TAKEN for the paint and put back after: the canvas and the rest of the
         // job's fields need disjoint mutable borrows at the same time.
         let Some(mut surface) = job.surface.take() else {
             // `Encode` takes the surface and the phases run strictly forward, so a
@@ -1327,7 +1327,7 @@ impl RenderState {
                 effects_omitted,
                 ..
             } = &mut *job;
-            // The job's OWN overlay snapshot, never the live map — see `ExportJob`.
+            // The job's OWN overlay snapshot, never the live map; see `ExportJob`.
             let modifiers = &*modifiers;
 
             // Deliberately provide no viewport-step snapshots: export paints every
@@ -1457,7 +1457,7 @@ impl RenderState {
         }
     }
 
-    /// ENCODE — atomic. A codec cannot be divided, which is exactly why the
+    /// ENCODE: atomic. A codec cannot be divided, which is exactly why the
     /// default preview bake encodes JPEG (2–4 ms, versus 15–19 ms for PNG).
     ///
     /// The surface is TAKEN, so it is released here rather than at

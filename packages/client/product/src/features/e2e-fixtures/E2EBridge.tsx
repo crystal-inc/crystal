@@ -27,10 +27,6 @@ import {
   parseE2EExternalClipboardPayload,
   stageE2EExternalClipboardPayload,
 } from './externalClipboardTransport';
-import {
-  parseE2EAutocompleteCompletion,
-  stageE2EAutocompleteCompletion,
-} from './autocompleteTransport';
 import { installE2EPerfProbe } from './perf/perfProbe';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
@@ -91,7 +87,6 @@ export function E2EBridge() {
   useEffect(() => installE2EPerfProbe(getCurrentDoc, agent), [agent]);
   const viewportInputRef = useRef<HTMLInputElement>(null);
   const clipboardInputRef = useRef<HTMLInputElement>(null);
-  const completionInputRef = useRef<HTMLInputElement>(null);
   const rendererStatus = useRendererStatus();
   const resetStatus = useSyncExternalStore(
     resetCoordinator.subscribe,
@@ -183,27 +178,6 @@ export function E2EBridge() {
             }
             stageE2EExternalClipboardPayload(
               parseE2EExternalClipboardPayload(clipboardInput.value),
-            );
-          }}
-        />
-        <input
-          ref={completionInputRef}
-          type='text'
-          aria-label='E2E autocomplete completion'
-          className='size-1 shrink-0'
-          defaultValue={JSON.stringify({ text: '' })}
-        />
-        <button
-          type='button'
-          aria-label='Stage E2E autocomplete completion'
-          className='size-1 shrink-0 border-0 p-0'
-          onClick={() => {
-            const completionInput = completionInputRef.current;
-            if (!completionInput) {
-              throw new Error('E2E autocomplete completion is not mounted');
-            }
-            stageE2EAutocompleteCompletion(
-              parseE2EAutocompleteCompletion(completionInput.value),
             );
           }}
         />

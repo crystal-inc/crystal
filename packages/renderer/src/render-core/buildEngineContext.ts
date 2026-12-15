@@ -9,7 +9,7 @@
 // spatial index, overlay LocalScene) and the text-editing shim, and threads the
 // engine-referencing closures (`getPlugin`, `requestRender`) in through `deps`.
 //
-// It is PURE assembly — no frame-loop behavior lives here. The returned object
+// It is PURE assembly: no frame-loop behavior lives here. The returned object
 // has the identical shape + field values `init` produced inline before, so the
 // renderers/systems/interactions that read `ctx.*` every frame are unaffected.
 import type { CanvasStateProvider } from '../types';
@@ -32,9 +32,9 @@ import { InteractionTaskScope } from '../interactions/InteractionTaskScope';
 
 /**
  * What the engine hands the context builder. The two closures that must reach
- * back into the live engine — `getPlugin` (over the engine's plugin registry)
+ * back into the live engine (`getPlugin` (over the engine's plugin registry)
  * and `requestRender` (the push-path wake: signal a state change so the next
- * frame re-diffs) — arrive here rather than being rebuilt, so the builder stays
+ * frame re-diffs)) arrive here rather than being rebuilt, so the builder stays
  * a pure assembly step with no engine reference of its own.
  */
 export interface BuildEngineContextDeps {
@@ -52,7 +52,7 @@ export interface BuildEngineContextDeps {
    * narrower `{ flush, markAll, markNode }` shim field.
    */
   dirtyTracker: DirtyTracker;
-  /** The engine's live plugin registry — `getPlugin` closes over it. */
+  /** The engine's live plugin registry: `getPlugin` closes over it. */
   plugins: Map<string, EnginePlugin>;
   /**
    * Push-path wake: set the state-dirty latch + invalidate + wake the loop.
@@ -66,7 +66,7 @@ export interface BuildEngineContextDeps {
 
 /**
  * Assemble the `SharedEngineContext` for a fresh engine open. Constructs the
- * per-open sub-objects (keyboard — started; world-transform cache; spatial
+ * per-open sub-objects (keyboard: started; world-transform cache; spatial
  * index; overlay LocalScene bound to the active graph) and the text-editing
  * shim, then returns the fully-populated context. The `textEditing` shim is
  * built here (it only needs `state`) instead of the old two-step

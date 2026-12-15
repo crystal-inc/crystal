@@ -15,7 +15,7 @@ interface AspectPreviewProps {
 }
 
 /**
- * A grey rounded rectangle carrying a size's proportions — the glyph that makes
+ * A grey rounded rectangle carrying a size's proportions: the glyph that makes
  * a list of numeric dimensions scannable (portrait vs landscape at a glance).
  *
  * Decorative: `aria-hidden`, because every caller renders the name and the

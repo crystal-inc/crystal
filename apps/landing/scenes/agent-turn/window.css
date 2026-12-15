@@ -1,0 +1,492 @@
+/* The editor window around the product's chat column, filling the box the
+   landing page gives it (1280 wide, 520 to 780 tall there), built from the
+   product's own app-shell values (shared/app-shell/metrics.ts and the
+   work-surface variables): a 42px titlebar whose active tab runs into the
+   work-surface frame, 6px off the window (WORK_SURFACE_GUTTER). With the
+   chat open the frame is a tray (PANE_TRAY_FILL, radius 12 + 6) holding the
+   canvas pane 6px in (WORK_SURFACE_PANE_INSET, radius 12, surface shadow),
+   with the chat column standing on the tray itself. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--app-shell-bg);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+img {
+  display: block;
+}
+
+.window {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* Over the tray, whose contour shadow would otherwise draw a line across the
+   foot of the active tab. The captures already hold that shadow elsewhere. */
+.bar {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  height: 42px;
+  padding-right: 8px;
+}
+
+/* The captures' top row is the window's own highlight, which would stop where
+   each image ends. */
+.bar > img {
+  clip-path: inset(1px 0 0);
+}
+
+/* The work-surface frame: the tray the tab above runs into, rounded on
+   every corner (the tab joins its straight top edge). */
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin: 0 6px 6px;
+  padding: 6px 0 6px 6px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--app-split-tray-bg);
+  box-shadow: var(--app-contour-shadow);
+}
+
+.canvas {
+  position: relative;
+  container-type: size;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fafafa;
+  box-shadow: var(--app-surface-shadow);
+}
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  flex-shrink: 0;
+}
+
+/* The design at the editor's 85% zoom, or smaller to fit a short canvas,
+   whole and centred in the canvas beside the chat, as the editor frames
+   what the agent made. Its width never reads the canvas's: the canvas
+   widens when the chat closes, and a relaid design would raster
+   differently. */
+.design {
+  --design-width: min(720px, calc((100cqh - 150px) * 1280 / 775));
+
+  position: absolute;
+  top: calc((100cqh - var(--design-width) * 775 / 1280) / 2 + 10px);
+  left: calc((100cqw - var(--design-width)) / 2);
+  width: var(--design-width);
+}
+
+.design-label {
+  position: absolute;
+  /* Fades in and out, and moves with the design: promoted from the start. */
+  will-change: opacity;
+  bottom: 100%;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 4px;
+  color: #6b6b6b;
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.design-art {
+  position: relative;
+  aspect-ratio: 1280 / 775;
+}
+
+/* The frame the agent builds: white, as the export's, growing to each band
+   it inserts (a clip, as the editor's frame growth). Three bands of the
+   export — nav, heading, plans — arrive in turn. Their tracks, and the
+   label's, are the scene's (turn.ts); without the scene they show. */
+.design-frame {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  will-change: opacity, clip-path;
+}
+
+/* Promoted from the start: they fade in and out, and the design moves
+   when the chat closes, so a layer made on the way would raster them
+   differently afterwards. */
+.design-part {
+  position: absolute;
+  inset: 0;
+  will-change: opacity;
+  width: 100%;
+  height: 100%;
+}
+
+.design-part[style*='--band: 0'] {
+  clip-path: inset(0 0 86% 0);
+}
+
+.design-part[style*='--band: 1'] {
+  clip-path: inset(14% 0 55% 0);
+}
+
+.design-part[style*='--band: 2'] {
+  clip-path: inset(45% 0 0 0);
+}
+
+/* The frame label carries the agent's working indicator while it edits. */
+.design-label-indicator {
+  display: none;
+}
+
+.window[data-working] .design-label-indicator {
+  display: flex;
+}
+
+/* ——— The chat: one rendered moment of the turn on show at a time. */
+
+.stage {
+  display: none;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+html:not([data-stage]) .stage[data-stage='done'],
+html[data-stage='empty'] .stage[data-stage='empty'],
+html[data-stage='sent'] .stage[data-stage='sent'],
+html[data-stage='reading'] .stage[data-stage='reading'],
+html[data-stage='editing'] .stage[data-stage='editing'],
+html[data-stage='done'] .stage[data-stage='done'] {
+  display: flex;
+}
+
+.ProseMirror {
+  position: relative;
+}
+
+/* The scene scrolls the chat itself; a picture of it needs no scrollbar. */
+.stage .overflow-y-auto {
+  scrollbar-width: none;
+}
+
+.stage .overflow-y-auto::-webkit-scrollbar {
+  display: none;
+}
+
+/* Played by the scene clock from the moment the stage appears. */
+@media (prefers-reduced-motion: no-preference) {
+  .stage[data-stage='sent'] article > :first-child,
+  .stage[data-stage='done'] [data-step] {
+    animation: arrive 450ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation-delay: var(--delay, 0ms);
+  }
+
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+}
+
+/* ——— The MCP turn (html[data-mode='mcp']): the chat closed, so the work
+   surface is the canvas pane alone, 6px in on every side, and the design on
+   the right of the canvas: Claude Code's terminal stands over the window's
+   lower left on the landing (the terminal view, below). */
+
+.window {
+  position: relative;
+}
+
+html[data-mode='mcp'] .chat {
+  display: none;
+}
+
+html[data-mode='mcp'] .body {
+  padding-right: 6px;
+}
+
+/* Moved, not laid out again, to 56px from the canvas's right edge, clear
+   of the terminal standing over the window's lower left. */
+html[data-mode='mcp'] .design {
+  translate: calc((100cqw - var(--design-width)) / 2 - 56px) 0;
+}
+
+/* ——— Two views of one timeline (?view=, kit/runtime/host.ts): the landing
+   shows the editor window and Claude Code's terminal as two windows, each a
+   frame of this page, so the two stay one turn. */
+
+html[data-view='window'] .terminal {
+  display: none;
+}
+
+/* On the landing the editor stands behind the terminal through the MCP
+   turn: veiled in the page's white while Claude Code is asked, the veil
+   lifting as the agent starts on the canvas (a scene track, turn.ts). */
+.window-veil {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  background: rgb(255 255 255 / 55%);
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+html:not([data-view='window']) .window-veil {
+  display: none;
+}
+
+html[data-view='terminal'],
+html[data-view='terminal'] body {
+  background: #f2f2f2;
+}
+
+/* Hidden, not taken out: the agent's canvas presence is still measured. */
+html[data-view='terminal'] :is(.bar, .canvas, .chat) {
+  visibility: hidden;
+}
+
+/* The whole frame, always shown: the landing places the window and brings it
+   in. Over the scene's own arrival track, which is for the editor alone. */
+html[data-view='terminal'] .terminal {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  box-shadow: none;
+  opacity: 1 !important;
+  translate: none !important;
+  scale: none !important;
+}
+
+/* A terminal window running Claude Code, drawn as the editor's window is:
+   its grey (#f2f2f2) and hairline, the page's ink in JetBrains Mono, as its
+   code blocks set it, never a terminal's black; the toolkit's blue for tool
+   calls and a deeper accent pink for Claude. Its lights are grey, as on a
+   window behind, and in colour while it is the one at work (the MCP turn);
+   its type is at the editor's scale. In the window's right corner when the
+   page is shown whole (?preview). Its arrival and exit there are a scene
+   track (turn.ts). */
+.terminal {
+  --cc-text: #0a0a0d;
+  --cc-muted: #737373;
+  --cc-faint: rgb(10 10 13 / 32%);
+  --cc-call: #3550e0;
+  --cc-prompt: #737373;
+  --cc-claude: #d9577a;
+  --cc-line: rgb(10 10 13 / 8%);
+
+  position: absolute;
+  right: 30px;
+  bottom: 30px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: 563px;
+  height: min(500px, calc(100% - 90px));
+  overflow: hidden;
+  border-radius: 12px;
+  background: #f2f2f2;
+  box-shadow:
+    0 0 0 1px rgb(10 10 13 / 12%),
+    0 24px 60px rgb(10 31 122 / 28%);
+  color: var(--cc-text);
+  font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  opacity: 0;
+}
+
+html:not([data-mode]) .terminal {
+  display: none;
+}
+
+/* A titlebar of the window's own grey, the lights dimmed. */
+.terminal-bar {
+  display: flex;
+  height: 42px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 18px;
+  padding-left: 16px;
+  background: #f2f2f2;
+  box-shadow: inset 0 -1px 0 var(--cc-line);
+  color: var(--cc-muted);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 450;
+}
+
+.terminal-lights {
+  display: flex;
+  gap: 8px;
+}
+
+.terminal-lights i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgb(10 10 13 / 12%);
+}
+
+/* The window at work: the editor's through the chat turn, the terminal's
+   through MCP's, in colour (kit/chrome/traffic-lights.css). */
+html[data-mode='chat'] .bar .traffic-lights {
+  visibility: visible;
+}
+
+html[data-mode='mcp'] .terminal-lights i:nth-child(1) {
+  background: var(--light-sides), var(--light-close);
+  box-shadow: inset 0 0 0 0.5px var(--light-close-rim);
+}
+
+html[data-mode='mcp'] .terminal-lights i:nth-child(2) {
+  background: var(--light-sides), var(--light-minimize);
+  box-shadow: inset 0 0 0 0.5px var(--light-minimize-rim);
+}
+
+html[data-mode='mcp'] .terminal-lights i:nth-child(3) {
+  background: var(--light-sides), var(--light-zoom);
+  box-shadow: inset 0 0 0 0.5px var(--light-zoom-rim);
+}
+
+.terminal-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px 14px;
+}
+
+.terminal-body p {
+  margin: 0;
+}
+
+.cc-muted {
+  color: var(--cc-muted);
+}
+
+.cc-mark {
+  color: var(--cc-claude);
+}
+
+/* Claude Code's greeting, set down to one quiet line. */
+.cc-welcome {
+  color: var(--cc-muted);
+}
+
+/* The newest lines stay in view, as a terminal scrolls. */
+.cc-log {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.cc-line {
+  display: flex;
+  flex-shrink: 0;
+  gap: 10px;
+}
+
+.cc-line[hidden],
+.cc-spinner[hidden] {
+  display: none;
+}
+
+.cc-text {
+  min-width: 0;
+}
+
+/* A call and its result: one line each, cut where the terminal ends. */
+.cc-line:not(.cc-user, :last-child) .cc-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-line b {
+  font-weight: 600;
+}
+
+.cc-user .cc-text {
+  color: var(--cc-text);
+}
+
+.cc-user::before {
+  content: '❯';
+  flex-shrink: 0;
+  color: var(--cc-prompt);
+}
+
+.cc-dot {
+  flex-shrink: 0;
+  color: var(--cc-call);
+}
+
+.cc-dot-reply {
+  color: var(--cc-text);
+}
+
+.cc-result {
+  margin-top: -8px;
+  padding-left: 20px;
+  color: var(--cc-muted);
+}
+
+.cc-elbow {
+  flex-shrink: 0;
+  color: var(--cc-faint);
+}
+
+.cc-spinner {
+  flex-shrink: 0;
+  color: var(--cc-claude);
+}
+
+.cc-input {
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--cc-line);
+  border-radius: 8px;
+}
+
+.cc-input > .cc-muted {
+  color: var(--cc-prompt);
+}
+
+.cc-caret {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  margin-left: 1px;
+  vertical-align: -3px;
+  background: var(--cc-text);
+}
+
+.cc-hint {
+  flex-shrink: 0;
+  margin-top: -6px;
+  padding-left: 12px;
+  color: var(--cc-faint);
+}

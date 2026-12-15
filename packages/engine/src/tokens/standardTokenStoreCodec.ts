@@ -327,7 +327,7 @@ function isValidAtomicStandardWireValue(
  * Decides a by-value alias: Tokens Studio writes both `1.5` (a ratio) and
  * `"24px"` (a length) as `lineHeights`, and only the value says which. A
  * reference or expression is read as a length, which is the type that accepts
- * every unit — narrowing it to a ratio would reject a source we can carry.
+ * every unit: narrowing it to a ratio would reject a source we can carry.
  */
 function isDimensionalWireValue(raw: unknown): boolean {
   if (typeof raw === 'number') return false;

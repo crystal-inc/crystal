@@ -4,9 +4,9 @@ import {
   type WorkspaceOperationContext,
 } from '@/features/editor/core/workspace/workspaceOperationContext';
 /**
- * Canonical typed operations — single source of truth for workspace mutations.
+ * Canonical typed operations: single source of truth for workspace mutations.
  * This barrel is what `WorkspaceSurface.actions` exposes; product callers
- * import from here too. The `interactive/` subdirectory is NOT re-exported —
+ * import from here too. The `interactive/` subdirectory is NOT re-exported:
  * convenience helpers there are app-internal.
  */
 import type { Operation, OperationResult } from '@repo/workspace/operations';

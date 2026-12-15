@@ -8,13 +8,13 @@ import {
 import type { Scope } from './types';
 
 /**
- * The matrix a rotation gesture applies to a scope — a RIGID BODY turn about
+ * The matrix a rotation gesture applies to a scope: a RIGID BODY turn about
  * the pivot, in the scope's parent space.
  *
  * Composed as `translate(pivot) · rotate(δ) · translate(-pivot)`: the pivot is
  * brought to the origin, the turn happens there, and everything is carried
  * back. Drop the last step and the whole selection flies off by the pivot's own
- * offset — which stays invisible for a scope that happens to sit on the origin.
+ * offset, which stays invisible for a scope that happens to sit on the origin.
  *
  * `applyScopeTransform` is what turns this into per-member patches, so nothing
  * about individual members is decided here: a rotation is one matrix for the

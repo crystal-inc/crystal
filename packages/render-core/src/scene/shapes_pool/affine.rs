@@ -2,12 +2,12 @@
 // scene mirror. DELIBERATELY Skia-free (D10) so `scene/` carries no rendering
 // deps; the tiles layer converts to its own `Bounds` at the call site.
 // `Affine` / `local_affine` are pinned against `render/transform.rs::local_matrix`
-// by `tests/transform_equivalence.rs` — move them byte-for-byte.
+// by `tests/transform_equivalence.rs`: move them byte-for-byte.
 
 use super::super::modifiers::EffectiveLocal;
 
 /// Axis-aligned world bounds of a transformed shape (`world_aabb`). Plain
-/// floats — `scene/` stays Skia-free (the tiles layer converts to its own
+/// floats: `scene/` stays Skia-free (the tiles layer converts to its own
 /// `Bounds` at the call site).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Aabb {
@@ -18,8 +18,8 @@ pub struct Aabb {
 }
 
 impl Aabb {
-    /// Inflate uniformly on every side by `d` (the painted-reach inflation —
-    /// `render/effects.rs::painted_outset` — applied by the tile indexer in
+    /// Inflate uniformly on every side by `d` (the painted-reach inflation
+    /// (`render/effects.rs::painted_outset`) applied by the tile indexer in
     /// `wasm_api::update_subtree_tiles`; the paint cull applies the same
     /// outset via Skia's `Rect::with_outset`).
     pub fn outset(self, d: f32) -> Aabb {
@@ -32,20 +32,20 @@ impl Aabb {
     }
 }
 
-/// Hand-rolled 2D affine matrix — DELIBERATELY not skia_safe's `Matrix` so the
+/// Hand-rolled 2D affine matrix: DELIBERATELY not skia_safe's `Matrix` so the
 /// scene mirror stays free of rendering deps (D10 choice, documented in the
 /// phase-4 plan). Layout matches the Canvas2D `setTransform(a, b, c, d, tx, ty)`
 /// convention:
 ///   x' = a·x + c·y + tx
 ///   y' = b·x + d·y + ty
-/// `concat(m, n)` is the matrix product m×n — `n` applies FIRST (same order as
+/// `concat(m, n)` is the matrix product m×n: `n` applies FIRST (same order as
 /// Skia's `Matrix::concat`), so `paint.rs`'s Skia composition and this one
 /// produce the SAME world matrices (pinned by tests below + the paint pixel
 /// tests).
 ///
 /// f32 throughout: deep ancestor chains accumulate f32 rounding drift, but the
 /// Skia paint path composes the SAME f32 local matrices in the same order, so
-/// both sides drift identically — parity holds without reaching for f64.
+/// both sides drift identically; parity holds without reaching for f64.
 #[derive(Clone, Copy, Debug)]
 pub struct Affine {
     a: f32,
@@ -88,7 +88,7 @@ impl Affine {
         }
     }
 
-    /// `K(skew°)` — the shear that tilts the Y axis off perpendicular (the twin
+    /// `K(skew°)`: the shear that tilts the Y axis off perpendicular (the twin
     /// of `render/transform.rs::skew_matrix`). X stays `(1, 0)`, Y becomes
     /// `(sin s, cos s)`, so composing it under `rotate_deg(θ)` puts the axes on
     /// the model's convention (`Shape::skew`): `(cos θ, sin θ)` and
@@ -118,7 +118,7 @@ impl Affine {
         }
     }
 
-    /// `self × rhs` — `rhs` applies FIRST (Skia concat order).
+    /// `self × rhs`: `rhs` applies FIRST (Skia concat order).
     pub fn concat(&self, rhs: &Affine) -> Affine {
         Affine {
             a: self.a * rhs.a + self.c * rhs.b,
@@ -157,7 +157,7 @@ impl Affine {
     }
 
     /// AABB of an arbitrary LOCAL rect `(x0, y0)..(x1, y1)` mapped through this
-    /// affine — the per-side-reach twin of [`Self::map_rect_aabb`] (P3): a drop
+    /// affine; the per-side-reach twin of [`Self::map_rect_aabb`] (P3): a drop
     /// shadow's offset is LOCAL (it rotates with the node), so the tile indexer
     /// inflates the LOCAL rect per side and maps the inflated corners, instead
     /// of outsetting the already-mapped AABB (wrong under rotation).
@@ -185,13 +185,13 @@ impl Affine {
     }
 }
 
-/// The node-local transform per D10 (parity matrix §1) — the SAME formula as
+/// The node-local transform per D10 (parity matrix §1): the SAME formula as
 /// `render/transform.rs::local_matrix` (the painting twin; the two MUST stay in
 /// lockstep or the dirty-tile footprint desyncs from the pixels). That module's
 /// header is where the factorisation is written out; it is deliberately not
 /// repeated here, because a formula in two comments is a formula that can be
 /// updated in one. What this side adds: it runs over the gesture-effective
-/// values (`Modifiers::effective_local` — a box override replaces the WHOLE
+/// values (`Modifiers::effective_local`: a box override replaces the WHOLE
 /// local box, shear and mirror bit included, and a drag translation is already
 /// folded into `eff.x`/`eff.y`, composing BEFORE the local matrix so descendants
 /// ride along). Public so a subtree walker (the tile re-indexer in `wasm_api`)

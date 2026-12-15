@@ -1,5 +1,5 @@
 /**
- * The group context menu on the Tokens panel — right-click on a group heading
+ * The group context menu on the Tokens panel: right-click on a group heading
  * (the dot-path prefix above its pills) exposes Rename / Duplicate / Delete.
  * Rename swaps the heading for an inline editable input (mirrors `SetRow.tsx`'s
  * in-place rename UX). The pill's own menu is covered at the end.
@@ -43,7 +43,7 @@ function groupHeading(prefix: string) {
   return screen.findByText(prefix, { selector: 'span' });
 }
 
-describe('Tokens panel — folder row context menu', () => {
+describe('Tokens panel: folder row context menu', () => {
   afterEach(() => cleanup());
 
   it('cancels rename, renames, duplicates and deletes the original folder through its real menu', async () => {
@@ -107,7 +107,7 @@ describe('Tokens panel — folder row context menu', () => {
     await waitFor(() => expect(original()?.size).toBe(0));
   }, 15_000);
 
-  it('Rename: collision with another folder is rejected — originals untouched, error visible', async () => {
+  it('Rename: collision with another folder is rejected; originals untouched, error visible', async () => {
     const { user, doc } = await renderWithDoc(<TokensView />, {
       setup: (doc) => {
         addTestSet(doc.tokenStore, {
@@ -143,13 +143,13 @@ describe('Tokens panel — folder row context menu', () => {
     // Error surface is visible inline.
     await screen.findByText(/already exist/i);
 
-    // Original tokens both still present — no half-rename.
+    // Original tokens both still present: no half-rename.
     expect(getTestToken(doc.tokenStore, SET_ID, 'brand.primary')).toBeDefined();
     expect(getTestToken(doc.tokenStore, SET_ID, 'tone.primary')).toBeDefined();
   });
 });
 
-describe('Tokens panel — Token pill context menu', () => {
+describe('Tokens panel: Token pill context menu', () => {
   afterEach(() => cleanup());
 
   it('offers only Token commands and opens the same Token by menu and by left click', async () => {

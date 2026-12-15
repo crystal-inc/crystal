@@ -17,7 +17,7 @@ import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
  * speaks a `style` STRING ("Bold", "Regular Italic", …). {@link parseFontStyle}
  * bridges the two. `list()` groups `FONT_LIST` by family → the SDK flattens it to
  * figma's per-style `{ family, style }[]`. `awaitReady()` maps to the host's
- * font-prewarm control (figma has no equivalent — `loadFontAsync` IS the wait).
+ * font-prewarm control (figma has no equivalent: `loadFontAsync` IS the wait).
  */
 
 const WEIGHT_BY_NAME: Record<string, number> = {

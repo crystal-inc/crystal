@@ -4,7 +4,7 @@
  * `crystal-auth://callback?code=…` deep link.
  *
  * Any application can register a URL scheme, so a deep link is untrusted input. It is only ever
- * a one-time code, useless without the PKCE verifier the product holds — but the host still
+ * a one-time code, useless without the PKCE verifier the product holds, but the host still
  * accepts exactly one shape, and only while an attempt is waiting for it.
  *
  * Every build registers its own scheme (`crystal-auth` for the release, `crystal-auth-dev-<id>`

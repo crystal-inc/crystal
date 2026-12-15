@@ -193,7 +193,7 @@ fn acquire_tile_surface(
 /// TILE-LOCAL WALK (C.8): the `relevant` prune set for this tile is built from
 /// `grid.ids_in(tile)` (the candidates the indexer placed here) ∪ their
 /// ancestors, and handed to `paint_tile` so the DFS only descends into subtrees
-/// touching the tile — per-tile paint cost stops scaling with total scene size.
+/// touching the tile; per-tile paint cost stops scaling with total scene size.
 /// An empty/absent bucket yields an empty `relevant`, so a tile with no
 /// candidate paints nothing (the prune skips every root).
 #[allow(clippy::too_many_arguments)]
@@ -256,7 +256,7 @@ fn paint_one_tile_region(
     );
     // TILE-LOCAL PRUNE SET (C.8): candidates (grid bucket) ∪ ancestors. The index
     // is scale-invariant (canonical), so query by this BAKE tile's WORLD footprint
-    // instead of a same-space tile key. Empty when no shape overlaps — then
+    // instead of a same-space tile key. Empty when no shape overlaps, then
     // `paint_tile` paints nothing for this tile.
     let region = region.unwrap_or_else(|| {
         query_paint_region(
@@ -297,9 +297,9 @@ fn paint_one_tile_region(
             );
         };
         match (bucket > 0).then(|| bleed.get(ctx, bucket)).flatten() {
-            // A3b: route the bake through the bleed scratch — `paint_tile`
+            // A3b: route the bake through the bleed scratch; `paint_tile`
             // draws one margin in from its top-left and the helper copies the
-            // center TILE_SIZE² back (Src — the bake fully owns the tile). The
+            // center TILE_SIZE² back (Src: the bake fully owns the tile). The
             // factor is `viewport.factor()`, the SAME value the direct path
             // passes; `paint_tile` composes its tile transform ON TOP of the
             // +margin base, so the center extract is byte-identical to a
@@ -308,7 +308,7 @@ fn paint_one_tile_region(
                 bake_tile_with_bleed(scratch, surface, bucket, paint_into);
             }
             // Direct bake (bucket 0, or a scratch alloc failure): `paint_tile`
-            // clears the tile and owns the whole transform — the pre-A3b path.
+            // clears the tile and owns the whole transform, the pre-A3b path.
             None => paint_into(surface.canvas()),
         }
     }
@@ -764,7 +764,7 @@ fn padded_region(world: crate::tiles::grid::Bounds, pad: f32) -> crate::tiles::g
 
 /// The bleed bucket a tile's bake needs: the smallest bucket covering the
 /// largest blur sample extent (6σ = 3·radius × device factor) among the tile's
-/// relevant nodes (candidates ∪ ancestors — a blurred container wraps its
+/// relevant nodes (candidates ∪ ancestors: a blurred container wraps its
 /// subtree, so it is in the ancestor closure whenever its content is).
 ///
 /// BOTH blur kinds count. Skia expands the filter OUTPUT by 3σ, then expands
@@ -783,8 +783,8 @@ pub(crate) fn tile_bleed_bucket(
         crate::diagnostics::functions::Function::BleedBucket,
     );
     // Only nodes carrying effects reach past their own pixels. A node without
-    // any adds nothing of its own, and what its ancestors add — twice their
-    // accumulated filter support — is the support the nearest effect-carrying
+    // any adds nothing of its own, and what its ancestors add, twice their
+    // accumulated filter support, is the support the nearest effect-carrying
     // ancestor passes down, so that ancestor accounts for every such
     // descendant inside the set. Projecting the rest of the region (thousands
     // of nodes per tile when zoomed out) cannot change the answer.
@@ -845,7 +845,7 @@ fn margin_claimed_by(pool: &ShapesPool, shape: &Shape) -> f32 {
 /// 7a.3: draw the editor CHROME (selection + handles, snap lines, marquee, hover,
 /// container labels, remote cursors) as a SCREEN-SPACE pass over the already-blit
 /// content. Uses the SAME `state.viewport` the blit used, so the chrome is
-/// sync-by-construction. No clip, no transform on the canvas — `paint_chrome`
+/// sync-by-construction. No clip, no transform on the canvas: `paint_chrome`
 /// projects each world box to device px itself. Empty `ChromeState` draws nothing.
 /// Run + TIME the four compose passes the paint path ends with:
 /// `blit_visible` (incl. the canvas-background pass), `blit_chrome`, and the
@@ -856,16 +856,16 @@ fn margin_claimed_by(pool: &ShapesPool, shape: &Shape) -> f32 {
 /// world→device projection as `blit_visible`, so an outline lands exactly where
 /// the tile's pixels were composited. GREEN = a current-factor (crisp) tile;
 /// ORANGE = a stale-factor (stretched) tile. A ghost / orphaned / misplaced tile
-/// shows as an outline where no content should be — the direct visual for the
+/// shows as an outline where no content should be: the direct visual for the
 /// "incomplete copies in random places" report.
 fn draw_tile_debug_overlay(state: &mut RenderState) {
     use skia_safe::{Paint, PaintStyle, Rect};
     let vp = state.content_viewport();
-    // CURRENT BAKE factor — for the green/orange classification. A tile baked at
+    // CURRENT BAKE factor: for the green/orange classification. A tile baked at
     // the current `bake_scale` is correct even when STRETCHED to a clamped/unsettled
     // live zoom (so it's "green"); only a tile from an OLD `bake_scale` is a ghost
     // ("orange"). Comparing to the live factor would paint every correctly-stretched
-    // tile orange at any clamped zoom — misleading.
+    // tile orange at any clamped zoom: misleading.
     let current_bake = state.bake_scale * vp.dpr;
     let (screen_w, screen_h) = (vp.surface_w, vp.surface_h);
     let tiles: Vec<(Tile, f32)> = state.bake_factors.iter().map(|(&t, &bf)| (t, bf)).collect();
@@ -1009,9 +1009,9 @@ pub(super) fn time_compose_passes(
     }
 
     // PIXEL-GRID OVERLAY: the fine 1px grid drawn OVER the composited content
-    // and UNDER chrome — a precision aid that reads on TOP of
+    // and UNDER chrome; a precision aid that reads on TOP of
     // elements at high zoom. A no-op below the pixel-grid fade-in band (a single
-    // comparison), so it costs nothing at normal working zoom — untimed for that
+    // comparison), so it costs nothing at normal working zoom: untimed for that
     // reason (no metrics-struct field for a pass that's usually a no-op).
     blit_pixel_grid_overlay(state);
 
@@ -1410,7 +1410,7 @@ pub(super) fn current_tiles_cover_view(state: &RenderState) -> bool {
 }
 
 /// STALE-SCALE BLIT (Chrome-cc model). Compose every CACHED tile onto the screen
-/// by mapping its baked WORLD region to the CURRENT device rect — so a texture
+/// by mapping its baked WORLD region to the CURRENT device rect, so a texture
 /// baked at one scale is drawn STRETCHED to the current continuous scale
 /// (blurry-but-instant) and a freshly re-baked current-scale tile is drawn crisp.
 /// The screen is filled from whatever is cached EVERY frame → never blank during a
@@ -1429,7 +1429,7 @@ pub(super) fn current_tiles_cover_view(state: &RenderState) -> bool {
 ///
 /// LAYERING. Tiles are drawn coarsest-first: STALE tiles (baked at a factor ≠ the
 /// current factor) form the blurry background, then CURRENT-factor tiles are drawn
-/// on top — so as the new band's tiles re-bake they progressively sharpen the view
+/// on top, so as the new band's tiles re-bake they progressively sharpen the view
 /// over the stale backdrop. Within each group order is unspecified (the tiles
 /// don't overlap in their own group, so order is immaterial there).
 ///
@@ -1437,7 +1437,7 @@ pub(super) fn current_tiles_cover_view(state: &RenderState) -> bool {
 /// SNAPSHOT taken + consumed WITHIN this call (never held across a frame). The
 /// snapshot of tile T is taken AFTER T was (re)painted this frame and dropped
 /// before the next frame repaints T, so no `Image` outlives a write to its backing
-/// Surface — the copy-on-write full-texture copy hazard never triggers. (We can't
+/// Surface: the copy-on-write full-texture copy hazard never triggers. (We can't
 /// use `Surface::draw` here because it composites at 1:1 device offset only, with
 /// no scale-stretch; `draw_image_rect` maps the tile image into an arbitrary dest
 /// rect, which is what the stale-scale stretch needs.)
@@ -1469,7 +1469,7 @@ pub(super) fn blit_visible(
         return;
     }
     // GHOST DETECTION: count tiles composed + those drawn with a stale bake factor
-    // (≠ current band) — the latter are the ghosts visible on screen this frame.
+    // (≠ current band); the latter are the ghosts visible on screen this frame.
     let mut blitted_count = 0u32;
     let mut stale_blitted_count = 0u32;
     // Pan offset in DEVICE pixels: world pan × current factor.
@@ -1533,7 +1533,7 @@ pub(super) fn blit_visible(
     // tiles, stretched to the current viewport by the SAME projection. The fresh
     // current-factor tiles over-paint them where baked; they only show through the
     // gap the re-bake hasn't filled yet, so the periphery is never blank during a
-    // settle — it just sharpens. EMPTY at rest, so a static (golden) frame skips
+    // settle. It just sharpens. EMPTY at rest, so a static (golden) frame skips
     // this entirely. The per-frame coverage-drain (frame.rs) drops each once
     // something newer covers its region.
     let generations = retained_prev.generations();
@@ -1543,11 +1543,11 @@ pub(super) fn blit_visible(
         for (tile, image) in &generation.tiles {
             // Empty cells still mask older coverage through the keys below.
             let Some(image) = image else { continue };
-            // ZOOM-END DOUBLE-COMPOSITE GUARD (backlog 17 — the one-frame "shadow
+            // ZOOM-END DOUBLE-COMPOSITE GUARD (backlog 17: the one-frame "shadow
             // got stronger" flash when a zoom stops). The newest retained entry is
             // a snapshot OF the live tile taken at the settle bump; until that tile
             // re-bakes at the new factor the live pool still holds the SAME pixels
-            // and the staged loop below draws them at the SAME projection —
+            // and the staged loop below draws them at the SAME projection:
             // drawing the retained copy too composites every SEMI-TRANSPARENT
             // pixel (shadow tails, blur halos, AA edges) twice. Skip while the
             // identical live copy exists; once the live tile re-bakes (factor
@@ -1570,11 +1570,11 @@ pub(super) fn blit_visible(
             }
             // SHARPENING-FRONTIER GUARD (same flash, second half): while the
             // drain is in flight a retained tile is only PARTIALLY covered by
-            // something newer — fresh current-factor tiles or a newer retained
+            // something newer; fresh current-factor tiles or a newer retained
             // generation. Its covered part would composite under that content
             // (old shadow + new shadow = double darkening along the moving
             // frontier). Clip the covered sub-rects OUT of the retained draw: each
-            // screen region then shows exactly ONE source (the newest that has it —
+            // screen region then shows exactly ONE source (the newest that has it:
             // the cc coverage-iterator rule, applied at draw time).
             canvas.save();
             let world = crate::tiles::grid::tile_baked_world_rect(*tile, factor);
@@ -1618,7 +1618,7 @@ pub(super) fn blit_visible(
             Some(None) => continue,
             None => {
                 let Some(surface) = textures.get_mut(tile) else {
-                    continue; // evicted between prune and now (shouldn't happen) — skip.
+                    continue; // evicted between prune and now (shouldn't happen): skip.
                 };
                 surface.image_snapshot()
             }
@@ -1956,7 +1956,7 @@ mod tests {
     /// A backgroundBlur READS the scratch's rendered pixels just as a layer blur
     /// WRITES into them, so it must claim the same margin. Budgeting only the
     /// layer blur leaves a frosted panel straddling a tile boundary resolving
-    /// its blur against blank margin on one side — a seam down the join.
+    /// its blur against blank margin on one side: a seam down the join.
     #[test]
     fn both_blur_kinds_claim_the_same_bleed_margin() {
         let mut layer = ShapesPool::new();
@@ -2072,7 +2072,7 @@ mod tests {
     }
 
     /// An INSTANCE inherits its appearance, so its own effects bag is empty and
-    /// the variant it draws is not in the tile's relevant set — that set walks
+    /// the variant it draws is not in the tile's relevant set. That set walks
     /// parents, and a variant is not an instance's parent. Reading only the
     /// instance would budget nothing, and a frosted component would seam at every
     /// tile boundary it crosses. Not hypothetical: a variant whose subtree reads
@@ -2112,7 +2112,7 @@ mod tests {
     }
 
     /// A shadow is a geometric filter Skia evaluates from the path, so it lands
-    /// correctly however far outside the scratch it sits — no margin owed.
+    /// correctly however far outside the scratch it sits: no margin owed.
     #[test]
     fn a_shadow_alone_claims_no_bleed_margin() {
         let mut pool = ShapesPool::new();

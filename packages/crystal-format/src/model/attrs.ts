@@ -63,6 +63,17 @@ export interface AttrDiagnostic {
    */
   readonly loss?: 'part' | 'value';
   readonly partId?: string;
+  /** What the attribute accepts, when the value was refused (e.g. `"#rrggbb" or [fill, …]`). */
+  readonly expected?: string;
+  /** A short excerpt of the refused value. */
+  readonly got?: string;
+}
+
+/** A refused value with what the attribute accepts (`expected`) and what it was given (`got`). */
+export interface AttrWriteError {
+  readonly message: string;
+  readonly expected: string;
+  readonly got: string;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -78,8 +89,8 @@ export interface AttrSpec<
   /**
    * Attrs that share a group (e.g. `stroke`/`strokeWidth`/`strokeAlign`, or
    * `layout` and its companions) are a single printing decision: if ANY member
-   * differs from its type default, the WHOLE group prints — including members
-   * that individually happen to equal their default — because a companion is
+   * differs from its type default, the WHOLE group prints, including members
+   * that individually happen to equal their default, because a companion is
    * meaningless (and fails to parse) without its primary. Defaults to `attr`
    * (a singleton group), so ungrouped specs keep their independent decision.
    */
@@ -89,7 +100,7 @@ export interface AttrSpec<
   /**
    * How a collapsed window line prints this attribute: under `attr` (a name of its
    * own, so the summary can never be mistaken for the value) as `summarize(value)`.
-   * Parsing accepts and ignores every summary name — a collapsed line still parses.
+   * Parsing accepts and ignores every summary name: a collapsed line still parses.
    */
   readonly collapsedSummary?: {
     readonly attr: string;
@@ -101,6 +112,15 @@ export interface AttrSpec<
    * prints and what `fromWorkspace` produces for the same component.
    */
   readonly absentWhen?: (value: CrystalAttrValue) => boolean;
+  /**
+   * Always read while the node carries `attr` (e.g. `gap` on a `layout` frame), so a text
+   * that leaves it out means `value`: parsing (strict and lenient) fills it in once the node
+   * is validated, and the parsed model matches what `fromWorkspace` produces.
+   */
+  readonly impliedBy?: {
+    readonly attr: string;
+    readonly value: CrystalAttrValue;
+  };
   /**
    * Lenient-only repair, run before validation: returns the value with its
    * invalid parts dropped or fixed (`undefined` drops the whole attribute) and
@@ -124,12 +144,15 @@ export interface AttrSpec<
   ) => readonly { readonly paint: Paint }[] | undefined;
   /** `undefined` = nothing to print for this attribute. */
   read(components: NodeComponents): CrystalAttrValue | undefined;
-  /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */
+  /**
+   * Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an
+   * error message, or an `AttrWriteError` that also says what was expected, to reject.
+   */
   write(
     value: CrystalAttrValue,
     draft: Draft,
     attrs: CrystalAttrs,
-  ): string | undefined;
+  ): string | AttrWriteError | undefined;
 }
 
 // ── value codecs ────────────────────────────────────────────────
@@ -202,7 +225,7 @@ function field<
 
 /**
  * A field one level deeper than `field()` can address (e.g. `layoutChild.sizing.horizontal`,
- * `layoutChild.bounds.horizontal.min`) — `get`/`set` reach into the nested shape directly.
+ * `layoutChild.bounds.horizontal.min`): `get`/`set` reach into the nested shape directly.
  */
 function nestedField<K extends keyof NodeComponents>(
   attr: string,
@@ -283,7 +306,7 @@ const seeds = {
 /**
  * The collection items as the text shows them. Every stored item carries a
  * `referenceId`, but the text prints only the ids something on THIS node binds
- * to (its `bind={…}` value sources) — exactly the items that carried an id
+ * to (its `bind={…}` value sources), exactly the items that carried an id
  * before ids were mandatory, so the printed text is unchanged and a plain
  * solid still prints as hex. An id the text leaves out is not lost:
  * `applyPatch` hands it back to the item replacing it at the same position
@@ -335,8 +358,8 @@ function hexOf(color: { r: number; g: number; b: number; a: number }): string {
 
 /**
  * `attrsFromComponents` canonicalizes every printed number to 4 decimals
- * (`canonicalNumber`) AFTER every `AttrSpec.read` runs — including whichever
- * branch `fillSpec`/`strokeSpec` took — so the shorthand decision below has
+ * (`canonicalNumber`) AFTER every `AttrSpec.read` runs, including whichever
+ * branch `fillSpec`/`strokeSpec` took, so the shorthand decision below has
  * to be judged against THAT canonicalized color: whatever `attrsFromComponents`
  * is about to print IS what the round-trip check must run on, or the decision
  * and the printed value can disagree.
@@ -358,7 +381,7 @@ function canonicalColor(color: {
 /**
  * `rgbaToHex`/`rgbaToHex8` quantize each channel to 8 bits, so the hex
  * shorthand is only sound when encoding then decoding a color reproduces it
- * exactly — otherwise printing it would silently change the node's actual
+ * exactly; otherwise printing it would silently change the node's actual
  * color on the next parse. `color` here is already the CANONICAL (4-decimal)
  * value the caller is about to print, and the decoded `back` value is
  * canonicalized the SAME way before comparing: `hexToRgba('#0b1020')` is
@@ -367,10 +390,10 @@ function canonicalColor(color: {
  * `0.043137254901960784`) would always fail and wrongly print this ordinary,
  * already-hex-exact color as an array. Canonicalizing `back` too restores the
  * question to "does encoding then decoding this canonical color reproduce the
- * SAME canonical color" — which an ordinary hex-native color (`#0b1020`) and
+ * SAME canonical color", which an ordinary hex-native color (`#0b1020`) and
  * a color a few ulps off a clean fraction (`0.2 + Number.EPSILON`, canonical
  * `0.2`) both answer yes to immediately, while a genuinely lossy value
- * (`a: 0.5` — `127.5` has no exact byte) still correctly answers no.
+ * (`a: 0.5`: `127.5` has no exact byte) still correctly answers no.
  */
 function hexRoundTrips(color: {
   r: number;
@@ -387,14 +410,43 @@ function hexRoundTrips(color: {
   );
 }
 
-const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
+/**
+ * The hex a colour prints as, judged on its canonical value (see `hexRoundTrips`): the hex
+ * of `canonicalColor(color)` when it reads back to that same canonical colour, else `null`.
+ */
+export function exactHex(color: {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}): string | null {
+  const canonical = canonicalColor(color);
+  return hexRoundTrips(canonical) ? hexOf(canonical) : null;
+}
+
+/** A hex colour the v1 `fill` / `stroke` shorthand reads: `#rrggbb` or `#rrggbbaa`. */
+export const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/** What `fill` / `stroke` accept, for a diagnostic's `expected`. */
+export const FILL_EXPECTED = '"#rrggbb", "#rrggbbaa" or [fill, …]';
+export const STROKE_EXPECTED = '"#rrggbb", "#rrggbbaa" or [stroke, …]';
+
+const EXCERPT_CHARS = 40;
+
+/** A short, single-line excerpt of a refused value for a diagnostic's `got`. */
+export function excerptValue(value: CrystalAttrValue): string {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length > EXCERPT_CHARS
+    ? `${text.slice(0, EXCERPT_CHARS - 1)}…`
+    : text;
+}
 
 /** Shared node/span Fill syntax. Rich spans preserve item ids for range bindings. */
 export function fillsToAttrValue(fills: readonly Fill[]): CrystalAttrValue {
   const only = fills.length === 1 ? fills[0]! : null;
   if (only && only.paint.type === 'solid' && isPlainSolid(only)) {
-    const canonical = canonicalColor(only.paint.color);
-    if (hexRoundTrips(canonical)) return hexOf(canonical);
+    const hex = exactHex(only.paint.color);
+    if (hex !== null) return hex;
   }
   return fills as unknown as CrystalAttrValue;
 }
@@ -426,11 +478,45 @@ const fillSpec: AttrSpec<'fills'> = {
   },
   write(value, draft) {
     const parsed = fillsFromAttrValue(value);
-    if (parsed.error !== undefined) return parsed.error;
+    if (parsed.error !== undefined)
+      return isArr(value)
+        ? parsed.error
+        : {
+            message: parsed.error,
+            expected: FILL_EXPECTED,
+            got: excerptValue(value),
+          };
     draft.fills = { fills: parsed.fills };
     return undefined;
   },
 };
+
+/** The attributes a stroke list prints as, exactly as `stroke` and its companions read it. */
+export interface StrokeAttrs {
+  readonly stroke: CrystalAttrValue;
+  readonly strokeWidth?: number;
+  readonly strokeAlign?: Stroke['position'];
+}
+
+/**
+ * Stroke items as their attributes: `stroke="#hex"` with `strokeWidth` / `strokeAlign`
+ * (each left out at its default) for one plain solid whose canonical colour round-trips
+ * through hex, the JSON list otherwise. `strokes` are the items the text shows.
+ */
+export function strokesToAttrs(strokes: readonly Stroke[]): StrokeAttrs {
+  const only = strokes.length === 1 ? strokes[0]! : null;
+  if (only && only.paint.type === 'solid' && isPlainStroke(only)) {
+    const hex = exactHex(only.paint.color);
+    if (hex !== null && only.weight.kind === 'uniform') {
+      return {
+        stroke: hex,
+        ...(only.weight.value === 1 ? {} : { strokeWidth: only.weight.value }),
+        ...(only.position === 'center' ? {} : { strokeAlign: only.position }),
+      };
+    }
+  }
+  return { stroke: strokes as unknown as CrystalAttrValue };
+}
 
 function isPlainStroke(stroke: Stroke): boolean {
   return (
@@ -451,17 +537,16 @@ const strokeSpec: AttrSpec<'strokes'> = {
   read(components) {
     const stored = components.strokes?.strokes;
     if (stored === undefined) return undefined;
-    const strokes = printedItems(components, 'stroke', stored);
-    const only = strokes.length === 1 ? strokes[0]! : null;
-    if (only && only.paint.type === 'solid' && isPlainStroke(only)) {
-      const canonical = canonicalColor(only.paint.color);
-      if (hexRoundTrips(canonical)) return hexOf(canonical);
-    }
-    return strokes as unknown as CrystalAttrValue;
+    return strokesToAttrs(printedItems(components, 'stroke', stored)).stroke;
   },
   write(value, draft, attrs) {
     if (isStr(value)) {
-      if (!HEX.test(value)) return `stroke: not a hex color: ${value}`;
+      if (!HEX.test(value))
+        return {
+          message: `stroke: not a hex color: ${value}`,
+          expected: STROKE_EXPECTED,
+          got: excerptValue(value),
+        };
       // An invalid companion reports under its OWN name (see `strokeCompanion`); the
       // shorthand itself still builds, with that companion's default in its place.
       const width = isStrokeWidth(attrs.strokeWidth) ? attrs.strokeWidth : 1;
@@ -483,7 +568,11 @@ const strokeSpec: AttrSpec<'strokes'> = {
       draft.strokes = { strokes: value as unknown as Stroke[] };
       return undefined;
     }
-    return 'stroke: expected a hex string or an array of strokes';
+    return {
+      message: 'stroke: expected a hex string or an array of strokes',
+      expected: STROKE_EXPECTED,
+      got: excerptValue(value),
+    };
   },
 };
 
@@ -496,7 +585,7 @@ const isStrokeAlign = (
 
 /**
  * Companion of `stroke`: printed only for the shorthand form, consumed by `stroke`'s write.
- * It validates its OWN value, so a bad `strokeWidth` is reported as `strokeWidth` — and a
+ * It validates its OWN value, so a bad `strokeWidth` is reported as `strokeWidth`, and a
  * lenient parse drops exactly that attribute rather than the whole stroke.
  */
 function strokeCompanion(
@@ -513,15 +602,9 @@ function strokeCompanion(
     read(components) {
       const stored = components.strokes?.strokes;
       const strokes = stored && printedItems(components, 'stroke', stored);
-      const only = strokes?.length === 1 ? strokes[0]! : null;
-      if (
-        !only ||
-        only.paint.type !== 'solid' ||
-        !isPlainStroke(only) ||
-        !hexRoundTrips(canonicalColor(only.paint.color))
-      )
+      if (!strokes || typeof strokesToAttrs(strokes).stroke !== 'string')
         return undefined;
-      const value = pick(only);
+      const value = pick(strokes[0]!);
       return value === defaultValue ? undefined : value;
     },
     write(value, _draft, attrs) {
@@ -577,13 +660,13 @@ const radiusSpec: AttrSpec<'cornerRadius'> = {
 
 // ── auto layout ─────────────────────────────────────────────────
 //
-// `@repo/engine`'s `ChildrenComponent.flexLayout` is a `FlexLayout` — direction
+// `@repo/engine`'s `ChildrenComponent.flexLayout` is a `FlexLayout`: direction
 // + physical (horizontal/vertical) sizing & alignment + distribution + counter
-// axis + stacking + padding + strokesIncludedInLayout — NOT the flat
+// axis + stacking + padding + strokesIncludedInLayout: NOT the flat
 // primary/cross-axis `LayoutConfig` the task brief assumed (that type does not
 // exist in this engine). `DEFAULT_FLEX_LAYOUT` / `DEFAULT_FLEX_ITEM_LAYOUT`
 // (`@repo/engine/layout`) are the engine's own canonical defaults and are what
-// "omitted when default" compares against here — see task-2-report.md for the
+// "omitted when default" compares against here; see task-2-report.md for the
 // full attr mapping and the reasoning behind it.
 
 const ALIGNMENTS = ['start', 'center', 'end', 'baseline'] as const;
@@ -699,7 +782,7 @@ const layoutSpec: AttrSpec<'children'> = {
   },
 };
 
-/** What each `layout` companion accepts — its own write reports anything else under its own name. */
+/** What each `layout` companion accepts: its own write reports anything else under its own name. */
 const LAYOUT_COMPANION_GUARDS: Readonly<
   Record<string, (v: CrystalAttrValue) => boolean>
 > = {
@@ -751,19 +834,20 @@ const alignCompanion = layoutCompanion('align', (l) => {
 const distributeCompanion = layoutCompanion('distribute', (l) =>
   l.distribution.mode === 'packed' ? undefined : l.distribution.mode,
 );
-const gapCompanion = layoutCompanion('gap', (l) =>
-  l.distribution.gap === DEFAULT_FLEX_LAYOUT.distribution.gap
-    ? undefined
-    : l.distribution.gap,
-);
-const paddingCompanion = layoutCompanion('padding', (l) => {
-  const { top: t, right: r, bottom: b, left: lft } = l.padding;
-  const d = DEFAULT_FLEX_LAYOUT.padding;
-  if (t === d.top && r === d.right && b === d.bottom && lft === d.left)
-    return undefined;
-  if (t === r && r === b && b === lft) return t;
-  return [t, r, b, lft];
-});
+// Gap and padding default to 10, which no reader guesses: every layout frame states both
+// (`impliedBy` fills them in on parse, so text that leaves them out still means the default).
+const gapCompanion: AttrSpec<'children'> = {
+  ...layoutCompanion('gap', (l) => l.distribution.gap),
+  impliedBy: { attr: 'layout', value: DEFAULT_FLEX_LAYOUT.distribution.gap },
+};
+const paddingCompanion: AttrSpec<'children'> = {
+  ...layoutCompanion('padding', (l) => {
+    const { top: t, right: r, bottom: b, left: lft } = l.padding;
+    if (t === r && r === b && b === lft) return t;
+    return [t, r, b, lft];
+  }),
+  impliedBy: { attr: 'layout', value: DEFAULT_FLEX_LAYOUT.padding.top },
+};
 const wSizingCompanion = layoutCompanion('wSizing', (l) =>
   l.sizing.horizontal === DEFAULT_FLEX_LAYOUT.sizing.horizontal
     ? undefined
@@ -877,7 +961,7 @@ const minHSpec = nestedField<'layoutChild'>(
   seeds.layoutChild,
 );
 
-/** The Fill item's untransformed width for wrapped line membership — kept
+/** The Fill item's untransformed width for wrapped line membership: kept
  * apart from the width the last solve allocated, so line breaks do not depend
  * on the previous layout. */
 const wrapBasisSpec = nestedField<'layoutChild'>(
@@ -1276,6 +1360,11 @@ export const ABSENT_WHEN_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter(
   (spec) => (spec as AttrSpec).absentWhen !== undefined,
 ) as readonly AttrSpec[];
 
+/** Specs a parsed node carries at their implied value when its text leaves them out. */
+export const IMPLIED_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter(
+  (spec) => (spec as AttrSpec).impliedBy !== undefined,
+) as readonly AttrSpec[];
+
 /** Specs whose values lenient parsing repairs part by part instead of dropping whole. */
 export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter(
   (spec) => (spec as AttrSpec).repair !== undefined,
@@ -1300,6 +1389,25 @@ function createAttrNode(type: NodeType, instance: boolean) {
     : base;
 }
 
+/** Finite node/instance default-name catalogue, valid for the process lifetime. */
+const defaultNamesByType = new Map<NodeType | 'instance', string>();
+
+/**
+ * The name a node of `type` gets when its text leaves `name` out: the creation default
+ * `validateNodeAttrs` falls back to (an instance's when `attrs` carries `of` / `ofSet`).
+ */
+export function defaultNodeName(type: NodeType, attrs: CrystalAttrs): string {
+  const instance =
+    type === 'frame' && (attrs.of !== undefined || attrs.ofSet !== undefined);
+  const key = instance ? 'instance' : type;
+  let name = defaultNamesByType.get(key);
+  if (name === undefined) {
+    name = createAttrNode(type, instance).name;
+    defaultNamesByType.set(key, name);
+  }
+  return name;
+}
+
 /** Canonical creation defaults keyed by attribute name. */
 function typeDefaults(
   type: NodeType,
@@ -1319,6 +1427,30 @@ function typeDefaults(
   );
   defaultsByType.set(key, cached);
   return cached;
+}
+
+/**
+ * `attr`'s print group (`stroke` with `strokeWidth` / `strokeAlign`) on a `type` node: its
+ * members, and what the text means by leaving the whole group out, the creation default of
+ * each member that reads one.
+ */
+export function attrGroupDefaults(
+  type: NodeType,
+  attr: string,
+): { readonly members: readonly string[]; readonly defaults: CrystalAttrs } {
+  const spec = ATTR_BY_NAME.get(attr);
+  if (!spec) return { members: [], defaults: {} };
+  const group = spec.group ?? spec.attr;
+  const typeDefault = typeDefaults(type, false);
+  const members: string[] = [];
+  const defaults: Record<string, CrystalAttrValue> = {};
+  for (const member of ATTR_SPECS as readonly AttrSpec[]) {
+    if ((member.group ?? member.attr) !== group) continue;
+    members.push(member.attr);
+    const value = typeDefault.get(member.attr);
+    if (value !== undefined) defaults[member.attr] = value;
+  }
+  return { members, defaults };
 }
 
 /** One attribute's canonical value. For geometry a paint's colour counts only through its visibility. */
@@ -1387,10 +1519,10 @@ export function attrsFromComponents(
   }
 
   // Pass 2: a spec's own group (attrs sharing `group`, defaulting to its own
-  // `attr` name) prints as a unit — if ANY member is non-default, every
+  // `attr` name) prints as a unit. If ANY member is non-default, every
   // present member of that group prints, even one that individually equals
-  // its default. A companion (e.g. `strokeWidth`) is meaningless — and fails
-  // to parse — without its primary (`stroke`) alongside it.
+  // its default. A companion (e.g. `strokeWidth`) is meaningless, and fails
+  // to parse, without its primary (`stroke`) alongside it.
   const groupPrints = new Map<string, boolean>();
   for (const { spec, nonDefault } of entries) {
     const key = spec.group ?? spec.attr;
@@ -1476,11 +1608,19 @@ function applyNodeAttrs(
       continue;
     }
     const error = spec.write(value, draft, attrs);
-    if (error)
+    if (typeof error === 'string')
       diagnostics.push({
         code: 'invalid-attr',
         attr: spec.attr,
         message: error,
+      });
+    else if (error)
+      diagnostics.push({
+        code: 'invalid-attr',
+        attr: spec.attr,
+        message: error.message,
+        expected: error.expected,
+        got: error.got,
       });
   }
   for (const key of Object.keys(attrs)) {

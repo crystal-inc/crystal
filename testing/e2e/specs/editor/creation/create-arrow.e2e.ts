@@ -6,7 +6,7 @@ import {
 
 describe('editor linear click creation', () => {
   for (const testCase of LINEAR_CLICK_CASES) {
-    it(`CMN-CREATE-002 — Arrow — ${testCase.label}`, async () => {
+    it(`CMN-CREATE-002: Arrow (${testCase.label})`, async () => {
       await runLinearCreationScenario(LINEAR_TOOL_CONTRACTS.arrow, testCase);
     });
   }

@@ -1262,7 +1262,7 @@ it('does not call an editable file view-only while it re-checks access', async (
   );
 
   act(() => refresh());
-  // Editing pauses while access is re-read — but nothing says "View only".
+  // Editing pauses while access is re-read, but nothing says "View only".
   expect(getWorkspaceEditAuthority(doc)!.getSnapshot().status).toBe('view');
   expect(screen.queryByText(/View only/)).toBeNull();
 

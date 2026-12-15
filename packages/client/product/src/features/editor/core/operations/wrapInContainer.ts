@@ -14,7 +14,7 @@ import {
 } from '@repo/engine/operations';
 
 /**
- * Internal logic for wrapInContainer — pure work, no atomic boundary.
+ * Internal logic for wrapInContainer: pure work, no atomic boundary.
  * Use `wrapInContainer` (without underscore) from external callers.
  */
 export async function _wrapInContainer(
@@ -56,7 +56,7 @@ export async function _wrapInContainer(
 }
 
 /**
- * Canonical wrapInContainer — explicit typed input, OperationResult envelope.
+ * Canonical wrapInContainer: explicit typed input, OperationResult envelope.
  * Delegates to the engine primitive; the orchestrator's only job is typed-input
  * → engine call → OperationResult envelope.
  */

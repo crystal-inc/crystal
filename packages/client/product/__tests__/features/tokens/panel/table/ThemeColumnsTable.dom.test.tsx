@@ -178,7 +178,7 @@ describe('ThemeColumnsTable', () => {
     expect(
       table().queryByRole('button', { name: 'Dark value of only.light' }),
     ).toBeNull();
-    await user.hover(table().getByText('—'));
+    await user.hover(table().getByText('-'));
     expect(
       (await screen.findByRole('tooltip', { hidden: true })).textContent,
     ).toBe('Not defined under Dark');

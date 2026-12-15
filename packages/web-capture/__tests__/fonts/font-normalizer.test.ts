@@ -8,7 +8,7 @@ import {
   type FontWasmLoaders,
 } from '../../src/fonts/font-normalizer';
 import { createNodeFontWasmLoaders } from '../../src/fonts/node-font-loaders';
-import { readVariationAxes } from '../../src/fonts/sfnt';
+import { readVariationAxes } from '@repo/shared';
 import {
   fontFixture,
   table,

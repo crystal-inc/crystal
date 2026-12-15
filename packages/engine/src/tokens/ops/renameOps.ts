@@ -1,5 +1,5 @@
 /**
- * Path-rename ops for `TokenStore` — the minimal single rename, the atomic
+ * Path-rename ops for `TokenStore`: the minimal single rename, the atomic
  * set-local batch rename (validate-then-apply, plus its preflight), and the
  * single-rename preflight. Consumer rewriting (other tokens' refs + node
  * bindings) is a caller-coordinated concern that lives elsewhere; these ops only
@@ -27,7 +27,7 @@ import type { TokenStoreInternals } from '../tokenStoreInternals';
 import { getTokenAtPath, getTokenLocation, getTokenRecord } from '../queries';
 
 /**
- * Minimal rename — moves the Y.Map entry to a new key. Consumer rewriting
+ * Minimal rename: moves the Y.Map entry to a new key. Consumer rewriting
  * (other tokens' `{refs}` and node bindings) lives in pure engine
  * helpers and is invoked by higher-level store actions, not by this
  * method.

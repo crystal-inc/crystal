@@ -10,10 +10,10 @@
  * `WorkspaceMutationContext.scene(pageId)` capability opened by
  * `WorkspaceActionRunner`, so the whole import commits as ONE undo step (a
  * multi-page import wraps every per-page insert in a single action). This
- * helper never opens its own document action — the mutation boundary lives with
+ * helper never opens its own document action: the mutation boundary lives with
  * the runner, not here.
  *
- * `nodes` MUST be in parents-before-children order — each node's parent
+ * `nodes` MUST be in parents-before-children order: each node's parent
  * (`node.parentId`, or `parentId` for roots) has to already exist in the graph
  * when `addNode` runs. Callers whose converter emits a different order sort to
  * parents-first before calling.

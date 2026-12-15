@@ -13,7 +13,6 @@ import { PerformanceTab } from './tabs/performance/PerformanceTab';
 import { usePerformanceTab } from './tabs/performance/usePerformanceTab';
 import { LogsTab } from './tabs/logs/LogsTab';
 import { useLogsTab } from './tabs/logs/useLogsTab';
-import { AutocompleteTab } from './tabs/autocomplete/AutocompleteTab';
 import { OnboardingTab } from './tabs/onboarding/OnboardingTab';
 import { TourTab } from './tabs/tour/TourTab';
 
@@ -104,14 +103,6 @@ export function EditorDevtools({
         hidden={activeTab !== 'logs'}
       >
         <LogsTab state={logs} />
-      </div>
-      <div
-        role='tabpanel'
-        id={editorDevtoolsPanelId('autocomplete')}
-        aria-labelledby={editorDevtoolsTabId('autocomplete')}
-        hidden={activeTab !== 'autocomplete'}
-      >
-        {activeTab === 'autocomplete' ? <AutocompleteTab /> : null}
       </div>
       <div
         role='tabpanel'

@@ -17,8 +17,8 @@ export function LiveModeTool() {
     <Tooltip
       label={
         live
-          ? 'Live mode — animations play · hold Q to interact'
-          : 'Static mode — animations hold their first frame · hold Q to interact'
+          ? 'Live mode: animations play · hold Q to interact'
+          : 'Static mode: animations hold their first frame · hold Q to interact'
       }
     >
       <button

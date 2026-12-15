@@ -39,7 +39,7 @@ interface FloatingContainerProps extends Omit<
   as?: 'div' | 'aside' | 'section';
   /** Corner radius in px. Default 12. */
   radius?: number;
-  /** `false` drops the drop shadow — for a container nested in one that
+  /** `false` drops the drop shadow, for a container nested in one that
    *  already casts it, or anchored flush against another surface. */
   elevated?: boolean;
   className?: string;
@@ -51,12 +51,12 @@ interface FloatingContainerProps extends Omit<
 
 /**
  * An OPAQUE floating surface: the shared card behind editor chrome that sits
- * above the canvas — the inspector's Properties module, the view/zoom menu, and
+ * above the canvas; the inspector's Properties module, the view/zoom menu, and
  * anything else that needs the same silhouette.
  *
  * Deliberately not glass. Where `Glass` / `GlassCard` frost whatever is behind
  * them, this is a solid card, so content over a busy canvas stays legible. It
- * owns fill, radius, shadow and clipping only — the caller positions it (the
+ * owns fill, radius, shadow and clipping only: the caller positions it (the
  * overlay subsystem, a flex stack, …) and supplies the padding.
  *
  * Colours come from `--floating-*`, provided by the consuming app like every

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 /**
- * AI mode — session-local toggle for the editor's AI experience.
+ * AI mode: session-local toggle for the editor's AI experience.
  *
  * Per-user, transient (not in the document): it's "what I'm currently doing
  * in my tab", so it lives in Zustand, not the WorkspaceDoc. Shared between the

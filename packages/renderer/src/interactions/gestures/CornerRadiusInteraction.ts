@@ -38,7 +38,7 @@ interface CornerRadiusState {
   gesture: SceneLiveEditSession;
   target: SceneTarget;
   /**
-   * The STORED `cornerRadius` index this gesture writes — the box corner the user
+   * The STORED `cornerRadius` index this gesture writes: the box corner the user
    * grabbed (`hit.cornerIndex`) mapped through `visualToStoredCorner` for a flipped
    * node, so editing a flipped node's visually-rounded corner touches the radius
    * actually painted there (BUG#4).
@@ -164,7 +164,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const { target, node } = resolved;
 
     const viewport = this.context.state.getViewport();
-    // The box corners don't move under a flip — only WHICH stored radius paints at
+    // The box corners don't move under a flip: only WHICH stored radius paints at
     // each corner does. So the screen projection uses the plain box-corner frac
     // (`hit.cornerIndex`), while the WRITE index is remapped through the flip.
     const storedCornerIndex = visualToStoredCorner(
@@ -296,7 +296,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     const { gesture } = this.state;
 
-    // Pointer cancel — discard, no commit.
+    // Pointer cancel: discard, no commit.
     if (e.type === 'pointercancel') {
       gesture.cancel();
       this.state = null;

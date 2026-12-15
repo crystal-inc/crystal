@@ -9,14 +9,14 @@ import {
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
- * Interactive ⌥⌘B behavior — detach whatever instances the selection holds.
+ * Interactive ⌥⌘B behavior: detach whatever instances the selection holds.
  * The keyboard entry point, so it reads the selection itself and tolerates a
  * selection holding other things: a shortcut fires on whatever the user had
  * selected, not on a set someone curated for it.
  *
  * The canonical op puts the whole selection in ONE labeled workspace action, so
  * the gesture is a single undo entry and a step that fails takes the rest back
- * with it. It reports that failure rather than rejecting — the shortcut
+ * with it. It reports that failure rather than rejecting: the shortcut
  * dispatcher does not await this call, so a rejection would go unhandled.
  */
 export async function detachInstanceFromSelection(

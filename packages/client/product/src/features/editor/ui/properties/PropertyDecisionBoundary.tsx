@@ -46,7 +46,7 @@ export function PropertyDecisionBoundary({
         aria-disabled={disabled || undefined}
         data-tooltip-suppress-descendants={disabled ? '' : undefined}
         // `contents` keeps the controls in their grid, but a box-less element
-        // paints nothing — so its own opacity dims nothing. The disabled look is
+        // paints nothing, so its own opacity dims nothing. The disabled look is
         // drawn on the controls it holds.
         className='contents [&:disabled>*]:cursor-not-allowed [&:disabled>*]:opacity-50'
       >

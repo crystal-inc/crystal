@@ -13,8 +13,8 @@ import {
   setStrokes,
 } from './_instancePropertyOverridesTestKit.ts';
 
-describe('editor component instance property overrides — collections', () => {
-  it('CMP-OVR-007 — editing one fill overrides the complete fill collection', async () => {
+describe('editor component instance property overrides: collections', () => {
+  it('CMP-OVR-007: editing one fill overrides the complete fill collection', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
       await setFillItem(harness, 1, { color: '#0000ff' });
@@ -25,7 +25,7 @@ describe('editor component instance property overrides — collections', () => {
     });
   });
 
-  it('CMP-OVR-008 — adding a main stroke skips an overridden instance', async () => {
+  it('CMP-OVR-008: adding a main stroke skips an overridden instance', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectMain(harness);
       await harness.editor.appearance('stroke').item(2).remove();
@@ -41,7 +41,7 @@ describe('editor component instance property overrides — collections', () => {
     });
   });
 
-  it('CMP-OVR-009 — removing a main effect skips an overridden instance', async () => {
+  it('CMP-OVR-009: removing a main effect skips an overridden instance', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance B');
       await setEffectItem(harness, 1, { radius: 18 });
@@ -58,7 +58,7 @@ describe('editor component instance property overrides — collections', () => {
     });
   });
 
-  it('CMP-OVR-010 — appearance property families inherit independently', async () => {
+  it('CMP-OVR-010: appearance property families inherit independently', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
       await setFills(harness, OVERRIDE_COLLECTIONS.blueFills);

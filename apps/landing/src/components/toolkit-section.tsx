@@ -1,45 +1,27 @@
 import type { JSX } from 'react';
-import { toolkitCopy } from '../content/toolkit-copy';
-import {
-  CanvasPreview,
-  ComponentsPreview,
-  LayoutPreview,
-  TokensPreview,
-} from './toolkit-previews';
+import { getCopy } from '../content/i18n';
+import type { Locale } from '../i18n/locales';
+import { ToolkitTiles } from './toolkit-tiles';
 
-const previews = {
-  canvas: CanvasPreview,
-  tokens: TokensPreview,
-  components: ComponentsPreview,
-  layout: LayoutPreview,
-};
+/**
+ * "Everything you expect from a design tool": the intro as one statement, as
+ * every section's, then what Crystal does, shown in the editor
+ * (toolkit-tiles.tsx).
+ */
+export function ToolkitSection({ locale }: { locale: Locale }): JSX.Element {
+  const copy = getCopy(locale).toolkit;
 
-export function ToolkitSection(): JSX.Element {
   return (
     <section
       aria-labelledby='toolkit-heading'
-      className='toolkit-section landing-container'
+      className='toolkit-section landing-section'
       data-section='toolkit'
+      id='toolkit'
     >
-      <header className='toolkit-heading'>
-        <h2 id='toolkit-heading'>{toolkitCopy.title}</h2>
-        <p>{toolkitCopy.description}</p>
+      <header className='section-intro'>
+        <h2 id='toolkit-heading'>{copy.title}</h2> <p>{copy.lead}</p>
       </header>
-      <div className='toolkit-grid'>
-        {toolkitCopy.features.map((feature) => {
-          const Preview = previews[feature.id];
-          return (
-            <article
-              className='toolkit-card'
-              id={`toolkit-${feature.id}`}
-              key={feature.id}
-            >
-              <h3>{feature.label}</h3>
-              <Preview />
-            </article>
-          );
-        })}
-      </div>
+      <ToolkitTiles copy={copy} />
     </section>
   );
 }

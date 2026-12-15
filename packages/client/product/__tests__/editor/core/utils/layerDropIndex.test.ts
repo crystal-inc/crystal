@@ -22,7 +22,7 @@ describe('layerDropIndex', () => {
   it('measures against the list WITH the dragged node still in it', () => {
     // The regression this exists for: a remove-then-insert correction here
     // lands every upward drag one slot short. Dragging A (bottom row) below
-    // D must resolve to 3 — the slot between C and D — not 2.
+    // D must resolve to 3, the slot between C and D, not 2.
     expect(layerDropIndex(SIBLINGS, 'after', 'D')).toBe(3);
   });
 

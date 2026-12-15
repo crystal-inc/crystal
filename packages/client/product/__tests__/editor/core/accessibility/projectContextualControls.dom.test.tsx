@@ -121,8 +121,8 @@ describe('projectContextualControls', () => {
 
     const endpoints = controls.filter((c) => c.kind === 'segment-endpoint');
     expect(endpoints.map((c) => c.name)).toEqual([
-      'Arrow — start point',
-      'Arrow — end point',
+      'Arrow: start point',
+      'Arrow: end point',
     ]);
     expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(
       2,
@@ -152,7 +152,7 @@ describe('projectContextualControls', () => {
     expect(controls).toHaveLength(4);
     expect(
       controls.filter((c) => c.kind === 'segment-endpoint').map((c) => c.name),
-    ).toEqual(['Flat line — start point', 'Flat line — end point']);
+    ).toEqual(['Flat line: start point', 'Flat line: end point']);
   });
 
   it('projects one scope box of handles for a multi-selection, keeping per-node controls', () => {
@@ -188,11 +188,11 @@ describe('projectContextualControls', () => {
     expect(rotation).toHaveLength(4);
     for (const control of [...resize, ...rotation]) {
       expect(control.ownerId).toBe('selection:0');
-      expect(control.name.startsWith('Selection — ')).toBe(true);
+      expect(control.name.startsWith('Selection: ')).toBe(true);
     }
 
     // Corner-radius handles are SINGLE-selection only (mirrors the collector's
-    // `selectedIds.size === 1` gate) — a multi-selection shows none, even though the
+    // `selectedIds.size === 1` gate): a multi-selection shows none, even though the
     // rect carries a cornerRadius component.
     expect(controls.filter((c) => c.kind === 'corner-radius-handle')).toEqual(
       [],
@@ -202,7 +202,7 @@ describe('projectContextualControls', () => {
       controls
         .filter((c) => c.kind === 'connector-endpoint')
         .map((c) => c.name),
-    ).toEqual(['Line — start point', 'Line — end point']);
+    ).toEqual(['Line: start point', 'Line: end point']);
 
     const owners = new Set(controls.map((c) => c.ownerId));
     // The rect contributes nothing in a multi-selection (no per-node box, no corner-radius).
@@ -229,10 +229,10 @@ describe('projectContextualControls', () => {
     );
     expect(cornerRadius).toHaveLength(4);
     expect(cornerRadius.map((c) => c.name)).toEqual([
-      'Card — top left corner radius handle',
-      'Card — top right corner radius handle',
-      'Card — bottom right corner radius handle',
-      'Card — bottom left corner radius handle',
+      'Card: top left corner radius handle',
+      'Card: top right corner radius handle',
+      'Card: bottom right corner radius handle',
+      'Card: bottom left corner radius handle',
     ]);
     for (const control of cornerRadius) expect(control.ownerId).toBe(rect.id);
     // Single selection: 12 selection handles + 4 corner-radius handles.
@@ -353,7 +353,7 @@ describe('projectContextualControls', () => {
     );
 
     // The dispatcher routes a single selection straight to the projector, so its
-    // output IS the projector's faithful (masked) handle set — no extra controls
+    // output IS the projector's faithful (masked) handle set: no extra controls
     // (text has no points / cornerRadius component).
     const expected = projectSelectionHandleControls(
       graph,
@@ -407,8 +407,8 @@ describe('projectContextualControls', () => {
 
     const vertices = controls.filter((c) => c.kind === 'path-vertex');
     expect(vertices.map((c) => c.name)).toEqual([
-      'Curve — vertex 1',
-      'Curve — vertex 2',
+      'Curve: vertex 1',
+      'Curve: vertex 2',
     ]);
     expect(controls).toHaveLength(2);
   });
@@ -440,8 +440,8 @@ describe('projectContextualControls', () => {
     expect(controls.filter((c) => c.kind === 'path-vertex')).toHaveLength(2);
     const handles = controls.filter((c) => c.kind === 'path-handle');
     expect(handles.map((c) => c.name)).toEqual([
-      'Curve — vertex 1 handle in',
-      'Curve — vertex 1 handle out',
+      'Curve: vertex 1 handle in',
+      'Curve: vertex 1 handle out',
     ]);
     // 2 anchors + 2 handles on the curved vertex.
     expect(controls).toHaveLength(4);
@@ -507,7 +507,7 @@ describe('projectContextualControls', () => {
         'bottom padding',
         'left padding',
         'gap',
-      ].map((part) => `${frame.name} — ${part} handle`),
+      ].map((part) => `${frame.name}: ${part} handle`),
     );
     expect(
       spacingNames({
@@ -544,7 +544,7 @@ describe('projectContextualControls', () => {
     // 12 selection handles + 4 corner-radius handles (the rect carries the component).
     expect(layer!.querySelectorAll('[role="button"]')).toHaveLength(16);
     const bottomRight = layer!.querySelector<HTMLElement>(
-      '[aria-label="Card — bottom right resize handle"]',
+      '[aria-label="Card: bottom right resize handle"]',
     );
     expect(bottomRight).not.toBeNull();
     // Positioned by screen bounds (viewport is identity → world == screen).

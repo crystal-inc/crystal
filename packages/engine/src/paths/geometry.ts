@@ -53,12 +53,12 @@ export function computeVertexBounds(
  * of its control polygon, so anchor + handle endpoints together form a
  * guaranteed upper bound on the actual curve extent. Anchor-only bounds
  * UNDER-estimate when handles fan out past anchors (e.g. a circle drawn
- * with anchors at top/bottom and horizontal handles) — that breaks
+ * with anchors at top/bottom and horizontal handles). That breaks
  * downstream callers that compute element-relative coords from these
  * bounds (objectBoundingBox gradient mapping, fill-rule topology probes).
  *
  * Polypaths produced by boolean ops (`polyclip-ts`) carry no handles, so
- * the handle-aware path collapses to vertex-only for them — same result,
+ * the handle-aware path collapses to vertex-only for them: same result,
  * no behavioural change for that caller.
  */
 export function computeSubPathsBounds(

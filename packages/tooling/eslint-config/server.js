@@ -16,13 +16,13 @@ export const config = [
     files: ["src/**/*.ts"],
     // Tests import freely across layers (a route test reaches into the adapter; a
     // composition test wires the whole feature). The hexagonal rule governs
-    // production code only — exclude every test surface.
+    // production code only: exclude every test surface.
     ignores: ["src/**/__tests__/**", "src/**/*.test.ts"],
     plugins: { boundaries },
     settings: {
       // Boundaries classifies the IMPORTED file by resolving the specifier to a real
       // path. Without a resolver, extensionless `.ts` relative imports resolve to
-      // "unknown" and the rule silently passes — so wire the TypeScript resolver.
+      // "unknown" and the rule silently passes, so wire the TypeScript resolver.
       "import/resolver": {
         typescript: { alwaysTryTypes: true },
       },

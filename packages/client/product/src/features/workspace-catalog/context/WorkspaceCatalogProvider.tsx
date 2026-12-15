@@ -30,7 +30,7 @@ function destroyOnce(catalog: WorkspaceCatalog): () => void {
 }
 
 /**
- * Acquires the workspace catalog and publishes its state — WITHOUT ever
+ * Acquires the workspace catalog and publishes its state: WITHOUT ever
  * withholding its children.
  *
  * That is the whole point of the split. This provider sits above the router, so
@@ -40,7 +40,7 @@ function destroyOnce(catalog: WorkspaceCatalog): () => void {
  * editor whose document opens fine has no business being replaced by the other
  * one's error. Screens that genuinely cannot work without a catalog state that
  * requirement with `RequireWorkspaceCatalog`, which is where the failure is
- * reported — next to the screens it actually stops.
+ * reported: next to the screens it actually stops.
  */
 export function WorkspaceCatalogProvider({
   service,
@@ -76,7 +76,7 @@ export function WorkspaceCatalogProvider({
  *
  * The instance and its subscription share ONE owner: whatever ends the
  * acquisition also ends the subscription, so no teardown path can leave a live
- * listener behind a destroyed instance — including a StrictMode setup whose
+ * listener behind a destroyed instance, including a StrictMode setup whose
  * catalog resolves after its own synthetic cleanup.
  */
 async function acquireWorkspaceCatalog(

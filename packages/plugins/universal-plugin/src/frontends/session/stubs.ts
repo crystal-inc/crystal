@@ -11,8 +11,8 @@ import type {
 } from './types';
 
 /**
- * A NEVER-SILENT capability stub: every access — `port.getAsync`, `port.center`,
- * `port.show` — throws `Unimplemented('<label>.<prop>', host)` at the exact
+ * A NEVER-SILENT capability stub: every access (`port.getAsync`, `port.center`,
+ * `port.show`) throws `Unimplemented('<label>.<prop>', host)` at the exact
  * access site (via `makeStrictProxy`), not a silent `undefined` / no-op. R3
  * injects these for the R5 ports (`ui` / `storage` / `notify` / `viewport` /
  * `image` / `fonts`) so a session runs headless while R4 (ui) and R5 (the rest)
@@ -35,7 +35,7 @@ export interface RuntimePorts {
 /**
  * Never-silent R5 port stubs for a host that hasn't wired the real adapters yet.
  * The label mirrors the plugin-facing capability path so the thrown
- * `Unimplemented` reads e.g. `clientStorage.getAsync` — the same string a plugin
+ * `Unimplemented` reads e.g. `clientStorage.getAsync`: the same string a plugin
  * author sees when they call `figma.clientStorage.getAsync`.
  */
 export function unimplementedRuntimePorts(host: HostId): RuntimePorts {

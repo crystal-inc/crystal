@@ -3,9 +3,9 @@
  * read it.
  *
  * Both Tokens surfaces compose their value editors from that schema. These
- * properties pin that the derivation is TOTAL over the registry — every type is
+ * properties pin that the derivation is TOTAL over the registry (every type is
  * authorable, every composite field gets a control, every field gets a label
- * that still identifies it — so a Token type added to the engine cannot land in
+ * that still identifies it) so a Token type added to the engine cannot land in
  * the product as an unrenderable hole.
  */
 import { describe, expect } from 'vitest';
@@ -84,7 +84,7 @@ describe('compositeFieldLabel', () => {
   /**
    * The load-bearing one for the surfaces: a designer looking for the
    * `paragraphIndent` field has to be able to find it by that name. A label
-   * that drops or reorders part of the key — "Size" for `fontSize` — breaks
+   * that drops or reorders part of the key, "Size" for `fontSize`, breaks
    * both the UI and every test that locates a field by its registry key.
    * Effect radius uses the same designer-facing "Blur" label as Properties.
    */

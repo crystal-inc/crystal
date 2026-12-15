@@ -5,8 +5,8 @@
  * `@fast-check/vitest`'s `it.prop` helper because `@fast-check/vitest ^0.3.0`
  * declares `vitest ^4.1.0` as a peer dep and imports internal APIs
  * (`TestRunner`) that don't exist in the 3.x line pinned by this workspace.
- * Vanilla `fc` + vitest's `it` gives the same property semantics — including
- * shrinking and seeded reproduction — without the version clash.
+ * Vanilla `fc` + vitest's `it` gives the same property semantics, including
+ * shrinking and seeded reproduction, without the version clash.
  * (Same pattern used in packages/engine/__tests__/scene/invariants/.)
  *
  * Invariants checked:
@@ -52,7 +52,7 @@ async function runOp(doc: WorkspaceDoc, op: AtomicOp): Promise<void> {
     try {
       page.sceneGraph.addNode(rect(op.nodeId));
     } catch {
-      // Ignore duplicate-id errors — the fuzz generator may repeat nodeIds.
+      // Ignore duplicate-id errors: the fuzz generator may repeat nodeIds.
     }
   } else if (op.kind === 'async-write') {
     await Promise.resolve();
@@ -62,7 +62,7 @@ async function runOp(doc: WorkspaceDoc, op: AtomicOp): Promise<void> {
       // Ignore duplicate-id errors.
     }
   } else {
-    // nested — reentrant atomic (inner label is a no-op; outer wins)
+    // nested: reentrant atomic (inner label is a no-op; outer wins)
     await doc.atomic(op.label, async () => {
       for (const inner of op.inner) {
         await runOp(doc, inner);
@@ -75,7 +75,7 @@ async function runOp(doc: WorkspaceDoc, op: AtomicOp): Promise<void> {
 // Invariant tests
 // ---------------------------------------------------------------------------
 
-describe('atomic — invariants', () => {
+describe('atomic: invariants', () => {
   it('I-A1: every top-level atomic adds ≤1 undo stack item; I-A2: activeAtomic resets', async () => {
     await fc.assert(
       fc.asyncProperty(fc.array(atomicOp, { maxLength: 5 }), async (ops) => {
@@ -101,7 +101,7 @@ describe('atomic — invariants', () => {
               expect(delta).toBeLessThanOrEqual(1);
               topLevelAtomicCount++;
             }
-            // Non-nested ops are bare writes outside any atomic — they may
+            // Non-nested ops are bare writes outside any atomic. They may
             // or may not produce stack items depending on the UndoManager's
             // capture timeout, so we don't constrain their delta.
           }

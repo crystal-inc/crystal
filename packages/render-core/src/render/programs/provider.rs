@@ -126,7 +126,7 @@ impl EffectOccurrence {
 /// What one on-demand bake shows: an occurrence's CONTENT, at the raster
 /// density it is drawn at. `epoch` is the scene's re-projection count (any
 /// content change moves it) and `frame` the logical frame for content that
-/// changes on its own (a live program inside it), else 0 — so a live EFFECT
+/// changes on its own (a live program inside it), else 0, so a live EFFECT
 /// over static content keeps its bake from frame to frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EffectBakeKey {
@@ -308,7 +308,7 @@ pub trait ProgramProvider {
     fn refuse(&self, wire_id: u32, message: &str);
 
     /// How far the usable effects among `uses` may reach outside the box (the
-    /// widest declared bleed), or `None` when none of them can draw — the node
+    /// widest declared bleed), or `None` when none of them can draw: the node
     /// is then painted as if it carried none. Unusable uses are diagnosed.
     fn effect_bleed(&self, _uses: &[&ProgramUse]) -> Option<f32> {
         None
@@ -328,7 +328,7 @@ pub trait ProgramProvider {
     }
 
     /// The subtree of node `node_id` as the frame's pre-pass baked it, when it
-    /// did (the canvas occurrence only — never an instance's).
+    /// did (the canvas occurrence only, never an instance's).
     fn baked_effect_content(&self, _node_id: u32) -> Option<EffectContent> {
         None
     }
@@ -338,7 +338,7 @@ pub trait ProgramProvider {
         None
     }
 
-    /// The newest bake of `occurrence` under any key — a stand-in while a
+    /// The newest bake of `occurrence` under any key: a stand-in while a
     /// fresher one waits for budget.
     fn latest_effect_content(&self, _occurrence: &EffectOccurrence) -> Option<EffectContent> {
         None

@@ -668,7 +668,7 @@ function compareConflicts(
         TokenNameConflictState,
         { kind: 'ThemeNameConflict' }
       >;
-      // Scope id first, then the human-visible name — the same shape as
+      // Scope id first, then the human-visible name: the same shape as
       // `TokenNameConflict` above, which orders by `setId` then `path`.
       //
       // A Token Theme names its Group by ID, so ordering by the Group's NAME

@@ -1,4 +1,4 @@
-//! Slice marker (B.6): the screen-stable dashed rounded outline — the only
+//! Slice marker (B.6): the screen-stable dashed rounded outline, the only
 //! thing a slice paints. All constants are SCREEN (CSS) px, divided by the zoom
 //! factor before drawing in local space.
 
@@ -7,39 +7,39 @@ use skia_safe::{Canvas, Color, Rect};
 use crate::render::primitives::{draw_dashed_rounded_rect, DashedRoundedRect};
 use crate::scene::modifiers::EffectiveLocal;
 
-// ── Slice marker (B.6) — TS parity source: SliceShape.ts ─────────────────────
+// ── Slice marker (B.6) (TS parity source): SliceShape.ts ─────────────────────
 // The dashed outline is an INTERNAL painting rule, not wire data: the wire
 // sends no fills/strokes for slices, and the marker pass ignores any that
-// arrive. All constants are SCREEN pixels (CSS px — matrix §1 "w px ekranu"):
+// arrive. All constants are SCREEN pixels (CSS px: matrix §1 "w px ekranu"):
 // at zoom 2× a dash still reads as 10 CSS px, and on a dpr-2 display it spans
 // 20 device px. Each constant is divided by
 // the zoom factor (NOT ×dpr) before drawing in world/local space.
 
-/// SliceShape.ts `SLICE_OUTLINE_COLOR` — subtle gray, readable but
+/// SliceShape.ts `SLICE_OUTLINE_COLOR`: subtle gray, readable but
 /// unobtrusive on the default canvas.
 const SLICE_OUTLINE_COLOR: Color = Color::new(0xFF_BB_BB_BB);
 /// SliceShape.ts `SLICE_DASH_PX` / `SLICE_GAP_PX` / `SLICE_THICKNESS_PX` /
-/// `SLICE_CORNER_RADIUS_PX` — device-pixel sizes.
+/// `SLICE_CORNER_RADIUS_PX`: device-pixel sizes.
 const SLICE_DASH_PX: f32 = 10.0;
 const SLICE_GAP_PX: f32 = 5.0;
 const SLICE_THICKNESS_PX: f32 = 1.0;
 const SLICE_CORNER_RADIUS_PX: f32 = 6.0;
 
-/// Paint a slice's screen-stable dashed rounded outline — the ONLY thing a
-/// slice paints (no fills, no effects; no LOD rule either — it's a marker, so
+/// Paint a slice's screen-stable dashed rounded outline: the ONLY thing a
+/// slice paints (no fills, no effects; no LOD rule either. It's a marker, so
 /// it keeps painting at any zoom, matching TS where only labels have LOD).
 ///
 /// v2 KILLS the TS hand-tessellation (helpers.ts `drawDashedRoundedPath`:
 /// KAPPA quarter-circle cubics + per-segment dash walking + tangent-tail
-/// tapers, matrix §1 — "Cała ręczna tessellacja znika"): one rounded-rect
+/// tapers, matrix §1; "Cała ręczna tessellacja znika"): one rounded-rect
 /// path + Skia `dash_path_effect` over the nominal contour (the D7 dash
 /// machinery from `render/strokes.rs`).
 ///
-/// DETERMINISTIC DASH ORIGIN: `PathBuilder::add_rrect(rrect, CW, Some(0))` —
+/// DETERMINISTIC DASH ORIGIN: `PathBuilder::add_rrect(rrect, CW, Some(0))`;
 /// start_index 0 is the LEFT END OF THE TOP EDGE (just past the TL arc; Skia
 /// `RRectPointIterator` point 0 = `(left + tl.rx, top)`), winding clockwise,
 /// and `(index & 1) != (dir == CW)` means the contour opens with the top-edge
-/// LINE. Phase 0 therefore starts the first dash at a fixed, symmetric spot —
+/// LINE. Phase 0 therefore starts the first dash at a fixed, symmetric spot:
 /// no phase correction (matrix §1, slice row). The dash pattern is measured
 /// along the path in LOCAL space, so it is identical in every tile (no seams)
 /// and under any pan.

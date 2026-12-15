@@ -9,12 +9,12 @@ export interface JsdomSurface {
  * engine init throws without this. Pointer-capture methods are absent; `getBoundingClientRect`
  * returns zeros, which would make every screen->world conversion wrong.
  *
- * `window.localStorage` is NOT installed here — `src/env/setupEnv.ts` owns it as a vitest
+ * `window.localStorage` is NOT installed here: `src/env/setupEnv.ts` owns it as a vitest
  * `setupFiles` entry, since zustand's `persist` resolves storage once at import time, too
  * early for a per-boot stub.
  *
  * Known fidelity gap: `canvas.getContext('2d')` returns `null` under jsdom, so the chrome
- * label measurer falls back to zero width — label-related counters from this stub are not
+ * label measurer falls back to zero width; label-related counters from this stub are not
  * faithful.
  */
 export function installJsdomStubs(opts: {

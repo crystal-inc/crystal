@@ -13,7 +13,7 @@ only when it names the relay's own loopback host (`127.0.0.1:<port>` or
 `localhost:<port>`, so a DNS-rebinding page is answered 421) and carries no
 `Origin` header (so no web page can drive it, 403). That is the same exposure
 as other local design tools: any program running as this user on this Mac can
-reach it. A request that presents a bearer — the stdio bridge's — must present
+reach it. A request that presents a bearer, the stdio bridge's, must present
 the right one.
 
 Each installation starts its relay at its own port, so its address stays put:
@@ -21,8 +21,8 @@ production `23589`, dev slot `n` `23590 + n` (`defaultPort`, chosen by the
 native shell). The desktop or a stdio helper owns that loopback relay. An occupied port is reused only after authenticating
 this installation and checking its backend, allowed editor origins and relay
 protocol version (`RELAY_PROTOCOL_VERSION` in `src/relayProtocol.ts`, signed
-into the health proof). A relay of another or no version — an older helper kept
-alive by a long-lived client — counts as a foreign listener. Bump the version
+into the health proof). A relay of another or no version, an older helper kept
+alive by a long-lived client, counts as a foreign listener. Bump the version
 whenever the health, host-bridge or MCP authorization protocol changes. Otherwise
 the helper tries successive ports, skipping the other installations' own
 addresses (`23589` to `23653`). The selected address is saved in
@@ -35,8 +35,49 @@ refresh discovery and authenticate the relay before reconnecting.
 Selection and publication share a lock for the installation, including when
 separate clients start simultaneously. A running desktop helper can resolve its
 connection again if a borrowed relay exits; the editor retries at the new address.
-A process closes only the relay it started. The main canvas must be open for
-reads/writes.
+A process closes only the relay it started, with one exception: a desktop start
+that finds this installation's own relay at its address with other settings (a
+stdio bridge started it with another backend or other editor origins, or under
+the relay protocol of the build before an update) asks it to give the address
+back (`POST /relay/yield`, a bearer derived from the installation key and that
+relay's id). Only a stdio bridge's relay that has no editor registered agrees;
+it closes, the desktop binds the address, and an agent connected by address is
+answered 404 on its next request and initializes again with the desktop's relay.
+The bridge borrows the desktop's relay from then on. A foreign listener, another
+installation, a desktop's relay or one holding an editor keeps its address, and
+the endpoint needs no protocol version. A relay without it (builds before it)
+answers 404; when that relay is older (another protocol or other settings) and
+the process listening there is a stdio bridge's worker staged for this
+installation's connection file (`<tmp>/crystal-mcp-worker-*/mcp-worker.mjs
+<connection.json>`, the form of every build with fixed addresses), the desktop
+ends it with SIGTERM (`src/retireOlderWorker.ts`): it closes its sessions and
+relay as when its client quits, and its bridge starts a worker of the installed
+build on its next request, which borrows the desktop's relay. The bridge
+process itself, which the agent app talks to, is never ended.
+
+A desktop that still cannot bind its own address serves on another port, and
+publishes it in `connection.json` for stdio clients. While this
+installation's own relay holds the address (one too old to end, or serving an
+editor), agent apps keep the address: a running agent keeps the address it
+started with, so moving them would strand it on a port nobody else uses. Only
+a listener that is not this installation's moves them, as before. Either way
+the desktop takes its address back as soon as it can, without a restart
+(`claimLocalAddress`, tried every 2 s and on every `resolve`, since nothing
+announces a port's release): it binds there, republishes discovery, closes
+the relay it used meanwhile so its editor resolves again, and moves agent apps
+back. A stdio bridge's error tells
+"no relay reachable" apart from "relay running, no signed-in Crystal", and its
+worker's stderr goes to the client's log for the server.
+Crystal must be open and signed in
+for reads/writes; no file needs to be open (see the `@repo/product` README, "MCP
+tools the editor runs itself").
+
+A signed-in app is one Crystal host on its relay. The host's local admission
+(`authorize-local-host`) names the account, its session and its library, never
+a file: which file is open is the host's runtime state, so a file opening or
+closing changes neither the host nor any agent's session. The host then posts
+`/host/tools-changed` and the relay tells agents to list the tools again, as
+it does when a host registers.
 
 Crystal adds itself to an agent app only when the user chooses to, once per
 device, in the device setup (the last step of onboarding, or on its own after
@@ -144,8 +185,9 @@ removed; an unreadable path counts as present, and every other entry is kept.
 An agent connected by address follows the editor: when the user opens another
 file or signs in again it goes on with that one, and when an editor connects
 after the agent listed tools the relay tells it the tool list changed. A
-session through the stdio bridge stays bound to the account and file of its
-first call, and asks for a new session when they change.
+session through the stdio bridge stays bound to the account and library of its
+first call, and asks for a new session when they change; opening or closing a
+file changes neither.
 
 While the editor is connected, the helper fetches current tools/instructions
 from the shared implementation. A private `catalog.json` snapshot permits
@@ -154,7 +196,8 @@ editor connection to obtain the catalog. No separate client prompts are authored
 
 An actual tool call waits for an existing web tab to reconnect. Through the
 stdio bridge, if no editor connects, it opens the recorded Crystal installation
-and waits for a workspace; an agent connected by address needs Crystal open.
+and waits for it to connect; an agent connected by address needs Crystal open
+and signed in.
 Writes are sent once; transport failures never cause a replay. Closing stdin or
 terminating the client closes its stdio session and any relay it owns.
 
@@ -182,6 +225,47 @@ shared app-agent implementation. MCP does not run a separate design agent.
 The client adapter uses stdio, and its local relay uses Streamable HTTP. A cloud
 client cannot reach this laptop's loopback address directly. No public MCP
 endpoint is deployed by this setup.
+
+## Files an agent brings in
+
+An `edit` call's `asset` op names a file or folder on this Mac (`path`) or a
+URL (`url`). The design tools may run on a server, which cannot reach this
+disk, so the connection the agent called through reads it here
+(`src/localAssets.ts`) and sends the bytes inside the call as the op's `files`
+(`@repo/api-contracts/mcp-host/local-assets`): a copy, with the source kept only
+as provenance. Reading is opt-in per connection (`createMcpServer`'s
+`localAssets`): the relay, the stdio bridges and the Local AI helper's turn
+endpoint opt in; the server's hosted turn endpoint never does, so it never
+reads its own disk for an agent.
+
+What may be read:
+
+- `path` is absolute and, after following links, lies inside the directories
+  the agent's client declares as its MCP roots.
+- **When the client declares no roots, the whole home directory is readable**
+  (images, SVGs and fonts only, secret-looking names skipped, as below). Many
+  agent apps declare none, so this is the bound they get. The helper's turn
+  endpoint is always bounded by the home directory: its CLI runs in a helper
+  directory, so its roots say nothing.
+- A file is read only when its extension is an image, SVG or font
+  (png, jpg, gif, webp, avif, svg, ttf, otf, woff, woff2) and its bytes are
+  that kind too, so a renamed secrets file is refused and never sent.
+- A folder brings the matching files directly in it, never hidden or
+  secret-looking names (`.env`, `*.pem`, `id_rsa`, `credentials`, …), and is
+  refused whole when one of them links outside the roots.
+- Sizes, not counts, bound an import: at most 8 MiB a file, and one edit call
+  with its files (as base64) at most the 16 MiB the relay's host bridge
+  carries, less a 64 KiB envelope (`LOCAL_ASSET_LIMITS.maxCallBytes`). Every
+  later hop takes at least that: the relay's own MCP transport (raised from
+  the SDK's 4 MiB default, for calls a stdio bridge already filled), the
+  editor's call to the server (17 MiB), the Local AI helper's control pipe
+  (128 MiB) and the document write (32 MiB of images). Past the budget the call
+  is refused with how much the edit has left, telling the agent to bring the
+  rest in another edit. A `url` is fetched here (http/https, 20 s, 8 MiB) and
+  typed by its bytes.
+
+An op that already carries `files`, and every other call, passes through
+unchanged.
 
 ## Private agent-turn shim
 

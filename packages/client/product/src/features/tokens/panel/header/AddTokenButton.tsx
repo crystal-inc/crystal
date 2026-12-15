@@ -3,7 +3,7 @@ import { Tooltip } from '@repo/ui-kit/overlays';
 
 /**
  * The creation action, shared by List, Table, and set management: a compact
- * square beside the search field, so the field — not a filled button — leads
+ * square beside the search field, so the field, not a filled button, leads
  * the header.
  */
 export function AddTokenButton({

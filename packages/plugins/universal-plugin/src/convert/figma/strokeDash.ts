@@ -3,7 +3,7 @@ import type { StrokeCap as NeutralStrokeCap } from '../../stroke';
 
 /**
  * Figma carries a dashed stroke as a `dashPattern` interval array PLUS a
- * `strokeCap` — the SAME shape as the neutral `Stroke`, so the pattern maps 1:1
+ * `strokeCap`: the SAME shape as the neutral `Stroke`, so the pattern maps 1:1
  * (identity) and only the cap enum needs translating.
  */
 
@@ -22,7 +22,7 @@ export function neutralCapToFigma(cap: NeutralStrokeCap): StrokeCap {
 /**
  * Inverse: a Figma `StrokeCap` → the neutral cap. Figma's arrow caps
  * (`ARROW_LINES` / `ARROW_EQUILATERAL`) have no dash-cap equivalent, so they
- * fall back to `butt` (the neutral default) — an honest lossy read, not a throw.
+ * fall back to `butt` (the neutral default): an honest lossy read, not a throw.
  */
 export function figmaCapToNeutral(cap: StrokeCap): NeutralStrokeCap {
   switch (cap) {

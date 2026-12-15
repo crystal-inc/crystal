@@ -3,7 +3,7 @@ import type { BlendMode } from './blend';
 
 export interface Fill {
   /**
-   * The item's stable identity within its node's collection — what edits,
+   * The item's stable identity within its node's collection: what edits,
    * Token bindings, instance overrides and concurrent peers address this
    * fill by, never its position. The document stores one on every item it
    * writes (minting it when absent); it is optional here because an item a

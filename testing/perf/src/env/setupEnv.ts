@@ -1,13 +1,13 @@
 import './installCanvasTheme';
 
 /**
- * Must run BEFORE the product is imported, not before each boot — a vitest `setupFiles` entry
+ * Must run BEFORE the product is imported, not before each boot: a vitest `setupFiles` entry
  * rather than `bootEditor` logic. Node may expose an unconfigured Web Storage global even
  * when jsdom has a working window storage. Install the harness storage on BOTH surfaces:
  * zustand's `persist` resolves the global ONCE at module-import time, so a per-boot stub
  * would leave every later write using the unusable object.
  *
- * In-memory and process-wide, not per-worker — `resetModuleGlobals` restores the theme
+ * In-memory and process-wide, not per-worker: `resetModuleGlobals` restores the theme
  * store's default straight back through here, so a run always starts from the same value.
  */
 const entries = new Map<string, string>();

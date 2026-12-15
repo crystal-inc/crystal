@@ -12,13 +12,7 @@ mod frame_target;
 mod gpu_metrics;
 mod host;
 mod r#loop;
-#[cfg(feature = "test-seams")]
-mod memory_experiment;
 mod messages;
-#[cfg(feature = "test-seams")]
-pub use memory_experiment::{
-    MemoryExperimentControl, MemoryExperimentError, MemoryExperimentEvidence,
-};
 mod present_clock;
 mod present_metrics;
 mod presentation;
@@ -64,48 +58,6 @@ pub use present_metrics::{
     NATIVE_PRESENT_METRICS_MAGIC,
 };
 pub use presentation::{PresentationSnapshot, PresentedFrameCallback};
-
-#[cfg(all(test, feature = "test-seams", feature = "metal", target_os = "macos"))]
-mod memory_experiment_host_tests {
-    use super::*;
-    use crate::{budget::VramBudget, render::Viewport};
-
-    #[test]
-    fn runtime_targets_and_observations_cross_the_real_host_without_reclaim_credit() {
-        let host = RenderHost::spawn(
-            || OffscreenTarget::build_metal(64, 64),
-            HostConfig {
-                viewport: Viewport {
-                    surface_w: 64.0,
-                    surface_h: 64.0,
-                    ..Viewport::default()
-                },
-                budget: Some(VramBudget::with_cap_bytes(32 * 1024 * 1024)),
-                frame_budget_ms: 16.0,
-                render_drive: RenderDrivePolicy::Explicit,
-            },
-        )
-        .expect("real Metal host required; absent GPU is not a pass");
-        assert_eq!(
-            host.set_memory_experiment_budget(VramBudget::with_cap_bytes(1)),
-            Err(MemoryExperimentError::InvalidBudget)
-        );
-        host.set_memory_experiment_budget(VramBudget::with_cap_bytes(16 * 1024 * 1024))
-            .unwrap();
-        let observed = host.read_memory_experiment_evidence().unwrap();
-        assert_eq!(observed.configured_cap_bytes, 16 * 1024 * 1024);
-        assert_eq!(observed.configured_tile_pool_bytes, 8 * 1024 * 1024);
-        assert_eq!(observed.device_resident_bytes, None);
-        assert_eq!(observed.pinned_bytes, None);
-        assert_eq!(observed.in_flight_bytes, None);
-        assert_eq!(observed.reclaimed_bytes, None);
-        host.shutdown();
-        assert_eq!(
-            host.set_memory_experiment_budget(VramBudget::desktop()),
-            Err(MemoryExperimentError::HostDead)
-        );
-    }
-}
 
 #[cfg(test)]
 use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};
@@ -285,12 +237,12 @@ mod protocol_tests {
     }
 
     /// A message that can DELIVER the background must never be answered off the
-    /// "no background yet" list — intercepting one withholds the very thing the
+    /// "no background yet" list: intercepting one withholds the very thing the
     /// list is waiting for, and the loop then parks forever on a blank canvas
     /// (see `reply_empty_to_unready_readback`).
     ///
     /// Two messages carry a background: `SetBackground`, and `FrameCommit` via a
-    /// `TAG_SET_BACKGROUND` record — which is the only one the native TS host
+    /// `TAG_SET_BACKGROUND` record, which is the only one the native TS host
     /// actually sends. This is the DEVICE-FREE half of the guard; its metal twin
     /// `a_frame_commit_delivers_the_background_that_unblocks_the_loop` proves the
     /// same thing through a live loop but skips where there is no GPU.
@@ -596,7 +548,7 @@ mod metal_tests {
     /// This walks the whole chain from outside the thread: before the frame the
     /// loop refuses surface-derived read-backs AND paints nothing; the frame alone
     /// flips both. Intercepting `FrameCommit` in `reply_empty_to_unready_readback`
-    /// leaves both halves stuck where they started — which is a blank window, with
+    /// leaves both halves stuck where they started, which is a blank window, with
     /// no error and no metric to find it by.
     ///
     /// The counts are direction-only (`is_empty` / non-zero), never a frame budget:
@@ -792,7 +744,7 @@ mod metal_tests {
         // shared block and then EVERY appended block, and the present block is
         // written last precisely so a reader can find it without knowing what
         // else the render thread decided to append. Pinning it to a fixed offset
-        // made this test fail the moment the GPU block landed in front of it —
+        // made this test fail the moment the GPU block landed in front of it,
         // which is the failure mode the tail rule exists to prevent.
         let base = crate::render::engine::FRAME_METRICS_BYTES;
         assert!(
@@ -904,7 +856,7 @@ mod metal_tests {
     /// walks the whole chain from outside the render thread: pan the camera a few
     /// times, then read the metrics buffer and find a frame interval in it.
     ///
-    /// The assertions are direction-only — a frame happened, an interval exists,
+    /// The assertions are direction-only: a frame happened, an interval exists,
     /// and the phases TILE that interval. How many microseconds any of them takes
     /// is the machine's business, and pinning it would make this a benchmark that
     /// fails on a loaded CI box.
@@ -959,7 +911,7 @@ mod metal_tests {
                 + present.render_us
                 + present.present_us,
             present.present_to_present_us,
-            "the phases must TILE the interval — an unmeasured remainder is exactly \
+            "the phases must TILE the interval: an unmeasured remainder is exactly \
              where a blocking drawable acquisition used to hide",
         );
     }
@@ -1477,8 +1429,8 @@ mod metal_tests {
     /// TWO EXPORTS, TWO ANSWERS, EACH ITS OWN.
     ///
     /// render-core queues the requests while the host registry keeps each reply
-    /// addressed by id. That pairing is the host's own half of the contract — the
-    /// one part of "a second export waits its turn" that is not shared code — so
+    /// addressed by id. That pairing is the host's own half of the contract (the
+    /// one part of "a second export waits its turn" that is not shared code) so
     /// it gets its own test: a mismatched id hands a caller somebody else's image,
     /// and nothing about the bytes would look wrong to them.
     ///
@@ -1512,7 +1464,7 @@ mod metal_tests {
         host.set_background(0x00FA_FAFA, 0x00E0_E0E0, 1).unwrap();
 
         // Asked for back to back, so the second is enqueued while the first is
-        // still running — the window where reply identity matters.
+        // still running: the window where reply identity matters.
         let short = host.begin_region_export(SHORT).expect("first accepted");
         let tall = host.begin_region_export(TALL).expect("second accepted");
 

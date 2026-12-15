@@ -9,8 +9,8 @@
  * visible as a gap rather than a backlog). Also exposed as
  * `window.__profilerStream.{start,stop}` for manual control from the console.
  *
- * Pairs with the tiny collector in `scripts/profiler-collector` (or any HTTP
- * sink that accepts `POST /ingest` with a JSON body + permissive CORS).
+ * Pairs with any HTTP sink that accepts `POST /ingest` with a JSON body and
+ * permissive CORS.
  */
 import {
   subscribeFrameMetrics,
@@ -35,13 +35,13 @@ export function startProfilerFeed(url: string, hz = 8): () => void {
       void fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        // The SAME record the NDJSON export writes — the live stream had its own
+        // The SAME record the NDJSON export writes: the live stream had its own
         // hand-written field list and answered fewer questions than the overlay
         // for exactly the reason the export did.
         body: JSON.stringify(profilerFrameRecord(f)),
         keepalive: true,
       }).catch(() => {
-        /* collector down — drop the frame silently, keep rendering */
+        /* collector down: drop the frame silently, keep rendering */
       });
     },
     Math.max(16, Math.round(1000 / hz)),

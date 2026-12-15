@@ -1,4 +1,3 @@
-import { visitSceneHierarchy } from '@repo/engine/scene';
 import {
   getParentingConfig,
   hasComponent,
@@ -9,13 +8,16 @@ import {
   canonicalizeFlexState,
   createRuntimeFlexState,
   isCurrentFlexFlowChild,
-  getNodeConstraints,
-  hasAutoLayout,
   resolveFlexLayout,
   settleNestedFlexLayoutSteps,
   type FlexBoxChange,
+  collectConstraintParticipants,
+  collectScaledContents,
+  localizeConstraintPatch,
+  scaleGroupContents,
   resolveConstraints,
-  type ConstraintChildInput,
+  type ConstraintParticipant,
+  type ConstraintPatch,
 } from '@repo/engine/layout';
 import { transformAffine } from '@repo/engine/geometry';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
@@ -141,8 +143,8 @@ function createVisibilityReader(
  * The caret's typing style for the ONE locally edited node, in the shape
  * `flattenTextDoc` synthesizes an empty paragraph's run from.
  *
- * Italic is absent from `TextCreationProperties` — the product's creation
- * memory carries family, weight, size, line height and tracking — so the
+ * Italic is absent from `TextCreationProperties` (the product's creation
+ * memory carries family, weight, size, line height and tracking) so the
  * synthesized run is upright. The first typed character materializes the real
  * marks and this stops being consulted.
  */
@@ -169,7 +171,7 @@ function caretParagraphStyle(
  *   one. `read` is the projection's patched view over the graph (and, in a
  *   live-edit projection, over the LocalScene overlay), so a gesture in flight
  *   supplies the live width and the paragraph wraps to the width the user is
- *   dragging — the same box render-core's `effective_layout_box` gives paint.
+ *   dragging: the same box render-core's `effective_layout_box` gives paint.
  *   Reading `baseRead` here would re-wrap to the committed width and text
  *   would reflow differently during a drag than after it.
  * - **No provider means no patch.** Never an estimated box and never a stale
@@ -179,7 +181,7 @@ function caretParagraphStyle(
  *
  *   `textBoxFromMetrics` ceils every axis a mode owns, so the transform this
  *   stage writes is already the smallest whole-pixel box that contains the
- *   measurement — never a fraction the storage boundary would otherwise round
+ *   measurement, never a fraction the storage boundary would otherwise round
  *   down and clip. See `textIntrinsicSize.ts#ceilContentExtent` for why that
  *   is also what makes a second projection over an unchanged node converge.
  */
@@ -226,8 +228,8 @@ function* textIntrinsicSteps(
     } catch (error) {
       // "The provider could not answer" is the ONE failure this stage
       // absorbs, and it absorbs it exactly the way it absorbs having no
-      // provider at all: leave the box alone this frame. Anything else — a
-      // measurement of the WRONG state above all — escapes, because a box
+      // provider at all: leave the box alone this frame. Anything else, a
+      // measurement of the WRONG state above all, escapes, because a box
       // written from it would be wrong in a way nothing downstream could
       // attribute, and a thrown frame is cheaper to find than that.
       if (error instanceof TextLayoutMetricsError) {
@@ -612,10 +614,13 @@ function* groupResizeSteps(
         ? transform.height / baseTransform.height
         : 1;
     if (scaleX === 1 && scaleY === 1) continue;
-    visitSceneHierarchy(baseRead.getChildIds(id), (childId) => {
+    for (const [childId, box] of scaleGroupContents(
+      collectScaledContents(baseRead, id),
+      scaleX,
+      scaleY,
+    )) {
       const baseChild = baseRead.getNode(childId);
-      if (!baseChild) return;
-      const childTransform = baseChild.components.transform;
+      if (!baseChild) continue;
       if (context.reportOutput)
         for (const [axis, dimension, position] of [
           ['inline', 'width', 'x'],
@@ -633,14 +638,10 @@ function* groupResizeSteps(
           );
         }
       setDesiredTransform(plan, childId, {
-        ...childTransform,
-        x: childTransform.x * scaleX,
-        y: childTransform.y * scaleY,
-        width: childTransform.width * scaleX,
-        height: childTransform.height * scaleY,
+        ...baseChild.components.transform,
+        ...box,
       });
-      return baseRead.getChildIds(childId);
-    });
+    }
   }
   return plan;
 }
@@ -657,6 +658,30 @@ function* constraintsSteps(
 ): Generator<void, SceneGeometryPlan, void> {
   const { baseRead, read, previousContainerSizes } = context;
   const plan = new Map<string, NodeComponentOverride>();
+  // A frame-space patch, back in each written node's own parent space: under
+  // the groups as this pass places them, which auto-fit may have moved since
+  // the frame's old geometry was read, so a settled pass reproduces itself.
+  const applyParticipantPatch = (
+    participant: ConstraintParticipant,
+    patch: ConstraintPatch,
+  ): void => {
+    const offset = { x: 0, y: 0 };
+    for (const groupId of participant.via) {
+      const group = read.getNode(groupId)?.components.transform;
+      offset.x += group?.x ?? 0;
+      offset.y += group?.y ?? 0;
+    }
+    const local = new Map<string, ConstraintPatch>();
+    localizeConstraintPatch({ ...participant, offset }, patch, local);
+    for (const [nodeId, box] of local) {
+      const node = read.getNode(nodeId);
+      if (node)
+        setDesiredTransform(plan, nodeId, {
+          ...node.components.transform,
+          ...box,
+        });
+    }
+  };
   for (const id of orderedAffectedIds(context, 'top-down')) {
     if (pause()) yield;
     const frame = read.getNode(id);
@@ -667,36 +692,18 @@ function* constraintsSteps(
     const previous =
       previousContainerSizes.get(id) ??
       (base && { width: base.width, height: base.height });
+    if (!previous) continue;
+    const resized =
+      previous.width !== current.width || previous.height !== current.height;
+    if (!resized && !context.constraintBaselines?.size) continue;
+    // The frame's children and, through any group passing constraints
+    // through, that group's children, boxed in the frame's own space.
+    const children = collectConstraintParticipants(baseRead, id);
     if (
-      !previous ||
-      (previous.width === current.width &&
-        previous.height === current.height &&
-        !baseRead
-          .getChildIds(id)
-          .some((childId) => context.constraintBaselines?.has(childId)))
+      !resized &&
+      !children.some((child) => context.constraintBaselines?.has(child.id))
     )
       continue;
-    const children: ConstraintChildInput[] = [];
-    for (const childId of baseRead.getChildIds(id)) {
-      const child = baseRead.getNode(childId);
-      if (
-        !child ||
-        (hasAutoLayout(frame) &&
-          child.components.layoutChild?.participation !== 'absolute')
-      )
-        continue;
-      const transform = child.components.transform;
-      children.push({
-        id: childId,
-        transform: {
-          x: transform.x,
-          y: transform.y,
-          width: transform.width,
-          height: transform.height,
-        },
-        constraints: getNodeConstraints(child),
-      });
-    }
     if (context.reportOutput)
       for (const child of children) {
         for (const [axis, dimension, position] of [
@@ -713,11 +720,25 @@ function* constraintsSteps(
                 : constraint === 'min'
                   ? []
                   : [position];
-          reportFields(context.reportOutput, child.id, fields, [
-            { nodeId: id, quantity: `allocated-${axis}` },
-            { nodeId: child.id, quantity: `allocated-${axis}` },
-            { nodeId: child.id, quantity: `position-${axis}` },
-          ]);
+          const inputs = [
+            { nodeId: id, quantity: `allocated-${axis}` } as const,
+            ...child.via.map(
+              (groupId) =>
+                ({ nodeId: groupId, quantity: `position-${axis}` }) as const,
+            ),
+            { nodeId: child.id, quantity: `allocated-${axis}` } as const,
+            { nodeId: child.id, quantity: `position-${axis}` } as const,
+          ];
+          reportFields(context.reportOutput, child.id, fields, inputs);
+          for (const content of child.contents ?? [])
+            reportFields(
+              context.reportOutput,
+              content.id,
+              constraint === 'scale' || constraint === 'stretch'
+                ? [dimension, position]
+                : [],
+              inputs,
+            );
         }
       }
     for (const input of children) {
@@ -741,16 +762,8 @@ function* constraintsSteps(
         baselines?.height?.positionParentExtent === undefined &&
         baselines?.height?.extentParentExtent === undefined
       ) {
-        for (const [childId, patch] of resolveConstraints(old, current, [
-          source,
-        ])) {
-          const child = read.getNode(childId);
-          if (child)
-            setDesiredTransform(plan, childId, {
-              ...child.components.transform,
-              ...patch,
-            });
-        }
+        const patch = resolveConstraints(old, current, [source]).get(input.id);
+        if (patch) applyParticipantPatch(input, patch);
         continue;
       }
       const positionBasis = {
@@ -809,12 +822,7 @@ function* constraintsSteps(
             : {}),
       };
       if (!Object.keys(patch).length) continue;
-      const child = read.getNode(input.id);
-      if (child)
-        setDesiredTransform(plan, input.id, {
-          ...child.components.transform,
-          ...patch,
-        });
+      applyParticipantPatch(input, patch);
     }
   }
   return plan;

@@ -290,7 +290,7 @@ export function renderNotices(packages: readonly ThirdPartyPackage[]): string {
       .map(
         (pkg) =>
           `- ${pkg.name}${pkg.version ? ` ${pkg.version}` : ''} (${pkg.license})` +
-          (pkg.source ? ` — ${pkg.source}` : ''),
+          (pkg.source ? `: ${pkg.source}` : ''),
       )
       .join('\n');
     return `${rule}\n${list}\n${rule}\n\n${text || 'No license text is distributed with these packages; see the source link.'}\n`;

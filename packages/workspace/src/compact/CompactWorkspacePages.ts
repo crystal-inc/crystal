@@ -8,8 +8,8 @@
  *   properties under the same keys the Yjs page map uses.
  * - Removing a page or group is a tombstone, so undo brings it back with its
  *   nodes untouched (a node's own record never changed).
- * - Pages may be LAZY: a page's graph — the expensive part, decoding its
- *   chunk and building shadows — is built on first access
+ * - Pages may be LAZY: a page's graph (the expensive part, decoding its
+ *   chunk and building shadows) is built on first access
  *   (`WorkspacePage.sceneGraph`), binding the cross-page indexes then.
  *   `loadRemainingPages` builds the rest in idle slices.
  *

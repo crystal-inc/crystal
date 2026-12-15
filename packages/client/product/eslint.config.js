@@ -7,7 +7,7 @@ import { canonicalTransformGuard } from '@repo/eslint-config/transform-guard';
  * One file, and it is the one that answered the same question the opposite way
  * from the engine for the whole of this branch: the accessibility mirror
  * described a node's transform a second time, in CSS's named operations, with
- * its own `Math.cos` compensating for `skewX`'s non-unit Y axis — the exact
+ * its own `Math.cos` compensating for `skewX`'s non-unit Y axis; the exact
  * encoding `svg-export/svgTransform.ts` argues against and this rule bans. It
  * emits `transformAffine`'s matrix now, and the mirror is the geometry an E2E
  * run measures, so a second description drifting is a suite certifying a
@@ -23,7 +23,7 @@ import { canonicalTransformGuard } from '@repo/eslint-config/transform-guard';
  * moves together or not at all, and that is a text-editing change, not this one.
  *
  * ADD to this list as a file becomes trig-free. It may grow; it must never
- * shrink — a file leaving it means the migration regressed.
+ * shrink: a file leaving it means the migration regressed.
  */
 const TRANSFORM_GUARDED_FILES = [
   'src/features/editor/core/accessibility/SpatialMirrorDom.ts',

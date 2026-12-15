@@ -1,7 +1,7 @@
 import { LaneRow, Metric } from './Lanes';
 
 /**
- * Tile correctness signals — what the timing lanes can't show: how much of the
+ * Tile correctness signals, what the timing lanes can't show: how much of the
  * visible canvas is BLANK (no cached texture → the user sees nothing there until
  * a frame paints it, the "tiles wait for interaction" symptom) and the tile cache
  * HIT-RATE (low = eviction churn / constant re-raster). Coloured by severity so a
@@ -63,9 +63,9 @@ export function TileHealth({
         {blankNow > 0
           ? `⚠ ${blankNow} visible tile(s) painting blank THIS frame`
           : stretchNow > 1.08
-            ? `⚠ tiles upscaled ${stretchNow.toFixed(2)}× — blurry (re-tile not caught up)`
+            ? `⚠ tiles upscaled ${stretchNow.toFixed(2)}×: blurry (re-tile not caught up)`
             : blankPeak > 0
-              ? `recently saw ${blankPeak} blank tile(s) — content waited for a frame`
+              ? `recently saw ${blankPeak} blank tile(s): content waited for a frame`
               : hitPct < 95
                 ? `eviction churn: ${evictions} evicted this frame, re-rastering`
                 : 'sharp + all visible tiles cached ✓'}

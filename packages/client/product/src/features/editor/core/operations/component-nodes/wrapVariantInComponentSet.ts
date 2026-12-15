@@ -3,7 +3,7 @@ import { applyComponentSetWrap } from '@repo/engine/scene';
 import type { SceneState } from '@/features/editor/core/stores/scene';
 
 /**
- * Wraps a variant `BaseNode` in a synthetic engine ComponentSet — matches the
+ * Wraps a variant `BaseNode` in a synthetic engine ComponentSet: matches the
  * editor's invariant that every variant lives inside a Set (see `createComponent`).
  * Mutates the variant's `parentId` and `transform`; returns the new Set node.
  *
@@ -16,7 +16,7 @@ import type { SceneState } from '@/features/editor/core/stores/scene';
 export function wrapVariantInComponentSet(variant: BaseNode): BaseNode {
   const t = variant.components.transform;
   // The Set takes the variant's placement WHOLE. Enumerating the fields is what
-  // makes this copy go stale the moment the transform gains one — it had already
+  // makes this copy go stale the moment the transform gains one. It had already
   // silently dropped `skew`, which would have left the Set upright around a
   // sheared variant. A spread copies whatever the component holds, today and
   // after the next field.
@@ -25,7 +25,7 @@ export function wrapVariantInComponentSet(variant: BaseNode): BaseNode {
   synthetic.parentId = variant.parentId;
   // A ComponentSet is an organizational container (rendered as a dashed
   // outline), never a filled surface. `createNode('frame')` seeds a default
-  // white fill — drop it so the synthetic Set doesn't paint an opaque white
+  // white fill: drop it so the synthetic Set doesn't paint an opaque white
   // square behind the wrapped variant (visible on every imported icon).
   if (synthetic.components.fills) synthetic.components.fills = { fills: [] };
 
@@ -46,7 +46,7 @@ export function wrapVariantInComponentSet(variant: BaseNode): BaseNode {
 
 /**
  * Applies the engine flags that turn an existing (set, variant) frame pair
- * into a ComponentSet wrapping a variant — the same flags that
+ * into a ComponentSet wrapping a variant: the same flags that
  * `wrapVariantInComponentSet` writes, but routed through scene-store
  * mutations so undo/CRDT/observers see the change.
  *

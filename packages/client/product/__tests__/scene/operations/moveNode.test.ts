@@ -9,7 +9,7 @@ import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
  *
  * This suite used to `vi.mock('@repo/engine/geometry')` and hand back canned
  * world positions and parent offsets. That could only ever restate the formula
- * the implementation happened to use — `world - parentOffset` — so it passed
+ * the implementation happened to use, `world - parentOffset`, so it passed
  * for a rotated ancestor, where that formula measures the offset along the
  * WRONG axes and teleports the node. A test that stubs out the geometry cannot
  * check the geometry.

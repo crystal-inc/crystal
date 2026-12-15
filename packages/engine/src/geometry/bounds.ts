@@ -10,7 +10,7 @@ import { hasComponent, type BaseNode } from '../nodes';
 
 /**
  * Default overlap ratio used to decide whether an element "fits" inside a
- * container — used by both drop-target detection (frame drag-over) and
+ * container: used by both drop-target detection (frame drag-over) and
  * section sibling absorption. The same predicate (`overlapsFrame`) is called
  * with this constant so the geometric criterion is uniform across gestures.
  */
@@ -35,7 +35,7 @@ export function overlapsFrame(
 }
 
 /**
- * How far a point is from an axis-aligned box — `0` anywhere inside it, EDGES
+ * How far a point is from an axis-aligned box: `0` anywhere inside it, EDGES
  * INCLUDED. Closed on every side, because a box used as a hit region is
  * something the user is aiming at: refusing the exact edge would make the last
  * pixel of a target unreachable.
@@ -124,8 +124,8 @@ function testBoundsQuad(
   return true;
 }
 /**
- * Returns true when `marquee` overlaps the rectangular outline of `nodeBounds`
- * — i.e. either crosses any edge or fully encloses it. Returns false when
+ * Returns true when `marquee` overlaps the rectangular outline of `nodeBounds`,
+ * i.e. either crosses any edge or fully encloses it. Returns false when
  * `marquee` lies strictly inside the interior (touches no edge). Use this for
  * outline-only selection semantics like slice nodes.
  */
@@ -179,8 +179,8 @@ export function getNodeStrokeOutsetPerSide(node: BaseNode): SideValues<number> {
 
 /**
  * The maximum number of world-units a node's strokes extend OUTSIDE its
- * transform bounding box — the scalar reduction of {@link getNodeStrokeOutsetPerSide}
- * (the widest side). Consumers that widen something UNIFORMLY read this — the
+ * transform bounding box: the scalar reduction of {@link getNodeStrokeOutsetPerSide}
+ * (the widest side). Consumers that widen something UNIFORMLY read this: the
  * spatial index, snapping, and the stroke `nodeShapeDistance` credits around a
  * contour (a contour has no named sides, so there is no per-side answer to give
  * it). Consumers that widen a BOX read the per-side version instead, so a
@@ -215,7 +215,7 @@ export function getNodeVisualBounds(graph: SceneGraphLike, id: string): Bounds {
 /**
  * Maximum number of world-units a node's visible effects extend OUTSIDE its
  * geometry box. For each visible effect, the reach is
- * `radius + (spread ?? 0) + max(|offset.x|, |offset.y|)` — the blur radius and
+ * `radius + (spread ?? 0) + max(|offset.x|, |offset.y|)`: the blur radius and
  * spread grow the painted region symmetrically, and the offset shifts the
  * shadow further in one direction. Returns the max across all visible effects,
  * 0 if none. Padding is applied uniformly on all sides (a conservative AABB
@@ -280,8 +280,8 @@ export function getNodeRotatedVisualBounds(
  * ONE axis (lines, single-axis paths) are kept so their endpoints participate.
  * Returns `null` when nothing contributed.
  *
- * The per-box geometry is the caller's choice — world bounds, visual bounds
- * including stroke and effect reach, … — so every union in the engine shares one
+ * The per-box geometry is the caller's choice (world bounds, visual bounds
+ * including stroke and effect reach, …) so every union in the engine shares one
  * accumulator instead of restating the degenerate-entry rule.
  */
 export function unionBounds(boxes: Iterable<Bounds>): Bounds | null {

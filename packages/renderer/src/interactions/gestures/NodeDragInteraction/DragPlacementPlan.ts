@@ -25,7 +25,7 @@ export interface DragPlacementPlan {
   /**
    * World position of every displaced node (world, since the parent is only a
    * preview until release). ORDER MATTERS: the commit converts each against a
-   * graph it is already writing — primary, other roots, then reflowed siblings.
+   * graph it is already writing; primary, other roots, then reflowed siblings.
    */
   readonly worldTargets: ReadonlyMap<string, Point>;
   /**

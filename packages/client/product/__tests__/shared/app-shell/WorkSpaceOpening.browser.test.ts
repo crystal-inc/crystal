@@ -2,6 +2,10 @@ import '@/styles/index.css';
 import { createElement, createRef, useImperativeHandle } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import type {
+  AnimationPlaybackControls,
+  MotionValueAnimation,
+} from 'framer-motion';
 import { expect, it } from 'vitest';
 import { AppShellWorkSpace } from '@/shared/app-shell/components/WorkSpace';
 import { useAppShellWorkSpaceController } from '@/shared/app-shell/hooks/useAppShellWorkSpaceController';
@@ -77,11 +81,22 @@ function mountWorkSpace(initiallyOpen: boolean) {
 const nextFrame = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
+// MotionValue types its animation as the narrow controls a follower offers; the
+// reveal's own transition is a full playback animation.
+function hasPlaybackControls(
+  animation: MotionValueAnimation | undefined,
+): animation is MotionValueAnimation & AnimationPlaybackControls {
+  return animation !== undefined && 'pause' in animation;
+}
+
 async function pauseReveal(reveal: PanelRevealMotion) {
   await expect
     .poll(() => reveal.progress.isAnimating(), { interval: 1 })
     .toBe(true);
-  const animation = reveal.progress.animation!;
+  const animation = reveal.progress.animation;
+  if (!hasPlaybackControls(animation)) {
+    throw new Error('The reveal is not a playback animation.');
+  }
   animation.pause();
   // Playback controls are thenable; returning them directly would await the paused animation.
   return { animation };

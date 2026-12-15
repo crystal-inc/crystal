@@ -1,11 +1,11 @@
 /**
  * Low-level primitives for value-source metadata. Mutate the `valueSources`
- * component on a node — nothing else. NO resolve, NO write to the bound
+ * component on a node. Nothing else. NO resolve, NO write to the bound
  * property. Higher-level apply code orchestrates write-entry + resolve + write
  * around these.
  *
  * Stamps a `referenceId` onto the matching collection item (fill/stroke/effect)
- * when needed so the item and its `bindingTargetKey` share identity — the SAME
+ * when needed so the item and its `bindingTargetKey` share identity: the SAME
  * identity contract `writeResolvedValue` relies on for collection lookups.
  */
 
@@ -52,7 +52,7 @@ export function writeValueSourceEntry(
 }
 
 /**
- * Batched version. **Required** for fanouts (composite binding) — writing N
+ * Batched version. **Required** for fanouts (composite binding), writing N
  * entries via N sequential single-entry calls inside a single transaction would
  * have each call read the same stale `existing` snapshot (the shadow doesn't
  * rebuild until the transaction commits) and the last write would clobber every
@@ -136,7 +136,7 @@ export function clearValueSourceEntries(
 
 /**
  * Make the collection item a target addresses carry `target.itemKey` as its
- * `referenceId`, so the item and its entry key share identity — the identity
+ * `referenceId`, so the item and its entry key share identity: the identity
  * `writeResolvedValue` addresses the item by. Every item written today is
  * minted an id, so this only does work for a LEGACY row persisted without
  * one, whose first binding is also its first write (the compatibility path
@@ -153,7 +153,7 @@ export function clearValueSourceEntries(
  *     fallback below stamps `items[0]` regardless of which row was edited, and
  *     the subsequent write by that key then lands on the WRONG
  *     item. The index pins the stamp to the exact item being edited.
- *  2. Otherwise pick the first item that has no `referenceId` and stamp it —
+ *  2. Otherwise pick the first item that has no `referenceId` and stamp it:
  *     the correct behavior when there is a single unstamped item, or when the
  *     caller can't supply an index (token binding via the picker).
  * *

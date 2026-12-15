@@ -7,12 +7,26 @@ import {
   type ReadResourceResult,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
-import { isJsonObject, toolError } from '@repo/api-contracts/mcp-host/relay';
-import type {
-  McpCallContext,
-  McpToolResult,
-  JsonObject,
+import {
+  isJsonObject,
+  McpToolError,
+  toolError,
+  type McpCallContext,
+  type McpToolResult,
+  type JsonObject,
 } from '@repo/api-contracts/mcp-host/relay';
+import { fileURLToPath } from 'node:url';
+import {
+  homeDirectoryRoots,
+  readLocalAssets,
+  type LocalAssetPolicy,
+} from './localAssets.js';
+
+export {
+  homeDirectoryRoots,
+  readLocalAssets,
+  type LocalAssetPolicy,
+} from './localAssets.js';
 /** What an MCP client is told the server offers: its tools and how to use them. */
 export interface McpToolCatalog {
   tools: Tool[];
@@ -38,11 +52,23 @@ export interface DesignMcpRuntime {
     context: DesignMcpCallContext,
   ): Promise<McpToolResult>;
 }
+export interface McpServerOptions {
+  /**
+   * Whether, and from where, an `edit` `asset` op's `path` or `url` is read on
+   * this machine. `'client-roots'`: inside the directories the agent's client
+   * declares as its roots, else the user's home. Omitted: nothing is read, and
+   * the op reaches the tools as the agent wrote it (a server must never read
+   * its own disk for an agent).
+   */
+  readonly localAssets?: LocalAssetPolicy | 'client-roots';
+}
+
 export async function createMcpServer(
   runtime: DesignMcpRuntime,
   connectionId: string,
   signal: AbortSignal,
   initialCatalog?: McpToolCatalog,
+  options: McpServerOptions = {},
 ): Promise<Server> {
   const initial =
     initialCatalog ?? (await runtime.describe({ connectionId, signal }));
@@ -65,10 +91,45 @@ export async function createMcpServer(
     });
     return { tools: described.tools };
   });
+  // The client's own working directories, when it declares them.
+  const assets: LocalAssetPolicy | undefined =
+    options.localAssets === 'client-roots'
+      ? {
+          async roots(requestSignal) {
+            if (!mcp.getClientCapabilities()?.roots)
+              return homeDirectoryRoots();
+            const listed = await mcp
+              .listRoots(undefined, { signal: requestSignal, timeout: 5_000 })
+              .catch(() => null);
+            return (listed?.roots ?? []).flatMap((root) => {
+              try {
+                return root.uri.startsWith('file:')
+                  ? [fileURLToPath(root.uri)]
+                  : [];
+              } catch {
+                return [];
+              }
+            });
+          },
+        }
+      : options.localAssets;
   mcp.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const args = request.params.arguments ?? {};
-    if (!isJsonObject(args))
+    const raw = request.params.arguments ?? {};
+    if (!isJsonObject(raw))
       return { ...toolError('Tool arguments must be a JSON object.') };
+    let args: JsonObject = raw;
+    try {
+      if (assets)
+        args = await readLocalAssets(
+          request.params.name,
+          raw,
+          assets,
+          extra.signal,
+        );
+    } catch (error) {
+      if (error instanceof McpToolError) return { ...toolError(error.message) };
+      throw error;
+    }
     const meta = request.params._meta;
     return {
       ...(await runtime.call(request.params.name, args, {

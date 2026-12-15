@@ -481,7 +481,7 @@ function updateServerTables(
 
 /**
  * A TOML array of tables whose elements name themselves (Mistral Vibe's `[[mcp_servers]]`,
- * Reasonix's `[[plugins]]`). The element of this name — with any `[<key>.*]` subtable under it —
+ * Reasonix's `[[plugins]]`). The element of this name, with any `[<key>.*]` subtable under it,
  * is replaced; other settings and comments stay verbatim, and the edited document is validated
  * semantically before it is written.
  */
@@ -637,7 +637,7 @@ export async function inspectLocalClients(
 /**
  * Write this installation's entry into client configurations. With a list, into exactly those
  * clients (the user chose them). With `existing`, only where this installation's entry already
- * is but reaches Crystal another way (an older build's stdio bridge, a moved port) — keeping an
+ * is but reaches Crystal another way (an older build's stdio bridge, a moved port), keeping an
  * entry working is not adding one, so this runs on every start whatever the user chose. A name
  * held by anything that is not this installation's Crystal is never overwritten, and other
  * servers and settings are kept.

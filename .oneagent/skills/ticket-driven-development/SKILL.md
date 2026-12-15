@@ -13,8 +13,8 @@ progress.
 
 Start only after the user selects one exact mode:
 
-- **Step by step — more control**: pause after every verified ticket.
-- **Autonomously to completion — less control**: continue until completion, a
+- **Step by step (more control)**: pause after every verified ticket.
+- **Autonomously to completion (less control)**: continue until completion, a
   real blocker, or a decision that changes the approved scope.
 
 Keep these labels in English. Require an approved spec and a stable ticket-set

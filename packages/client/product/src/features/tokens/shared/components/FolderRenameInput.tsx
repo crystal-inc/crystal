@@ -16,7 +16,7 @@ interface FolderRenameInputProps {
   parse?: (input: string) => ParseResult<string>;
   /** Fires with the parsed (validated, trimmed) new path. */
   onCommit: (newPath: string) => Promise<boolean>;
-  /** Fires when the user presses Escape — parent should tear down editing. */
+  /** Fires when the user presses Escape: parent should tear down editing. */
   onCancel: () => void;
   /** Accessible name of the field. Default "New name". */
   label?: string;
@@ -25,7 +25,7 @@ interface FolderRenameInputProps {
   /**
    * A field that NAMES something new: leaving it empty abandons the creation
    * (`onCancel`) instead of holding the field open with an error. A rename
-   * keeps the error — its thing already exists.
+   * keeps the error: its thing already exists.
    */
   cancelWhenBlurredEmpty?: boolean;
   /** Settle this draft before its management view navigates away. */

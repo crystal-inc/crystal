@@ -80,7 +80,7 @@ const DECORATION_OPTIONS: ToggleOption<string>[] = [
     title: 'Strikethrough',
     render: <Strikethrough size={12} />,
   },
-  // Combined value — built from underline + strike via inline CSS since lucide
+  // Combined value: built from underline + strike via inline CSS since lucide
   // has no single-glyph icon for the composite.
   {
     value: 'underline-strike',
@@ -229,7 +229,7 @@ const TEXT_PARAGRAPH_PROPERTY = {
 } as const;
 
 /**
- * Text section — works for single- and multi-text selections.
+ * Text section: works for single- and multi-text selections.
  *
  *  - Reads route through `useText(ids)`, which two-level-reduces over PM runs /
  *    paragraphs (within each node) and then over the selection (across nodes).
@@ -238,7 +238,7 @@ const TEXT_PARAGRAPH_PROPERTY = {
  *    value passed to inputs.
  *  - Writes fan out to all selected nodes via the canonical mark / paragraph
  *    ops (which accept `nodeIds[]`) and semantic intents for container fields.
- *  - Token binding affordances target the first selected id — same
+ *  - Token binding affordances target the first selected id: same
  *    convention as `TransformInputs` (single-node binding picker, multi-node
  *    detach is a known follow-up across the whole property panel).
  */
@@ -265,7 +265,7 @@ export function TextInputs({
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // One scope drives both the panel's reads (via `useText` internally) and
-  // its writes — see `TextEditScope` for the three cases. Whole / range /
+  // its writes; see `TextEditScope` for the three cases. Whole / range /
   // cursor each have a coherent mark / paragraph-attr / list-kind behavior,
   // dispatched through `apply*AtScope`.
   const submitText = useWorkspaceCommand();
@@ -343,19 +343,19 @@ export function TextInputs({
     );
   };
 
-  // Canvas-side font load — fired alongside any mark mutation that changes
+  // Canvas-side font load: fired alongside any mark mutation that changes
   // the active (family, weight, italic) tuple. Without this kick the run
   // mark mutation lands instantly but the new font is not in the font registry
   // yet, so the run paints blank until
   // something else triggers a font load (hover-intent on another picker
   // row, doc reopen, …). Italic is hardcoded false because the panel
-  // doesn't expose a fontStyle toggle today — when one ships, plumb the
+  // doesn't expose a fontStyle toggle today. When one ships, plumb the
   // current italic state in here too.
   const ensureCanvasFont = (family: string, weight: number) => {
     getSharedFontLoader()
       .ensureFontLoaded(family, weight, false)
       .catch(() => {
-        // Loader marks 'failed' internally — UI surfacing is a separate
+        // Loader marks 'failed' internally: UI surfacing is a separate
         // concern; silently swallow to avoid unhandled rejection noise.
       });
   };
@@ -438,7 +438,7 @@ export function TextInputs({
                       ? 400
                       : Number(fontWeight);
                     mark('fontFamily', v, FONT_FAMILY_TARGET);
-                    // Preload the (new family, current weight) tuple — MIXED weight
+                    // Preload the (new family, current weight) tuple: MIXED weight
                     // falls back to 400 because there's no single tuple to preload;
                     // the per-weight load fires when the user touches that select.
                     ensureCanvasFont(v, weight);

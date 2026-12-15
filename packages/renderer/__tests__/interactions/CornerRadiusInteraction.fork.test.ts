@@ -7,7 +7,7 @@ import { type TextLayoutMetricsProvider } from '../../src/text-metrics';
 import { perCornerValue, uniformValue } from '@repo/shared';
 /**
  * Corner-handle gestures operate from projected chrome geometry; there is no
- * dedicated corner-radius painter — `getPlugin('cornerRadius')` resolves to
+ * dedicated corner-radius painter: `getPlugin('cornerRadius')` resolves to
  * undefined. `CornerRadiusInteraction` must still start (and commit) a
  * corner-radius gesture on a handle grab, by sourcing the handle geometry from
  * the engine context instead of a painter plugin.
@@ -40,7 +40,7 @@ import { nodeSelection, targetSelection } from '../_sceneSelection';
 
 function setup({ flipHorizontal = false, rotation = 0 } = {}) {
   const graph = createStandaloneSceneGraph();
-  // A 200×200 rect at world (0,0) — well above CORNER_RADIUS_MIN_SIZE at scale 1.
+  // A 200×200 rect at world (0,0): well above CORNER_RADIUS_MIN_SIZE at scale 1.
   graph.addNode({
     ...createNode('rect', {
       transform: {
@@ -480,8 +480,8 @@ describe('CornerRadiusInteraction on a turned node', () => {
    * projection is the identity and a wrong one is invisible.
    *
    * 200×200 rect at world (0, 0), turned a quarter clockwise about its centre
-   * (100, 100). R(90°) sends (u, v) to (-v, u), so box-corner 2 — local
-   * (200, 200), centre-relative (100, 100) — lands at world (0, 200). The inward
+   * (100, 100). R(90°) sends (u, v) to (-v, u), so box-corner 2 (local
+   * (200, 200), centre-relative (100, 100)) lands at world (0, 200). The inward
    * diagonal is therefore (1, -1)/√2, and a pointer at (30, 170) sits 30√2 along
    * it:
    *
@@ -567,7 +567,7 @@ describe('CornerRadiusInteraction flip mapping (BUG#4 end-to-end)', () => {
 
     const committed = graph.getNode('a')!.components.cornerRadius?.cornerRadius;
     expect(committed?.kind).toBe('per-corner');
-    // Flipped: the visual TR maps to the STORED top-left — that's the radius
+    // Flipped: the visual TR maps to the STORED top-left. That's the radius
     // the fill paints at the visual top-right.
     if (committed?.kind !== 'per-corner')
       throw new Error('expected per-corner radius');

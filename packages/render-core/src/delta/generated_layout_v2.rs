@@ -1,4 +1,4 @@
-// GENERATED — edit schema/delta-v2.json
+// GENERATED: edit schema/delta-v2.json
 #![allow(dead_code)]
 
 // Magic 'GLZD' bytes read little-endian as a u32.
@@ -17,7 +17,7 @@ pub const POSITION_OFFSET_ID: usize = 0;
 pub const POSITION_OFFSET_X: usize = 4;
 pub const POSITION_OFFSET_Y: usize = 8;
 
-// Fixed RADIAL section record — polygon/star parametric shape data.
+// Fixed RADIAL section record: polygon/star parametric shape data.
 pub const RADIAL_RECORD_SIZE: usize = 8;
 pub const RADIAL_OFFSET_POINT_COUNT: usize = 0;
 pub const RADIAL_OFFSET_FLAGS: usize = 2;
@@ -114,7 +114,7 @@ pub const BLEND_LUMINOSITY: u8 = 16;
 pub const BLEND_LINEAR_DODGE: u8 = 17;
 pub const BLEND_LINEAR_BURN: u8 = 18;
 
-// UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
+// UPSERT v2 sectionMask bits, which variable sections follow the CORE block.
 pub const SECTION_BIT_FILLS: u16 = 1;
 pub const SECTION_BIT_STROKES: u16 = 2;
 pub const SECTION_BIT_EFFECTS: u16 = 4;
@@ -127,7 +127,7 @@ pub const SECTION_BIT_RADIAL: u16 = 256;
 pub const SECTION_BIT_INSTANCE_OVERRIDES: u16 = 512;
 
 // Section sub-enums (stroke alignment, endpoints, path vertex types, fill
-// rules, image fits) — shared with the TS writer through this one schema.
+// rules, image fits): shared with the TS writer through this one schema.
 pub const STROKE_POSITION_CENTER: u8 = 0;
 pub const STROKE_POSITION_INSIDE: u8 = 1;
 pub const STROKE_POSITION_OUTSIDE: u8 = 2;
@@ -688,7 +688,7 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_BYTELEN, 8);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
-        // CHROME channel — fixed-record sizes + key offsets + flag bits.
+        // CHROME channel: fixed-record sizes + key offsets + flag bits.
         assert_eq!(CHROME_HEADER_SIZE, 44);
         assert_eq!(CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT, 36);
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, 40);

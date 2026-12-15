@@ -24,7 +24,7 @@ afterEach(() => {
   setCurrentLocalScene(null);
 });
 
-describe('PropertiesPanel — instance descendant', () => {
+describe('PropertiesPanel: instance descendant', () => {
   it('keeps component-owned layout disabled while allowing content and nested component edits', async () => {
     const nestedLayerId = componentLayerId('nested-icon');
     const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {

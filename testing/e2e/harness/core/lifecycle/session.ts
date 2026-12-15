@@ -121,7 +121,7 @@ async function clearApplicationStorage(
 
 /**
  * The visible launcher that rebuilds the canonical E2E workspace. Reset drives
- * the UI through this control — never a storage/IndexedDB backdoor — so the
+ * the UI through this control, never a storage/IndexedDB backdoor, so the
  * cleared state is exactly what a user would produce.
  */
 export interface Session {
@@ -161,7 +161,7 @@ interface SessionLifecycleAdapter {
  *
  * The two are different kinds of bad news and only one of them is recoverable
  * by navigating. A crashed tab takes its WebDriver session with it, and every
- * subsequent command — including the navigation the recovery path is built on —
+ * subsequent command (including the navigation the recovery path is built on)
  * answers `invalid session id` instead of doing anything.
  */
 function isDeadSessionError(error: unknown): boolean {
@@ -178,14 +178,14 @@ function isDeadSessionError(error: unknown): boolean {
  * NEW ONE and navigate that.
  *
  * Every resettable spec in a run shares one browser, so a tab that crashes part
- * way through takes every REMAINING spec file with it — they report a failed
+ * way through takes every REMAINING spec file with it. They report a failed
  * `before all` hook and never execute a single case. That is an infrastructure
  * death reported as a wall of product failures, which is the most expensive
  * shape a failure can have: it hides whatever real defect was next in line.
  *
  * `reloadSession` is the only way back, because it replaces the session rather
- * than talking through it. The recovered browser is genuinely fresh — no
- * storage, no document — which is exactly what the caller's cold path is about
+ * than talking through it. The recovered browser is genuinely fresh (no
+ * storage, no document) which is exactly what the caller's cold path is about
  * to rebuild anyway.
  */
 async function navigateToEntryPointSurvivingSessionDeath(): Promise<void> {

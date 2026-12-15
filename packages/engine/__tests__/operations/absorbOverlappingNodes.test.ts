@@ -15,7 +15,7 @@ import { getWorldTransform } from '../../src/geometry';
 import { getParentingConfig } from '../../src/nodes/typeConfig/accessors';
 import { expectSamePoints, worldCorners } from './_worldPlacement';
 
-describe('absorbOverlappingNodes — under a rotated ancestor', () => {
+describe('absorbOverlappingNodes: under a rotated ancestor', () => {
   // The absorbed sibling's stored position is measured along the ABSORBER's
   // axes. Taking `world(sibling) - world(absorber)` yields a WORLD-axis vector
   // instead, which under this 90° ancestor is the local delta turned a quarter

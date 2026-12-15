@@ -25,7 +25,7 @@ export type WorkspaceSnapshotInspectionV1 =
 /**
  * Whether a complete document state may become a stored document: it decodes
  * on its own, names `workspaceId`, carries the schema a document opens with
- * ({@link assertHydratedWorkspaceSchema}), and writes no server-owned root —
+ * ({@link assertHydratedWorkspaceSchema}), and writes no server-owned root;
  * the same protection a raw update gets, judged against an empty authority.
  *
  * It never builds the document: hydrating pages, scene graphs and indexes is

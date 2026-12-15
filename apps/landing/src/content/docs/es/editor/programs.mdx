@@ -1,0 +1,146 @@
+Un programa es un pequeño shader que dibuja en el lienzo. Permite que una capa muestre algo que las herramientas habituales no pueden: un degradado en movimiento, un campo de líneas que se curva alrededor del puntero, una foto con tramado, una onda que sigue a un clic. Los programas se ejecutan en vivo en el lienzo, así que pueden animarse con el tiempo y responder al puntero.
+
+Los programas los escriben los agentes. Tú describes el efecto visual; un agente escribe el código y decide qué valores debería poder cambiar un diseñador. Esos valores son los controles del programa, y los ajustas en el panel de propiedades como cualquier otro ajuste, sin tocar código.
+
+<Figure
+  id='program-canvas'
+  alt='Un frame llamado Hero background, de 640 por 360, relleno con una suave franja de aurora azul sobre un fondo claro, dibujada por un programa animado.'
+  caption='Un frame relleno con un programa Aurora. En Live mode la franja se desplaza lentamente.'
+/>
+
+## Qué puede hacer un programa
+
+Un programa se usa de una de estas dos formas:
+
+| Uso              | Dónde aparece          | Qué hace                                                                                                                   |
+| ---------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| **Como relleno** | La sección **Fill**    | Pinta la forma de la capa como lo haría un degradado, dentro de sus esquinas y su recorte.                                 |
+| **Como efecto**  | La sección **Effects** | Toma lo que la capa ya muestra, incluida una imagen, y lo transforma: distorsión, semitono, duotono, pixelado, resplandor. |
+
+Un programa solo cambia el aspecto de su capa. No mueve otras capas, no cambia el layout ni ejecuta lógica de la app. Mantén el texto, los botones y el layout reales como capas normales, y usa un programa para la parte que necesita un dibujo a medida, como un fondo, una textura o un tratamiento de imagen.
+
+Un mismo programa puede usarse en muchas capas de un archivo, y cada capa conserva sus propios valores de los controles.
+
+## Añade un programa
+
+Crystal no tiene un editor de código para programas. Se lo pides a un agente.
+
+<Steps>
+
+1. Selecciona la capa en la que debe dibujar el programa, como un frame para un fondo.
+2. Haz clic en **Crystal** al final de la barra de herramientas para abrir el [agente integrado](/docs/agents/built-in-agent), o usa un [agente que conectes tú](/docs/agents/connect-your-agent).
+3. Describe el efecto visual. Sé concreto con el movimiento, el color y la interacción, por ejemplo «una franja de aurora lenta en azul intenso detrás del hero» o «aplica un tramado a esta foto con dos tintas».
+4. El agente escribe el programa, le da controles y lo aplica a tu capa.
+
+</Steps>
+
+Para cambiar lo que hace el programa más allá de sus controles, vuelve a pedírselo al agente: «haz la franja más fina y añade un segundo color», «que reaccione al puntero».
+
+### Reutiliza un programa
+
+Copia una capa que use el programa y pégala, en el mismo archivo o en otro. El programa viaja con la capa. Si el otro archivo ya tiene el mismo programa, al pegar se reutiliza en lugar de añadir un duplicado.
+
+## Ajusta los controles de un programa
+
+Selecciona la capa. El programa aparece como una fila en la sección **Fill** o **Effects**, con su nombre, los botones habituales para mostrar y quitar, y un campo de opacidad.
+
+<Figure
+  id='program-fill'
+  alt='La sección Fill con una fila de relleno de programa llamada Aurora, con un icono de destello, al 100% de opacidad.'
+  caption='Un relleno de programa se ve como una sola fila, con el nombre del programa.'
+/>
+
+Haz clic en el nombre del programa para desplegar sus controles.
+
+<Figure
+  id='program-knobs'
+  alt='El relleno Aurora desplegado, con controles en tres grupos: Motion con Speed 0.40, Shape con Spread 1.20 y Color con Tint #1336C4.'
+  caption='Controles agrupados en Motion, Shape y Color. El agente eligió los grupos y los rangos.'
+/>
+
+Cada control tiene un único mando:
+
+| Tipo de control | Mando                                                                                                           |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| Número          | Un campo deslizable, dentro del rango del control. Puede mostrar una unidad, como `px`, `%`, `deg`, `s` o `ms`. |
+| Punto           | Un par X e Y, medido sobre la capa de 0 a 1                                                                     |
+| Color           | El selector de color                                                                                            |
+| Interruptor     | Un interruptor                                                                                                  |
+| Opción          | Un control segmentado, o un menú cuando hay muchas opciones                                                     |
+
+Los controles relacionados se agrupan bajo un encabezado, como **Motion** o **Color**. Deslizar un número o arrastrar en el selector de color muestra una vista previa en vivo, y cuenta como un solo paso de deshacer al soltar.
+
+Un programa tiene como máximo 16 controles, y un control de opción, como máximo 12 opciones.
+
+### Ajusta varias capas a la vez
+
+Selecciona capas que usen el mismo programa. Los controles aparecen juntos, y un control cuyos valores difieren muestra **Mixed**. Si lo cambias, ese único valor se escribe en todas las capas.
+
+Si las capas seleccionadas usan programas distintos, la fila muestra **Mixed** y no muestra controles.
+
+### Controles en instancias de componentes
+
+En una instancia de un componente, cambiar un control es un override (modificación local) como cualquier otro. Restablécelo desde **Instance options**, junto al nombre de la capa. Consulta [Componentes](/docs/editor/components).
+
+## Previsualiza la animación y los efectos de puntero
+
+El interruptor al final de la barra de herramientas fija el modo del lienzo:
+
+| Modo            | Qué ves                                        |
+| --------------- | ---------------------------------------------- |
+| **Live mode**   | Los programas se animan.                       |
+| **Static mode** | Cada programa se queda en su primer fotograma. |
+
+Static mode es útil cuando el movimiento te distrae mientras trabajas en el layout que rodea un programa.
+
+Normalmente, los clics en el lienzo seleccionan y mueven capas. Para probar cómo responde un programa al puntero, mantén pulsada <Kbd keys='Q' />. Mientras mantienes <Kbd keys='Q' />, el puntero pertenece a los programas del lienzo y el editor no selecciona, resalta ni mueve nada. Suelta para recuperar el puntero normal.
+
+<Callout
+  kind='tip'
+  title='Prueba los efectos de puntero sin perder la selección'
+>
+  Mantén pulsada <Kbd keys='Q' /> y mueve el puntero o haz clic sobre la capa.
+  Tu selección se queda exactamente como estaba.
+</Callout>
+
+## Exporta un programa
+
+Cómo sale un programa depende del formato. Consulta [Exportar](/docs/files/export) para ver todos los pasos.
+
+| Exportación   | Qué obtienes                                                                                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PNG, JPG, PDF | Una imagen fija de la capa.                                                                                                                                        |
+| Video MP4     | El programa en movimiento. Fija **Duration** (de 0,5 a 60 segundos), la escala (de 0,25× a 4×) y **Frame rate** (24, 30 o 60 fps), y haz clic en **Export video**. |
+
+La exportación de video funciona con una sola capa seleccionada cada vez.
+
+**Open in browser**, junto al nombre de la capa, muestra una vista previa de un frame como página web. Los rellenos de programa aparecen ahí como imágenes fijas de su primer fotograma.
+
+## Solución de problemas
+
+### La fila del programa dice "Missing program"
+
+La capa usa un programa que el archivo no tiene, así que no hay controles. Ocurre cuando al pegar no se pudo traer el programa. Pide al agente que vuelva a aplicar el programa.
+
+### Mi programa no se mueve
+
+El lienzo está en Static mode. Haz clic en el interruptor al final de la barra de herramientas para activar **Live mode**. Si sigue sin moverse, puede que el programa no esté animado: pide al agente que le añada movimiento.
+
+### Al hacer clic en la capa se selecciona en lugar de activar el efecto
+
+Mantén pulsada <Kbd keys='Q' /> mientras haces clic o mueves el puntero.
+
+### Cambiar un control en el componente no llega a una instancia
+
+La instancia tiene su propio valor para ese control, o hace override de toda la lista de rellenos o efectos. Restablécelo desde **Instance options**.
+
+## ¿Y ahora qué?
+
+<Related
+  pages={[
+    'agents/built-in-agent',
+    'agents/connect-your-agent',
+    'editor/components',
+    'files/export',
+  ]}
+/>

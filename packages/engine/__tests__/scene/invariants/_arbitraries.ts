@@ -1,9 +1,9 @@
 /**
  * fast-check arbitraries + deterministic op reducer for SceneGraph invariant
  * tests. Kept underscore-prefixed so Vitest doesn't pick it up as a test file
- * (see `vitest.config.ts` — the `__tests__` glob matches only `.test.ts`).
+ * (see `vitest.config.ts`: the `__tests__` glob matches only `.test.ts`).
  *
- * The "ops" encode user-level scene mutations — addRect, addFrame, removeNode,
+ * The "ops" encode user-level scene mutations: addRect, addFrame, removeNode,
  * moveNode, reorderChildren. `applyOps` runs them against a fresh graph, but
  * skips ops whose preconditions are not met (e.g. moveNode referring to an id
  * that was already deleted by an earlier op in the same sequence). This keeps
@@ -78,7 +78,7 @@ export type Op =
 
 /**
  * Arbitrary for a single op. Parent/target "hints" are indices into the
- * live-node list at application time — this is what keeps the model robust
+ * live-node list at application time. This is what keeps the model robust
  * under shrinking. We don't hard-code ids in the arbitrary because the
  * "live" set depends on ops that already ran.
  */
@@ -212,7 +212,7 @@ export function applyOps(graph: SceneGraph, ops: Op[]): void {
       }
     } catch (err) {
       // Dev-mode throws (e.g. duplicate id race) should never occur because
-      // of our precondition checks — but if they do, swallow so the shrinker
+      // of our precondition checks, but if they do, swallow so the shrinker
       // stays focused on invariant violations, not model mistakes.
       void err;
     }
@@ -220,14 +220,14 @@ export function applyOps(graph: SceneGraph, ops: Op[]): void {
 }
 
 // ---------------------------------------------------------------------------
-// fc.commands model — stateful `fc.modelRun` driver
+// fc.commands model: stateful `fc.modelRun` driver
 // ---------------------------------------------------------------------------
 //
 // The Model mirrors just enough of the SceneGraph to make `check()` cheap and
 // keep shrinking useful: we track ids + parent relationships (for cycle and
 // existence checks) and the set of frame ids (potential parents). Every
-// command asserts hierarchy invariants on the real graph after applying —
-// that way a bug surfaces at the earliest command that breaks them, and the
+// command asserts hierarchy invariants on the real graph after applying.
+// That way a bug surfaces at the earliest command that breaks them, and the
 // shrinker produces a short reproducing sequence.
 
 export interface Model {
@@ -319,7 +319,7 @@ export class RemoveCommand implements fc.Command<Model, SceneGraph> {
     if (!id) return;
     real.removeNode(id);
     // Cascade in model: drop id + all descendants (anything whose ancestor
-    // chain includes id). Simple O(n) sweep — tests stay small.
+    // chain includes id). Simple O(n) sweep: tests stay small.
     const toDrop = new Set<string>([id]);
     let changed = true;
     while (changed) {

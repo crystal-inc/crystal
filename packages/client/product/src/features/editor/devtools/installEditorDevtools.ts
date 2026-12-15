@@ -49,7 +49,7 @@ export function isEditorTraceEnabled(): boolean {
  * Installing is what makes `devTrace(...)` collect: with no store installed the
  * publisher returns before it resolves its details factory, so an un-asked-for
  * trace costs one call and one null check per event rather than a normalize +
- * freeze + append. That difference is the whole point of the switch — the trace
+ * freeze + append. That difference is the whole point of the switch: the trace
  * was live inside the recording the renderer audit was built on, which put the
  * instrument's own cost inside every number it produced.
  */
@@ -73,7 +73,7 @@ export function subscribeEditorTrace(listener: () => void): () => void {
 }
 
 /**
- * The DEV boundary hook (`ProductApp`). It does NOT install the trace — it only
+ * The DEV boundary hook (`ProductApp`). It does NOT install the trace. It only
  * restores an opt-in this tab made earlier, so a DEV session that never asked
  * for the trace runs without it. The Logs tab owns the switch.
  */

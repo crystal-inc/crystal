@@ -3,7 +3,7 @@
 // How a session says "yes, measure the GPU".
 //
 // R6 requires the opt-in to be EXPLICIT, and the T9 precedent in this repo says
-// where such a switch belongs: `sessionStorage`, deliberately — an opt-in that
+// where such a switch belongs: `sessionStorage`, deliberately; an opt-in that
 // costs the frame something must not outlive the tab that made it. A query
 // parameter is accepted too, because the first thing anyone does with a
 // measurement toggle is put it in a URL and send it to someone else; taking it
@@ -31,8 +31,8 @@ const FALSE_VALUES = new Set(['0', 'false', 'off', 'no']);
  *
  * A query parameter wins over the stored value and is persisted into it, so
  * `?crystal.gpuTiming=1` switches the tab on and `=0` switches it back off. With
- * no parameter the stored value answers, and with neither the answer is `false`
- * — the default is always off.
+ * no parameter the stored value answers, and with neither the answer is `false`:
+ * the default is always off.
  */
 export function readGpuTimingOptIn(
   search: string | null | undefined,

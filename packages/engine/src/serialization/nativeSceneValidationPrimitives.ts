@@ -41,7 +41,7 @@ export function assertRequiredKeys(
  * Finiteness is enforced HERE, not inherited from a caller. Every range guard
  * downstream (`validateRgba`'s `[0, 1]`, the adjustment `[-1, 1]` clamps, the
  * radial ratio bounds) is written as a pair of comparisons, and every
- * comparison against `NaN` is false — so a `NaN` that reaches a range check
+ * comparison against `NaN` is false, so a `NaN` that reaches a range check
  * passes it. `validateAndCloneSnapshot` does canonicalize first and the
  * canonicalizer rejects non-finite numbers, but that made the safety of this
  * layer depend on the call order of the layer above it: any caller validating

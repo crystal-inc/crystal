@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseSource } from '../../../src/tokens/source/parseSource';
 
-describe('parseSource — dispatch', () => {
+describe('parseSource: dispatch', () => {
   it('detects pure reference syntax', () => {
     expect(parseSource('{space.base}', 'dimension')).toEqual({
       kind: 'reference',

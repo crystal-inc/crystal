@@ -1,0 +1,182 @@
+A Crystal file is one design. It holds one or more pages, and each page is its own canvas with its own layers. You find and organize files on the dashboard, and you open a file to work on its pages in the editor.
+
+This page covers how files are stored and organized, how to create and rename them, and how to add, arrange and manage the pages inside them.
+
+## How files and pages fit together
+
+| Thing   | What it is                                                             | Where you manage it                            |
+| ------- | ---------------------------------------------------------------------- | ---------------------------------------------- |
+| File    | One design, with a name, its pages, its components, tokens and images. | The dashboard, and the file menu in the editor |
+| Page    | A separate canvas inside a file. Each page has its own layers.         | The page tabs and the **Pages** window         |
+| Project | A group of related files on the dashboard.                             | The dashboard sidebar, under **Projects**      |
+| Drafts  | Your personal place for files that are not in a project yet.           | The dashboard sidebar                          |
+
+Crystal saves as you work. There is no Save command and no unsaved state: every edit is kept as you make it. To keep a separate copy of a file outside Crystal, export it as a `.crystal` file; see [Export](/docs/files/export).
+
+## The dashboard
+
+The dashboard is where Crystal opens. Its sidebar has:
+
+- **New file**, which makes a file in the place you are looking at.
+- **Search**, which finds any file or project by name.
+- **Home**, with **Start something** shortcuts and the files you opened recently.
+- **Recents**, every file you opened, newest first.
+- **Drafts**, your own files that are not in a project, with a count beside it.
+- **Projects**, your projects, followed by **New project**.
+
+## Create a file
+
+<Steps>
+
+1. Open the place the file should live: **Home** or **Drafts** for a personal draft, or a project.
+2. Click **New file** in the sidebar, or press <Kbd keys='⌘ N' />.
+
+</Steps>
+
+Crystal makes an empty file and opens it. From **Home**, **Recents** and **Drafts** the file goes into Drafts. From a project page it goes into that project.
+
+You can also start a file from something you already have: a Figma `.fig` file, a `.crystal` file or a live web page. Each one becomes a new file; see [Import](/docs/files/import).
+
+## Organize files
+
+### Group files in a project
+
+<Steps>
+
+1. Click **New project** at the end of the **Projects** list in the sidebar, or the **New project** tile under **Start something** on **Home**.
+2. Name the project.
+3. Open the project and click **New file**, or right-click an existing file's card and choose **Move…**.
+
+</Steps>
+
+### Rename, move, export or trash a file
+
+Right-click a file's card on the dashboard. The menu offers what you are allowed to do with that file:
+
+| Item                | What it does                                                         |
+| ------------------- | -------------------------------------------------------------------- |
+| **Rename**          | Changes the file's name.                                             |
+| **Move…**           | Opens **Move file**, where you pick a project to move it to.         |
+| **Show in project** | Opens the project the file belongs to.                               |
+| **Export .crystal** | Saves the whole file as a `.crystal` file.                           |
+| **Move to trash**   | Moves the file to the trash, after you confirm. Its content is kept. |
+
+Not every item appears for every file. **Show in project**, for example, shows only for a file in a project.
+
+### Find a file
+
+Click **Search** at the top of the sidebar, or press <Kbd keys='⌘ K' />, and type part of a file's or project's name.
+
+## Work with a file in the editor
+
+The file's name sits at the top left of the editor. If the file is in a project, the project's name comes first, as in `Website / Landing redesign`.
+
+Click the name to open the file menu. Its upper part lets you jump to another file: the four files you opened most recently, **New file**, and under **Projects**, **Drafts** and each of your projects. Its lower part acts on the file you have open.
+
+<Figure
+  id='file-menu'
+  alt='The lower part of the file menu, with New file, Pages…, Rename file and Export .crystal.'
+  caption='The file menu. Click the file name at the top of the editor to open it.'
+/>
+
+| Item                | What it does                                                    |
+| ------------------- | --------------------------------------------------------------- |
+| **New file**        | Makes a new file next to this one and opens it.                 |
+| **Pages…**          | Opens the **Pages** window, which lists every page in the file. |
+| **Rename file**     | Turns the name into a field you can type in.                    |
+| **Export .crystal** | Saves the whole file as a `.crystal` file.                      |
+
+To rename the file faster, double-click its name.
+
+## Pages
+
+Use pages to split one design into parts that belong together but should not share a canvas: screens for different flows, explorations, a components page, a tokens page. Each page has its own layers. Components and tokens belong to the whole file, so a component made on one page can be placed as an instance on any other; see [Components](/docs/editor/components).
+
+Every page of the file appears as a tab in the title bar, in page order. The active tab is highlighted.
+
+<Figure
+  id='page-tabs'
+  alt='Page tabs in the title bar: Layout, which is active, then Components, Tokens, Programs and Shapes, and a New page button.'
+  caption='Each page is a tab. The plus at the end adds a page.'
+  wide
+/>
+
+### Add a page
+
+Click **New page**, the plus after the last tab. Crystal adds a page named in sequence, such as `Page 4`, and opens it. You can also click **New page** at the bottom of the **Pages** window.
+
+### Switch pages
+
+Click a tab, or press <Kbd keys='⌘ 1' /> to <Kbd keys='⌘ 9' /> to open the tab in that position. Hold <Kbd keys='⌘' /> to see each tab's number.
+
+### Rename a page
+
+Double-click the tab and type the new name, then press Return. You can also hover the active tab, click its **…** button and choose **Rename**, or right-click any tab and choose **Rename**.
+
+<Figure
+  id='page-menu'
+  alt='The active page tab with its options menu open, showing Rename and Delete page.'
+  caption='The active tab has its own options menu.'
+/>
+
+### Reorder pages
+
+Drag a tab left or right. The page order in the file changes to match.
+
+### Duplicate or delete a page
+
+Right-click a tab:
+
+- **Duplicate** copies the page with everything on it and opens the copy.
+- **Delete page** removes the page. It is also in the tab's **…** menu.
+
+A file always has at least one page, so **Delete page** is unavailable while only one is left.
+
+The right-click menu also has **Manage pages…**, which opens the **Pages** window.
+
+## The Pages window
+
+When a file has more pages than fit in the title bar, use the **Pages** window. Open it from the file menu with **Pages…**, or right-click any page tab and choose **Manage pages…**.
+
+- Click a page's name to open it.
+- Right-click a page for **Rename**, **Duplicate** and **Delete page**.
+- Click **New page** at the bottom to add one.
+
+### Group pages
+
+<Steps>
+
+1. In the **Pages** window, tick the box next to each page you want to group.
+2. Click **Group selected**.
+3. Type a name for the group and press Return.
+
+</Steps>
+
+Click a group's name to collapse or expand it. Right-click it to **Rename** it, give it a **Color**, **Collapse** or **Expand** it, or **Ungroup** it. Ungrouping keeps the pages; only the group goes.
+
+## Keyboard shortcuts
+
+| Action                        | Shortcut                                 |
+| ----------------------------- | ---------------------------------------- |
+| New file (on the dashboard)   | <Kbd keys='⌘ N' />                       |
+| Search files and projects     | <Kbd keys='⌘ K' />                       |
+| Open the page tab in position | <Kbd keys='⌘ 1' /> to <Kbd keys='⌘ 9' /> |
+| Show tab numbers              | Hold <Kbd keys='⌘' />                    |
+
+## Troubleshooting
+
+### Delete page is unavailable
+
+The page is the only one in the file. Add another page first, then delete this one.
+
+<Callout kind='tip' title='Keep a copy you control'>
+  A `.crystal` export holds every page, component, token and image in the file.
+  Export one before a big restructure, and you can bring the whole file back
+  with [Import](/docs/files/import).
+</Callout>
+
+## Where next?
+
+<Related
+  pages={['files/import', 'files/export', 'files/mac-app', 'editor/components']}
+/>

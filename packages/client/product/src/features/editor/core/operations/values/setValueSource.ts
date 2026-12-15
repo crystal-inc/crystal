@@ -4,23 +4,23 @@ import type { SelectionSnapshot } from '../../workspace/selectionSnapshot';
 /**
  * Write a "value source" from a property field commit.
  *
- * A property field accepts advanced values — plain numbers (`100`), math
+ * A property field accepts advanced values: plain numbers (`100`), math
  * (`25 + 3`), unit literals (`1rem`, `50%`), and token references
  * (`{spacing.base}`). This op classifies the typed text and routes it:
  *
- *  - **Trivial plain number** (a unitless dimension literal like `100`) — no
+ *  - **Trivial plain number** (a unitless dimension literal like `100`); no
  *    source metadata is worth keeping: the component already stores resolved
  *    px and the renderer reads that number directly. We clear any prior
  *    `valueSources` entry for the target and write the number straight into
  *    the component. No entry remains.
- *  - **Everything else** (unit literal / expression / reference) — store a
+ *  - **Everything else** (unit literal / expression / reference): store a
  *    `valueSources` entry holding the raw source string, then resolve it and
  *    write the resulting px into the component. The entry is what lets a later
  *    edit/scrub re-read "this field is `1rem`", not a frozen `16`.
- *  - **Invalid direct Property** — retain the authored binding and its runtime
+ *  - **Invalid direct Property**: retain the authored binding and its runtime
  *    diagnostic while keeping the last valid materialized field value.
  *
- * Mirrors the doc/graph/context wiring of `apply.ts` — `requireGraph()` for
+ * Mirrors the doc/graph/context wiring of `apply.ts`: `requireGraph()` for
  * the scene, `getCurrentDoc()` for the atomic boundary + the flat resolution
  * context + the base font size (read BEFORE entering the pure `_op`).
  */
@@ -192,7 +192,7 @@ export function resolveNumericValueSource(
 }
 
 /**
- * Internal logic for `setValueSource` — pure work, no atomic boundary. Use
+ * Internal logic for `setValueSource`: pure work, no atomic boundary. Use
  * `setValueSource` (without underscore) from external callers.
  */
 function _setValueSource(
@@ -206,7 +206,7 @@ function _setValueSource(
   const parsed = parseSource(text, type);
 
   if (parsed.kind === 'invalid') {
-    // No write — the caller reverts the field to its prior value.
+    // No write: the caller reverts the field to its prior value.
     return {
       ok: false,
       error: { code: 'invalid-value', message: `Cannot parse "${text}"` },
@@ -214,7 +214,7 @@ function _setValueSource(
   }
 
   // A trivial plain number is a unitless dimension literal (`100`). Nothing to
-  // remember — drop any prior source and land the bare number.
+  // remember: drop any prior source and land the bare number.
   const isTrivial =
     parsed.kind === 'literal' &&
     parsed.value.type === 'dimension' &&
@@ -241,7 +241,7 @@ function _setValueSource(
     // appearance from one still following its component, so a stray focus and
     // blur on any number field would detach it silently and permanently. The
     // appearance hooks reject the same no-op before writing; this path cannot,
-    // because the collection has to exist before the item can be addressed —
+    // because the collection has to exist before the item can be addressed,
     // so it undoes the materialization afterwards instead.
     //
     // A source string is a different matter: typing `1rem` is an edit even when
@@ -264,7 +264,7 @@ function _setValueSource(
   if (!wrote) {
     // The source parsed but couldn't resolve (e.g. a reference to a token
     // that doesn't exist). The op RETURNS rather than throws, so doc.atomic
-    // won't roll back — clear the entry we just wrote so no orphan
+    // won't roll back: clear the entry we just wrote so no orphan
     // `valueSources` record (dead `=` glyph, stale index seed) is committed.
     clearValueSourceEntries(graph, nodeId, [bindingTargetKey(target)]);
     if (materialized !== null) graph.removeComponent(nodeId, materialized.key);
@@ -277,7 +277,7 @@ function _setValueSource(
 }
 
 /**
- * Canonical `setValueSource` — classify the typed text and either store a
+ * Canonical `setValueSource`: classify the typed text and either store a
  * plain number (no entry) or a `valueSources` entry + resolved px. One labeled
  * undo step.
  */

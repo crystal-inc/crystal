@@ -1,5 +1,5 @@
 /**
- * SVG fixture builders + arbitraries (NON-runnable support module — underscore
+ * SVG fixture builders + arbitraries (NON-runnable support module: underscore
  * per `.oneagent/rules/testing-conventions.md`). Each builder emits a
  * fixed-STRUCTURE SVG document for one feature; the parametric bits (sizes,
  * colours, counts) are the arbitraries the round-trip property fuzzes. The

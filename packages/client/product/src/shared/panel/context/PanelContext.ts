@@ -4,7 +4,7 @@ import type { PanelSide } from '../geometry';
 export interface PanelContextValue {
   state: {
     collapsed: boolean;
-    /** Extent along the panel's own axis — width for left/right, height for top/bottom. */
+    /** Extent along the panel's own axis: width for left/right, height for top/bottom. */
     size: number;
     side: PanelSide;
     offset: number;
@@ -24,7 +24,7 @@ export interface PanelContextValue {
      * reader asking for it.
      *
      * Optional, because most providers have a declared range that no gesture
-     * can move — `usePanelController` uses only the end signal to flush size
+     * can move: `usePanelController` uses only the end signal to flush size
      * persistence. A keyboard resize is a single discrete step rather than a
      * gesture, so it is deliberately NOT bracketed: each press may measure
      * afresh.
@@ -38,8 +38,8 @@ export interface PanelContextValue {
      * reports as `aria-valuemin` / `aria-valuemax`.
      *
      * For a panel with a declared range those are the declared numbers. For one
-     * whose reach depends on the layout around it, they are the measured bound
-     * — a handle that advertised the declared ceiling while the drag stopped
+     * whose reach depends on the layout around it, they are the measured bound:
+     * a handle that advertised the declared ceiling while the drag stopped
      * somewhere else would be describing a control the reader does not have.
      */
     minSize: number;

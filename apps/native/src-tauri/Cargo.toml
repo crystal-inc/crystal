@@ -1,7 +1,7 @@
 [package]
 name = "crystal-native"
 version = "0.1.0"
-description = "crystal — native macOS + iPadOS shell (Tauri + Metal render-core)"
+description = "crystal: native macOS + iPadOS shell (Tauri + Metal render-core)"
 authors = ["crystal"]
 license = ""
 repository = ""
@@ -9,7 +9,7 @@ edition = "2021"
 rust-version = "1.96.0"
 publish = false
 
-# Standalone — this app lives OUTSIDE the pnpm and cargo workspaces so its
+# Standalone: this app lives OUTSIDE the pnpm and cargo workspaces so its
 # Metal/skia toolchain pins never leak into (or inherit from) the monorepo root.
 [workspace]
 members = [
@@ -43,6 +43,7 @@ e2e-runtime = [
     "dep:tauri-plugin-wdio",
     "dep:tauri-plugin-wdio-webdriver",
     "dep:tauri-plugin-crystal-e2e-runtime",
+    "tauri-plugin-crystal-credentials/e2e-memory-store",
 ]
 
 [build-dependencies]
@@ -68,7 +69,7 @@ tauri-plugin-wdio = { version = "=2.0.0-next.1", optional = true }
 tauri-plugin-wdio-webdriver = { version = "=2.0.0-next.1", optional = true }
 tauri-plugin-crystal-e2e-runtime = { path = "plugins/tauri-plugin-crystal-e2e-runtime", optional = true }
 # Native file export: the save dialog picks a path (auto-granting it to the fs
-# scope) and plugin-fs writes the encoded PNG/JPG/SVG/JSON bytes there — the
+# scope) and plugin-fs writes the encoded PNG/JPG/SVG/JSON bytes there; the
 # WKWebView `<a download>` is a no-op, so the native ClientHost routes saves here.
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-fs = "2.8.0"
@@ -133,7 +134,7 @@ semver = { version = "1", features = ["serde"] }
 # downcast the WKWebView's internal scroll view and disable page scroll/bounce/
 # zoom (a canvas app must never scroll or pinch-zoom the PAGE).
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "UIView", "UIResponder", "UIScrollView"] }
-# The plugin network broker (`native-host`) — `plugin_network` is available on iOS too;
+# The plugin network broker (`native-host`): `plugin_network` is available on iOS too;
 # the sandbox `macos-host` embedding is macOS-only, so iOS enables only the broker.
 crystal-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["native-host"] }
 
@@ -166,11 +167,6 @@ strip = "none"
 # in native dev without optimizing away debugging in the application itself.
 [profile.dev.package.sha2]
 opt-level = 3
-
-# AppKit integration runs on the process main thread.
-[[test]]
-name = "browser_viewport"
-harness = false
 
 # The canvas renderer runs every frame. Unoptimized, its paint walk, indexes and
 # hashing are far slower than the shipped build: native dev panned modern-100k at

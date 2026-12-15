@@ -6,7 +6,7 @@ import type { BodyParentPlacement } from './PresenceModifierBridge';
  * The world placement of the parent render-core's mirror draws node `id` under.
  *
  * render-core is read-only over a delta stream produced by `DeltaSerializerV2`,
- * which — by its overlay contract — upserts every node under its EFFECTIVE parent
+ * which, by its overlay contract, upserts every node under its EFFECTIVE parent
  * (`localScene.getEffectiveParentId(id)`, NEVER the committed `node.parentId`).
  * So during a drag's reparent preview (LocalScene enabled + a reparent claim) the
  * dragged body is mirrored UNDER THE FRAME, not its committed parent.

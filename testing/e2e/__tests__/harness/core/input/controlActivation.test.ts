@@ -116,7 +116,7 @@ test('embedded control activation uses the transformed DOM rect for its ordinary
 });
 
 /**
- * A right-click is not a variant of a click here — it is the same PROMISE
+ * A right-click is not a variant of a click here. It is the same PROMISE
  * about where the pointer lands, kept for the other button. The two tests
  * below are the two halves of that promise: the press is aimed at the
  * control's own point, and a point that is not the control's is refused
@@ -141,7 +141,7 @@ function fakeWebInputBrowser(
     },
     async inputReleaseActions() {},
     // Scrolling a control into view is a question for the DOCUMENT, not a
-    // wheel gesture — see `scrollControlIntoView`. The block it asks for is
+    // wheel gesture; see `scrollControlIntoView`. The block it asks for is
     // the last argument.
     async execute(_fn: unknown, ...args: unknown[]) {
       scrollCalls.push(args[args.length - 1]);
@@ -311,90 +311,102 @@ for (const [target, profile, nextKey] of [
   }
 }
 
-test('a native point click activates its window before waiting for layout and uses the final position', async () => {
-  let active = false;
-  let moving = true;
-  let rectReads = 0;
-  const requests: NativePointerProgramRequest[] = [];
-  const control = {
-    localName: 'button',
-    closest: () => null,
-    contains: (hit: unknown) => hit === control,
-    getAttribute: () => 'Shapes menu',
-    getBoundingClientRect: () => {
-      rectReads++;
-      return { x: moving ? 10 : 100, y: 20, width: 80, height: 40 };
-    },
-  };
-  _setGlobal(
-    'browser',
-    {
-      async execute() {},
-      async crystalActivateMainWindow() {
-        active = true;
+for (const inactive of [false, true]) {
+  test(`a native point click waits for the final position in a ${inactive ? 'covered' : 'visible'} window`, async () => {
+    let active = false;
+    let moving = true;
+    let rectReads = 0;
+    const requests: NativePointerProgramRequest[] = [];
+    const control = {
+      localName: 'button',
+      closest: () => null,
+      contains: (hit: unknown) => hit === control,
+      getAttribute: () => 'Shapes menu',
+      getBoundingClientRect: () => {
+        rectReads++;
+        return { x: moving ? 10 : 100, y: 20, width: 80, height: 40 };
       },
-      async crystalPerformNativePointer(
-        request: NativePointerProgramRequest,
-      ): Promise<NativePerformSuccess> {
-        assert.equal(
-          moving,
-          false,
-          'a successful hit check during movement must not authorize the click',
-        );
-        requests.push(request);
-        return {
-          status: 'success',
-          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
-          command: 'perform',
-          programId: request.programId,
-          executedEventCount: 3,
-          elapsedDurationMs: 0,
-          nativeDispatchLog: [],
-          finalPointerState: {
-            position: { x: 140, y: 40 },
-            pressedButtons: [],
-            pressedModifiers: [],
-            pressedKeys: [],
-          },
-        };
-      },
-    },
-    false,
-  );
-  const element = {
-    elementId: 'moving-control',
-    async waitForStable() {
-      assert.equal(
-        active,
-        true,
-        'layout cannot be observed in an inactive native window',
-      );
-      moving = false;
-    },
-    async execute(script: unknown, question?: unknown, relative?: unknown) {
-      assert.equal(typeof script, 'function');
-      return runInNewContext(
-        `(${String(script)})(control, question, relative)`,
-        {
-          control,
-          question,
-          relative,
-          window: { innerWidth: 1200, innerHeight: 800 },
-          document: { elementFromPoint: () => control },
+    };
+    _setGlobal(
+      'browser',
+      {
+        async execute() {},
+        async waitUntil(check: () => Promise<boolean>) {
+          assert.equal(inactive, true);
+          moving = false;
+          assert.equal(await check(), false);
+          assert.equal(await check(), true);
         },
-      );
-    },
-  };
-  await createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).clickControl(element);
-  assert.equal(
-    rectReads,
-    1,
-    'the hit-tested rect supplies the actual point without a second geometry read',
-  );
-  assert.deepEqual(requests, [
-    encodeNativePointerProgram(clickGesture(viewportPoint(140, 40))),
-  ]);
-});
+        async crystalActivateMainWindow() {
+          active = true;
+        },
+        async crystalPerformNativePointer(
+          request: NativePointerProgramRequest,
+        ): Promise<NativePerformSuccess> {
+          assert.equal(
+            moving,
+            false,
+            'a successful hit check during movement must not authorize the click',
+          );
+          requests.push(request);
+          return {
+            status: 'success',
+            protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+            command: 'perform',
+            programId: request.programId,
+            executedEventCount: 3,
+            elapsedDurationMs: 0,
+            nativeDispatchLog: [],
+            finalPointerState: {
+              position: { x: 140, y: 40 },
+              pressedButtons: [],
+              pressedModifiers: [],
+              pressedKeys: [],
+            },
+          };
+        },
+      },
+      false,
+    );
+    const element = {
+      elementId: 'moving-control',
+      async waitForStable() {
+        assert.equal(
+          active,
+          true,
+          'layout cannot be observed in an inactive native window',
+        );
+        if (inactive)
+          throw new Error('You are checking for animations on an inactive tab');
+        moving = false;
+      },
+      async execute(script: unknown, question?: unknown, relative?: unknown) {
+        assert.equal(typeof script, 'function');
+        return runInNewContext(
+          `(${String(script)})(control, question, relative)`,
+          {
+            control,
+            question,
+            relative,
+            window: { innerWidth: 1200, innerHeight: 800 },
+            document: { elementFromPoint: () => control },
+          },
+        );
+      },
+    };
+    await createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).clickControl(
+      element,
+    );
+    assert.equal(
+      rectReads,
+      inactive ? 4 : 1,
+      'the hit-tested rect supplies the actual point without a second geometry read',
+    );
+    assert.deepEqual(requests, [
+      encodeNativePointerProgram(clickGesture(viewportPoint(140, 40))),
+    ]);
+  });
+}
 
 for (const [target, profile, coveredCenter] of [
   [WEB_TARGET, WEB_CHROMIUM_PROFILE, false],

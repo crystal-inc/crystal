@@ -1,7 +1,7 @@
 import { generateId } from '@repo/shared';
 
 /**
- * Behavior — per-node interaction entries (CSS / JS / HTML / navigate) an
+ * Behavior: per-node interaction entries (CSS / JS / HTML / navigate) an
  * agent authors and the HTML twin renders. Pure data: the canvas never
  * executes any of it.
  */
@@ -250,7 +250,7 @@ export function validateBehaviorEntry(value: unknown): BehaviorEntry | null {
 
 /**
  * `validateBehaviorEntry` plus what it had to drop or change to keep the
- * entry — what a strict boundary refuses and a lenient one reports.
+ * entry: what a strict boundary refuses and a lenient one reports.
  */
 export function repairBehaviorEntry(
   value: unknown,
@@ -364,13 +364,13 @@ function readBehaviorEntry(value: unknown): BehaviorEntryValidation {
 
 function readDescription(value: unknown): string | { reason: string } {
   if (typeof value !== 'string') {
-    return { reason: 'description dropped — not a string' };
+    return { reason: 'description dropped: not a string' };
   }
   const trimmed = value.trim();
-  if (trimmed.length === 0) return { reason: 'description dropped — empty' };
+  if (trimmed.length === 0) return { reason: 'description dropped: empty' };
   if (trimmed.length > MAX_BEHAVIOR_DESCRIPTION_LENGTH) {
     return {
-      reason: `description dropped — longer than ${MAX_BEHAVIOR_DESCRIPTION_LENGTH} characters`,
+      reason: `description dropped: longer than ${MAX_BEHAVIOR_DESCRIPTION_LENGTH} characters`,
     };
   }
   return trimmed;
@@ -381,7 +381,7 @@ function readParams(
   repairs: BehaviorEntryRepair[],
 ): BehaviorParam[] | null {
   if (!Array.isArray(value)) {
-    repairs.push({ field: 'params', message: 'params dropped — not an array' });
+    repairs.push({ field: 'params', message: 'params dropped: not an array' });
     return null;
   }
   const params: BehaviorParam[] = [];
@@ -394,7 +394,7 @@ function readParams(
         field: 'params',
         index,
         ...(key === undefined ? {} : { key }),
-        message: `param ${index}${key === undefined ? '' : ` "${key}"`} dropped — ${reason}`,
+        message: `param ${index}${key === undefined ? '' : ` "${key}"`} dropped: ${reason}`,
       });
     };
     const result = readBehaviorParam(raw);

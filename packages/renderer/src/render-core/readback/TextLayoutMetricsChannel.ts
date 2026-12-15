@@ -19,7 +19,7 @@ export { MAX_SYNC_TEXT_MEASUREMENT_BYTES } from '../../text-metrics/types';
 
 /**
  * Wasm exports this channel reaches. Pinned against the Rust `#[no_mangle]`
- * signatures by render-core's `tests/wasm_exports_consistency.rs` — nothing in
+ * signatures by render-core's `tests/wasm_exports_consistency.rs`. Nothing in
  * the TypeScript toolchain catches a renamed export, so that guard is the only
  * thing standing between a rename and an `undefined` call in the browser.
  */
@@ -62,10 +62,10 @@ export interface RenderCoreTextMetricsExports {
   HEAPU8: Uint8Array;
 }
 
-/** Wire version of the metrics record — render-core's `TEXT_LAYOUT_METRICS_VERSION`. */
+/** Wire version of the metrics record: render-core's `TEXT_LAYOUT_METRICS_VERSION`. */
 export const TEXT_LAYOUT_METRICS_VERSION = 1;
 
-/** Encoded size of one metrics record — render-core's `TEXT_LAYOUT_METRICS_BYTES`. */
+/** Encoded size of one metrics record: render-core's `TEXT_LAYOUT_METRICS_BYTES`. */
 export const TEXT_LAYOUT_METRICS_BYTES = 28;
 
 /** The highest `revision` the u32 wire field can carry without truncating. */
@@ -75,7 +75,7 @@ const MAX_REVISION = 0xffffffff;
  * A measurement that did not happen. Defined with the SEAM
  * (`text-metrics/types.ts`) rather than here, because "the provider could not
  * answer" is part of what `measureText` may do rather than a property of this
- * one implementation — and Scene Geometry has to recognise it whichever
+ * one implementation, and Scene Geometry has to recognise it whichever
  * provider raised it. Re-exported so this channel's own surface is unchanged.
  */
 export { TextLayoutMetricsError } from '../../text-metrics/types';
@@ -102,7 +102,7 @@ export type TextOutlinesTransport = TextLayoutMetricsTransport;
 
 /**
  * Interns a resolved `(family, weight, italic)` tuple to the numeric font id
- * render-core registered that face under — in production
+ * render-core registered that face under, in production
  * `DeltaSerializerV2.resolveFontId`, the very same numbering the font push
  * channel registers bytes with. Per {@link TextLayoutMetricsProvider}'s
  * contract the id space belongs to the provider, and for this provider the
@@ -288,7 +288,7 @@ export function createTextLayoutMetricsChannel(
       ) {
         // The wire field is a u32. A revision that does not survive it would
         // come back as a DIFFERENT number and the same-frame check below would
-        // reject a measurement that was actually correct — so refuse here,
+        // reject a measurement that was actually correct, so refuse here,
         // where the cause is still visible.
         throw new TextLayoutMetricsError(
           `revision ${revision} is not a u32; it cannot survive the wire`,

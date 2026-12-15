@@ -105,7 +105,9 @@ function start(
 async function waitFor(url: string): Promise<void> {
   while (!stopping) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(15_000),
+      });
       await response.body?.cancel();
       if (response.ok) return;
     } catch {
@@ -116,7 +118,7 @@ async function waitFor(url: string): Promise<void> {
 }
 
 /**
- * `pnpm native:dev` — no server: the app opens signed in to one fixed dev account
+ * `pnpm native:dev` (no server): the app opens signed in to one fixed dev account
  * (apps/native/src/dev/devAccount.ts). `--local` runs the local dev stack, `--hosted` the
  * hosted API from apps/native/hosted.env.
  */
@@ -194,30 +196,13 @@ async function main(): Promise<void> {
   }
 
   const privateLauncher = 'apps/server/local/native-dev.sh';
-  if (existsSync(resolve(root, privateLauncher))) {
-    start('bash', [privateLauncher, '--slot', String(stack.slot)], stackEnv);
-    return;
+  if (!existsSync(resolve(root, privateLauncher))) {
+    throw new Error(
+      `The local backend needs the private crystal-server launcher (${privateLauncher}). ` +
+        'Run `pnpm setup:submodules --bootstrap` to get access to it, or use `pnpm native:dev:hosted` or `pnpm native:dev`.',
+    );
   }
-
-  // Older server checkouts expose local RPC but do not mount auth/documents.
-  // Use the product's existing local composition for this standalone session.
-  console.log(
-    '[native:dev] Local documents only: this server checkout has no auth launcher.',
-  );
-  start('pnpm', ['--filter', 'server', 'dev:canvas-autocomplete'], {
-    ...stackEnv,
-    PORT: String(stack.apiPort),
-    API_PUBLIC_ORIGIN: stack.nativeOrigin,
-  });
-  await waitFor(`${stack.apiOrigin}/health`);
-  if (stopping) return;
-  start('pnpm', ['--filter', 'native', 'dev:macos'], {
-    ...stackEnv,
-    VITE_API_URL: stack.nativeOrigin,
-    VITE_LOCAL_DOCUMENT_CONNECTION: 'false',
-  });
-  await waitFor(stack.nativeOrigin);
-  if (!stopping) start('pnpm', ['--filter', 'native', 'dev:native'], stackEnv);
+  start('bash', [privateLauncher, '--slot', String(stack.slot)], stackEnv);
 }
 
 main().catch((error: unknown) => {

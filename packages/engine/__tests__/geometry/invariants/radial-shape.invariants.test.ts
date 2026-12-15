@@ -11,7 +11,7 @@
  *   I-R5: the sharp contour has no proper self-intersection for any count+ratio;
  *   I-R6: point count out of the safe-integer range [3, 60] ⇒ null;
  *   I-R7: inner ratio out of the model range [0, 1] (incl. exact 0) ⇒ null / valid;
- *   I-R8: corner radius is clamped by adjacent edge lengths — the rounded
+ *   I-R8: corner radius is clamped by adjacent edge lengths, the rounded
  *         contour stays finite and free of proper self-intersection for ANY
  *         requested radius, however large;
  *   I-R9: corner smoothing in [0, 1] keeps every anchor + handle coordinate finite.
@@ -63,8 +63,8 @@ function orient(a: Point, b: Point, c: Point): number {
 
 /**
  * Proper segment intersection: interiors cross transversally. Shared endpoints
- * and collinear touching (which coincident vertices — e.g. a ratio-0 star whose
- * inner points collapse to the centre — legitimately produce) do NOT count.
+ * and collinear touching (which coincident vertices (e.g. a ratio-0 star whose
+ * inner points collapse to the centre) legitimately produce) do NOT count.
  */
 function properlyIntersect(
   p1: Point,
@@ -254,7 +254,7 @@ describe('buildRadialContour corner radius + smoothing invariants', () => {
     arbWH,
     fc.double({ min: 0, max: 1e7, noNaN: true, noDefaultInfinity: true }),
   ])(
-    'I-R8: corner radius is clamped by adjacent edges — no proper self-intersection at any radius',
+    'I-R8: corner radius is clamped by adjacent edges; no proper self-intersection at any radius',
     (pointCount, innerRatio, width, height, cornerRadius) => {
       const sub = buildRadialContour({
         pointCount,

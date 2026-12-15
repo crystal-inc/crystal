@@ -3,8 +3,8 @@ export const CANVAS_PLACEMENT_CHANGE = 'canvasplacementchange';
 /**
  * Call `moved` whenever a canvas opening is placed somewhere else.
  *
- * A pane can move across the work area at an unchanged size — the split drop
- * preview and a mirrored split slide Main from one side to the other — and a
+ * A pane can move across the work area at an unchanged size (the split drop
+ * preview and a mirrored split slide Main from one side to the other) and a
  * ResizeObserver reports sizes only, so a native output clipped to the old
  * place would keep drawing there. The opening is positioned by its own inline
  * style (`EditorCanvases`), so that style changing is what a move looks like.
@@ -20,9 +20,7 @@ export function observeOpeningPlacement(
     const options = { attributes: true, attributeFilter: ['style'] };
     observer.observe(opening, options);
     // The stable canvas opening can move into a new layout box.
-    const pane = opening.parentElement?.closest(
-      '[data-panel-space-pane], [data-canvas-opening]',
-    );
+    const pane = opening.parentElement?.closest('[data-canvas-opening]');
     if (pane) observer.observe(pane, options);
   };
   const placed = () => {

@@ -4,7 +4,7 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocalLibraryError {
     InvalidIdentity,
-    MigrationIncomplete,
+    RestoreIncomplete,
     MigrationConflict,
     IdentityUnavailable,
     VerificationUnavailable,
@@ -41,7 +41,8 @@ impl LocalLibraryError {
             Self::HandleRetired => "LOCAL_LIBRARY_HANDLE_RETIRED",
             Self::FrameInvalid => "INVALID_LIBRARY_FRAME",
             Self::ResourceLimit => "LOCAL_LIBRARY_LIMIT_EXCEEDED",
-            Self::MigrationIncomplete => "LOCAL_MIGRATION_INCOMPLETE",
+            // Wire code kept from before the variant was renamed.
+            Self::RestoreIncomplete => "LOCAL_MIGRATION_INCOMPLETE",
             Self::MigrationConflict => "MIGRATION_CONFLICT",
             Self::InvalidIdentity => "INVALID_LIBRARY_IDENTITY",
             Self::ForeignLibrary => "FOREIGN_LIBRARY",

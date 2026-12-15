@@ -139,7 +139,7 @@ describe('collectPathEditChrome', () => {
 
   it('uses ancestor, node rotation and live presence transforms for path anchors', () => {
     // Frame at (50,60); path child at local (100,200). Old code used the path's
-    // plain transform only — the fix folds in the ancestor offset via the world
+    // plain transform only: the fix folds in the ancestor offset via the world
     // transform. Vertex (0,0) → world (50+100, 60+200) = (150,260).
     const graph = makeGraph({
       frame: makeNode('frame', { x: 50, y: 60 }),

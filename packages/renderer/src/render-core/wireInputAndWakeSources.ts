@@ -6,7 +6,7 @@
 // with pointer capture for off-canvas drag) AND subscribes the render-on-demand
 // wake sources (state / presence / token store) that PUSH a change signal
 // (7f.2). Returns a SINGLE `teardown()` disposer that removes every listener and
-// runs every unsubscribe — so `destroy()` no longer re-lists the same six
+// runs every unsubscribe, so `destroy()` no longer re-lists the same six
 // listeners inline (the previous add-in-`init` / remove-in-`destroy` split, an
 // easy place for the two lists to drift, collapses into this one owner).
 import { screenToWorld } from '@repo/engine/geometry';
@@ -21,7 +21,7 @@ import type { ProgramPointerTracker } from './engine/ProgramPointerTracker';
 
 /**
  * What the engine hands the input/wake wiring. The four pointer handlers are the
- * engine's own bound (arrow-fn) fields — captured here so add + remove use the
+ * engine's own bound (arrow-fn) fields: captured here so add + remove use the
  * IDENTICAL references (removeEventListener is reference-equality). `wake` is the
  * push-path signal the engine also feeds `ctx.requestRender`; every wake source
  * fires it.
@@ -29,9 +29,9 @@ import type { ProgramPointerTracker } from './engine/ProgramPointerTracker';
 export interface WireInputAndWakeSourcesDeps {
   /** The GL canvas the pointer listeners attach to. */
   canvas: HTMLCanvasElement;
-  /** The host's state provider — subscribed as a wake source. */
+  /** The host's state provider: subscribed as a wake source. */
   state: CanvasStateProvider;
-  /** The host's presence provider — subscribed as a wake source. */
+  /** The host's presence provider: subscribed as a wake source. */
   presence: PresenceProvider;
   /** Engine's `pointerdown` handler (captures the pointer + routes it). */
   onPointerDown: (e: PointerEvent) => void;
@@ -52,8 +52,8 @@ export interface WireInputAndWakeSourcesDeps {
   /**
    * Push a change signal (state-dirty latch + invalidate + wake), naming the
    * subscription it came from. Four sources subscribe here and they behave
-   * differently — a presence gesture fires per pointer move, a variable-store
-   * change is rare — so the frame that runs records WHICH one ran it rather
+   * differently (a presence gesture fires per pointer move, a variable-store
+   * change is rare) so the frame that runs records WHICH one ran it rather
    * than only that something did.
    */
   wake: (source: WakeSource) => void;
@@ -65,7 +65,7 @@ export interface WireInputAndWakeSourcesDeps {
  * `init` wiring it replaces: same listeners on the same events, same wake-source
  * subscriptions (the optional token-store subscribe is skipped when absent),
  * same `wake` fired on each. Everything attached is removed by the returned
- * `teardown` — call it once from `destroy()`; a `destroy()` after a partial init
+ * `teardown`: call it once from `destroy()`; a `destroy()` after a partial init
  * (this was never called) leaves the teardown reference `null`, so guard the call.
  */
 export function wireInputAndWakeSources(
@@ -184,7 +184,7 @@ export function wireInputAndWakeSources(
   canvas.addEventListener('lostpointercapture', onPointerUp);
   canvas.addEventListener('pointerleave', onPointerLeave);
 
-  // Wake sources — the JS shell PUSHES a change signal (7f.2) so the loop polls
+  // Wake sources: the JS shell PUSHES a change signal (7f.2) so the loop polls
   // only on a real change, not on every woken (e.g. drain) frame.
   const unsubs: Array<() => void> = [];
   unsubs.push(

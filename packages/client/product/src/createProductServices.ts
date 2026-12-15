@@ -10,12 +10,6 @@ import type { DocumentSyncRuntime } from './features/editor/core/workspace/docum
 import { flushRetainedLocalCatalogs } from '@repo/workspace';
 import { getClientHost, LocalAgentEditorRequestError } from './platform';
 import {
-  capturePendingRecoveryDocuments,
-  createPendingLocalRecovery,
-  type PendingRecoveryPart,
-} from './features/local-library/pendingLocalRecovery';
-import { saveLocalRecovery } from './features/local-library/saveLocalRecovery';
-import {
   ForeignLocalLibraryError,
   LocalLibraryOpenError,
   isForeignLibraryFailure,
@@ -414,7 +408,6 @@ export function createProductServices(options: {
         })
       : undefined;
   const nativeCatalogClosers = new Set<() => Promise<void>>();
-  const catalogRecovery = new Set<() => Promise<PendingRecoveryPart>>();
   const drainLocal = async () => {
     await documents.flush();
     await Promise.all(
@@ -523,16 +516,6 @@ export function createProductServices(options: {
       primary ??= origin;
       const destroy = catalog.destroy.bind(catalog);
       const binding = getLocalWorkspaceCatalogBinding(catalog)!;
-      const capture = async (): Promise<PendingRecoveryPart> => {
-        const snapshot = await binding.captureRecovery();
-        return {
-          kind: 'catalog',
-          accountId,
-          libraryId: library.libraryId,
-          ...snapshot,
-        };
-      };
-      catalogRecovery.add(capture);
       let closing: Promise<void> | undefined;
       const close = () =>
         (closing ??= (async () => {
@@ -540,7 +523,6 @@ export function createProductServices(options: {
           await binding.flush();
           await destroy();
           nativeCatalogClosers.delete(close);
-          catalogRecovery.delete(capture);
         })().catch((error) => {
           closing = undefined;
           throw error;
@@ -598,20 +580,6 @@ export function createProductServices(options: {
       createSource: createWorkspacePreviewSource,
       queryOptions,
       mutationOptions,
-    },
-    async exportRecovery() {
-      const { parts, missingOverrideImages } =
-        await capturePendingRecoveryDocuments(
-          (await documents.localRecoveryDocuments?.()) ?? [],
-          accountId,
-        );
-      for (const capture of catalogRecovery) parts.push(await capture());
-      const bytes = await createPendingLocalRecovery(parts);
-      return saveLocalRecovery(
-        { bytes, missingOverrideImages },
-        'Pending local changes.crystal-pending-recovery',
-        'application/x-crystal-pending-recovery',
-      );
     },
     async dispose() {
       lifetime.abort(new ProductCapabilityUnavailableError());

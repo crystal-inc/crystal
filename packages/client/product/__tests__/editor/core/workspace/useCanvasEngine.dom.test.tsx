@@ -6,7 +6,7 @@ import type { ProfileRecordingHost } from '@/platform';
 
 /**
  * Wiring coverage for `useCanvasEngine`. We mock the render-core engine factory
- * (`createRenderCoreEngine`) + the loader so no real WASM module is constructed —
+ * (`createRenderCoreEngine`) + the loader so no real WASM module is constructed:
  * the test proves that the ONE render-core backend mounts with the REAL
  * stateProvider, and that any failure surfaces a VISIBLE typed FATAL status
  * (`rendererStatus`) rather than silently descending to a fallback (there is none).
@@ -49,7 +49,7 @@ const forkEngine = {
   // The fork mirrors the real RenderCoreCanvasEngine's DEV-path surface, exercised
   // by mountRenderCore's `if (import.meta.env.DEV)` block (DEV is true under vitest).
   // `getExportChannel` (above) + `setFrameMetricsSink` are invoked SYNCHRONOUSLY
-  // during mount — omit either and the mount throws, so the hook would report a
+  // during mount: omit either and the mount throws, so the hook would report a
   // FALSE fatal state and the "happy path" test would validate the wrong branch.
   setFrameMetricsSink: vi.fn(),
   settleToFull: vi.fn(),
@@ -151,7 +151,7 @@ async function recordQualificationViewport() {
   return viewport;
 }
 
-describe('useCanvasEngine — one render-core backend', () => {
+describe('useCanvasEngine: one render-core backend', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     providerForMount = realStateProvider;
@@ -601,7 +601,7 @@ describe('useCanvasEngine — one render-core backend', () => {
     expect(host.teardown).toHaveBeenCalledOnce();
   });
 
-  it('surfaces a typed FATAL status when loadRenderCore rejects — no fallback backend', async () => {
+  it('surfaces a typed FATAL status when loadRenderCore rejects: no fallback backend', async () => {
     loadRenderCore.mockImplementation(() =>
       Promise.reject(new Error('wasm fetch failed')),
     );

@@ -1,5 +1,5 @@
 /**
- * Observer-pipeline phase 1 — classify raw Yjs events into a unified
+ * Observer-pipeline phase 1: classify raw Yjs events into a unified
  * `ObserverBatch`. Pure: reads the nodes map + the current shadow snapshot and
  * returns a batch; it never mutates any state. Split out of `SceneGraph` so the
  * observer orchestrator (which applies the batch across the collaborators) stays
@@ -106,8 +106,8 @@ export function copyChangeFacts(
     const keys = [...event.changes.keys.keys()];
     if (owner === null) {
       // Direct node keys: one fact per named property, in write order. The
-      // placement keys — the composite and the legacy parent/index pair the
-      // transition still writes beside it — fold into ONE placement fact.
+      // placement keys (the composite and the legacy parent/index pair the
+      // transition still writes beside it) fold into ONE placement fact.
       let placed = false;
       for (const key of keys) {
         if (isPlacementKey(key)) {
@@ -218,10 +218,10 @@ export interface ObserverBatch {
 /**
  * Classify raw Yjs events into a unified `ObserverBatch`. Each node key that
  * appeared in the top-map changes gets a single `NodeOp`:
- *   - 'added'     — add on top-map
- *   - 'removed'   — delete on top-map
- *   - 'recreated' — Yjs `update` action (delete+set same key in one txn)
- *   - 'touched'   — nested event only, no top-map entry
+ *   - 'added': add on top-map
+ *   - 'removed': delete on top-map
+ *   - 'recreated': Yjs `update` action (delete+set same key in one txn)
+ *   - 'touched': nested event only, no top-map entry
  */
 export function scanEvents(
   events: Y.YEvent<Y.AbstractType<unknown>>[],
@@ -269,7 +269,7 @@ export function scanEvents(
             positionOnly: undefined,
           });
           // New parent: read from the freshly-set yNode (shadow isn't
-          // populated yet — that happens in Phase 1).
+          // populated yet; that happens in Phase 1).
           const yNode = yNodes.get(key);
           parentsAffected.add(
             (readHierarchyParent(yNode) as string | null | undefined) ?? null,
@@ -322,7 +322,7 @@ export function scanEvents(
     const changedKeys = directPositionKeys ?? keyChanges!.keys();
     const change = nodeChanges.get(nodeId);
     const op = change?.op;
-    // Pure removal — nested events are meaningless once the node is gone.
+    // Pure removal: nested events are meaningless once the node is gone.
     // Recreation keeps them: the fresh Y.Map's nested events carry component
     // data the top-level `rebuildShadow(yNode)` already captures, but we
     // still want to collect touched prefixes/parent-ordering hints.

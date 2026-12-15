@@ -321,7 +321,7 @@ describe('Undo', () => {
     expect(page.sceneGraph.getNode('n2')).toBeDefined();
 
     doc.undo.undo();
-    // Only the second mutation reverts — the boundary prevents coalescing.
+    // Only the second mutation reverts: the boundary prevents coalescing.
     expect(page.sceneGraph.getNode('n2')).toBeUndefined();
     expect(page.sceneGraph.getNode('n1')).toBeDefined();
 
@@ -357,7 +357,7 @@ describe('Undo', () => {
 
     const stackBefore = doc.undo.undoStackLength;
 
-    // 10 "pointermove ticks" — each mutates the graph via ephemeralLive.
+    // 10 "pointermove ticks": each mutates the graph via ephemeralLive.
     for (let i = 0; i < 10; i++) {
       doc.ephemeralLive(() => {
         if (i === 0) page.sceneGraph.addNode(rect('n1'));
@@ -367,7 +367,7 @@ describe('Undo', () => {
 
     expect(doc.undo.undoStackLength).toBe(stackBefore);
 
-    // Pointerup: labeled commit — this one DOES land in the stack.
+    // Pointerup: labeled commit, this one DOES land in the stack.
     await doc.atomic('Move', () => {
       page.sceneGraph.updateComponent('n1', 'transform', { x: 100 });
     });

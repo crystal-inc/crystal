@@ -52,56 +52,24 @@ impl LibraryWriter {
         })
     }
     pub fn create(root: PathBuf, identity: LibraryIdentity) -> Result<Self, LocalLibraryError> {
-        Self::start(root, identity, true, None)
+        Self::start(root, identity, true)
     }
     pub fn open(root: PathBuf, identity: LibraryIdentity) -> Result<Self, LocalLibraryError> {
-        Self::start(root, identity, false, None)
+        Self::start(root, identity, false)
     }
-    pub fn create_for_migration(
-        root: PathBuf,
-        identity: LibraryIdentity,
-        source: String,
-        revision: String,
-    ) -> Result<Self, LocalLibraryError> {
-        Self::start(root, identity, true, Some((source, revision)))
-    }
+    /// False while a restored library has not finished copying its recovery source.
     #[cfg(target_os = "macos")]
-    pub fn migration_ready(&self, identity: &LibraryIdentity) -> Result<bool, LocalLibraryError> {
+    pub fn publication_ready(&self, identity: &LibraryIdentity) -> Result<bool, LocalLibraryError> {
         let identity = identity.clone();
         self.request(move |store| {
             store.require_binding(&identity)?;
             super::recovery::publication_ready(&store.connection)
         })
     }
-    #[cfg(target_os = "macos")]
-    pub fn mark_migration_complete(
-        &self,
-        identity: &LibraryIdentity,
-        source: &str,
-        revision: &str,
-    ) -> Result<(), LocalLibraryError> {
-        let identity = identity.clone();
-        let source = source.to_owned();
-        let revision = revision.to_owned();
-        self.request(move|store|{
-            store.require_binding(&identity)?;
-            let tx=store.connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let complete:bool=tx.query_row("SELECT complete FROM migration_meta WHERE singleton=1 AND source_id=?1 AND source_revision=?2",rusqlite::params![source,revision],|row|row.get(0))?;
-            if !complete {
-                tx.execute("UPDATE migration_meta SET complete=1 WHERE singleton=1",[])?;
-                if tx.execute("UPDATE library_meta SET head_sequence=head_sequence+1 WHERE singleton=1 AND head_sequence<9223372036854775807",[])?!=1 {return Err(LocalLibraryError::SequenceExhausted);}
-            }
-            tx.commit().map_err(|error|LocalLibraryError::CommitUnknown(Box::new(error.into())))?;
-            Ok(())
-        })?;
-        self.notify_backup();
-        Ok(())
-    }
     fn start(
         root: PathBuf,
         identity: LibraryIdentity,
         create: bool,
-        migration: Option<(String, String)>,
     ) -> Result<Self, LocalLibraryError> {
         identity.validate()?;
         let (sender, receiver) = mpsc::sync_channel::<Job>(32);
@@ -117,16 +85,7 @@ impl LibraryWriter {
                         Some(super::store::acquire_writer_lock(&root, &bound)?)
                     };
                     let store = if create {
-                        if let Some((source, revision)) = &migration {
-                            LibraryStore::create_for_migration(
-                                &root,
-                                bound.clone(),
-                                source,
-                                revision,
-                            )?
-                        } else {
-                            LibraryStore::create(&root, bound.clone())?
-                        }
+                        LibraryStore::create(&root, bound.clone())?
                     } else {
                         LibraryStore::open(&root, bound.clone())?
                     };

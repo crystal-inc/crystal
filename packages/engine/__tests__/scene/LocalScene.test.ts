@@ -8,7 +8,7 @@ import {
 } from '@repo/engine/testing';
 import { createNode } from '../../src/nodes/factory';
 
-describe('LocalScene — ghost lifecycle', () => {
+describe('LocalScene: ghost lifecycle', () => {
   it('starts empty and distinguishes committed nodes from ordered ghosts through removal', () => {
     const graph = createStandaloneSceneGraph();
     const real = createTestNode('rect');
@@ -80,7 +80,7 @@ describe('LocalScene — ghost lifecycle', () => {
   });
 });
 
-describe('LocalScene — mechanic #2 (reparent)', () => {
+describe('LocalScene: mechanic #2 (reparent)', () => {
   it('keeps ghost reparent order when a claim changes and releases each claim independently', () => {
     const graph = createStandaloneSceneGraph();
     const committedParent = createTestNode('frame');
@@ -128,7 +128,7 @@ describe('LocalScene — mechanic #2 (reparent)', () => {
     graph.addNode(real); // rooted, sibling of the frame
     const local = new LocalScene(graph);
 
-    // Preview moving the real rect INTO the real frame — no graph mutation.
+    // Preview moving the real rect INTO the real frame: no graph mutation.
     local.forOwner('test').reparent(real.id, frame.id);
 
     expect(local.isReparented(real.id)).toBe(true);
@@ -174,7 +174,7 @@ describe('LocalScene — mechanic #2 (reparent)', () => {
   });
 });
 
-describe('LocalScene — per-owner overlay edits', () => {
+describe('LocalScene: per-owner overlay edits', () => {
   it('reads overrides in insertion order and restores each original component on release', () => {
     const graph = createStandaloneSceneGraph();
     const first = createTestNode('rect');
@@ -256,7 +256,7 @@ describe('LocalScene — per-owner overlay edits', () => {
   });
 });
 
-describe('LocalScene — queries (effective view)', () => {
+describe('LocalScene: queries (effective view)', () => {
   it('reuses a warm node and reparent without scanning overlay owners again', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect');
@@ -303,7 +303,7 @@ describe('LocalScene — queries (effective view)', () => {
   });
 });
 
-describe('LocalScene — lifecycle', () => {
+describe('LocalScene: lifecycle', () => {
   it('clearAll releases every owner and invalidates their handles', () => {
     const graph = createStandaloneSceneGraph();
     const local = new LocalScene(graph);
@@ -360,8 +360,8 @@ describe('LocalScene — lifecycle', () => {
   });
 });
 
-describe('LocalScene — orthogonality (cross-mechanic combinations)', () => {
-  it('hidden trumps reparent — hidden id is invisible even if reparented', () => {
+describe('LocalScene: orthogonality (cross-mechanic combinations)', () => {
+  it('hidden trumps reparent: hidden id is invisible even if reparented', () => {
     const graph = createStandaloneSceneGraph();
     const real = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -486,7 +486,7 @@ describe('LocalScene — orthogonality (cross-mechanic combinations)', () => {
   });
 });
 
-describe('LocalScene — rebind (page switch)', () => {
+describe('LocalScene: rebind (page switch)', () => {
   it('publishes the new scene once and discards both ghost and real-keyed previews', () => {
     const sceneA = createStandaloneSceneGraph();
     const sceneB = createStandaloneSceneGraph();
@@ -537,7 +537,7 @@ describe('LocalScene — rebind (page switch)', () => {
   });
 });
 
-describe('LocalScene — subscription lifecycle during notification', () => {
+describe('LocalScene: subscription lifecycle during notification', () => {
   it.each(['override', 'clear', 'canonical-remove', 'rebind'] as const)(
     '%s does not deliver an in-flight change to a replacement subscription',
     (change) => {

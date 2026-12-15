@@ -8,7 +8,7 @@ export type EffectType =
 /**
  * Every effect type, in the order they are offered to the user.
  *
- * The single list every consumer enumerates from — the properties panel's
+ * The single list every consumer enumerates from: the properties panel's
  * picker and the scene-snapshot validator. An exporter that must enumerate the
  * types proves exhaustiveness with `assertNever` instead, so it fails to compile
  * on a new type rather than reading this list. Written out by hand
@@ -16,7 +16,7 @@ export type EffectType =
  * the model but cannot be added in the UI, fails validation on serialization, or
  * vanishes from an export, all without a compile error.
  *
- * `EXHAUSTIVE_EFFECT_TYPES` below is what prevents that — it fails to typecheck
+ * `EXHAUSTIVE_EFFECT_TYPES` below is what prevents that. It fails to typecheck
  * unless this tuple covers `EffectType` exactly.
  */
 export const EFFECT_TYPES = [
@@ -39,7 +39,7 @@ void EXHAUSTIVE_EFFECT_TYPES;
 
 export interface BuiltinEffect {
   /**
-   * The item's stable identity within its node's collection — what edits,
+   * The item's stable identity within its node's collection: what edits,
    * Token bindings, instance overrides and concurrent peers address this
    * effect by, never its position. The document stores one on every item it
    * writes (minting it when absent); it is optional here because an item a

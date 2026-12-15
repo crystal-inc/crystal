@@ -3,7 +3,7 @@
  * refused `/auth/password/*` request) to what a screen shows.
  *
  * The codes are the server's own, from `apps/server/src/features/auth/domain/auth.errors.ts`.
- * Every code not listed here — including the transport codes `passwordAuthApi` mints — gets the
+ * Every code not listed here, including the transport codes `passwordAuthApi` mints, gets the
  * general message: a screen that shows "something went wrong" for a code it does not know is
  * honest, one that guesses at a meaning is not.
  *
@@ -21,7 +21,7 @@
 /**
  * Mirrors the server's default `AUTH_PASSWORD_MIN_LENGTH`.
  *
- * The server is the authority — it rejects a short password whatever this says, so the two
+ * The server is the authority. It rejects a short password whatever this says, so the two
  * drifting apart costs a misleading hint, never a weakened rule. It is duplicated rather than
  * shared because the server lives in a separate private repository.
  */
@@ -74,7 +74,7 @@ const VIEWS: Readonly<Record<string, AuthErrorView>> = Object.freeze({
     `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
   ),
   AUTH_EMAIL_INVALID: view('email-invalid', 'Enter a valid email address.'),
-  // Minted by the client, not the server: the browser never brought a sign-in back — the user
+  // Minted by the client, not the server: the browser never brought a sign-in back; the user
   // closed it, or took longer than the attempt is held open.
   AUTH_PROVIDER_SIGN_IN_ABANDONED: view(
     'provider-abandoned',
@@ -92,7 +92,7 @@ const VIEWS: Readonly<Record<string, AuthErrorView>> = Object.freeze({
     'That link has expired or was already used. Request a new one.',
     true,
   ),
-  // The origin check refused the page itself — nothing the reader typed can fix it.
+  // The origin check refused the page itself. Nothing the reader typed can fix it.
   AUTH_REQUEST_FORBIDDEN: view(
     'request-forbidden',
     'This page is not allowed to sign in here. Open Crystal from its usual address.',

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 
-describe('useViewportStore — animation', () => {
+describe('useViewportStore: animation', () => {
   let now = 0;
   let rafCallbacks: Array<{ id: number; fn: FrameRequestCallback }> = [];
   let rafCounter = 0;
@@ -109,7 +109,7 @@ describe('useViewportStore — animation', () => {
     tick(0);
     tick(50);
     useViewportStore.getState().animateTo({ x: -50, y: -50, scale: 0.5 }, 200);
-    // Old animation cancelled — start over
+    // Old animation cancelled: start over
     tick(0);
     tick(200);
     const s = useViewportStore.getState();

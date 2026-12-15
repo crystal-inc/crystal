@@ -1,7 +1,7 @@
 /**
  * A composite alias chain is walked, not recursed.
  *
- * The resolver's whole contract is that it is TOTAL — every input comes back as
+ * The resolver's whole contract is that it is TOTAL: every input comes back as
  * one of five tagged results. A stack overflow is a throw, so it escapes that
  * contract past every caller that was told otherwise. Chain depth arrives from
  * imported JSON and no codec caps it, so it is not a depth anybody chose.

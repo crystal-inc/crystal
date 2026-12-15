@@ -117,7 +117,7 @@ function setup(definitions: readonly ProgramDefinition[] = [WAVE, GLOW]) {
   return { graph, programs, serializer, pool, shape, changed };
 }
 
-describe('delta wire — program paints and effects', () => {
+describe('delta wire: program paints and effects', () => {
   it('encodes a program fill with flattened knobs in spec order', () => {
     const f = setup();
     const inputs = { on: false, speed: 20, tint: [0, 0.5, 1, 1] };
@@ -406,7 +406,7 @@ describe('delta wire — program paints and effects', () => {
   });
 });
 
-describe('graph binding — program definitions from the state provider', () => {
+describe('graph binding: program definitions from the state provider', () => {
   it('a usage drawn before its definition carries the program paint in the next delta', () => {
     const graph = createStandaloneSceneGraph();
     const ydoc = new Y.Doc();
@@ -489,7 +489,7 @@ function recordOps(buffer: ArrayBuffer): number[] {
   return result;
 }
 
-describe('program definition changes — fix round 1', () => {
+describe('program definition changes: fix round 1', () => {
   it('re-installs a foreign-page component source instead of removing it', () => {
     const consumer = createStandaloneSceneGraph();
     const source = createStandaloneSceneGraph();

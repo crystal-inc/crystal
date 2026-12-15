@@ -4,8 +4,8 @@ import { getClientHost, type AppUpdatesHost } from '@/platform';
 
 /**
  * Tells the reader the shell finished installing an update, with a button to
- * restart into it. Mounted only inside the product proper — past sign-in and
- * onboarding — so neither of those screens shows it; it goes when the product
+ * restart into it. Mounted only inside the product proper, past sign-in and
+ * onboarding, so neither of those screens shows it; it goes when the product
  * does (sign-out). Renders nothing itself: the notice is a toast.
  */
 export function AppUpdateNotice() {

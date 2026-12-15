@@ -4,23 +4,16 @@ import { useMountEffect } from '@repo/shared/react';
 /**
  * Where the editor's chrome is in its entrance:
  *
- * - `pending` — mounted but held back (faded, nudged toward its edge) for the
+ * - `pending`: mounted but held back (faded, nudged toward its edge) for the
  *   frame or two it takes the browser to commit that starting pose;
- * - `entering` — released, so each piece transitions into place;
- * - `settled` — done. Nothing about the entrance is left on the DOM, so later
+ * - `entering`: released, so each piece transitions into place;
+ * - `settled`: done. Nothing about the entrance is left on the DOM, so later
  *   renders, page switches and panel toggles cannot replay it.
  */
 export type EditorChromeEntrancePhase = 'pending' | 'entering' | 'settled';
 
 /** The attribute the shell carries while the entrance runs. */
 export const EDITOR_CHROME_ENTRANCE_ATTRIBUTE = 'data-editor-chrome-entrance';
-
-/**
- * The attribute each piece of chrome carries to say which edge it enters from.
- * `top` only fades: the titlebar holds the active page tab, whose measured
- * position draws the tab's bridge into the work surface, so it must not move.
- */
-export type EditorChromeEdge = 'top' | 'left' | 'right' | 'bottom';
 
 /**
  * The longest piece's delay plus its duration (see `index.css`,
@@ -45,7 +38,7 @@ function nextFrame(callback: () => void): () => void {
 }
 
 /**
- * The editor chrome's one entrance, played when the editor first mounts — the
+ * The editor chrome's one entrance, played when the editor first mounts: the
  * moment the opening file stops being a loading surface and becomes the
  * editor. The canvas is not part of it: it never moves, so the canvas pane
  * keeps exactly the box the loading surface gave it.

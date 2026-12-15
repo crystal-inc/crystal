@@ -51,7 +51,7 @@ export type TokenThemeMutationResult =
   { readonly ok: true } | TokenThemeStoreFailure;
 /**
  * Deleting a Token Theme can take its Group with it. The caller is told which, so
- * layers above can finish the removal in their own terms — a node's
+ * layers above can finish the removal in their own terms: a node's
  * `themeOverrides` is keyed by GROUP, and nothing else would know that key just
  * went away.
  */
@@ -64,8 +64,8 @@ export type TokenThemeDeleteResult =
  *
  * No Token Theme state is duplicated: every read maps the current TokenStore shadow
  * and every write lands in those same Yjs-backed records. What this class adds
- * over reading the shadow directly is the INVARIANTS — that a Token Theme's Group
- * exists, that a Group's membership and its Token Themes' `groupId` agree — which is
+ * over reading the shadow directly is the INVARIANTS (that a Token Theme's Group
+ * exists, that a Group's membership and its Token Themes' `groupId` agree) which is
  * why callers should reach for it rather than the raw store.
  */
 export class TokenThemeStore {
@@ -77,8 +77,8 @@ export class TokenThemeStore {
 
   /**
    * Token Themes whose owning Group exists. The stored record IS the Token Theme, so the
-   * happy path hands back the Store's own immutable shadow rather than a copy
-   * — which also keeps the runtime-readonly guarantee a copy would drop. An
+   * happy path hands back the Store's own immutable shadow rather than a copy,
+   * which also keeps the runtime-readonly guarantee a copy would drop. An
    * ORPHAN is filtered out rather than surfaced: a Token Theme naming a deleted
    * Group has no place in the model, and letting one reach the UI resolves its
    * Group name to `undefined` and turns a save into a throw.

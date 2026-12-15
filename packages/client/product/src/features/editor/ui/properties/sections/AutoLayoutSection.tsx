@@ -478,7 +478,7 @@ export function AutoLayoutDetails({
             gutter={
               <div className='flex h-full flex-col justify-between'>
                 {/* As tall as a padding row, so the 20px toggle sits on its
-                    centre — the constraints toggle's shape and place. */}
+                    centre: the constraints toggle's shape and place. */}
                 <div className='flex h-control items-center'>
                   <PanelToggleButton
                     onClick={() => setPerSidePadding((value) => !value)}
@@ -503,7 +503,7 @@ export function AutoLayoutDetails({
                 <Properties.Stack gap='1.5'>
                   {/* Each label is a glyph, so without an `ariaLabel` the field has
                     no accessible name and its Token-binding readout falls back to
-                    the internal key — `layout:paddingTop` where a designer says
+                    the internal key: `layout:paddingTop` where a designer says
                     "Padding top". Same gap the whole-layer opacity had. */}
                   <PropertyInput
                     label={<PaddingLeftIcon />}
@@ -595,8 +595,8 @@ export function AutoLayoutSettingsToggle({
 }
 
 /**
- * The rarely-changed auto layout settings — canvas stacking and inside-stroke
- * inclusion — as two pictured choices on one line, opened from the Layout
+ * The rarely-changed auto layout settings, canvas stacking and inside-stroke
+ * inclusion, as two pictured choices on one line, opened from the Layout
  * section header.
  */
 export function AutoLayoutSettings({

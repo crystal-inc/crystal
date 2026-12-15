@@ -228,14 +228,14 @@ fn recursive_remove_drops_descendants_from_counts_and_buckets() {
 #[test]
 fn bucket_count_parity_holds_across_mixed_mutations() {
     // The buckets must stay an EXACT cardinality match for the counts at all
-    // times — the count is the O(1) gate, the bucket is its working set.
+    // times: the count is the O(1) gate, the bucket is its working set.
     let mut pool = ShapesPool::new();
     pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
     pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Text));
     pool.upsert(kind_shape(3, ROOT_PARENT, Kind::Image));
     pool.upsert(effect_shape(4, ROOT_PARENT, true));
     // A node that is BOTH an image kind AND carries a visible effect lands in
-    // two buckets — count parity must still hold for each independently.
+    // two buckets: count parity must still hold for each independently.
     let mut img_fx = kind_shape(5, ROOT_PARENT, Kind::Image);
     img_fx.effects = effect_shape(0, 0, true).effects;
     pool.upsert(img_fx);
@@ -261,7 +261,7 @@ fn reorder_children_replaces_order_and_reports_minimal_moved_set() {
     let mut pool = pool_with_children();
     assert_eq!(pool.children_of(1), &[2, 3, 4]);
     // [2,3,4] → [4,2,3] bumps the LAST child to the FRONT. Only id 4 actually
-    // crossed anything — 2 and 3 kept their relative order — so the MINIMAL
+    // crossed anything, 2 and 3 kept their relative order, so the MINIMAL
     // moved set is {4}, not all three (the LIS-complement, not index-equality).
     assert_eq!(pool.reorder_children(1, &[4, 2, 3]), Some(vec![4]));
     assert_eq!(pool.children_of(1), &[4, 2, 3]);
@@ -282,7 +282,7 @@ fn reorder_children_front_insert_moves_only_one_not_the_whole_shifted_band() {
     // The 67ms-blocker shape: a long child list with the LAST element bumped to
     // the FRONT. Every other id's ABSOLUTE index shifts by one, but their
     // RELATIVE order is unchanged, so the minimal moved set is exactly {the
-    // bumped id} — NOT the whole list. This is the bound that makes the root
+    // bumped id}: NOT the whole list. This is the bound that makes the root
     // reorder O(1) instead of O(roots).
     let mut pool = ShapesPool::new();
     pool.upsert(shape(1, ROOT_PARENT));
@@ -327,7 +327,7 @@ fn reorder_children_accepts_empty_for_childless_parent() {
 
 #[test]
 fn cycle_guard_flags_self_parent() {
-    // Self-parent is the trivial one-hop cycle — flagged even when the id
+    // Self-parent is the trivial one-hop cycle: flagged even when the id
     // isn't in the pool yet (the check is on the requested link, not state).
     let pool = ShapesPool::new();
     assert!(pool.would_create_parent_cycle(5, 5));
@@ -364,7 +364,7 @@ fn cycle_guard_allows_non_cyclic_and_forward_references() {
     // Root parent is never a cycle.
     assert!(!pool.would_create_parent_cycle(1, ROOT_PARENT));
     // Forward parent reference (99 not yet in the pool) → treated as root,
-    // NOT a cycle — the documented forward-reference contract is unaffected.
+    // NOT a cycle: the documented forward-reference contract is unaffected.
     assert!(!pool.would_create_parent_cycle(5, 99));
 }
 
@@ -384,7 +384,7 @@ fn no_drag() -> Modifiers {
     Modifiers::new()
 }
 
-/// f32 trig leaves tiny residue at exact right angles — compare with eps.
+/// f32 trig leaves tiny residue at exact right angles: compare with eps.
 fn assert_aabb_close(aabb: Aabb, x: f32, y: f32, w: f32, h: f32) {
     let eps = 1e-3;
     assert!(
@@ -470,7 +470,7 @@ fn world_aabb_child_under_rotated_parent_matches_paint_model_d10() {
     // 100×100 rotated 90°, child (150,0) 80×20. Paint puts the child's
     // world center at (90,190) rotated 90° → AABB x ∈ [80,100],
     // y ∈ [150,230]. This pins the hand-rolled affine to the Skia matrix
-    // path — the two must produce the same numbers.
+    // path: the two must produce the same numbers.
     let mut pool = ShapesPool::new();
     let mut parent = geo_shape(1, ROOT_PARENT, 0.0, 0.0, 100.0, 100.0);
     parent.rotation = 90.0;
@@ -487,7 +487,7 @@ fn world_aabb_child_under_rotated_parent_matches_paint_model_d10() {
 
 #[test]
 fn world_aabb_inherits_ancestor_drag_translation() {
-    // Drag overlay on the parent shifts the child's world AABB too — the
+    // Drag overlay on the parent shifts the child's world AABB too: the
     // translation composes BEFORE the parent's local matrix (D10 mirror of
     // the paint walk's modifier handling).
     let mut pool = ShapesPool::new();
@@ -501,7 +501,7 @@ fn world_aabb_inherits_ancestor_drag_translation() {
 
 #[test]
 fn world_aabb_flip_horizontal_keeps_rect_bounds() {
-    // A center-pivot horizontal flip mirrors geometry in place — the AABB
+    // A center-pivot horizontal flip mirrors geometry in place: the AABB
     // of the plain rect is unchanged.
     let mut pool = ShapesPool::new();
     let mut s = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
@@ -583,8 +583,8 @@ fn local_affine_axes_follow_the_skew_convention() {
 #[test]
 fn local_affine_flip_negates_the_x_axis_and_leaves_the_skewed_y_axis_alone() {
     // The shear sits BETWEEN the rotation and the flip. That ordering is what
-    // makes a flip mirror the X axis while the Y axis — the one the skew tilts
-    // — is untouched, so flipping a skewed node preserves its shear instead of
+    // makes a flip mirror the X axis while the Y axis, the one the skew tilts,
+    // is untouched, so flipping a skewed node preserves its shear instead of
     // reflecting it. Composing the flip BEFORE the shear passes every
     // unskewed test and fails exactly here.
     let mut plain = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
@@ -691,7 +691,7 @@ fn owning_variants_of_walks_up_to_the_variant_root() {
     // Variant 10 → child 11 → grandchild 12, with one instance of 10. Editing the
     // GRANDCHILD resolves up to variant 10 (the whole subtree is snapshotted); an
     // UNRELATED root resolves to nothing. (Re-homed from the deleted
-    // `invalidated_variant_ids` tests — the ancestor walk lives on the pool now.)
+    // `invalidated_variant_ids` tests: the ancestor walk lives on the pool now.)
     let mut pool = ShapesPool::new();
     pool.upsert(shape(10, ROOT_PARENT));
     pool.upsert(shape(11, 10));
@@ -707,7 +707,7 @@ fn owning_variants_of_walks_up_to_the_variant_root() {
 
 #[test]
 fn variant_index_prunes_when_the_last_instance_leaves() {
-    // Removing the only instance drops the variant key entirely — no phantom that
+    // Removing the only instance drops the variant key entirely: no phantom that
     // would make `is_variant_key` lie after the instance is gone.
     let mut pool = ShapesPool::new();
     pool.upsert(shape(10, ROOT_PARENT));
@@ -721,7 +721,7 @@ fn variant_index_prunes_when_the_last_instance_leaves() {
 #[test]
 fn variant_index_follows_an_in_place_relink() {
     // An in-place upsert that re-points an instance from variant 10 to 20 moves it
-    // between buckets (old link removed, new added) — no stale entry under 10.
+    // between buckets (old link removed, new added): no stale entry under 10.
     let mut pool = ShapesPool::new();
     pool.upsert(shape(10, ROOT_PARENT));
     pool.upsert(shape(20, ROOT_PARENT));

@@ -66,7 +66,7 @@ export interface BoundTokenPillProps {
 /**
  * The bound Token in a field's value area (spec §5.2): glyph + leaf name in
  * the List pill's visual family; ✕ detaches. The ✕ is an overlay at the
- * trailing edge that fades in on hover or keyboard focus — it reserves no
+ * trailing edge that fades in on hover or keyboard focus. It reserves no
  * width, so the leaf never truncates for it and hovering moves nothing. At h-5
  * the pill sits inside a control-height field without changing its size.
  *
@@ -110,7 +110,7 @@ export function BoundTokenPill({
       )}
       style={style}
     >
-      <Tooltip description={unresolved ? `${path} — unresolved` : path}>
+      <Tooltip description={unresolved ? `${path}: unresolved` : path}>
         <button
           ref={openRef}
           type='button'

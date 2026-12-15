@@ -61,7 +61,7 @@ const size = (rendered: Awaited<ReturnType<typeof renderSize>>, id: string) => {
   return { width: transform.width, height: transform.height };
 };
 
-describe('SizeInputs — aspect ratio lock', () => {
+describe('SizeInputs: aspect ratio lock', () => {
   it('keeps unlocked width independent and locks either edit axis in the same sidebar', async () => {
     const rendered = await renderSize(['wide']);
     const lock = screen.getByRole('button', { name: 'Lock aspect ratio' });

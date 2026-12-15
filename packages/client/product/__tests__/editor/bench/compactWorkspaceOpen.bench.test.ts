@@ -1,7 +1,7 @@
 /**
  * Measurement (not a gate): opening a modern bench document as an
- * editor-ready `WorkspaceDoc` — every page graph built, indexes bound, token
- * store and history attached — on the Yjs store vs the compact store (CDS2
+ * editor-ready `WorkspaceDoc` (every page graph built, indexes bound, token
+ * store and history attached) on the Yjs store vs the compact store (CDS2
  * snapshot → compact document → page graphs), eager and lazy.
  *
  *   pnpm --filter=@repo/product exec node --expose-gc \

@@ -28,7 +28,7 @@ describe('createEventsHub', () => {
     expect(seen).toEqual([{ selectedIds: ['a', 'b'], hoveredId: 'a' }]);
   });
 
-  it('is LAZY — a stream is not subscribed until the first callback for its kind registers', () => {
+  it('is LAZY: a stream is not subscribed until the first callback for its kind registers', () => {
     const { events, sel, page, added } = makeFakeEvents();
     const hub = createEventsHub(events, new AbortController().signal);
 

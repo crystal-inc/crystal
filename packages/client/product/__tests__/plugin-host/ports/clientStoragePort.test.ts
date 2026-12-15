@@ -4,7 +4,7 @@ import { createClientStoragePort } from '@/features/plugin-host/core/ports/clien
 
 // IndexedDB is provided by `fake-indexeddb/auto` (product unit setup).
 
-describe('clientStoragePort — per-plugin IndexedDB KV', () => {
+describe('clientStoragePort: per-plugin IndexedDB KV', () => {
   it('round-trips get / set / keys / delete', async () => {
     const kv: KVPort = createClientStoragePort(`p-${crypto.randomUUID()}`);
 
@@ -21,7 +21,7 @@ describe('clientStoragePort — per-plugin IndexedDB KV', () => {
     expect(await kv.keys()).toEqual(['count']);
   });
 
-  it('isolates keys per pluginId — two plugins never see each other', async () => {
+  it('isolates keys per pluginId: two plugins never see each other', async () => {
     const suffix = crypto.randomUUID();
     const a = createClientStoragePort(`a-${suffix}`);
     const b = createClientStoragePort(`b-${suffix}`);
@@ -29,7 +29,7 @@ describe('clientStoragePort — per-plugin IndexedDB KV', () => {
     await a.set('secret', 'from-a');
     await b.set('secret', 'from-b');
 
-    // Same key name, different values — no cross-read.
+    // Same key name, different values: no cross-read.
     expect(await a.get('secret')).toBe('from-a');
     expect(await b.get('secret')).toBe('from-b');
     expect(await a.keys()).toEqual(['secret']);

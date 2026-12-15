@@ -128,7 +128,7 @@ describe('PerformanceTab', () => {
     flushTick();
 
     expect(screen.getByLabelText('Current frame').textContent).toMatch(
-      /dominant:\s*—/,
+      /dominant:\s*-/,
     );
     expect(HTMLCanvasElement.prototype.getContext).not.toHaveBeenCalled();
 

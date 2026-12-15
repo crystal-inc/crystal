@@ -7,7 +7,7 @@ import type { PluginBridge } from '@/features/plugin-host/core/bridge';
  * `createUiHost` implements the neutral `@crystal/universal-plugin` `PluginUI`. It writes the
  * session-local store (asserted directly here, mirroring how the variable tests
  * assert `doc.tokenStore`) and forwards messaging/resize to the bridge. All
- * payloads are RAW — the host never inspects or rewraps them.
+ * payloads are RAW: the host never inspects or rewraps them.
  */
 
 function makeFakeBridge() {
@@ -31,7 +31,7 @@ function makeFakeBridge() {
 
 describe('createUiHost', () => {
   beforeEach(() => {
-    // Session-local module singleton — reset between tests.
+    // Session-local module singleton: reset between tests.
     usePluginHostStore.getState().reset();
   });
 

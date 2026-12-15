@@ -8,7 +8,7 @@ import { uniformValue } from '@repo/shared';
  * to 1 and `visible` to true; `blendMode` is omitted unless supplied.
  *
  * The color is COPIED (matching `createDefaultFill`/`createDefaultStroke`), so a
- * caller's mutable RGBA — or a frozen shared constant like `BLACK` — never
+ * caller's mutable RGBA, or a frozen shared constant like `BLACK`, never
  * aliases into the returned fill that gets written onto a CRDT node component.
  */
 export function solidFill(

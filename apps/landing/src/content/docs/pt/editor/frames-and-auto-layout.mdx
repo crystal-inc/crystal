@@ -1,0 +1,210 @@
+Um frame é uma caixa que contém outras camadas. Ele tem tamanho, preenchimentos, contornos, raio de canto e efeitos próprios, e pode recortar o que fica dentro dele. Telas, cards, botões, linhas de lista e barras de ferramentas são todos frames.
+
+O auto layout transforma um frame em um fluxo. Os filhos se alinham em uma linha ou coluna, com um espaço entre eles e um padding em volta, e o frame pode crescer ou encolher para caber o que contém. Mude um rótulo, adicione ou remova um item, e todo o resto se move para abrir espaço. Use auto layout em tudo cujo conteúdo muda: botões, cards, menus, formulários, páginas inteiras. Use um frame simples quando as camadas precisam ficar exatamente onde você as colocou, como numa ilustração ou num pôster.
+
+## Frames, grupos e seções
+
+O Crystal tem três tipos de contêiner. Eles parecem iguais na lista de camadas, mas se comportam de forma diferente.
+
+| Contêiner   | Tem caixa própria                                | Pode usar auto layout | Use para                                                 |
+| ----------- | ------------------------------------------------ | --------------------- | -------------------------------------------------------- |
+| **Frame**   | Sim. Tamanho, preenchimentos, contornos, recorte | Sim                   | Telas, cards, botões, qualquer coisa com fundo           |
+| **Group**   | Não. Sempre se ajusta ao conteúdo                | Vira um frame         | Manter algumas camadas juntas para que se movam como uma |
+| **Section** | Sim                                              | Não                   | Organizar vários frames no canvas, como um quadro        |
+
+## Crie um frame
+
+<Steps>
+
+1. Pressione <Kbd keys='F' /> ou escolha **Frame** na barra de ferramentas.
+2. Arraste no canvas para desenhar o frame. Segure <Kbd keys='⇧' /> para mantê-lo quadrado.
+3. Solte. O novo frame fica selecionado e pronto para receber conteúdo.
+
+</Steps>
+
+Se você arrastar sobre um frame existente, o novo frame vai para dentro dele.
+
+Com a ferramenta Frame ativa, o painel de propriedades lista tamanhos prontos em grupos: **Phone**, **Tablet**, **Desktop**, **Presentation**, **Watch**, **Paper** e **Social**, além dos tamanhos personalizados que você salvou. Você pode buscar na lista. Escolha um tamanho e um frame com essas medidas aparece no meio da sua visualização.
+
+O menu da ferramenta Frame na barra de ferramentas também traz **Slice** (<Kbd keys='S' />) e **Section** (<Kbd keys='⇧ S' />).
+
+### Coloque camadas existentes em um frame
+
+Selecione as camadas e pressione <Kbd keys='⌘ ⌥ G' />, ou clique com o botão direito e escolha **Wrap in frame**. O frame se ajusta em volta delas e elas viram seus filhos.
+
+<Kbd keys='⌘ G' /> envolve a seleção em um grupo, e <Kbd keys='⌘ ⇧ G' />
+desagrupa. Desagrupar também funciona em um frame: os filhos sobem para o pai do
+frame e o frame desaparece.
+
+## Adicione auto layout
+
+Selecione um frame e pressione <Kbd keys='⇧ A' />, ou clique com o botão direito e escolha **Add auto layout**. Você também pode clicar em **Vertical layout** ou **Horizontal layout** no topo da seção **Layout** do painel de propriedades.
+
+O resultado depende do que você selecionou:
+
+- **Um frame sem auto layout** ganha auto layout ali mesmo.
+- **Um grupo** vira um frame e depois ganha auto layout.
+- **Camadas soltas, ou uma camada que não é frame**, são envolvidas em um novo frame com auto layout.
+- **Um frame que já tem auto layout**, ou uma instância de componente, é envolvido em um novo frame externo com auto layout. É assim que você aninha layouts rapidamente.
+
+O Crystal observa como os filhos já estão organizados e escolhe a direção e o espaçamento correspondentes, então uma fileira de botões vira um layout horizontal e uma pilha de textos vira um vertical.
+
+Para tirar o auto layout, pressione <Kbd keys='⌥ ⇧ A' />, escolha **Remove auto layout** ou clique em **No layout** na seção Layout. Os filhos ficam onde estão e passam a ter posição livre.
+
+<Figure
+  id='auto-layout-canvas'
+  alt='Um frame chamado Pricing card selecionado no canvas, com 320 por 196, em auto layout vertical: o texto Team, um $0 grande, a linha "For you and your whole team" e um botão preto Get started.'
+  caption='Um card de preços feito com auto layout vertical. Cada linha é um filho, empilhado com um espaço fixo.'
+/>
+
+## Defina direção, alinhamento, espaço e padding
+
+Selecione o frame com auto layout. A seção **Layout** mostra as configurações dele.
+
+<Figure
+  id='auto-layout-panel'
+  alt='A seção Layout do painel de propriedades: W 320 e H Hug, três botões de modo de layout com o vertical ativo, uma grade de alinhamento de nove pontos, gap 16, um menu Spacing definido como Between, padding 24 e 24, e Clip content marcado.'
+  caption='A seção Layout do card de preços: fluxo vertical, gap de 16, padding de 24 e altura em Hug.'
+/>
+
+| Configuração | O que faz                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Layout mode  | **No layout**, **Vertical layout** ou **Horizontal layout**.                                                                                                             |
+| Alignment    | Uma grade três por três. Clique em uma célula para posicionar os filhos dentro do frame, por exemplo no canto superior esquerdo ou no centro.                            |
+| Gap          | O espaço entre os filhos. O menu alterna entre um número fixo e **Auto**.                                                                                                |
+| **Spacing**  | Com o gap em **Auto**, como o espaço livre é distribuído: **Between**, **Around** ou **Evenly**.                                                                         |
+| Padding      | Espaço dentro das bordas do frame. Por padrão você define o padding horizontal e o vertical. Clique em **Per-side padding** para definir esquerda, direita, topo e base. |
+| **Wrap**     | Só em layouts horizontais. Deixa os filhos passarem para a linha seguinte quando falta espaço. Um segundo gap, o row gap, define o espaço entre as linhas.               |
+| Clip content | Esconde o que passa das bordas do frame.                                                                                                                                 |
+
+<Callout kind='tip' title='Mude o gap para Auto pelo teclado'>
+  Coloque o foco em uma célula da grade de alinhamento e pressione{' '}
+  <Kbd keys='X' />. O gap alterna entre um valor fixo e **Auto**.
+</Callout>
+
+### Ajuste o espaçamento no canvas
+
+Você não precisa usar o painel. Passe o cursor sobre um frame com auto layout selecionado e os gaps e o padding aparecem como áreas rosa hachuradas, com seus valores.
+
+<Figure
+  id='auto-layout-spacing'
+  alt='O card de preços selecionado com o cursor por cima: faixas rosa hachuradas entre os filhos, cada uma com o rótulo 16, e alças no padding nas bordas do frame.'
+  caption='Passe o cursor sobre um frame selecionado para ver gaps e padding. Arraste uma faixa para mudá-la ou clique nela para digitar um valor.'
+/>
+
+- **Arraste** uma faixa de gap ou de padding para mudá-la.
+- **Clique** em uma faixa sem arrastar para digitar um valor exato.
+- Segure <Kbd keys='⇧' /> enquanto arrasta para ajustar em múltiplos de 10.
+- Segure <Kbd keys='⌥' /> enquanto arrasta o padding para mudar dois lados opostos juntos, ou <Kbd keys='⌥ ⇧' /> para mudar os quatro.
+
+### Empilhamento e contornos
+
+Clique em **Auto layout settings** na seção Layout para duas opções menos comuns:
+
+| Configuração        | Opções                                                                                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Canvas stacking** | **Last on top**: camadas posteriores cobrem as anteriores. **First on top**: camadas anteriores cobrem as posteriores.                        |
+| **Inside stroke**   | **Included**: um contorno interno empurra o conteúdo para dentro, como padding. **Excluded**: o conteúdo passa por baixo do contorno interno. |
+
+## Controle como uma camada é dimensionada
+
+Largura e altura têm cada uma um modo de dimensionamento, mostrado nos campos **W** e **H**. Clique na seta no fim do campo para mudá-lo.
+
+<Figure
+  id='auto-layout-sizing'
+  alt='A seção Layout com o menu de dimensionamento da altura aberto, listando Fixed e Hug, com Hug marcado.'
+  caption='O menu de dimensionamento da altura. As opções dependem da camada e do pai dela.'
+/>
+
+| Modo      | Significado                                                | Disponível em                             |
+| --------- | ---------------------------------------------------------- | ----------------------------------------- |
+| **Fixed** | Mantém o número que você digitar.                          | Todas as camadas                          |
+| **Hug**   | Encolhe ou cresce para caber o conteúdo.                   | Frames com auto layout e camadas de texto |
+| **Fill**  | Se estica para ocupar o espaço que sobra no layout do pai. | Filhos de um frame com auto layout        |
+
+Um padrão comum: o card se ajusta ao conteúdo na altura e tem largura fixa, enquanto o texto dentro dele usa **Fill** na largura para quebrar linha na borda do card.
+
+Para manter uma camada em Hug ou Fill dentro de limites, clique em **Min / max size** ao lado dos campos de tamanho e defina **Min W**, **Max W**, **Min H** ou **Max H**. **Lock aspect ratio** mantém largura e altura proporcionais quando você digita uma delas.
+
+## Tire um filho do fluxo
+
+Às vezes um filho precisa ficar por cima dos outros, como um selo no canto de um card.
+
+<Steps>
+
+1. Selecione o filho dentro do frame com auto layout.
+2. Clique em **Toggle absolute position** ao lado dos campos de posição.
+3. Mova-o para onde quiser. Os irmãos fecham o espaço que ele deixou.
+
+</Steps>
+
+Para reordenar os filhos que continuam no fluxo, arraste um deles ao longo da linha ou coluna. Os outros se afastam para mostrar onde ele vai cair.
+
+## Organize frames sem auto layout
+
+Em um frame sem auto layout, os filhos mantêm as posições que você der a eles. As constraints decidem o que acontece com eles quando você redimensiona o frame.
+
+Clique em **Toggle constraints** na seção Layout para mostrá-las e fixe o filho com o pequeno diagrama ou escolha nos menus:
+
+| Direção    | Opções                                                       |
+| ---------- | ------------------------------------------------------------ |
+| Horizontal | **Left**, **Center**, **Right**, **Left & right**, **Scale** |
+| Vertical   | **Top**, **Center**, **Bottom**, **Top & bottom**, **Scale** |
+
+**Left & right** estica o filho junto com o frame. **Scale** mantém a mesma proporção em relação ao tamanho do frame.
+
+Um frame também pode mostrar um layout grid para você alinhar as coisas. Na seção **Layout grid**, clique em **Add grid** e escolha **Columns**, **Rows** ou **Grid**, depois defina a quantidade, o gutter e a margem.
+
+## Atalhos de teclado
+
+No Windows e no Linux, use Ctrl no lugar de ⌘ e Alt no lugar de ⌥.
+
+| Ação                                                                  | Teclas               |
+| --------------------------------------------------------------------- | -------------------- |
+| Ferramenta Frame                                                      | <Kbd keys='F' />     |
+| Ferramenta Section                                                    | <Kbd keys='⇧ S' />   |
+| Ferramenta Slice                                                      | <Kbd keys='S' />     |
+| Wrap in frame                                                         | <Kbd keys='⌘ ⌥ G' /> |
+| Agrupar                                                               | <Kbd keys='⌘ G' />   |
+| Desagrupar                                                            | <Kbd keys='⌘ ⇧ G' /> |
+| Add auto layout                                                       | <Kbd keys='⇧ A' />   |
+| Remove auto layout                                                    | <Kbd keys='⌥ ⇧ A' /> |
+| Alternar o gap entre fixo e Auto (com a grade de alinhamento em foco) | <Kbd keys='X' />     |
+
+## Solução de problemas
+
+### Meu frame não cresce com o conteúdo
+
+A altura ou a largura está em **Fixed**. Selecione o frame e mude o dimensionamento para **Hug**. Hug só aparece em frames com auto layout, então adicione auto layout primeiro se o frame não tiver.
+
+### Um filho não se estica para preencher o frame
+
+**Fill** só funciona dentro de um frame com auto layout. Confira se o pai tem auto layout e depois defina a largura ou a altura do filho como **Fill**. Se o pai estiver em **Hug** na mesma direção, não sobra espaço para preencher.
+
+### O conteúdo está cortado na borda do frame
+
+**Clip content** está ligado. Desligue-o na seção Layout, ou aumente o frame ou coloque-o em **Hug**. Quando você adiciona auto layout a camadas soltas, o novo frame começa com o recorte desligado.
+
+### Shift+A colocou meu frame dentro de outro frame
+
+O frame já tinha auto layout, então <Kbd keys='⇧ A' /> o envolveu em um novo. Desfaça com <Kbd keys='⌘ Z' />, ou mantenha se você queria o nível extra.
+
+### Remove auto layout não faz nada
+
+<Kbd keys='⌥ ⇧ A' /> só funciona quando todas as camadas selecionadas têm auto
+layout. Selecione apenas os frames com auto layout e tente de novo.
+
+### Uma camada ignora o gap e fica por cima dos irmãos
+
+Ela está com a posição absoluta ligada. Selecione-a e clique em **Toggle absolute position** para devolvê-la ao fluxo.
+
+## E agora?
+
+<Related
+  pages={[
+    'editor/components',
+    'editor/design-tokens',
+    'editor/vectors',
+    'agents/built-in-agent',
+  ]}
+/>

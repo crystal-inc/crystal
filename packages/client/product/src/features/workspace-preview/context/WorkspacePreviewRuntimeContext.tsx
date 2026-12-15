@@ -28,7 +28,7 @@ export interface WorkspacePreviewRuntime {
   policy?: 'hosted-passive';
   scopeKey?: string;
   assertActive?: () => void;
-  /** `null` when this host cannot bake previews — see `previewRenderer.ts`. */
+  /** `null` when this host cannot bake previews; see `previewRenderer.ts`. */
   generator: WorkspacePreviewGenerator | null;
   urlRegistry: WorkspacePreviewUrlRegistry;
   queryOptions: ProductQueryOptions;
@@ -36,7 +36,7 @@ export interface WorkspacePreviewRuntime {
 }
 
 /**
- * The preview-runtime acquisition — one runtime, derived from whichever catalog
+ * The preview-runtime acquisition: one runtime, derived from whichever catalog
  * is ready, published from the moment the provider mounts.
  *
  * It stays `loading` for as long as the catalog is, because the runtime reads

@@ -1,165 +1,219 @@
-/**
- * Map the engine's pure `Measurement[]` (live-drag dimension gaps) into the
- * WORLD-space chrome the engine-drawn chrome pass consumes: a `FlatMeasureLine`
- * per gap (the red segment + end-ticks) plus a red distance-number `FlatChromeLabel`
- * anchored at each segment's midpoint. This collector is the single producer.
- *
- * COMPUTE stays in the engine (`computeMeasurements`, fully unit-tested, pure);
- * this collector is the thin transport-shaping step. The distance numbers ride the
- * EXISTING label path (red color), so no new label type is introduced.
- */
-import type {
-  AltMeasureLine,
-  EqualSpacingSegment,
-  Measurement,
+import {
+  affineBoxTransform,
+  mapAffineBoxBounds,
+  type Bounds,
+} from '@repo/engine/geometry';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import {
+  computeAltMeasure,
+  computeMeasurements,
+  type EqualSpacingSegment,
 } from '@repo/engine/snapping';
-import { CONTAINER_LABEL_GAP_PX } from '../../config';
-import type { FlatChromeLabel, FlatMeasureLine } from './encodeChrome';
+import type { LabelMeasure } from '../../rendering/helpers/containerLabelLayout';
+import type {
+  FlatChromeLabel,
+  FlatChromeSelection,
+  FlatMeasureLine,
+} from './encodeChrome';
+import {
+  CONTAINER_LABEL_LINE_BOX_EM,
+  EQUAL_SPACING_LABEL_GAP_PX,
+  MEASURE_COLOR,
+  MEASURE_LABEL_GAP_PX,
+  MEASURE_LABEL_INK,
+  MEASURE_LABEL_PILL_PAD_X_PX,
+  MEASURE_LABEL_PILL_PAD_Y_PX,
+  MEASURE_LABEL_PILL_RADIUS_PX,
+  SNAP_GUIDE_COLOR,
+} from '../../config';
 
-/**
- * The live-measurement red, 0xRRGGBBAA straight (matches the render-core
- * `SNAP_RED` / measure-red `#FF0000`). The distance number is drawn in this color.
- */
-export const MEASURE_RED = 0xff0000ff;
+type Dimension = Pick<
+  EqualSpacingSegment,
+  'x1' | 'y1' | 'x2' | 'y2' | 'distance'
+>;
 
-/**
- * The equal-distribution magenta, 0xRRGGBBAA straight (matches the render-core
- * `MEASURE_MAGENTA`). Equal-spacing markers (segment + `=` + distance number) are
- * drawn in this color to distinguish them from plain red distance measurements.
- */
-export const MEASURE_MAGENTA = 0xff00ffff;
+const MEASURE_FONT_PX = 11;
 
-/** Distance-number font size in CSS px (× dpr render-side). */
-const MEASURE_LABEL_FONT_PX = 11;
+/** Text extent in CSS px, as `ChromeProducer`'s label measurer answers it. */
+export type MeasureLabelText = (text: string, fontSize: number) => LabelMeasure;
 
-export interface CollectedMeasurementChrome {
-  /** The red dimension segments (+ end-tick flags). */
-  measureLines: FlatMeasureLine[];
-  /** The red distance numbers, one per segment, anchored at its midpoint. */
-  labels: FlatChromeLabel[];
+/** Inter's digits are about 0.6 em wide: the extent where no measurer is given. */
+const estimateLabelText: MeasureLabelText = (text, fontSize) => ({
+  width: text.length * fontSize * 0.6,
+  height: fontSize,
+});
+
+interface ScreenRect {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+function overlaps(a: ScreenRect, b: ScreenRect): boolean {
+  return (
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  );
 }
 
 /**
- * Build the measurement chrome (segments + red number labels) from the engine's
- * measurements. Both end-ticks are drawn on every segment (edge caps). The
- * number text is the rounded pixel gap, anchored at the segment midpoint and
- * lifted just above it — see `measureNumber` for how that is stated.
- */
-export function collectMeasurementChrome(
-  measurements: readonly Measurement[],
-): CollectedMeasurementChrome {
-  const measureLines: FlatMeasureLine[] = [];
-  const labels: FlatChromeLabel[] = [];
-
-  for (const m of measurements) {
-    measureLines.push({
-      x1: m.x1,
-      y1: m.y1,
-      x2: m.x2,
-      y2: m.y2,
-      startTick: true,
-      endTick: true,
-    });
-    labels.push(measureNumber(m.x1, m.y1, m.x2, m.y2, m.distance));
-  }
-
-  return { measureLines, labels };
-}
-
-/**
- * A distance-number label anchored at a segment's midpoint, reading left to
- * right and lifted straight up off it (shared by all three measurement
- * collectors — drag gaps, equal-spacing, and alt-measure). `color` defaults to
- * the measurement red; equal-spacing passes magenta so its markers read as one
- * set.
+ * The dimension lines and their numbers, in world space.
  *
- * A measurement number does NOT hang off a box, so it does not go through the
- * placement model: it states its own placement directly, and it is deliberately
- * the SAME placement it has always had. The tangent is world +x and the outward
- * normal world -y (screen up), which is upright regardless of how the elements
- * being measured are turned — a number that leaned with the thing it measures
- * would be harder to read, not easier.
+ * An equal gap is part of the snap that found it, so its line and number take
+ * the snap guide's colour; an Option-hover measure keeps its own. Each number
+ * sits on a plate of its line's colour with white digits, so neither its line
+ * nor the content under it runs through them.
+ *
+ * A label reads horizontally and is pushed off its line across the reading
+ * direction only, so a horizontal gap's plate sits above its line. A vertical
+ * gap's plate has to sit beside its line instead: it starts `gap` CSS px to the
+ * right of it, centred on the line's midpoint by its height. Those two offsets
+ * run along the text, which the wire cannot express in screen pixels, so they
+ * are converted at `viewportScale`; chrome is rebuilt on every scale change,
+ * as container labels are.
+ *
+ * Every line is drawn, but a number whose plate would cover one already placed
+ * is left out: two gaps that are small on screen (an equal pair around a small
+ * box, or anything at a low zoom) would otherwise stack their plates into one
+ * unreadable blot. An equal pair reads the same number twice, so its first
+ * plate still says it. `measure` gives the digits' width in CSS px.
  */
-function measureNumber(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  distance: number,
-  color: number = MEASURE_RED,
-): FlatChromeLabel {
-  return {
-    anchorX: (x1 + x2) / 2,
-    anchorY: (y1 + y2) / 2,
-    tangentX: 1,
-    tangentY: 0,
-    normalX: 0,
-    normalY: -1,
-    // The shared plain-text label gap — the same clearance a container name
-    // keeps off its frame's edge. Unchanged for measurements.
-    gapPx: CONTAINER_LABEL_GAP_PX,
-    fontSize: MEASURE_LABEL_FONT_PX,
-    color,
-    align: 'start',
-    text: String(Math.round(distance)),
-  };
-}
-
-/**
- * Map the engine's equal-spacing segments (7c.3, the "distribute evenly"
- * affordance) into chrome: each matched gap becomes a red `FlatMeasureLine` with
- * the `equalMark` flag set (render-core draws the small `=` at the midpoint in
- * magenta) plus a MAGENTA distance number — so the equal markers read as one set,
- * distinct from plain red measurements. Both end-ticks are drawn, same as the
- * drag-gap collector.
- */
-export function collectEqualSpacingChrome(
-  segments: readonly EqualSpacingSegment[],
-): CollectedMeasurementChrome {
+export function measurementChrome(
+  dimensions: readonly Dimension[],
+  viewportScale: number,
+  equalMark = false,
+  measure: MeasureLabelText = estimateLabelText,
+) {
   const measureLines: FlatMeasureLine[] = [];
-  const labels: FlatChromeLabel[] = [];
-
-  for (const s of segments) {
+  const measureLabels: FlatChromeLabel[] = [];
+  const gapPx = equalMark ? EQUAL_SPACING_LABEL_GAP_PX : MEASURE_LABEL_GAP_PX;
+  const accent = equalMark ? SNAP_GUIDE_COLOR : MEASURE_COLOR;
+  const pill = {
+    background: accent,
+    border: accent,
+    padXPx: MEASURE_LABEL_PILL_PAD_X_PX,
+    padYPx: MEASURE_LABEL_PILL_PAD_Y_PX,
+    radiusPx: MEASURE_LABEL_PILL_RADIUS_PX,
+  };
+  const halfPlatePx =
+    (MEASURE_FONT_PX * CONTAINER_LABEL_LINE_BOX_EM) / 2 +
+    MEASURE_LABEL_PILL_PAD_Y_PX;
+  const placed: ScreenRect[] = [];
+  for (const { x1, x2, y1, y2, distance } of dimensions) {
     measureLines.push({
-      x1: s.x1,
-      y1: s.y1,
-      x2: s.x2,
-      y2: s.y2,
+      x1,
+      x2,
+      y1,
+      y2,
       startTick: true,
       endTick: true,
-      equalMark: true,
+      equalMark,
     });
-    labels.push(
-      measureNumber(s.x1, s.y1, s.x2, s.y2, s.distance, MEASURE_MAGENTA),
+    const vertical = x1 === x2 && y1 !== y2;
+    const midX = (x1 + x2) / 2;
+    const midY = (y1 + y2) / 2;
+    const text = String(Math.round(distance * 100) / 100);
+    const plateWidthPx =
+      measure(text, MEASURE_FONT_PX).width + 2 * MEASURE_LABEL_PILL_PAD_X_PX;
+    const plate: ScreenRect = vertical
+      ? {
+          left: midX * viewportScale + gapPx,
+          right: midX * viewportScale + gapPx + plateWidthPx,
+          top: midY * viewportScale - halfPlatePx,
+          bottom: midY * viewportScale + halfPlatePx,
+        }
+      : {
+          left: midX * viewportScale - plateWidthPx / 2,
+          right: midX * viewportScale + plateWidthPx / 2,
+          top: midY * viewportScale - gapPx - 2 * halfPlatePx,
+          bottom: midY * viewportScale - gapPx,
+        };
+    if (placed.some((other) => overlaps(plate, other))) continue;
+    placed.push(plate);
+    measureLabels.push({
+      text,
+      ...(vertical
+        ? {
+            anchorX: midX + gapPx / viewportScale,
+            anchorY: midY - halfPlatePx / viewportScale,
+            normalX: 0,
+            normalY: 1,
+            gapPx: 0,
+            align: 'start' as const,
+          }
+        : {
+            anchorX: midX,
+            anchorY: midY,
+            normalX: 0,
+            normalY: -1,
+            gapPx,
+            align: 'center' as const,
+          }),
+      tangentX: 1,
+      tangentY: 0,
+      fontSize: MEASURE_FONT_PX,
+      color: MEASURE_LABEL_INK,
+      pill,
+      // A gap's number is drawn whenever its line is: there are only a few,
+      // each sized in screen pixels, so none hides with container names at low
+      // zoom.
+      fitBasedVisibility: true,
+    });
+  }
+  return { measureLines, measureLabels };
+}
+
+function contains(outer: Bounds, inner: Bounds): boolean {
+  return (
+    outer.x <= inner.x &&
+    outer.y <= inner.y &&
+    outer.x + outer.width >= inner.x + inner.width &&
+    outer.y + outer.height >= inner.y + inner.height
+  );
+}
+
+export function collectHoverMeasurements(
+  selection: readonly FlatChromeSelection[],
+  hovered: ResolvedSceneTarget,
+  viewportScale: number,
+  measure?: MeasureLabelText,
+) {
+  // Reuse the prepared shared box. An Option hover must not traverse all
+  // selected layers again, even for an aggregate or a projected instance.
+  const box = selection.find((item) => item.isPrimary)?.bbox;
+  if (!box) return;
+  const { x, y, w, h, rotation, skew } = box;
+  const matrix = affineBoxTransform({
+    x,
+    y,
+    width: w,
+    height: h,
+    rotation: (rotation * 180) / Math.PI,
+    skew: (skew * 180) / Math.PI,
+  });
+  const selected = mapAffineBoxBounds(matrix, w, h);
+  const { width, height } = hovered.node.components.transform;
+  const target = mapAffineBoxBounds(hovered.worldAffine, width, height);
+  if (!selected || !target) return;
+  if (contains(target, selected) || contains(selected, target)) {
+    const [inner, outer] = contains(target, selected)
+      ? [selected, target]
+      : [target, selected];
+    return measurementChrome(
+      computeMeasurements(
+        inner,
+        [{ kind: 'frame', id: hovered.node.id, bounds: outer }],
+        0,
+      ),
+      viewportScale,
+      false,
+      measure,
     );
   }
-
-  return { measureLines, labels };
-}
-
-/**
- * Map the engine's Alt/Option measure-on-hover lines (7c.3) into chrome: each H/V
- * dimension line becomes a red `FlatMeasureLine` (NO equal mark — these are plain
- * distance measures, not an equalize cue) plus a red distance number at the
- * midpoint. The line's own `startTick` / `endTick` flags ride through.
- */
-export function collectAltMeasureChrome(
-  lines: readonly AltMeasureLine[],
-): CollectedMeasurementChrome {
-  const measureLines: FlatMeasureLine[] = [];
-  const labels: FlatChromeLabel[] = [];
-
-  for (const l of lines) {
-    measureLines.push({
-      x1: l.x1,
-      y1: l.y1,
-      x2: l.x2,
-      y2: l.y2,
-      startTick: l.startTick,
-      endTick: l.endTick,
-    });
-    labels.push(measureNumber(l.x1, l.y1, l.x2, l.y2, l.distance));
-  }
-
-  return { measureLines, labels };
+  return measurementChrome(
+    computeAltMeasure(selected, target),
+    viewportScale,
+    false,
+    measure,
+  );
 }

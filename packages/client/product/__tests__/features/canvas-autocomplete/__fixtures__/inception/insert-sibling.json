@@ -1,8 +1,0 @@
-{
-  "completions": [
-    { "text": "      <Rect id=\"m1\" name=\"Card 3\" x={240} y={0} w={100} h={80} />\n", "finishReason": "stop", "latencyMs": 180 },
-    { "text": "      <Rect id=\"m2\" name=\"Card 3\" x={240.2} y={0} w={100} h={80} />\n", "finishReason": "stop", "latencyMs": 205 },
-    { "text": "      <Rect id=\"m3\" name=\"Card three\" x={1000} y={0} w={100} h={80} />\n", "finishReason": "stop", "latencyMs": 190 }
-  ],
-  "timings": { "totalMs": 240, "providerMs": 205 }
-}

@@ -62,7 +62,7 @@ describe('toolbar accessible names', () => {
     expect(menuButton.getAttribute('aria-expanded')).toBe('true');
     const menu = screen.getByRole('menu', { name: 'Shapes options' });
     expect(menu.classList.contains('z-50')).toBe(true);
-    // A row inside a menu is a menu item, not a bare button — `menu` may only
+    // A row inside a menu is a menu item, not a bare button: `menu` may only
     // own menu items, and this one is a choice among sub-tools.
     expect(
       within(menu).getByRole('menuitemradio', { name: 'Rectangle' }),
@@ -74,7 +74,7 @@ describe('toolbar tool state', () => {
   it('says which tool is in effect, on the bar and inside a menu', async () => {
     // A tool stays on until another takes over, so it is a toggle. Without the
     // state, assistive technology hears that a button was pressed and never
-    // which one is running — the sighted user sees it in the highlight.
+    // which one is running: the sighted user sees it in the highlight.
     const user = userEvent.setup();
     render(
       <Toolbar.Provider orientation='horizontal'>

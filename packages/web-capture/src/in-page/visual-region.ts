@@ -149,7 +149,7 @@ export interface ShiftVisualRegionArgs {
  * What cannot be measured is decided from computed styles, as isolation left them, and refused:
  * a `::before`/`::after` that is `absolute` or `fixed` with no containing block between it and
  * the region (inclusive); a negative `z-index` (element or pseudo) with no stacking context
- * between it and the region — the translate would make the region one and paint it over the
+ * between it and the region: the translate would make the region one and paint it over the
  * region's background; and a `fixed` background anywhere in the region, which a transform turns
  * into `scroll`. Self-contained.
  */
@@ -233,7 +233,7 @@ export function shiftVisualRegion({
     const probes: Element[] = [target];
     // A translate makes the region a containing block (of `absolute` descendants when it is not
     // positioned, of `fixed` ones always) and a stacking context. Out-of-flow elements are
-    // measured below; what cannot be measured — a pseudo-element's box, the paint order — is
+    // measured below; what cannot be measured (a pseudo-element's box, the paint order) is
     // decided from the computed styles of the region as isolation left it.
     const style = (el: Element, pseudo?: string) =>
       getComputedStyle(el, pseudo);

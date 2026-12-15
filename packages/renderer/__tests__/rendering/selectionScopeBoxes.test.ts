@@ -1,5 +1,5 @@
 /**
- * `selectionScopeBoxes` — the ONE derivation of the boxes the selection chrome
+ * `selectionScopeBoxes`: the ONE derivation of the boxes the selection chrome
  * draws and the transform handles ride.
  *
  * The rules under test, all of them measured:
@@ -7,7 +7,7 @@
  *  - the number of boxes equals the number of SCOPES (probe R5), so a selection
  *    reaching into two frames gets two;
  *  - a box turns with its content only when the selection is exactly ONE
- *    element — from two upward every box is axis-aligned, even when its members
+ *    element, from two upward every box is axis-aligned, even when its members
  *    share a rotation, and even when a scope happens to hold one member;
  *  - the single-element box is that element's OWN box, shear included, because
  *    a node the model sheared is a parallelogram.
@@ -452,7 +452,7 @@ describe('selectionScopeBoxes', () => {
   });
 
   /**
-   * Two members under ONE parent are one scope — one box — and it is the
+   * Two members under ONE parent are one scope, one box, and it is the
    * axis-aligned union of their turned corners even though they share a
    * rotation. Hand-derived from the audit's lopsided pair (a square and a bar,
    * both at 30°).

@@ -4,11 +4,11 @@
  * default and the layer actually has, and when the layer has none of them it
  * writes NOTHING.
  *
- *   sizing       → [width, height]              (both axes — the type is a size)
+ *   sizing       → [width, height]              (both axes: the type is a size)
  *   strokeWidth  → every stroke's width         (all sides)
  *   borderRadius → [cornerRadius.all]           (writes 4 corners internally)
  *   color        → first solid fill, else stroke, else shadow colour
- *   spacing      → [gap] — and nothing at all without auto-layout
+ *   spacing      → [gap], and nothing at all without auto-layout
  *   text fields  → [single field]
  *
  * Right-click overrides go through the explicit `target` option on
@@ -115,7 +115,7 @@ describe('defaultTargetsForToken', () => {
  * One node carrying every Property at once, so the table below can be read as
  * a table instead of as seventeen fixtures. No tool draws this node, but
  * `defaultTargetsForToken` is pure over `components`, so asking it about one
- * is still a fair question — and the answers are the product's own table of
+ * is still a fair question, and the answers are the product's own table of
  * "where does a click on this type land".
  */
 function nodeWithEveryProperty() {
@@ -143,7 +143,7 @@ function nodeWithEveryProperty() {
  * Exhaustive over `TokenType`: a new type has to answer here too.
  *
  * The three composite types resolve to nothing because a composite Property
- * is not a `BindingTarget` — the composite apply path claims them before this
+ * is not a `BindingTarget`: the composite apply path claims them before this
  * function is consulted.
  */
 const DEFAULT_ON_A_LAYER_THAT_HAS_EVERYTHING: Readonly<
@@ -192,7 +192,7 @@ describe('a default that cannot be honoured writes nothing', () => {
   it('maps spacing only to Auto Layout gap, never position or shadow blur', () => {
     // A spacing Token is the distance between things laid out. A plain
     // rectangle has no such distance, and its X is not a lesser version of
-    // one — falling through to it would slide the shape sideways on a click
+    // one: falling through to it would slide the shape sideways on a click
     // the user made to set a gap.
     const rect = createNode('rect', { transform });
     expect(defaultTargetsForToken(rect, 'spacing')).toEqual([]);
@@ -219,7 +219,7 @@ describe('a default that cannot be honoured writes nothing', () => {
 describe('colour prefers a fill, then a stroke, then a shadow', () => {
   it('prefers the next solid fill, then a stroke, then a shadow as paint is removed', () => {
     // A gradient is not a colour slot, so the first fill offers nothing to
-    // bind — but the second fill is still a fill, and a fill is still what a
+    // bind, but the second fill is still a fill, and a fill is still what a
     // colour Token means before a stroke is.
     const rect = createNode('rect', { transform });
     const originalStrokes = rect.components.strokes;

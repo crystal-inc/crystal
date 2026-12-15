@@ -1,7 +1,7 @@
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
 
-/** "Convert to frame" item — rendered when every selected node is a section. */
+/** "Convert to frame" item: rendered when every selected node is a section. */
 export function ConvertToFrameItem() {
   const { actions, meta } = useCanvasContextMenu();
   if (!meta.canConvertToFrame) return null;

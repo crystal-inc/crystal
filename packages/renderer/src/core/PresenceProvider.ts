@@ -24,7 +24,7 @@ export type GestureKind =
   | 'corner-radius';
 
 /**
- * Per-node override written during a gesture — FULL component values to layer
+ * Per-node override written during a gesture: FULL component values to layer
  * over the committed node. Replace-semantics: a component present here replaces
  * the committed one wholesale (no field-merge), so a producer emits the ENTIRE
  * component value, not a sparse patch.
@@ -182,14 +182,14 @@ export interface PresenceProvider {
 
   /**
    * Snapshot of all users' keyed presence records.
-   * Returns a fresh ReadonlyMap — do not hold a reference across frames.
+   * Returns a fresh ReadonlyMap: do not hold a reference across frames.
    */
   getKeyedPresences(): ReadonlyMap<string, KeyedPresence>;
 
   /**
    * Subscribe to keyed-presence changes whose key matches `pattern`.
    *
-   * Pattern syntax (simple prefix-wildcard — no glob library required):
+   * Pattern syntax (simple prefix-wildcard: no glob library required):
    *   - Exact:   `"plugin/status"`     → matches only `"plugin/status"`
    *   - Prefix:  `"plugin/preview/*"`  → matches `"plugin/preview/run-1"`,
    *                                       `"plugin/preview/run-2"`, etc.

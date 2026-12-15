@@ -26,7 +26,7 @@ const NESTED: SelectNode[] = [
   { label: 'primitives', options: [{ value: 'brand', label: 'brand' }] },
 ];
 
-/** Controlled wrapper — the Select is a props-in/callback-out component. */
+/** Controlled wrapper: the Select is a props-in/callback-out component. */
 function Harness({
   options,
   initial,
@@ -170,7 +170,7 @@ describe('Select (custom dropdown)', () => {
 
       await user.click(trigger());
       // Opening highlights the CURRENT value, but Floating UI moves that focus
-      // asynchronously — wait for it, or the first arrow key races the open and
+      // asynchronously: wait for it, or the first arrow key races the open and
       // is spent landing on the list instead of stepping through it.
       await waitFor(() =>
         expect(document.activeElement).toBe(
@@ -232,7 +232,7 @@ const GROUPED: SelectNode[] = [
 
 /**
  * Controlled multi-select wrapper. `onToggle` names ONE leaf; the caller owns
- * what "toggled" means for its domain — here, plain set membership.
+ * what "toggled" means for its domain. Here, plain set membership.
  */
 function MultiHarness({
   options,

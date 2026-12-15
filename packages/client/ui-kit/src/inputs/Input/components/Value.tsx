@@ -20,7 +20,7 @@ type ValueProps = Omit<
 };
 
 /**
- * Three rendering branches — `mixed` wins over `editing`, which wins over the
+ * Three rendering branches: `mixed` wins over `editing`, which wins over the
  * read-only display. Each branch that accepts user input keeps its OWN draft
  * state (`editingDraft` for the typing-into-a-known-value branch, `mixedDraft`
  * for the typing-into-a-MIXED-selection branch). Splitting the drafts is
@@ -43,7 +43,7 @@ export function Value({ fadeText = false, ...props }: ValueProps) {
   const [focused, setFocused] = useState(false);
   // Mirror the MIXED draft synchronously (in render), because Enter and Escape
   // both leave the field by calling `blur()` in the same tick they clear the
-  // draft — and the blur handler's closure was captured before that. Reading
+  // draft, and the blur handler's closure was captured before that. Reading
   // the ref is what makes the clearing visible to it: without this, Enter
   // committed twice (the second write is refused downstream as a nested
   // workspace action, surfacing as an unhandled rejection) and Escape, which
@@ -78,9 +78,9 @@ export function Value({ fadeText = false, ...props }: ValueProps) {
   // unmount-only cleanup below reads the CURRENT draft. This must be a render
   // write, not an effect: an effect lags one render, so an input that unmounts
   // in the same tick as the last keystroke would commit a STALE draft (regression
-  // covered by Input.editingCommit.dom.test.tsx — "commits the pending draft when
+  // covered by Input.editingCommit.dom.test.tsx: "commits the pending draft when
   // the input unmounts mid-edit"). This is a state→ref mirror read only at
-  // unmount, NOT a ref read during render — which react-hooks/refs misflags.
+  // unmount, NOT a ref read during render, which react-hooks/refs misflags.
   const editingDraftRef = useRef(editingDraft);
   // eslint-disable-next-line react-hooks/refs
   editingDraftRef.current = editingDraft;
@@ -88,7 +88,7 @@ export function Value({ fadeText = false, ...props }: ValueProps) {
   // eslint-disable-next-line react-hooks/refs
   commitRef.current = actions.commitEdit;
 
-  // If the input unmounts MID-EDIT, commit whatever the user had typed — the
+  // If the input unmounts MID-EDIT, commit whatever the user had typed; the
   // blur/Enter/Escape handlers already commit + clear on their own, so this is
   // unmount-only (deps []): the commit-transition never double-fires it.
   useEffect(
@@ -147,7 +147,7 @@ export function Value({ fadeText = false, ...props }: ValueProps) {
                 // field has nothing to commit, and leaving one handler
                 // unconditional means the two answer differently the moment
                 // `commitEdit` does anything at all with an empty draft. Today it
-                // refuses one downstream, so the asymmetry is invisible — which is
+                // refuses one downstream, so the asymmetry is invisible, which is
                 // exactly how it survived.
                 if (mixedDraftRef.current !== '') {
                   actions.commitEdit(mixedDraftRef.current);
@@ -192,7 +192,7 @@ export function Value({ fadeText = false, ...props }: ValueProps) {
         // Reset the typing draft on commit/cancel so a subsequent re-entry
         // into editing primes from displayValue rather than the stale prior
         // edit. (The mixed-branch leak that motivated this is now also
-        // structurally impossible — the mixed branch reads its own
+        // structurally impossible: the mixed branch reads its own
         // `mixedDraft`.)
         onBlur={() => {
           if (
@@ -248,7 +248,7 @@ export function Value({ fadeText = false, ...props }: ValueProps) {
       onFocus={startEditing}
       onClick={startEditing}
       onChange={() => {
-        /* read-only — intercepted into edit-mode via onFocus */
+        /* read-only: intercepted into edit-mode via onFocus */
       }}
       className={cn(
         'min-w-0 text-right text-foreground-secondary cursor-text bg-transparent border-none text-control tabular-nums focus:outline-none',

@@ -54,7 +54,7 @@ jobs:
           fetch-depth: 0
 
       # Before the toolchain, not after: a scoped-out run then pays for the
-      # checkout alone. Step-level, never `on: paths` — that would leave a
+      # checkout alone. Step-level, never `on: paths`. That would leave a
       # required check permanently pending on out-of-scope pull requests.
       - name: Skip unless perf-relevant paths changed
         id: scope
@@ -78,7 +78,7 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version-file: .node-version
           cache: pnpm
 
       - name: Install
@@ -145,7 +145,7 @@ jobs:
           elif gh api "repos/$REPO" >/dev/null 2>&1; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
           else
-            MSG="the repository itself is not readable with this token — the perf-baselines 404 says nothing about whether a baseline exists"
+            MSG="the repository itself is not readable with this token: the perf-baselines 404 says nothing about whether a baseline exists"
             echo "::error title=Baseline fetch failed::$MSG"
             echo "exists=error" >> "$GITHUB_OUTPUT"
             echo "message=$MSG" >> "$GITHUB_OUTPUT"
@@ -211,7 +211,7 @@ jobs:
           pnpm --filter @repo/perf exec tsx cli/compare.ts "${ARGS[@]}"
 
       # `gh` needs its own credential; reporting never blocks (R-4), so a
-      # post/patch failure here must not fail the job — but it must SAY so,
+      # post/patch failure here must not fail the job, but it must SAY so,
       # or an auth/rate-limit failure is a green job with no comment.
       - name: Post or update PR comment
         if: steps.scope.outputs.run == 'true'
@@ -249,7 +249,7 @@ jobs:
           path: testing/perf/head.json
           retention-days: 7
 
-  # Opt-in paired A/B timing: base sha vs head sha, same runner, same job —
+  # Opt-in paired A/B timing: base sha vs head sha, same runner, same job;
   # a stored baseline compares different machines/days, invalid for a
   # millisecond (see the @repo/perf README's "Why counters, not timings").
   timing:
@@ -271,8 +271,8 @@ jobs:
       PERF_TIMING_REPEAT: 200
     # Decision rule (brief step 2): drop this gate once a live run shows
     # timing adding <5min beyond the counters job; else keep it opt-in.
-    # Local total ~8min (see below) — unmeasured on a runner; keep the gate.
-    # R-1: repeat=200, not the brief's 1000 (infeasible) — hover/drag-one/
+    # Local total ~8min (see below): unmeasured on a runner; keep the gate.
+    # R-1: repeat=200, not the brief's 1000 (infeasible); hover/drag-one/
     # marquee @ mixed-1506; one side measured 2:32 locally (task-7-report.md).
     # Provisional on a hosted runner, like vitest.config.ts's testTimeout.
     timeout-minutes: 45
@@ -300,7 +300,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version-file: .node-version
           cache: pnpm
 
       - name: Install (base)
@@ -314,7 +314,7 @@ jobs:
           pnpm --filter @repo/perf perf --script drag-all --repeat 1 --json "$BASE_RELEASE_JSON"
 
       # `clean: true` (the default) wipes untracked files, which is why
-      # $BASE_JSON lives outside $GITHUB_WORKSPACE — this checkout must not
+      # $BASE_JSON lives outside $GITHUB_WORKSPACE. This checkout must not
       # delete the measurement the previous steps just wrote.
       - name: Checkout head sha
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -6,23 +6,23 @@
 // `gpu::DirectContext` + a target `Surface` + a `Clock`: the render loop uses
 // `gpu::surfaces::render_target` against the context, which works identically on
 // Ganesh-GL (web) and Ganesh-Metal (native). Only CREATING the context + the main
-// target surface is platform-specific — that stays in the caller:
+// target surface is platform-specific. That stays in the caller:
 //   * web  → `wasm_api::init_gl` wraps the JS-side WebGL2 context, then calls
 //            `RenderState::new(ctx, screen, viewport)`.
 //   * native → a bench / golden builds a Metal `DirectContext` + offscreen
 //            `render_target` and calls the same `RenderState::new`.
-// The `Clock` is injected per `render()` call — the wasm shim passes its
+// The `Clock` is injected per `render()` call: the wasm shim passes its
 // `emscripten_get_now()`-backed clock; a native driver passes an `Instant` clock.
 //
 // This module wires the Rust tiling pieces (scene pool, tile grid, scheduler,
 // timesliced frame loop, texture pool) into real Skia GPU painting:
 //
-//   * `apply_deltas`  — apply a TS delta buffer onto the scene pool + re-index tiles.
-//   * `set_viewport`  — pan/zoom/dpr/surface-size. Does NOT reindex on a zoom-band
+//   * `apply_deltas`: apply a TS delta buffer onto the scene pool + re-index tiles.
+//   * `set_viewport`: pan/zoom/dpr/surface-size. Does NOT reindex on a zoom-band
 //                       crossing; it only advances a scale-stability counter. The
 //                       grid stays at its baked band and the blit stretches the
 //                       cached tiles to the continuous scale (DEBOUNCE model).
-//   * `render`        — DEBOUNCED reindex: when the zoom has SETTLED (scale stable
+//   * `render` (DEBOUNCED reindex): when the zoom has SETTLED (scale stable
 //                       for SETTLE_FRAMES) and the live band differs from the baked
 //                       band, rebuild the grid at the new band ONCE. Then schedule
 //                       dirty/visible tiles, paint them into per-tile GPU surfaces
@@ -32,12 +32,12 @@
 //                       its crisp re-bake lands). A continuous zoom sweep never
 //                       settles mid-window → ZERO reindexes during the sweep → every
 //                       frame is a ~9 ms blit.
-//   * `set_modifier` / `set_modifier_group` — presence drag overlays. A common
+//   * `set_modifier` / `set_modifier_group`: presence drag overlays. A common
 //                       translation of all authored roots reuses committed tile
 //                       textures in compose; other translations use live raster.
-//   * `set_modifier_box` / `set_modifier_corner` — full-box (resize/rotate/
+//   * `set_modifier_box` / `set_modifier_corner`: full-box (resize/rotate/
 //                       scale) and corner-radius gesture overlays.
-//   * `clean_modifiers` — end a gesture; re-dirty the affected tiles.
+//   * `clean_modifiers`: end a gesture; re-dirty the affected tiles.
 
 use crate::budget::VramBudget;
 use crate::render::background::BackgroundSlot;
@@ -125,16 +125,16 @@ mod zoom_preview;
 #[cfg(test)]
 mod instance_text_metal_tests;
 
-/// SETTLE-BAKE BUDGET (BUG#5 follow-up — continuous-zoom stutter fix). The mid-sweep
+/// SETTLE-BAKE BUDGET (BUG#5 follow-up: continuous-zoom stutter fix). The mid-sweep
 /// skip defers ALL snapshot bakes during a continuous zoom. When the zoom SETTLES the
-/// deferred work would otherwise hit in ONE frame — on a heavy scene that is THOUSANDS
+/// deferred work would otherwise hit in ONE frame, on a heavy scene that is THOUSANDS
 /// of effect-leaf and variant bakes (the bench measured 3000 effect bakes at 602 ms in
 /// a single settle frame). To keep the settle (and any first-frame transition)
 /// responsive we cap how many NEW snapshot bakes one `render()` may perform across BOTH
 /// pre-passes combined. The remainder are deferred to the next frame (they paint live,
-/// which is cheap since they are already on-screen, until baked — then a future
+/// which is cheap since they are already on-screen, until baked, then a future
 /// re-raster pops to the crisp blit). The loop runs every frame, so the deferred bakes
-/// drain over a few frames — the same timeslice model the tile paint and the settle
+/// drain over a few frames: the same timeslice model the tile paint and the settle
 /// reindex already use. Tuned so one frame's bakes stay well under the 16 ms budget on
 /// the heavy-mixed bench (each effect-leaf bake is roughly 0.2 ms, so 64 is a few ms,
 /// leaving headroom for the tile paint and blit in the same frame).
@@ -165,7 +165,7 @@ pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
 /// 48 tiles carrying overlapping layer blurs measured 291 save_layers → 382 ms GPU
 /// flush. Capping the cumulative save_layer tally streams a blur-heavy re-bake over
 /// frames (each bounded) instead of one freeze; a no-blur scene never trips it and
-/// bakes its full tile count. (The real fix is caching blurred subtrees — level-2 —
+/// bakes its full tile count. (The real fix is caching blurred subtrees, level-2,
 /// so they blit instead of re-blurring; until then this bounds the stutter.)
 pub const MAX_SAVE_LAYERS_PER_FRAME: u32 = 32;
 
@@ -194,10 +194,10 @@ pub(super) fn image_upload_fits(bytes: f64) -> bool {
 }
 
 /// How many consecutive stable `set_viewport` frames mark the gesture as SETTLED.
-/// At ~60 Hz this is ~33 ms of no scale movement — a continuous sweep moves every
+/// At ~60 Hz this is ~33 ms of no scale movement: a continuous sweep moves every
 /// frame so it never reaches it (stays blit-only), but the moment the user pauses
 /// the re-tile starts almost immediately. A gesture-end event would re-tile with
-/// NO debounce; we approximate via this short motion-detect window — kept
+/// NO debounce; we approximate via this short motion-detect window: kept
 /// at 2 (not 1) so a 1-frame gap between wheel events doesn't trigger a premature
 /// re-tile mid-zoom. Lowered from 4 (~67 ms, the "delayed sharpening" the user saw).
 const SETTLE_FRAMES: u32 = 2;
@@ -205,7 +205,7 @@ const SETTLE_FRAMES: u32 = 2;
 /// INTERACTION FAST-MODE settle window (B1). How many consecutive motion-free
 /// `render()` frames clear fast-mode under a tick settle clock (a quiet-time
 /// clock uses its quiet time instead). Mirrors `SETTLE_FRAMES` (the zoom-settle
-/// window) — at ~60 Hz this is ~67 ms after the last pan/zoom/drag tick, long
+/// window), at ~60 Hz this is ~67 ms after the last pan/zoom/drag tick, long
 /// enough that a continuous gesture never drops out of fast-mode between ticks.
 /// An explicit CLEAN ends the presence channel immediately; viewport and silent
 /// presence callers retain this inferred idle window.
@@ -214,12 +214,12 @@ const FAST_MODE_IDLE_FRAMES: u32 = 4;
 /// Per-node laid-out text, keyed by the text node's id (B.1). Each entry is the
 /// node's `TextData` laid out ONCE by `layout_text` in the `render()` pre-pass
 /// (`layout_text_nodes`), cached until the node's text-input stamp or layout box
-/// width changes. Holds Skia `Paragraph` handles — render-side ONLY (the scene
+/// width changes. Holds Skia `Paragraph` handles: render-side ONLY (the scene
 /// mirror stays Skia-free, the twin invariant). The PAINT walk reads it
 /// read-only via `TextLayouts` and never lays out (the speed mechanism).
 type TextLayoutCache = std::collections::HashMap<u32, CachedText>;
 
-/// CP-D — per-(text node, effective occurrence) laid-out text, keyed by content
+/// CP-D: per-(text node, effective occurrence) laid-out text, keyed by content
 /// identity plus effective wrapping box and stroke. The pre-pass lays each distinct
 /// occurrence once, so the paint walk can blit without layout while geometry-only
 /// instance overrides still reflow correctly. Identical effective inputs share an
@@ -251,7 +251,7 @@ pub struct RenderState {
     /// pixels + its `(col,row)` coordinate are produced by `paint_tile` at this
     /// factor, so the stale-scale blit reconstructs the tile's WORLD rect from it
     /// (`world = tile × TILE_SIZE / bake_factor`) and re-projects to the CURRENT
-    /// viewport — letting a tile baked at one scale show, stretched, at any
+    /// viewport, letting a tile baked at one scale show, stretched, at any
     /// current scale until a fresh re-bake lands. Kept in lockstep with
     /// `textures`: written in `paint_one_tile`, pruned to the pool's live keys
     /// after each frame.
@@ -268,7 +268,7 @@ pub struct RenderState {
     /// PREVIOUS bake generations' tile snapshots, retained across zoom settles so
     /// the re-bake at the new bake factor is never blank (the coverage-aware retain,
     /// see `retained_tiles`). Each generation is taken in `start_settle_retile`
-    /// BEFORE the `bake_scale` bump (Skia copy-on-write — the live surface is still
+    /// BEFORE the `bake_scale` bump (Skia copy-on-write: the live surface is still
     /// overwritten in place), blitted UNDER the fresh tiles in `blit_visible`, and
     /// drained per-frame once a tile's world region is covered by something newer.
     /// EMPTY at rest, so it never affects a static (golden) frame.
@@ -286,36 +286,36 @@ pub struct RenderState {
     /// `set_viewport`; it no longer triggers a synchronous reindex (see the
     /// debounce model on `set_viewport` / `render`).
     zoom_step: usize,
-    /// DEBOUNCE STATE — the zoom-settle re-tiling machine. The grid + textures are
+    /// DEBOUNCE STATE: the zoom-settle re-tiling machine. The grid + textures are
     /// rebuilt at the new zoom band ONLY when the scale has stopped changing for a
     /// few frames, never on a mid-gesture band crossing. During an active sweep the
     /// blit just stretches the cached `baked_step` tiles to the continuous scale.
     ///
-    /// `last_render_scale` — the live scale at the previous `render()` frame. The
+    /// `last_render_scale`: the live scale at the previous `render()` frame. The
     /// settle is RENDER-driven: a zoom gesture ends when its viewport EVENTS stop, so
-    /// an event-driven counter would freeze the moment the gesture released — the
+    /// an event-driven counter would freeze the moment the gesture released; the
     /// re-tile AND the snapshot/effect re-bakes would then never fire until a later
     /// pan. Counting stable RENDER frames instead lets the view settle after a zoom
     /// with no further viewport events (the loop is held awake by `retile_owed`).
     last_render_scale: f32,
-    /// Live-scale motion sampled once per `render()` vs `last_render_scale` — the
+    /// Live-scale motion sampled once per `render()` vs `last_render_scale`: the
     /// event-independent zoom settle (`SETTLE_FRAMES` ticks or the quiet time).
     zoom_motion: settle::MotionSettle,
     /// How every motion channel measures rest: render ticks (the default, a host
     /// rendering in step with its input) or a quiet time (`set_settle_quiet_ms`,
     /// a host whose loop renders on its own thread and wakes at `settle_due_ms`).
     settle_clock: settle::SettleClock,
-    /// Whether the zoom counts as SETTLED this frame — computed ONCE at the top of
+    /// Whether the zoom counts as SETTLED this frame: computed ONCE at the top of
     /// `render` from the frame count and the quiet time, and read by everything
     /// that gates on it (the settle re-tile, the snapshot / effect pre-passes).
     zoom_settled: bool,
     /// The zoom-ladder step the grid is CURRENTLY indexed + baked at. On a settled
     /// zoom where `zoom_step != baked_step`, `render` advances this to the live
-    /// `zoom_step` — the settle re-tile bumps `bake_scale`, it does NOT rebuild the
+    /// `zoom_step`: the settle re-tile bumps `bake_scale`, it does NOT rebuild the
     /// grid (the index is scale-invariant).
     baked_step: usize,
     /// The EXACT scale the grid is currently INDEXED at + every cached tile is
-    /// BAKED at — the single tile-space anchor (the "bake scale"). It is held
+    /// BAKED at: the single tile-space anchor (the "bake scale"). It is held
     /// STABLE across a continuous zoom sweep: `set_viewport` moves the live
     /// `viewport.scale` every frame, but the grid stays indexed at `bake_scale`
     /// until the zoom SETTLES into a new band (or a BULK delta lands), at which
@@ -323,17 +323,17 @@ pub struct RenderState {
     ///
     /// LOAD-BEARING (high-zoom culling fix): the schedule's visible-tile range,
     /// the per-tile paint transform, the grid's tile assignment, and the eviction
-    /// center MUST all be computed at THIS scale — never the live continuous
+    /// center MUST all be computed at THIS scale, never the live continuous
     /// `viewport.scale`. If the schedule/paint used the live scale while the grid
     /// sat at `bake_scale`, a freshly-scheduled live-factor tile would look up an
-    /// EMPTY bucket in the bake-factor grid and paint nothing — in-view content
+    /// EMPTY bucket in the bake-factor grid and paint nothing: in-view content
     /// disappears at any zoom that hasn't settled. Only the COMPOSE blit consumes
     /// the live scale: it projects each baked tile's world rect to the current
     /// device rect, stretching the stable bake-scale tiles to the continuous zoom.
     bake_scale: f32,
     /// Ids currently indexed in the grid. Lets a re-index detect REMOVALS (an id
     /// that was tracked but is no longer in the pool) so its vacated tiles get
-    /// dirtied — the grid has no id iterator of its own.
+    /// dirtied: the grid has no id iterator of its own.
     tracked_ids: std::collections::HashSet<u32>,
     /// A continuation `PendingTiles` carried across `Partial` frames. `None` when
     /// the last frame returned `Full` (the next frame rebuilds the schedule).
@@ -351,7 +351,7 @@ pub struct RenderState {
     raster_prep: raster_prep::RasterPrep,
     /// BUDGETED SNAPSHOT POOL (8d.3): the ONE `makeImageSnapshot` cache. Effects
     /// bake INTO tiles since audit BLOK 4 / P4 (no per-leaf snapshots), so the one
-    /// consumer is `SnapshotKey::Variant` — `snapshot_referenced_variants` bakes
+    /// consumer is `SnapshotKey::Variant`: `snapshot_referenced_variants` bakes
     /// each referenced VARIANT subtree ONCE (keyed by variant id + step), SHARED
     /// across every instance of it; the paint walk blits it per instance.
     ///
@@ -399,9 +399,9 @@ pub struct RenderState {
     compositor_uses_group: bool,
     /// The production text font registry (D14). Seeded with bundled defaults at
     /// init; app fonts pushed via `register_font` on a SEPARATE channel (bytes
-    /// never travel in the scene delta — only a per-run font_id does).
+    /// never travel in the scene delta: only a per-run font_id does).
     fonts: FontResourceStore,
-    /// PER-NODE LAID-OUT TEXT CACHE (B.1) — the SPEED MECHANISM. The `render()`
+    /// PER-NODE LAID-OUT TEXT CACHE (B.1): the SPEED MECHANISM. The `render()`
     /// pre-pass `layout_text_nodes` lays out each `Kind::Text` node ONCE, keyed
     /// by node id, re-laying-out only when the node's text-input stamp (`version_of`)
     /// or layout box width changes; the per-tile paint walk reads it read-only
@@ -433,14 +433,14 @@ pub struct RenderState {
         std::collections::HashMap<u32, crate::render::animations::AnimationClip>,
     /// PRODUCTION phase-7 chrome mirror (7a.2): the decoded editor chrome
     /// (selection + handles, snap guides, marquee, hover, container labels,
-    /// remote cursors), pushed each frame via `set_chrome`. Skia-free — the 7a.3
+    /// remote cursors), pushed each frame via `set_chrome`. Skia-free: the 7a.3
     /// chrome pass projects + draws it as a screen-space pass. `Default` = empty
     /// chrome (nothing to draw).
     chrome: ChromeState,
     /// PRODUCTION canvas-background mirror (9b.5): the document's
     /// `canvasBackground` (page color + dot/grid color + pattern), pushed via
     /// `set_background`. Drives the screen-space background pass inside
-    /// `blit_visible` — the page color clear + the dot grid, painted BEHIND the
+    /// `blit_visible`: the page color clear + the dot grid, painted BEHIND the
     /// content tiles (the pixel grid is a separate OVER-content overlay pass).
     /// Empty until the host supplies the product-owned value through
     /// `set_background`; hosts must not render before then.
@@ -461,13 +461,13 @@ pub struct RenderState {
     resource_owner_generation: u64,
     resource_budget_revision: u64,
     /// MONOTONIC FRAME COUNTER (phase 8b.2): bumped once per `render()`. The LRU
-    /// timestamp on every cache entry — an asset/instance referenced by a visible
+    /// timestamp on every cache entry: an asset/instance referenced by a visible
     /// node this frame stamps its `last_used` to this value, so cross-pool
     /// eviction can shed the coldest (oldest `last_used`) off-screen entries
     /// first. Wraps at `u64::MAX` (~unreachable: 2^64 frames).
     frame_counter: u64,
     /// The per-pool `EvictionReport` from the most recent frame's cross-pool
-    /// eviction (phase 8b.2). Pure observability — read by the forced-eviction
+    /// eviction (phase 8b.2). Pure observability: read by the forced-eviction
     /// test to assert the priority ORDER (cold tiles/instances/images shed before
     /// near-statics, and instances/images before any visible tile). Default
     /// (all-zero) on a frame that stayed under the soft target.
@@ -478,13 +478,13 @@ pub struct RenderState {
     /// `render` reads only whether it is NON-EMPTY after paint and, if so, reports the
     /// frame `Partial` so the render-on-demand loop stays awake to drain the bakes over
     /// the next frames. The tiles are NOT re-dirtied (they were painted live this frame
-    /// — correct, just cache-less — and re-rastering giant settled-zoom tiles would
+    /// (correct, just cache-less) and re-rastering giant settled-zoom tiles would
     /// cost as much as the storm we're spreading). Empty on a frame that baked
     /// everything within budget (the common case). The ids are retained (rather than a
     /// bare count) so a future targeted re-raster could consume them if needed.
     deferred_bake_ids: Vec<u32>,
     /// BLOK 3.1: text nodes whose (re)layout the per-frame budget pushed past
-    /// this frame. Membership means "tiles may hold a TEXTLESS bake" — when the
+    /// this frame. Membership means "tiles may hold a TEXTLESS bake". When the
     /// node finally lays out, its tile range is re-dirtied. Pruned with the
     /// visible working set alongside `text_layout`.
     deferred_text_ids: std::collections::HashSet<u32>,
@@ -503,15 +503,15 @@ pub struct RenderState {
     pub(super) content_hash_recomputes_last: u32,
     /// HELD LOD FLAGS (8c.1). Updated once per `render()` from the viewport scale
     /// WITH per-threshold hysteresis (`next_lod_flags`), so the paint walk + the
-    /// chrome label pass read STABLE flags — a scale jittering at a threshold
+    /// chrome label pass read STABLE flags: a scale jittering at a threshold
     /// holds the prior flag instead of flipping every frame. Tile textures are
     /// invalidated only when tile content changes (currently shadow detail);
     /// label visibility is composed in chrome and text glyphs have no LOD cull.
     /// Seeded `lod_flags_for` at
     /// construction (no hysteresis on the first read), as `LodSystem` does in TS.
     lod_flags: LodFlags,
-    /// INTERACTION FAST-MODE — PRESENCE latch (B1). Set TRUE by `set_modifier*` (a
-    /// presence drag/resize/rotate/corner overlay) — the user is ACTIVELY
+    /// INTERACTION FAST-MODE: PRESENCE latch (B1). Set TRUE by `set_modifier*` (a
+    /// presence drag/resize/rotate/corner overlay): the user is ACTIVELY
     /// transforming a node, the legitimate fast-mode case. `render()` reads +
     /// clears it: a presence-latched frame engages fast-mode IMMEDIATELY (no
     /// magnitude / sustain gate), since a transform gesture is unambiguous intent.
@@ -521,9 +521,9 @@ pub struct RenderState {
     /// this flag prevents that work from restarting a gesture that already ended.
     /// A subsequent successful modifier setter cancels the terminal event.
     fast_presence_ended_this_frame: bool,
-    /// INTERACTION FAST-MODE — VIEWPORT motion latch (B1, flicker fix). Set TRUE by
+    /// INTERACTION FAST-MODE: VIEWPORT motion latch (B1, flicker fix). Set TRUE by
     /// `set_viewport` ONLY when the pan OR zoom delta this frame is SIGNIFICANT
-    /// (`FAST_MODE_PAN_DEVICE_PX` / `FAST_MODE_ZOOM_RATIO`) — a tiny nudge (1px pan,
+    /// (`FAST_MODE_PAN_DEVICE_PX` / `FAST_MODE_ZOOM_RATIO`): a tiny nudge (1px pan,
     /// a hair of zoom) does NOT set it. `render()` reads + clears it and feeds the
     /// SUSTAIN counter below; this gate is why blur/shadow no longer pop out on the
     /// slightest pan/zoom (the 64 `saveLayers` flips the profiler caught).
@@ -551,18 +551,18 @@ pub struct RenderState {
     /// `interacting` from the PREVIOUS `render()` frame (B1). On the FALLING edge
     /// (true → false: a gesture just settled) the visible tiles painted in fast-mode
     /// hold shadow/blur/AA-free pixels, so `render` re-dirties them to re-bake at
-    /// full fidelity — WITHOUT this, a pure pan or drag (no zoom-band crossing, so no
+    /// full fidelity: WITHOUT this, a pure pan or drag (no zoom-band crossing, so no
     /// settle reindex) would leave the degraded tiles cached indefinitely.
     was_interacting: bool,
     /// What composing and submitting a frame has recently cost (ms). Tile paint
-    /// stops this much before the frame deadline, so the frame — compose
-    /// included — ends inside its budget instead of a refresh late.
+    /// stops this much before the frame deadline, so the frame, compose
+    /// included, ends inside its budget instead of a refresh late.
     compose_reserve: ComposeReserve,
     /// What tiles and uploads have recently cost, and whether the last frame
     /// owed tiles it did not paint (`frame_admission`).
     admission: FrameAdmission,
     /// TEST-ONLY mirror of the LAST frame's `interacting` (fast-mode) decision (B1).
-    /// Lets a native test assert the engage-gating logic directly — robust against
+    /// Lets a native test assert the engage-gating logic directly: robust against
     /// tile-cache raster timing (the `save_layers` tally is only nonzero on frames
     /// that actually re-rasterize, which a cached-at-rest tile does not). Updated
     /// once per `render()` right after `interacting` is computed.
@@ -589,8 +589,8 @@ pub struct RenderState {
     /// each at-rest frame re-bakes every visible cached tile FRESH into
     /// `phantom_temp` (a clean 512² surface) and diffs it against the resident
     /// tile texture; the mismatched-pixel total is `FrameMetrics.phantom_pixels`.
-    /// Catches any "content on screen a clean render wouldn't produce" — trails,
-    /// ghosts, stale residue — that the scene/scale/content-hash metrics miss
+    /// Catches any "content on screen a clean render wouldn't produce" (trails,
+    /// ghosts, stale residue) that the scene/scale/content-hash metrics miss
     /// (they compare scene-to-stamp; this compares PIXELS). Off by default
     /// (the readback is costly); the profiler toggles it like `debug_tiles`.
     phantom_check: bool,
@@ -600,7 +600,7 @@ pub struct RenderState {
     phantom_temp: Option<Surface>,
     /// B.1a VARIANT-REFS CACHE: `variant_id → sorted referenced component-property
     /// def-ids` (`collect_referenced_defids`). This is a purely STRUCTURAL property
-    /// of each variant subtree — it changes ONLY on a delta (a node added/removed or
+    /// of each variant subtree. It changes ONLY on a delta (a node added/removed or
     /// a `componentPropertyRefs` edit), never on a pan/zoom. The variant-snapshot
     /// pre-pass recomputes it lazily gated on `variant_refs_dirty`, so a continuous
     /// zoom sweep (no deltas) reuses it and pays ZERO per-variant subtree walks on
@@ -638,8 +638,8 @@ pub struct RenderState {
     /// `time` of the current logical frame (every tile of it reads this one).
     program_time_s: f32,
     /// The host paused program animation (`set_programs_paused`): every
-    /// program draws its first frame — time 0, no pointer, a stateful fill's
-    /// first state — and nothing repaints on its own.
+    /// program draws its first frame (time 0, no pointer, a stateful fill's
+    /// first state) and nothing repaints on its own.
     programs_paused: bool,
     /// Animating program nodes on screen at the start of the current logical
     /// frame (see `program_live_visible` in `crate::metrics`). Non-zero keeps
@@ -708,13 +708,13 @@ impl RenderState {
 
     /// Construct a `RenderState` with an EXPLICIT VRAM budget (phase 8b.1). The
     /// budget drives two things at construction:
-    ///   * the Skia-LRU BACKSTOP — `ctx.set_resource_cache_limit(cap − headroom)`
+    ///   * the Skia-LRU BACKSTOP: `ctx.set_resource_cache_limit(cap − headroom)`
     ///     so Skia purges the textures IT owns (tiles, instance snapshots,
     ///     decoded images, text atlases) before the absolute byte ceiling, the
     ///     guarantee we never OOM. NOTE: Skia's LRU is age-based and does NOT
-    ///     honor app cross-pool priority (text > image > instance > tile) — that
+    ///     honor app cross-pool priority (text > image > instance > tile). That
     ///     explicit eviction is 8b.2; this backstop only enforces the cap.
-    ///   * the tile-pool SUB-budget — the tile texture pool is built from
+    ///   * the tile-pool SUB-budget: the tile texture pool is built from
     ///     `budget.tile_pool_bytes()` (≤50% of the cap), so on a tighter (iPad)
     ///     cap the tile pool shrinks and can't crowd out the other pools.
     pub fn with_budget(
@@ -725,14 +725,14 @@ impl RenderState {
     ) -> Self {
         // SKIA-LIMIT BACKSTOP. Cap the resource cache below the absolute ceiling
         // so Skia's own LRU keeps total VRAM under budget under pressure. This is
-        // the OOM guard, not the policy — see the doc comment above.
+        // the OOM guard, not the policy; see the doc comment above.
         ctx.set_resource_cache_limit(budget.skia_cache_limit_bytes());
 
         // GANESH SHADER WARM-UP (8f.1). Draw a tiny offscreen frame of the common
         // shape families NOW, at construction, so Ganesh JIT-compiles their GPU
         // programs during load (off the loading screen) instead of during the
         // user's first pan/zoom/edit (20–200 ms/shader of jank at the worst
-        // moment, esp. WebGL). Draws to a throwaway scratch surface only — the
+        // moment, esp. WebGL). Draws to a throwaway scratch surface only: the
         // real screen + the first real frame are untouched (proven byte-identical
         // by a golden test). The bundled `FontStore` supplies the glyph warm draw;
         // it is then moved into `fonts` below (no second construction). Best-effort
@@ -833,7 +833,7 @@ impl RenderState {
             content_hash_recomputes_last: 0,
             last_eviction: EvictionReport::default(),
             // Seed from the initial viewport with NO hysteresis (the first read),
-            // so the first frame's tiles bake against the correct LOD — e.g. a
+            // so the first frame's tiles bake against the correct LOD, e.g. a
             // restored far-zoom-out viewport. Mirrors LodSystem.init in TS.
             lod_flags: lod_flags_for(viewport.scale),
             // INTERACTION FAST-MODE (B1): start at rest (no motion, fully idle), so
@@ -912,7 +912,7 @@ impl BleedScratches {
     }
 
     /// The scratch for `bucket` (one of `BLEED_BUCKETS`), allocating on first
-    /// use. `None` on GPU alloc failure — the caller falls back to the direct
+    /// use. `None` on GPU alloc failure: the caller falls back to the direct
     /// tile bake (a possible faint blur seam beats a skipped tile).
     pub(super) fn get(
         &mut self,
@@ -944,7 +944,7 @@ impl BleedScratches {
 }
 
 /// Allocate a budgeted, top-left-origin RGBA8888-premul GPU render target of
-/// `w × h` device px. `None` on a GPU allocation failure — every caller degrades
+/// `w × h` device px. `None` on a GPU allocation failure: every caller degrades
 /// gracefully (the render thread never panics; the bleed scratch is the lone
 /// `expect`, at construction). A FREE function by design, NOT a `&self` method:
 /// the snapshot / tile bake callers invoke it inside a `get_or_bake` closure that

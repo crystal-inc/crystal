@@ -775,7 +775,7 @@ describe('WebWorkspacePreviewRenderer', () => {
       mimeType: 'image/jpeg',
     });
     expect(fixture.host.rasterExport._export_step).toHaveBeenCalledTimes(3);
-    // The take is the cancel too — taking mid-job would drop the bake.
+    // The take is the cancel too: taking mid-job would drop the bake.
     expect(fixture.host.rasterExport._export_take).toHaveBeenCalledTimes(1);
   });
 
@@ -783,7 +783,7 @@ describe('WebWorkspacePreviewRenderer', () => {
     const fixture = createFixture();
     fixture.host.rasterExport._export_step.mockReturnValue(1);
     // The only writer is the `schedule` callback below, and the compiler cannot
-    // see that it ever runs — so a bare token stays narrowed to `null` at
+    // see that it ever runs, so a bare token stays narrowed to `null` at
     // every read here and `step?.()` becomes a call on `null`. Reading through a
     // function returns the declared union instead of a narrowing, and the
     // take-then-clear it wraps is what this test does twice anyway.
@@ -853,7 +853,7 @@ describe('WebWorkspacePreviewRenderer', () => {
 
   it('abandons the bake in flight on destroy instead of stepping it out', async () => {
     const fixture = createFixture();
-    // A bake with steps left to spend — each one a macrotask that a hidden tab
+    // A bake with steps left to spend: each one a macrotask that a hidden tab
     // clamps to ~1 s. `destroy` must not wait them out while holding a WebGL
     // context and a WASM heap; addressed cancellation is O(1).
     fixture.host.rasterExport._export_step.mockReturnValue(1);
@@ -872,7 +872,7 @@ describe('WebWorkspacePreviewRenderer', () => {
 
     expect(fixture.host.rasterExport._export_take).toHaveBeenCalledTimes(1);
     expect(fixture.host.teardown).toHaveBeenCalledOnce();
-    // The abandoned steps are never spent — the teardown did not drain them, and
+    // The abandoned steps are never spent: the teardown did not drain them, and
     // the macrotask that would have run the next one is gone.
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -881,7 +881,7 @@ describe('WebWorkspacePreviewRenderer', () => {
 
   it('abandons a bake that only reaches the scheduler after destroy', async () => {
     // The OTHER teardown window: `destroy` runs while the bake is still in its
-    // async set-up, so there is no pending step for it to abandon — the step
+    // async set-up, so there is no pending step for it to abandon, the step
     // arrives afterwards. `ensureHost`'s warm path has no destroyed check (the
     // cold path does), so a warm context is what opens it, and it is the common
     // case: the dashboard bakes one card after another through one host.
@@ -892,7 +892,7 @@ describe('WebWorkspacePreviewRenderer', () => {
       fixture.host.rasterExport._export_step.mock.calls.length;
 
     // Hold the next bake inside its set-up, so `destroy` lands while it is past
-    // the queue and short of the export — the window, pinned rather than raced.
+    // the queue and short of the export: the window, pinned rather than raced.
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;

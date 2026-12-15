@@ -1,0 +1,198 @@
+A component is a design you build once and reuse. Every copy you place is an instance: it looks like the component and follows it, so when you change the component, every instance changes with it.
+
+Use components for anything that repeats: buttons, inputs, list rows, cards, navigation bars. An instance can still differ where it needs to, with its own label, a different variant or a hidden icon, without losing its link to the component.
+
+## How components work
+
+A few terms come up throughout this page:
+
+| Term              | Meaning                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **Component**     | The source design. Its outline and icons are purple on the canvas and in the layers list.                          |
+| **Variant**       | One version of a component, such as Primary and Secondary, or Default and Hover. Every component has at least one. |
+| **Component set** | The container that holds a component's variants side by side.                                                      |
+| **Instance**      | A copy placed in your design that follows the component.                                                           |
+| **Override**      | A change you make on one instance, such as new text or a different fill.                                           |
+| **Property**      | A setting the component offers its instances: a variant choice, a switch, a text, or a nested component.           |
+
+<Figure
+  id='component-set-canvas'
+  alt='A component set named Button selected on the canvas with a purple outline, 248 by 91, containing two variants that both read Continue: a black Primary button and a light grey Secondary button.'
+  caption='A Button component with two variants, Primary and Secondary, inside its component set.'
+/>
+
+## Create a component
+
+<Steps>
+
+1. Select a frame, or the layers you want to reuse.
+2. Press <Kbd keys='⌘ ⌥ K' />, or click **Create component** beside the layer's name at the top of the properties panel.
+
+</Steps>
+
+A single frame or group becomes the component in place. Any other selection, such as one shape or several loose layers, is wrapped in a new frame first, and that frame becomes the component.
+
+You can't make a component from a selection that includes an existing component, an instance, or a layer inside a component.
+
+### Turn a component back into layers
+
+Click **Remove component** in the same place. You can only do this once the component has no instances left: the button's tooltip tells you how many there are. Delete or detach them first.
+
+## Place an instance
+
+Open the **Components** panel on the left side of the editor. It lists every component in the file, with how many instances each one has, or **Unused**.
+
+<Figure
+  id='components-panel'
+  alt='The Components panel: a Search components field, a section named after the file, Example 1, listing Button with 2 instances, and a Shared section with All files and This project.'
+  caption='The Components panel lists the file’s components and how often each is used.'
+/>
+
+- **Drag** a component onto the canvas to place an instance where you drop it.
+- **Click its +** (**Insert instance**) to add an instance.
+- **Click its name** to go to the component on the canvas.
+
+You can also copy a variant on the canvas and paste it: the paste is an instance of that variant. Copying a whole component set pastes a new, separate component instead.
+
+### Organize the panel
+
+Type in **Search components** to filter by name. Click **New folder** to make a folder, then drag components into it. Drag a component onto the file's own name to take it out of every folder. Right-click a component for **Go to main component**, **Insert instance** and **Rename**. Right-click a folder to rename or delete it, or to make a folder inside it.
+
+<Callout kind='note' title='Sharing between files is coming'>
+  The **Shared** group lists **All files** and your project, but sharing
+  components between files is not available yet. Dropping a component there
+  shows a notice and changes nothing.
+</Callout>
+
+## Change an instance
+
+Select the instance and edit it as you would any layer: change a text, a fill, an effect, a layer's visibility. Each edit is an override. It belongs to this instance only, and everything you didn't change still follows the component.
+
+When the component has properties, the **Component** section of the instance's properties panel shows them.
+
+<Figure
+  id='instance-panel'
+  alt='The properties panel for an instance named Button inside Sign-in dialog. The Component section shows a Button component picker and a Style dropdown set to Primary. Below it, the Layout section shows W Hug, H Hug, horizontal layout, gap 10 and padding 12 and 12.'
+  caption='An instance of Button. The Style menu switches between the component’s variants.'
+/>
+
+| Control                  | What it does                                                                              |
+| ------------------------ | ----------------------------------------------------------------------------------------- |
+| Component picker         | Swaps the instance for a different component.                                             |
+| Variant menus            | One menu per variant property, such as **Style**. Picks which variant the instance shows. |
+| **Variant**              | Shown instead when the component's variants have no properties. Lists them by name.       |
+| Text properties          | A field per text the component exposes. Type to replace it on this instance.              |
+| Boolean properties       | A switch per layer the component lets you show or hide.                                   |
+| Instance swap properties | A menu per nested component you can exchange, such as an icon.                            |
+| **Go to Component**      | The arrow in the section header. Takes you to the component, on whichever page it lives.  |
+
+## Reset overrides
+
+Click **Instance options** (the **⋯** beside the layer's name at the top of the properties panel):
+
+- **Reset instance** clears every override on the instance.
+- **Reset specific changes** lists each override so you can reset just one.
+- On a layer inside an instance, the same menu offers **Reset layer**.
+
+With several instances selected, **Instance options** appears beside the panel header and acts on all of them.
+
+<Callout kind='warning' title='Overridden lists stop following'>
+  Once you change the fills or effects of an instance, later changes to that
+  list on the component no longer reach the instance. Reset the override to pick
+  them up again.
+</Callout>
+
+## Detach an instance
+
+Press <Kbd keys='⌘ ⌥ B' />, or choose **Detach instance** from **Instance options**. The instance becomes ordinary layers that look the same but no longer follow the component. Detach when a copy needs to go its own way; otherwise prefer overrides, which keep the link.
+
+## Add variants
+
+Variants are versions of the same component, such as sizes, states or styles.
+
+<Steps>
+
+1. Select the component, or one of its variants.
+2. In the **Component** section, click **+** (**Add to component**) and choose **Variant**.
+3. Edit the new variant on the canvas. Give it a clear name in the layers list.
+
+</Steps>
+
+The **Variants** list in the Component section shows every variant. Click one to select it.
+
+### Turn variant names into properties
+
+To get a menu per dimension on instances, like **Style** and **Size**, name each variant with property and value pairs separated by commas:
+
+```text
+Style=Primary, Size=Large
+Style=Secondary, Size=Large
+Style=Primary, Size=Small
+```
+
+Then select the component set and click **Create variant properties** under its variants list. Crystal reads the names once and creates one property per name before the `=`. Instances then show a menu for each.
+
+## Add boolean, text and instance swap properties
+
+Properties let an instance change specific parts of the component without overriding by hand.
+
+<Steps>
+
+1. Select the component or one of its variants.
+2. Click **+** (**Add to component**) in the **Component** section and choose **Boolean property**, **Text property** or **Instance swap property**. The new property is named **Property 1**, **Property 2** and so on, with its name ready to type over.
+3. Set its default in the **Properties** list below the variants.
+4. Select the layer inside the component the property should control, and connect it in its properties panel (see the table below).
+
+</Steps>
+
+| Property type              | Connect it on                      | Using                                                | On an instance                         |
+| -------------------------- | ---------------------------------- | ---------------------------------------------------- | -------------------------------------- |
+| **Boolean property**       | Any layer in the component         | **Apply boolean property** in **Component Property** | A switch that shows or hides the layer |
+| **Text property**          | A text layer in the component      | **Apply text property** in **Component Property**    | A field that replaces the text         |
+| **Instance swap property** | A nested instance in the component | **Instance swap** in its **Component** section       | A menu of components to swap in        |
+
+**Instance swap property** is only available once the file has a component to swap in.
+
+To remove a property, click **Delete property** beside it in the **Properties** list.
+
+## Keyboard shortcuts
+
+On Windows and Linux, use Ctrl for ⌘ and Alt for ⌥.
+
+| Action           | Keys                 |
+| ---------------- | -------------------- |
+| Create component | <Kbd keys='⌘ ⌥ K' /> |
+| Detach instance  | <Kbd keys='⌘ ⌥ B' /> |
+
+## Troubleshooting
+
+### Remove component is greyed out
+
+The component still has instances. Hover the button to see how many. Delete or detach them, then try again.
+
+### I can't create a component from my selection
+
+The selection includes an instance, a component, or a layer that's already inside a component. Select only ordinary layers.
+
+### My instance doesn't pick up a change to the component
+
+The instance overrides that property. If it's a fill or effect, the whole list is overridden. Open **Instance options** and use **Reset specific changes** to reset just that change, or **Reset instance** to reset everything.
+
+### Instance swap property is disabled in the menu
+
+The file has no component to swap in yet. Create the component you want to offer, such as an icon, then add the property.
+
+### Pasting gave me a copy of the component instead of an instance
+
+You copied the whole component set. Copy one of its variants instead, or drag the component in from the **Components** panel.
+
+## Where next?
+
+<Related
+  pages={[
+    'editor/frames-and-auto-layout',
+    'editor/design-tokens',
+    'editor/programs',
+    'agents/crystal-format',
+  ]}
+/>

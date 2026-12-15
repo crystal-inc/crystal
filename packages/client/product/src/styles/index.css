@@ -64,7 +64,7 @@
   --color-canvas-dot: var(--canvas-dot);
   --color-white: var(--white);
 
-  /* App chrome — the flat, OPAQUE surfaces the docked desktop shell is
+  /* App chrome: the flat, OPAQUE surfaces the docked desktop shell is
      built from (shell frame, panel cards, control tiles, the inverted zoom
      module). Deliberately a separate family from `--surface-*`, which is the
      translucent glass stack: this chrome never frosts. */
@@ -101,7 +101,7 @@
     ui-sans-serif, system-ui, 'Helvetica Neue', sans-serif;
   --font-display: 'Gabarito', 'Inter', ui-sans-serif, sans-serif;
 
-  /* UI text scale — the SINGLE source for chrome font
+  /* UI text scale: the SINGLE source for chrome font
      sizes. Tailwind v4 turns each `--text-*` into a `text-<name>` utility, so
      labels stay equal by using the token, NEVER a bespoke pixel value.
        property-label (9) inspector field labels
@@ -110,7 +110,7 @@
        section-label (12) section headers
        menu-item     (14) navigation rows
        title         (14) titles / buttons / emphasis
-     Display tiers for the rare big text — also tokenised so no loose value ever
+     Display tiers for the rare big text, also tokenised so no loose value ever
      leaks back in:
        display    (24) ← 22, 24 (text-2xl)
        display-lg (64) ← hero empty-state */
@@ -130,7 +130,7 @@
   --spacing-control: 28px;
 
   /* Properties-panel right gutter: the reserved column for a row's auxiliary
-     buttons (a constraints toggle, remove, add, run…). This is the MIN width —
+     buttons (a constraints toggle, remove, add, run…). This is the MIN width:
      one `size-5` icon slot, reserved whether a button is there or not. A second
      button grows the gutter one more slot (Field's flex content shrinks to
      match), so one-button rows all line up and two-button rows all line up. */
@@ -201,7 +201,7 @@
   }
 
   /* A design tool is pointed at, not read. Every surface here is a target for a
-     drag — a layer row, a panel label, a toolbar, the canvas itself — and a
+     drag (a layer row, a panel label, a toolbar, the canvas itself) and a
      drag that begins a millimetre off its handle would otherwise sweep a blue
      selection across the panel instead of moving the thing under the cursor.
      Selection is therefore off by default and restored only where the user is
@@ -211,7 +211,7 @@
      `@repo/shared` (INPUT / TEXTAREA / SELECT plus a live
      contenteditable, which is what the canvas ProseMirror editor mounts), so
      the two statements of "this is a text-entry surface" cannot drift apart.
-     `contenteditable="false"` is deliberately NOT restored — it is markup that
+     `contenteditable="false"` is deliberately NOT restored. It is markup that
      turns editing OFF.
 
      In `@layer base`, so a region holding prose someone would reasonably copy
@@ -243,11 +243,6 @@
   }
 }
 
-[data-space-dock-hit] {
-  border-color: transparent;
-}
-
-[data-space-dock-hit]::after,
 [data-chat-file-drop-active]::after {
   content: '';
   position: absolute;
@@ -258,11 +253,6 @@
   background-color: color-mix(in srgb, var(--selection) 6%, transparent);
 }
 
-[data-space-dock-hit]::after {
-  inset: -1px;
-  z-index: 1;
-}
-
 [data-chat-file-drop-active]::after {
   /* The adjacent canvas already contributes the gap on the left. */
   inset: var(--chat-drop-inset) var(--chat-drop-inset) var(--chat-drop-inset) 0;
@@ -270,65 +260,12 @@
   border-radius: var(--chat-drop-radius);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .space-dock-card-enter {
-    animation: space-dock-card-enter 180ms ease-out both;
-  }
-
-  @keyframes space-dock-card-enter {
-    from {
-      opacity: 0;
-      transform: scale(0.88);
-    }
-
-    65% {
-      opacity: 1;
-      transform: scale(1.025);
-    }
-
-    to {
-      transform: none;
-    }
-  }
-
-  [data-space-pane-arriving] > [data-panel-space-tab-strip] {
-    animation: space-pane-chrome-enter 240ms var(--motion-ease-out) both;
-  }
-
-  [data-space-pane-arriving] > [data-canvas-opening]::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 30;
-    pointer-events: none;
-    border-radius: inherit;
-    background: var(--space-pane-background);
-    animation: space-pane-cover-enter 240ms var(--motion-ease-out) both;
-  }
-
-  @keyframes space-pane-chrome-enter {
-    from {
-      opacity: 0.22;
-      scale: 0.98;
-    }
-  }
-
-  @keyframes space-pane-cover-enter {
-    from {
-      opacity: 0.78;
-    }
-
-    to {
-      opacity: 0;
-    }
-  }
-}
 
 /* The editor chrome's entrance, played once when an opening file becomes the
    editor (`useEditorChromeEntrance`). The shell carries the phase; each piece
    of chrome names the edge it enters from. Only opacity and transform move, on
-   the chrome itself — never on an ancestor of the canvas pane or of anything
-   the shell measures — so the canvas keeps its box and nothing reflows. The
+   the chrome itself (never on an ancestor of the canvas pane or of anything
+   the shell measures) so the canvas keeps its box and nothing reflows. The
    titlebar only fades: its active tab is measured to draw the tab's bridge. */
 @media (prefers-reduced-motion: no-preference) {
   [data-editor-chrome-entrance] [data-editor-chrome-enter] {
@@ -463,7 +400,7 @@
   --accent-hover: #6a49e3;
   --accent-foreground: #ffffff;
 
-  /* AI accent — pink, dedicated to AI-only surfaces. */
+  /* AI accent: pink, dedicated to AI-only surfaces. */
   --ai: #dc8fe8;
   --ai-hover: #c870e0;
 
@@ -515,7 +452,7 @@
   --avatar-color-8: #8e4ec6;
   --avatar-foreground: #ffffff;
   /* The soft shadow the editor's white card and its connected tab cast onto
-     the shell — the strongest layer's colour; `ContourStroke` adds fainter,
+     the shell: the strongest layer's colour; `ContourStroke` adds fainter,
      wider ones and keeps all of them off the card itself. */
   --app-work-surface-contour: rgba(0, 0, 0, 0.018);
   /* The same falloff as a box shadow, for a raised control on the shell that
@@ -529,7 +466,6 @@
       color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
   --app-toolbar-active-bg: #f1f1f1;
   --page-group-bg: var(--panel-input-bg);
-  --workspace-tab-group-bg: var(--app-surface-bg);
   --page-tab-hover-bg: color-mix(
     in srgb,
     var(--foreground) 4%,
@@ -553,7 +489,7 @@
   --page-group-orange: #e2703a;
   --page-group-purple: #7c5bf5;
 
-  /* Floating containers (`@repo/ui-kit/containers/FloatingContainer`) — the
+  /* Floating containers (`@repo/ui-kit/containers/FloatingContainer`): the
      opaque cards that sit above the canvas. `inverted` is a contrast tone, not
      a theme: it stays dark here and light under `.dark`. */
   --floating-bg: var(--app-surface-bg);
@@ -562,16 +498,16 @@
   --floating-inverted-fg: var(--app-inverted-foreground);
   --floating-shadow: var(--app-surface-shadow);
 
-  /* App chrome (light) — see the `--color-app-*` block in @theme. */
+  /* App chrome (light); see the `--color-app-*` block in @theme. */
   --app-shell-bg: #f2f2f2;
   --app-surface-bg: #ffffff;
   --app-control-bg: #f3f3f3;
-  /* The container a split work surface's panes sit in — and the tab merged
+  /* The container a split work surface's panes sit in, and the tab merged
      into it. A breath off the white bar, so the container still reads. */
   --app-split-tray-bg: #ffffff;
-  /* color.bg.subtle — a raised card inside a tray (a pane's active tab). */
+  /* color.bg.subtle: a raised card inside a tray (a pane's active tab). */
   --app-subtle-bg: #fafafa;
-  /* shadow.raised — a surface lifted off a white one (the chat's prompt). */
+  /* shadow.raised: a surface lifted off a white one (the chat's prompt). */
   --app-raised-shadow:
     0 0 1px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08),
     0 6px 16px -2px rgb(0 0 0 / 0.06);
@@ -594,7 +530,7 @@
 
   /* Glass */
   --glass-bg: rgba(255, 255, 255, 0.55);
-  /* RGB triplet (space-separated, no commas) of the glass surface — used by
+  /* RGB triplet (space-separated, no commas) of the glass surface: used by
      the `<Glass opacity={…}>` prop to override the alpha at the callsite via
      `rgb(var(--glass-surface-rgb) / <opacity>)`. */
   --glass-surface-rgb: 255 255 255;
@@ -613,14 +549,14 @@
   --panel-separator: rgba(0, 0, 0, 0.05);
   --panel-input-bg: rgba(0, 0, 0, 0.03);
 
-  /* Constraints glyph — cool-neutral idle tone: --foreground biased ~18% toward
+  /* Constraints glyph (cool-neutral idle tone): --foreground biased ~18% toward
      --primary so inactive pins read as slate, not flat grey. The glyph tints
      from this via color-mix at three strengths (arm 25 / cap 50 / dot 58%);
      active pins use --foreground. Flat hex per theme (light here, inverted in
      .dark) so the icon needs only single-level color-mix, never nested. */
   --constraint-idle: #171e3c;
 
-  /* Scrollbar (light) — the label greys, so a thumb reads like the chrome's
+  /* Scrollbar (light): the label greys, so a thumb reads like the chrome's
      own secondary text rather than a system control. */
   --scrollbar-thumb: color-mix(in srgb, var(--foreground) 14%, transparent);
   --scrollbar-thumb-hover: color-mix(
@@ -647,7 +583,7 @@
 }
 
 /*
- * Primary selected-pill — gradient + soft glow + inset highlight.
+ * Primary selected-pill: gradient + soft glow + inset highlight.
  * Single source of truth for the "selected toolbar tool" look. Reuse
  * wherever a control surface should communicate "active, primary action":
  * toolbar buttons (Button.tsx, Menu.tsx), status badges (SetRow Active),
@@ -659,13 +595,13 @@
   color: var(--primary-foreground);
 }
 
-/* Toolbar-only — adds soft glow + inset highlight on top of primary-pill. */
+/* Toolbar-only: adds soft glow + inset highlight on top of primary-pill. */
 .primary-pill-glow {
   box-shadow: var(--primary-shadow);
 }
 
 /*
- * Constraints pin — a transparent hit target laid over each arm (and the centre)
+ * Constraints pin: a transparent hit target laid over each arm (and the centre)
  * of the constraints glyph. The glyph beneath shows state; this only captures
  * the click and washes a soft primary tint on hover, so the clickable zone reads
  * without recolouring the glyph.
@@ -687,7 +623,7 @@
  * of the thumb, so the thumb reads as 4px but stays easy to grab.
  * `.scrollbar-themed` (ScrollArea) is now just this default.
  *
- * WebKit and Chromium draw the `::-webkit-scrollbar` parts — but Chromium
+ * WebKit and Chromium draw the `::-webkit-scrollbar` parts, but Chromium
  * ignores them on any element that sets `scrollbar-width`/`scrollbar-color`,
  * so the standard properties are given only where those parts do not exist.
  */
@@ -741,7 +677,7 @@
   --accent-hover: #b199ff;
   --accent-foreground: #101010;
 
-  /* AI accent — pink, slightly cooler for dark mode. */
+  /* AI accent: pink, slightly cooler for dark mode. */
   --ai: #e29aed;
   --ai-hover: #f1b0ff;
 
@@ -792,7 +728,6 @@
   --app-switch-thumb-off: #f4f4f4;
   --app-switch-thumb-on: #252525;
   --page-group-bg: var(--panel-input-bg);
-  --workspace-tab-group-bg: var(--app-surface-bg);
   --page-tab-hover-bg: color-mix(
     in srgb,
     var(--foreground) 4%,
@@ -811,7 +746,7 @@
   --page-group-orange: #f08a5c;
   --page-group-purple: #9b7fff;
 
-  /* App chrome (dark) — the Crystal UI Dark tokens, the same scale as the
+  /* App chrome (dark): the Crystal UI Dark tokens, the same scale as the
      dashboard: the shell and the panels are gray.900 (`color.bg.app`,
      `color.bg.surface`), the canvas stays `color.bg.canvas` (gray.850, see
      DARK_WORK_SURFACE_COLOR), the tray holding it is a step lighter
@@ -864,7 +799,7 @@
      visible on the dark panel; the same arm/cap/dot color-mix ratios apply. */
   --constraint-idle: #d3dbf5;
 
-  /* Scrollbar (dark) — distinct from the input surface so the thumb stays visible. */
+  /* Scrollbar (dark): distinct from the input surface so the thumb stays visible. */
   --scrollbar-thumb: rgba(255, 255, 255, 0.24);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.35);
   --scrollbar-thumb-active: rgba(255, 255, 255, 0.45);

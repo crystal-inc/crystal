@@ -82,7 +82,7 @@ describe('editor held frame capture', () => {
     );
   });
 
-  it('FRAME-CAPTURE-001 — held pixels reveal content before one-step hierarchy settlement', async () => {
+  it('FRAME-CAPTURE-001: held pixels reveal content before one-step hierarchy settlement', async () => {
     await harness.app.prepareScenario('empty', {
       viewport: { x: 0, y: 0, scale: 1 },
     });
@@ -172,7 +172,7 @@ describe('editor held frame capture', () => {
       viewportX: 0,
     },
   ] as const) {
-    it(`FRAME-CAPTURE-002 — ${captureCase.target} paints identically in the first settled frame`, async () => {
+    it(`FRAME-CAPTURE-002: ${captureCase.target} paints identically in the first settled frame`, async () => {
       await harness.app.prepareScenario(
         'component-instance-property-overrides',
         {

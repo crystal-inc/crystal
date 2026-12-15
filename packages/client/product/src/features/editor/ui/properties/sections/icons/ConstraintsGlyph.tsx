@@ -1,7 +1,7 @@
 import type { ConstraintEdgeStates } from '../constraintEdgeStates';
 
 // Both tones follow the surrounding text colour, so the glyph reads on any
-// surface it sits on — the foreground in the widget, white on an active toggle.
+// surface it sits on: the foreground in the widget, white on an active toggle.
 // The idle parts are faded as ONE group, so the glyph reads flat: crossing
 // arms, caps and the dot do not darken where they overlap.
 const ACTIVE = 'currentColor';
@@ -14,12 +14,12 @@ type Part =
   | { readonly kind: 'dot' };
 
 /**
- * The constraints glyph — two crossing arms (centre → each edge), a
+ * The constraints glyph: two crossing arms (centre → each edge), a
  * perpendicular cap at every edge, and a centre dot. A part is the panel
  * foreground when its edge/centre is active, else one flat idle tone, all at
  * one stroke width. Pure visual, driven entirely by the edge-active flags, so
- * every surface that shows constraints — the small toggle and the big
- * interactive widget — renders ONE geometry and can't drift.
+ * every surface that shows constraints, the small toggle and the big
+ * interactive widget, renders ONE geometry and can't drift.
  */
 export function ConstraintsGlyph({
   startH,

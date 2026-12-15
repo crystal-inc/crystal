@@ -333,10 +333,7 @@ function Turn({
               role={turn.outcome.severity === 'error' ? 'alert' : undefined}
               className='min-w-0 text-title leading-6 text-foreground'
             >
-              <TextWithLinks
-                text={turn.outcome.message}
-                external={turn.outcome.severity === 'error'}
-              />
+              <TextWithLinks text={turn.outcome.message} />
             </p>
           ) : null}
           {activity.finalMessage ? (
@@ -746,7 +743,7 @@ function ChildCard({
       <div className='mt-2 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2 text-label leading-5 text-foreground-secondary'>
         {!timeline && item.status === 'failed' && item.statusLabel ? (
           <p>
-            <TextWithLinks text={item.statusLabel} external />
+            <TextWithLinks text={item.statusLabel} />
           </p>
         ) : null}
         {item.brief ? (
@@ -849,10 +846,7 @@ function ToolCard({
           ) : null}
         </>
       ) : (
-        <TextWithLinks
-          text={item.detail}
-          external={item.detailSeverity === 'error' || item.status === 'failed'}
-        />
+        <TextWithLinks text={item.detail} />
       )}
     </InlineNotice>
   ) : null;

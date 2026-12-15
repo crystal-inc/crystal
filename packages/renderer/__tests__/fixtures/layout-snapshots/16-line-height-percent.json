@@ -1,6 +1,6 @@
 {
   "id": "16-line-height-percent",
-  "description": "Percent line-height — resolves against the run fontSize.",
+  "description": "Percent line-height: resolves against the run fontSize.",
   "fragmentJson": {
     "type": "doc",
     "content": [

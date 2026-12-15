@@ -41,6 +41,7 @@ import type { SharedEngineContext } from '../core/EnginePlugin';
 import {
   pastedPosition,
   planPasteDestination,
+  pasteTargetInView,
   resolvePasteTarget,
   type PasteContext,
 } from '../interactions/helpers/pastePlacement';
@@ -53,7 +54,7 @@ import {
 /**
  * In-memory clipboard for canvas-node copy. The system clipboard is
  * actively cleared on canvas copy (see `ClipboardHandler.onCopy`), so it
- * can't carry our node snapshot — we keep an independent authored clone here.
+ * can't carry our node snapshot. We keep an independent authored clone here.
  * Paste falls back to this buffer whenever the OS clipboard has no usable
  * external content.
  *
@@ -61,7 +62,7 @@ import {
  * text content to the OS clipboard (text/plain) so external apps can
  * paste it. Multi-element copy + SVG export to text/html is also a
  * future step. Until then, copying canvas elements means
- * "internal-only" — pasting into another app gets nothing useful.
+ * "internal-only", pasting into another app gets nothing useful.
  */
 export type InternalClipboardItem =
   | {
@@ -308,7 +309,7 @@ export async function handleDelete(
 
   for (const id of locksToClear) context.state.clearLock(id);
   // One selection write for the whole deletion. Deselecting id by id replaces
-  // the selection once per removed node, and every replacement is observed —
+  // the selection once per removed node, and every replacement is observed:
   // quadratic in the size of what was deleted.
   const deletedKeys = new Set(
     deletionIds.map((id) => sceneTargetKey(nodeSceneTarget(id))),
@@ -402,14 +403,14 @@ export async function handleBooleanOp(
 }
 
 /**
- * Place fresh clones of the captured source snapshots in the graph — the "internal
+ * Place fresh clones of the captured source snapshots in the graph: the "internal
  * paste" half of Cmd+V (the other half is external content like SVG
  * markup / images, handled by `ClipboardHandler.onPaste`).
  *
  * Variant → instance, ComponentSet → deep clone, others → deep clone.
  * Where each copy lands follows the selection at paste time (`context`):
  * INTO one selected container, directly AFTER a selected layer, or back where
- * its source sat — see `resolvePasteTarget` / `planPasteDestination`. Every
+ * its source sat; see `resolvePasteTarget` / `planPasteDestination`. Every
  * destination passes `canAcceptChildInGraph` before it is written. Returns the
  * ids of the new primary roots so the caller can update selection. Imported
  * companion definitions are placed with their primary root and stay unselected.
@@ -435,7 +436,17 @@ export function pasteInternalClipboard(
         : [],
     ),
   );
-  const target = resolvePasteTarget(graph, paste.selectedIds, sourceIds);
+  const subtrees = items.filter((item) => item.kind === 'subtree');
+  const target = pasteTargetInView(
+    graph,
+    resolvePasteTarget(graph, paste.selectedIds, sourceIds),
+    paste.viewport,
+    subtrees.flatMap((item) =>
+      item.companionOfRootId === undefined && item.nodes[0]
+        ? [{ node: item.nodes[0], parentId: item.destinationParentId }]
+        : [],
+    ),
+  );
   // The previously pasted root, so the next item lands after it rather than
   // between the anchor and it.
   let previousRootId: string | null = null;
@@ -448,14 +459,13 @@ export function pasteInternalClipboard(
   const newIds: string[] = [];
   /** The sources and every pasted root so far: never absorbed by a copy. */
   const excludedFromAbsorption = new Set<string>(sourceIds);
-  // Track every clone id created in this paste — roots AND descendants —
+  // Track every clone id created in this paste, roots AND descendants,
   // so the cleanup pass at the end can sweep degenerate child clones too,
   // not just the top-level roots. Without this, an empty text node nested
   // inside a pasted frame would persist past the paste action.
   const allCloneIds: string[] = [];
   const selectedCloneIds = new Set<string>();
   const placedRoots = new Map<string, { source: BaseNode; clone: BaseNode }>();
-  const subtrees = items.filter((item) => item.kind === 'subtree');
   const snapshotById = new Map(
     subtrees.flatMap((item) =>
       item.nodes.map((node) => [node.id, node] as const),
@@ -475,7 +485,7 @@ export function pasteInternalClipboard(
   let subtreeIndex = 0;
 
   // One graph batch for the whole paste: written node by node, every insert
-  // was its own transaction — an observer pass, a re-sorted sibling order and
+  // was its own transaction; an observer pass, a re-sorted sibling order and
   // a scene publication per node, which made a large paste quadratic. Reads
   // inside the batch see its earlier writes.
   graph.batchUpdate(() =>
@@ -602,10 +612,10 @@ export function pasteInternalClipboard(
     }, 'collision-only'),
   );
 
-  // Cleanup any degenerate clone (empty text doc, zero-size shape) — applied
+  // Cleanup any degenerate clone (empty text doc, zero-size shape): applied
   // across the FULL clone set, not just the paste roots. `maybeCleanupNode`
   // no-ops on ids that have already disappeared (a removeNode call upstream
-  // is recursive), so the order here doesn't matter — the descendants-of-
+  // is recursive), so the order here doesn't matter: the descendants-of-
   // already-removed-parents case folds into a free no-op.
   const updatedGraph = context.state.getGraph();
   updatedGraph.batchUpdate(() => {
@@ -625,7 +635,7 @@ export function pasteInternalClipboard(
 }
 
 /**
- * A pasted absorber (a section) takes in the siblings it lands over — but never
+ * A pasted absorber (a section) takes in the siblings it lands over, but never
  * the original it was copied from, nor another copy of this same paste: a
  * paste lands IN PLACE, so a section pasted over its own source would otherwise
  * swallow it. Same exclusion as an Alt-drag duplicate's terminal absorption.

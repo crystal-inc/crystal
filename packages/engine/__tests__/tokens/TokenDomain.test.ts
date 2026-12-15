@@ -213,8 +213,8 @@ describe('TokenDomain', () => {
       'dimension',
       'sizing',
     ]);
-    // `text.content` still has an executable source policy — a literal is
-    // authorable — but no Token type applies to it since `string` left the
+    // `text.content` still has an executable source policy (a literal is
+    // authorable) but no Token type applies to it since `string` left the
     // model, so the reference lane is empty rather than absent.
     expect(TOKEN_DOMAIN.forProperty('text.content')?.types).toEqual([]);
     expect(TOKEN_DOMAIN.forProperty('appearance.visible')?.types).toEqual([

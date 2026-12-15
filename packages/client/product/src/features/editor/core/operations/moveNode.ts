@@ -16,7 +16,7 @@ import {
 import { materializeSceneGeometry } from '@repo/renderer';
 
 /**
- * Internal logic for moveNode — pure work, no atomic boundary.
+ * Internal logic for moveNode: pure work, no atomic boundary.
  * Use `moveNode` (without underscore) from external callers.
  */
 async function _moveNode(input: MoveNodeInput): Promise<OperationResult> {
@@ -32,7 +32,7 @@ async function _moveNode(input: MoveNodeInput): Promise<OperationResult> {
     };
   }
 
-  // `SceneGraph.moveNode` writes whatever parent link it is handed — placement
+  // `SceneGraph.moveNode` writes whatever parent link it is handed: placement
   // rules are the caller's job and nothing downstream catches a caller that skips
   // them. This operation is what `WorkspaceActions.moveNode` exposes, so it is the
   // path a PLUGIN reaches; without this check untrusted code could reparent into a
@@ -84,7 +84,7 @@ async function _moveNode(input: MoveNodeInput): Promise<OperationResult> {
 }
 
 /**
- * Canonical moveNode — moves a node to a new parent while preserving its
+ * Canonical moveNode: moves a node to a new parent while preserving its
  * world-space transform. Explicit typed input, OperationResult envelope.
  * Delegates to the engine primitive.
  */

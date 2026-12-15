@@ -1,5 +1,5 @@
-//! Hidden capture sessions: an off-screen `WKWebView` on the visible browser's
-//! profile, which the shared `capturePage` pipeline drives one call at a time —
+//! Hidden capture sessions: an off-screen `WKWebView` on the shared guest
+//! profile (`profile.rs`), which the shared `capturePage` pipeline drives one call at a time:
 //! the same way the server drives Playwright. A session loads one URL fresh,
 //! runs closures the trusted document sends in the isolated `crystal-capture`
 //! content world (page CSP does not govern it, and page scripts never see its
@@ -10,7 +10,7 @@
 //! itself after [`SessionConfig::idle`] without a call.
 use super::asset_fetch::{AssetClient, AssetPolicy, FetchKind};
 use super::capture::{self, ProfileFetch};
-use super::macos;
+use super::profile;
 use super::DocumentRect;
 use objc2::{
     define_class, msg_send,
@@ -51,12 +51,12 @@ const MAX_PIXEL_RATIO: f64 = 4.;
 /// (`maxCaptureMs`, 30 s by default) is the one that normally decides.
 const MAX_EVALUATE_MS: u32 = 120_000;
 /// Half a point absorbs the page's fractional layout when a snapshot rect is
-/// checked against the viewport (as in the visible guest's snapshot).
+/// checked against the viewport.
 const SNAPSHOT_SLACK: f64 = 0.5;
 
 /// Injected at document start, in the capture world, into every session page
 /// (and only there: each session has its own content controller). A classic
-/// scrollbar — System Settings' "Always", or a mouse attached — would take
+/// scrollbar (System Settings' "Always", or a mouse attached) would take
 /// ~15 px of the layout, so the page would lay out narrower than the viewport
 /// the server's headless Chromium captures at. Hidden, layout width is the
 /// viewport width; the page can still be scrolled.
@@ -83,8 +83,8 @@ pub(super) struct SessionConfig {
     /// `navigation-failed:timeout` and the session closes.
     pub(super) load_timeout: Duration,
     /// A `snapshot` or `fetch` that has not answered by then answers `""`
-    /// (unavailable): no WebKit or network callback can hold a call — and so
-    /// the session's slot, which idle never reclaims mid-call — forever.
+    /// (unavailable): no WebKit or network callback can hold a call (and so
+    /// the session's slot, which idle never reclaims mid-call) forever.
     pub(super) call_timeout: Duration,
 }
 impl Default for SessionConfig {
@@ -120,7 +120,7 @@ struct SessionState {
     /// The `open` call, until the first page finishes loading or fails.
     opening: RefCell<Option<Done>>,
     /// Calls in flight, by token. Each is answered once: by its completion,
-    /// its timeout, or the session closing — whichever comes first.
+    /// its timeout, or the session closing; whichever comes first.
     pending: RefCell<HashMap<u64, Done>>,
     next_token: Cell<u64>,
     /// Bumped by every call and every answer; the idle timer of an older
@@ -158,7 +158,7 @@ define_class!(
                     .targetFrame()
                     .is_some_and(|frame| !frame.isMainFrame());
                 let allowed = requested.as_deref().is_some_and(|url| {
-                    macos::allowed_url(url, &self.ivars().denied_origins)
+                    profile::allowed_url(url, &self.ivars().denied_origins)
                         || (subframe && matches!(url, "about:blank" | "about:srcdoc"))
                 });
                 if allowed && !action.shouldPerformDownload() {
@@ -222,7 +222,7 @@ define_class!(
     }
     // A page nobody can see must not reach the user: every permission it asks
     // for is denied without a prompt, no file panel opens and no popup window
-    // is created — the same answers the visible guest gives (`macos.rs`).
+    // is created.
     unsafe impl WKUIDelegate for SessionDelegate {
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
         fn media(&self, _view: &WKWebView, _origin: &WKSecurityOrigin, _frame: &WKFrameInfo, _capture: WKMediaCaptureType, callback: &block2::Block<dyn Fn(WKPermissionDecision)>) {
@@ -237,8 +237,8 @@ define_class!(
             None
         }
     }
-    // Older supported WebKit exposes these permission hooks only as SPI; as in
-    // the visible guest they only ever deny.
+    // Older supported WebKit exposes these permission hooks only as SPI; they
+    // only ever deny.
     impl SessionDelegate {
         #[unsafe(method(_webView:requestGeolocationPermissionForFrame:decisionHandler:))]
         fn geolocation_legacy(&self, _view: &WKWebView, _frame: &WKFrameInfo, callback: &block2::Block<dyn Fn(objc2::runtime::Bool)>) {
@@ -327,7 +327,7 @@ impl SessionDelegate {
     /// The page's web content process ended (it crashed, or the system reclaimed
     /// it). Before the first load that fails the open; after it the session is
     /// closed, so calls in flight and every later call answer
-    /// `capture-session-closed` — a holder of a prepared page then learns it is
+    /// `capture-session-closed`: a holder of a prepared page then learns it is
     /// gone instead of capturing from a blank, reloaded view.
     fn web_process_ended(&self) {
         if self.ivars().opening.borrow().is_some() {
@@ -442,9 +442,9 @@ fn with_session<T>(
 /// An `Err` means nothing opened (`invalid-url`, `invalid-viewport`,
 /// `capture-session-limit`, or `capture-session-unsupported` when this WebKit
 /// cannot render an off-screen view). Otherwise `done` answers once: the
-/// session id when the page has loaded, or `navigation-failed:<status>` — an
+/// session id when the page has loaded, or `navigation-failed:<status>` (an
 /// HTTP status of 400 or more, `network`, `unsupported` (a download), `crashed`
-/// or `timeout` — in which case the session's slot is already free.
+/// or `timeout`) in which case the session's slot is already free.
 pub(super) fn open(
     identifier: &str,
     denied_origins: Vec<url::Origin>,
@@ -453,7 +453,7 @@ pub(super) fn open(
     done: Done,
 ) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("Capture sessions require the main thread")?;
-    if !macos::allowed_url(&request.url, &denied_origins) {
+    if !profile::allowed_url(&request.url, &denied_origins) {
         return Err("invalid-url".into());
     }
     validate_viewport(request.width, request.height, request.pixel_ratio)?;
@@ -478,7 +478,7 @@ pub(super) fn open(
         CGSize::new(f64::from(request.width), f64::from(request.height)),
     );
     let window = offscreen_window(mtm, frame.size);
-    let config_web = macos::guest_configuration(identifier, mtm);
+    let config_web = profile::guest_configuration(identifier, mtm);
     unsafe {
         let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
             mtm.alloc(),
@@ -539,7 +539,7 @@ pub(super) fn open(
     Ok(())
 }
 
-/// Runs `source` — a function expression — on `arg_json`'s value in the
+/// Runs `source`, a function expression, on `arg_json`'s value in the
 /// `crystal-capture` world of the session's page, awaits it and answers its
 /// JSON. `done` answers once: the JSON (`null` for `undefined`),
 /// `evaluate-failed:<message>`, `evaluate-timeout`, `capture-too-large`, or
@@ -593,7 +593,7 @@ pub(super) fn evaluate(
 /// itself (`shiftVisualRegion`). An earlier version translated `<html>` here
 /// instead, and any `translate` on the root makes it the containing block of
 /// every `fixed` element and every `absolute` one without a positioned
-/// ancestor — MEASURED in WebKit and Chromium on an 800 × 600 viewport over a
+/// ancestor: MEASURED in WebKit and Chromium on an 800 × 600 viewport over a
 /// 3000 px page, a `bottom: 0` element of either kind moved from 590 to 2990.
 /// Scrolling here is no answer either: it runs the page's scroll listeners (a
 /// scroll-driven tour unmounts its hero) and moves its sticky elements. And
@@ -800,9 +800,9 @@ pub(super) fn offscreen_window(mtm: MainThreadMarker, size: CGSize) -> Retained<
 
 /// WebKit treats a web view whose window is not on screen as a hidden page:
 /// `requestAnimationFrame` and rendering updates stop, which the capture's
-/// stability waits and every snapshot depend on. So the window IS ordered in —
-/// behind every other window, fully transparent, at an origin no screen covers
-/// — and WebKit's window-occlusion detection is switched off for this view, so
+/// stability waits and every snapshot depend on. So the window IS ordered in
+/// (behind every other window, fully transparent, at an origin no screen covers)
+/// and WebKit's window-occlusion detection is switched off for this view, so
 /// a window that is in the window list counts as visible however covered it is.
 /// MEASURED with `examples/browser_probe.rs`: left unordered, or ordered in with
 /// occlusion detection on, a closure awaiting one `requestAnimationFrame` never
@@ -852,7 +852,7 @@ fn override_device_scale(view: &WKWebView, pixel_ratio: f64) {
 /// a drop shadow's falloff and a transparent iframe document stay transparent.
 /// A `WKWebView` paints an opaque backdrop (white, or dark under a dark
 /// `color-scheme`) under every document, and its snapshots include it; only
-/// this view's background is switched off — the visible guest keeps its own.
+/// this view's background is switched off.
 /// MEASURED with a Swift probe of this window and view setup: by default a
 /// rounded element's snapshot corner reads `1,1,1,1`; after
 /// `_setDrawsBackground:NO` it reads `0,0,0,0` (KVC `drawsBackground` resolves

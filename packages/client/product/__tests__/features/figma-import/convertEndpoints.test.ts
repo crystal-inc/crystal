@@ -60,7 +60,7 @@ describe('convertEndpoints', () => {
   });
 });
 
-describe('convertEndpoints — lossy-endpoint warnings', () => {
+describe('convertEndpoints: lossy-endpoint warnings', () => {
   it('warns when a non-none endpoint style has no engine equivalent', () => {
     const push = vi.fn();
     convertEndpoints({ endArrowhead: 'SOMETHING_NEW' }, push);
@@ -125,7 +125,7 @@ describe('convertEndpoints — lossy-endpoint warnings', () => {
   });
 });
 
-describe('convertEndpoints — node routing', () => {
+describe('convertEndpoints: node routing', () => {
   it('promotes LINE with arrowheads to an "arrow" node and attaches the component', () => {
     const line = treeNode('LINE', 'Arrow', {
       size: { x: 100, y: 0 },

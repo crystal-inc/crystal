@@ -28,7 +28,7 @@ interface PanelResizeDragBindings {
  * toward it). Clamping lives in the provider's resize action.
  *
  * The handlers are rebound on every render, so they always close over the
- * latest `state` — no refs needed. The in-flight drag origin (start position +
+ * latest `state`: no refs needed. The in-flight drag origin (start position +
  * size) is the one piece of mutable, non-render state, held in `dragRef`.
  *
  * The gesture is BRACKETED: `actions.beginResize` fires once at pointerdown and

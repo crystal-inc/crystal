@@ -17,8 +17,8 @@ import { hydrateTextFragment, type TextDocJson } from './textDocFragment';
  *
  * Every write into a body goes through one of these verbs, and every body
  * write a scene graph owns goes through `SceneGraphLike.editTextBody`. That is
- * what lets the storage behind a body move — today a `Y.XmlFragment` nested in
- * the node's Y.Map, later one Y.Doc per text node — by changing the one
+ * what lets the storage behind a body move (today a `Y.XmlFragment` nested in
+ * the node's Y.Map, later one Y.Doc per text node) by changing the one
  * implementation that hands a handle out, rather than every site that edits.
  *
  * `fragment` is the body's current content for READ helpers that resolve a
@@ -98,8 +98,8 @@ function createTextBodyHandle(fragment: Y.XmlFragment): TextBodyHandle {
 /**
  * Edit `fragment` through the body vocabulary and advance its revision.
  *
- * Writes run inside whatever Yjs transaction the caller has open — no
- * `transact()` of their own — so a body owned by a scene graph reports its
+ * Writes run inside whatever Yjs transaction the caller has open (no
+ * `transact()` of their own) so a body owned by a scene graph reports its
  * change through the graph's ordinary observer, exactly as a nested write
  * always has.
  *
@@ -121,7 +121,7 @@ export function editDetachedTextBody(
 
 // ── Body revisions ──────────────────────────────────────────────────────────
 
-/** One counter for every body, so a revision is never reused — not across
+/** One counter for every body, so a revision is never reused, not across
  * nodes, not when a node's body is replaced, not across graphs. */
 let lastRevision = 0;
 /** Owner: the fragment itself (weak). Valid while observed; capacity is the
@@ -237,8 +237,8 @@ function unpublishedRevision(
 
 /**
  * The current REVISION of a body: a number that changes whenever its content
- * changes, from any writer — an edit, the text editor's sync, undo, a remote
- * update — and that no other body or earlier state of this one ever had.
+ * changes, from any writer (an edit, the text editor's sync, undo, a remote
+ * update) and that no other body or earlier state of this one ever had.
  *
  * Caches over a body key on `(nodeId, revision)` rather than on the fragment's
  * identity: identity says nothing about an edit made in place, and will not

@@ -2,22 +2,22 @@
 
 An open-source (Apache-2.0) SDK for building design-tool plugins that run **from a
 single source** on Figma, Crystal and Penpot. Maintained by the Crystal team;
-contributions welcome. Not affiliated with Figma or Penpot — see `TRADEMARKS.md`.
+contributions welcome. Not affiliated with Figma or Penpot; see `TRADEMARKS.md`.
 
 > **Pre-release** (`0.0.0`, name provisional). Async-first, transactional API; every
 > target tool is an equal adapter.
 
 ## Two ways in
 
-- **Author once against the neutral `universal.*` API** — write a new plugin against one
+- **Author once against the neutral `universal.*` API**: write a new plugin against one
   host-agnostic surface; it runs unchanged on all three tools.
-- **Drop-in façades** — run an EXISTING `figma.*` / `penpot.*` plugin on the other hosts
+- **Drop-in façades**: run an EXISTING `figma.*` / `penpot.*` plugin on the other hosts
   with no source change (`@crystal/universal-plugin/facade/figma` · `/facade/penpot`).
 
-## Architecture — a narrow-waist / compiler-IR
+## Architecture: a narrow-waist / compiler-IR
 
 One neutral **op-stream IR** is the waist. Frontends (readers) PRODUCE ops; backends
-(writers) CONSUME them — N+M modules, not N×M. Adding a host = one new backend module;
+(writers) CONSUME them: N+M modules, not N×M. Adding a host = one new backend module;
 adding a capability = one new registry row (mega-generic, registry-driven, never a
 `switch`).
 
@@ -27,22 +27,22 @@ figma façade             ├──▶  Operation IR  ──▶──┼  create
 penpot façade            ┘    (validate / dump)   └  createPenpotBackend
 ```
 
-- **`ir/`** — the typed `Operation` union (create + per-component set-ops + remove) +
+- **`ir/`**: the typed `Operation` union (create + per-component set-ops + remove) +
   `validateOps` + `dumpOps`. Every mutation is a self-contained op; create-config rides
   the create op.
-- **`capabilities/descriptor.ts`** — the single source of truth: per-method, per-host
+- **`capabilities/descriptor.ts`**, the single source of truth: per-method, per-host
   capability (build / degrade / unavailable) + config-field + op metadata, totality-guarded.
-- **Never-silent** — a host that can't honor a capability throws a typed `Unimplemented` /
+- **Never-silent**: a host that can't honor a capability throws a typed `Unimplemented` /
   `Unavailable` with a reason; nothing degrades quietly. Versioning + LSP-style capability
   negotiation.
-- **Transactional commits** — the shared backend validates and resolves the complete stream
+- **Transactional commits**: the shared backend validates and resolves the complete stream
   before mutation, journals immediate-host handles, defers irreversible removes, and lets
   deferred hosts compensate a failed flush. A rejected action restores existing nodes as well
   as removing nodes created by that action.
-- **Long-lived sessions** — async main/UI/event actions are serialized behind one recorder.
+- **Long-lived sessions**: async main/UI/event actions are serialized behind one recorder.
   `commitUndo()` splits the op stream without revoking held node handles, and detached handler
   failures route to the session error sink instead of becoming unhandled rejections.
-- **Neutral DTCG-aligned Paint** (`paint.ts` / `stroke.ts`) — solid + gradient + stroke,
+- **Neutral DTCG-aligned Paint** (`paint.ts` / `stroke.ts`): solid + gradient + stroke,
   host-agnostic; per-host converters (`convert/<host>/`) map both directions, each pinned
   by a round-trip test.
 
@@ -57,7 +57,7 @@ penpot façade            ┘    (validate / dump)   └  createPenpotBackend
 
 ## Tooling
 
-`uplug check <plugin>` — statically analyzes a plugin's `universal.*` usage (ts-morph),
+`uplug check <plugin>`: statically analyzes a plugin's `universal.*` usage (ts-morph),
 maps each call to a registry method, and prints a per-host compat report
 (build / degrade / unavailable) + `compat-report.json`. `--strict` exits non-zero when a
 call is blocked on every host.

@@ -21,13 +21,13 @@ interface FramePresetRowProps {
  * cannot contain another button. The wrapper owns the hover background so both
  * children share it.
  *
- * The accessible name is the natural content — "iPhone 16 393 × 852" — so a
+ * The accessible name is the natural content, "iPhone 16 393 × 852", so a
  * screen reader announces the size along with the name.
  *
  * The `{' '}` between the two spans is load-bearing for the TEST SUITE, not for
  * browsers. Real browsers blockify the spans (they are flex items) and insert
  * the separator themselves, so DevTools will show the space with or without it.
- * `dom-accessibility-api` — what RTL computes names with — is not CSS-aware: it
+ * `dom-accessibility-api`, what RTL computes names with, is not CSS-aware: it
  * reads the spans as `display: inline` and concatenates them with no separator,
  * yielding "iPhone 16393 × 852". Keep the node: it is what the queries match,
  * and a whitespace-only text node is not rendered as a flex item, so it is free

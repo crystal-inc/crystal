@@ -10,7 +10,7 @@ import type { NativePresentMetrics } from '@repo/renderer';
  * desktop app's frame rate was measured nowhere.
  *
  * The four phases TILE the interval exactly. `betweenFrames` is the loop's other
- * life — applying commits, deltas, chrome and exports — and is the largest
+ * life (applying commits, deltas, chrome and exports) and is the largest
  * bucket on a busy canvas, which is why a three-phase split would have left the
  * biggest cost unnamed. `nextDrawable` blocking is display pacing, not slowness,
  * and the two have completely different fixes.
@@ -43,7 +43,7 @@ export function NativePresentPanel({
     <div className='text-caption'>
       <div className='flex items-baseline gap-3'>
         <span className='text-section-label font-bold tabular-nums'>
-          {presentToPresentMs > 0 ? presentToPresentMs.toFixed(1) : '—'}
+          {presentToPresentMs > 0 ? presentToPresentMs.toFixed(1) : '-'}
           <span className='ml-0.5 font-normal text-foreground-muted'>
             ms present-to-present
           </span>
@@ -64,7 +64,7 @@ export function NativePresentPanel({
       </ul>
       <div className='mt-1 text-foreground-muted'>
         {pacedByDisplay
-          ? 'most of the frame is waiting for a drawable — paced by the display, not slow'
+          ? 'most of the frame is waiting for a drawable: paced by the display, not slow'
           : `${presentedFrames} frames presented`}
         {missedDrawables > 0 ? ` · ${missedDrawables} missed drawable(s)` : ''}
       </div>

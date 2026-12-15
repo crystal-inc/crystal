@@ -34,7 +34,7 @@ fn draw_placeholder_icon(
     let cx = w * 0.5;
     let cy = h * 0.5;
 
-    // Frame rect — stroke `#AAAAAA`, width 1.5 (ImageLoader.ts:43-44).
+    // Frame rect: stroke `#AAAAAA`, width 1.5 (ImageLoader.ts:43-44).
     let frame = Rect::from_xywh(
         cx - icon_size,
         cy - icon_size * 0.75,
@@ -52,7 +52,7 @@ fn draw_placeholder_icon(
     }
     canvas.draw_rect(frame, &stroke_paint);
 
-    // Mountain polygon — fill `#CCCCCC`. Close the source polyline explicitly.
+    // Mountain polygon: fill `#CCCCCC`. Close the source polyline explicitly.
     let mut pb = PathBuilder::new();
     pb.move_to((cx - icon_size * 0.6, cy + icon_size * 0.4));
     pb.line_to((cx - icon_size * 0.1, cy - icon_size * 0.1));
@@ -72,7 +72,7 @@ fn draw_placeholder_icon(
     }
     canvas.draw_path(&mountain, &fill_paint);
 
-    // Sun dot — fill `#CCCCCC` (ImageLoader.ts:54-55).
+    // Sun dot: fill `#CCCCCC` (ImageLoader.ts:54-55).
     canvas.draw_circle(
         Point::new(cx - icon_size * 0.3, cy - icon_size * 0.25),
         icon_size * 0.15,

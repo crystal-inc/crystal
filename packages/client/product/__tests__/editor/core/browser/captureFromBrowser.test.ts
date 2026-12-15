@@ -3,8 +3,8 @@ import { captureFromBrowser } from '@/features/editor/core/browser/captureFromBr
 import type {
   BrowserCaptureRequest,
   BrowserCaptureResult,
-  BrowserState,
 } from '@/platform/BrowserHost';
+import type { BrowserCapturePage } from '@/features/editor/core/browser/captureFromBrowser';
 
 const TREE = {
   root: {
@@ -50,18 +50,11 @@ const TREE_WITH_FONT = {
     },
   ],
 };
-const PANE = { width: 812, height: 640, pixelRatio: 2 };
-
-type State = Pick<BrowserState, 'url' | 'title' | 'selection'>;
-const state = (over: Partial<State> = {}): State => ({
+const webPage = (
+  over: Partial<BrowserCapturePage> = {},
+): BrowserCapturePage => ({
   url: 'https://ex.com/p',
   title: 'Example',
-  selection: {
-    name: 'Get started',
-    tag: 'button',
-    path: 'main > button',
-    rect: { x: 0, y: 0, width: 1, height: 1 },
-  },
   ...over,
 });
 const host = (result: BrowserCaptureResult) => ({
@@ -112,10 +105,7 @@ describe('captureFromBrowser', () => {
       },
     };
     const h = host(captured(layerTree));
-    const out = await captureFromBrowser(h, state(), 'page', {
-      ...PANE,
-      pixelRatio: 1.5,
-    });
+    const out = await captureFromBrowser(h, webPage(), { pixelRatio: 1.5 });
     expect(h.capturePage).toHaveBeenCalledExactlyOnceWith({
       url: 'https://ex.com/p',
       viewport: { width: 1440, height: 900, pixelRatio: 2 },
@@ -125,14 +115,14 @@ describe('captureFromBrowser', () => {
     const page = out.ir.pages[0]!;
     expect(
       page.nodes.find((node) => page.rootIds.includes(node.id))?.name,
-    ).toBe(state().title);
+    ).toBe(webPage().title);
     expect(page.nodes.find((node) => node.components.componentSet)?.name).toBe(
       'Pinned story scenes',
     );
     expect(out.ir.fonts).toHaveLength(1);
     expect(out.ir.fonts![0]!.family).toContain(SOURCE_FAMILY);
   });
-  it('loads the picked path at the pane size and keeps it as a rounded, named root', async () => {
+  it('loads the element a selector matches and keeps it as a rounded root named after the page', async () => {
     const pill = {
       root: {
         ...TREE.root,
@@ -153,21 +143,19 @@ describe('captureFromBrowser', () => {
       assets: [],
     };
     const h = host(captured(pill));
-    const out = await captureFromBrowser(h, state(), 'selection', {
-      ...PANE,
-      pixelRatio: 1.5,
+    const out = await captureFromBrowser(h, webPage(), {
+      selector: 'main > button',
     });
     expect(h.capturePage).toHaveBeenCalledExactlyOnceWith({
       url: 'https://ex.com/p',
-      viewport: PANE,
-      rootPath: 'main > button',
-      rootTag: 'button',
+      viewport: { width: 1440, height: 900, pixelRatio: 1 },
+      rootSelector: 'main > button',
     });
     if (!out.ok) throw new Error(out.message);
-    expect(out.name).toBe('Get started');
+    expect(out.name).toBe('Example');
     const roots = out.ir.pages[0]!.nodes.filter((n) => n.parentId === null);
     expect(roots).toHaveLength(1);
-    expect(roots[0]!.name).toBe('Get started');
+    expect(roots[0]!.name).toBe('Example');
     expect(roots[0]!.components.cornerRadius).toEqual({
       cornerRadius: {
         kind: 'per-corner',
@@ -180,9 +168,7 @@ describe('captureFromBrowser', () => {
   it('names an untitled page capture after the host', async () => {
     const out = await captureFromBrowser(
       host(captured()),
-      state({ title: '' }),
-      'page',
-      PANE,
+      webPage({ title: '' }),
     );
     expect(out).toMatchObject({ ok: true, name: 'ex.com' });
   });
@@ -190,9 +176,7 @@ describe('captureFromBrowser', () => {
   it('rejects a malformed tree without producing an IR', async () => {
     const out = await captureFromBrowser(
       host(captured({ root: 7 })),
-      state(),
-      'page',
-      PANE,
+      webPage(),
     );
     expect(out).toEqual({
       ok: false,
@@ -200,7 +184,7 @@ describe('captureFromBrowser', () => {
     });
   });
 
-  it('passes host failures through for a picked element', async () => {
+  it('passes host failures through for an element, marking one that is not found', async () => {
     const h = host(captured());
     for (const [error, message] of [
       ['root-not-found', "This element isn't on a fresh load of the page."],
@@ -210,27 +194,17 @@ describe('captureFromBrowser', () => {
     ] as const) {
       h.capturePage.mockResolvedValueOnce({ ok: false, error, message });
       await expect(
-        captureFromBrowser(h, state(), 'selection', PANE),
+        captureFromBrowser(h, webPage(), { selector: 'main > button' }),
       ).resolves.toEqual({
         ok: false,
         message,
+        ...(error === 'root-not-found' ? { notFound: true } : {}),
       });
     }
   });
 
-  it('asks for a page or a picked element before calling the host', async () => {
-    const h = host(captured());
-    await expect(
-      captureFromBrowser(h, state({ url: null }), 'page', PANE),
-    ).resolves.toEqual({ ok: false, message: 'Open a page first.' });
-    await expect(
-      captureFromBrowser(h, state({ selection: null }), 'selection', PANE),
-    ).resolves.toEqual({ ok: false, message: 'Select an element first.' });
-    expect(h.capturePage).not.toHaveBeenCalled();
-  });
-
   it('reports an unsupported host', async () => {
-    const out = await captureFromBrowser({}, state(), 'page', PANE);
+    const out = await captureFromBrowser({}, webPage());
     expect(out).toEqual({
       ok: false,
       message: 'Capturing is not available in this browser.',

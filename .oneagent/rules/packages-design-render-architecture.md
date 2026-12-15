@@ -22,13 +22,13 @@ caller that cannot import the renderer itself.
 
 ```
 src/
-├── rasterScene.ts          — buildRasterScene: one page as an ephemeral WorkspaceDoc scene
+├── rasterScene.ts          # buildRasterScene: one page as an ephemeral WorkspaceDoc scene
 │                             (+ sceneImageKeys, sceneImageExtents, rootPaintsNothing,
 │                             subtreeIds)
-├── geometryEnvironment.ts  — createRendererGeometryEnvironment(faces): font-table shaping,
+├── geometryEnvironment.ts  # createRendererGeometryEnvironment(faces): font-table shaping,
 │                             no fallback substitution, code-point graphemes, code-unit order
-├── measureSceneGeometry.ts — measureSceneGeometry: projection + per-text measurement over a scene
-└── types.ts                — CrystalLocalBox, CrystalTextExtent, CrystalResolvedGeometry, STORED_GEOMETRY
+├── measureSceneGeometry.ts # measureSceneGeometry: projection + per-text measurement over a scene
+└── types.ts                # CrystalLocalBox, CrystalTextExtent, CrystalResolvedGeometry, STORED_GEOMETRY
 ```
 
 Each module is its own subpath export (`@repo/design-render/rasterScene`, `/geometryEnvironment`,

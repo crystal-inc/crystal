@@ -17,9 +17,6 @@ describe('product routes', () => {
   it('preserves the developer scene and integration addresses', () => {
     const routes = [
       ['/bench/scene-1', { screen: 'bench', sceneId: 'scene-1' }],
-      ['/spike-tiling/scene-2', { screen: 'spike-tiling', sceneId: 'scene-2' }],
-      ['/spike-integration', { screen: 'spike-integration' }],
-      ['/spike-rendercore-engine', { screen: 'spike-rendercore-engine' }],
       ['/spike-flip-gate', { screen: 'spike-flip-gate' }],
     ] as const satisfies readonly (readonly [string, Route])[];
     for (const [path, route] of routes) {

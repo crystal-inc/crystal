@@ -1,7 +1,7 @@
 /**
  * Manager for page-group records and page membership: the strip arithmetic
  * (anchors, fractional indices, emptied groups), over a
- * {@link PageGroupStorage} — the Yjs `pageGroups` / `pages` maps
+ * {@link PageGroupStorage}; the Yjs `pageGroups` / `pages` maps
  * (`yjsPageGroupStorage`) or the compact `pageGroup` / `page` entities.
  *
  * Membership lives on pages (SYS_PARENT_ID in Yjs, the page placement in the
@@ -122,7 +122,7 @@ export function yjsPageGroupStorage(
       ),
     observe: (callback) => {
       // Registry-level add/remove plus a shallow observer per group record
-      // (never observeDeep — see WorkspacePages).
+      // (never observeDeep; see WorkspacePages).
       const perGroup = new Map<string, Y.Map<unknown>>();
       const watch = () => {
         const groups = getYGroups();

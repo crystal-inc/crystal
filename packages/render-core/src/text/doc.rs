@@ -5,7 +5,7 @@
 // The wire span carries `fontId`, `fontWeight`, `fontStyle` (byte); the reader
 // derives the canonical `font_alias` (`{font_id}-{weight}-{style}`, style =
 // "italic"/"normal") so it matches the render engine's `font_alias` and the TS
-// `fontAlias` — that's the key the FontStore is registered under.
+// `fontAlias`. That's the key the FontStore is registered under.
 
 use crate::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
@@ -16,7 +16,7 @@ use crate::scene::paint_data::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextSpan {
     pub font_id: u32,
-    /// Resolved `{font_id}-{weight}-{style}` — matches the FontStore key.
+    /// Resolved `{font_id}-{weight}-{style}`: matches the FontStore key.
     pub font_alias: String,
     pub pm_start: u32,
     pub text: String,

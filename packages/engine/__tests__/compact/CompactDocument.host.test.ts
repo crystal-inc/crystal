@@ -36,7 +36,7 @@ function client() {
 const rename = (doc: CompactDocument, name: string) =>
   doc.transact('o', () => doc.set('page', 'p', 'sys:name', name));
 
-describe('CompactDocument — host integration', () => {
+describe('CompactDocument: host integration', () => {
   it('marks each fresh incarnation once and keeps ordinary and legacy restores compatible', () => {
     const { doc, sent } = client();
     const remove: DocumentOp = { op: 'tombstone', kind: 'page', id: 'p' };

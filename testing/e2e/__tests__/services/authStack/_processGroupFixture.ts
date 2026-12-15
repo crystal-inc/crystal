@@ -1,6 +1,6 @@
 // Support script for processGroup.test.ts: stands in for the WDIO launcher. It starts a
 // detached process group the way startAuthStack starts the API server, optionally arms the
-// exit guard, reports the group id, and then exits WITHOUT stopping it — as the launcher
+// exit guard, reports the group id, and then exits WITHOUT stopping it, as the launcher
 // does when Ctrl-C ends a run before onComplete.
 import { spawn } from 'node:child_process';
 

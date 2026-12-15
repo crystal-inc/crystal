@@ -11,7 +11,7 @@ import type { RotationScopePlacement } from '../SelectionRotationSession';
 const RAD_TO_DEG = 180 / Math.PI;
 
 /**
- * How far the cursor has turned about the selection's centre since the grab —
+ * How far the cursor has turned about the selection's centre since the grab:
  * the SHORTEST turn, in degrees.
  *
  * `atan2` reports an angle in `(-180, 180]`, so subtracting two of them jumps by
@@ -20,7 +20,7 @@ const RAD_TO_DEG = 180 / Math.PI;
  *
  * NOTHING DOWNSTREAM CAN TELL, TODAY. A full turn is the identity matrix, and
  * `snapAnchorDelta` is periodic in it too as long as the snap step divides the
- * circle — which the measured 15 does. This is therefore not a fix for a symptom
+ * circle, which the measured 15 does. This is therefore not a fix for a symptom
  * the user sees; it is here so that the number this function calls a delta IS
  * the turn the user made. Without it the snap rule would be handed a value a lap
  * away from the gesture, and its correctness would rest on a divisibility
@@ -34,8 +34,8 @@ function shortestTurnDeg(fromAngleRad: number, toAngleRad: number): number {
 /**
  * Turn a rotation drag into one transform patch per selected member.
  *
- * EACH SCOPE TURNS ABOUT ITS OWN PIVOT. A selection is split into scopes — one
- * per shared parent — before the gesture starts, and each receives the same
+ * EACH SCOPE TURNS ABOUT ITS OWN PIVOT. A selection is split into scopes, one
+ * per shared parent, before the gesture starts, and each receives the same
  * angle around its explicit placement pivot. The selection session initially
  * derives those pivots from the published boxes and then preserves them across
  * consecutive rotations, so a fresh box cannot move the point mid-roundtrip.
@@ -53,18 +53,18 @@ function shortestTurnDeg(fromAngleRad: number, toAngleRad: number): number {
  * product: a lone element is a one-member scope and goes through exactly this
  * path, so it cannot drift from the multi-selection case. MEASURED (probe R3c):
  * two scopes at 22° and 23°, Shift-dragging the 23° scope's own handle, land on
- * 29° and 30° — the DRAGGED scope snaps to a multiple of 15 and every other one
+ * 29° and 30°; the DRAGGED scope snaps to a multiple of 15 and every other one
  * takes the same delta. So `anchor` is the scope whose control was grabbed, and
  * the caller is the only place that knows which that was.
  *
- * PATCHES COME BACK IN EACH SCOPE'S PARENT SPACE — that is the only space in
+ * PATCHES COME BACK IN EACH SCOPE'S PARENT SPACE. That is the only space in
  * which a scope's transform is defined, and it is what the commit writes.
  *
  * ONLY POSITION AND ANGLE ARE CARRIED. A rigid turn cannot change a member's
  * size, its shear or its reflection: the composed matrix's column lengths, the
  * angle between its columns and its determinant's sign are all left alone by a
  * rotation. Re-emitting them would write floating-point noise back into fields
- * nobody moved — and a size that changed by 1e-14 would rescale a polyline's
+ * nobody moved, and a size that changed by 1e-14 would rescale a polyline's
  * points, which IS visible.
  *
  * That restriction lives in the VALUE, not in the type. Both selection gestures

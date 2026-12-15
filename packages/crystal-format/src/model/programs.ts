@@ -7,7 +7,7 @@ export const MIN_RESOLUTION_SCALE = 0.0001;
 
 /**
  * A definition as the format holds it: every number at the format's 4 decimals,
- * object keys in canonical order, and no `undefined` members — what `print`
+ * object keys in canonical order, and no `undefined` members; what `print`
  * writes and `parse` reads back, so `parse(print(doc))` is `doc`.
  *
  * Rounding keeps a valid definition valid. It is monotonic, so number inputs keep

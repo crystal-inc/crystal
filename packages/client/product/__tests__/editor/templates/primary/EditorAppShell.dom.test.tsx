@@ -1,8 +1,4 @@
 import { FullProductAccess } from '@test/features/product-access/_fullProductAccess';
-vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
-  useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
-}));
-
 import {
   cleanup,
   fireEvent,
@@ -55,24 +51,16 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
 }));
 
-// Shell tests use a minimal document fixture and do not exercise suggestions.
-vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
-  CanvasAutocomplete: () => null,
-}));
-
 vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // This file is about where the shell puts its chrome. The Tokens module reads
   // the Token store, which these tests deliberately do not stand up.
   CanvasTokensModule: () => null,
 }));
-vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
-  CanvasAutocomplete: () => null,
-}));
 vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
   // The canvas column reads the same store for itself now: a module with
   // nothing to scale offers no rule, and only the Token store knows whether
   // there is anything in it. An empty answer is the honest one for a shell
-  // with no document — everything else in the barrel stays real.
+  // with no document. Everything else in the barrel stays real.
   ...(await importOriginal<typeof import('@/features/tokens/shared/hooks')>()),
   useActiveSetApplicableTokens: () => ({
     setName: null,
@@ -248,7 +236,7 @@ describe('primary editor AppShell composition', () => {
     const toolbar = screen.getByText('Editor toolbar');
     const column = toolbar.parentElement;
 
-    // The editor has exactly two prompt surfaces — the toolbar's AI input and the
+    // The editor has exactly two prompt surfaces: the toolbar's AI input and the
     // left panel's AI space. A third floating composer over the canvas duplicated
     // both and was removed; this pins that decision.
     expect(screen.queryByRole('form', { name: 'Draft a design' })).toBeNull();

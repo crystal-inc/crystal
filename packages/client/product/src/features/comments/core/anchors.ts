@@ -33,7 +33,7 @@ export function anchorAt(
 
 /**
  * The world point a thread's pin sits on: its node's origin plus the offset,
- * so the pin follows the node, or — once the node is gone — where it was
+ * so the pin follows the node, or (once the node is gone) where it was
  * placed, reported as `detached`.
  */
 export function anchorWorldPoint(

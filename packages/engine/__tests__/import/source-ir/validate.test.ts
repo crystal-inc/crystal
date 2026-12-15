@@ -77,7 +77,7 @@ function problemKinds(
 
 // --- Tests ------------------------------------------------------------------
 
-describe('validateSourceIR — valid graphs', () => {
+describe('validateSourceIR: valid graphs', () => {
   it('validates a 2-page tree with an image node referencing a staged asset', () => {
     const hash = 'sha256-abc';
     const bytes = new Uint8Array([1, 2, 3, 4]);
@@ -144,11 +144,11 @@ describe('validateSourceIRSteps', () => {
   });
 });
 
-describe('validateSourceIR — structural problems', () => {
+describe('validateSourceIR: structural problems', () => {
   it('reports parents-out-of-order when a child precedes its in-page parent', () => {
     const frameId = nid('frame');
     const rectId = nid('rect');
-    // Child listed BEFORE its parent — violates the parents-first invariant.
+    // Child listed BEFORE its parent: violates the parents-first invariant.
     const p = page({
       nodes: [node(rectId, 'rect', frameId), node(frameId, 'frame', null)],
       rootIds: [frameId],
@@ -201,7 +201,7 @@ describe('validateSourceIR — structural problems', () => {
   });
 });
 
-describe('validateSourceIR — asset problems', () => {
+describe('validateSourceIR: asset problems', () => {
   it('returns a typed invalid-node problem for malformed paint collections', () => {
     const malformed = node(nid('malformed'), 'rect', null);
     (
@@ -291,7 +291,7 @@ describe('validateSourceIR — asset problems', () => {
   });
 });
 
-describe('validateSourceIR — parenting legality', () => {
+describe('validateSourceIR: parenting legality', () => {
   it('reports an illegal parenting edge (section under a frame)', () => {
     // A section may only live under another section or the root
     // (allowedParentTypes: ['section']). Nesting it under a frame is illegal.
@@ -320,7 +320,7 @@ describe('validateSourceIR — parenting legality', () => {
   });
 });
 
-describe('validateSourceIR — resource limits', () => {
+describe('validateSourceIR: resource limits', () => {
   it('accepts a page at the node limit and keeps collecting problems above it', () => {
     const limit = SOURCE_IMPORT_LIMITS.maxNodesPerPage;
     const nodes = Array.from({ length: limit }, (_, index) =>
@@ -367,7 +367,7 @@ describe('validateSourceIR — resource limits', () => {
   });
 });
 
-describe('validateSourceIR — malformed containers', () => {
+describe('validateSourceIR: malformed containers', () => {
   it('returns a typed problem instead of throwing for a malformed page map', () => {
     const malformed = {
       pages: [

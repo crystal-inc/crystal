@@ -8,11 +8,11 @@ import {
 /**
  * The per-string ceiling for every canonical string this package builds.
  *
- * `canonicalJsonStringify`'s default (16 384 code units) is the size of an ordinary FIELD —
+ * `canonicalJsonStringify`'s default (16 384 code units) is the size of an ordinary FIELD,
  * but a Crystal value is not always one: an Image node's `src` can be a data URL, and a text
  * run can be a whole chapter. This package canonicalizes values only to COMPARE and PRINT
  * them, never to admit them, so the ceiling is the largest string the engine's own snapshot
- * could carry at all — the serialized-document bound (64 MiB of canonical JSON). A string
+ * could carry at all: the serialized-document bound (64 MiB of canonical JSON). A string
  * longer than that cannot be part of a document the engine would accept anyway.
  */
 const BUDGET: CanonicalJsonStringBudget = {

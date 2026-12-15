@@ -127,7 +127,7 @@ async function createDependentRectangle({ h, ui }: LiveCollaborationPair) {
 }
 
 describe('Live global token collaboration across pages', () => {
-  it('COLLAB-004 — off-page sizing drafts paint an independent peer before one commit-on-close; one Undo and invalid-name abandonment clear the preview', async () => {
+  it('COLLAB-004: off-page sizing drafts paint an independent peer before one commit-on-close; one Undo and invalid-name abandonment clear the preview', async () => {
     await withLiveCollaboration(async (pair) => {
       const { h, peer, guest, workspaceId, linkId } = pair;
       const apiOrigin = readE2EAccount().apiOrigin;

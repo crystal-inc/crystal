@@ -1,4 +1,4 @@
-//! The render-thread message enum — a 1:1 mirror of the wasm export surface
+//! The render-thread message enum: a 1:1 mirror of the wasm export surface
 //! (`wasm_api`). Every export that mutates or queries `RenderState` gets one
 //! variant. Ordinary value calls carry one `Reply<T>`. Raster begin messages
 //! carry a short acceptance reply plus an addressed terminal-outcome reply, so
@@ -8,37 +8,37 @@
 //! Exports WITHOUT a twin here (by design). This list is the allow-list the
 //! `tests/native_api_parity.rs` guard exempts (its `EXPORTS_WITHOUT_MSG_TWIN`);
 //! every OTHER export is asserted to have a `Msg` variant. Keep the two in sync:
-//!   * `init_gl` / `reinit_gl` — construction lives in the builder + the spawn
+//!   * `init_gl` / `reinit_gl`: construction lives in the builder + the spawn
 //!     path, not a runtime message.
-//!   * `render` / `needs_animation_frame` — the loop owns rendering and reads its
+//!   * `render` / `needs_animation_frame`: the loop owns rendering and reads its
 //!     animation wake condition directly before sleeping or painting.
-//!   * `set_modifier_group` / `update_modifier_group` — group drag modifiers
+//!   * `set_modifier_group` / `update_modifier_group`: group drag modifiers
 //!     travel in the atomic `FrameCommit` payload, not separate messages.
-//!   * `set_program_pointer` — the program pointer travels in the same payload.
+//!   * `set_program_pointer`: the program pointer travels in the same payload.
 //!     `program_pointer_maybe_live` travels back in the frame commit acknowledgement.
-//!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
+//!   * the `*_len` companions (`selection_rects_len`, …): the reply `Vec<u8>`
 //!     already carries its own length, so no separate length message is needed.
 //!     This includes `program_diagnostics_len` for the diagnostics byte buffer.
-//!   * `export_node_at` / `export_region_png` — the native `ExportNode` request
+//!   * `export_node_at` / `export_region_png`: the native `ExportNode` request
 //!     carries the program time and `ExportRegion` carries the requested format.
-//!   * `export_step` / `export_status` / `export_take` / `export_take_geometry` —
+//!   * `export_step` / `export_status` / `export_take` / `export_take_geometry`;
 //!     completed framing rides inside the native artifact; the render loop owns
 //!     stepping and terminal publication,
 //!     for the same reason it owns rendering: the thread advances its own job
 //!     between frames and sends each explicit outcome to the request's ticket.
-//!     A later request never displaces an earlier one — `RenderState` queues them, so
+//!     A later request never displaces an earlier one: `RenderState` queues them, so
 //!     every `ExportNode` / `ExportRegion` gets its own turn and its own reply.
 //!     A per-step message would be a thread round-trip per few milliseconds of
 //!     work, and there is nothing left to take afterwards.
-//!   * `renderer_build_id` / `renderer_build_id_len` — the id names which
+//!   * `renderer_build_id` / `renderer_build_id_len`: the id names which
 //!     separately-loaded artifact the host got. `render_core.wasm` is fetched at
 //!     runtime and can be stale against its glue; native links render-core into
 //!     the application binary, so there is no second artifact to identify.
-//!   * `unregister_font` — a wasm no-op stub (no removal API on
+//!   * `unregister_font`: a wasm no-op stub (no removal API on
 //!     `TypefaceFontProvider` in v1; a re-register replaces). It mutates no
-//!     `RenderState`, so there's nothing to marshal onto the render thread —
+//!     `RenderState`, so there's nothing to marshal onto the render thread,
 //!     unlike `unregister_asset`, which DOES evict and so carries `UnregisterAsset`.
-//!   * `raster_prep_*` — image preparation handed to a web worker
+//!   * `raster_prep_*`: image preparation handed to a web worker
 //!     (`raster_prep::remote`). The native preparation pool runs on threads
 //!     inside the render core, so the host has no job, answer or source to ferry.
 //!
@@ -47,22 +47,19 @@
 //! Both exist because the native renderer lives on its OWN thread while the wasm
 //! one runs inside the caller's tick, so each is a native transport concern the
 //! browser host has no question to ask about:
-//!   * `FrameCommit` — batching. A native frame ships scene delta, viewport,
+//!   * `FrameCommit`: batching. A native frame ships scene delta, viewport,
 //!     chrome, background and modifiers as ONE message so the loop can never
 //!     paint a half-applied frame. The wasm host's calls are already atomic
 //!     within one JS tick, so it has nothing to batch.
-//!   * `WaitUntilFull` — explicit drive. A native caller that needs a settled
+//!   * `WaitUntilFull`: explicit drive. A native caller that needs a settled
 //!     surface must ASK the loop to drain and await the reply. The wasm host
-//!     drains by calling `render` until it reports Full — no marshalling, no
+//!     drains by calling `render` until it reports Full: no marshalling, no
 //!     reply to wait for.
-//!   * `SetMemoryPressure` — the macOS memory-pressure source. A browser
+//!   * `SetMemoryPressure`: the macOS memory-pressure source. A browser
 //!     reports no system memory pressure to a page, so the wasm host has none
 //!     to pass on.
 //!
 //! `tests/native_api_parity.rs` exempts these explicitly.
-//! Feature-gated `SetMemoryExperimentBudget` and `ReadMemoryExperimentEvidence`
-//! are native experiment seams, not shipping wasm exports; that guard exempts
-//! them explicitly as well. They never coalesce across content or resources.
 
 use std::sync::mpsc::SyncSender;
 
@@ -80,7 +77,7 @@ pub(crate) type Reply<T> = SyncSender<T>;
 
 /// One vector-PDF export: the bytes, and what the emit had to give up producing
 /// them. Carried together because a degradation the caller never receives is a
-/// silent export — the never-silent contract lives or dies at this boundary.
+/// silent export: the never-silent contract lives or dies at this boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PdfExport {
     pub bytes: Vec<u8>,
@@ -202,7 +199,7 @@ pub(crate) enum Msg {
     CleanModifiers,
 
     // ── mutations that return a status code (request-reply) ──────────────────
-    /// NATIVE-ONLY (no wasm twin — see the module doc's exclusion list): one
+    /// NATIVE-ONLY (no wasm twin; see the module doc's exclusion list): one
     /// engine frame's whole command log, applied indivisibly. The wasm host needs
     /// no equivalent because its calls already land inside a single synchronous JS
     /// tick; here they would otherwise be separate messages the loop can paint
@@ -242,16 +239,6 @@ pub(crate) enum Msg {
     /// Native-only observation. Does not itself render or treat application as presentation.
     ReadPresentationState {
         reply: Reply<super::PresentationSnapshot>,
-    },
-
-    /// Test-only ordered controls, not wasm exports or production policy.
-    #[cfg(feature = "test-seams")]
-    SetMemoryExperimentBudget {
-        budget: crate::budget::VramBudget,
-    },
-    #[cfg(feature = "test-seams")]
-    ReadMemoryExperimentEvidence {
-        reply: Reply<super::MemoryExperimentEvidence>,
     },
 
     /// The system is (or is no longer) short of memory

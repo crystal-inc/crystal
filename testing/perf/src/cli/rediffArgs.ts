@@ -1,5 +1,5 @@
 /**
- * Pure argv parser for `cli/rediffOpenPrs.ts` — no filesystem, no process
+ * Pure argv parser for `cli/rediffOpenPrs.ts`: no filesystem, no process
  * exit, no console output, so every branch is a cheap in-process unit test.
  */
 import { runParseArgs } from './args';
@@ -10,7 +10,7 @@ export interface RediffCliArgs {
   help: boolean;
 }
 
-/** Keys double as flag names (`--${key}`) and feed `renderUsage` below —
+/** Keys double as flag names (`--${key}`) and feed `renderUsage` below:
  *  one declaration per option, parsed AND documented from it. */
 export const OPTIONS = {
   sha: {

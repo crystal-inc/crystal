@@ -16,7 +16,7 @@ function straightVertex(x: number, y: number): PathVertex {
 }
 
 /**
- * What a rectangle's four corners are asked to do. Absent — or all-zero — and
+ * What a rectangle's four corners are asked to do. Absent, or all-zero, and
  * the rectangle is the plain four-vertex box it has always been.
  */
 export interface RectCorners {
@@ -30,7 +30,7 @@ export interface RectCorners {
  * A rectangle's contour, clockwise from the top-left corner.
  *
  * With corners asked for, the box's four points go through the shared corner
- * kernel — the same construction a polygon's corners get — so a rectangle and a
+ * kernel, the same construction a polygon's corners get, so a rectangle and a
  * polygon at the same smoothing are rounded the same way, and a radius larger
  * than a corner's share of its edges is reduced to fit rather than drawn past
  * the edge.

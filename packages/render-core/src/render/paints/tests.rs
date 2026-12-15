@@ -15,7 +15,7 @@ fn stops(list: &[(f32, u32)]) -> Vec<GradientStop> {
         .collect()
 }
 
-/// Fill a w×h rect on a fresh raster surface with the given paint data —
+/// Fill a w×h rect on a fresh raster surface with the given paint data:
 /// the same paint-to-surface idiom as `render/paint.rs`'s tests.
 fn paint_rect(paint_data: &PaintData, opacity: f32, w: i32, h: i32) -> Surface {
     let mut surface = surfaces::raster_n32_premul((w, h)).expect("raster surface");
@@ -46,7 +46,7 @@ fn read_px(surface: &mut Surface, x: i32, y: i32) -> [u8; 4] {
     px
 }
 
-/// Per-channel closeness — gradients are device-computed (pixel-center
+/// Per-channel closeness: gradients are device-computed (pixel-center
 /// sampling + premul round-trips), so goldens carry a small tolerance.
 fn assert_px_close(got: [u8; 4], want: [u8; 4], tol: i16, ctx: &str) {
     for (i, (&g, &w)) in got.iter().zip(want.iter()).enumerate() {
@@ -61,7 +61,7 @@ fn assert_px_close(got: [u8; 4], want: [u8; 4], tol: i16, ctx: &str) {
 #[test]
 fn solid_folds_packed_alpha_with_fill_opacity() {
     // Packed straight alpha 0x80 (128) × opacity 0.5 → final a ≈ 64,
-    // color channels unchanged (straight alpha — color does not darken).
+    // color channels unchanged (straight alpha: color does not darken).
     let mut s = paint_rect(&PaintData::Solid { rgba: 0xFF000080 }, 0.5, 16, 16);
     assert_px_close(read_px(&mut s, 8, 8), [255, 0, 0, 64], 2, "a=128 × 0.5");
 
@@ -120,7 +120,7 @@ fn radial_elliptical_rx_ne_ry() {
         "+25px along y",
     );
     // (100,150): center (100.5, 150.5) → dist = 101 → t > 1 → blue end.
-    // SAME 50px offset as the x probe above — ellipticity pinned: along x
+    // SAME 50px offset as the x probe above; ellipticity pinned: along x
     // it's the midpoint, along y it's already the end color.
     assert_px_close(
         read_px(&mut s, 100, 150),
@@ -134,7 +134,7 @@ fn radial_elliptical_rx_ne_ry() {
 fn radial_non_square_bounds_uses_px_space_axis_ratio() {
     // 200×100 bounds, center (0.5, 0.5) → (100, 50) px, radius (0.5, 0.25)
     // → painted semi-axes (radius.x·w, radius.y·h) = (100, 25) px. The
-    // y-axis scale must be (ry·h)/(rx·w) = 25/100 = 0.25 — the naive
+    // y-axis scale must be (ry·h)/(rx·w) = 25/100 = 0.25: the naive
     // ry/rx = 0.5 would paint a 50 px y-semi-axis instead, putting every
     // y probe below at HALF its expected t. Only non-square bounds
     // discriminate the two (on squares h = w and the factors coincide).
@@ -146,7 +146,7 @@ fn radial_non_square_bounds_uses_px_space_axis_ratio() {
     };
     let mut s = paint_rect(&data, 1.0, 200, 100);
 
-    // ~+50px along y — probe (100, 95), pixel center (100.5, 95.5) → dy =
+    // ~+50px along y, probe (100, 95), pixel center (100.5, 95.5) → dy =
     // 45.5 (y = 100 would fall outside the 100px-tall surface): well past
     // the 25 px y-semi-axis, t = sqrt(0.5² + (45.5/0.25)²)/100 ≈ 1.82 →
     // clamped blue end. Naive ry/rx gives t ≈ 0.91 (r ≈ 23, b ≈ 232).
@@ -156,16 +156,16 @@ fn radial_non_square_bounds_uses_px_space_axis_ratio() {
         3,
         "+45.5px along y",
     );
-    // +12.5px along y — probe (100, 62), dy = 12.5, dx = 0.5 →
+    // +12.5px along y: probe (100, 62), dy = 12.5, dx = 0.5 →
     // t = sqrt(0.5² + (12.5/0.25)²)/100 = 0.5000 → r = 127.5, b = 127.5.
-    // Naive ry/rx gives t = 0.25 (r = 191, b = 64) — the discriminator.
+    // Naive ry/rx gives t = 0.25 (r = 191, b = 64): the discriminator.
     assert_px_close(
         read_px(&mut s, 100, 62),
         [127, 0, 128, 255],
         3,
         "+12.5px along y",
     );
-    // +50px along x — probe (150, 50), dx = 50.5, dy = 0.5 →
+    // +50px along x, probe (150, 50), dx = 50.5, dy = 0.5 →
     // t = sqrt(50.5² + (0.5/0.25)²)/100 = 0.5054 → r = 126.1, b = 128.9:
     // the x semi-axis (rx·w = 100 px) is untouched by the y-axis scale.
     assert_px_close(
@@ -231,7 +231,7 @@ fn angular_starts_at_12_oclock_clockwise() {
     assert_px_close(read_px(&mut s, 100, 20), [255, 0, 0, 255], 3, "12 o'clock");
     // 3 o'clock (180,100): atan2 ≈ 0.36° → t ≈ 0.251 → quarter sweep:
     // r = 255·0.749 = 191, b = 64. (A counter-clockwise sweep would give
-    // t = 0.749 here — this pixel pins the direction.)
+    // t = 0.749 here; this pixel pins the direction.)
     assert_px_close(read_px(&mut s, 180, 100), [191, 0, 64, 255], 3, "3 o'clock");
     // 6 o'clock (100,180): t ≈ 0.499 → the straight-sRGB midpoint.
     assert_px_close(
@@ -285,9 +285,9 @@ fn diamond_runtime_effect_manhattan_ramp() {
         3,
         "axis probe",
     );
-    // (125,125): t = (25.5 + 25.5)/100 = 0.51 — the SAME value as the axis
+    // (125,125): t = (25.5 + 25.5)/100 = 0.51; the SAME value as the axis
     // probe: |x| + |y| isocontours are diagonal lines (a radial gradient
-    // would give t = 0.36 here — this pixel pins the Manhattan metric).
+    // would give t = 0.36 here; this pixel pins the Manhattan metric).
     assert_px_close(
         read_px(&mut s, 125, 125),
         [125, 0, 130, 255],
@@ -303,7 +303,7 @@ fn transparent_stop_interpolates_straight_not_premul_d11() {
     // D11 golden: red → FULLY TRANSPARENT blue (0x0000FF00). Straight
     // interpolation drags the blue COLOR in: midpoint ≈ rgb(127, 0, 127)
     // at a ≈ 127. Premultiplied interpolation would instead fade red out
-    // (≈ rgb(255, 0, 0) at a ≈ 127, blue ≈ 0) — the blue channel is the
+    // (≈ rgb(255, 0, 0) at a ≈ 127, blue ≈ 0): the blue channel is the
     // discriminator.
     let data = PaintData::Linear {
         stops: stops(&[(0.0, RED), (1.0, 0x0000FF00)]),
@@ -378,8 +378,8 @@ fn empty_stop_list_paints_nothing() {
 
 #[test]
 fn flatten_gradients_paints_first_stop_solid_with_opacity_folded() {
-    // LOD solid-fills: flatten=true paints the FIRST stop everywhere —
-    // both ends of a red→blue ramp read red — and the fill opacity still
+    // LOD solid-fills: flatten=true paints the FIRST stop everywhere,
+    // both ends of a red→blue ramp read red, and the fill opacity still
     // folds into the alpha (0.5 → a = 128).
     let data = PaintData::Linear {
         stops: stops(&[(0.0, RED), (1.0, BLUE)]),
@@ -409,7 +409,7 @@ fn flatten_gradients_paints_first_stop_solid_with_opacity_folded() {
 fn linear_90deg_transform_rotates_left_right_to_top_bottom() {
     // A left→right red→blue base (angle 0) with a 90° rotation transform
     // (normalized→unit `t = ny`) renders red at the TOP, blue at the BOTTOM,
-    // uniform across x — the axis is now vertical.
+    // uniform across x: the axis is now vertical.
     let data = PaintData::Linear {
         stops: stops(&[(0.0, RED), (1.0, BLUE)]),
         angle: 0.0,
@@ -424,7 +424,7 @@ fn linear_90deg_transform_rotates_left_right_to_top_bottom() {
         4,
         "bottom = blue",
     );
-    // No horizontal variation — left and right at the same y match (a base
+    // No horizontal variation: left and right at the same y match (a base
     // left→right gradient would differ strongly here).
     let left = read_px(&mut s, 20, 100);
     let right = read_px(&mut s, 180, 100);
@@ -436,7 +436,7 @@ fn linear_45deg_transform_moves_axis_diagonal() {
     // Spec case: a 45° rotation transform on a left→right linear moves the
     // red/blue axis DIAGONALLY. `t = (nx + ny)/2` → red at top-left, blue at
     // bottom-right, and the anti-diagonal (top-right ≡ bottom-left) is the
-    // midpoint — pinning the axis onto the MAIN diagonal.
+    // midpoint, pinning the axis onto the MAIN diagonal.
     let data = PaintData::Linear {
         stops: stops(&[(0.0, RED), (1.0, BLUE)]),
         angle: 0.0,
@@ -451,7 +451,7 @@ fn linear_45deg_transform_moves_axis_diagonal() {
         4,
         "bottom-right = blue",
     );
-    // The anti-diagonal corners are BOTH the midpoint — the discriminator vs
+    // The anti-diagonal corners are BOTH the midpoint: the discriminator vs
     // a left→right base (which would give blue top-right, red bottom-left).
     let top_right = read_px(&mut s, 197, 2);
     let bottom_left = read_px(&mut s, 2, 197);
@@ -463,7 +463,7 @@ fn linear_45deg_transform_moves_axis_diagonal() {
 fn linear_shear_transform_bends_isolines() {
     // Spec case: a shear transform bends the iso-lines. `t = nx + 0.5·ny`
     // slants the constant-t lines (the axis-aligned `angle` can't express
-    // this — the documented shear gap). Two pixels on the SAME slanted
+    // this: the documented shear gap). Two pixels on the SAME slanted
     // iso-line read the same color; moving straight down crosses iso-lines.
     let data = PaintData::Linear {
         stops: stops(&[(0.0, RED), (1.0, BLUE)]),
@@ -476,7 +476,7 @@ fn linear_shear_transform_bends_isolines() {
     let b = read_px(&mut s, 50, 120);
     assert_px_close(a, b, 4, "same sheared iso-line → same color");
     // Straight down from the first probe crosses iso-lines (slanted, not
-    // vertical): the blue channel moves markedly — a perpendicular gradient
+    // vertical): the blue channel moves markedly; a perpendicular gradient
     // would hold it constant.
     let down = read_px(&mut s, 100, 120);
     let d_blue = (a[2] as i16 - down[2] as i16).abs();
@@ -489,7 +489,7 @@ fn linear_shear_transform_bends_isolines() {
 #[test]
 fn identity_transform_matches_axis_aligned_linear() {
     // Back-compat / faithfulness guard: the IDENTITY normalized→unit matrix
-    // reproduces the angle-0 left→right ramp — the transform path, fed
+    // reproduces the angle-0 left→right ramp; the transform path, fed
     // identity, matches the legacy axis-aligned path pixel-for-pixel. (The
     // ABSENT-transform path is structurally unchanged code, so its byte
     // identity is additionally pinned by every existing gradient test + the
@@ -545,7 +545,7 @@ fn skia_blend_maps_all_seventeen_paintable_modes() {
     }
 }
 
-/// `PassThrough` never appears on a fill/stroke (wire blend byte ≥ 1) —
+/// `PassThrough` never appears on a fill/stroke (wire blend byte ≥ 1):
 /// reaching `skia_blend` with it is a contract violation, debug-asserted.
 #[cfg(debug_assertions)]
 #[test]
@@ -554,7 +554,7 @@ fn skia_blend_debug_asserts_on_pass_through() {
     skia_blend(BlendMode::PassThrough);
 }
 
-/// `LinearBurn` has no native Skia mode — `apply_user_blend` routes it to
+/// `LinearBurn` has no native Skia mode: `apply_user_blend` routes it to
 /// the custom blender, so `skia_blend(LinearBurn)` means a caller bypassed
 /// that dispatch. Debug-asserted, same NON-native contract as PassThrough.
 #[cfg(debug_assertions)]
@@ -565,7 +565,7 @@ fn skia_blend_debug_asserts_on_linear_burn() {
 }
 
 /// `apply_user_blend` puts a BLENDER on a linear-burn paint (no blend mode),
-/// and a native `SkBlendMode` on every other mode — the blender-OR-blend
+/// and a native `SkBlendMode` on every other mode: the blender-OR-blend
 /// invariant. Verified through raster behavior: linear-burn dispatched via
 /// this helper reproduces the separable composite (mid-grey over mid-grey →
 /// black), while a native mode leaves the blender unset.
@@ -594,7 +594,7 @@ fn apply_user_blend_routes_linear_burn_to_the_custom_blender() {
     );
 
     // A native mode (linear-dodge → Plus) over the same dst does NOT go
-    // black: 0.5 + 0.5 clamps to white — the discriminator that the two
+    // black: 0.5 + 0.5 clamps to white; the discriminator that the two
     // modes take different dispatch branches.
     let mut surface2 = surfaces::raster_n32_premul((8, 8)).expect("raster surface");
     surface2.canvas().draw_rect(rect, &dst);

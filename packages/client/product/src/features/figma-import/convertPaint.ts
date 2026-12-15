@@ -67,7 +67,7 @@ export function resolveFigmaStrokeWeight(
 
 /**
  * Figma's `gradientTransform` is a 2×3 affine mapping the node's normalized
- * [0,1]² box space INTO the gradient's parametric unit space — EXACTLY the
+ * [0,1]² box space INTO the gradient's parametric unit space: EXACTLY the
  * engine's `GradientTransform` convention. So it rides through unchanged
  * (row-major `[m00, m01, m02, m10, m11, m12]`), carrying the FULL authored
  * rotation / shear that the derived `angle`/`center`/`radius` down-projection
@@ -116,7 +116,7 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
   }
 
   // The raw 2×3 transform now rides onto the paint's `transform` field (the
-  // fidelity ceiling — no more silent down-projection loss for rotated/sheared
+  // fidelity ceiling: no more silent down-projection loss for rotated/sheared
   // gradients). The derived angle/center/radius are still computed for the
   // legacy fields the engine's non-render consumers read.
   const transform = t ? { transform: toGradientTransform(t) } : {};
@@ -185,7 +185,7 @@ export function convertFills(
 
   const fills: Fill[] = [];
   for (const p of paints) {
-    // Image fills aren't dropped — the node is promoted to an engine `image`
+    // Image fills aren't dropped: the node is promoted to an engine `image`
     // node instead (see convertNode), so no warning here.
     if (p.type === 'IMAGE') {
       const src = resolveImage?.(p);
@@ -221,7 +221,7 @@ export function convertFills(
       }
       continue;
     }
-    // Emoji-sticker paints have no engine equivalent — surface the drop.
+    // Emoji-sticker paints have no engine equivalent: surface the drop.
     if (p.type === 'EMOJI') {
       push?.(
         'Emoji fill',
@@ -296,7 +296,7 @@ export function convertStrokes(
   const strokes: Stroke[] = [];
   for (const p of paints) {
     // Unlike fills, an image/emoji STROKE isn't representable at all (no node
-    // promotion applies to strokes) — surface it rather than dropping silently.
+    // promotion applies to strokes): surface it rather than dropping silently.
     if (p.type === 'IMAGE' || p.type === 'EMOJI') {
       push?.(
         'Stroke',
@@ -334,10 +334,10 @@ export function convertStrokes(
  * Map Figma's `imageScaleMode` to the engine's `ImageComponent.fit`.
  *
  * Beware the terminology clash: Figma's `FILL` means "scale to fill the box,
- * cropping the overflow" — that is CSS `object-fit: cover`, NOT the engine's
+ * cropping the overflow". That is CSS `object-fit: cover`, NOT the engine's
  * `'fill'` (which STRETCHES and distorts). Figma's default scale mode is `FILL`,
  * so an absent value maps to `cover` too. `CROP` / `TILE` now map faithfully to
- * the engine's `'crop'` / `'tile'` (P3) instead of collapsing to `cover` — the
+ * the engine's `'crop'` / `'tile'` (P3) instead of collapsing to `cover`: the
  * crop sub-rect and tile scale ride along via `convertImageCropTile`.
  */
 export function convertImageFit(scaleMode: string | undefined): ImageFit {
@@ -363,7 +363,7 @@ export function convertImageFit(scaleMode: string | undefined): ImageFit {
  * `tileScale`. Returns an empty object for the other fit modes.
  *
  * NOTE (follow-up): Figma's 7 tone `filters` (exposure/contrast/… → the
- * engine's `adjustments`) are NOT extracted here — the `.fig` kiwi Paint field
+ * engine's `adjustments`) are NOT extracted here; the `.fig` kiwi Paint field
  * names for them aren't surfaced by the parser yet. The engine/wire/UI carry
  * `adjustments` end-to-end; wiring the `.fig` extraction is a follow-up once
  * the kiwi field names are verified against a real file.
@@ -378,22 +378,22 @@ export function convertImageCropTile(
       const t = paint.transform;
       return { cropTransform: [t.m00, t.m01, t.m02, t.m10, t.m11, t.m12] };
     }
-    // A CROP scale mode with no crop transform — the sub-rect is lost, so the
+    // A CROP scale mode with no crop transform: the sub-rect is lost, so the
     // image falls back to a plain crop-fit with no offset. Surface the drop.
     push?.(
       'Image',
-      'A cropped image had no crop transform — its crop region was dropped',
+      'A cropped image had no crop transform: its crop region was dropped',
     );
   }
   if (fit === 'tile') {
     if (typeof paint.scale === 'number' && paint.scale > 0) {
       return { tileScale: paint.scale };
     }
-    // A TILE scale mode with a missing / non-positive scale — the repetition
+    // A TILE scale mode with a missing / non-positive scale: the repetition
     // can't be derived, so the tiling is dropped. Surface it.
     push?.(
       'Image',
-      'A tiled image had no positive tile scale — its tiling was dropped',
+      'A tiled image had no positive tile scale: its tiling was dropped',
     );
   }
   return {};

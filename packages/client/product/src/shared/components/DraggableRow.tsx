@@ -12,7 +12,7 @@ interface DraggableRowProps {
    */
   dataAttribute: string;
   /**
-   * Optional left indent for the drop indicator, in pixels — where the row's
+   * Optional left indent for the drop indicator, in pixels, where the row's
    * own content starts (the layer tree passes `layerRowIndent(depth)`), so the
    * line begins under the row it will land beside rather than under the box.
    *
@@ -22,7 +22,7 @@ interface DraggableRowProps {
    * sets), which take the same inset on both sides.
    */
   indent?: number;
-  /** Extra wrapper class names — typically margins (e.g. page rows use `mx-2`). */
+  /** Extra wrapper class names: typically margins (e.g. page rows use `mx-2`). */
   className?: string;
   insertLineBefore?: boolean;
   insertLineAfter?: boolean;
@@ -41,7 +41,7 @@ interface DraggableRowProps {
  *    dragged,
  *  - draws a drop-indicator line above/below on demand.
  *
- * Not memo-wrapped — `children` is a fresh JSX element each parent
+ * Not memo-wrapped: `children` is a fresh JSX element each parent
  * render, which defeats `React.memo`'s shallow compare. Lists where
  * skipping unchanged rows matters (layer tree) wrap this in a
  * scalar-props façade and memo at THAT layer.

@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { captureDomSnapshot, type DomLayer } from '../src/dom-snapshot';
 import type { Page } from 'playwright';
-import { closeBrowser, evaluateClosure, openPage } from './_chromium';
-import { closeWebKit, openWebKitPage } from './_webkit';
+import { closeBrowser, evaluateClosure, newPage, openPage } from './_chromium';
+import { closeWebKit, newWebKitPage, openWebKitPage } from './_webkit';
 
 const base = {
   maxNodes: 1000,
@@ -144,3 +144,28 @@ describe.each(ENGINES)('captureDomSnapshot (%s)', (_engine, open) => {
     expect(layerNamed(snap.layers, 'foundCard')).toBeUndefined();
   });
 });
+
+const SVG_DOCUMENT = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
+  <rect width="240" height="120" fill="#1d4ed8"/>
+  <circle cx="60" cy="60" r="40" fill="#ffffff"/>
+</svg>`;
+
+describe.each([
+  ['chromium', newPage],
+  ['webkit', newWebKitPage],
+] as const)(
+  'captureDomSnapshot of a bare SVG document (%s)',
+  (_engine, open) => {
+    it('captures the document element as one SVG layer', async () => {
+      const page = await open();
+      await page.goto(
+        `data:image/svg+xml;charset=utf-8,${encodeURIComponent(SVG_DOCUMENT)}`,
+      );
+      const snap = await evaluateClosure(page, captureDomSnapshot, base);
+      const root = snap.layers.find((layer) => layer.parent === -1)!;
+      expect(root.kind).toBe('svg');
+      expect(root.svg).toContain('<circle');
+      expect(root.rect).toMatchObject({ width: 240, height: 120 });
+    });
+  },
+);

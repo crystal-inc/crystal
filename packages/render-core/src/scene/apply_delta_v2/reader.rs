@@ -9,13 +9,13 @@ use crate::scene::paint_data::BlendMode;
 /// Bounds-checked sequential reader over one record body. Every primitive read
 /// goes through `take`, so an overrun is always `Err(Truncated)`, never a
 /// panic. Multi-byte values are read via `from_le_bytes` on byte slices (the
-/// buffer has no alignment guarantees — never transmute/cast).
+/// buffer has no alignment guarantees, never transmute/cast).
 ///
 /// `pub(crate)` so the chrome channel decoder (`scene::chrome_state`) reuses the
 /// same bounds-checked reader instead of duplicating it. The fields are
 /// `pub(super)` so the sibling decoders inside this folder (`parse_text` slices
 /// the trailing blob off `buf`; `parse_upsert` and the driver check `pos`
-/// against `body_end`) read them directly — the chrome decoder, which lives
+/// against `body_end`) read them directly: the chrome decoder, which lives
 /// outside this module, only ever uses the methods below.
 pub(crate) struct Cursor<'a> {
     pub(super) buf: &'a [u8],

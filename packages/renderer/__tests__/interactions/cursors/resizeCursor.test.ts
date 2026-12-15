@@ -22,7 +22,7 @@ function cornersOf(rotation: number, skew = 0): [Point, Point, Point, Point] {
   return rotatedScreenCorners({ ...SQUARE, rotation, skew });
 }
 
-/** Normalized to `[0, 180)` — a double-ended pair has no head and no tail. */
+/** Normalized to `[0, 180)`: a double-ended pair has no head and no tail. */
 function axisDeg(radians: number): number {
   const deg = ((radians * 180) / Math.PI) % 180;
   return deg < 0 ? deg + 180 : deg;
@@ -30,7 +30,7 @@ function axisDeg(radians: number): number {
 
 /**
  * How far apart two axes are, in degrees, ON THE HALF-TURN CIRCLE. 179° and 1°
- * are two degrees apart, not 178 — without this the comparison fails at the wrap
+ * are two degrees apart, not 178, without this the comparison fails at the wrap
  * rather than on a real disagreement.
  */
 function axisGapDeg(a: number, b: number): number {
@@ -115,7 +115,7 @@ describe('resizeCursorKeyword', () => {
 
 describe('resizeCursorFor', () => {
   it('degenerates to a usable cursor rather than a broken one', () => {
-    // A collapsed box gives every axis a zero-length span, so `atan2(0, 0)` — the
+    // A collapsed box gives every axis a zero-length span, so `atan2(0, 0)`: the
     // arrow has nowhere to point, and must still be a cursor.
     const collapsed = rotatedScreenCorners({
       x: 10,
@@ -165,7 +165,7 @@ describe('resizeCursorForWorldBox', () => {
     }
   });
 
-  it('still turns with rotation — the frame drops shear, not rotation', () => {
+  it('still turns with rotation: the frame drops shear, not rotation', () => {
     const at0 = resizeCursorForWorldBox('e', worldBox(0, 0), VIEWPORT);
     const at40 = resizeCursorForWorldBox('e', worldBox(40, 0), VIEWPORT);
     expect(at40).not.toBe(at0);

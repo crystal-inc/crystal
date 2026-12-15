@@ -1,6 +1,6 @@
 const ZOOM_LOCK = 'maximum-scale=1, user-scalable=no';
 
-/** Pins the webview's viewport so a pinch can't zoom the SHELL — canvas zoom is
+/** Pins the webview's viewport so a pinch can't zoom the SHELL: canvas zoom is
  *  the editor's own gesture. Restores the original `content` on teardown.
  *
  *  Viewport only: the OS-specific root class is a separate concern and lives in

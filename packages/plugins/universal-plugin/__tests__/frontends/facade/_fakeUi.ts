@@ -82,7 +82,7 @@ export function makeUiRuntime(ui: PluginUI, host: HostId): PluginRuntime {
 /**
  * A {@link SessionActionRunner} for the `ui.*` façade tests. The session ui façade
  * now wraps every inbound-message dispatch in `run('plugin: message', …)` so a
- * scene write in `onmessage` becomes one undo entry — therefore `run` must invoke
+ * scene write in `onmessage` becomes one undo entry: therefore `run` must invoke
  * its handler (synchronously; these tests' handlers touch no scene ops, so the
  * commit path is irrelevant and skipped). `current` / `commitBoundary` still throw:
  * a scene op reaching them is a test bug (this suite never exercises scene ops).

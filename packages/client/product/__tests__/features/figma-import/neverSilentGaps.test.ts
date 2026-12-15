@@ -39,11 +39,11 @@ function warningsFor(nodes: FigmaTreeNode[], blobs = [], zip = new Map()) {
 // ── RESOLVED #1: unknown arrowhead variant is no longer a SILENT loss ─────────
 // The engine already collapses every recognised arrow-family shape (triangle /
 // diamond / …) to the generic 'arrow', so an UNRECOGNISED non-NONE endpoint
-// degrades the SAME way — it keeps a visible arrow (the source drew a marker;
+// degrades the SAME way. It keeps a visible arrow (the source drew a marker;
 // only the exact shape is unmodellable) rather than vanishing to 'none'. The
 // shape approximation is SURFACED as an 'Arrowhead' warning. Dropping to 'none'
 // would silently delete a marker the source actually had.
-describe('never-silent gap — unknown arrowhead variant (resolved: degrades + warns)', () => {
+describe('never-silent gap: unknown arrowhead variant (resolved: degrades + warns)', () => {
   it('degrades the unknown endpoint to a generic arrow (marker kept, not silently dropped)', () => {
     expect(
       convertEndpoints({
@@ -74,7 +74,7 @@ describe('never-silent gap — unknown arrowhead variant (resolved: degrades + w
 // then convertVectorPath returns geometrySource 'none' + empty subPaths when no
 // blob/vectorData is present. The importer preserves that lossy output but now
 // surfaces a warning.
-describe('never-silent gap — parametric shape with no decodable geometry', () => {
+describe('never-silent gap: parametric shape with no decodable geometry', () => {
   it('preserves the lossy empty-path fallback', () => {
     const { nodes: out } = convertFigmaTree(
       [tn('STAR', 'Star 1', {})],
@@ -99,9 +99,9 @@ describe('never-silent gap — parametric shape with no decodable geometry', () 
 // resolveImageSrc returns null when the paint's image hash/dataBlob resolves to
 // no bytes (convertNode.ts:410); processNode then leaves the factory-default
 // image component `{ src: '', fit: 'fill' }` in place with NO warning
-// (convertNode.ts:555-560) — an empty broken-image box. web-import warns for the
+// (convertNode.ts:555-560): an empty broken-image box. web-import warns for the
 // identical case ("Image asset missing", convertWebLayers.test.ts:361).
-describe('never-silent gap — image node with missing bytes', () => {
+describe('never-silent gap: image node with missing bytes', () => {
   it('preserves the empty-src fallback when image bytes are unavailable', () => {
     const { nodes } = convertFigmaTree(
       [
@@ -146,7 +146,7 @@ describe('never-silent gap — image node with missing bytes', () => {
 // A frame (or any has-children node) keeps its type, so its IMAGE fill can't be
 // promoted to an image node. The frame remains structurally intact with an
 // empty fill list, and the importer now warns about the dropped background.
-describe('never-silent gap — frame with an image background fill', () => {
+describe('never-silent gap: frame with an image background fill', () => {
   it('keeps the frame and children while using the empty-fill fallback', () => {
     const { nodes } = convertFigmaTree(
       [
@@ -168,7 +168,7 @@ describe('never-silent gap — frame with an image background fill', () => {
     const hero = nodes.find((n) => n.name === 'Hero');
     expect(hero?.type).toBe('frame');
     expect(hero?.components.fills?.fills).toEqual([]); // image silently gone
-    // The child survives — the has-children branch correctly wins over promotion.
+    // The child survives: the has-children branch correctly wins over promotion.
     expect(nodes.find((n) => n.name === 'Cap')).toBeDefined();
   });
 
@@ -193,11 +193,11 @@ describe('never-silent gap — frame with an image background fill', () => {
   });
 });
 
-// ── PASSING coverage — image crop/tile never-silent paths (were untested) ─────
+// ── PASSING coverage: image crop/tile never-silent paths (were untested) ─────
 // convertImageCropTile DOES warn when a CROP mode has no transform and when a
 // TILE mode has no positive scale; the never-silent behavior existed but had no
 // test guarding it. These assert the warning independently of the code.
-describe('convertImageCropTile — never-silent crop/tile fallbacks', () => {
+describe('convertImageCropTile: never-silent crop/tile fallbacks', () => {
   it('warns when a CROP image has no crop transform (sub-rect dropped)', () => {
     const push = vi.fn();
     expect(

@@ -1,7 +1,7 @@
 /**
  * Array-backed collection item helpers (fills / strokes / effects). Pure
  * functions over the nodes Y.Map: each operates on the `Y.Array<Y.Map>` under
- * the collection key, ordered by a per-item `sys:index` (CRDT-friendly — peers
+ * the collection key, ordered by a per-item `sys:index` (CRDT-friendly: peers
  * editing distinct items merge cleanly). The mutating helpers run INSIDE the
  * caller's `transact(...)`; the reads go straight against the live CRDT so
  * they reflect writes queued earlier in the same transaction (before the
@@ -16,7 +16,7 @@
  * made for wherever it is applied.
  *
  * Every row this module (or `writeArrayCollection`) writes carries one: an
- * item that arrives without an id — or with one already used by a sibling —
+ * item that arrives without an id, or with one already used by a sibling,
  * is given one. Inserting into, or replacing, an existing collection mints a
  * fresh process id (`mintCollectionItemId`); a NEW node's collections are
  * named by position (`fill-0`, …), so building the same node twice builds the
@@ -72,8 +72,8 @@ function rowId(row: Y.Map<unknown>): string | undefined {
 
 /**
  * A fresh item id, unique within any collection it is written into (the
- * writer re-mints on collision). Minted by the process's id generator — the
- * same one that names nodes — so it is collision-resistant across replicas in
+ * writer re-mints on collision). Minted by the process's id generator, the
+ * same one that names nodes, so it is collision-resistant across replicas in
  * production and deterministic under a test's injected generator.
  */
 export function mintCollectionItemId(taken?: ReadonlySet<string>): string {
@@ -140,9 +140,9 @@ function takenIds(arr: Y.Array<Y.Map<unknown>>): Set<string> {
 
 /**
  * Decode ONE collection item (fill / stroke / effect) by its `referenceId`,
- * reading the live Y.Map CRDT directly instead of the POJO shadow — so it
+ * reading the live Y.Map CRDT directly instead of the POJO shadow, so it
  * reflects writes already queued in the SAME Yjs transaction. Strokes decode
- * their `weight` through the canonical `decodeStrokeWeight` — the SAME
+ * their `weight` through the canonical `decodeStrokeWeight`: the SAME
  * fail-closed gate the shadow rebuild runs. Returns `undefined` when no item
  * carries that id.
  */
@@ -163,7 +163,7 @@ export function readCollectionItem<K extends CollectionKey>(
 /**
  * The id of the item at sort-order `index` in the live CRDT: a string for a
  * stamped row, `null` for a legacy unstamped row, `undefined` when there is
- * no item there. A pure read — no stamping.
+ * no item there. A pure read: no stamping.
  */
 export function collectionItemIdAt<K extends CollectionKey>(
   yNodes: Y.Map<Y.Map<unknown>>,
@@ -181,7 +181,7 @@ export function collectionItemIdAt<K extends CollectionKey>(
 /**
  * Resolve the item a caller sees at sort-order `index` to its id, reading the
  * live CRDT. A stamped row answers its own id. An unstamped (legacy) row is
- * stamped first — with `preferredId` when given and not already taken by a
+ * stamped first, with `preferredId` when given and not already taken by a
  * sibling, otherwise with an id derived from the row's CRDT identity.
  * Returns `undefined` when there is no item at `index`.
  *
@@ -264,7 +264,7 @@ export function insertCollectionItem<K extends CollectionKey>(
 
 /**
  * Patch the item `itemId`. `undefined` values are skipped (omit-this-key
- * semantics — see `clearCollectionItemField`). The id itself is immutable: a
+ * semantics; see `clearCollectionItemField`). The id itself is immutable: a
  * `referenceId` in the patch is ignored. No-op when no item carries the id.
  * Returns whether any field was written.
  */
@@ -338,13 +338,13 @@ export function replaceCollectionItems<K extends CollectionKey>(
 /**
  * How `writeArrayCollection` names an item that arrives without an id.
  *
- * - `'ordinal'` — `<kind>-<n>`, the smallest number no item of this list uses.
+ * - `'ordinal'`: `<kind>-<n>`, the smallest number no item of this list uses.
  *   A function of the list alone, so building the same node twice builds the
  *   same document (deterministic generators, snapshots, fixtures rely on it).
  *   Sound only where ONE writer creates the whole array: a new node's
  *   collections, which nobody else can be writing into yet. The ids need only
  *   be unique within the collection.
- * - `'unique'` — a fresh process id (`mintCollectionItemId`), for a replace of
+ * - `'unique'`: a fresh process id (`mintCollectionItemId`), for a replace of
  *   an existing collection, so an id-less newcomer never inherits the identity
  *   (and the bindings) of the item that used to sit at its position.
  */

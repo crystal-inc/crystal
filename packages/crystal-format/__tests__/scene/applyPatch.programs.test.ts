@@ -318,7 +318,7 @@ describe('programs and page fingerprints', () => {
       { label: 'Program' },
     );
     const unavailable = workspacePageFingerprint(bare, page.id);
-    // With the registry present but no definition, the reference digests as missing — another value.
+    // With the registry present but no definition, the reference digests as missing: another value.
     const missing = workspacePageFingerprint(ws, page.id);
     expect(unavailable).not.toBe(solid);
     expect(unavailable).not.toBe(missing);

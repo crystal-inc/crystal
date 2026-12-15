@@ -14,7 +14,7 @@ use skia_safe::{surfaces, Color, Paint, Path, PathFillType, Point, Rect};
 // ── helpers ──────────────────────────────────────────────────────────
 
 /// All on-curve + control points of a path, in verb order. Segment recs
-/// repeat their start point — harmless for proximity assertions.
+/// repeat their start point: harmless for proximity assertions.
 fn path_points(path: &Path) -> Vec<Point> {
     let mut pts = Vec::new();
     for rec in path.iter() {
@@ -108,7 +108,7 @@ fn rrect_honors_per_corner_radii() {
 fn radii_budget_reduces_two_greedy_neighbours_to_their_shares_of_the_edge() {
     // Tall rect: the 100-wide TOP edge binds both its corners even though the
     // 300-tall side edges would allow 150. Equal demands split it evenly, so
-    // 50/50 — the two arcs meet exactly and neither runs past the edge.
+    // 50/50: the two arcs meet exactly and neither runs past the edge.
     assert_eq!(
         budgeted_corner_radii(100.0, 300.0, [60.0, 60.0, 60.0, 60.0]),
         [50.0; 4]
@@ -158,8 +158,8 @@ fn corner_radii_are_radii_at_any_interior_angle_not_only_at_a_right_one() {
 
 #[test]
 fn radii_budget_lets_a_lone_radius_take_an_edge_its_neighbour_does_not_want() {
-    // [100, 0, 0, 0] on 100×300 overflows no edge — the top edge fits
-    // 100 + 0 and the left edge fits 100 + 0 — so the corner may have what it
+    // [100, 0, 0, 0] on 100×300 overflows no edge (the top edge fits
+    // 100 + 0 and the left edge fits 100 + 0) so the corner may have what it
     // asked for. This is the model's rule (the corner kernel's budget) and it
     // is what the properties panel's radius field now means; the renderer's
     // older independent clamp cut this corner to min(100, w/2, h/2) = 50.
@@ -183,7 +183,7 @@ fn budgeted_radii_paint_without_overlap() {
     // The discriminating pixel for the budget rule. tl = 100 sweeps a quarter
     // circle centred on (100, 100), so at y = 60 the boundary is at
     // x = 100 − √(100² − 40²) ≈ 8.35 and (1, 60) is OUTSIDE. The older clamp
-    // kept tl = 50, leaving the left edge straight below y = 50 — that pixel
+    // kept tl = 50, leaving the left edge straight below y = 50. That pixel
     // was inside then and is not now, which is the visible half of this change.
     let path = rounded_rect_path(100.0, 300.0, [100.0, 0.0, 0.0, 0.0], 0.0);
     assert!(!path.contains((1.0, 60.0)));
@@ -206,7 +206,7 @@ fn squircle_passes_through_hand_computed_control_points() {
     // These numbers are UNCHANGED from the right-angle-only construction the
     // shared corner kernel replaced, and that is what this test is for: at a
     // right angle with radii that fit, the kernel reproduces it exactly rather
-    // than approximately. Derived by hand from the corner's own geometry —
+    // than approximately. Derived by hand from the corner's own geometry;
     // w = h = 100, r = 20, cs = 0.6, budget = 50 (uniform radii):
     //   maxSmoothing = 50/20 − 1 = 1.5 → cs = 0.6
     //   p = (1 + 0.6)·20 = 32      arcMeasure = 90·0.4 = 36°, tilt = 27°
@@ -233,7 +233,7 @@ fn squircle_passes_through_hand_computed_control_points() {
 #[test]
 fn squircle_transition_cuts_inside_the_plain_rrect() {
     // At x = 84 the plain-rrect top boundary sits at y ≈ 0.404 while the
-    // squircle's first transition bezier sits at y ≈ 0.612 — the smoothed
+    // squircle's first transition bezier sits at y ≈ 0.612: the smoothed
     // corner removes more material along the edge approach. Point
     // (84, 0.5) is therefore inside the rrect but OUTSIDE the squircle.
     let rrect = rounded_rect_path(100.0, 100.0, [20.0; 4], 0.0);
@@ -255,7 +255,7 @@ fn alpha_at(buf: &[u8], w: usize, x: usize, y: usize) -> u8 {
 /// AA boundary band (its 5×5 neighborhood spans empty→full coverage).
 /// Byte equality is unachievable BY CONSTRUCTION: Skia rasterizes conic
 /// arcs (the crate's SVG `a` commands) and kappa cubics (our arc section)
-/// through different curve walkers — identical geometry already differs
+/// through different curve walkers; identical geometry already differs
 /// by up to ~70 alpha on edge pixels. An interior/exterior pixel that
 /// disagrees is a REAL shape divergence and fails.
 fn assert_rasters_agree_within_boundary_band(a: &[u8], b: &[u8], w: usize, h: usize) {
@@ -276,7 +276,7 @@ fn assert_rasters_agree_within_boundary_band(a: &[u8], b: &[u8], w: usize, h: us
             }
             assert!(
                 has_empty && has_full,
-                "raster diff {diff} at ({x}, {y}) lies OFF the boundary band — real shape divergence"
+                "raster diff {diff} at ({x}, {y}) lies OFF the boundary band: real shape divergence"
             );
         }
     }
@@ -285,7 +285,7 @@ fn assert_rasters_agree_within_boundary_band(a: &[u8], b: &[u8], w: usize, h: us
 #[test]
 fn squircle_matches_reference_crate_raster() {
     // Cross-verification against the `figma_squircle` crate (the Rust
-    // port of the squircle JS reference). Uniform radii only — the
+    // port of the squircle JS reference). Uniform radii only: the
     // crate's uniform budget (min(w,h)/2) matches the kernel's budget for
     // equal corners, so the shapes must agree to sub-pixel tolerance.
     // Non-uniform radii use a different budget-distribution heuristic in
@@ -352,7 +352,7 @@ fn empty_polyline_yields_an_empty_path() {
 #[test]
 fn bezier_segment_uses_relative_handles_as_cubic_control_points() {
     // from (0,0) handle_out (10,5); to (60,0) handle_in (−10,5):
-    // cubic cp1 = (10,5), cp2 = (50,5) — handles are anchor-RELATIVE.
+    // cubic cp1 = (10,5), cp2 = (50,5); handles are anchor-RELATIVE.
     let data = PathData {
         fill_rule: FillRule::NonZero,
         sub_paths: vec![SubPath::new(
@@ -417,7 +417,7 @@ fn one_null_handle_degrades_the_cubic_toward_a_line() {
 #[test]
 fn closed_sub_path_closes_through_the_last_segment() {
     // Closing segment last→first is a REAL segment (can carry handles),
-    // followed by close() — mirrors PathShape.ts drawSubPathInto.
+    // followed by close(): mirrors PathShape.ts drawSubPathInto.
     let data = PathData {
         fill_rule: FillRule::NonZero,
         sub_paths: vec![SubPath::new(
@@ -477,7 +477,7 @@ fn silhouette_bounds(path: &Path) -> (f32, f32, f32, f32) {
     (b.left, b.top, b.right, b.bottom)
 }
 
-/// A triangle contour baked at 100×100 — what the engine transports for a
+/// A triangle contour baked at 100×100: what the engine transports for a
 /// `polygon` node whose committed box is 100×100.
 fn triangle_contour() -> PathData {
     PathData {
@@ -680,7 +680,7 @@ fn every_radial_input_independently_changes_the_pure_silhouette() {
     // The radius is deliberately well under this star's corner budget. Smoothing
     // is spent out of whatever budget the arc itself leaves over, so a corner
     // already clamped to its share of the adjacent edges absorbs the smoothing
-    // entirely — at radius 8 these spikes are saturated and the slider stops
+    // entirely, at radius 8 these spikes are saturated and the slider stops
     // moving the silhouette, which is the clamp working, not the key failing.
     let base = Shape {
         id: 1,
@@ -866,7 +866,7 @@ fn evenodd_fill_rule_maps_to_skia_and_punches_holes() {
 // ── (g) geometry LOD: Visvalingam-Whyatt path simplification (8c.3) ───────
 
 /// Build an OPEN high-vertex polyline: a sine ripple sampled at `n` points
-/// along x — many near-collinear interior vertices (small effective area) the
+/// along x; many near-collinear interior vertices (small effective area) the
 /// VW filter can shed when zoomed out. Carries the precomputed weights so the
 /// `bezier_path` LOD filter engages (as the parser would for a >100-vertex
 /// path).
@@ -1079,7 +1079,7 @@ fn zero_threshold_path_is_byte_identical_to_the_full_path() {
 #[test]
 fn positive_threshold_drops_subthreshold_vertices() {
     // A real (positive) threshold sheds the low-area ripple vertices, so the
-    // LOD path has STRICTLY fewer points than the full path — fewer segments
+    // LOD path has STRICTLY fewer points than the full path: fewer segments
     // to tessellate. Endpoints survive (the path doesn't shorten).
     let sp = ripple_subpath(150);
     let data = PathData {
@@ -1103,7 +1103,7 @@ fn positive_threshold_drops_subthreshold_vertices() {
 
 #[test]
 fn empty_weights_ignore_the_threshold() {
-    // A path below the simplify gate carries NO weights — even a positive
+    // A path below the simplify gate carries NO weights, even a positive
     // threshold leaves it at full detail (the parser never simplified it).
     let data = PathData {
         fill_rule: FillRule::NonZero,
@@ -1118,7 +1118,7 @@ fn empty_weights_ignore_the_threshold() {
 fn simplified_path_stays_visually_close_to_the_full_path() {
     // The dropped detail is sub-pixel by construction (low-area ripple), so a
     // raster of the simplified FILL must agree with the full one within an AA
-    // boundary band — the same "looks identical" contract the squircle test
+    // boundary band: the same "looks identical" contract the squircle test
     // uses. Close a tall ripple band into a fillable region.
     use crate::scene::path_simplify::compute_effective_areas;
     let n = 200usize;
@@ -1153,14 +1153,14 @@ fn measure_tessellation_reduction_on_a_high_vertex_path() {
     // SYNTHETIC MEASUREMENT (8c.3): a 2000-vertex pen-drawn-style stroke (a
     // dense noisy spline). At a far-zoom-out factor the device-area threshold
     // sheds the sub-pixel detail. Reports the vertex-count (≈ tessellation
-    // segment) reduction + the path-build time win — the per-frame work the
+    // segment) reduction + the path-build time win: the per-frame work the
     // LOD filter saves on vector-heavy docs. Run with `--nocapture` to read it.
     use crate::render::lod::{path_simplify_threshold, LodFlags, PATH_SIMPLIFY_DEVICE_AREA};
     use std::time::Instant;
 
     let n = 2000usize;
     // A wandering polyline: small steps with a slowly turning direction +
-    // high-frequency jitter — many low-area interior vertices, like a hand
+    // high-frequency jitter; many low-area interior vertices, like a hand
     // (or pressure-sampled) pen stroke.
     let mut verts: Vec<PathVertex> = Vec::with_capacity(n);
     let (mut x, mut y, mut ang) = (0.0f32, 0.0f32, 0.0f32);
@@ -1189,7 +1189,7 @@ fn measure_tessellation_reduction_on_a_high_vertex_path() {
     assert!(threshold > 0.0);
     assert_eq!(threshold, PATH_SIMPLIFY_DEVICE_AREA / (factor * factor));
 
-    // Time the build BOTH ways (the build IS the tessellation feed — Skia
+    // Time the build BOTH ways (the build IS the tessellation feed: Skia
     // tessellates the contour at fill time, proportional to point count).
     let iters = 200;
     let t0 = Instant::now();
@@ -1353,7 +1353,7 @@ fn silhouette_dispatches_rect_family_to_rounded_rect() {
 
 #[test]
 fn silhouette_uses_effective_geometry_not_the_base_shape() {
-    // A gesture box-override changes w/h/radii — the silhouette must read
+    // A gesture box-override changes w/h/radii: the silhouette must read
     // the EFFECTIVE values (D10: placement on the matrix, body from eff).
     let s = shape_of(Kind::Rect, 50.0, 50.0);
     let eff = EffectiveLocal {
@@ -1373,7 +1373,7 @@ fn silhouette_uses_effective_geometry_not_the_base_shape() {
 
 #[test]
 fn silhouette_slice_is_its_outline_rect() {
-    // Slice has no fill — the rect IS the dashed marker outline that
+    // Slice has no fill: the rect IS the dashed marker outline that
     // stroke consumers draw. Returning the rect (not None) keeps one
     // dispatch for B.3's stroke pass.
     let s = shape_of(Kind::Slice, 64.0, 32.0);

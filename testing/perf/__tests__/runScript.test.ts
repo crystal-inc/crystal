@@ -153,7 +153,7 @@ describe('runScript', () => {
         y: 150,
         buttons: 1,
       });
-      // The LAST move lands exactly on `to` — not merely close to it.
+      // The LAST move lands exactly on `to`, not merely close to it.
       expect(seen[4]).toMatchObject({
         type: 'pointermove',
         x: 100,

@@ -6,7 +6,7 @@ import { PERF_METRICS, type PerfMetric } from '../src/metrics/result';
 import { METRIC_LABELS } from '../src/metrics/labels';
 
 /**
- * The exact metrics `runScenario` cannot measure, asserted as the CONTRACT — independent of
+ * The exact metrics `runScenario` cannot measure, asserted as the CONTRACT: independent of
  * `collect.ts`'s own `UNAVAILABLE_METRICS` map, so a drift between the two is a real failure
  * rather than a tautology.
  */
@@ -85,7 +85,7 @@ describe('runScenario', () => {
     }
   });
 
-  it('marks exactly the undrainable metrics as unavailable — never a measured zero, always with a reason', async () => {
+  it('marks exactly the undrainable metrics as unavailable, never a measured zero, always with a reason', async () => {
     const results = await runScenario({
       scene: 'mixed-1506',
       script: {
@@ -100,7 +100,7 @@ describe('runScenario', () => {
       idle.filter((r) => r.unavailable).map((r) => r.metric),
     );
 
-    // The precise SET, not merely its size — a fifth metric going dark must fail here.
+    // The precise SET, not merely its size: a fifth metric going dark must fail here.
     expect(unavailableMetrics).toEqual(new Set(EXPECTED_UNAVAILABLE_METRICS));
 
     for (const metric of EXPECTED_UNAVAILABLE_METRICS) {
@@ -109,7 +109,7 @@ describe('runScenario', () => {
         throw new Error(
           `expected ${metric} to be unavailable, got a measured value`,
         );
-      expect(r.value).toBeNull(); // never `0` — `0` would read as measured
+      expect(r.value).toBeNull(); // never `0`: `0` would read as measured
       expect(typeof r.reason).toBe('string');
       expect(r.reason.length).toBeGreaterThan(0);
     }
@@ -187,7 +187,7 @@ describe('runScenario', () => {
   });
 
   /** A restore contract that looks right on the happy path is proven only by also exercising
-   *  the FAILURE path — an unknown scene id makes `loadScene` throw deterministically after
+   *  the FAILURE path: an unknown scene id makes `loadScene` throw deterministically after
    *  recording has already been turned on. */
   it('restores interaction-cost recording to its prior state even when the scenario throws', async () => {
     const before = isInteractionCostRecording();

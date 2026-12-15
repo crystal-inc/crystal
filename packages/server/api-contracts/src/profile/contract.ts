@@ -18,8 +18,8 @@ export const PROFILE_DISPLAY_NAME_MAX_LENGTH = 255;
  */
 
 /**
- * A partial edit: a field left out is left alone, `null` clears it. `.strict()` so a stray key —
- * `userId`, `email` — is a validation error rather than silently dropped; the account being edited
+ * A partial edit: a field left out is left alone, `null` clears it. `.strict()` so a stray key
+ * (`userId`, `email`) is a validation error rather than silently dropped; the account being edited
  * comes only from the request's session, and an input that tried to name one is a bug to surface.
  * `locale` is never null because the column always holds one (it defaults to `en`). Whether a
  * locale or timezone actually EXISTS is the server's check (`Intl`), not a length.

@@ -21,7 +21,7 @@ interface CustomFramePresetsStore {
 /**
  * User-defined frame sizes. These are per-user preferences, not document or
  * domain data, so they live here rather than in `@repo/engine`'s catalog and
- * persist through the editor's local storage seam — never into the Yjs doc.
+ * persist through the editor's local storage seam, never into the Yjs doc.
  */
 export const useCustomFramePresetsStore = create<CustomFramePresetsStore>(
   (set, get) => ({
@@ -30,7 +30,7 @@ export const useCustomFramePresetsStore = create<CustomFramePresetsStore>(
     addPreset: (input) => {
       // The guard belongs here, not only in the UI: this store is exported to
       // the whole package, and `CustomFramePresetInput` cannot express
-      // positivity — `0`, `NaN`, `Infinity`, `-100` and `''` are all
+      // positivity; `0`, `NaN`, `Infinity`, `-100` and `''` are all
       // type-legal. Without it a bad size would be persisted, silently dropped
       // by `readCustomFramePresets` on the next load, and vanish from under the
       // user. Silent rejection, not a throw: Task 7's form validates first and

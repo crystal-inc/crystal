@@ -18,12 +18,6 @@ export interface LocalWorkspaceCatalogBinding {
   flush(): Promise<void>;
   getSnapshot(): WorkspaceWriteStatus;
   subscribe(listener: () => void): () => void;
-  validateRecovery(
-    update: Uint8Array,
-    bootstrap: unknown,
-  ): Promise<readonly WorkspaceId[]>;
-  restoreRecovery(update: Uint8Array, bootstrap: unknown): Promise<void>;
-  captureRecovery(): Promise<{ update: Uint8Array; bootstrap: unknown }>;
   readonly trash: {
     list(): Promise<readonly Workspace[]>;
     restore(id: WorkspaceId, actorId: UserId, at: number): Promise<void>;

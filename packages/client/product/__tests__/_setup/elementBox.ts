@@ -1,13 +1,13 @@
 /**
- * jsdom reports every element as zero-height, and the layer tree is virtualized
- * — it asks its scroll element for `clientHeight` to decide which rows exist.
+ * jsdom reports every element as zero-height, and the layer tree is virtualized.
+ * It asks its scroll element for `clientHeight` to decide which rows exist.
  * Left at zero, a DOM test would render an empty window and every assertion
  * about a row would fail for a reason that has nothing to do with the test.
  *
  * So elements claim a viewport tall enough that a test-sized tree fits inside
  * it whole. Virtualization is then present but inert: every row is in the
  * window, and a test asserts against the same DOM it asserted against before.
- * That is deliberate — these tests are about what a row DOES, and making each
+ * That is deliberate: these tests are about what a row DOES, and making each
  * of them scroll first would test the virtualizer instead.
  *
  * A test that wants to observe windowing itself should override the tree's own

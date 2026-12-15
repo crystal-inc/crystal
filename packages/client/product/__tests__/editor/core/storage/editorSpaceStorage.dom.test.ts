@@ -4,35 +4,18 @@ import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorS
 
 beforeEach(() => window.localStorage.clear());
 
-it('keeps versioned editor organization after a new storage client and a cleared page session', () => {
-  const state = {
-    version: 1 as const,
-    panes: [
-      {
-        id: 'side',
-        hidden: true,
-        activeViewId: 'detail',
-        tabs: [
-          {
-            descriptor: {
-              viewId: 'detail',
-              paneId: 'side',
-              resource: {
-                kind: 'canvas',
-                key: 'workspace:page',
-                workspaceId: 'workspace',
-                pageId: 'page',
-              },
-            },
-            title: 'Detail',
-            viewState: null,
-          },
-        ],
-      },
-    ],
-    layout: { shares: { main: 0.6, side: 0.4 }, maximizedPaneId: null },
-    mainViews: [],
-  };
+const view = (key: string, x: number) => ({
+  key,
+  viewState: {
+    workspaceId: key,
+    pageId: 'page',
+    camera: { x, y: 0, scale: 1 },
+    selection: { targets: [] },
+  },
+});
+
+it("keeps Main's saved views after a new storage client and a cleared page session", () => {
+  const state = { mainViews: [view('workspace', 10), view('other', 20)] };
   createEditorSpaceStorage('reader-a').write(state);
   window.sessionStorage.clear();
   expect(createEditorSpaceStorage('reader-a').read()).toEqual(state);
@@ -40,40 +23,28 @@ it('keeps versioned editor organization after a new storage client and a cleared
 });
 
 it('refuses unsupported versions without restoring stale owners', () => {
-  const storage = createEditorSpaceStorage('reader');
-  // Storage is an untrusted I/O boundary. Its public writer also validates input.
-  storage.write({
-    version: 99,
-    panes: [],
-    mainViews: [],
-    layout: { shares: {}, maximizedPaneId: null },
-  });
-  expect(storage.read()).toBeNull();
+  window.localStorage.setItem(
+    'editor:editorSpace:reader',
+    JSON.stringify({ version: 99, mainViews: [view('workspace', 0)] }),
+  );
+  expect(createEditorSpaceStorage('reader').read()).toBeNull();
 });
 
-it('flushes the latest UI partition before teardown and rejects later checkpoint writes', async () => {
+it('flushes the latest views before teardown and rejects later checkpoint writes', async () => {
   const storage = createEditorSpaceStorage('flush-reader');
-  let share = 0.4;
+  let x = 4;
   const owner = createEditorSpacePersistence(() =>
-    storage.write({
-      version: 1,
-      panes: [],
-      mainViews: [],
-      layout: {
-        shares: { main: 1 - share, side: share },
-        maximizedPaneId: null,
-      },
-    }),
+    storage.write({ mainViews: [view('workspace', x)] }),
   );
   owner.request();
-  share = 0.7;
+  x = 7;
   owner.request();
   owner.flush();
-  expect(storage.read()?.layout.shares.side).toBe(0.7);
+  expect(storage.read()?.mainViews).toEqual([view('workspace', 7)]);
   owner.request();
   owner.dispose();
-  share = 0.2;
+  x = 2;
   owner.request();
   await Promise.resolve();
-  expect(storage.read()?.layout.shares.side).toBe(0.7);
+  expect(storage.read()?.mainViews).toEqual([view('workspace', 7)]);
 });
