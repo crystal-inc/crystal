@@ -2,6 +2,7 @@ import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { FormEvent, ReactNode, Ref } from 'react';
 import { CrystalMark } from '@/shared/components/CrystalMark';
+import { ExternalBrowserLink } from '@/shared/components/ExternalBrowserLink';
 import { ThemeSwitch } from '@/shared/components/ThemeSwitch';
 
 /** The auth screens' palette for the switch (Crystal UI tokens, see `.auth-screen`). */
@@ -57,7 +58,12 @@ export function AuthScreenFrame({
       <footer className='absolute inset-x-0 bottom-8 flex flex-col items-center gap-3 px-6 text-center'>
         {footerLink}
         <p className='text-[12px] leading-4 text-[var(--auth-text-tertiary)]'>
-          By continuing you agree to the Terms and Privacy Policy.
+          By continuing you agree to the{' '}
+          <LegalLink href='https://crystal.design/terms'>Terms</LegalLink> and{' '}
+          <LegalLink href='https://crystal.design/privacy'>
+            Privacy Policy
+          </LegalLink>
+          .
         </p>
       </footer>
       <ThemeSwitch
@@ -65,6 +71,27 @@ export function AuthScreenFrame({
         className='absolute right-6 bottom-6'
       />
     </main>
+  );
+}
+
+/** A legal document on crystal.design, opened in the system browser. */
+function LegalLink({
+  href,
+  children,
+}: {
+  readonly href: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <ExternalBrowserLink
+      href={href}
+      className={cn(
+        'rounded-sm text-[var(--auth-text)] hover:underline hover:underline-offset-4',
+        FOCUS_RING,
+      )}
+    >
+      {children}
+    </ExternalBrowserLink>
   );
 }
 
