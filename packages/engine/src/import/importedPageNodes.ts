@@ -1,26 +1,30 @@
 import { boundNodeName } from '../nodes/nodeName';
 import type { BaseNode } from '../nodes/types';
-import { bindImageNodeAssets } from './bindImageNodeAssets';
+import { bindImageNodeAsset } from './bindImageNodeAssets';
 import type { SourceImportPage } from './source-ir/types';
 
 /**
- * The nodes an import writes for one page: image nodes bound to their assets
- * ({@link bindImageNodeAssets}) and every layer name cut to the longest a
- * document holds, since an import keeps going rather than refusing a file
- * over one name. `cutNameIds` lists the layers whose name was cut.
+ * Prepares one page for import by binding image assets and capping layer names
+ * in a single pass. `cutNameIds` lists the layers whose names were cut.
  */
-export function importedPageNodes(
-  page: Pick<SourceImportPage, 'nodes' | 'imageNodeAssets'>,
-): {
+export function importedPageNodes({
+  nodes: source,
+  imageNodeAssets,
+}: Pick<SourceImportPage, 'nodes' | 'imageNodeAssets'>): {
   readonly nodes: readonly BaseNode[];
   readonly cutNameIds: readonly string[];
 } {
   const cutNameIds: string[] = [];
-  const nodes = bindImageNodeAssets(page).map((node) => {
+  let nodes: BaseNode[] | undefined;
+  for (let index = 0; index < source.length; index += 1) {
+    const node = source[index]!;
+    const bound = bindImageNodeAsset(node, imageNodeAssets);
     const name = boundNodeName(node.name);
-    if (name === node.name) return node;
-    cutNameIds.push(node.id);
-    return { ...node, name };
-  });
-  return { nodes, cutNameIds };
+    const cutName = name !== node.name;
+    if (!cutName && bound === node) continue;
+    nodes ??= source.slice();
+    if (cutName) cutNameIds.push(node.id);
+    nodes[index] = cutName ? { ...bound, name } : bound;
+  }
+  return { nodes: nodes ?? source, cutNameIds };
 }
