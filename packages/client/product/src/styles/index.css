@@ -967,9 +967,8 @@
 }
 
 /* Crystal in your agents: while the Mac is searched a highlight sweeps down the app rows in a
-   wave; found apps then rise in one after another and their ticks pop in; adding turns each tick
-   into a spinner and the answer pops back in, in the same order. `--onboarding-mcp-index` is the
-   row's place in its list. */
+   wave; adding turns each tick into a spinner. `--onboarding-mcp-index` is the row's place in
+   its list. */
 .onboarding-mcp-scanning::after {
   content: '';
   position: absolute;
@@ -986,15 +985,6 @@
   animation: onboarding-mcp-scan 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   animation-delay: calc(var(--onboarding-mcp-index, 0) * 90ms);
 }
-.onboarding-mcp-row {
-  animation: onboarding-mcp-rise 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: calc(var(--onboarding-mcp-index, 0) * 70ms);
-}
-.onboarding-mcp-tick,
-.onboarding-mcp-check {
-  animation: onboarding-mcp-pop 280ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
-  animation-delay: calc(120ms + var(--onboarding-mcp-index, 0) * 90ms);
-}
 .onboarding-mcp-spinner {
   animation: onboarding-mcp-spin 700ms linear infinite;
 }
@@ -1003,28 +993,13 @@
     transform: translateX(100%);
   }
 }
-@keyframes onboarding-mcp-rise {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
-  }
-}
-@keyframes onboarding-mcp-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-}
 @keyframes onboarding-mcp-spin {
   to {
     transform: rotate(1turn);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .onboarding-mcp-scanning::after,
-  .onboarding-mcp-row,
-  .onboarding-mcp-tick,
-  .onboarding-mcp-check {
+  .onboarding-mcp-scanning::after {
     animation: none;
   }
   .onboarding-mcp-spinner {

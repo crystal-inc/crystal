@@ -12,13 +12,24 @@ import {
 /** The device's own steps: sign in to its agents, then add Crystal to its agent apps. */
 export type DeviceSetupStep = 'connect_ai' | 'mcp';
 
-/** The steps the editor walks through: the server's questions, then the device's setup. */
-export type OnboardingFlowStep = OnboardingQuestionStep | DeviceSetupStep;
+/** A new account's last step: whether it shares usage data. */
+export type ShareUsageStep = 'share_usage';
+
+/**
+ * The steps the editor walks through: the server's questions, the device's setup, then a new
+ * account's usage-data choice.
+ */
+export type OnboardingFlowStep =
+  OnboardingQuestionStep | DeviceSetupStep | ShareUsageStep;
 
 export function isQuestionStep(
   step: OnboardingFlowStep,
 ): step is OnboardingQuestionStep {
-  return step !== 'connect_ai' && step !== 'mcp';
+  return step !== 'connect_ai' && step !== 'mcp' && step !== 'share_usage';
+}
+
+export function isAgentStep(step: OnboardingFlowStep): step is DeviceSetupStep {
+  return step === 'connect_ai' || step === 'mcp';
 }
 
 /**
@@ -43,11 +54,19 @@ export function onboardingFlowSteps({
         (step): step is OnboardingQuestionStep => step in onboardingQuestions,
       )
     : [];
+  const share: readonly ShareUsageStep[] = questions ? ['share_usage'] : [];
   if (device === 'pending')
-    return [...asked, ...(connect ? (['connect_ai'] as const) : []), 'mcp'];
+    return [
+      ...asked,
+      ...(connect ? (['connect_ai'] as const) : []),
+      'mcp',
+      ...share,
+    ];
   // The device is set up once, whichever account does it.
-  if (device === 'done') return asked;
-  return questions && connect ? [...asked, 'connect_ai'] : asked;
+  if (device === 'done') return [...asked, ...share];
+  return questions && connect
+    ? [...asked, 'connect_ai', ...share]
+    : [...asked, ...share];
 }
 
 /**
@@ -87,5 +106,6 @@ export function withAnswer(
 export function onboardingStepLabel(step: OnboardingFlowStep): string {
   if (step === 'connect_ai') return 'Connect agents';
   if (step === 'mcp') return 'Connect MCP';
+  if (step === 'share_usage') return 'Usage data';
   return onboardingQuestions[step].taskLabel;
 }
