@@ -795,7 +795,7 @@ checksum = "1dcda9a2d5728c8230b540c9857ae9f8847d0d1b5951c50f6c766d63e0662eeb"
 dependencies = [
  "cfg-if",
  "libc",
- "mach2",
+ "mach2 0.6.0",
 ]
 
 [[package]]
@@ -807,7 +807,7 @@ dependencies = [
  "cfg-if",
  "crash-context",
  "libc",
- "mach2",
+ "mach2 0.6.0",
  "parking_lot",
 ]
 
@@ -867,7 +867,7 @@ dependencies = [
  "hex",
  "libc",
  "liblzma",
- "mach2",
+ "mach2 0.8.1",
  "minidumper",
  "objc2",
  "objc2-app-kit",
@@ -2609,6 +2609,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
+name = "mach2"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "173eb56ebc9c6be115dcacdefc557bd5f7d3692ea44e98dcfc0bd257c6292ab9"
+
+[[package]]
 name = "markup5ever"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2685,7 +2691,7 @@ dependencies = [
  "goblin",
  "libc",
  "log",
- "mach2",
+ "mach2 0.6.0",
  "memmap2",
  "minidump-common",
  "process-backend",
